@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::time::Duration;
+use tauri::Manager;
 use url::Url;
 
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
@@ -124,10 +125,31 @@ async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
     }
 }
 
+#[tauri::command]
+fn show_main_window(window: tauri::WebviewWindow) {
+    let _ = window.maximize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![fetch_tile_bytes])
+        .setup(|app| {
+            // Safety fallback: ensure main window always becomes visible within 1.5s even if frontend fails early
+            if let Some(win) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1500));
+                    if !win.is_visible().unwrap_or(true) {
+                        let _ = win.maximize();
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![fetch_tile_bytes, show_main_window])
         .run(tauri::generate_context!())
         .expect("error while running WaterLite Tauri application");
 }

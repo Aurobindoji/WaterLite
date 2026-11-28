@@ -1970,16 +1970,24 @@ body {
   position: relative;
   z-index: 2;
   width: min(680px, 95vw);
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(186, 230, 253, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(186, 230, 253, 0.85);
   border-radius: 18px;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.11), 0 2px 10px rgba(2, 132, 199, 0.06);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.1), 0 2px 10px rgba(2, 132, 199, 0.05);
   padding: 28px 30px 22px;
   display: flex;
   flex-direction: column;
   gap: 0;
-  transition: padding 0.95s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.95s ease;
+  transition: background 0.9s ease, border-color 0.9s ease, box-shadow 0.9s ease;
+}
+
+/* During 0-1s intro, keep card shell invisible/transparent so there is NEVER a clipped white box cutting in! */
+.splash-overlay.splash-intro .splash-card {
+  background: rgba(255, 255, 255, 0);
+  border-color: rgba(186, 230, 253, 0);
+  box-shadow: none;
+  backdrop-filter: none;
 }
 
 .splash-brand {
@@ -1988,28 +1996,24 @@ body {
   gap: 14px;
   padding-bottom: 14px;
   border-bottom: 1px solid #e2e8f0;
-  transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.8s ease, padding 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate(0, 0) scale(1);
+  transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.85s ease;
 }
 
+/* Pure GPU transform centering during intro (zero layout shift, zero white box jump!) */
 .splash-overlay.splash-intro .splash-brand {
-  justify-content: center;
-  padding: 24px 0 20px;
   border-bottom-color: transparent;
+  transform: translate(110px, 145px) scale(1.16);
 }
 
 .splash-logo-wrap {
-  animation: splashLogoFloat 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: splashLogoFloat 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .splash-logo {
   width: 48px;
   height: 48px;
   flex-shrink: 0;
-  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.splash-overlay.splash-intro .splash-logo {
-  transform: scale(1.24);
 }
 
 .splash-title {
@@ -2037,21 +2041,17 @@ body {
   color: #475569;
 }
 
-/* Smoothly expanding body: collapses cleanly during first ~1.2s, then melts seamlessly open up to 3.0s */
+/* Full layout height preserved from frame 0 — zero clipping/cutting, pure smooth opacity+transform reveal! */
 .splash-reveal-body {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  max-height: 540px;
   margin-top: 18px;
   opacity: 1;
-  overflow: hidden;
-  transition: max-height 1.15s cubic-bezier(0.22, 1, 0.36, 1), margin-top 1.0s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.9s ease;
+  transition: opacity 0.85s ease;
 }
 
 .splash-overlay.splash-intro .splash-reveal-body {
-  max-height: 0;
-  margin-top: 0;
   opacity: 0;
   pointer-events: none;
 }
@@ -2061,29 +2061,29 @@ body {
 .splash-stagger-3 {
   transform: translateY(0);
   opacity: 1;
-  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.85s ease;
+  transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.8s ease;
 }
 
-.splash-stagger-1 { transition-delay: 0.12s; }
-.splash-stagger-2 { transition-delay: 0.34s; }
-.splash-stagger-3 { transition-delay: 0.56s; }
+.splash-stagger-1 { transition-delay: 0.14s; }
+.splash-stagger-2 { transition-delay: 0.32s; }
+.splash-stagger-3 { transition-delay: 0.50s; }
 
 .splash-overlay.splash-intro .splash-stagger-1,
 .splash-overlay.splash-intro .splash-stagger-2,
 .splash-overlay.splash-intro .splash-stagger-3 {
-  transform: translateY(16px);
+  transform: translateY(14px);
   opacity: 0;
   transition-delay: 0s;
 }
 
-/* Smooth Language Text Cross-Fade */
+/* Smooth Language Text Cross-Fade (gentle dip so text stays legible & silky) */
 .splash-fade-text {
-  transition: opacity 0.28s ease, transform 0.28s ease;
+  transition: opacity 0.24s ease, transform 0.24s ease;
 }
 
 .splash-card.lang-morphing .splash-fade-text {
-  opacity: 0.18;
-  transform: translateY(1.5px);
+  opacity: 0.45;
+  transform: translateY(1px);
 }
 
 .splash-step-block {

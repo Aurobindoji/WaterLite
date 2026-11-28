@@ -3447,5 +3447,18 @@
   resizeCanvas();
   fitToView();
   applyStaticTranslations();
-  runInitialSplashSequence();
+
+  // Reveal Tauri window ONLY after the first sky-mist Splash frame is painted on GPU (zero white flash!)
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+          window.__TAURI__.core.invoke('show_main_window').catch(() => {});
+        }
+        runInitialSplashSequence();
+      });
+    });
+  } else {
+    runInitialSplashSequence();
+  }
 })();
