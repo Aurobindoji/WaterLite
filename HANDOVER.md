@@ -9,11 +9,11 @@
 - **Project Name:** WaterLite v2.1 — Hydraulic & Gravity Sewer Network Studio (WaterGEMS-inspired lightweight desktop & offline web app)
 - **Local Project Directory:** `D:\Gemini_Apps\WaterLite`
 - **Built Windows Installers (`.exe`):**
-  - **Tauri v2 Installer (Recommended — ultra-lightweight):** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Setup-2.1.0.exe` (`~1.25 MB`, x64 NSIS) & portable `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Portable-2.1.0.exe` (`~3 MB`)
-  - **Electron Legacy Installer:** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Setup-2.0.0.exe` (`~80.16 MB`, x64 NSIS)
+  - **Tauri v2 Installer (Recommended — ultra-lightweight):** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Setup-2.1.0.exe` (`1.25 MB`, x64 NSIS) & portable `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Portable-2.1.0.exe` (`3.14 MB`)
+  - **Electron Classic Installer:** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Setup-2.1.0.exe` (`80.18 MB`, x64 NSIS)
 - **GitHub Repository:** `https://github.com/Aurobindoji/WaterLite` (branch `main`)
-- **GitHub Releases:** `https://github.com/Aurobindoji/WaterLite/releases/tag/v2.0.0` (v2.1 changes are strictly LOCAL until user asks to push!)
-- **Latest Git Commit (synced to `origin/main` before this handover file):** `10e6056` — `Add Bulk Demand editor (per-junction L/s, total MLD & L/s distribution across all or connected junctions)`
+- **GitHub Releases:** `https://github.com/Aurobindoji/WaterLite/releases/tag/v2.1.0`
+- **Latest Git Commit:** synced to `origin/main` (`WaterLite v2.1.0`)
 - **Real-World Benchmark DXFs (local only, outside repo):** `C:\Users\share\Desktop\dwg` (9 real Varanasi AMRUT 2.0 / UPJN municipal DXFs ranging from 0.8 MB to 45 MB, WGS84 UTM Zone 44N)
 
 ---
