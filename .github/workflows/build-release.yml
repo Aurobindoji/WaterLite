@@ -24,8 +24,8 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Run Hydraulic & E2E Tests
-        run: node test_solver.js && node test_e2e.js
+      - name: Run Hydraulic, GIS & E2E Tests
+        run: node test_solver.js && node test_geo_export.js && node test_e2e.js
 
       - name: Build Windows Setup EXE
         run: npm run build:win
