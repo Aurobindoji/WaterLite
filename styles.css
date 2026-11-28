@@ -1745,8 +1745,8 @@ body {
 
 .dxf-naming-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 78px;
-  gap: 8px;
+  grid-template-columns: 1fr 1fr 72px 1fr;
+  gap: 7px;
 }
 
 .dxf-naming-grid label {

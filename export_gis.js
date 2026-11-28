@@ -191,8 +191,10 @@
       const offAbove = txtH * 1.1;
       const offBelow = txtH * 1.5;
       if (l.type === 'pipe') {
-        const matPart = l.material ? ` ${l.material}` : '';
-        const aboveTxt = `${l.label} | D-${l.diameter} mm${matPart}`;
+        const effMat = (l.material && String(l.material).trim())
+          ? String(l.material).trim()
+          : (Number(l.diameter) <= 200 ? 'HDPE' : 'DI');
+        const aboveTxt = `${l.label} | D-${l.diameter} mm ${effMat}`;
         const belowTxt = lr && lr.active
           ? `L-${fmt(l.length, 1)} m | Q-${fmt(Math.abs(lr.flowLps), 2)} L/s | V-${fmt(lr.velocity, 2)} m/s`
           : `L-${fmt(l.length, 1)} m`;

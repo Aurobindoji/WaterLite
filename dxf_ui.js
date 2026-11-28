@@ -829,6 +829,21 @@
                 <span>${t('startNumber')}</span>
                 <input type="number" id="fixRenameStart" min="1" step="1" value="${cfg.renameStartNum || 1}" />
               </label>
+              <label>
+                <span>${t('pipeMaterial')}</span>
+                <select id="fixPipeMaterial">
+                  <option value="auto" ${(cfg.defaultMaterialMode || 'auto') === 'auto' ? 'selected' : ''}>Auto (≤200 HDPE / &gt;200 DI)</option>
+                  <option value="DI" ${cfg.defaultMaterialMode === 'DI' ? 'selected' : ''}>DI</option>
+                  <option value="HDPE" ${cfg.defaultMaterialMode === 'HDPE' ? 'selected' : ''}>HDPE</option>
+                  <option value="PVC" ${cfg.defaultMaterialMode === 'PVC' ? 'selected' : ''}>PVC</option>
+                  <option value="uPVC" ${cfg.defaultMaterialMode === 'uPVC' ? 'selected' : ''}>uPVC</option>
+                  <option value="CI" ${cfg.defaultMaterialMode === 'CI' ? 'selected' : ''}>CI</option>
+                  <option value="GI" ${cfg.defaultMaterialMode === 'GI' ? 'selected' : ''}>GI</option>
+                  <option value="MS" ${cfg.defaultMaterialMode === 'MS' ? 'selected' : ''}>MS</option>
+                  <option value="RCC" ${cfg.defaultMaterialMode === 'RCC' ? 'selected' : ''}>RCC</option>
+                  <option value="SW" ${cfg.defaultMaterialMode === 'SW' ? 'selected' : ''}>SW</option>
+                </select>
+              </label>
             </div>
           </div>
         </div>
@@ -870,6 +885,7 @@
     bind('fixPipePrefix', (e) => reapply({ pipePrefixMode: e.target.value }));
     bind('fixPipeCustomPrefix', (e) => reapply({ pipeCustomPrefix: e.target.value || 'P-' }));
     bind('fixRenameStart', (e) => reapply({ renameStartNum: Math.max(1, parseInt(e.target.value, 10) || 1) }));
+    bind('fixPipeMaterial', (e) => reapply({ defaultMaterialMode: e.target.value || 'auto' }));
 
     const resetBtn = previewTableBody.querySelector('#dxfResetOptBtn');
     if (resetBtn) {

@@ -1173,8 +1173,10 @@
 
       if (link.type === 'pipe') {
         const gap = (12.5 + finalW * 0.5) * invZ;
-        const matStr = link.material ? ` ${link.material}` : '';
-        const aboveText = `${link.label} • Ø${link.diameter}mm${matStr}`;
+        const effMat = (link.material && String(link.material).trim())
+          ? String(link.material).trim()
+          : (Number(link.diameter) <= 200 ? 'HDPE' : 'DI');
+        const aboveText = `${link.label} • Ø${link.diameter}mm ${effMat}`;
         const belowText = res && res.active
           ? `L=${fmt(link.length, 1)}m • ${fmt(Math.abs(res.flowLps), 1)} L/s`
           : `L=${fmt(link.length, 1)}m`;
@@ -2438,7 +2440,9 @@
   function applyBatchRename() {
     if (!state.network) return;
     const { nMode, pMode, nPre, pPre, start } = getRenamePrefixes();
-    if (nMode === 'keep' && pMode === 'keep') {
+    const matModeEl = document.getElementById('renamePipeMaterial');
+    const matMode = matModeEl ? matModeEl.value : 'keep';
+    if (nMode === 'keep' && pMode === 'keep' && matMode === 'keep') {
       closeRenameModal();
       return;
     }
@@ -2453,6 +2457,13 @@
       let seq = start;
       state.network.links.forEach((l) => {
         if (l.type === 'pipe') l.label = `${pPre}${seq++}`;
+      });
+    }
+    if (matMode !== 'keep') {
+      state.network.links.forEach((l) => {
+        if (l.type === 'pipe') {
+          l.material = matMode === 'auto' ? (Number(l.diameter) <= 200 ? 'HDPE' : 'DI') : matMode;
+        }
       });
     }
     closeRenameModal();

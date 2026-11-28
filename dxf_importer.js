@@ -1498,9 +1498,12 @@
     const deadEnds = activeNodes.filter((n) => n.degree === 1).length;
     const rawSourcesCount = activeNodes.filter((n) => n._rawType === 'reservoir' || n._rawType === 'tank').length;
 
-    // Save raw CAD labels so custom prefix renaming can be toggled or reverted cleanly
+    // Save raw CAD labels & materials so custom prefix renaming & default material can be toggled cleanly
     activeNodes.forEach((n) => { n._rawLabel = n.label; });
-    links.forEach((l) => { l._rawLabel = l.label; });
+    links.forEach((l) => {
+      l._rawLabel = l.label;
+      l._rawMaterial = l.material || '';
+    });
 
     // Optimal recommended finalize defaults (pre-selected for the user!)
     const recommended = {
@@ -1511,6 +1514,7 @@
       defaultGlValue: smartDefaultGl,
       fillDefaultDia: true,
       defaultDiaValue: defaultDia,
+      defaultMaterialMode: 'auto', // 'auto' (<=200mm HDPE, >200mm DI) | 'DI' | 'HDPE' | 'PVC' | 'uPVC' | 'CI' | 'GI' | 'MS' | 'RCC' | 'SW'
       keepLargestComp: components.length > 1 && components[0].linkCount >= links.length * 0.6,
       autoAssignSource: rawSourcesCount === 0,
       highlightEstimatedGl: true,
@@ -1713,8 +1717,9 @@
       }
     });
 
-    // 7. Pipe Diameter Fill
+    // 7. Pipe Diameter & Material Fill
     const defDia = Number(cfg.defaultDiaValue ?? meta.defaultDia ?? 150);
+    const matMode = cfg.defaultMaterialMode || 'auto';
     links.forEach((l) => {
       if (l._rawDia !== null) {
         l.diameter = l._rawDia;
@@ -1722,6 +1727,13 @@
       } else {
         l.diameter = cfg.fillDefaultDia ? defDia : defDia;
         l.diaSource = 'default';
+      }
+      if (l._rawMaterial) {
+        l.material = l._rawMaterial;
+      } else if (matMode === 'auto') {
+        l.material = Number(l.diameter) <= 200 ? 'HDPE' : 'DI';
+      } else {
+        l.material = matMode;
       }
     });
 

@@ -671,7 +671,23 @@
           <span data-i18n="startNumber">शुरू नंबर</span>
           <input id="renameStartNum" type="number" min="1" step="1" value="1" />
         </label>
-        <div id="renamePreviewBox" class="rename-preview-box"></div>
+        <label>
+          <span data-i18n="pipeMaterial">मटेरियल (Material)</span>
+          <select id="renamePipeMaterial">
+            <option value="keep" data-i18n="keepCurrentNames">वर्तमान नाम रखें</option>
+            <option value="auto">Auto (≤200 HDPE / &gt;200 DI)</option>
+            <option value="DI">DI</option>
+            <option value="HDPE">HDPE</option>
+            <option value="PVC">PVC</option>
+            <option value="uPVC">uPVC</option>
+            <option value="CI">CI</option>
+            <option value="GI">GI</option>
+            <option value="MS">MS</option>
+            <option value="RCC">RCC</option>
+            <option value="SW">SW</option>
+          </select>
+        </label>
+        <div id="renamePreviewBox" class="rename-preview-box" style="grid-column:1 / -1"></div>
       </div>
 
       <div class="modal-footer">
