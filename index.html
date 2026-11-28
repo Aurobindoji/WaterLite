@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WaterLite — Minimal Hydraulic Network Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Header Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2.7C12 2.7 5.5 10.2 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 2.7 12 2.7z" fill="#e0f2fe" stroke="#0284c7"/>
+          <path d="M9.5 15.2a2.5 2.5 0 0 0 2.5 2.3" stroke="#0284c7" stroke-linecap="round"/>
+        </svg>
+        <div>
+          <span class="brand-name">WaterLite</span>
+          <span class="brand-sub" data-i18n="appSub">हाइड्रोलिक मॉडलर</span>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <label class="inline-control">
+        <span data-i18n="sample">सैंपल</span>
+        <select id="sampleSelect">
+          <option value="gravityLoop" data-i18n="sampleGravity">ग्रैविटी लूप टाउन नेटवर्क</option>
+          <option value="pumpedTank" data-i18n="samplePumped">पंप + ओवरहेड टैंक नेटवर्क</option>
+          <option value="prvFcvZone" data-i18n="samplePrvFcv">PRV और FCV वाल्व ज़ोन नेटवर्क</option>
+          <option value="simpleBranch" data-i18n="sampleBranch">सरल ग्रामीण ग्रैविटी ब्रांच</option>
+          <option value="empty" data-i18n="sampleEmpty">खाली कैनवास</option>
+        </select>
+      </label>
+
+      <label class="inline-control">
+        <span data-i18n="formula">फ़ॉर्मूला</span>
+        <select id="formulaSelect">
+          <option value="HW">Hazen-Williams</option>
+          <option value="DW">Darcy-Weisbach</option>
+        </select>
+      </label>
+
+      <label class="inline-control">
+        <span data-i18n="mode">मोड</span>
+        <select id="simModeSelect">
+          <option value="steady" data-i18n="modeSteady">स्टेडी (1-स्टेप)</option>
+          <option value="eps" data-i18n="modeEps">24-घंटे EPS</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="topbar-center">
+      <button id="runBtn" class="btn-primary" title="Compute (F5 / Ctrl+Enter)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
+        <span data-i18n="compute">गणना करें</span>
+      </button>
+      <div id="statusPill" class="status-pill idle">तैयार</div>
+    </div>
+
+    <div class="topbar-right">
+      <button id="langToggleBtn" class="btn-lang" title="Switch Hindi / English">EN</button>
+      <button id="importDxfBtn" class="btn-dxf" data-i18n="importDxf" title="Import AutoCAD DXF drawing into a design-ready hydraulic network">DXF इम्पोर्ट</button>
+      <button id="openBtn" class="btn-ghost" data-i18n="open">खोलें</button>
+      <input id="openFileInput" type="file" accept=".json" hidden />
+      <button id="saveBtn" class="btn-ghost" data-i18n="save">सेव</button>
+      <button id="exportCsvBtn" class="btn-ghost" data-i18n="exportCsv">CSV निर्यात</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="workspace">
+    <!-- Minimal Left Tool Palette -->
+    <aside class="tool-rail" aria-label="Drawing Tools">
+      <button class="tool-btn active" data-tool="select" title="Select & Move (V)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M5 3l14 8-6 2-3 6L5 3z"/>
+        </svg>
+        <span data-i18n="toolSelect">चुनें</span>
+      </button>
+
+      <div class="rail-sep"></div>
+
+      <button class="tool-btn" data-tool="junction" title="Junction (J)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="5" fill="#fff"/>
+        </svg>
+        <span data-i18n="toolJunction">जंक्शन</span>
+      </button>
+
+      <button class="tool-btn" data-tool="reservoir" title="Reservoir (R)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 8h16l-2 10H6L4 8z" fill="#bae6fd"/>
+          <path d="M5 12h14" stroke="#0284c7"/>
+        </svg>
+        <span data-i18n="toolReservoir">जलाशय</span>
+      </button>
+
+      <button class="tool-btn" data-tool="tank" title="Tank (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="6" y="4" width="12" height="9" rx="1.5" fill="#bae6fd"/>
+          <path d="M9 13l-2 7M15 13l2 7M8 17h8"/>
+        </svg>
+        <span data-i18n="toolTank">टैंक</span>
+      </button>
+
+      <div class="rail-sep"></div>
+
+      <button class="tool-btn" data-tool="pipe" title="Pipe (P)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <line x1="4" y1="19" x2="20" y2="5"/>
+          <circle cx="4" cy="19" r="2.2" fill="currentColor"/>
+          <circle cx="20" cy="5" r="2.2" fill="currentColor"/>
+        </svg>
+        <span data-i18n="toolPipe">पाइप</span>
+      </button>
+
+      <button class="tool-btn" data-tool="pump" title="Pump (U)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="13" r="6" fill="#fef3c7"/>
+          <path d="M11 7h9v4h-3"/>
+          <polygon points="9,10 15,13 9,16" fill="currentColor" stroke="none"/>
+        </svg>
+        <span data-i18n="toolPump">पंप</span>
+      </button>
+
+      <button class="tool-btn" data-tool="valve" title="PRV / FCV Valve (L)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="4,7 12,12 4,17" fill="#ede9fe" stroke="#7c3aed"/>
+          <polygon points="20,7 12,12 20,17" fill="#ede9fe" stroke="#7c3aed"/>
+          <line x1="12" y1="5" x2="12" y2="12" stroke="#7c3aed"/>
+          <line x1="9" y1="5" x2="15" y2="5" stroke="#7c3aed"/>
+        </svg>
+        <span data-i18n="toolValve">वाल्व</span>
+      </button>
+
+      <div class="rail-sep"></div>
+
+      <button class="tool-btn danger" data-tool="delete" title="Delete (X)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12"/>
+        </svg>
+        <span data-i18n="toolDelete">हटाएं</span>
+      </button>
+
+      <div class="rail-spacer"></div>
+
+      <button id="undoBtn" class="tool-btn compact" title="Undo (Ctrl+Z)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/>
+        </svg>
+        <span data-i18n="undo">पूर्ववत</span>
+      </button>
+      <button id="redoBtn" class="tool-btn compact" title="Redo (Ctrl+Y)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h2"/>
+        </svg>
+        <span data-i18n="redo">पुनः</span>
+      </button>
+    </aside>
+
+    <!-- Center Column: Canvas + EPS Timeline + Collapsible FlexTable -->
+    <main class="center-col">
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="networkCanvas"></canvas>
+
+        <!-- Floating Map Display Strip -->
+        <div class="map-controls">
+          <label>
+            <span data-i18n="nodes">नोड्स</span>
+            <select id="nodeColorMode">
+              <option value="pressure" data-i18n="pressureM">दाब (m)</option>
+              <option value="head" data-i18n="hglM">HGL (m)</option>
+              <option value="glSource" data-i18n="glSourceMode">GL स्रोत (DXF)</option>
+              <option value="none" data-i18n="plain">सामान्य</option>
+            </select>
+          </label>
+          <label>
+            <span data-i18n="pipes">पाइप</span>
+            <select id="pipeColorMode">
+              <option value="velocity" data-i18n="velocityMs">वेग (m/s)</option>
+              <option value="flow" data-i18n="flowLs">प्रवाह (L/s)</option>
+              <option value="headloss" data-i18n="lossMkm">हानि (m/km)</option>
+              <option value="none" data-i18n="plain">सामान्य</option>
+            </select>
+          </label>
+          <label class="check-pill">
+            <input type="checkbox" id="showArrows" checked />
+            <span data-i18n="arrows">तीर</span>
+          </label>
+          <label class="check-pill">
+            <input type="checkbox" id="showLabels" checked />
+            <span data-i18n="labels">लेबल</span>
+          </label>
+        </div>
+
+        <!-- Contextual Hint Banner -->
+        <div id="canvasHint" class="canvas-hint hidden"></div>
+
+        <!-- Color Legend -->
+        <div id="legendBox" class="legend-box"></div>
+
+        <!-- Zoom Controls -->
+        <div class="zoom-controls">
+          <button id="zoomOutBtn" title="Zoom Out">−</button>
+          <span id="zoomLabel">100%</span>
+          <button id="zoomInBtn" title="Zoom In">+</button>
+          <button id="fitBtn" data-i18n="fit" title="Fit Network to View">फ़िट</button>
+        </div>
+      </div>
+
+      <!-- 24-Hour EPS Time Control Bar (Visible in EPS mode) -->
+      <div id="epsBar" class="eps-bar hidden">
+        <button id="epsPlayBtn" class="btn-eps-play" title="Play / Pause 24h Simulation">▶</button>
+        <div class="eps-clock" id="epsClock">00:00</div>
+        <input type="range" id="epsSlider" min="0" max="23" step="1" value="0" />
+        <div class="eps-mult-pill" id="epsMultPill">×1.00</div>
+        <button id="epsEditPatBtn" class="btn-ghost compact-btn" data-i18n="patternBtn">पैटर्न</button>
+      </div>
+
+      <!-- Bottom Collapsible Results Drawer (FlexTable) -->
+      <section class="drawer collapsed" id="resultsDrawer">
+        <div class="drawer-header">
+          <div class="drawer-tabs">
+            <button class="drawer-tab active" data-tab="nodes" data-i18n="tabNodes">नोड्स तालिका</button>
+            <button class="drawer-tab" data-tab="links" data-i18n="tabLinks">पाइप / पंप / वाल्व</button>
+            <button class="drawer-tab" data-tab="alerts"><span data-i18n="tabAlerts">चेतावनियाँ</span> <span id="alertCountBadge" class="badge hidden">0</span></button>
+          </div>
+          <div class="drawer-summary" id="drawerSummary"></div>
+          <button id="toggleDrawerBtn" class="btn-icon" title="Expand / Collapse Results Table">▲</button>
+        </div>
+        <div class="drawer-body" id="drawerBody"></div>
+      </section>
+    </main>
+
+    <!-- Simple Right Property Inspector -->
+    <aside class="inspector" id="inspector"></aside>
+  </div>
+
+  <!-- 24-Hour Demand Pattern Modal -->
+  <div id="patternModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="patternModalTitle">24-घंटे का डिमांड पैटर्न (Demand Pattern)</h3>
+        <button id="closePatternBtn" class="btn-icon">✕</button>
+      </div>
+      <div class="modal-toolbar">
+        <label class="inline-control">
+          <span data-i18n="patternPreset">प्रीसेट चुनें</span>
+          <select id="patternPresetSelect">
+            <option value="residential" data-i18n="presetResidential">आवासीय (सुबह/शाम पीक)</option>
+            <option value="commercial" data-i18n="presetCommercial">व्यावसायिक (दिन में पीक)</option>
+            <option value="constant" data-i18n="presetConstant">स्थिर (सभी घंटे 1.0)</option>
+          </select>
+        </label>
+      </div>
+      <div id="patternPreviewSvg" class="pattern-preview"></div>
+      <div id="patternGrid" class="pattern-grid"></div>
+      <div class="modal-footer">
+        <button id="cancelPatternBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
+        <button id="applyPatternBtn" class="btn-primary" data-i18n="applyPattern">लागू करें व गणना करें</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Smart DXF Network Importer Modal -->
+  <div id="dxfModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="dxfModalCard" class="modal-card dxf-modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="dxfModalTitle">स्मार्ट DXF नेटवर्क इम्पोर्टर (Point + Connectivity Builder)</h3>
+        <div class="modal-header-actions">
+          <button id="maxDxfModalBtn" class="btn-icon" title="Maximize / Restore">⛶</button>
+          <button id="closeDxfModalBtn" class="btn-icon" title="Close">✕</button>
+        </div>
+      </div>
+
+      <!-- File Picker Strip -->
+      <div class="dxf-file-bar">
+        <input id="dxfFileInput" type="file" accept=".dxf" hidden />
+        <button id="dxfChooseFileBtn" class="btn-primary" data-i18n="dxfChooseFile">DXF फ़ाइल चुनें</button>
+        <div id="dxfFileMeta" class="dxf-file-meta" data-i18n="dxfDropPrompt">कोई भी AutoCAD .DXF फ़ाइल चुनें (45 MB+ तक समर्थित)</div>
+      </div>
+
+      <!-- Step 1: Layer & Topology Rules -->
+      <div id="dxfStep1" class="dxf-step hidden">
+        <div class="dxf-section-head">
+          <strong data-i18n="dxfStepLayers">1. लेयर्स व सेटिंग्स</strong>
+          <input id="dxfLayerSearch" type="text" class="dxf-search" placeholder="Filter layers..." />
+        </div>
+
+        <div id="dxfStep1Split" class="dxf-step1-split">
+          <div class="dxf-layer-table-wrap">
+            <table class="flex-table dxf-layer-table">
+              <thead>
+                <tr>
+                  <th>Layer</th>
+                  <th>Pipe</th>
+                  <th>Node</th>
+                  <th>Level</th>
+                  <th>Lines</th>
+                  <th>Blk/Pt</th>
+                  <th>Texts</th>
+                  <th>3D Z</th>
+                  <th>Sample Text / Blocks</th>
+                </tr>
+              </thead>
+              <tbody id="dxfLayerTbody"></tbody>
+            </table>
+          </div>
+
+          <div class="dxf-map-box" id="dxfLayerMapBox">
+            <canvas id="dxfLayerPreviewCanvas" width="340" height="225"></canvas>
+            <div class="dxf-map-badge" id="dxfLayerPreviewMeta" data-i18n="dxfLivePreview">लाइव लेयर प्रीव्यू (स्क्रॉल=ज़ूम, ड्रैग=पैन)</div>
+            <div class="dxf-map-toolbar">
+              <button type="button" id="dxfLZoomOut" title="Zoom Out">−</button>
+              <span id="dxfLZoomVal">100%</span>
+              <button type="button" id="dxfLZoomIn" title="Zoom In">+</button>
+              <button type="button" id="dxfLFit" data-i18n="fit">फ़िट</button>
+              <button type="button" id="dxfLExpand" title="Expand / Restore">⛶</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ACI Color Filter (for single-layer drawings like ZONE-4) -->
+        <div id="dxfColorBar" class="dxf-color-bar"></div>
+
+        <!-- Compact Topology & Attribute Settings -->
+        <div class="dxf-options-grid">
+          <label><span data-i18n="dxfScale">स्केल</span>
+            <select id="dxfScaleSelect">
+              <option value="1">1.0 (Meters)</option>
+              <option value="0.001">0.001 (mm → m)</option>
+              <option value="0.01">0.01 (cm → m)</option>
+              <option value="0.3048">0.3048 (ft → m)</option>
+              <option value="0.0254">0.0254 (in → m)</option>
+            </select>
+          </label>
+          <label><span data-i18n="dxfSnapTol">स्नैप दूरी (m)</span>
+            <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="10" value="0.5" />
+          </label>
+          <label><span data-i18n="dxfLenMode">लंबाई स्रोत</span>
+            <select id="dxfLenModeSelect">
+              <option value="auto">Auto (Text/Geom)</option>
+              <option value="geom">Geometry Only</option>
+              <option value="text">Prefer Text</option>
+            </select>
+          </label>
+          <label><span data-i18n="dxfDefaultDia">डिफ़ॉल्ट व्यास (mm)</span>
+            <input id="dxfDefDiaInput" type="number" step="10" min="25" value="150" />
+          </label>
+          <label><span data-i18n="dxfDefaultDem">डिफ़ॉल्ट माँग (L/s)</span>
+            <input id="dxfDefDemInput" type="number" step="0.05" min="0" value="0.25" />
+          </label>
+        </div>
+
+        <div class="dxf-checks-row">
+          <label class="check-pill"><input id="dxfSplitTChk" type="checkbox" checked /><span data-i18n="dxfSplitT">T-जंक्शन ऑटो-स्प्लिट</span></label>
+          <label class="check-pill"><input id="dxfSplitXChk" type="checkbox" /><span data-i18n="dxfSplitX">X-क्रॉसिंग स्प्लिट</span></label>
+          <label class="check-pill"><input id="dxfClipOutChk" type="checkbox" checked /><span data-i18n="dxfClipOut">दूर लीजेंड हटाएं</span></label>
+          <label class="check-pill"><input id="dxfTrimDangleChk" type="checkbox" /><span data-i18n="dxfTrimDangle">छोटे डैंगल हटाएं</span></label>
+        </div>
+
+        <div class="modal-footer">
+          <button id="dxfCancelBtn1" class="btn-ghost" data-i18n="close">बंद करें</button>
+          <button id="dxfBuildBtn" class="btn-primary" data-i18n="dxfBuildBtn">नेटवर्क बनाएं व प्रीव्यू देखें →</button>
+        </div>
+      </div>
+
+      <!-- Step 2: QA Preview & Export -->
+      <div id="dxfStep2" class="dxf-step hidden">
+        <div id="dxfKpiStrip" class="dxf-kpi-strip"></div>
+
+        <div id="dxfStep2Split" class="dxf-preview-split">
+          <div class="dxf-mini-canvas-wrap">
+            <div class="dxf-map-box" id="dxfNetMapBox">
+              <canvas id="dxfPreviewCanvas" width="380" height="250"></canvas>
+              <div class="dxf-map-toolbar">
+                <button type="button" id="dxfPZoomOut" title="Zoom Out">−</button>
+                <span id="dxfPZoomVal">100%</span>
+                <button type="button" id="dxfPZoomIn" title="Zoom In">+</button>
+                <button type="button" id="dxfPFit" data-i18n="fit">फ़िट</button>
+                <button type="button" id="dxfPExpand" title="Expand / Restore">⛶</button>
+              </div>
+            </div>
+            <div class="dxf-comp-row">
+              <label class="inline-control">
+                <span data-i18n="dxfCompSelect">सब-नेटवर्क चुनें</span>
+                <select id="dxfCompSelect"></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="dxf-preview-right">
+            <div class="dxf-preview-tabs">
+              <button class="dxf-ptab active" data-ptab="qa" data-i18n="dxfTabQa">समीक्षा व अंतिम चुनाव</button>
+              <button class="dxf-ptab" data-ptab="links" data-i18n="dxfTabLinks">Network डेटा (From → To)</button>
+              <button class="dxf-ptab" data-ptab="points" data-i18n="dxfTabPoints">Point डेटा (Nodes)</button>
+            </div>
+            <div id="dxfPreviewTableBody" class="dxf-preview-table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer dxf-footer-between">
+          <button id="dxfBackBtn" class="btn-ghost" data-i18n="dxfBackBtn">← लेयर्स बदलें</button>
+          <div class="dxf-export-group">
+            <button id="dxfExportNodesBtn" class="btn-ghost" data-i18n="dxfExportNodes">Nodes CSV</button>
+            <button id="dxfExportNetBtn" class="btn-ghost" data-i18n="dxfExportNetwork">Network CSV</button>
+            <button id="dxfExportJsonBtn" class="btn-ghost" data-i18n="dxfExportJson">JSON सेव</button>
+            <button id="dxfLoadBtn" class="btn-primary" data-i18n="dxfFinalizeLoad">फ़ाइनल करें व WaterLite में लोड करें</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="solver.js"></script>
+  <script src="dxf_importer.js"></script>
+  <script src="samples.js"></script>
+  <script src="app.js"></script>
+  <script src="dxf_ui.js"></script>
+</body>
+</html>

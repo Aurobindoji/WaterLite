@@ -1,0 +1,57 @@
+{
+  "name": "waterlite",
+  "version": "1.0.0",
+  "description": "WaterLite — Minimal Hydraulic Network Studio (WaterGEMS-like steady/24h EPS solver, PRV/FCV valves, Hindi/English UI, and Smart DXF Importer)",
+  "main": "electron-main.js",
+  "author": "WaterLite",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test_solver.js && node test_e2e.js && node test_dxf.js",
+    "build:win": "electron-builder --win nsis --x64",
+    "build:portable": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.waterlite.hydraulicstudio",
+    "productName": "WaterLite",
+    "copyright": "Copyright © 2026 WaterLite",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron-main.js",
+      "index.html",
+      "styles.css",
+      "i18n.js",
+      "solver.js",
+      "dxf_importer.js",
+      "dxf_ui.js",
+      "samples.js",
+      "app.js",
+      "build/icon.ico",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "WaterLite"
+    }
+  }
+}

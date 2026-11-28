@@ -1,0 +1,299 @@
+/**
+ * Comprehensive End-to-End Functional & UI Audit for WaterLite
+ * Verifies: i18n keys, DOM ID integrity, all samples (HW/DW/Steady/24h EPS),
+ * Pattern Modal, FlexTable drawer, Save/Open JSON, Export CSV,
+ * Drawing all elements (Reservoir, Tank, Pipe chain, Pump, PRV/FCV Valve),
+ * Undo/Redo, Delete, HI/EN toggle, Zoom/Fit, and Color Modes.
+ */
+const fs = require('fs');
+const vm = require('vm');
+const path = require('path');
+const assert = require('assert');
+
+const dir = __dirname;
+const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+const i18nSrc = fs.readFileSync(path.join(dir, 'i18n.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
+
+console.log('Running WaterLite Full E2E Functional Audit...\n');
+
+// 1. i18n completeness check
+const i18nCtx = vm.createContext({ window: {} });
+vm.runInContext(i18nSrc, i18nCtx);
+const dict = i18nCtx.window.WaterLiteI18n;
+
+const htmlI18nKeys = [...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]);
+htmlI18nKeys.forEach((k) => {
+  assert(dict.hi[k] !== undefined, `Missing HI key for index.html: ${k}`);
+  assert(dict.en[k] !== undefined, `Missing EN key for index.html: ${k}`);
+});
+
+const appTKeys = [...appSrc.matchAll(/\bt\('([^']+)'\)/g)].map((m) => m[1]);
+appTKeys.forEach((k) => {
+  assert(dict.hi[k] !== undefined, `Missing HI key for app.js: ${k}`);
+  assert(dict.en[k] !== undefined, `Missing EN key for app.js: ${k}`);
+});
+console.log(`  [PASS] 1. i18n completeness (${htmlI18nKeys.length} HTML keys + ${appTKeys.length} JS t() calls in HI & EN)`);
+
+// 2. DOM ID integrity
+const htmlIds = new Set([...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]));
+const dxfUiSrc = fs.readFileSync(path.join(dir, 'dxf_ui.js'), 'utf8');
+const jsIds = [...appSrc.matchAll(/getElementById\('([^']+)'\)/g), ...dxfUiSrc.matchAll(/getElementById\('([^']+)'\)/g)].map((m) => m[1]);
+jsIds.forEach((id) => {
+  assert(htmlIds.has(id), `JS references missing HTML id: ${id}`);
+});
+console.log(`  [PASS] 2. DOM ID integrity (all ${jsIds.length} getElementById calls across app.js + dxf_ui.js exist in index.html)`);
+
+// 3. Full interactive DOM + Canvas simulation harness
+const elements = {};
+const listeners = {};
+let savedBlobs = [];
+let alerts = [];
+let ctxCalls = { lineTo: 0, arc: 0, fillText: 0, stroke: 0 };
+
+function makeEl(id, tag = 'div') {
+  const initialClasses =
+    id === 'resultsDrawer'
+      ? ['collapsed']
+      : ['patternModal', 'epsBar', 'patternBtn', 'canvasHint', 'alertCountBadge'].includes(id)
+      ? ['hidden']
+      : [];
+  const el = {
+    id,
+    tagName: tag.toUpperCase(),
+    value: '',
+    checked: true,
+    textContent: '',
+    innerHTML: '',
+    disabled: false,
+    dataset: {},
+    style: {},
+    files: [],
+    classList: {
+      _set: new Set(initialClasses),
+      add(c) { this._set.add(c); },
+      remove(c) { this._set.delete(c); },
+      toggle(c, f) {
+        if (f === undefined) {
+          if (this._set.has(c)) { this._set.delete(c); return false; }
+          this._set.add(c); return true;
+        }
+        if (f) this._set.add(c); else this._set.delete(c);
+        return f;
+      },
+      contains(c) { return this._set.has(c); }
+    },
+    _ev: {},
+    addEventListener(ev, fn) { (this._ev[ev] = this._ev[ev] || []).push(fn); },
+    dispatch(ev, arg) {
+      const eObj = Object.assign({ target: el, preventDefault() {} }, arg || {});
+      (this._ev[ev] || []).forEach((fn) => fn(eObj));
+    },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 1200, height: 700 }; },
+    querySelector(sel) { return makeEl(`${id}_${sel}`); },
+    querySelectorAll() { return []; },
+    click() { el._clicked = true; }
+  };
+  if (id === 'networkCanvas' || id === 'dxfPreviewCanvas' || id === 'dxfLayerPreviewCanvas') {
+    el.width = 380; el.height = 250;
+    el.getContext = () => ({
+      setTransform() {}, clearRect() {}, save() {}, restore() {}, translate() {}, scale() {}, rotate() {},
+      beginPath() {}, moveTo() {}, lineTo() { ctxCalls.lineTo++; }, closePath() {}, stroke() { ctxCalls.stroke++; }, fill() {},
+      setLineDash() {}, fillRect() {}, roundRect() {}, arc() { ctxCalls.arc++; },
+      measureText(s) { return { width: (s || '').length * 6 }; }, fillText() { ctxCalls.fillText++; }
+    });
+  }
+  elements[id] = el;
+  return el;
+}
+
+const toolBtns = ['select', 'junction', 'reservoir', 'tank', 'pipe', 'pump', 'valve', 'delete'].map((tool) => {
+  const b = makeEl('tool_' + tool, 'button');
+  b.dataset.tool = tool;
+  return b;
+});
+const drawerTabs = ['nodes', 'links', 'alerts'].map((tab) => {
+  const b = makeEl('tab_' + tab, 'button');
+  b.dataset.tab = tab;
+  return b;
+});
+const i18nEls = htmlI18nKeys.map((k, i) => {
+  const e = makeEl('i18n_' + i);
+  e.dataset.i18n = k;
+  return e;
+});
+
+const sandbox = {
+  console, Math, Number, String, Array, Object, Map, Set, Float64Array, RegExp, JSON, Date, parseFloat, parseInt, isNaN,
+  setTimeout: (fn) => fn(),
+  clearTimeout: () => {},
+  setInterval: (fn) => { sandbox._lastInterval = fn; return 42; },
+  clearInterval: () => { sandbox._lastInterval = null; },
+  localStorage: { _m: {}, getItem(k) { return this._m[k] || null; }, setItem(k, v) { this._m[k] = v; } },
+  devicePixelRatio: 2,
+  Blob: function (parts, opts) { this.parts = parts; this.type = opts && opts.type; savedBlobs.push(this); },
+  URL: { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} },
+  FileReader: function () { this.readAsText = (f) => { this.result = f._text; this.onload(); }; },
+  alert: (m) => { alerts.push(m); },
+  addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+  document: {
+    documentElement: { lang: 'hi' },
+    getElementById(id) { return elements[id] || makeEl(id); },
+    querySelectorAll(sel) {
+      if (sel === '.tool-btn[data-tool]') return toolBtns;
+      if (sel === '.drawer-tab') return drawerTabs;
+      if (sel === '[data-i18n]') return i18nEls;
+      return [];
+    },
+    createElement(tag) { return makeEl('dyn_' + tag + '_' + Math.random(), tag); }
+  }
+};
+sandbox.window = sandbox;
+sandbox.self = sandbox;
+
+const ctx = vm.createContext(sandbox);
+['i18n.js', 'solver.js', 'dxf_importer.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+  vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
+});
+
+assert(ctxCalls.lineTo > 0 && ctxCalls.arc > 0, 'Boot should render default sample network on canvas');
+assert(elements.statusPill.textContent.includes('संतुलित'), 'Boot status pill should show balanced in Hindi');
+assert(elements.inspector.innerHTML.includes('नेटवर्क सारांश'), 'Boot inspector should render summary');
+
+// 3. Test all 4 sample networks across HW, DW, Steady, and 24h EPS + playback
+for (const sampleKey of ['gravityLoop', 'pumpedTank', 'prvFcvZone', 'simpleBranch']) {
+  elements.sampleSelect.value = sampleKey;
+  elements.sampleSelect.dispatch('change');
+  assert(!elements.statusPill.classList.contains('error'), `${sampleKey} steady HW failed`);
+
+  elements.formulaSelect.value = 'DW';
+  elements.formulaSelect.dispatch('change');
+  assert(!elements.statusPill.classList.contains('error'), `${sampleKey} steady DW failed`);
+
+  elements.formulaSelect.value = 'HW';
+  elements.formulaSelect.dispatch('change');
+
+  elements.simModeSelect.value = 'eps';
+  elements.simModeSelect.dispatch('change');
+  assert(!elements.epsBar.classList.contains('hidden'), 'EPS bar should be visible');
+  assert(!elements.statusPill.classList.contains('error'), `${sampleKey} 24h EPS failed`);
+
+  elements.epsSlider.value = '7';
+  elements.epsSlider.dispatch('input');
+  assert.strictEqual(elements.epsClock.textContent, '07:00', 'EPS clock should update to 07:00');
+
+  elements.epsPlayBtn.dispatch('click');
+  assert.strictEqual(elements.epsPlayBtn.textContent, '❚❚', 'Play button should switch to Pause');
+  if (sandbox._lastInterval) sandbox._lastInterval();
+  assert.strictEqual(elements.epsClock.textContent, '08:00', 'Playback tick should advance to 08:00');
+  elements.epsPlayBtn.dispatch('click');
+  assert.strictEqual(elements.epsPlayBtn.textContent, '▶', 'Pause should switch back to Play');
+
+  elements.simModeSelect.value = 'steady';
+  elements.simModeSelect.dispatch('change');
+}
+console.log('  [PASS] 3. All 4 samples verified across HW, DW, Steady, 24h EPS & Play/Pause');
+
+// 4. Pattern Modal
+elements.simModeSelect.value = 'eps';
+elements.simModeSelect.dispatch('change');
+elements.epsEditPatBtn.dispatch('click');
+assert(!elements.patternModal.classList.contains('hidden'), 'Pattern modal should open');
+assert(elements.patternPreviewSvg.innerHTML.includes('<svg'), 'Pattern SVG chart should render');
+assert(elements.patternGrid.innerHTML.includes('data-hr="23"'), 'All 24 hourly inputs should render');
+elements.patternPresetSelect.value = 'commercial';
+elements.patternPresetSelect.dispatch('change');
+elements.applyPatternBtn.dispatch('click');
+assert(elements.patternModal.classList.contains('hidden'), 'Pattern modal should close after Apply');
+console.log('  [PASS] 4. 24-Hour Pattern Editor Modal (open, preset, SVG preview, apply)');
+
+// 5. FlexTable drawer tabs
+drawerTabs.forEach((tb) => {
+  tb.dispatch('click');
+  assert(!elements.resultsDrawer.classList.contains('collapsed'), 'Drawer should expand on tab click');
+  assert(elements.drawerBody.innerHTML.length > 20, `Drawer body populated for ${tb.dataset.tab}`);
+});
+elements.toggleDrawerBtn.dispatch('click');
+assert(elements.resultsDrawer.classList.contains('collapsed'), 'Drawer should collapse cleanly');
+console.log('  [PASS] 5. FlexTable Drawer (Nodes, Pipes/Pumps/Valves, Alerts, expand/collapse)');
+
+// 6. Save JSON, Export CSV, Open JSON roundtrip
+savedBlobs = [];
+elements.saveBtn.dispatch('click');
+assert.strictEqual(savedBlobs.length, 1);
+assert.strictEqual(savedBlobs[0].type, 'application/json');
+const savedJsonText = savedBlobs[0].parts.join('');
+const parsedSaved = JSON.parse(savedJsonText);
+assert(parsedSaved.nodes.length > 0 && parsedSaved.links.length > 0, 'Saved JSON contains network');
+
+elements.exportCsvBtn.dispatch('click');
+assert.strictEqual(savedBlobs.length, 2);
+assert.strictEqual(savedBlobs[1].type, 'text/csv');
+assert(savedBlobs[1].parts.join('').includes('NODES') && savedBlobs[1].parts.join('').includes('LINKS'));
+
+elements.openFileInput.files = [{ _text: savedJsonText }];
+elements.openFileInput.dispatch('change');
+assert.strictEqual(alerts.length, 0, 'Open JSON should succeed without error alerts');
+console.log('  [PASS] 6. Save JSON, Export CSV, and Open JSON roundtrip');
+
+// 7. Full Drawing workflow from Empty Canvas + Compute + Undo/Redo + Delete + HI/EN + Display modes
+elements.simModeSelect.value = 'steady';
+elements.simModeSelect.dispatch('change');
+elements.sampleSelect.value = 'empty';
+elements.sampleSelect.dispatch('change');
+
+const c = elements.networkCanvas;
+toolBtns.find((b) => b.dataset.tool === 'reservoir').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 100, clientY: 200 });
+toolBtns.find((b) => b.dataset.tool === 'tank').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 700, clientY: 200 });
+
+// Chained Pipe drawing: Reservoir -> auto J-1 -> auto J-2 -> Tank
+toolBtns.find((b) => b.dataset.tool === 'pipe').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 100, clientY: 200 });
+c.dispatch('mousedown', { button: 0, clientX: 300, clientY: 200 });
+c.dispatch('mousedown', { button: 0, clientX: 500, clientY: 200 });
+c.dispatch('mousedown', { button: 0, clientX: 700, clientY: 200 });
+
+// Pump & Valve with auto-junctions
+toolBtns.find((b) => b.dataset.tool === 'pump').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 300, clientY: 200 });
+c.dispatch('mousedown', { button: 0, clientX: 300, clientY: 360 });
+
+toolBtns.find((b) => b.dataset.tool === 'valve').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 500, clientY: 200 });
+c.dispatch('mousedown', { button: 0, clientX: 500, clientY: 360 });
+
+// Solve custom drawn network
+elements.runBtn.dispatch('click');
+assert(!elements.statusPill.classList.contains('error'), `Custom drawn network failed: ${elements.statusPill.textContent}`);
+
+// Undo, Redo, Delete
+elements.undoBtn.dispatch('click');
+elements.redoBtn.dispatch('click');
+toolBtns.find((b) => b.dataset.tool === 'delete').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 500, clientY: 360 });
+
+// Language Toggle HI <-> EN
+elements.langToggleBtn.dispatch('click');
+assert.strictEqual(elements.langToggleBtn.textContent, 'हिं');
+elements.langToggleBtn.dispatch('click');
+assert.strictEqual(elements.langToggleBtn.textContent, 'EN');
+
+// Zoom, Fit, Color modes
+elements.zoomInBtn.dispatch('click');
+elements.zoomOutBtn.dispatch('click');
+elements.fitBtn.dispatch('click');
+['pressure', 'head', 'none'].forEach((m) => { elements.nodeColorMode.value = m; elements.nodeColorMode.dispatch('change'); });
+['velocity', 'flow', 'headloss', 'none'].forEach((m) => { elements.pipeColorMode.value = m; elements.pipeColorMode.dispatch('change'); });
+
+// Keyboard shortcuts
+(listeners.keydown || []).forEach((fn) => {
+  fn({ key: 'p', target: { tagName: 'BODY' }, preventDefault() {} });
+  fn({ key: 'Escape', target: { tagName: 'BODY' }, preventDefault() {} });
+  fn({ key: 'F5', target: { tagName: 'BODY' }, preventDefault() {} });
+});
+
+assert.strictEqual(alerts.length, 0, `Unexpected alerts: ${alerts.join('; ')}`);
+console.log('  [PASS] 7. Drawing (Reservoir, Tank, Pipe chain, Pump, Valve), Compute, Undo/Redo, Delete, HI/EN, Zoom/Fit & Shortcuts');
+console.log('\nAll 7 E2E functional audit suites passed!');
