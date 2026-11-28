@@ -1909,3 +1909,201 @@ body {
   color: #991b1b;
   vertical-align: middle;
 }
+
+/* Home / Splash Screen Overlay (Language -> Water Supply / Gravity Sewer) */
+.splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 20% 15%, #e0f2fe 0%, #f1f5f9 48%, #e2e8f0 100%);
+  transition: opacity 0.22s ease;
+}
+
+.splash-overlay.hidden {
+  display: none;
+}
+
+.splash-card {
+  width: min(680px, 95vw);
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 16px;
+  box-shadow: 0 22px 55px rgba(15, 23, 42, 0.14);
+  padding: 28px 30px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.splash-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.splash-logo {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+.splash-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.3px;
+}
+
+.splash-ver {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+.splash-subtitle {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: #475569;
+}
+
+.splash-step-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.splash-step-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+  letter-spacing: 0.2px;
+}
+
+.splash-lang-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.splash-lang-btn {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.splash-lang-btn:hover {
+  border-color: #38bdf8;
+  background: #f0f9ff;
+}
+
+.splash-lang-btn.active {
+  border-color: #0284c7;
+  background: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+}
+
+.splash-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.splash-mode-card {
+  text-align: left;
+  padding: 18px 16px 15px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.splash-mode-card.water:hover {
+  border-color: #0284c7;
+  background: #f0f9ff;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(2, 132, 199, 0.16);
+}
+
+.splash-mode-card.sewer:hover {
+  border-color: #15803d;
+  background: #f0fdf4;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(21, 128, 61, 0.16);
+}
+
+.splash-mode-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.splash-mode-icon.water {
+  background: #e0f2fe;
+  color: #0284c7;
+}
+
+.splash-mode-icon.sewer {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.splash-mode-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.splash-mode-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #475569;
+  flex: 1;
+}
+
+.splash-mode-cta {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.splash-mode-card.water .splash-mode-cta { color: #0284c7; }
+.splash-mode-card.sewer .splash-mode-cta { color: #15803d; }
+
+.splash-footer {
+  text-align: center;
+  font-size: 11px;
+  color: #64748b;
+  padding-top: 6px;
+  border-top: 1px solid #f1f5f9;
+}
+
+@media (max-width: 600px) {
+  .splash-mode-grid { grid-template-columns: 1fr; }
+  .splash-card { padding: 20px; }
+}

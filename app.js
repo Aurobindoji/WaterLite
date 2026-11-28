@@ -101,6 +101,12 @@
   const offlineMapModal = document.getElementById('offlineMapModal');
   const renameModal = document.getElementById('renameModal');
   const autoSizeModal = document.getElementById('autoSizeModal');
+  const homeSplash = document.getElementById('homeSplash');
+  const splashLangHi = document.getElementById('splashLangHi');
+  const splashLangEn = document.getElementById('splashLangEn');
+  const splashWaterBtn = document.getElementById('splashWaterBtn');
+  const splashSewerBtn = document.getElementById('splashSewerBtn');
+  const homeBrandBtn = document.getElementById('homeBrandBtn');
 
   // --- Localization ---
   function t(key) {
@@ -108,9 +114,21 @@
     return dict[key] !== undefined ? dict[key] : (window.WaterLiteI18n.en[key] || key);
   }
 
+  function syncSplashLangButtons() {
+    if (splashLangHi) splashLangHi.classList.toggle('active', state.lang === 'hi');
+    if (splashLangEn) splashLangEn.classList.toggle('active', state.lang === 'en');
+  }
+
+  function setLanguage(lang) {
+    state.lang = lang === 'en' ? 'en' : 'hi';
+    localStorage.setItem('waterlite_lang', state.lang);
+    applyStaticTranslations();
+  }
+
   function applyStaticTranslations() {
     document.documentElement.lang = state.lang;
     langToggleBtn.textContent = state.lang === 'hi' ? 'EN' : 'हिं';
+    syncSplashLangButtons();
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       el.textContent = t(el.dataset.i18n);
     });
@@ -123,9 +141,33 @@
   }
 
   function toggleLanguage() {
-    state.lang = state.lang === 'hi' ? 'en' : 'hi';
-    localStorage.setItem('waterlite_lang', state.lang);
-    applyStaticTranslations();
+    setLanguage(state.lang === 'hi' ? 'en' : 'hi');
+  }
+
+  function openHomeSplash() {
+    if (!homeSplash) return;
+    syncSplashLangButtons();
+    homeSplash.classList.remove('hidden');
+  }
+
+  function launchAppMode(appType) {
+    if (homeSplash) homeSplash.classList.add('hidden');
+    if (appType === 'sewer') {
+      sampleSelect.value = 'gravitySewer';
+      loadSample('gravitySewer');
+    } else {
+      sampleSelect.value = 'gravityLoop';
+      if (state.simMode === 'sewer') {
+        state.simMode = 'steady';
+        simModeSelect.value = 'steady';
+        epsBar.classList.add('hidden');
+      }
+      loadSample('gravityLoop');
+    }
+    setTimeout(() => {
+      resizeCanvas();
+      fitToView();
+    }, 20);
   }
 
   // --- Core Helpers, Spatial Index (50k O(1) culling/hit-test) & Auto-Save ---
@@ -2978,6 +3020,11 @@
   runBtn.addEventListener('click', runSimulation);
   statusPill.addEventListener('click', () => openDrawer('alerts'));
   langToggleBtn.addEventListener('click', toggleLanguage);
+  splashLangHi.addEventListener('click', () => setLanguage('hi'));
+  splashLangEn.addEventListener('click', () => setLanguage('en'));
+  splashWaterBtn.addEventListener('click', () => launchAppMode('water'));
+  splashSewerBtn.addEventListener('click', () => launchAppMode('sewer'));
+  homeBrandBtn.addEventListener('click', openHomeSplash);
 
   sampleSelect.addEventListener('change', () => loadSample(sampleSelect.value));
   formulaSelect.addEventListener('change', () => {

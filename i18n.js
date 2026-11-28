@@ -384,7 +384,19 @@ window.WaterLiteI18n = {
     localInflow: 'स्थानीय इनफ़्लो (L/s)',
     legSewerFill: 'सीवर भराव (d/D)',
     legSewerSurcharged: '> 1.0 (सरचार्ज्ड)',
-    legSewerAdverse: 'सपाट / विपरीत ढाल'
+    legSewerAdverse: 'सपाट / विपरीत ढाल',
+
+    // Splash / Home Screen
+    splashSubtitle: 'हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो',
+    splashStepLang: '1. भाषा चुनें / Choose Language',
+    splashStepApp: '2. मॉड्यूल चुनें (खोलने के लिए क्लिक करें)',
+    splashWaterTitle: 'जल आपूर्ति (Water Supply)',
+    splashWaterDesc: 'प्रेशराइज़्ड पाइप नेटवर्क, Hazen-Williams / Darcy-Weisbach, 24h EPS, पंप, PRV/FCV, ऑटो-व्यास, DXF व EPANET .INP',
+    splashOpenWater: 'Water ऐप खोलें →',
+    splashSewerTitle: 'ग्रैविटी सीवर (Gravity Sewer)',
+    splashSewerDesc: 'Manning समीकरण, मैनहोल GL/IL/Depth/Slope, भराव अनुपात (d/D), सेल्फ़-क्लींजिंग वेग व म्यूनिसिपल सीवर DXF',
+    splashOpenSewer: 'Sewer ऐप खोलें →',
+    splashFooter: '100% ऑफ़लाइन • 50,000 नोड्स तक समर्थित • होम स्क्रीन पर लौटने के लिए कभी भी WaterLite लोगो पर क्लिक करें'
   },
 
   en: {
@@ -757,6 +769,18 @@ window.WaterLiteI18n = {
     localInflow: 'Local Inflow (L/s)',
     legSewerFill: 'Sewer Fill (d/D)',
     legSewerSurcharged: '> 1.0 (Surcharged)',
-    legSewerAdverse: 'Flat / Adverse Slope'
+    legSewerAdverse: 'Flat / Adverse Slope',
+
+    // Splash / Home Screen
+    splashSubtitle: 'Hydraulic & Gravity Sewer Network Studio',
+    splashStepLang: '1. Choose Language / भाषा चुनें',
+    splashStepApp: '2. Select Module (Click to Launch)',
+    splashWaterTitle: 'Water Supply Network',
+    splashWaterDesc: 'Pressurized pipe networks, Hazen-Williams / Darcy-Weisbach, 24h EPS, Pumps, PRV/FCV, Auto-Diameter, DXF & EPANET .INP',
+    splashOpenWater: 'Open Water App →',
+    splashSewerTitle: 'Gravity Sewer Network',
+    splashSewerDesc: 'Manning\'s Equation, Manhole GL/IL/Depth/Slope, Fill Ratio (d/D), Self-Cleansing Velocity & Municipal Sewer DXF',
+    splashOpenSewer: 'Open Sewer App →',
+    splashFooter: '100% Offline • Up to 50,000 Nodes • Click the WaterLite logo anytime to return to Home Screen'
   }
 };

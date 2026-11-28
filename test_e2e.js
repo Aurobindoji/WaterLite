@@ -157,6 +157,19 @@ const ctx = vm.createContext(sandbox);
 });
 
 assert(ctxCalls.lineTo > 0 && ctxCalls.arc > 0, 'Boot should render default sample network on canvas');
+assert(!elements.homeSplash.classList.contains('hidden'), 'Splash screen should be visible on initial launch');
+elements.splashLangEn.dispatch('click');
+assert.strictEqual(elements.langToggleBtn.textContent, 'हिं', 'Splash English button switches language to EN');
+elements.splashLangHi.dispatch('click');
+assert.strictEqual(elements.langToggleBtn.textContent, 'EN', 'Splash Hindi button switches language to HI');
+elements.splashSewerBtn.dispatch('click');
+assert(elements.homeSplash.classList.contains('hidden'), 'Clicking Sewer on splash closes splash');
+assert.strictEqual(elements.simModeSelect.value, 'sewer', 'Clicking Sewer on splash opens Gravity Sewer mode');
+elements.homeBrandBtn.dispatch('click');
+assert(!elements.homeSplash.classList.contains('hidden'), 'Clicking WaterLite brand reopens Home Splash');
+elements.splashWaterBtn.dispatch('click');
+assert(elements.homeSplash.classList.contains('hidden'), 'Clicking Water on splash closes splash');
+assert.strictEqual(elements.simModeSelect.value, 'steady', 'Clicking Water on splash opens Water Supply mode');
 assert(elements.statusPill.textContent.includes('संतुलित'), 'Boot status pill should show balanced in Hindi');
 assert(elements.inspector.innerHTML.includes('नेटवर्क सारांश'), 'Boot inspector should render summary');
 
