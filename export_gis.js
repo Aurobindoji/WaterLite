@@ -151,15 +151,9 @@
       if (deg > 90) deg -= 180;
       if (deg < -90) deg += 180;
 
-      // Emit sharp barbed directional flow arrow (WL_FLOW_ARROWS) — solved hydraulic flow or gravity/CAD slope
-      if (l.type === 'pipe' && l.status !== 'closed') {
-        const hasSolvedFlow = Boolean(lr && lr.active && Math.abs(lr.flowLps) > 1e-4);
-        let forward = true;
-        if (hasSolvedFlow) forward = lr.flowLps >= 0;
-        else if (a.il != null && b.il != null && Math.abs(a.il - b.il) > 1e-4) forward = a.il >= b.il;
-        else if (Math.abs((a.elevation ?? 0) - (b.elevation ?? 0)) > 1e-4) forward = (a.elevation ?? 0) >= (b.elevation ?? 0);
-
-        const flowRad = forward ? rawRad : rawRad + Math.PI;
+      // Emit sharp barbed directional flow arrow (WL_FLOW_ARROWS) ONLY on solved active flowing pipes
+      if (l.type === 'pipe' && lr && lr.active && Math.abs(lr.flowLps) > 1e-4) {
+        const flowRad = lr.flowLps >= 0 ? rawRad : rawRad + Math.PI;
         const cA = Math.cos(flowRad), sA = Math.sin(flowRad);
         const aLen = txtH * 1.45;
         const aWing = txtH * 0.72;

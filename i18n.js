@@ -131,6 +131,8 @@ window.WaterLiteI18n = {
     valveState: 'वाल्व अवस्था',
     runToSee: 'गणना चलाएं',
     disconnected: 'असंबद्ध',
+    notInDesign: 'कटा हुआ',
+    legDisconnected: 'कटा हुआ (डिज़ाइन में नहीं)',
     closedOff: 'बंद',
     deleteBtn: 'हटाएं',
 
@@ -445,6 +447,8 @@ window.WaterLiteI18n = {
     valveState: 'Valve State',
     runToSee: 'Run Compute',
     disconnected: 'Disconnected',
+    notInDesign: 'Isolated',
+    legDisconnected: 'Isolated (Not in Design)',
     closedOff: 'Closed / Off',
     deleteBtn: 'Delete',
 

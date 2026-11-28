@@ -1069,6 +1069,7 @@
     const isSelected = state.selected && state.selected.kind === 'link' && state.selected.id === link.id;
     const isHovered = state.hovered && state.hovered.kind === 'link' && state.hovered.id === link.id;
     const res = state.results && state.results.ok ? state.results.linkResults[link.id] : null;
+    const isDisconnected = Boolean(res && !res.active && link.status !== 'closed' && res.valveState !== 'closed');
     const onSat = isSatelliteBasemap(state.display.bgMap);
     const basePipeCol = (state.display.userPickedPipeColor || onSat || state.display.pipeColor === 'custom')
       ? (state.display.customPipeColor || '#facc15')
@@ -1077,6 +1078,8 @@
     let stroke = basePipeCol;
     if (link.status === 'closed' || (res && res.valveState === 'closed')) {
       stroke = onSat ? '#cbd5e1' : '#94a3b8';
+    } else if (isDisconnected) {
+      stroke = onSat ? '#cbd5e1' : '#64748b';
     } else if (link.type === 'pump') {
       stroke = '#f59e0b';
     } else if (link.type === 'valve') {
@@ -1130,9 +1133,11 @@
 
     ctx.save();
     tracePolyline();
-    if (link.status === 'closed' || (res && res.valveState === 'closed')) ctx.setLineDash([7 * invZ, 5 * invZ]);
+    if (link.status === 'closed' || (res && res.valveState === 'closed') || isDisconnected) {
+      ctx.setLineDash([6 * invZ, 5 * invZ]);
+    }
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = finalW * invZ;
+    ctx.lineWidth = (isDisconnected ? Math.max(finalW * 0.85, 1.4) : finalW) * invZ;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -1193,25 +1198,12 @@
       ctx.lineTo(5, -10);
       ctx.stroke();
       ctx.restore();
-    } else if (state.display.showArrows && _renderVisLinks <= 1500 && screenLen >= 14 && link.status !== 'closed') {
-      // Determine flow direction:
-      // 1) Solved hydraulic flow direction (exact computed Q)
-      // 2) Fallback for unsolved / disconnected sub-networks: downhill IL -> downhill GL -> CAD From->To
-      const hasSolvedFlow = Boolean(res && res.active && Math.abs(res.flowLps) > 1e-4);
-      let forward = true;
-      if (hasSolvedFlow) {
-        forward = res.flowLps >= 0;
-      } else if (a.il !== null && a.il !== undefined && b.il !== null && b.il !== undefined && Math.abs(a.il - b.il) > 1e-4) {
-        forward = a.il >= b.il;
-      } else if (Math.abs((a.elevation ?? 0) - (b.elevation ?? 0)) > 1e-4) {
-        forward = (a.elevation ?? 0) >= (b.elevation ?? 0);
-      }
-
+    } else if (state.display.showArrows && _renderVisLinks <= 1500 && screenLen >= 14 && res && res.active && Math.abs(res.flowLps) > 1e-4) {
+      // Sharp barbed directional flow arrowheads ONLY on connected pipes with actual computed flow
+      // (Isolated / disconnected pipes show dashed gray style with NO flow arrow so they are unmistakable!)
+      const forward = res.flowLps >= 0;
       const arrowScale = (_renderVisLinks > 450 ? 0.88 : 1.12) * Math.min(wMult, 1.35) * (onSat ? 1.15 : 1.0);
-      const arrowFill = hasSolvedFlow
-        ? (onSat ? '#fde047' : stroke)
-        : (onSat ? '#38bdf8' : '#0284c7');
-      // Place arrows at 28% & 72% on medium/long pipes so they never hide behind midpoint labels!
+      const arrowFill = onSat ? '#fde047' : stroke;
       const fracs = screenLen > 85 ? [0.28, 0.72] : [0.5];
       const arrowPts = fracs.length === 1 ? [midInfo] : samplePolylinePoints(pts, fracs).samples;
       for (let k = 0; k < arrowPts.length; k++) {
@@ -1258,6 +1250,8 @@
         const aboveText = `${link.label} • Ø${link.diameter}mm ${effMat}`;
         const belowText = res && res.active
           ? `L=${fmt(link.length, 1)}m • ${fmt(Math.abs(res.flowLps), 1)} L/s`
+          : isDisconnected
+          ? `L=${fmt(link.length, 1)}m • ${t('notInDesign')}`
           : `L=${fmt(link.length, 1)}m`;
 
         drawRotatedPipeLabel(mx + upNx * gap, my + upNy * gap, uprightAng, aboveText, onSat, true);
@@ -1341,14 +1335,16 @@
     } else {
       let fill = '#ffffff';
       let stroke = '#1e293b';
-      if (state.display.nodeColor === 'glSource' && node.glSource) {
+      const isNodeDisc = Boolean(res && !res.connected);
+      if (isNodeDisc) {
+        fill = '#e2e8f0';
+        stroke = '#dc2626';
+      } else if (state.display.nodeColor === 'glSource' && node.glSource) {
         fill = getGlSourceColor(node.glSource);
         stroke = '#0f172a';
       } else if (res && res.connected) {
         if (state.display.nodeColor === 'pressure') { fill = getPressureColor(res.pressure); stroke = '#0f172a'; }
         else if (state.display.nodeColor === 'head') { fill = getHeadColor(res.head); stroke = '#0f172a'; }
-      } else if (res && !res.connected) {
-        fill = '#e2e8f0'; stroke = '#dc2626';
       }
 
       // Constant crisp screen-space radius regardless of zoom (no giant blobs when zoomed to 600%!)
@@ -1398,11 +1394,20 @@
         } else {
           label = `${node.label} (H=${fmt(res.head, 1)}m)`;
         }
+      } else if (res && !res.connected) {
+        label = `${node.label} (${t('notInDesign')})`;
       } else if (node.glSource && node.elevation !== undefined) {
         label = `${node.label} (${fmt(node.elevation, 1)})`;
       }
       const yOff = (node.type === 'junction' ? -15 : -22) * invZ;
-      drawPillLabel(node.x, node.y + yOff, label, '#0f172a', 'rgba(255,255,255,0.9)', true);
+      drawPillLabel(
+        node.x,
+        node.y + yOff,
+        label,
+        (res && !res.connected) ? '#b91c1c' : '#0f172a',
+        (res && !res.connected) ? 'rgba(254,242,242,0.92)' : 'rgba(255,255,255,0.9)',
+        true
+      );
     }
   }
 
@@ -1500,6 +1505,15 @@
           <div class="legend-item"><span class="legend-swatch" style="background:#16a34a"></span>2 – 8</div>
           <div class="legend-item"><span class="legend-swatch" style="background:#f59e0b"></span>8 – 15</div>
           <div class="legend-item"><span class="legend-swatch" style="background:#dc2626"></span>&gt; 15</div>
+        </div>
+      `);
+    }
+
+    if (hasRes && Object.values(state.results.nodeResults).some((r) => !r.connected)) {
+      groups.push(`
+        <div>
+          <div class="legend-group-title">${t('colStatus')}</div>
+          <div class="legend-item"><span class="legend-swatch" style="background:#e2e8f0;border:2px solid #dc2626"></span>${t('legDisconnected')}</div>
         </div>
       `);
     }
