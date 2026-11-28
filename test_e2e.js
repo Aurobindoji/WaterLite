@@ -165,11 +165,13 @@ assert.strictEqual(elements.langToggleBtn.textContent, 'EN', 'Splash Hindi butto
 elements.splashSewerBtn.dispatch('click');
 assert(elements.homeSplash.classList.contains('hidden'), 'Clicking Sewer on splash closes splash');
 assert.strictEqual(elements.simModeSelect.value, 'sewer', 'Clicking Sewer on splash opens Gravity Sewer mode');
+assert.strictEqual(elements.formulaSelect.value, 'MANNING', 'Sewer mode must display Manning formula instead of Hazen-Williams');
 elements.homeBrandBtn.dispatch('click');
 assert(!elements.homeSplash.classList.contains('hidden'), 'Clicking WaterLite brand reopens Home Splash');
 elements.splashWaterBtn.dispatch('click');
 assert(elements.homeSplash.classList.contains('hidden'), 'Clicking Water on splash closes splash');
 assert.strictEqual(elements.simModeSelect.value, 'steady', 'Clicking Water on splash opens Water Supply mode');
+assert.strictEqual(elements.formulaSelect.value, 'HW', 'Water mode restores Hazen-Williams formula');
 assert(elements.statusPill.textContent.includes('संतुलित'), 'Boot status pill should show balanced in Hindi');
 assert(elements.inspector.innerHTML.includes('नेटवर्क सारांश'), 'Boot inspector should render summary');
 

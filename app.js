@@ -102,6 +102,7 @@
   const renameModal = document.getElementById('renameModal');
   const autoSizeModal = document.getElementById('autoSizeModal');
   const homeSplash = document.getElementById('homeSplash');
+  const splashLangTrack = document.getElementById('splashLangTrack');
   const splashLangHi = document.getElementById('splashLangHi');
   const splashLangEn = document.getElementById('splashLangEn');
   const splashWaterBtn = document.getElementById('splashWaterBtn');
@@ -117,11 +118,34 @@
   function syncSplashLangButtons() {
     if (splashLangHi) splashLangHi.classList.toggle('active', state.lang === 'hi');
     if (splashLangEn) splashLangEn.classList.toggle('active', state.lang === 'en');
+    if (splashLangTrack) splashLangTrack.classList.toggle('lang-en', state.lang === 'en');
   }
 
-  function setLanguage(lang) {
-    state.lang = lang === 'en' ? 'en' : 'hi';
+  let _langMorphTimer = null;
+  let _splashDemoTimers = [];
+
+  function stopSplashLangDemo() {
+    _splashDemoTimers.forEach((id) => clearTimeout(id));
+    _splashDemoTimers = [];
+  }
+
+  function setLanguage(lang, smoothMorph = true) {
+    const next = lang === 'en' ? 'en' : 'hi';
+    const changed = state.lang !== next;
+    state.lang = next;
     localStorage.setItem('waterlite_lang', state.lang);
+    syncSplashLangButtons();
+
+    const splashCard = homeSplash && homeSplash.querySelector ? homeSplash.querySelector('.splash-card') : null;
+    if (smoothMorph && changed && splashCard && homeSplash && !homeSplash.classList.contains('hidden') && typeof requestAnimationFrame === 'function') {
+      clearTimeout(_langMorphTimer);
+      splashCard.classList.add('lang-morphing');
+      _langMorphTimer = setTimeout(() => {
+        applyStaticTranslations();
+        splashCard.classList.remove('lang-morphing');
+      }, 140);
+      return;
+    }
     applyStaticTranslations();
   }
 
@@ -141,17 +165,42 @@
   }
 
   function toggleLanguage() {
-    setLanguage(state.lang === 'hi' ? 'en' : 'hi');
+    setLanguage(state.lang === 'hi' ? 'en' : 'hi', false);
+  }
+
+  function runInitialSplashSequence() {
+    if (!homeSplash) return;
+    stopSplashLangDemo();
+    const origLang = state.lang;
+    // 0.0s -> 1.15s: centered animated WaterLite logo + water ripple
+    // 1.15s -> 2.15s: brand glides up seamlessly revealing language switcher & Water/Sewer cards
+    // 1.65s -> 2.55s: silky Hindi <-> English cross-fade preview so the 3s intro melts seamlessly into live Home!
+    _splashDemoTimers.push(setTimeout(() => {
+      homeSplash.classList.remove('splash-intro');
+    }, 1050));
+
+    if (typeof requestAnimationFrame === 'function') {
+      const altLang = origLang === 'hi' ? 'en' : 'hi';
+      _splashDemoTimers.push(setTimeout(() => {
+        if (!homeSplash.classList.contains('hidden')) setLanguage(altLang, true);
+      }, 1700));
+      _splashDemoTimers.push(setTimeout(() => {
+        if (!homeSplash.classList.contains('hidden')) setLanguage(origLang, true);
+      }, 2650));
+    }
   }
 
   function openHomeSplash() {
     if (!homeSplash) return;
+    stopSplashLangDemo();
     syncSplashLangButtons();
+    homeSplash.classList.remove('splash-intro');
+    homeSplash.classList.remove('splash-leaving');
     homeSplash.classList.remove('hidden');
   }
 
   function launchAppMode(appType) {
-    if (homeSplash) homeSplash.classList.add('hidden');
+    stopSplashLangDemo();
     if (appType === 'sewer') {
       sampleSelect.value = 'gravitySewer';
       loadSample('gravitySewer');
@@ -164,10 +213,21 @@
       }
       loadSample('gravityLoop');
     }
-    setTimeout(() => {
-      resizeCanvas();
-      fitToView();
-    }, 20);
+    if (homeSplash) {
+      if (typeof requestAnimationFrame === 'function') {
+        homeSplash.classList.add('splash-leaving');
+        setTimeout(() => {
+          homeSplash.classList.add('hidden');
+          homeSplash.classList.remove('splash-leaving');
+          resizeCanvas();
+          fitToView();
+        }, 280);
+      } else {
+        homeSplash.classList.add('hidden');
+        resizeCanvas();
+        fitToView();
+      }
+    }
   }
 
   // --- Core Helpers, Spatial Index (50k O(1) culling/hit-test) & Auto-Save ---
@@ -374,10 +434,20 @@
     renderAll();
   }
 
+  function syncFormulaDropdown() {
+    if (state.simMode === 'sewer') {
+      formulaSelect.value = 'MANNING';
+    } else {
+      const f = (state.network && state.network.settings && state.network.settings.formula) || 'HW';
+      formulaSelect.value = f === 'DW' ? 'DW' : 'HW';
+    }
+  }
+
   function setSimMode(mode) {
     stopEpsPlayback();
     state.simMode = mode;
     simModeSelect.value = mode;
+    syncFormulaDropdown();
     const isEps = mode === 'eps';
     epsBar.classList.toggle('hidden', !isEps);
     setTimeout(resizeCanvas, 20);
@@ -410,7 +480,7 @@
     state.history = [];
     state.future = [];
     markNetworkMutated(false);
-    formulaSelect.value = state.network.settings.formula || 'HW';
+    syncFormulaDropdown();
     updateHistoryButtons();
     fitToView();
     if (state.network.nodes.length > 0) {
@@ -3020,15 +3090,23 @@
   runBtn.addEventListener('click', runSimulation);
   statusPill.addEventListener('click', () => openDrawer('alerts'));
   langToggleBtn.addEventListener('click', toggleLanguage);
-  splashLangHi.addEventListener('click', () => setLanguage('hi'));
-  splashLangEn.addEventListener('click', () => setLanguage('en'));
+  splashLangHi.addEventListener('click', () => { stopSplashLangDemo(); setLanguage('hi', true); });
+  splashLangEn.addEventListener('click', () => { stopSplashLangDemo(); setLanguage('en', true); });
   splashWaterBtn.addEventListener('click', () => launchAppMode('water'));
   splashSewerBtn.addEventListener('click', () => launchAppMode('sewer'));
   homeBrandBtn.addEventListener('click', openHomeSplash);
 
   sampleSelect.addEventListener('change', () => loadSample(sampleSelect.value));
   formulaSelect.addEventListener('change', () => {
+    if (formulaSelect.value === 'MANNING') {
+      setSimMode('sewer');
+      return;
+    }
     state.network.settings.formula = formulaSelect.value;
+    if (state.simMode === 'sewer') {
+      setSimMode('steady');
+      return;
+    }
     if (state.results) runSimulation(); else renderInspector();
   });
   simModeSelect.addEventListener('change', () => setSimMode(simModeSelect.value));
@@ -3369,4 +3447,5 @@
   resizeCanvas();
   fitToView();
   applyStaticTranslations();
+  runInitialSplashSequence();
 })();
