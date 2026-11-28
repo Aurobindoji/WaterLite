@@ -23,9 +23,9 @@
 1. **NEVER push to GitHub or upload/update GitHub Releases without explicit user permission.** Keep all edits, local git commits, and local `.exe` builds strictly local until the user explicitly asks to push.
 2. **Primary Language:** Communicate in clear, concise **Hindi** (with English technical terms where natural). Always include clickable `file://` links for referenced files.
 3. **UI Philosophy:** Keep the interface clean, minimal, uncluttered, and responsive — bilingual **Hindi (`hi`, default)** & **English (`en`)** (`EN / हिं` toggle).
-4. **Dual Runtime Compatibility:** Must continue working BOTH:
-   - Inside the Electron desktop app (`WaterLite-Setup-2.0.0.exe`), AND
-   - Directly offline via browser double-click (`index.html` / `Launch_WaterLite.bat`).
+4. **Desktop Packaging & Dual Runtime Rule (Tauri v2 Only):**
+   - **Build & release ONLY Tauri v2 (`WaterLite-Tauri-Setup-<ver>.exe` ~1.26 MB + `WaterLite-Tauri-Portable-<ver>.exe` ~3.15 MB)** going forward. **Do NOT build or upload the `~80 MB` Electron `.exe`** unless the user explicitly asks for it.
+   - Must continue working BOTH inside the **Tauri v2 desktop app** AND directly offline via browser double-click (`index.html` / `Launch_WaterLite.bat`).
 5. **Scale Limit:** Preserve full **50,000-node** capability across DXF import, spatial canvas rendering, virtual FlexTables, and sparse hydraulic solving.
 
 ---
@@ -124,20 +124,14 @@ Set-Location 'D:\Gemini_Apps\WaterLite'
 node test_solver.js && node test_geo_export.js && node test_v21_features.js && node test_e2e.js && node test_dxf.js
 ```
 
-### Rebuild Tauri v2 Windows `.exe` Installer Locally (~1.25 MB)
+### Rebuild Tauri v2 Windows `.exe` Installer & Portable Locally (~1.26 MB / ~3.15 MB — Default Build)
 ```powershell
 Set-Location 'D:\Gemini_Apps\WaterLite'
 npm run build:tauri
+Copy-Item 'src-tauri\target\release\bundle\nsis\WaterLite_2.2.0_x64-setup.exe' 'dist\WaterLite-Tauri-Setup-2.2.0.exe' -Force
+Copy-Item 'src-tauri\target\release\waterlite.exe' 'dist\WaterLite-Tauri-Portable-2.2.0.exe' -Force
 ```
-Output: `D:\Gemini_Apps\WaterLite\src-tauri\target\release\bundle\nsis\WaterLite_2.1.0_x64-setup.exe` (copied to `dist\WaterLite-Tauri-Setup-2.1.0.exe`).
-
-### Rebuild Windows `.exe` Installer Locally
-```powershell
-Set-Location 'D:\Gemini_Apps\WaterLite'
-$env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-npm run build:win
-```
-Output: `D:\Gemini_Apps\WaterLite\dist\WaterLite-Setup-2.0.0.exe`
+*(Legacy Electron `npm run build:win` is NOT needed unless explicitly requested by the user.)*
 
 ### Local Git Commit Only (Remember: DO NOT push unless user asks!)
 ```powershell
@@ -158,8 +152,8 @@ git -c user.name="WaterLite" -c user.email="waterlite@local" commit -m "Describe
 
 ## 7. Good Candidate Next Features (If User Requests)
 
-1. **EPANET `.inp` Importer** (complementing the existing `.INP` exporter).
-2. **Auto-Diameter / Pipe Sizing Assistant** (automatically size pipes to keep velocity within `0.6–2.0 m/s` and pressure `>= minPressure`).
-3. **Gravity Sewer / Manning's Equation Mode** (ideal for drawings like `Pandeypur_2B2C.dxf` that already have `MH-`, `GL`, `IL`, `Depth`, and `Slope`).
-4. **BOQ / Cost Estimate Table** (length summary grouped by Pipe Diameter & Material `HDPE/DI/PVC` with CSV/Excel export).
-5. **Tauri v2 Packaging (`~10 MB` `.exe`)** if the user later wants an even smaller Windows installer.
+1. **BOQ / Cost Estimate Table** (length summary grouped by Pipe Diameter & Material `HDPE/DI/PVC/RCC` with unit rates & CSV/Excel export).
+2. **Longitudinal Profile (L-Section) Viewer & DXF Export** (GL, IL, HGL, Depth, Slope profile along any selected pipe path — huge for UPJN/AMRUT sewer & water DPR submissions).
+3. **DMA / Zone Pressure & Demand Manager** (color-coded District Metered Areas with per-zone MLD demand & OHT assignment).
+4. **Water Quality / Chlorine Residual Decay Modeling** (age & chlorine concentration across 24h EPS).
+5. **PDF Hydraulic Design Report Generator** (one-click formatted engineering report with summary KPIs, map snapshot & tables).
