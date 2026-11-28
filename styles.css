@@ -205,6 +205,209 @@ body {
 
 .btn-dxf:hover { background: #dcfce7; }
 
+.export-pill-group {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.export-pill-group button {
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  padding: 5px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.export-pill-group button:last-child { border-right: none; }
+.export-pill-group button:hover { background: var(--primary-soft); color: var(--primary-hover); }
+
+.mc-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+}
+
+.map-opacity-slider {
+  width: 58px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.btn-georef {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-georef:hover { background: #dbeafe; }
+
+.geo-status-badge {
+  position: absolute;
+  bottom: 44px;
+  right: 12px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  pointer-events: none;
+}
+
+/* Interactive FlexTable Drawer Enhancements */
+.drawer.maximized {
+  height: 54vh;
+}
+
+.drawer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.table-search {
+  width: 145px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.table-search:focus { border-color: var(--primary); }
+
+.flex-table th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+.flex-table th.sortable:hover {
+  color: var(--primary);
+  background: #f1f5f9;
+}
+
+.flex-table input.cell-edit, .flex-table select.cell-edit {
+  width: 72px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.flex-table input.cell-edit.wide { width: 92px; font-family: var(--font); }
+.flex-table select.cell-edit { width: 70px; font-family: var(--font); }
+
+.flex-table input.cell-edit:hover, .flex-table select.cell-edit:hover {
+  border-color: var(--border-strong);
+  background: #fff;
+}
+
+.flex-table input.cell-edit:focus, .flex-table select.cell-edit:focus {
+  border-color: var(--primary);
+  background: #fff;
+  outline: none;
+}
+
+.table-totals-bar {
+  position: sticky;
+  bottom: 0;
+  background: #f0f9ff;
+  border-top: 1px solid #bae6fd;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: #0c4a6e;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+/* Georeferencing Modal */
+.geo-modal-card {
+  width: 600px;
+  max-width: 95vw;
+}
+
+.geo-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.geo-tab {
+  border: none;
+  background: transparent;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.geo-tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.geo-pane { padding: 4px 0; }
+
+.geo-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.geo-grid-3 {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 8px;
+}
+
+.geo-grid-2 label, .geo-grid-3 label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.geo-grid-2 input, .geo-grid-2 select, .geo-grid-3 input, .geo-grid-3 select {
+  padding: 5px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: var(--mono);
+  background: #fff;
+}
+
+.geo-grid-2 select, .geo-grid-3 select { font-family: var(--font); }
+
+.geo-summary-info {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: #334155;
+}
+
 .status-pill {
   font-size: 11.5px;
   font-weight: 600;

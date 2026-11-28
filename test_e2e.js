@@ -112,7 +112,7 @@ const toolBtns = ['select', 'junction', 'reservoir', 'tank', 'pipe', 'pump', 'va
   b.dataset.tool = tool;
   return b;
 });
-const drawerTabs = ['nodes', 'links', 'alerts'].map((tab) => {
+const drawerTabs = ['nodes', 'links', 'assets', 'alerts'].map((tab) => {
   const b = makeEl('tab_' + tab, 'button');
   b.dataset.tab = tab;
   return b;
@@ -152,7 +152,7 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 
 const ctx = vm.createContext(sandbox);
-['i18n.js', 'solver.js', 'dxf_importer.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+['i18n.js', 'geo.js', 'solver.js', 'export_gis.js', 'dxf_importer.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
 });
 
@@ -231,10 +231,18 @@ assert.strictEqual(savedBlobs.length, 2);
 assert.strictEqual(savedBlobs[1].type, 'text/csv');
 assert(savedBlobs[1].parts.join('').includes('NODES') && savedBlobs[1].parts.join('').includes('LINKS'));
 
+elements.exportDxfBtn.dispatch('click');
+assert.strictEqual(savedBlobs.length, 3);
+assert(savedBlobs[2].parts.join('').includes('WL_PIPES'), 'Export DXF produced valid DXF');
+
+elements.exportKmlBtn.dispatch('click');
+assert.strictEqual(savedBlobs.length, 4);
+assert(savedBlobs[3].parts.join('').includes('<kml'), 'Export KML produced valid KML');
+
 elements.openFileInput.files = [{ _text: savedJsonText }];
 elements.openFileInput.dispatch('change');
 assert.strictEqual(alerts.length, 0, 'Open JSON should succeed without error alerts');
-console.log('  [PASS] 6. Save JSON, Export CSV, and Open JSON roundtrip');
+console.log('  [PASS] 6. Save JSON, Export CSV / DXF / KML, and Open JSON roundtrip');
 
 // 7. Full Drawing workflow from Empty Canvas + Compute + Undo/Redo + Delete + HI/EN + Display modes
 elements.simModeSelect.value = 'steady';

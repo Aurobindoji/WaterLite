@@ -29,10 +29,15 @@
     display: {
       nodeColor: 'pressure',
       pipeColor: 'velocity',
+      bgMap: 'none',
+      mapOpacity: 0.75,
       showArrows: true,
       showLabels: true
     },
     drawerTab: 'nodes',
+    tableSearch: '',
+    tableSort: { col: null, dir: 1 },
+    geoTab: 'utm',
     history: [],
     future: [],
     draftPattern: null
@@ -51,6 +56,10 @@
   const langToggleBtn = document.getElementById('langToggleBtn');
   const nodeColorMode = document.getElementById('nodeColorMode');
   const pipeColorMode = document.getElementById('pipeColorMode');
+  const bgMapSelect = document.getElementById('bgMapSelect');
+  const bgMapOpacity = document.getElementById('bgMapOpacity');
+  const georefBtn = document.getElementById('georefBtn');
+  const geoStatusBadge = document.getElementById('geoStatusBadge');
   const showArrowsChk = document.getElementById('showArrows');
   const showLabelsChk = document.getElementById('showLabels');
   const canvasHint = document.getElementById('canvasHint');
@@ -65,6 +74,9 @@
   const drawerBody = document.getElementById('drawerBody');
   const drawerSummary = document.getElementById('drawerSummary');
   const toggleDrawerBtn = document.getElementById('toggleDrawerBtn');
+  const expandDrawerBtn = document.getElementById('expandDrawerBtn');
+  const tableSearchInput = document.getElementById('tableSearchInput');
+  const tableExportCsvBtn = document.getElementById('tableExportCsvBtn');
   const alertCountBadge = document.getElementById('alertCountBadge');
   const undoBtn = document.getElementById('undoBtn');
   const redoBtn = document.getElementById('redoBtn');
@@ -72,6 +84,8 @@
   const patternPresetSelect = document.getElementById('patternPresetSelect');
   const patternPreviewSvg = document.getElementById('patternPreviewSvg');
   const patternGrid = document.getElementById('patternGrid');
+  const geoModal = document.getElementById('geoModal');
+  const geoSummaryInfo = document.getElementById('geoSummaryInfo');
 
   // --- Localization ---
   function t(key) {
@@ -582,13 +596,138 @@
     renderCanvas();
   }
 
+  // --- Georeference & Live Basemap Tile Engine ---
+  const tileCache = new Map();
+  const MAX_TILE_CACHE = 240;
+
+  function ensureGeo() {
+    if (!state.network || !window.WaterLiteGeo) return null;
+    if (!state.network.geo || !state.network.geo.enabled) {
+      state.network.geo = window.WaterLiteGeo.createDefaultGeo(state.network);
+    }
+    return state.network.geo;
+  }
+
+  function getCachedTile(basemapId, z, x, y) {
+    const key = `${basemapId}/${z}/${x}/${y}`;
+    const existing = tileCache.get(key);
+    if (existing) return existing;
+
+    const url = window.WaterLiteGeo.getTileUrl(basemapId, z, x, y);
+    if (!url || typeof Image === 'undefined') return null;
+
+    if (tileCache.size >= MAX_TILE_CACHE) {
+      const oldestKey = tileCache.keys().next().value;
+      tileCache.delete(oldestKey);
+    }
+
+    const entry = { img: new Image(), loaded: false, error: false };
+    entry.img.onload = () => {
+      entry.loaded = true;
+      renderCanvas();
+    };
+    entry.img.onerror = () => { entry.error = true; };
+    entry.img.src = url;
+    tileCache.set(key, entry);
+    return entry;
+  }
+
+  function drawBasemapTiles(W, H) {
+    const bmId = state.display.bgMap;
+    if (!bmId || bmId === 'none' || !window.WaterLiteGeo || !state.network) return false;
+    const bm = window.WaterLiteGeo.BASEMAPS[bmId];
+    if (!bm || !bm.url) return false;
+    const geo = ensureGeo();
+    if (!geo) return false;
+
+    const Geo = window.WaterLiteGeo;
+    const invZ = 1 / state.view.zoom;
+    const cornersW = [
+      screenToWorld(0, 0),
+      screenToWorld(W, 0),
+      screenToWorld(0, H),
+      screenToWorld(W, H)
+    ];
+    const cornersG = cornersW.map((c) => Geo.canvasToGeo(c.x, c.y, geo)).filter(Boolean);
+    if (cornersG.length < 4) return false;
+
+    let minMx = Infinity, maxMx = -Infinity, minMy = Infinity, maxMy = -Infinity;
+    cornersG.forEach((g) => {
+      if (g.mx < minMx) minMx = g.mx; if (g.mx > maxMx) maxMx = g.mx;
+      if (g.my < minMy) minMy = g.my; if (g.my > maxMy) maxMy = g.my;
+    });
+
+    const mercSpanX = Math.max(maxMx - minMx, 1);
+    const mercPerScreenPx = mercSpanX / Math.max(W, 1);
+    const rawZ = Math.round(Math.log2((2 * 20037508.342789244) / (256 * mercPerScreenPx)));
+    const z = Math.max(2, Math.min(bm.maxZoom || 19, rawZ));
+
+    const tTL = Geo.mercatorToTileXY(minMx, maxMy, z);
+    const tBR = Geo.mercatorToTileXY(maxMx, minMy, z);
+    const maxTiles = 64;
+    const count = (tBR.x - tTL.x + 1) * (tBR.y - tTL.y + 1);
+    if (count > maxTiles) return false;
+
+    ctx.save();
+    ctx.globalAlpha = state.display.mapOpacity ?? 0.75;
+
+    for (let tx = tTL.x; tx <= tBR.x; tx++) {
+      for (let ty = tTL.y; ty <= tBR.y; ty++) {
+        const entry = getCachedTile(bmId, z, tx, ty);
+        if (!entry || !entry.loaded) continue;
+        const tb = Geo.tileBoundsMercator(tx, ty, z);
+        const cTL = Geo.mercatorToCanvas(tb.minX, tb.maxY, geo);
+        const cTR = Geo.mercatorToCanvas(tb.maxX, tb.maxY, geo);
+        const cBL = Geo.mercatorToCanvas(tb.minX, tb.minY, geo);
+        if (!cTL || !cTR || !cBL) continue;
+
+        const sTL = { x: cTL.x * state.view.zoom + state.view.x, y: cTL.y * state.view.zoom + state.view.y };
+        const sTR = { x: cTR.x * state.view.zoom + state.view.x, y: cTR.y * state.view.zoom + state.view.y };
+        const sBL = { x: cBL.x * state.view.zoom + state.view.x, y: cBL.y * state.view.zoom + state.view.y };
+
+        // Exact affine tile warp (handles both straight & rotated/2-point georeferencing cleanly!)
+        const a = (sTR.x - sTL.x) / 256;
+        const b = (sTR.y - sTL.y) / 256;
+        const c = (sBL.x - sTL.x) / 256;
+        const d = (sBL.y - sTL.y) / 256;
+        ctx.save();
+        ctx.transform(a, b, c, d, sTL.x, sTL.y);
+        ctx.drawImage(entry.img, 0, 0, 256.5, 256.5);
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+    return true;
+  }
+
+  function updateGeoStatusBadge(wx, wy) {
+    if (!state.network || !window.WaterLiteGeo) return;
+    const hasMap = state.display.bgMap && state.display.bgMap !== 'none';
+    const hasGeo = state.network.geo && state.network.geo.enabled;
+    if (!hasMap && !hasGeo) {
+      geoStatusBadge.classList.add('hidden');
+      return;
+    }
+    const geo = ensureGeo();
+    const g = geo ? window.WaterLiteGeo.canvasToGeo(wx, wy, geo) : null;
+    const bm = window.WaterLiteGeo.BASEMAPS[state.display.bgMap];
+    const parts = [];
+    if (g) parts.push(`${g.lat.toFixed(5)}°N, ${g.lng.toFixed(5)}°E`);
+    if (geo && geo.mode === 'utm') parts.push(`UTM ${geo.zone}${geo.hemi}`);
+    if (bm && bm.attribution) parts.push(bm.attribution);
+    geoStatusBadge.textContent = parts.join('  |  ');
+    geoStatusBadge.classList.remove('hidden');
+  }
+
   let _renderVisNodes = 0;
   let _renderVisLinks = 0;
 
   function renderCanvas() {
     const rect = canvasWrap.getBoundingClientRect();
     ctx.clearRect(0, 0, rect.width, rect.height);
-    drawGrid(rect.width, rect.height);
+    const drewMap = drawBasemapTiles(rect.width, rect.height);
+    if (!drewMap) drawGrid(rect.width, rect.height);
     if (!state.network) return;
 
     const invZ = 1 / state.view.zoom;
@@ -1418,44 +1557,131 @@
     });
   }
 
-  // --- Bottom FlexTable Drawer ---
+  // --- Bottom FlexTable Drawer (Interactive Junction Table, Pipe Table, Assets & Alerts) ---
+  function zoomToElement(kind, id) {
+    const rect = canvasWrap.getBoundingClientRect();
+    let tx = null, ty = null;
+    if (kind === 'node') {
+      const n = getNode(id);
+      if (n) { tx = n.x; ty = n.y; }
+    } else {
+      const l = getLink(id);
+      if (l) {
+        const a = getNode(l.from), b = getNode(l.to);
+        if (a && b) {
+          const mid = getPolylineMidAndAngle(getLinkPoints(l, a, b));
+          tx = mid.x; ty = mid.y;
+        }
+      }
+    }
+    if (tx === null) return;
+    if (state.view.zoom < 0.8) state.view.zoom = Math.min(Math.max(state.view.zoom * 3, 1.0), 4.0);
+    state.view.x = rect.width / 2 - tx * state.view.zoom;
+    state.view.y = rect.height / 2 - ty * state.view.zoom;
+    zoomLabel.textContent = Math.round(state.view.zoom * 100) + '%';
+    renderCanvas();
+  }
+
   function openDrawer(tab) {
-    if (tab) state.drawerTab = tab;
+    if (tab) {
+      if (state.drawerTab !== tab) state.tableSort = { col: null, dir: 1 };
+      state.drawerTab = tab;
+    }
     resultsDrawer.classList.remove('collapsed');
     toggleDrawerBtn.textContent = '▼';
     document.querySelectorAll('.drawer-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === state.drawerTab);
     });
+    const showTools = state.drawerTab === 'nodes' || state.drawerTab === 'links' || state.drawerTab === 'assets';
+    tableSearchInput.classList.toggle('hidden', !showTools);
+    tableExportCsvBtn.classList.toggle('hidden', !showTools);
+    tableSearchInput.placeholder = t('searchTable');
     renderDrawer();
     setTimeout(resizeCanvas, 170);
   }
 
   function toggleDrawer() {
     const collapsed = resultsDrawer.classList.toggle('collapsed');
+    if (collapsed) resultsDrawer.classList.remove('maximized');
     toggleDrawerBtn.textContent = collapsed ? '▲' : '▼';
+    tableSearchInput.classList.toggle('hidden', collapsed || state.drawerTab === 'alerts');
+    tableExportCsvBtn.classList.toggle('hidden', collapsed || state.drawerTab === 'alerts');
     if (!collapsed) renderDrawer();
     setTimeout(resizeCanvas, 170);
   }
 
+  function sortItems(items, getter) {
+    if (!state.tableSort.col) return items;
+    const dir = state.tableSort.dir;
+    return items.slice().sort((a, b) => {
+      const va = getter(a, state.tableSort.col);
+      const vb = getter(b, state.tableSort.col);
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va ?? '').localeCompare(String(vb ?? ''), undefined, { numeric: true }) * dir;
+    });
+  }
+
+  function sortArrow(col) {
+    if (state.tableSort.col !== col) return '';
+    return state.tableSort.dir > 0 ? ' ▲' : ' ▼';
+  }
+
   function renderDrawer() {
+    const q = (state.tableSearch || '').trim().toLowerCase();
+    const hasGeo = state.network.geo && state.network.geo.enabled && window.WaterLiteGeo;
+
     if (state.drawerTab === 'nodes') {
-      const hasGlSrc = state.network.nodes.some((n) => n.glSource);
-      const totalN = state.network.nodes.length;
-      const sliceN = state.network.nodes.slice(0, 300);
+      // Dedicated Junction Table (with inline editing, search, sort, Lat/Lng, GL Source & Totals)
+      const junctions = state.network.nodes.filter((n) => n.type === 'junction');
+      const hasGlSrc = junctions.some((n) => n.glSource);
+      const hasIl = junctions.some((n) => n.il !== null && n.il !== undefined);
+
+      let filtered = junctions.filter((n) => {
+        if (!q) return true;
+        const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
+        return (n.label || '').toLowerCase().includes(q)
+          || (n.glSource || '').toLowerCase().includes(q)
+          || (r && r.status && r.status.toLowerCase().includes(q));
+      });
+
+      filtered = sortItems(filtered, (n, col) => {
+        const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
+        if (col === 'label') return n.label;
+        if (col === 'elev') return Number(n.elevation || 0);
+        if (col === 'demand') return Number(n.demand || 0);
+        if (col === 'hgl') return r && r.connected ? r.head : -1e9;
+        if (col === 'press') return r && r.connected ? r.pressure : -1e9;
+        if (col === 'glSrc') return n.glSource || '';
+        return n.label;
+      });
+
+      let totDemand = 0, minP = Infinity, maxP = -Infinity;
+      filtered.forEach((n) => {
+        totDemand += Number(n.demand || 0);
+        const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
+        if (r && r.connected && r.pressure !== null) {
+          if (r.pressure < minP) minP = r.pressure;
+          if (r.pressure > maxP) maxP = r.pressure;
+        }
+      });
+
+      const sliceN = filtered.slice(0, 300);
       const rows = sliceN.map((n) => {
         const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
         const sel = state.selected && state.selected.kind === 'node' && state.selected.id === n.id;
         const glTagCls = (n.glSource === 'default' || n.glSource === 'missing') ? 'negative'
           : (n.glSource === 'pipe-interp' || n.glSource === 'idw') ? 'active' : 'ok';
+        const ll = hasGeo ? window.WaterLiteGeo.canvasToGeo(n.x, n.y, state.network.geo) : null;
         return `
           <tr data-kind="node" data-id="${n.id}" class="${sel ? 'selected-row' : ''}">
-            <td class="text-col">${n.label}</td>
-            <td class="text-col">${n.type}</td>
-            <td>${fmt(n.elevation, 1)}</td>
+            <td><input class="cell-edit wide" data-edit="label" value="${n.label}" /></td>
+            <td><input class="cell-edit" type="number" step="0.1" data-edit="elevation" value="${fmt(n.elevation, 2)}" /></td>
             ${hasGlSrc ? `<td>${n.glSource ? `<span class="tag ${glTagCls}">${n.glSource}</span>` : '—'}</td>` : ''}
-            <td>${r && r.connected ? (n.type === 'junction' ? fmt(r.demand, 1) : fmt(-r.demand, 1) + ' (sup)') : fmt(n.demand, 1)}</td>
+            ${hasIl ? `<td>${n.il !== null && n.il !== undefined ? fmt(n.il, 2) : '—'}</td>` : ''}
+            <td><input class="cell-edit" type="number" step="0.1" data-edit="demand" value="${fmt(n.demand, 2)}" /></td>
             <td>${r && r.connected ? fmt(r.head, 2) : '—'}</td>
             <td>${r && r.connected ? fmt(r.pressure, 2) : '—'}</td>
+            ${hasGeo ? `<td>${ll ? `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}` : '—'}</td>` : ''}
             <td>${r ? `<span class="tag ${r.status}">${r.status}</span>` : '—'}</td>
           </tr>
         `;
@@ -1465,35 +1691,86 @@
         <table class="flex-table">
           <thead>
             <tr>
-              <th>${t('colLabel')}</th><th>${t('colType')}</th><th>${t('colElev')}</th>${hasGlSrc ? `<th>${t('dxfGlSource')}</th>` : ''}<th>${t('colDemand')}</th>
-              <th>${t('colHgl')}</th><th>${t('colPress')}</th><th>${t('colStatus')}</th>
+              <th class="sortable" data-sort="label">${t('colLabel')}${sortArrow('label')}</th>
+              <th class="sortable" data-sort="elev">${t('colElev')}${sortArrow('elev')}</th>
+              ${hasGlSrc ? `<th class="sortable" data-sort="glSrc">${t('dxfGlSource')}${sortArrow('glSrc')}</th>` : ''}
+              ${hasIl ? `<th>IL (m)</th>` : ''}
+              <th class="sortable" data-sort="demand">${t('colDemand')}${sortArrow('demand')}</th>
+              <th class="sortable" data-sort="hgl">${t('colHgl')}${sortArrow('hgl')}</th>
+              <th class="sortable" data-sort="press">${t('colPress')}${sortArrow('press')}</th>
+              ${hasGeo ? `<th>Lat, Lng</th>` : ''}
+              <th>${t('colStatus')}</th>
             </tr>
           </thead>
-          <tbody>${rows || `<tr><td colspan="${hasGlSrc ? 8 : 7}" class="text-col">${t('noNodes')}</td></tr>`}</tbody>
+          <tbody>${rows || `<tr><td colspan="9" class="text-col">${t('noNodes')}</td></tr>`}</tbody>
         </table>
+        <div class="table-totals-bar">
+          <span>Junctions: <b>${filtered.length.toLocaleString()}</b>${filtered.length > 300 ? ' (showing 300)' : ''}</span>
+          <span>Total Base Demand: <b>${fmt(totDemand, 2)} L/s</b></span>
+          ${minP !== Infinity ? `<span>Pressure Range: <b>${fmt(minP, 2)} – ${fmt(maxP, 2)} m</b></span>` : ''}
+        </div>
       `;
     } else if (state.drawerTab === 'links') {
-      const sliceL = state.network.links.slice(0, 300);
+      // Dedicated Pipe Table (with inline editing, search, sort, material, velocity, headloss & Totals)
+      const pipes = state.network.links.filter((l) => l.type === 'pipe');
+      const hasMat = pipes.some((l) => l.material);
+
+      let filtered = pipes.filter((l) => {
+        if (!q) return true;
+        const n1 = getNode(l.from), n2 = getNode(l.to);
+        const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
+        return (l.label || '').toLowerCase().includes(q)
+          || (l.material || '').toLowerCase().includes(q)
+          || (n1 && n1.label.toLowerCase().includes(q))
+          || (n2 && n2.label.toLowerCase().includes(q))
+          || (r && r.status && r.status.toLowerCase().includes(q));
+      });
+
+      filtered = sortItems(filtered, (l, col) => {
+        const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
+        if (col === 'label') return l.label;
+        if (col === 'len') return Number(l.length || 0);
+        if (col === 'dia') return Number(l.diameter || 0);
+        if (col === 'c') return Number(l.roughness || 130);
+        if (col === 'flow') return r && r.active ? Math.abs(r.flowLps) : -1;
+        if (col === 'vel') return r && r.active ? r.velocity : -1;
+        if (col === 'hl') return r && r.active ? r.headloss : -1;
+        return l.label;
+      });
+
+      let totLen = 0, maxV = 0, totHl = 0;
+      filtered.forEach((l) => {
+        totLen += Number(l.length || 0);
+        const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
+        if (r && r.active) {
+          if (r.velocity > maxV) maxV = r.velocity;
+          totHl += r.headloss;
+        }
+      });
+
+      const sliceL = filtered.slice(0, 300);
       const rows = sliceL.map((l) => {
         const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
-        const n1 = getNode(l.from);
-        const n2 = getNode(l.to);
+        const n1 = getNode(l.from), n2 = getNode(l.to);
         const sel = state.selected && state.selected.kind === 'link' && state.selected.id === l.id;
-        const spec = l.type === 'pipe'
-          ? `${l.length} m / Ø${l.diameter}`
-          : l.type === 'valve'
-          ? `${l.valveType} = ${l.setting}${l.valveType === 'PRV' ? 'm' : 'L/s'}`
-          : `H=${l.designHead}m Q=${l.designFlow}`;
         return `
           <tr data-kind="link" data-id="${l.id}" class="${sel ? 'selected-row' : ''}">
-            <td class="text-col">${l.label}</td>
-            <td class="text-col">${l.type === 'valve' ? l.valveType : l.type}</td>
+            <td><input class="cell-edit wide" data-edit="label" value="${l.label}" /></td>
             <td class="text-col">${n1 ? n1.label : '?'} → ${n2 ? n2.label : '?'}</td>
-            <td>${spec}</td>
+            <td><input class="cell-edit" type="number" step="1" min="0.5" data-edit="length" value="${fmt(l.length, 1)}" /></td>
+            <td><input class="cell-edit" type="number" step="10" min="10" data-edit="diameter" value="${l.diameter}" /></td>
+            ${hasMat ? `<td class="text-col">${l.material || '—'}</td>` : ''}
+            <td><input class="cell-edit" type="number" step="5" min="20" max="160" data-edit="roughness" value="${l.roughness ?? 130}" /></td>
             <td>${r && r.active ? fmt(Math.abs(r.flowLps), 2) : '0.00'}</td>
-            <td>${r && r.active && l.type !== 'pump' ? fmt(r.velocity, 2) : '—'}</td>
-            <td>${r && r.active ? (l.type === 'pump' ? `+${fmt(r.pumpHead, 2)}` : fmt(r.headloss, 2)) : '—'}</td>
-            <td>${r ? `<span class="tag ${r.status}">${r.valveState || r.status}</span>` : l.status}</td>
+            <td>${r && r.active ? fmt(r.velocity, 2) : '—'}</td>
+            <td>${r && r.active ? fmt(r.headloss, 2) : '—'}</td>
+            <td>${r && r.active ? fmt(r.unitHeadloss, 2) : '—'}</td>
+            <td>
+              <select class="cell-edit" data-edit="status">
+                <option value="open" ${l.status !== 'closed' ? 'selected' : ''}>Open</option>
+                <option value="closed" ${l.status === 'closed' ? 'selected' : ''}>Closed</option>
+              </select>
+            </td>
           </tr>
         `;
       }).join('');
@@ -1502,11 +1779,73 @@
         <table class="flex-table">
           <thead>
             <tr>
-              <th>${t('colLabel')}</th><th>${t('colType')}</th><th>${t('colNodes')}</th><th>${t('colSpecs')}</th>
-              <th>${t('colFlow')}</th><th>${t('colVel')}</th><th>${t('colHeadDelta')}</th><th>${t('colStatus')}</th>
+              <th class="sortable" data-sort="label">${t('colLabel')}${sortArrow('label')}</th>
+              <th>${t('colNodes')}</th>
+              <th class="sortable" data-sort="len">Len (m)${sortArrow('len')}</th>
+              <th class="sortable" data-sort="dia">Dia (mm)${sortArrow('dia')}</th>
+              ${hasMat ? `<th>${t('dxfMaterial')}</th>` : ''}
+              <th class="sortable" data-sort="c">C${sortArrow('c')}</th>
+              <th class="sortable" data-sort="flow">${t('colFlow')}${sortArrow('flow')}</th>
+              <th class="sortable" data-sort="vel">${t('colVel')}${sortArrow('vel')}</th>
+              <th class="sortable" data-sort="hl">Loss (m)${sortArrow('hl')}</th>
+              <th>m/km</th>
+              <th>${t('colStatus')}</th>
             </tr>
           </thead>
-          <tbody>${rows || `<tr><td colspan="8" class="text-col">${t('noLinks')}</td></tr>`}</tbody>
+          <tbody>${rows || `<tr><td colspan="11" class="text-col">${t('noLinks')}</td></tr>`}</tbody>
+        </table>
+        <div class="table-totals-bar">
+          <span>Pipes: <b>${filtered.length.toLocaleString()}</b>${filtered.length > 300 ? ' (showing 300)' : ''}</span>
+          <span>Total Length: <b>${(totLen / 1000).toFixed(3)} km</b> (${fmt(totLen, 1)} m)</span>
+          <span>Max Velocity: <b>${fmt(maxV, 2)} m/s</b></span>
+        </div>
+      `;
+    } else if (state.drawerTab === 'assets') {
+      // Dedicated Sources (Reservoirs/Tanks), Pumps & PRV/FCV Valves Table
+      const sources = state.network.nodes.filter((n) => n.type !== 'junction');
+      const eqLinks = state.network.links.filter((l) => l.type !== 'pipe');
+      const rows = [];
+      sources.forEach((n) => {
+        if (q && !(n.label || '').toLowerCase().includes(q) && !n.type.includes(q)) return;
+        const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
+        const sel = state.selected && state.selected.kind === 'node' && state.selected.id === n.id;
+        rows.push(`
+          <tr data-kind="node" data-id="${n.id}" class="${sel ? 'selected-row' : ''}">
+            <td class="text-col">${n.label}</td>
+            <td class="text-col">${n.type}</td>
+            <td>${n.type === 'reservoir' ? `H=${fmt(n.head, 1)}m` : `Elev=${fmt(n.elevation, 1)}m, L=${fmt(n.initialLevel, 1)}m`}</td>
+            <td>${r && r.connected ? fmt(-r.demand, 2) + ' L/s' : '—'}</td>
+            <td>${r && r.connected ? fmt(r.head, 2) + ' m' : '—'}</td>
+            <td>${r ? `<span class="tag ${r.status}">${r.status}</span>` : '—'}</td>
+          </tr>
+        `);
+      });
+      eqLinks.forEach((l) => {
+        if (q && !(l.label || '').toLowerCase().includes(q) && !l.type.includes(q)) return;
+        const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
+        const n1 = getNode(l.from), n2 = getNode(l.to);
+        const sel = state.selected && state.selected.kind === 'link' && state.selected.id === l.id;
+        const spec = l.type === 'valve'
+          ? `${l.valveType} = ${l.setting}${l.valveType === 'PRV' ? 'm' : 'L/s'}`
+          : `Hd=${l.designHead}m, Qd=${l.designFlow}L/s`;
+        rows.push(`
+          <tr data-kind="link" data-id="${l.id}" class="${sel ? 'selected-row' : ''}">
+            <td class="text-col">${l.label} (${n1 ? n1.label : '?'}→${n2 ? n2.label : '?'})</td>
+            <td class="text-col">${l.type === 'valve' ? l.valveType : l.type}</td>
+            <td>${spec}</td>
+            <td>${r && r.active ? fmt(Math.abs(r.flowLps), 2) + ' L/s' : '0.00 L/s'}</td>
+            <td>${r && r.active ? (l.type === 'pump' ? `+${fmt(r.pumpHead, 2)} m (${fmt(r.powerKw, 1)} kW)` : `-${fmt(r.headloss, 2)} m`) : '—'}</td>
+            <td>${r ? `<span class="tag ${r.status}">${r.valveState || r.status}</span>` : l.status}</td>
+          </tr>
+        `);
+      });
+
+      drawerBody.innerHTML = `
+        <table class="flex-table">
+          <thead>
+            <tr><th>${t('colLabel')}</th><th>${t('colType')}</th><th>${t('colSpecs')}</th><th>${t('colFlow')}</th><th>Head / Power</th><th>${t('colStatus')}</th></tr>
+          </thead>
+          <tbody>${rows.join('') || `<tr><td colspan="6" class="text-col">—</td></tr>`}</tbody>
         </table>
       `;
     } else {
@@ -1526,12 +1865,83 @@
       drawerBody.innerHTML = `<div class="alerts-list">${items.join('')}</div>`;
     }
 
-    drawerBody.querySelectorAll('tr[data-id]').forEach((row) => {
-      row.addEventListener('click', () => {
-        state.selected = { kind: row.dataset.kind, id: row.dataset.id };
-        renderAll();
+    // Bind column sorting
+    drawerBody.querySelectorAll('th.sortable').forEach((th) => {
+      th.addEventListener('click', () => {
+        const col = th.dataset.sort;
+        if (state.tableSort.col === col) state.tableSort.dir *= -1;
+        else state.tableSort = { col, dir: 1 };
+        renderDrawer();
       });
     });
+
+    // Bind row selection + zoom-to-element + inline Excel-style cell editing
+    drawerBody.querySelectorAll('tr[data-id]').forEach((row) => {
+      const kind = row.dataset.kind;
+      const id = row.dataset.id;
+      row.addEventListener('click', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+        state.selected = { kind, id };
+        zoomToElement(kind, id);
+        renderAll();
+      });
+      row.querySelectorAll('[data-edit]').forEach((inp) => {
+        inp.addEventListener('change', (e) => {
+          const item = kind === 'node' ? getNode(id) : getLink(id);
+          if (!item) return;
+          pushHistory();
+          const prop = inp.dataset.edit;
+          if (inp.type === 'number') {
+            const v = parseFloat(e.target.value);
+            if (!Number.isNaN(v)) item[prop] = v;
+          } else {
+            item[prop] = e.target.value;
+          }
+          if (state.results) runSimulation(); else renderAll();
+        });
+      });
+    });
+  }
+
+  function exportActiveTableCsv() {
+    if (!state.network) return;
+    const geo = state.network.geo && state.network.geo.enabled ? state.network.geo : null;
+    const lines = [];
+    let fname = 'waterlite-table.csv';
+    if (state.drawerTab === 'nodes') {
+      fname = 'waterlite-junction-table.csv';
+      lines.push('Label,Elevation_m,GL_Source,IL_m,Demand_Lps,HGL_m,Pressure_m,Lat,Lng,Status');
+      state.network.nodes.filter((n) => n.type === 'junction').forEach((n) => {
+        const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
+        const ll = geo && window.WaterLiteGeo ? window.WaterLiteGeo.canvasToGeo(n.x, n.y, geo) : null;
+        lines.push([
+          `"${n.label}"`, fmt(n.elevation, 2), n.glSource || '', n.il ?? '',
+          fmt(n.demand, 2), r && r.connected ? fmt(r.head, 2) : '', r && r.connected ? fmt(r.pressure, 2) : '',
+          ll ? ll.lat.toFixed(6) : '', ll ? ll.lng.toFixed(6) : '', r ? r.status : ''
+        ].join(','));
+      });
+    } else if (state.drawerTab === 'links') {
+      fname = 'waterlite-pipe-table.csv';
+      lines.push('Label,From,To,Length_m,Dia_mm,Material,Roughness_C,Flow_Lps,Velocity_ms,Headloss_m,Gradient_m_km,Status');
+      state.network.links.filter((l) => l.type === 'pipe').forEach((l) => {
+        const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
+        const n1 = getNode(l.from), n2 = getNode(l.to);
+        lines.push([
+          `"${l.label}"`, `"${n1 ? n1.label : ''}"`, `"${n2 ? n2.label : ''}"`,
+          fmt(l.length, 2), l.diameter, l.material || '', l.roughness ?? 130,
+          r && r.active ? fmt(Math.abs(r.flowLps), 2) : '0', r && r.active ? fmt(r.velocity, 2) : '',
+          r && r.active ? fmt(r.headloss, 2) : '', r && r.active ? fmt(r.unitHeadloss, 2) : '', l.status
+        ].join(','));
+      });
+    } else {
+      exportCsv();
+      return;
+    }
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fname; a.click();
+    URL.revokeObjectURL(url);
   }
 
   function renderAll() {
@@ -1731,6 +2141,7 @@
     }
 
     if (e.target === canvas) {
+      updateGeoStatusBadge(w.x, w.y);
       const hit = hitTest(w.x, w.y);
       const changed = (!hit && state.hovered) || (hit && !state.hovered) || (hit && state.hovered && (hit.id !== state.hovered.id || hit.kind !== state.hovered.kind));
       if (changed || state.pendingLinkFrom) { state.hovered = hit; renderCanvas(); }
@@ -1759,6 +2170,179 @@
     state.view.zoom = nextZoom;
     zoomLabel.textContent = Math.round(nextZoom * 100) + '%';
     renderCanvas();
+  }
+
+  // --- Georeferencing Modal Controller ---
+  function populateGeoNodeDropdowns() {
+    const nodes = (state.network && state.network.nodes) || [];
+    const slice = nodes.slice(0, 200);
+    const nodeOpts = slice.map((n) => `<option value="${n.id}">${n.label} (${n.type})</option>`).join('');
+    document.getElementById('geoAnchorNode').innerHTML = `<option value="__center__">${t('geoCenter')}</option>` + nodeOpts;
+    document.getElementById('geoCp1Node').innerHTML = nodeOpts;
+    document.getElementById('geoCp2Node').innerHTML = nodeOpts;
+    if (slice.length >= 2) {
+      document.getElementById('geoCp1Node').value = slice[0].id;
+      document.getElementById('geoCp2Node').value = slice[slice.length - 1].id;
+    }
+  }
+
+  function switchGeoTab(tab) {
+    state.geoTab = tab;
+    document.querySelectorAll('.geo-tab').forEach((b) => b.classList.toggle('active', b.dataset.geotab === tab));
+    document.getElementById('geoPaneUtm').classList.toggle('hidden', tab !== 'utm');
+    document.getElementById('geoPaneAnchor').classList.toggle('hidden', tab !== 'anchor');
+    document.getElementById('geoPaneTwoPt').classList.toggle('hidden', tab !== 'twopoint');
+    updateGeoPreviewInfo();
+  }
+
+  function buildGeoFromModal() {
+    const Geo = window.WaterLiteGeo;
+    const prev = ensureGeo();
+    if (state.geoTab === 'utm') {
+      const customZ = parseInt(document.getElementById('geoUtmCustom').value, 10);
+      const zone = (customZ >= 1 && customZ <= 60) ? customZ : (parseInt(document.getElementById('geoUtmZone').value, 10) || 44);
+      const hemi = document.getElementById('geoUtmHemi').value || 'N';
+      return Object.assign({}, prev, {
+        enabled: true,
+        mode: 'utm',
+        zone,
+        hemi,
+        shiftEasting: parseFloat(document.getElementById('geoShiftE').value) || 0,
+        shiftNorthing: parseFloat(document.getElementById('geoShiftN').value) || 0,
+        rotationDeg: parseFloat(document.getElementById('geoUtmRot').value) || 0
+      });
+    }
+    if (state.geoTab === 'anchor') {
+      const nId = document.getElementById('geoAnchorNode').value;
+      const nd = nId === '__center__' ? null : getNode(nId);
+      const nodes = state.network.nodes || [];
+      const cx = nd ? nd.x : (nodes.length ? nodes.reduce((s, n) => s + n.x, 0) / nodes.length : 400);
+      const cy = nd ? nd.y : (nodes.length ? nodes.reduce((s, n) => s + n.y, 0) / nodes.length : 250);
+      const lat = parseFloat(document.getElementById('geoAnchorLat').value) || 25.3176;
+      const lng = parseFloat(document.getElementById('geoAnchorLng').value) || 82.9739;
+      const gridM = Math.max(1, parseFloat(document.getElementById('geoAnchorGridM').value) || 50);
+      return {
+        enabled: true,
+        mode: 'anchor',
+        anchorLat: lat,
+        anchorLng: lng,
+        canvasOriginX: cx,
+        canvasOriginY: cy,
+        metersPerCanvasPx: gridM / GRID_PX,
+        rotationDeg: parseFloat(document.getElementById('geoAnchorRot').value) || 0,
+        zone: Math.floor((lng + 180) / 6) + 1,
+        hemi: lat >= 0 ? 'N' : 'S',
+        shiftEasting: 0,
+        shiftNorthing: 0
+      };
+    }
+    // 2-Point Helmert Control Point Calibration
+    const n1 = getNode(document.getElementById('geoCp1Node').value);
+    const n2 = getNode(document.getElementById('geoCp2Node').value);
+    const lat1 = parseFloat(document.getElementById('geoCp1Lat').value);
+    const lng1 = parseFloat(document.getElementById('geoCp1Lng').value);
+    const lat2 = parseFloat(document.getElementById('geoCp2Lat').value);
+    const lng2 = parseFloat(document.getElementById('geoCp2Lng').value);
+    if (!n1 || !n2 || n1.id === n2.id || [lat1, lng1, lat2, lng2].some((v) => Number.isNaN(v))) return null;
+    return Geo.buildTwoPointGeo(n1.x, n1.y, lat1, lng1, n2.x, n2.y, lat2, lng2);
+  }
+
+  function updateGeoPreviewInfo() {
+    const g = buildGeoFromModal();
+    if (!g || !window.WaterLiteGeo) {
+      geoSummaryInfo.textContent = 'Enter two distinct nodes and valid Lat/Lng coordinates to calibrate.';
+      return;
+    }
+    const nodes = state.network.nodes || [];
+    const cx = nodes.length ? nodes.reduce((s, n) => s + n.x, 0) / nodes.length : 400;
+    const cy = nodes.length ? nodes.reduce((s, n) => s + n.y, 0) / nodes.length : 250;
+    const ctr = window.WaterLiteGeo.canvasToGeo(cx, cy, g);
+    geoSummaryInfo.textContent = ctr
+      ? `Center: ${ctr.lat.toFixed(6)}°N, ${ctr.lng.toFixed(6)}°E  |  UTM ${g.zone}${g.hemi} (E=${ctr.worldX.toFixed(1)}, N=${ctr.worldY.toFixed(1)})  |  Rot=${(g.rotationDeg || 0).toFixed(2)}°`
+      : 'Ready';
+  }
+
+  function openGeoModal() {
+    if (!state.network || !window.WaterLiteGeo) return;
+    const geo = ensureGeo();
+    populateGeoNodeDropdowns();
+
+    document.getElementById('geoUtmZone').value = String([42, 43, 44, 45, 46].includes(geo.zone) ? geo.zone : 44);
+    document.getElementById('geoUtmCustom').value = [42, 43, 44, 45, 46].includes(geo.zone) ? '' : String(geo.zone || '');
+    document.getElementById('geoUtmHemi').value = geo.hemi || 'N';
+    document.getElementById('geoShiftE').value = geo.shiftEasting || 0;
+    document.getElementById('geoShiftN').value = geo.shiftNorthing || 0;
+    document.getElementById('geoUtmRot').value = geo.rotationDeg || 0;
+
+    // Pre-fill 1-Point & 2-Point with current georeferenced coordinates
+    const nodes = state.network.nodes || [];
+    const cx = nodes.length ? nodes.reduce((s, n) => s + n.x, 0) / nodes.length : 400;
+    const cy = nodes.length ? nodes.reduce((s, n) => s + n.y, 0) / nodes.length : 250;
+    const ctr = window.WaterLiteGeo.canvasToGeo(cx, cy, geo);
+    if (ctr) {
+      document.getElementById('geoAnchorLat').value = ctr.lat.toFixed(6);
+      document.getElementById('geoAnchorLng').value = ctr.lng.toFixed(6);
+    }
+    document.getElementById('geoAnchorGridM').value = Math.round((geo.metersPerCanvasPx || 1.25) * GRID_PX);
+    document.getElementById('geoAnchorRot').value = (geo.rotationDeg || 0).toFixed(2);
+
+    if (nodes.length >= 2) {
+      const g1 = window.WaterLiteGeo.canvasToGeo(nodes[0].x, nodes[0].y, geo);
+      const g2 = window.WaterLiteGeo.canvasToGeo(nodes[nodes.length - 1].x, nodes[nodes.length - 1].y, geo);
+      if (g1 && g2) {
+        document.getElementById('geoCp1Lat').value = g1.lat.toFixed(6);
+        document.getElementById('geoCp1Lng').value = g1.lng.toFixed(6);
+        document.getElementById('geoCp2Lat').value = g2.lat.toFixed(6);
+        document.getElementById('geoCp2Lng').value = g2.lng.toFixed(6);
+      }
+    }
+
+    switchGeoTab(geo.mode === 'utm' ? 'utm' : geo.mode === 'twopoint' ? 'twopoint' : 'anchor');
+    geoModal.classList.remove('hidden');
+  }
+
+  function closeGeoModal() { geoModal.classList.add('hidden'); }
+
+  function applyGeoModal(enableSat = false) {
+    const g = buildGeoFromModal();
+    if (!g) {
+      alert('Please check your Georeference coordinates (two distinct points with valid Lat/Lng).');
+      return;
+    }
+    state.network.geo = g;
+    if (enableSat && (!state.display.bgMap || state.display.bgMap === 'none')) {
+      state.display.bgMap = 'gmap_hybrid';
+      bgMapSelect.value = 'gmap_hybrid';
+      bgMapOpacity.classList.remove('hidden');
+    }
+    closeGeoModal();
+    renderAll();
+    updateGeoStatusBadge(state.mouseWorld.x, state.mouseWorld.y);
+  }
+
+  // --- Export AutoCAD DXF & Google Earth KML ---
+  function exportDxfFile() {
+    if (!state.network || !window.WaterLiteExport) return;
+    const dxf = window.WaterLiteExport.exportToDXF(state.network, state.results, ensureGeo());
+    const blob = new Blob([dxf], { type: 'application/dxf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(state.network.name || 'waterlite-network').toLowerCase().replace(/\s+/g, '-')}.dxf`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportKmlFile() {
+    if (!state.network || !window.WaterLiteExport) return;
+    const kml = window.WaterLiteExport.exportToKML(state.network, state.results, ensureGeo());
+    const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(state.network.name || 'waterlite-network').toLowerCase().replace(/\s+/g, '-')}.kml`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   // --- Save / Open / Export CSV ---
@@ -1860,6 +2444,40 @@
 
   nodeColorMode.addEventListener('change', () => { state.display.nodeColor = nodeColorMode.value; renderAll(); });
   pipeColorMode.addEventListener('change', () => { state.display.pipeColor = pipeColorMode.value; renderAll(); });
+  bgMapSelect.addEventListener('change', () => {
+    state.display.bgMap = bgMapSelect.value;
+    const active = state.display.bgMap !== 'none';
+    bgMapOpacity.classList.toggle('hidden', !active);
+    if (active) ensureGeo();
+    renderCanvas();
+    updateGeoStatusBadge(state.mouseWorld.x, state.mouseWorld.y);
+  });
+  bgMapOpacity.addEventListener('input', () => {
+    state.display.mapOpacity = Math.max(0.2, Math.min(1, parseInt(bgMapOpacity.value, 10) / 100));
+    renderCanvas();
+  });
+  georefBtn.addEventListener('click', openGeoModal);
+  document.getElementById('closeGeoModalBtn').addEventListener('click', closeGeoModal);
+  document.getElementById('cancelGeoBtn').addEventListener('click', closeGeoModal);
+  document.getElementById('applyGeoBtn').addEventListener('click', () => applyGeoModal(false));
+  document.getElementById('applyGeoSatBtn').addEventListener('click', () => applyGeoModal(true));
+  document.querySelectorAll('.geo-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchGeoTab(btn.dataset.geotab));
+  });
+  document.getElementById('geoCityPreset').addEventListener('change', (e) => {
+    if (!e.target.value) return;
+    const [lat, lng] = e.target.value.split(',');
+    document.getElementById('geoAnchorLat').value = lat;
+    document.getElementById('geoAnchorLng').value = lng;
+    updateGeoPreviewInfo();
+  });
+  ['geoUtmZone', 'geoUtmCustom', 'geoUtmHemi', 'geoShiftE', 'geoShiftN', 'geoUtmRot',
+    'geoAnchorNode', 'geoAnchorLat', 'geoAnchorLng', 'geoAnchorGridM', 'geoAnchorRot',
+    'geoCp1Node', 'geoCp1Lat', 'geoCp1Lng', 'geoCp2Node', 'geoCp2Lat', 'geoCp2Lng'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', updateGeoPreviewInfo);
+  });
+
   showArrowsChk.addEventListener('change', () => { state.display.showArrows = showArrowsChk.checked; renderCanvas(); });
   showLabelsChk.addEventListener('change', () => { state.display.showLabels = showLabelsChk.checked; renderCanvas(); });
 
@@ -1875,11 +2493,23 @@
   redoBtn.addEventListener('click', redo);
 
   toggleDrawerBtn.addEventListener('click', toggleDrawer);
+  expandDrawerBtn.addEventListener('click', () => {
+    if (resultsDrawer.classList.contains('collapsed')) openDrawer();
+    resultsDrawer.classList.toggle('maximized');
+    setTimeout(resizeCanvas, 170);
+  });
+  tableSearchInput.addEventListener('input', () => {
+    state.tableSearch = tableSearchInput.value;
+    renderDrawer();
+  });
+  tableExportCsvBtn.addEventListener('click', exportActiveTableCsv);
   document.querySelectorAll('.drawer-tab').forEach((btn) => {
     btn.addEventListener('click', () => openDrawer(btn.dataset.tab));
   });
 
   document.getElementById('saveBtn').addEventListener('click', saveJson);
+  document.getElementById('exportDxfBtn').addEventListener('click', exportDxfFile);
+  document.getElementById('exportKmlBtn').addEventListener('click', exportKmlFile);
   document.getElementById('exportCsvBtn').addEventListener('click', exportCsv);
   document.getElementById('openBtn').addEventListener('click', () => document.getElementById('openFileInput').click());
   document.getElementById('openFileInput').addEventListener('change', (e) => {
@@ -1920,6 +2550,7 @@
     if (e.key === 'F5' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); runSimulation(); return; }
     if (e.key === 'Escape') {
       if (!patternModal.classList.contains('hidden')) { closePatternModal(); return; }
+      if (!geoModal.classList.contains('hidden')) { closeGeoModal(); return; }
       state.pendingLinkFrom = null;
       setTool('select');
       return;

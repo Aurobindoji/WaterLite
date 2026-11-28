@@ -1928,10 +1928,29 @@
       };
     });
 
+    const isUtm = minX > 100000 && maxX < 900000 && minY > 500000 && maxY < 9500000;
+    const geoMeta = isUtm
+      ? {
+          enabled: true,
+          mode: 'utm',
+          zone: 44,
+          hemi: 'N',
+          canvasOriginX: 120,
+          canvasOriginY: 120,
+          worldOriginX: minX,
+          worldOriginY: maxY,
+          metersPerCanvasPx: 1 / scale,
+          shiftEasting: 0,
+          shiftNorthing: 0,
+          rotationDeg: 0
+        }
+      : null;
+
     return {
       truncated,
       network: {
         name: opts.name || 'Imported DXF Network',
+        geo: geoMeta,
         settings: {
           formula: 'HW',
           gridMeters: Math.max(5, Math.round(40 / scale)),

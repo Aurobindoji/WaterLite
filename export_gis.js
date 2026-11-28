@@ -1,0 +1,371 @@
+/**
+ * WaterLite GIS & CAD Exporters
+ *  - Export AutoCAD DXF (AC1015 / R2000 compatible) with organized layers, 3D Z elevations,
+ *    multi-vertex bent polylines, node/pipe hydraulic labels, and exact real-world UTM coordinates
+ *  - Export Google Earth KML (.kml) with color-coded styles, multi-vertex LineStrings,
+ *    and rich HTML hydraulic popup cards
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./geo.js'));
+  } else {
+    root.WaterLiteExport = factory(root.WaterLiteGeo);
+  }
+})(typeof self !== 'undefined' ? self : this, function (Geo) {
+  'use strict';
+
+  function xmlEsc(s) {
+    return String(s ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmt(v, d = 2) {
+    if (v === null || v === undefined || Number.isNaN(v)) return '—';
+    return Number(v).toFixed(d);
+  }
+
+  function getWorldCoord(cx, cy, geo, fallbackGridM) {
+    if (geo && geo.enabled && Geo) {
+      const g = Geo.canvasToGeo(cx, cy, geo);
+      if (g) return { x: g.worldX, y: g.worldY, lat: g.lat, lng: g.lng };
+    }
+    const scale = (fallbackGridM || 50) / 40.0;
+    return { x: cx * scale, y: -cy * scale, lat: null, lng: null };
+  }
+
+  /**
+   * Export WaterLite network + computed hydraulic results to AutoCAD-compatible ASCII DXF
+   */
+  function exportToDXF(network, results, geo) {
+    const nodes = network.nodes || [];
+    const links = network.links || [];
+    const gridM = (network.settings && network.settings.gridMeters) || 50;
+    const nodeMap = new Map();
+    nodes.forEach((n) => nodeMap.set(n.id, n));
+
+    const out = [];
+    const push = (code, val) => { out.push(String(code), String(val)); };
+
+    // Compute world bounds for DXF header & text scaling
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const nodeWorld = new Map();
+    nodes.forEach((n) => {
+      const w = (typeof n.worldX === 'number' && typeof n.worldY === 'number' && (!geo || geo.mode === 'utm'))
+        ? { x: n.worldX + (geo?.shiftEasting || 0), y: n.worldY + (geo?.shiftNorthing || 0) }
+        : getWorldCoord(n.x, n.y, geo, gridM);
+      nodeWorld.set(n.id, w);
+      if (w.x < minX) minX = w.x; if (w.x > maxX) maxX = w.x;
+      if (w.y < minY) minY = w.y; if (w.y > maxY) maxY = w.y;
+    });
+    if (!Number.isFinite(minX)) { minX = 0; maxX = 100; minY = 0; maxY = 100; }
+
+    const span = Math.max(maxX - minX, maxY - minY, 20);
+    const txtH = Math.min(Math.max(span * 0.004, 0.8), 3.0);
+    const nodeR = txtH * 0.65;
+
+    // HEADER Section
+    push(0, 'SECTION'); push(2, 'HEADER');
+    push(9, '$ACADVER'); push(1, 'AC1015');
+    push(9, '$INSUNITS'); push(70, 6); // Meters
+    push(9, '$EXTMIN'); push(10, minX.toFixed(3)); push(20, minY.toFixed(3)); push(30, 0);
+    push(9, '$EXTMAX'); push(10, maxX.toFixed(3)); push(20, maxY.toFixed(3)); push(30, 0);
+    push(0, 'ENDSEC');
+
+    // TABLES Section (Layers)
+    const layers = [
+      ['WL_PIPES', 5],
+      ['WL_PIPE_TEXT', 4],
+      ['WL_JUNCTIONS', 3],
+      ['WL_SOURCES', 142],
+      ['WL_NODE_TEXT', 7],
+      ['WL_PUMPS', 30],
+      ['WL_VALVES', 6]
+    ];
+    push(0, 'SECTION'); push(2, 'TABLES');
+    push(0, 'TABLE'); push(2, 'LAYER'); push(70, layers.length);
+    layers.forEach(([name, aci]) => {
+      push(0, 'LAYER');
+      push(2, name);
+      push(70, 0);
+      push(62, aci);
+      push(6, 'CONTINUOUS');
+    });
+    push(0, 'ENDTAB');
+    push(0, 'ENDSEC');
+
+    // ENTITIES Section
+    push(0, 'SECTION'); push(2, 'ENTITIES');
+
+    function emitText(layer, x, y, text, height, rotDeg = 0, aci = 256) {
+      push(0, 'TEXT');
+      push(8, layer);
+      if (aci !== 256) push(62, aci);
+      push(10, x.toFixed(3));
+      push(20, y.toFixed(3));
+      push(30, '0');
+      push(40, height.toFixed(3));
+      push(1, String(text));
+      if (rotDeg) push(50, rotDeg.toFixed(2));
+    }
+
+    // 1. Emit Pipes, Pumps, Valves
+    links.forEach((l) => {
+      const a = nodeMap.get(l.from);
+      const b = nodeMap.get(l.to);
+      if (!a || !b) return;
+      const lr = results && results.ok ? results.linkResults[l.id] : null;
+
+      let pts;
+      if (Array.isArray(l.vertices) && l.vertices.length >= 2) {
+        pts = l.vertices.map((v, idx) => {
+          if (idx === 0) return nodeWorld.get(l.from);
+          if (idx === l.vertices.length - 1) return nodeWorld.get(l.to);
+          return getWorldCoord(v.x, v.y, geo, gridM);
+        });
+      } else {
+        pts = [nodeWorld.get(l.from), nodeWorld.get(l.to)];
+      }
+
+      const layer = l.type === 'pump' ? 'WL_PUMPS' : l.type === 'valve' ? 'WL_VALVES' : 'WL_PIPES';
+      push(0, 'LWPOLYLINE');
+      push(8, layer);
+      push(90, pts.length);
+      push(70, 0);
+      pts.forEach((p) => {
+        push(10, p.x.toFixed(3));
+        push(20, p.y.toFixed(3));
+      });
+
+      // Midpoint & angle for pipe label stack
+      const midIdx = Math.floor((pts.length - 1) / 2);
+      const p1 = pts[midIdx];
+      const p2 = pts[Math.min(midIdx + 1, pts.length - 1)];
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      let deg = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+      if (deg > 90) deg -= 180;
+      if (deg < -90) deg += 180;
+
+      // Emit symbol for pump/valve
+      if (l.type === 'pump' || l.type === 'valve') {
+        push(0, 'CIRCLE');
+        push(8, layer);
+        push(10, mx.toFixed(3));
+        push(20, my.toFixed(3));
+        push(30, '0');
+        push(40, (nodeR * 1.4).toFixed(3));
+      }
+
+      // Emit clean pipe label texts
+      const rad = (deg * Math.PI) / 180;
+      const nx = -Math.sin(rad), ny = Math.cos(rad);
+      const lineStep = txtH * 1.35;
+      const labelLines = [l.label];
+      if (l.type === 'pipe') {
+        labelLines.push(`L-${fmt(l.length, 1)} m`);
+        labelLines.push(`D-${l.diameter} mm${l.material ? ' ' + l.material : ''}`);
+        if (lr && lr.active) labelLines.push(`Q-${fmt(Math.abs(lr.flowLps), 2)} L/s | V-${fmt(lr.velocity, 2)} m/s`);
+      } else if (l.type === 'valve') {
+        labelLines.push(`${l.valveType}-${l.setting}${l.valveType === 'PRV' ? 'm' : 'L/s'}`);
+      } else {
+        labelLines.push(`H-${l.designHead}m Q-${l.designFlow}L/s`);
+      }
+
+      labelLines.forEach((txt, idx) => {
+        const off = (idx + 0.7) * lineStep;
+        emitText('WL_PIPE_TEXT', mx + nx * off, my + ny * off, txt, txtH * 0.85, deg);
+      });
+    });
+
+    // 2. Emit Nodes (3D POINT + CIRCLE + Stacked Text: Label, GL, IL, Pressure)
+    nodes.forEach((n) => {
+      const w = nodeWorld.get(n.id);
+      const z = Number(n.elevation || 0);
+      const nr = results && results.ok ? results.nodeResults[n.id] : null;
+      const layer = n.type === 'junction' ? 'WL_JUNCTIONS' : 'WL_SOURCES';
+
+      // 3D POINT with actual elevation Z
+      push(0, 'POINT');
+      push(8, layer);
+      push(10, w.x.toFixed(3));
+      push(20, w.y.toFixed(3));
+      push(30, z.toFixed(3));
+
+      // Visible node CIRCLE
+      push(0, 'CIRCLE');
+      push(8, layer);
+      push(10, w.x.toFixed(3));
+      push(20, w.y.toFixed(3));
+      push(30, z.toFixed(3));
+      push(40, (n.type === 'junction' ? nodeR : nodeR * 1.8).toFixed(3));
+
+      // Stacked node texts
+      const txX = w.x + nodeR * 1.4;
+      let txY = w.y + txtH * 0.4;
+      const step = txtH * 1.3;
+      emitText('WL_NODE_TEXT', txX, txY, n.label, txtH);
+      txY -= step;
+      emitText('WL_NODE_TEXT', txX, txY, `GL-${fmt(z, 2)} m`, txtH * 0.85);
+      if (n.il !== null && n.il !== undefined) {
+        txY -= step;
+        emitText('WL_NODE_TEXT', txX, txY, `IL-${fmt(n.il, 2)} m`, txtH * 0.85);
+      }
+      if (nr && nr.connected && n.type === 'junction') {
+        txY -= step;
+        emitText('WL_NODE_TEXT', txX, txY, `P-${fmt(nr.pressure, 2)} m`, txtH * 0.85);
+      }
+    });
+
+    push(0, 'ENDSEC');
+    push(0, 'EOF');
+    return out.join('\n');
+  }
+
+  /**
+   * Export WaterLite network + computed hydraulic results to Google Earth KML (.kml)
+   */
+  function exportToKML(network, results, geo) {
+    const effGeo = geo && geo.enabled ? geo : Geo.createDefaultGeo(network);
+    const nodes = network.nodes || [];
+    const links = network.links || [];
+    const nodeMap = new Map();
+    const nodeGeo = new Map();
+
+    nodes.forEach((n) => {
+      nodeMap.set(n.id, n);
+      const g = Geo.canvasToGeo(n.x, n.y, effGeo);
+      nodeGeo.set(n.id, g || { lat: 25.3176, lng: 82.9739 });
+    });
+
+    const lines = [];
+    lines.push('<?xml version="1.0" encoding="UTF-8"?>');
+    lines.push('<kml xmlns="http://www.opengis.net/kml/2.2">');
+    lines.push('<Document>');
+    lines.push(`  <name>${xmlEsc(network.name || 'WaterLite Hydraulic Network')}</name>`);
+    lines.push('  <description>Exported from WaterLite Hydraulic Network Studio</description>');
+
+    // KML Styles (aabbggrr hex format!)
+    const styles = [
+      ['nodeOk', 'ff4aa316', 0.7],
+      ['nodeWarn', 'ff0b9ef5', 0.75],
+      ['nodeErr', 'ff2626dc', 0.8],
+      ['nodeSrc', 'ffc78402', 1.0],
+      ['pipeOk', 'ff4aa316', 3.0],
+      ['pipeLow', 'fff8bd38', 2.5],
+      ['pipeHigh', 'ff2626dc', 3.5],
+      ['pipePump', 'ff0677d9', 3.5],
+      ['pipeValve', 'ffed3a7c', 3.5]
+    ];
+    styles.forEach(([id, col, scale]) => {
+      lines.push(`  <Style id="${id}">`);
+      if (id.startsWith('node')) {
+        lines.push(`    <IconStyle><color>${col}</color><scale>${scale}</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle>`);
+        lines.push(`    <LabelStyle><scale>0.75</scale></LabelStyle>`);
+      } else {
+        lines.push(`    <LineStyle><color>${col}</color><width>${scale}</width></LineStyle>`);
+      }
+      lines.push('  </Style>');
+    });
+
+    // Folder 1: Sources (Reservoirs & Tanks)
+    lines.push('  <Folder><name>Sources (Reservoirs &amp; Tanks)</name>');
+    nodes.filter((n) => n.type !== 'junction').forEach((n) => {
+      const g = nodeGeo.get(n.id);
+      const nr = results && results.ok ? results.nodeResults[n.id] : null;
+      const desc = [
+        `<b>Type:</b> ${n.type.toUpperCase()}`,
+        `<b>Elevation (GL):</b> ${fmt(n.elevation, 2)} m`,
+        n.type === 'reservoir' ? `<b>Total Head:</b> ${fmt(n.head, 2)} m` : `<b>Initial Level:</b> ${fmt(n.initialLevel, 2)} m`,
+        nr && nr.connected ? `<b>Net Outflow:</b> ${fmt(-nr.demand, 2)} L/s` : ''
+      ].filter(Boolean).join('<br/>');
+      lines.push('    <Placemark>');
+      lines.push(`      <name>${xmlEsc(n.label)}</name>`);
+      lines.push('      <styleUrl>#nodeSrc</styleUrl>');
+      lines.push(`      <description><![CDATA[${desc}]]></description>`);
+      lines.push(`      <Point><coordinates>${g.lng.toFixed(7)},${g.lat.toFixed(7)},${Number(n.elevation || 0).toFixed(2)}</coordinates></Point>`);
+      lines.push('    </Placemark>');
+    });
+    lines.push('  </Folder>');
+
+    // Folder 2: Junctions
+    lines.push('  <Folder><name>Junctions</name>');
+    nodes.filter((n) => n.type === 'junction').forEach((n) => {
+      const g = nodeGeo.get(n.id);
+      const nr = results && results.ok ? results.nodeResults[n.id] : null;
+      const st = !nr ? 'nodeOk' : nr.status === 'negative' ? 'nodeErr' : nr.status === 'low' ? 'nodeWarn' : 'nodeOk';
+      const desc = [
+        `<b>Elevation (GL):</b> ${fmt(n.elevation, 2)} m${n.glSource ? ` (${n.glSource})` : ''}`,
+        n.il !== null && n.il !== undefined ? `<b>Invert Level (IL):</b> ${fmt(n.il, 2)} m` : '',
+        `<b>Base Demand:</b> ${fmt(n.demand, 2)} L/s`,
+        nr && nr.connected ? `<b>HGL:</b> ${fmt(nr.head, 2)} m` : '',
+        nr && nr.connected ? `<b>Pressure:</b> ${fmt(nr.pressure, 2)} m (${fmt(nr.pressureKpa, 1)} kPa)` : ''
+      ].filter(Boolean).join('<br/>');
+      lines.push('    <Placemark>');
+      lines.push(`      <name>${xmlEsc(n.label)}</name>`);
+      lines.push(`      <styleUrl>#${st}</styleUrl>`);
+      lines.push(`      <description><![CDATA[${desc}]]></description>`);
+      lines.push(`      <Point><coordinates>${g.lng.toFixed(7)},${g.lat.toFixed(7)},${Number(n.elevation || 0).toFixed(2)}</coordinates></Point>`);
+      lines.push('    </Placemark>');
+    });
+    lines.push('  </Folder>');
+
+    // Folder 3: Pipes, Pumps & Valves
+    lines.push('  <Folder><name>Pipes, Pumps &amp; Valves</name>');
+    links.forEach((l) => {
+      const a = nodeMap.get(l.from);
+      const b = nodeMap.get(l.to);
+      if (!a || !b) return;
+      const lr = results && results.ok ? results.linkResults[l.id] : null;
+
+      let coords;
+      if (Array.isArray(l.vertices) && l.vertices.length >= 2) {
+        coords = l.vertices.map((v, idx) => {
+          const g = idx === 0 ? nodeGeo.get(l.from) : idx === l.vertices.length - 1 ? nodeGeo.get(l.to) : Geo.canvasToGeo(v.x, v.y, effGeo);
+          return `${g.lng.toFixed(7)},${g.lat.toFixed(7)},0`;
+        });
+      } else {
+        const ga = nodeGeo.get(l.from);
+        const gb = nodeGeo.get(l.to);
+        coords = [`${ga.lng.toFixed(7)},${ga.lat.toFixed(7)},0`, `${gb.lng.toFixed(7)},${gb.lat.toFixed(7)},0`];
+      }
+
+      let style = 'pipeOk';
+      if (l.type === 'pump') style = 'pipePump';
+      else if (l.type === 'valve') style = 'pipeValve';
+      else if (lr && lr.active) {
+        if (lr.status === 'high') style = 'pipeHigh';
+        else if (lr.velocity < 0.3) style = 'pipeLow';
+      }
+
+      const desc = [
+        `<b>From → To:</b> ${xmlEsc(a.label)} → ${xmlEsc(b.label)}`,
+        l.type === 'pipe' ? `<b>Length:</b> ${fmt(l.length, 2)} m | <b>Dia:</b> ${l.diameter} mm ${xmlEsc(l.material || '')}` : '',
+        l.type === 'pipe' ? `<b>Roughness (C):</b> ${l.roughness ?? 130}` : '',
+        l.type === 'valve' ? `<b>Valve:</b> ${l.valveType} (Setting: ${l.setting})` : '',
+        l.type === 'pump' ? `<b>Pump:</b> H=${l.designHead} m, Q=${l.designFlow} L/s` : '',
+        lr && lr.active ? `<b>Flow:</b> ${fmt(Math.abs(lr.flowLps), 2)} L/s | <b>Velocity:</b> ${fmt(lr.velocity, 2)} m/s` : '',
+        lr && lr.active ? `<b>Headloss:</b> ${fmt(lr.headloss, 2)} m` : ''
+      ].filter(Boolean).join('<br/>');
+
+      lines.push('    <Placemark>');
+      lines.push(`      <name>${xmlEsc(l.label)}</name>`);
+      lines.push(`      <styleUrl>#${style}</styleUrl>`);
+      lines.push(`      <description><![CDATA[${desc}]]></description>`);
+      lines.push(`      <LineString><tessellate>1</tessellate><coordinates>${coords.join(' ')}</coordinates></LineString>`);
+      lines.push('    </Placemark>');
+    });
+    lines.push('  </Folder>');
+
+    lines.push('</Document>');
+    lines.push('</kml>');
+    return lines.join('\n');
+  }
+
+  return {
+    exportToDXF,
+    exportToKML
+  };
+});

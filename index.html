@@ -65,7 +65,11 @@
       <button id="openBtn" class="btn-ghost" data-i18n="open">खोलें</button>
       <input id="openFileInput" type="file" accept=".json" hidden />
       <button id="saveBtn" class="btn-ghost" data-i18n="save">सेव</button>
-      <button id="exportCsvBtn" class="btn-ghost" data-i18n="exportCsv">CSV निर्यात</button>
+      <div class="export-pill-group" title="Export Network as AutoCAD DXF, Google Earth KML, or CSV">
+        <button id="exportDxfBtn" data-i18n="exportDxf" title="Export AutoCAD DXF">DXF</button>
+        <button id="exportKmlBtn" data-i18n="exportKml" title="Export Google Earth KML">KML</button>
+        <button id="exportCsvBtn" data-i18n="exportCsvShort" title="Export Hydraulic Results CSV">CSV</button>
+      </div>
     </div>
   </header>
 
@@ -185,6 +189,23 @@
               <option value="none" data-i18n="plain">सामान्य</option>
             </select>
           </label>
+          <span class="mc-sep"></span>
+          <label>
+            <span data-i18n="bgMap">मैप</span>
+            <select id="bgMapSelect" title="Live Background Map (Google Maps & OpenSource)">
+              <option value="none" data-i18n="mapOff">बंद (ग्रिड)</option>
+              <option value="osm">OpenStreetMap (OSM)</option>
+              <option value="carto">CartoDB Light (Open)</option>
+              <option value="opentopo">OpenTopoMap</option>
+              <option value="esri_sat">Esri Satellite (Open)</option>
+              <option value="gmap_road">Google Maps (Road)</option>
+              <option value="gmap_sat">Google Satellite</option>
+              <option value="gmap_hybrid">Google Hybrid</option>
+            </select>
+          </label>
+          <input id="bgMapOpacity" class="map-opacity-slider hidden" type="range" min="20" max="100" value="75" title="Map Opacity" />
+          <button id="georefBtn" class="btn-georef" data-i18n="georefBtn" title="Georeference Network (UTM / Lat-Lng / 2-Point Calibration)">Georef</button>
+          <span class="mc-sep"></span>
           <label class="check-pill">
             <input type="checkbox" id="showArrows" checked />
             <span data-i18n="arrows">तीर</span>
@@ -200,6 +221,9 @@
 
         <!-- Color Legend -->
         <div id="legendBox" class="legend-box"></div>
+
+        <!-- Live Lat/Lng & Map Attribution -->
+        <div id="geoStatusBadge" class="geo-status-badge hidden"></div>
 
         <!-- Zoom Controls -->
         <div class="zoom-controls">
@@ -219,16 +243,22 @@
         <button id="epsEditPatBtn" class="btn-ghost compact-btn" data-i18n="patternBtn">पैटर्न</button>
       </div>
 
-      <!-- Bottom Collapsible Results Drawer (FlexTable) -->
+      <!-- Bottom Collapsible Results Drawer (Interactive Pipe & Junction FlexTables) -->
       <section class="drawer collapsed" id="resultsDrawer">
         <div class="drawer-header">
           <div class="drawer-tabs">
-            <button class="drawer-tab active" data-tab="nodes" data-i18n="tabNodes">नोड्स तालिका</button>
-            <button class="drawer-tab" data-tab="links" data-i18n="tabLinks">पाइप / पंप / वाल्व</button>
+            <button class="drawer-tab active" data-tab="nodes" data-i18n="tabJunctions">जंक्शन तालिका</button>
+            <button class="drawer-tab" data-tab="links" data-i18n="tabPipes">पाइप तालिका</button>
+            <button class="drawer-tab" data-tab="assets" data-i18n="tabAssets">स्रोत / पंप / वाल्व</button>
             <button class="drawer-tab" data-tab="alerts"><span data-i18n="tabAlerts">चेतावनियाँ</span> <span id="alertCountBadge" class="badge hidden">0</span></button>
           </div>
-          <div class="drawer-summary" id="drawerSummary"></div>
-          <button id="toggleDrawerBtn" class="btn-icon" title="Expand / Collapse Results Table">▲</button>
+          <div class="drawer-tools">
+            <input id="tableSearchInput" class="table-search hidden" type="text" placeholder="खोजें..." />
+            <button id="tableExportCsvBtn" class="btn-ghost compact-btn hidden" data-i18n="exportTableCsv">तालिका CSV</button>
+            <div class="drawer-summary" id="drawerSummary"></div>
+            <button id="expandDrawerBtn" class="btn-icon" title="Maximize / Normal Table">⛶</button>
+            <button id="toggleDrawerBtn" class="btn-icon" title="Expand / Collapse Results Table">▲</button>
+          </div>
         </div>
         <div class="drawer-body" id="drawerBody"></div>
       </section>
@@ -414,8 +444,111 @@
     </div>
   </div>
 
+  <!-- Georeferencing Modal (UTM / 1-Point Anchor / 2-Point Control Point Calibration) -->
+  <div id="geoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card geo-modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="georefModalTitle">जियो-रेफरेंसिंग (Georeferencing — CRS / Control Points)</h3>
+        <button id="closeGeoModalBtn" class="btn-icon">✕</button>
+      </div>
+
+      <div class="geo-tabs">
+        <button type="button" class="geo-tab active" data-geotab="utm" data-i18n="geoTabUtm">UTM / CRS ज़ोन</button>
+        <button type="button" class="geo-tab" data-geotab="anchor" data-i18n="geoTabAnchor">1-पॉइंट (Lat/Lng)</button>
+        <button type="button" class="geo-tab" data-geotab="twopoint" data-i18n="geoTabTwoPt">2-पॉइंट कैलिब्रेशन</button>
+      </div>
+
+      <!-- Tab 1: UTM / CRS -->
+      <div id="geoPaneUtm" class="geo-pane">
+        <div class="geo-grid-2">
+          <label><span data-i18n="geoZone">UTM ज़ोन</span>
+            <select id="geoUtmZone">
+              <option value="42">Zone 42 (66°E–72°E — Guj/West)</option>
+              <option value="43">Zone 43 (72°E–78°E — Delhi/MH/RJ/KA)</option>
+              <option value="44" selected>Zone 44 (78°E–84°E — UP/Varanasi/MP/TN)</option>
+              <option value="45">Zone 45 (84°E–90°E — Bihar/WB/Odisha)</option>
+              <option value="46">Zone 46 (90°E–96°E — Assam/NE India)</option>
+            </select>
+          </label>
+          <label><span data-i18n="geoHemi">गोलार्ध (Hemi)</span>
+            <select id="geoUtmHemi">
+              <option value="N" selected>North (N)</option>
+              <option value="S">South (S)</option>
+            </select>
+          </label>
+          <label><span data-i18n="geoShiftE">पूर्व शिफ़्ट ΔE (m)</span>
+            <input id="geoShiftE" type="number" step="1" value="0" />
+          </label>
+          <label><span data-i18n="geoShiftN">उत्तर शिफ़्ट ΔN (m)</span>
+            <input id="geoShiftN" type="number" step="1" value="0" />
+          </label>
+          <label><span data-i18n="geoRot">घुमाव (Rotation °)</span>
+            <input id="geoUtmRot" type="number" step="0.1" value="0" />
+          </label>
+          <label><span>Custom UTM Zone (1–60)</span>
+            <input id="geoUtmCustom" type="number" min="1" max="60" placeholder="e.g. 44" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Tab 2: 1-Point Anchor -->
+      <div id="geoPaneAnchor" class="geo-pane hidden">
+        <div class="geo-grid-2">
+          <label><span data-i18n="geoAnchorNode">रेफरेंस नोड</span>
+            <select id="geoAnchorNode"></select>
+          </label>
+          <label><span>Quick Preset City</span>
+            <select id="geoCityPreset">
+              <option value="">— Custom —</option>
+              <option value="25.3176,82.9739">Varanasi (25.3176, 82.9739)</option>
+              <option value="26.8467,80.9462">Lucknow (26.8467, 80.9462)</option>
+              <option value="28.6139,77.2090">New Delhi (28.6139, 77.2090)</option>
+              <option value="19.0760,72.8777">Mumbai (19.0760, 72.8777)</option>
+              <option value="12.9716,77.5946">Bengaluru (12.9716, 77.5946)</option>
+            </select>
+          </label>
+          <label><span data-i18n="geoLat">अक्षांश (Latitude)</span>
+            <input id="geoAnchorLat" type="number" step="0.0001" value="25.3176" />
+          </label>
+          <label><span data-i18n="geoLng">देशांतर (Longitude)</span>
+            <input id="geoAnchorLng" type="number" step="0.0001" value="82.9739" />
+          </label>
+          <label><span data-i18n="geoScaleMpx">स्केल (m / ग्रिड सेल)</span>
+            <input id="geoAnchorGridM" type="number" step="1" min="1" value="50" />
+          </label>
+          <label><span data-i18n="geoRot">घुमाव (Rotation °)</span>
+            <input id="geoAnchorRot" type="number" step="0.5" value="0" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Tab 3: 2-Point Control Point Calibration -->
+      <div id="geoPaneTwoPt" class="geo-pane hidden">
+        <div class="geo-grid-3">
+          <label><span data-i18n="geoPt1Node">पॉइंट 1 नोड</span><select id="geoCp1Node"></select></label>
+          <label><span>Lat 1</span><input id="geoCp1Lat" type="number" step="0.00001" placeholder="25.31760" /></label>
+          <label><span>Lng 1</span><input id="geoCp1Lng" type="number" step="0.00001" placeholder="82.97390" /></label>
+
+          <label><span data-i18n="geoPt2Node">पॉइंट 2 नोड</span><select id="geoCp2Node"></select></label>
+          <label><span>Lat 2</span><input id="geoCp2Lat" type="number" step="0.00001" placeholder="25.32500" /></label>
+          <label><span>Lng 2</span><input id="geoCp2Lng" type="number" step="0.00001" placeholder="82.98500" /></label>
+        </div>
+      </div>
+
+      <div id="geoSummaryInfo" class="geo-summary-info"></div>
+
+      <div class="modal-footer">
+        <button id="cancelGeoBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
+        <button id="applyGeoBtn" class="btn-ghost" data-i18n="geoApply">लागू करें</button>
+        <button id="applyGeoSatBtn" class="btn-primary" data-i18n="geoApplyMap">लागू करें व सैटेलाइट देखें</button>
+      </div>
+    </div>
+  </div>
+
   <script src="i18n.js"></script>
+  <script src="geo.js"></script>
   <script src="solver.js"></script>
+  <script src="export_gis.js"></script>
   <script src="dxf_importer.js"></script>
   <script src="samples.js"></script>
   <script src="app.js"></script>
