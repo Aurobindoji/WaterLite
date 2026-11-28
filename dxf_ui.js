@@ -565,7 +565,7 @@
     });
   }
 
-  function runBuild() {
+  async function runBuild() {
     if (!dxfState.parsed) return;
     const pipeLayers = dxfState.parsed.layers.filter((l) => l._pipe).map((l) => l.name);
     const nodeLayers = dxfState.parsed.layers.filter((l) => l._node).map((l) => l.name);
@@ -576,8 +576,11 @@
       return;
     }
 
+    buildBtn.disabled = true;
+    const prevBtnTxt = buildBtn.textContent;
+    buildBtn.textContent = 'Building network...';
     const t0 = performance.now();
-    const res = window.WaterLiteDXF.buildNetworkFromDXF(dxfState.parsed, {
+    const buildOpts = {
       pipeLayers,
       nodeLayers,
       levelLayers,
@@ -591,7 +594,16 @@
       splitXCrossings: splitXChk.checked,
       clipOutliers: clipOutChk.checked,
       trimTinyDangles: trimDangleChk.checked
-    });
+    };
+    let res;
+    try {
+      res = window.WaterLiteCompute
+        ? await window.WaterLiteCompute.buildDxfAsync(dxfState.parsed, buildOpts)
+        : window.WaterLiteDXF.buildNetworkFromDXF(dxfState.parsed, buildOpts);
+    } finally {
+      buildBtn.disabled = false;
+      buildBtn.textContent = prevBtnTxt;
+    }
     const elapsed = Math.round(performance.now() - t0);
 
     if (!res.ok) {
@@ -876,10 +888,12 @@
     fileMeta.textContent = `Parsing ${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB)...`;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const t0 = performance.now();
-        const parsed = window.WaterLiteDXF.parseDXF(reader.result);
+        const parsed = window.WaterLiteCompute
+          ? await window.WaterLiteCompute.parseDxfAsync(reader.result)
+          : window.WaterLiteDXF.parseDXF(reader.result);
         const ms = Math.round(performance.now() - t0);
         dxfState.parsed = parsed;
         dxfState.extracted = null;

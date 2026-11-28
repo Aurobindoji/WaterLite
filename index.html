@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WaterLite — Minimal Hydraulic Network Studio</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.cartocdn.com https://tile.opentopomap.org https://server.arcgisonline.com https://*.google.com; connect-src 'self' blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.cartocdn.com https://tile.opentopomap.org https://server.arcgisonline.com https://*.google.com;" />
+  <title>WaterLite v2.0 — Hydraulic Network Studio</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -65,9 +66,10 @@
       <button id="openBtn" class="btn-ghost" data-i18n="open">खोलें</button>
       <input id="openFileInput" type="file" accept=".json" hidden />
       <button id="saveBtn" class="btn-ghost" data-i18n="save">सेव</button>
-      <div class="export-pill-group" title="Export Network as AutoCAD DXF, Google Earth KML, or CSV">
+      <div class="export-pill-group" title="Export Network as AutoCAD DXF, Google Earth KML, EPANET INP, or CSV">
         <button id="exportDxfBtn" data-i18n="exportDxf" title="Export AutoCAD DXF">DXF</button>
         <button id="exportKmlBtn" data-i18n="exportKml" title="Export Google Earth KML">KML</button>
+        <button id="exportInpBtn" data-i18n="exportInp" title="Export EPANET 2.2 / WaterGEMS .INP">INP</button>
         <button id="exportCsvBtn" data-i18n="exportCsvShort" title="Export Hydraulic Results CSV">CSV</button>
       </div>
     </div>
@@ -692,12 +694,15 @@
     <option value="SW"></option>
   </datalist>
 
+  <script src="src/core/core.js"></script>
   <script src="i18n.js"></script>
   <script src="geo.js"></script>
   <script src="offline_map.js"></script>
   <script src="solver.js"></script>
   <script src="export_gis.js"></script>
   <script src="dxf_importer.js"></script>
+  <script src="src/core/worker_bridge.js"></script>
+  <script src="src/ui/tables.js"></script>
   <script src="samples.js"></script>
   <script src="app.js"></script>
   <script src="dxf_ui.js"></script>

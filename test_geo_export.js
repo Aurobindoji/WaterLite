@@ -120,4 +120,29 @@ console.log('Running WaterLite Georeferencing & DXF/KML Export Tests...\n');
   console.log('  [PASS] Test 7: DXF Custom Prefix Renaming (JN-, J-, MH-, M-, P-, CO-) verified');
 }
 
-console.log('\nAll 7 Georeferencing, Offline Map, Flow Arrow & Naming tests passed!');
+// Test 8: EPANET 2.2 .INP Export Verification
+{
+  const net = samples.prvFcvZone;
+  const geo = Geo.createDefaultGeo(net);
+  const inp = ExportGIS.exportToEPANET(net, geo);
+  for (const sec of ['[TITLE]', '[JUNCTIONS]', '[RESERVOIRS]', '[TANKS]', '[PIPES]', '[VALVES]', '[PATTERNS]', '[OPTIONS]', '[COORDINATES]', '[END]']) {
+    assert(inp.includes(sec), `EPANET .inp missing section ${sec}`);
+  }
+  assert(inp.includes('PRV') && inp.includes('FCV') && inp.includes('Units              LPS'), 'EPANET .inp contains PRV/FCV & LPS units');
+  console.log(`  [PASS] Test 8: EPANET 2.2 / WaterGEMS .INP Export (${inp.length} bytes, all sections valid)`);
+}
+
+// Test 9: v2 Core Security (XSS Escaping) & O(1) SpatialViewportIndex Verification
+{
+  const Core = require('./src/core/core.js');
+  const escaped = Core.escHtml('<img src=x onerror="alert(1)">');
+  assert(!escaped.includes('<') && !escaped.includes('"'), 'XSS payload strictly escaped');
+  const idx = new Core.SpatialViewportIndex();
+  idx.ensure(samples.gravityLoop, 1);
+  assert.strictEqual(idx.getNode('J1').label, 'J-1', 'O(1) node lookup exact');
+  const found = idx.queryNodesInRect(300, 220, 340, 260, samples.gravityLoop.nodes);
+  assert(found.some((n) => n.id === 'J1'), 'Spatial viewport query hits J1');
+  console.log('  [PASS] Test 9: v2 Core XSS Escaping & O(1) SpatialViewportIndex verified');
+}
+
+console.log('\nAll 9 Georeferencing, Offline Map, Flow Arrow, EPANET & v2 Core tests passed!');

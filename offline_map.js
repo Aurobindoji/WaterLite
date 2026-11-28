@@ -209,6 +209,21 @@
   }
 
   /**
+   * Fetch a tile cleanly using Electron's allowlisted secure IPC proxy when available,
+   * or standard CORS fetch in a web browser.
+   */
+  async function fetchTileBlobSafe(url, signal = null) {
+    if (typeof window !== 'undefined' && window.WaterLiteDesktop && typeof window.WaterLiteDesktop.fetchTileBytes === 'function') {
+      const res = await window.WaterLiteDesktop.fetchTileBytes(url);
+      if (!res || !res.ok || !res.bytes) throw new Error((res && res.error) || 'Desktop tile fetch failed');
+      return new Blob([res.bytes], { type: res.mime || 'image/png' });
+    }
+    const resp = await fetch(url, { mode: 'cors', signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return resp.blob();
+  }
+
+  /**
    * Download all tiles in list into IndexedDB with bounded concurrency and progress callback
    */
   async function downloadTiles(tiles, { concurrency = 6, onProgress = null, signal = null } = {}) {
@@ -232,9 +247,7 @@
         } else {
           const url = Geo.getTileUrl(item.basemapId, item.z, item.x, item.y);
           try {
-            const resp = await fetch(url, { mode: 'cors', signal });
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            const blob = await resp.blob();
+            const blob = await fetchTileBlobSafe(url, signal);
             await putTileBlob(item.basemapId, item.z, item.x, item.y, blob);
             downloaded++;
             bytes += blob.size || 0;
@@ -344,6 +357,7 @@
     clearCache,
     computeTileList,
     estimateTileBatch,
+    fetchTileBlobSafe,
     downloadTiles,
     exportOfflinePack,
     importOfflinePack

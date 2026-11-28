@@ -152,7 +152,7 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 
 const ctx = vm.createContext(sandbox);
-['i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'export_gis.js', 'dxf_importer.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'export_gis.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
 });
 
@@ -238,6 +238,10 @@ assert(savedBlobs[2].parts.join('').includes('WL_PIPES'), 'Export DXF produced v
 elements.exportKmlBtn.dispatch('click');
 assert.strictEqual(savedBlobs.length, 4);
 assert(savedBlobs[3].parts.join('').includes('<kml'), 'Export KML produced valid KML');
+
+elements.exportInpBtn.dispatch('click');
+assert.strictEqual(savedBlobs.length, 5);
+assert(savedBlobs[4].parts.join('').includes('[JUNCTIONS]') && savedBlobs[4].parts.join('').includes('[END]'), 'Export EPANET .INP produced valid INP');
 
 elements.openFileInput.files = [{ _text: savedJsonText }];
 elements.openFileInput.dispatch('change');

@@ -446,8 +446,176 @@
     return lines.join('\n');
   }
 
+  /**
+   * Export WaterLite network to EPANET 2.2 / WaterGEMS standard .INP format
+   */
+  function exportToEPANET(network, geo) {
+    const nodes = network.nodes || [];
+    const links = network.links || [];
+    const settings = network.settings || {};
+    const gridM = settings.gridMeters || 50;
+    const isDW = settings.formula === 'DW';
+
+    const sanitizeId = (s, fallback) => {
+      const clean = String(s || fallback).replace(/\s+/g, '_').replace(/[;]/g, '');
+      return clean || fallback;
+    };
+
+    const usedIds = new Set();
+    const nodeInpId = new Map();
+    nodes.forEach((n, idx) => {
+      let id = sanitizeId(n.label, n.id || `N${idx + 1}`);
+      if (usedIds.has(id)) id = `${id}_${idx + 1}`;
+      usedIds.add(id);
+      nodeInpId.set(n.id, id);
+    });
+
+    const out = [];
+    out.push('[TITLE]');
+    out.push(network.name || 'WaterLite Hydraulic Network');
+    out.push('Exported from WaterLite v2.0');
+    out.push('');
+
+    out.push('[JUNCTIONS]');
+    out.push(';ID              Elev        Demand      Pattern');
+    nodes.filter((n) => n.type === 'junction').forEach((n) => {
+      out.push(`${nodeInpId.get(n.id).padEnd(16)} ${fmt(n.elevation ?? 0, 2).padEnd(11)} ${fmt(n.demand ?? 0, 3).padEnd(11)} PAT1 ;`);
+    });
+    out.push('');
+
+    out.push('[RESERVOIRS]');
+    out.push(';ID              Head        Pattern');
+    nodes.filter((n) => n.type === 'reservoir').forEach((n) => {
+      out.push(`${nodeInpId.get(n.id).padEnd(16)} ${fmt(n.head ?? n.elevation ?? 100, 2).padEnd(11)} ;`);
+    });
+    out.push('');
+
+    out.push('[TANKS]');
+    out.push(';ID              Elevation   InitLevel   MinLevel    MaxLevel    Diameter    MinVol      VolCurve');
+    nodes.filter((n) => n.type === 'tank').forEach((n) => {
+      out.push(
+        `${nodeInpId.get(n.id).padEnd(16)} ${fmt(n.elevation ?? 100, 2).padEnd(11)} ${fmt(n.initialLevel ?? 5, 2).padEnd(11)} ` +
+        `${fmt(n.minLevel ?? 1, 2).padEnd(11)} ${fmt(n.maxLevel ?? 8, 2).padEnd(11)} ${fmt(n.diameter ?? 12, 2).padEnd(11)} 0 ;`
+      );
+    });
+    out.push('');
+
+    out.push('[PIPES]');
+    out.push(';ID              Node1            Node2            Length      Diameter    Roughness   MinorLoss   Status');
+    const linkInpId = new Map();
+    const usedLinkIds = new Set();
+    links.forEach((l, idx) => {
+      let lid = sanitizeId(l.label, l.id || `L${idx + 1}`);
+      if (usedLinkIds.has(lid)) lid = `${lid}_${idx + 1}`;
+      usedLinkIds.add(lid);
+      linkInpId.set(l.id, lid);
+    });
+
+    links.filter((l) => l.type === 'pipe').forEach((l) => {
+      const n1 = nodeInpId.get(l.from);
+      const n2 = nodeInpId.get(l.to);
+      if (!n1 || !n2) return;
+      const rough = isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 130);
+      const st = l.status === 'closed' ? 'Closed' : 'Open';
+      out.push(
+        `${linkInpId.get(l.id).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ` +
+        `${fmt(l.length ?? 100, 2).padEnd(11)} ${fmt(l.diameter ?? 150, 1).padEnd(11)} ` +
+        `${fmt(rough, 3).padEnd(11)} 0           ${st} ;${l.material ? ' ' + l.material : ''}`
+      );
+    });
+    out.push('');
+
+    const pumps = links.filter((l) => l.type === 'pump');
+    out.push('[PUMPS]');
+    out.push(';ID              Node1            Node2            Parameters');
+    pumps.forEach((l, idx) => {
+      const n1 = nodeInpId.get(l.from);
+      const n2 = nodeInpId.get(l.to);
+      if (!n1 || !n2) return;
+      out.push(`${linkInpId.get(l.id).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} HEAD PC_${idx + 1} ;`);
+    });
+    out.push('');
+
+    const valves = links.filter((l) => l.type === 'valve');
+    out.push('[VALVES]');
+    out.push(';ID              Node1            Node2            Diameter    Type        Setting     MinorLoss');
+    valves.forEach((l) => {
+      const n1 = nodeInpId.get(l.from);
+      const n2 = nodeInpId.get(l.to);
+      if (!n1 || !n2) return;
+      out.push(
+        `${linkInpId.get(l.id).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ` +
+        `${fmt(l.diameter ?? 150, 1).padEnd(11)} ${(l.valveType || 'PRV').padEnd(11)} ${fmt(l.setting ?? 25, 2).padEnd(11)} 0 ;`
+      );
+    });
+    out.push('');
+
+    out.push('[CURVES]');
+    out.push(';ID              X-Value     Y-Value');
+    pumps.forEach((l, idx) => {
+      const hd = Number(l.designHead ?? 35);
+      const qd = Number(l.designFlow ?? 40);
+      const hs = Number(l.shutoffHead || (hd * 1.33));
+      out.push(`PC_${idx + 1}             0           ${fmt(hs, 2)}`);
+      out.push(`PC_${idx + 1}             ${fmt(qd, 2).padEnd(11)} ${fmt(hd, 2)}`);
+      out.push(`PC_${idx + 1}             ${fmt(qd * 1.8, 2).padEnd(11)} 0`);
+    });
+    out.push('');
+
+    out.push('[PATTERNS]');
+    out.push(';ID              Multipliers');
+    const pat = Array.isArray(settings.pattern) && settings.pattern.length === 24
+      ? settings.pattern
+      : Array(24).fill(1.0);
+    for (let i = 0; i < 24; i += 6) {
+      out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fmt(v, 2)).join('  ')}`);
+    }
+    out.push('');
+
+    out.push('[TIMES]');
+    out.push('Duration           24:00');
+    out.push('Hydraulic Timestep 1:00');
+    out.push('Pattern Timestep   1:00');
+    out.push('');
+
+    out.push('[OPTIONS]');
+    out.push('Units              LPS');
+    out.push(`Headloss           ${isDW ? 'D-W' : 'H-W'}`);
+    out.push('Specific Gravity   1.0');
+    out.push('Viscosity          1.0');
+    out.push('Trials             40');
+    out.push('Accuracy           0.001');
+    out.push('Pattern            PAT1');
+    out.push('');
+
+    out.push('[COORDINATES]');
+    out.push(';Node            X-Coord          Y-Coord');
+    nodes.forEach((n) => {
+      const w = (typeof n.worldX === 'number' && typeof n.worldY === 'number')
+        ? { x: n.worldX + (geo?.shiftEasting || 0), y: n.worldY + (geo?.shiftNorthing || 0) }
+        : getWorldCoord(n.x, n.y, geo, gridM);
+      out.push(`${nodeInpId.get(n.id).padEnd(16)} ${w.x.toFixed(3).padEnd(16)} ${w.y.toFixed(3)}`);
+    });
+    out.push('');
+
+    out.push('[VERTICES]');
+    out.push(';Link            X-Coord          Y-Coord');
+    links.forEach((l) => {
+      if (!Array.isArray(l.vertices) || l.vertices.length <= 2) return;
+      const lid = linkInpId.get(l.id);
+      for (let i = 1; i < l.vertices.length - 1; i++) {
+        const w = getWorldCoord(l.vertices[i].x, l.vertices[i].y, geo, gridM);
+        out.push(`${lid.padEnd(16)} ${w.x.toFixed(3).padEnd(16)} ${w.y.toFixed(3)}`);
+      }
+    });
+    out.push('');
+    out.push('[END]');
+    return out.join('\n');
+  }
+
   return {
     exportToDXF,
-    exportToKML
+    exportToKML,
+    exportToEPANET
   };
 });

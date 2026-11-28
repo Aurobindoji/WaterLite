@@ -1,30 +1,73 @@
-const { app, BrowserWindow, Menu, dialog, session } = require('electron');
+/**
+ * WaterLite v2.0 Electron Main Process — Security-by-Design
+ *  - Strict sandbox + contextIsolation + preload IPC bridge
+ *  - Allowlisted HTTPS-only Map Tile IPC Proxy (no global CORS header weakening)
+ *  - Blocks unexpected navigation & popup windows
+ */
+const { app, BrowserWindow, Menu, dialog, ipcMain, net } = require('electron');
 const path = require('path');
 
 let mainWindow = null;
 
-const TILE_URL_PATTERNS = [
-  'https://tile.openstreetmap.org/*',
-  'https://*.cartocdn.com/*',
-  'https://tile.opentopomap.org/*',
-  'https://server.arcgisonline.com/*',
-  'https://*.google.com/*'
-];
+const ALLOWED_TILE_HOSTS = new Set([
+  'tile.openstreetmap.org',
+  'a.tile.openstreetmap.org',
+  'b.tile.openstreetmap.org',
+  'c.tile.openstreetmap.org',
+  'basemaps.cartocdn.com',
+  'a.basemaps.cartocdn.com',
+  'b.basemaps.cartocdn.com',
+  'c.basemaps.cartocdn.com',
+  'tile.opentopomap.org',
+  'server.arcgisonline.com',
+  'mt0.google.com',
+  'mt1.google.com',
+  'mt2.google.com',
+  'mt3.google.com'
+]);
 
-function setupOfflineTileCors() {
-  // Enable CORS on map tile hosts inside the desktop app so BOTH Google Maps and OpenSource
-  // tiles can be downloaded cleanly into IndexedDB for 100% offline use & PNG map export.
-  session.defaultSession.webRequest.onHeadersReceived(
-    { urls: TILE_URL_PATTERNS },
-    (details, callback) => {
-      const headers = Object.assign({}, details.responseHeaders || {});
-      for (const k of Object.keys(headers)) {
-        if (k.toLowerCase() === 'access-control-allow-origin') delete headers[k];
-      }
-      headers['Access-Control-Allow-Origin'] = ['*'];
-      callback({ responseHeaders: headers });
+const MAX_TILE_BYTES = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
+
+function isAllowedTileUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl));
+    if (u.protocol !== 'https:') return false;
+    return ALLOWED_TILE_HOSTS.has(u.hostname.toLowerCase());
+  } catch (_) {
+    return false;
+  }
+}
+
+function registerSecureTileProxy() {
+  ipcMain.handle('waterlite:fetch-tile', async (_event, rawUrl) => {
+    if (!isAllowedTileUrl(rawUrl)) {
+      return { ok: false, error: 'Disallowed tile host' };
     }
-  );
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const resp = await net.fetch(rawUrl, {
+        method: 'GET',
+        signal: ctrl.signal,
+        headers: { 'User-Agent': 'WaterLite/2.0 (Hydraulic Network Studio)' }
+      });
+      if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}` };
+      const arrBuf = await resp.arrayBuffer();
+      if (arrBuf.byteLength > MAX_TILE_BYTES) {
+        return { ok: false, error: 'Tile exceeds max size limit' };
+      }
+      const mime = resp.headers.get('content-type') || 'image/png';
+      return {
+        ok: true,
+        mime,
+        bytes: new Uint8Array(arrBuf)
+      };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : 'Fetch error' };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 function createWindow() {
@@ -33,15 +76,23 @@ function createWindow() {
     height: 860,
     minWidth: 920,
     minHeight: 620,
-    title: 'WaterLite — Minimal Hydraulic Network Studio',
+    title: 'WaterLite v2.0 — Hydraulic Network Studio',
     icon: path.join(__dirname, 'build', 'icon.ico'),
     backgroundColor: '#f1f5f9',
     show: false,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      webSecurity: true
     }
+  });
+
+  // Security: prevent unexpected external navigations or popups inside the desktop app
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) e.preventDefault();
   });
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
@@ -83,15 +134,16 @@ function createWindow() {
           click: () => {
             dialog.showMessageBox(mainWindow, {
               type: 'info',
-              title: 'About WaterLite',
-              message: 'WaterLite — Minimal Hydraulic Network Studio',
+              title: 'About WaterLite v2.0',
+              message: 'WaterLite v2.0 — Hydraulic Network Studio',
               detail:
-                'Version 1.0.0\n\n' +
-                '• Steady-State & 24-Hour EPS Hydraulic Solver (up to 50,000 nodes)\n' +
-                '• Hazen-Williams & Darcy-Weisbach Headloss\n' +
-                '• Reservoirs, Overhead Tanks, Pumps, PRV & FCV Control Valves\n' +
-                '• Smart AutoCAD DXF Importer (Point + Connectivity Builder)\n' +
-                '• Bilingual Hindi / English Interface'
+                'Version 2.0.0\n\n' +
+                '• Background Web Worker Sparse Hydraulic Solver (up to 50,000 nodes)\n' +
+                '• Hazen-Williams & Darcy-Weisbach | Steady-State & 24h EPS | PRV & FCV\n' +
+                '• Smart AutoCAD DXF Importer + Custom Prefix Naming (JN/J/MH/M/P/CO)\n' +
+                '• Live & 100% Offline Maps (Google & OpenSource) + Georeferencing\n' +
+                '• AutoCAD DXF, Google Earth KML, EPANET .INP & CSV Exporters\n' +
+                '• 50k Virtual-Scroll FlexTables + Auto-Save Crash Recovery'
             });
           }
         }
@@ -103,7 +155,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  setupOfflineTileCors();
+  registerSecureTileProxy();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
