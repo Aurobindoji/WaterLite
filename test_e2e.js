@@ -55,7 +55,7 @@ function makeEl(id, tag = 'div') {
   const initialClasses =
     id === 'resultsDrawer'
       ? ['collapsed']
-      : ['patternModal', 'geoModal', 'offlineMapModal', 'renameModal', 'epsBar', 'patternBtn', 'canvasHint', 'alertCountBadge'].includes(id)
+      : ['patternModal', 'geoModal', 'offlineMapModal', 'renameModal', 'autoSizeModal', 'epsBar', 'patternBtn', 'canvasHint', 'alertCountBadge'].includes(id)
       ? ['hidden']
       : [];
   const el = {
@@ -152,7 +152,7 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 
 const ctx = vm.createContext(sandbox);
-['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'export_gis.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'sewer_solver.js', 'sizing.js', 'export_gis.js', 'epanet_importer.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
 });
 
@@ -241,12 +241,33 @@ assert(savedBlobs[3].parts.join('').includes('<kml'), 'Export KML produced valid
 
 elements.exportInpBtn.dispatch('click');
 assert.strictEqual(savedBlobs.length, 5);
-assert(savedBlobs[4].parts.join('').includes('[JUNCTIONS]') && savedBlobs[4].parts.join('').includes('[END]'), 'Export EPANET .INP produced valid INP');
+const exportedInpText = savedBlobs[4].parts.join('');
+assert(exportedInpText.includes('[JUNCTIONS]') && exportedInpText.includes('[END]'), 'Export EPANET .INP produced valid INP');
 
-elements.openFileInput.files = [{ _text: savedJsonText }];
+elements.inpFileInput.files = [{ name: 'roundtrip.inp', _text: exportedInpText }];
+elements.inpFileInput.dispatch('change');
+assert.strictEqual(alerts.length, 0, 'Import EPANET .INP should succeed without alerts');
+
+elements.openFileInput.files = [{ name: 'saved.json', _text: savedJsonText }];
 elements.openFileInput.dispatch('change');
 assert.strictEqual(alerts.length, 0, 'Open JSON should succeed without error alerts');
-console.log('  [PASS] 6. Save JSON, Export CSV / DXF / KML, and Open JSON roundtrip');
+
+// Auto-Diameter Sizing Modal + Gravity Sewer Manning Mode E2E
+elements.sampleSelect.value = 'gravityLoop';
+elements.sampleSelect.dispatch('change');
+elements.autoSizeBtn.dispatch('click');
+assert(!elements.autoSizeModal.classList.contains('hidden'), 'Auto-Size modal should open');
+assert(elements.autoSizeReportBox.innerHTML.length > 20, 'Auto-Size preview report should populate');
+elements.closeAutoSizeModalBtn.dispatch('click');
+assert(elements.autoSizeModal.classList.contains('hidden'), 'Auto-Size modal should close');
+
+elements.sampleSelect.value = 'gravitySewer';
+elements.sampleSelect.dispatch('change');
+assert.strictEqual(elements.simModeSelect.value, 'sewer', 'Gravity Sewer sample should auto-switch to sewer mode');
+assert(!elements.statusPill.classList.contains('error'), 'Gravity Sewer Manning solve should succeed');
+drawerTabs.forEach((tb) => { tb.dispatch('click'); });
+elements.toggleDrawerBtn.dispatch('click');
+console.log('  [PASS] 6. Save JSON, Export DXF/KML/INP/CSV, Import EPANET .INP, Auto-Size Modal & Gravity Sewer Mode');
 
 // 7. Full Drawing workflow from Empty Canvas + Compute + Undo/Redo + Delete + HI/EN + Display modes
 elements.simModeSelect.value = 'steady';

@@ -68,13 +68,17 @@
 
   async function solveNetworkAsync(network, mode = 'steady') {
     const nodeCount = (network && network.nodes) ? network.nodes.length : 0;
+    const taskName = mode === 'eps' ? 'solveEPS' : mode === 'sewer' ? 'solveSewer' : 'solveSteady';
     // Small networks (< 400 nodes) solve in < 2ms synchronously; offload large networks to Worker!
     if (nodeCount >= 400 && !workerUnavailable && typeof Worker !== 'undefined') {
       try {
-        return await runInWorker(mode === 'eps' ? 'solveEPS' : 'solveSteady', { network });
+        return await runInWorker(taskName, { network });
       } catch (err) {
         if (err.message !== 'WORKER_FALLBACK') throw err;
       }
+    }
+    if (mode === 'sewer') {
+      return self.WaterLiteSewer.solveSewerNetwork(network);
     }
     return mode === 'eps'
       ? self.WaterLiteSolver.solveEPS(network)

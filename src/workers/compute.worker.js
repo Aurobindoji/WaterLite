@@ -4,7 +4,7 @@
  */
 'use strict';
 
-importScripts('../../solver.js', '../../dxf_importer.js');
+importScripts('../../solver.js', '../../sewer_solver.js', '../../dxf_importer.js');
 
 self.onmessage = function (e) {
   const { id, task, payload } = e.data || {};
@@ -14,6 +14,8 @@ self.onmessage = function (e) {
       result = self.WaterLiteSolver.solveNetwork(payload.network);
     } else if (task === 'solveEPS') {
       result = self.WaterLiteSolver.solveEPS(payload.network);
+    } else if (task === 'solveSewer') {
+      result = self.WaterLiteSewer.solveSewerNetwork(payload.network);
     } else if (task === 'parseDXF') {
       result = self.WaterLiteDXF.parseDXF(payload.text);
     } else if (task === 'buildDXF') {

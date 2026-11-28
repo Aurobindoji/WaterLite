@@ -156,9 +156,10 @@
       const hasGeo = state.network.geo && state.network.geo.enabled && window.WaterLiteGeo;
 
       if (state.drawerTab === 'nodes') {
+        const isSewer = state.simMode === 'sewer' || Boolean(state.results && state.results.isSewer);
         const junctions = state.network.nodes.filter((n) => n.type === 'junction');
         const hasGlSrc = junctions.some((n) => n.glSource);
-        const hasIl = junctions.some((n) => n.il !== null && n.il !== undefined);
+        const hasIl = isSewer || junctions.some((n) => n.il !== null && n.il !== undefined);
 
         let filtered = junctions.filter((n) => {
           if (!q) return true;
@@ -172,9 +173,10 @@
           const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
           if (col === 'label') return n.label;
           if (col === 'elev') return Number(n.elevation || 0);
+          if (col === 'il') return n.il !== null && n.il !== undefined ? Number(n.il) : (r && r.il !== undefined ? r.il : -1e9);
           if (col === 'demand') return Number(n.demand || 0);
           if (col === 'hgl') return r && r.connected ? r.head : -1e9;
-          if (col === 'press') return r && r.connected ? r.pressure : -1e9;
+          if (col === 'press') return r && r.connected ? (isSewer ? (r.cover ?? -1e9) : r.pressure) : -1e9;
           if (col === 'glSrc') return n.glSource || '';
           return n.label;
         });
@@ -184,14 +186,29 @@
           const n = filtered[i];
           totDemand += Number(n.demand || 0);
           const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
-          if (r && r.connected && r.pressure !== null) {
-            if (r.pressure < minP) minP = r.pressure;
-            if (r.pressure > maxP) maxP = r.pressure;
+          if (r && r.connected) {
+            const metric = isSewer ? r.cover : r.pressure;
+            if (metric !== null && metric !== undefined) {
+              if (metric < minP) minP = metric;
+              if (metric > maxP) maxP = metric;
+            }
           }
         }
 
-        const colSpan = 6 + (hasGlSrc ? 1 : 0) + (hasIl ? 1 : 0) + (hasGeo ? 1 : 0);
-        const headerHtml = `
+        const colSpan = (isSewer ? 7 : 6) + (hasGlSrc ? 1 : 0) + (!isSewer && hasIl ? 1 : 0) + (hasGeo ? 1 : 0);
+        const headerHtml = isSewer ? `
+          <tr>
+            <th class="sortable" data-sort="label">${esc(t('colLabel'))}${sortArrow('label')}</th>
+            <th class="sortable" data-sort="elev">GL (m)${sortArrow('elev')}</th>
+            ${hasGlSrc ? `<th class="sortable" data-sort="glSrc">${esc(t('dxfGlSource'))}${sortArrow('glSrc')}</th>` : ''}
+            <th class="sortable" data-sort="il">IL (m)${sortArrow('il')}</th>
+            <th class="sortable" data-sort="press">Cover (m)${sortArrow('press')}</th>
+            <th class="sortable" data-sort="demand">Local Q (L/s)${sortArrow('demand')}</th>
+            <th>Cum Q (L/s)</th>
+            ${hasGeo ? `<th>Lat, Lng</th>` : ''}
+            <th>${esc(t('colStatus'))}</th>
+          </tr>
+        ` : `
           <tr>
             <th class="sortable" data-sort="label">${esc(t('colLabel'))}${sortArrow('label')}</th>
             <th class="sortable" data-sort="elev">${esc(t('colElev'))}${sortArrow('elev')}</th>
@@ -204,7 +221,11 @@
             <th>${esc(t('colStatus'))}</th>
           </tr>
         `;
-        const totalsHtml = `
+        const totalsHtml = isSewer ? `
+          <span>Manholes: <b>${filtered.length.toLocaleString()}</b></span>
+          <span>Total Local Inflow: <b>${fmt(totDemand, 2)} L/s</b></span>
+          ${minP !== Infinity ? `<span>Cover Range: <b>${fmt(minP, 2)} – ${fmt(maxP, 2)} m</b></span>` : ''}
+        ` : `
           <span>Junctions: <b>${filtered.length.toLocaleString()}</b></span>
           <span>Total Base Demand: <b>${fmt(totDemand, 2)} L/s</b></span>
           ${minP !== Infinity ? `<span>Pressure Range: <b>${fmt(minP, 2)} – ${fmt(maxP, 2)} m</b></span>` : ''}
@@ -223,6 +244,22 @@
             const glTagCls = (n.glSource === 'default' || n.glSource === 'missing') ? 'negative'
               : (n.glSource === 'pipe-interp' || n.glSource === 'idw') ? 'active' : 'ok';
             const ll = hasGeo ? window.WaterLiteGeo.canvasToGeo(n.x, n.y, state.network.geo) : null;
+            if (isSewer) {
+              const effIl = n.il !== null && n.il !== undefined ? n.il : (r && r.il !== undefined ? r.il : Number(n.elevation || 0) - 1.5);
+              return `
+                <tr data-kind="node" data-id="${esc(n.id)}" class="${sel ? 'selected-row' : ''}">
+                  <td><input class="cell-edit wide" data-edit="label" value="${esc(n.label)}" /></td>
+                  <td><input class="cell-edit" type="number" step="0.1" data-edit="elevation" value="${fmt(n.elevation, 2)}" /></td>
+                  ${hasGlSrc ? `<td>${n.glSource ? `<span class="tag ${glTagCls}">${esc(n.glSource)}</span>` : '—'}</td>` : ''}
+                  <td><input class="cell-edit" type="number" step="0.05" data-edit="il" value="${fmt(effIl, 2)}" /></td>
+                  <td>${r && r.cover !== undefined ? fmt(r.cover, 2) : '—'}</td>
+                  <td><input class="cell-edit" type="number" step="0.1" data-edit="demand" value="${fmt(n.demand, 2)}" /></td>
+                  <td>${r && r.demand !== undefined ? fmt(r.demand, 2) : '—'}</td>
+                  ${hasGeo ? `<td>${ll ? `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}` : '—'}</td>` : ''}
+                  <td>${r ? `<span class="tag ${esc(r.status)}">${esc(r.status)}</span>` : '—'}</td>
+                </tr>
+              `;
+            }
             return `
               <tr data-kind="node" data-id="${esc(n.id)}" class="${sel ? 'selected-row' : ''}">
                 <td><input class="cell-edit wide" data-edit="label" value="${esc(n.label)}" /></td>
@@ -239,6 +276,7 @@
           }
         });
       } else if (state.drawerTab === 'links') {
+        const isSewer = state.simMode === 'sewer' || Boolean(state.results && state.results.isSewer);
         const pipes = state.network.links.filter((l) => l.type === 'pipe');
         let filtered = pipes.filter((l) => {
           if (!q) return true;
@@ -257,22 +295,40 @@
           if (col === 'len') return Number(l.length || 0);
           if (col === 'dia') return Number(l.diameter || 0);
           if (col === 'mat') return l.material || '';
-          if (col === 'c') return Number(l.roughness || 130);
+          if (col === 'c') return isSewer ? Number(l.manningN || 0.013) : Number(l.roughness || 130);
           if (col === 'flow') return r && r.active ? Math.abs(r.flowLps) : -1;
           if (col === 'vel') return r && r.active ? r.velocity : -1;
-          if (col === 'hl') return r && r.active ? r.headloss : -1;
+          if (col === 'hl') return r && r.active ? (isSewer ? (r.depthRatio ?? -1) : r.headloss) : -1;
           return l.label;
         });
 
-        let totLen = 0, maxV = 0;
+        let totLen = 0, maxV = 0, maxFill = 0;
         for (let i = 0; i < filtered.length; i++) {
           const l = filtered[i];
           totLen += Number(l.length || 0);
           const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
-          if (r && r.active && r.velocity > maxV) maxV = r.velocity;
+          if (r && r.active) {
+            if (r.velocity > maxV) maxV = r.velocity;
+            if (r.depthRatio > maxFill) maxFill = r.depthRatio;
+          }
         }
 
-        const headerHtml = `
+        const headerHtml = isSewer ? `
+          <tr>
+            <th class="sortable" data-sort="label">${esc(t('colLabel'))}${sortArrow('label')}</th>
+            <th>${esc(t('colNodes'))}</th>
+            <th class="sortable" data-sort="len">Len (m)${sortArrow('len')}</th>
+            <th class="sortable" data-sort="dia">Dia (mm)${sortArrow('dia')}</th>
+            <th class="sortable" data-sort="mat">${esc(t('dxfMaterial'))}${sortArrow('mat')}</th>
+            <th class="sortable" data-sort="c">n${sortArrow('c')}</th>
+            <th>Slope</th>
+            <th class="sortable" data-sort="flow">Q (L/s)${sortArrow('flow')}</th>
+            <th>Q_full</th>
+            <th class="sortable" data-sort="hl">d/D${sortArrow('hl')}</th>
+            <th class="sortable" data-sort="vel">${esc(t('colVel'))}${sortArrow('vel')}</th>
+            <th>${esc(t('colStatus'))}</th>
+          </tr>
+        ` : `
           <tr>
             <th class="sortable" data-sort="label">${esc(t('colLabel'))}${sortArrow('label')}</th>
             <th>${esc(t('colNodes'))}</th>
@@ -287,7 +343,12 @@
             <th>${esc(t('colStatus'))}</th>
           </tr>
         `;
-        const totalsHtml = `
+        const totalsHtml = isSewer ? `
+          <span>Sewers: <b>${filtered.length.toLocaleString()}</b></span>
+          <span>Total Length: <b>${(totLen / 1000).toFixed(3)} km</b> (${fmt(totLen, 1)} m)</span>
+          <span>Max d/D: <b>${fmt(maxFill, 2)}</b></span>
+          <span>Max Velocity: <b>${fmt(maxV, 2)} m/s</b></span>
+        ` : `
           <span>Pipes: <b>${filtered.length.toLocaleString()}</b></span>
           <span>Total Length: <b>${(totLen / 1000).toFixed(3)} km</b> (${fmt(totLen, 1)} m)</span>
           <span>Max Velocity: <b>${fmt(maxV, 2)} m/s</b></span>
@@ -296,7 +357,7 @@
         mountVirtualTable({
           kind: 'link',
           items: filtered,
-          colSpan: 11,
+          colSpan: isSewer ? 12 : 11,
           emptyMsg: t('noLinks'),
           headerHtml,
           totalsHtml,
@@ -304,6 +365,25 @@
             const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
             const n1 = getNode(l.from), n2 = getNode(l.to);
             const sel = state.selected && state.selected.kind === 'link' && state.selected.id === l.id;
+            if (isSewer) {
+              const effN = l.manningN ?? (r && r.manningN ? r.manningN : 0.013);
+              return `
+                <tr data-kind="link" data-id="${esc(l.id)}" class="${sel ? 'selected-row' : ''}">
+                  <td><input class="cell-edit wide" data-edit="label" value="${esc(l.label)}" /></td>
+                  <td class="text-col">${esc(n1 ? n1.label : '?')} → ${esc(n2 ? n2.label : '?')}</td>
+                  <td><input class="cell-edit" type="number" step="1" min="0.5" data-edit="length" value="${fmt(l.length, 1)}" /></td>
+                  <td><input class="cell-edit" type="number" step="10" min="50" data-edit="diameter" value="${esc(l.diameter)}" /></td>
+                  <td><input class="cell-edit" list="pipeMaterialList" data-edit="material" value="${esc(l.material || '')}" placeholder="RCC" /></td>
+                  <td><input class="cell-edit" type="number" step="0.001" min="0.008" max="0.030" data-edit="manningN" value="${fmt(effN, 3)}" /></td>
+                  <td>${r && r.slopeRatio ? esc(r.slopeRatio) : (l.slope ? esc(l.slope) : '—')}</td>
+                  <td>${r && r.active ? fmt(Math.abs(r.flowLps), 2) : '0.00'}</td>
+                  <td>${r && r.active ? fmt(r.qFullLps, 1) : '—'}</td>
+                  <td>${r && r.active ? fmt(r.depthRatio, 2) : '—'}</td>
+                  <td>${r && r.active ? fmt(r.velocity, 2) : '—'}</td>
+                  <td>${r ? `<span class="tag ${esc(r.status)}">${esc(r.status)}</span>` : '—'}</td>
+                </tr>
+              `;
+            }
             return `
               <tr data-kind="link" data-id="${esc(l.id)}" class="${sel ? 'selected-row' : ''}">
                 <td><input class="cell-edit wide" data-edit="label" value="${esc(l.label)}" /></td>
@@ -395,35 +475,72 @@
     function exportActiveTableCsv() {
       if (!state.network) return;
       const geo = state.network.geo && state.network.geo.enabled ? state.network.geo : null;
+      const isSewer = state.simMode === 'sewer' || Boolean(state.results && state.results.isSewer);
       const lines = [];
       let fname = 'waterlite-table.csv';
       if (state.drawerTab === 'nodes') {
-        fname = 'waterlite-junction-table.csv';
-        lines.push('Label,Elevation_m,GL_Source,IL_m,Demand_Lps,HGL_m,Pressure_m,Lat,Lng,Status');
-        state.network.nodes.filter((n) => n.type === 'junction').forEach((n) => {
-          const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
-          const ll = geo && window.WaterLiteGeo ? window.WaterLiteGeo.canvasToGeo(n.x, n.y, geo) : null;
-          lines.push([
-            `"${String(n.label || '').replace(/"/g, '""')}"`, fmt(n.elevation, 2), n.glSource || '', n.il ?? '',
-            fmt(n.demand, 2), r && r.connected ? fmt(r.head, 2) : '', r && r.connected ? fmt(r.pressure, 2) : '',
-            ll ? ll.lat.toFixed(6) : '', ll ? ll.lng.toFixed(6) : '', r ? r.status : ''
-          ].join(','));
-        });
+        fname = isSewer ? 'waterlite-manhole-table.csv' : 'waterlite-junction-table.csv';
+        if (isSewer) {
+          lines.push('Label,GL_m,IL_m,Depth_m,Cover_m,LocalInflow_Lps,CumFlow_Lps,Status');
+          state.network.nodes.filter((n) => n.type === 'junction').forEach((n) => {
+            const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
+            lines.push([
+              `"${String(n.label || '').replace(/"/g, '""')}"`, fmt(n.elevation, 2),
+              r && r.il !== undefined ? fmt(r.il, 2) : (n.il ?? ''),
+              r && r.depth !== undefined ? fmt(r.depth, 2) : (n.depth ?? ''),
+              r && r.cover !== undefined ? fmt(r.cover, 2) : '',
+              fmt(n.demand, 2), r && r.demand !== undefined ? fmt(r.demand, 2) : '', r ? r.status : ''
+            ].join(','));
+          });
+        } else {
+          lines.push('Label,Elevation_m,GL_Source,IL_m,Demand_Lps,HGL_m,Pressure_m,Lat,Lng,Status');
+          state.network.nodes.filter((n) => n.type === 'junction').forEach((n) => {
+            const r = state.results && state.results.ok ? state.results.nodeResults[n.id] : null;
+            const ll = geo && window.WaterLiteGeo ? window.WaterLiteGeo.canvasToGeo(n.x, n.y, geo) : null;
+            lines.push([
+              `"${String(n.label || '').replace(/"/g, '""')}"`, fmt(n.elevation, 2), n.glSource || '', n.il ?? '',
+              fmt(n.demand, 2), r && r.connected ? fmt(r.head, 2) : '', r && r.connected ? fmt(r.pressure, 2) : '',
+              ll ? ll.lat.toFixed(6) : '', ll ? ll.lng.toFixed(6) : '', r ? r.status : ''
+            ].join(','));
+          });
+        }
       } else if (state.drawerTab === 'links') {
-        fname = 'waterlite-pipe-table.csv';
-        lines.push('Label,From,To,Length_m,Dia_mm,Material,Roughness_C,Flow_Lps,Velocity_ms,Headloss_m,Gradient_m_km,Status');
-        state.network.links.filter((l) => l.type === 'pipe').forEach((l) => {
-          const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
-          const n1 = getNode(l.from), n2 = getNode(l.to);
-          lines.push([
-            `"${String(l.label || '').replace(/"/g, '""')}"`,
-            `"${String(n1 ? n1.label : '').replace(/"/g, '""')}"`,
-            `"${String(n2 ? n2.label : '').replace(/"/g, '""')}"`,
-            fmt(l.length, 2), l.diameter, `"${String(l.material || '').replace(/"/g, '""')}"`, l.roughness ?? 130,
-            r && r.active ? fmt(Math.abs(r.flowLps), 2) : '0', r && r.active ? fmt(r.velocity, 2) : '',
-            r && r.active ? fmt(r.headloss, 2) : '', r && r.active ? fmt(r.unitHeadloss, 2) : '', l.status
-          ].join(','));
-        });
+        fname = isSewer ? 'waterlite-sewer-table.csv' : 'waterlite-pipe-table.csv';
+        if (isSewer) {
+          lines.push('Label,From,To,Length_m,Dia_mm,Material,Manning_n,Slope,Flow_Lps,Q_full_Lps,d_over_D,Velocity_ms,Shear_Pa,Status');
+          state.network.links.filter((l) => l.type === 'pipe').forEach((l) => {
+            const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
+            const n1 = getNode(l.from), n2 = getNode(l.to);
+            lines.push([
+              `"${String(l.label || '').replace(/"/g, '""')}"`,
+              `"${String(n1 ? n1.label : '').replace(/"/g, '""')}"`,
+              `"${String(n2 ? n2.label : '').replace(/"/g, '""')}"`,
+              fmt(l.length, 2), l.diameter, `"${String(l.material || '').replace(/"/g, '""')}"`,
+              r && r.manningN ? fmt(r.manningN, 3) : (l.manningN ?? 0.013),
+              r && r.slopeRatio ? r.slopeRatio : (l.slope || ''),
+              r && r.active ? fmt(Math.abs(r.flowLps), 2) : '0',
+              r && r.active ? fmt(r.qFullLps, 2) : '',
+              r && r.active ? fmt(r.depthRatio, 3) : '',
+              r && r.active ? fmt(r.velocity, 2) : '',
+              r && r.active ? fmt(r.shearPa, 2) : '',
+              r ? r.status : l.status
+            ].join(','));
+          });
+        } else {
+          lines.push('Label,From,To,Length_m,Dia_mm,Material,Roughness_C,Flow_Lps,Velocity_ms,Headloss_m,Gradient_m_km,Status');
+          state.network.links.filter((l) => l.type === 'pipe').forEach((l) => {
+            const r = state.results && state.results.ok ? state.results.linkResults[l.id] : null;
+            const n1 = getNode(l.from), n2 = getNode(l.to);
+            lines.push([
+              `"${String(l.label || '').replace(/"/g, '""')}"`,
+              `"${String(n1 ? n1.label : '').replace(/"/g, '""')}"`,
+              `"${String(n2 ? n2.label : '').replace(/"/g, '""')}"`,
+              fmt(l.length, 2), l.diameter, `"${String(l.material || '').replace(/"/g, '""')}"`, l.roughness ?? 130,
+              r && r.active ? fmt(Math.abs(r.flowLps), 2) : '0', r && r.active ? fmt(r.velocity, 2) : '',
+              r && r.active ? fmt(r.headloss, 2) : '', r && r.active ? fmt(r.unitHeadloss, 2) : '', l.status
+            ].join(','));
+          });
+        }
       } else {
         exportFullCsv();
         return;

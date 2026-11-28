@@ -1,17 +1,20 @@
 {
   "name": "waterlite",
-  "version": "2.0.0",
-  "description": "WaterLite v2.0 — Fast, Secure, Offline-Ready Hydraulic Network Studio (50,000-node Worker Solver, DXF/KML/EPANET INP, Live & Offline Maps, Virtual FlexTables)",
+  "version": "2.1.0",
+  "description": "WaterLite v2.1 — Fast, Secure, Offline-Ready Hydraulic & Gravity Sewer Network Studio (50k Worker Solver, EPANET INP Import/Export, Auto-Diameter Sizing, Manning's Sewer Mode, DXF/KML, Offline Maps)",
   "main": "electron-main.js",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node test_solver.js && node test_geo_export.js && node test_e2e.js && node test_dxf.js",
+    "test": "node test_solver.js && node test_geo_export.js && node test_v21_features.js && node test_e2e.js && node test_dxf.js",
+    "prepare:web": "node scripts/prepare-web.js",
+    "build:tauri": "tauri build",
     "build:win": "electron-builder --win nsis --x64",
     "build:portable": "electron-builder --win portable --x64"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
     "electron": "^35.0.0",
     "electron-builder": "^26.18.0"
   },
@@ -19,7 +22,10 @@
     "appId": "com.waterlite.hydraulicstudio",
     "productName": "WaterLite",
     "copyright": "Copyright © 2026 WaterLite",
-    "electronLanguages": ["en-US", "hi"],
+    "electronLanguages": [
+      "en-US",
+      "hi"
+    ],
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -33,7 +39,10 @@
       "geo.js",
       "offline_map.js",
       "solver.js",
+      "sewer_solver.js",
+      "sizing.js",
       "export_gis.js",
+      "epanet_importer.js",
       "dxf_importer.js",
       "dxf_ui.js",
       "samples.js",
@@ -46,7 +55,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",

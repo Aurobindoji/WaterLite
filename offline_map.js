@@ -252,7 +252,7 @@
   }
 
   /**
-   * Fetch a tile cleanly using Electron's allowlisted secure IPC proxy when available,
+   * Fetch a tile cleanly using Electron's or Tauri v2's allowlisted secure IPC proxy when available,
    * or standard CORS fetch in a web browser.
    */
   async function fetchTileBlobSafe(url, signal = null) {
@@ -260,6 +260,11 @@
       const res = await window.WaterLiteDesktop.fetchTileBytes(url);
       if (!res || !res.ok || !res.bytes) throw new Error((res && res.error) || 'Desktop tile fetch failed');
       return new Blob([res.bytes], { type: res.mime || 'image/png' });
+    }
+    if (typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+      const res = await window.__TAURI__.core.invoke('fetch_tile_bytes', { url });
+      if (!res || !res.ok || !res.bytes) throw new Error((res && res.error) || 'Tauri tile fetch failed');
+      return new Blob([new Uint8Array(res.bytes)], { type: res.mime || 'image/png' });
     }
     const resp = await fetch(url, { mode: 'cors', signal });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

@@ -1,0 +1,133 @@
+use serde::Serialize;
+use std::time::Duration;
+use url::Url;
+
+const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
+
+const ALLOWED_TILE_HOSTS: &[&str] = &[
+    "tile.openstreetmap.org",
+    "a.tile.openstreetmap.org",
+    "b.tile.openstreetmap.org",
+    "c.tile.openstreetmap.org",
+    "basemaps.cartocdn.com",
+    "a.basemaps.cartocdn.com",
+    "b.basemaps.cartocdn.com",
+    "c.basemaps.cartocdn.com",
+    "tile.opentopomap.org",
+    "server.arcgisonline.com",
+    "mt0.google.com",
+    "mt1.google.com",
+    "mt2.google.com",
+    "mt3.google.com",
+];
+
+#[derive(Serialize)]
+struct TileFetchResponse {
+    ok: bool,
+    mime: Option<String>,
+    bytes: Option<Vec<u8>>,
+    error: Option<String>,
+}
+
+fn is_allowed_tile_url(raw: &str) -> bool {
+    let parsed = match Url::parse(raw) {
+        Ok(u) => u,
+        Err(_) => return false,
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    match parsed.host_str() {
+        Some(h) => {
+            let lower = h.to_ascii_lowercase();
+            ALLOWED_TILE_HOSTS.iter().any(|allowed| *allowed == lower)
+        }
+        None => false,
+    }
+}
+
+#[tauri::command]
+async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
+    if !is_allowed_tile_url(&url) {
+        return TileFetchResponse {
+            ok: false,
+            mime: None,
+            bytes: None,
+            error: Some("Disallowed tile host".into()),
+        };
+    }
+
+    let client = match reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .user_agent("WaterLite/2.1 (Hydraulic Network Studio)")
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            return TileFetchResponse {
+                ok: false,
+                mime: None,
+                bytes: None,
+                error: Some(format!("HTTP client error: {e}")),
+            }
+        }
+    };
+
+    match client.get(&url).send().await {
+        Ok(resp) => {
+            if !resp.status().is_success() {
+                return TileFetchResponse {
+                    ok: false,
+                    mime: None,
+                    bytes: None,
+                    error: Some(format!("HTTP {}", resp.status().as_u16())),
+                };
+            }
+            let mime = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("image/png")
+                .to_string();
+
+            match resp.bytes().await {
+                Ok(data) => {
+                    if data.len() > MAX_TILE_BYTES {
+                        return TileFetchResponse {
+                            ok: false,
+                            mime: None,
+                            bytes: None,
+                            error: Some("Tile exceeds max size limit".into()),
+                        };
+                    }
+                    TileFetchResponse {
+                        ok: true,
+                        mime: Some(mime),
+                        bytes: Some(data.to_vec()),
+                        error: None,
+                    }
+                }
+                Err(e) => TileFetchResponse {
+                    ok: false,
+                    mime: None,
+                    bytes: None,
+                    error: Some(format!("Read error: {e}")),
+                },
+            }
+        }
+        Err(e) => TileFetchResponse {
+            ok: false,
+            mime: None,
+            bytes: None,
+            error: Some(format!("Fetch error: {e}")),
+        },
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![fetch_tile_bytes])
+        .run(tauri::generate_context!())
+        .expect("error while running WaterLite Tauri application");
+}

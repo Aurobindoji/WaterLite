@@ -46,7 +46,8 @@
     offlineAbort: null,
     history: [],
     future: [],
-    draftPattern: null
+    draftPattern: null,
+    lastSizingResult: null
   };
 
   // DOM References
@@ -86,6 +87,7 @@
   const expandDrawerBtn = document.getElementById('expandDrawerBtn');
   const tableSearchInput = document.getElementById('tableSearchInput');
   const tableExportCsvBtn = document.getElementById('tableExportCsvBtn');
+  const autoSizeBtn = document.getElementById('autoSizeBtn');
   const renameBtn = document.getElementById('renameBtn');
   const alertCountBadge = document.getElementById('alertCountBadge');
   const undoBtn = document.getElementById('undoBtn');
@@ -98,6 +100,7 @@
   const geoSummaryInfo = document.getElementById('geoSummaryInfo');
   const offlineMapModal = document.getElementById('offlineMapModal');
   const renameModal = document.getElementById('renameModal');
+  const autoSizeModal = document.getElementById('autoSizeModal');
 
   // --- Localization ---
   function t(key) {
@@ -283,6 +286,16 @@
     return '#dc2626';
   }
 
+  function getSewerFillColor(res) {
+    if (!res) return '#64748b';
+    if (res.adverse) return '#9333ea';
+    if (res.surcharged || res.depthRatio > 1.0) return '#dc2626';
+    const maxF = (state.network && state.network.settings && state.network.settings.maxFillRatio) || 0.8;
+    if (res.depthRatio > maxF) return '#f59e0b';
+    if (res.status === 'low') return '#38bdf8';
+    return '#16a34a';
+  }
+
   // --- Simulation & EPS Control ---
   function stopEpsPlayback() {
     state.epsPlaying = false;
@@ -336,6 +349,15 @@
     const sample = window.WaterLiteSamples[key] || window.WaterLiteSamples.gravityLoop;
     state.network = clone(sample);
     ensurePattern();
+    if (sample.defaultMode === 'sewer') {
+      state.simMode = 'sewer';
+      simModeSelect.value = 'sewer';
+      epsBar.classList.add('hidden');
+    } else if (state.simMode === 'sewer') {
+      state.simMode = 'steady';
+      simModeSelect.value = 'steady';
+      epsBar.classList.add('hidden');
+    }
     state.display.highlightEstimatedGl = false;
     if (state.display.nodeColor === 'glSource') {
       state.display.nodeColor = 'pressure';
@@ -399,7 +421,12 @@
     }
 
     const s = res.summary;
-    const parts = [
+    const parts = res.isSewer ? [
+      `${t('sewerInflow')}: ${fmt(s.totalDemandLps, 1)} L/s`,
+      `Max d/D: ${fmt(s.maxFillRatio ?? s.maxPressure, 2)}`,
+      `Max V: ${fmt(s.maxVelocity, 2)} m/s`,
+      s.minPressure !== null ? `Min Cover: ${fmt(s.minPressure, 2)} m` : null
+    ].filter(Boolean) : [
       `${t('demand')}: ${fmt(s.totalDemandLps, 1)} L/s`,
       s.minPressure !== null ? `P: ${fmt(s.minPressure, 1)}–${fmt(s.maxPressure, 1)} m` : null,
       `Max V: ${fmt(s.maxVelocity, 2)} m/s`,
@@ -465,7 +492,9 @@
       return;
     }
 
-    const res = mode === 'eps'
+    const res = mode === 'sewer' && window.WaterLiteSewer
+      ? window.WaterLiteSewer.solveSewerNetwork(state.network)
+      : mode === 'eps'
       ? window.WaterLiteSolver.solveEPS(state.network)
       : window.WaterLiteSolver.solveNetwork(state.network);
     applySolveOutput(res, mode);
@@ -1086,6 +1115,9 @@
       stroke = res && res.valveState === 'active' ? '#a855f7' : '#14b8a6';
     } else if (state.display.pipeColor === 'custom') {
       stroke = state.display.customPipeColor || '#facc15';
+    } else if (res && res.active && res.isSewer && state.display.pipeColor !== 'none') {
+      if (state.display.pipeColor === 'flow') stroke = getFlowColor(Math.abs(res.flowLps));
+      else stroke = getSewerFillColor(res);
     } else if (res && res.active && state.display.pipeColor !== 'none') {
       if (state.display.pipeColor === 'velocity') stroke = getVelocityColor(res.velocity);
       else if (state.display.pipeColor === 'flow') stroke = getFlowColor(Math.abs(res.flowLps));
@@ -1247,8 +1279,12 @@
         const effMat = (link.material && String(link.material).trim())
           ? String(link.material).trim()
           : (Number(link.diameter) <= 200 ? 'HDPE' : 'DI');
-        const aboveText = `${link.label} • Ø${link.diameter}mm ${effMat}`;
-        const belowText = res && res.active
+        const aboveText = (res && res.isSewer && res.slopeRatio)
+          ? `${link.label} • Ø${link.diameter}mm ${effMat} (${res.slopeRatio})`
+          : `${link.label} • Ø${link.diameter}mm ${effMat}`;
+        const belowText = res && res.active && res.isSewer
+          ? `Q=${fmt(Math.abs(res.flowLps), 1)} L/s • d/D=${fmt(res.depthRatio, 2)} • V=${fmt(res.velocity, 2)}`
+          : res && res.active
           ? `L=${fmt(link.length, 1)}m • ${fmt(Math.abs(res.flowLps), 1)} L/s`
           : isDisconnected
           ? `L=${fmt(link.length, 1)}m • ${t('notInDesign')}`
@@ -1342,6 +1378,9 @@
       } else if (state.display.nodeColor === 'glSource' && node.glSource) {
         fill = getGlSourceColor(node.glSource);
         stroke = '#0f172a';
+      } else if (res && res.connected && res.isSewer) {
+        fill = res.status === 'negative' ? '#dc2626' : res.status === 'low' ? '#f59e0b' : res.isOutfall ? '#0284c7' : '#16a34a';
+        stroke = '#0f172a';
       } else if (res && res.connected) {
         if (state.display.nodeColor === 'pressure') { fill = getPressureColor(res.pressure); stroke = '#0f172a'; }
         else if (state.display.nodeColor === 'head') { fill = getHeadColor(res.head); stroke = '#0f172a'; }
@@ -1385,7 +1424,9 @@
     if (showNodeLbl) {
       let label = node.label;
       if (res && res.connected) {
-        if (node.type === 'junction') {
+        if (res.isSewer) {
+          label = `${node.label} (IL ${fmt(res.il, 1)}m)`;
+        } else if (node.type === 'junction') {
           label = state.display.nodeColor === 'head'
             ? `${node.label} (${fmt(res.head, 1)}m)`
             : `${node.label} (${fmt(res.pressure, 1)}m)`;
@@ -1477,7 +1518,19 @@
       `);
     }
 
-    if (hasRes && state.display.pipeColor === 'velocity') {
+    if (hasRes && state.results.isSewer) {
+      const maxF = (state.network.settings && state.network.settings.maxFillRatio) || 0.8;
+      groups.push(`
+        <div>
+          <div class="legend-group-title">${t('legSewerFill')}</div>
+          <div class="legend-item"><span class="legend-swatch" style="background:#38bdf8"></span>${t('legLow')} (&lt; ${state.network.settings.minSelfCleanVel ?? 0.6} m/s)</div>
+          <div class="legend-item"><span class="legend-swatch" style="background:#16a34a"></span>0 – ${maxF.toFixed(2)} (${t('legGood')})</div>
+          <div class="legend-item"><span class="legend-swatch" style="background:#f59e0b"></span>${maxF.toFixed(2)} – 1.00 (${t('legHigh')})</div>
+          <div class="legend-item"><span class="legend-swatch" style="background:#dc2626"></span>${t('legSewerSurcharged')}</div>
+          <div class="legend-item"><span class="legend-swatch" style="background:#9333ea"></span>${t('legSewerAdverse')}</div>
+        </div>
+      `);
+    } else if (hasRes && state.display.pipeColor === 'velocity') {
       groups.push(`
         <div>
           <div class="legend-group-title">${t('legPipeVel')}</div>
@@ -1578,11 +1631,12 @@
     const pCount = net.links.filter((l) => l.type === 'pipe').length;
     const uvCount = net.links.length - pCount;
     const sum = state.results && state.results.ok ? state.results.summary : null;
+    const isSewer = state.simMode === 'sewer' || Boolean(state.results && state.results.isSewer);
 
     inspector.innerHTML = `
       <div class="insp-header">
         <span class="insp-title">${t('networkOverview')}</span>
-        <span class="insp-type">${net.settings.formula}${state.simMode === 'eps' ? ' • EPS' : ''}</span>
+        <span class="insp-type">${isSewer ? 'MANNING' : net.settings.formula}${state.simMode === 'eps' ? ' • EPS' : isSewer ? ' • SEWER' : ''}</span>
       </div>
 
       <div class="kpi-grid">
@@ -1592,7 +1646,18 @@
         <div class="kpi-card"><div class="kpi-label">${t('pumpsValves')}</div><div class="kpi-val">${uvCount}</div></div>
       </div>
 
-      ${sum ? `
+      ${sum && isSewer ? `
+        <div class="insp-section">
+          <div class="insp-section-title">${t('sewerSummaryTitle')}</div>
+          <div class="results-card">
+            <div class="res-row"><span>${t('sewerInflow')}</span><strong>${fmt(sum.totalDemandLps, 2)} L/s (${fmt(sum.totalDemandLps * 0.0864, 2)} MLD)</strong></div>
+            <div class="res-row"><span>${t('sewerOutfall')}</span><strong>${fmt(sum.totalSupplyLps, 2)} L/s</strong></div>
+            <div class="res-row"><span>${t('sewerMaxFill')}</span><strong>${fmt(sum.maxFillRatio ?? sum.maxPressure, 2)}</strong></div>
+            <div class="res-row"><span>${t('maxVelocity')}</span><strong>${fmt(sum.maxVelocity, 2)} m/s</strong></div>
+            <div class="res-row"><span>${t('sewerMinCover')}</span><strong>${fmt(sum.minPressure, 2)} m</strong></div>
+          </div>
+        </div>
+      ` : sum ? `
         <div class="insp-section">
           <div class="insp-section-title">${t('hydraulicSummary')} ${state.simMode === 'eps' ? `(${fmtHour(state.epsHour)})` : ''}</div>
           <div class="results-card">
@@ -1626,12 +1691,19 @@
         </label>
         <div id="inspBulkDemPreview" style="font-size:10.5px;color:#0369a1;font-family:var(--mono);margin-bottom:4px"></div>
         <button type="button" class="btn-primary" id="inspApplyBulkDemBtn" style="width:100%;justify-content:center">${t('applyBulkDemand')}</button>
+        ${!isSewer ? `<button type="button" class="btn-ghost" id="inspAutoSizeBtn" style="width:100%;margin-top:4px;justify-content:center">⚙ ${t('autoSizeBtn')}</button>` : ''}
       </div>
 
       <div class="insp-section">
         <div class="insp-section-title">${t('designSettings')}</div>
-        <div class="field-row"><label>${t('minPressLabel')}</label><input type="number" step="1" id="setMinP" value="${net.settings.minPressure ?? 15}" /></div>
-        <div class="field-row"><label>${t('maxVelLabel')}</label><input type="number" step="0.1" id="setMaxV" value="${net.settings.maxVelocity ?? 2.5}" /></div>
+        ${isSewer ? `
+          <div class="field-row"><label>${t('sewerPeakFactor')}</label><input type="number" step="0.1" min="0.1" id="setSewerPf" value="${net.settings.sewerPeakFactor ?? 1.0}" /></div>
+          <div class="field-row"><label>${t('sewerMinVel')}</label><input type="number" step="0.05" min="0.1" id="setSewerMinV" value="${net.settings.minSelfCleanVel ?? 0.6}" /></div>
+          <div class="field-row"><label>${t('sewerMaxFillLimit')}</label><input type="number" step="0.05" min="0.5" max="1.0" id="setSewerMaxFill" value="${net.settings.maxFillRatio ?? 0.8}" /></div>
+        ` : `
+          <div class="field-row"><label>${t('minPressLabel')}</label><input type="number" step="1" id="setMinP" value="${net.settings.minPressure ?? 15}" /></div>
+          <div class="field-row"><label>${t('maxVelLabel')}</label><input type="number" step="0.1" id="setMaxV" value="${net.settings.maxVelocity ?? 2.5}" /></div>
+        `}
         <div class="field-row"><label>${t('gridScaleLabel')}</label><input type="number" step="5" min="5" id="setGridM" value="${net.settings.gridMeters ?? 50}" /></div>
       </div>
 
@@ -1646,17 +1718,36 @@
       </div>
     `;
 
-    inspector.querySelector('#setMinP').addEventListener('change', (e) => {
+    const setMinPEl = inspector.querySelector('#setMinP');
+    if (setMinPEl) setMinPEl.addEventListener('change', (e) => {
       net.settings.minPressure = parseFloat(e.target.value) || 15;
       if (state.results) runSimulation(); else renderAll();
     });
-    inspector.querySelector('#setMaxV').addEventListener('change', (e) => {
+    const setMaxVEl = inspector.querySelector('#setMaxV');
+    if (setMaxVEl) setMaxVEl.addEventListener('change', (e) => {
       net.settings.maxVelocity = parseFloat(e.target.value) || 2.5;
+      if (state.results) runSimulation(); else renderAll();
+    });
+    const setSewerPfEl = inspector.querySelector('#setSewerPf');
+    if (setSewerPfEl) setSewerPfEl.addEventListener('change', (e) => {
+      net.settings.sewerPeakFactor = Math.max(0.1, parseFloat(e.target.value) || 1.0);
+      if (state.results) runSimulation(); else renderAll();
+    });
+    const setSewerMinVEl = inspector.querySelector('#setSewerMinV');
+    if (setSewerMinVEl) setSewerMinVEl.addEventListener('change', (e) => {
+      net.settings.minSelfCleanVel = Math.max(0.1, parseFloat(e.target.value) || 0.6);
+      if (state.results) runSimulation(); else renderAll();
+    });
+    const setSewerMaxFillEl = inspector.querySelector('#setSewerMaxFill');
+    if (setSewerMaxFillEl) setSewerMaxFillEl.addEventListener('change', (e) => {
+      net.settings.maxFillRatio = Math.max(0.5, Math.min(1.0, parseFloat(e.target.value) || 0.8));
       if (state.results) runSimulation(); else renderAll();
     });
     inspector.querySelector('#setGridM').addEventListener('change', (e) => {
       net.settings.gridMeters = Math.max(5, parseFloat(e.target.value) || 50);
     });
+    const inspAutoSizeEl = inspector.querySelector('#inspAutoSizeBtn');
+    if (inspAutoSizeEl) inspAutoSizeEl.addEventListener('click', openAutoSizeModal);
 
     const bulkModeEl = inspector.querySelector('#inspBulkDemMode');
     const bulkValEl = inspector.querySelector('#inspBulkDemVal');
@@ -1721,13 +1812,18 @@
     const res = state.results && state.results.ok ? state.results.nodeResults[node.id] : null;
     const typeLabel = node.type === 'reservoir' ? t('typeReservoir') : node.type === 'tank' ? t('typeTank') : t('typeJunction');
 
+    const isSewer = state.simMode === 'sewer' || Boolean(res && res.isSewer);
     let extraFields = '';
+    if (isSewer || (node.il !== null && node.il !== undefined)) {
+      const effIl = node.il !== null && node.il !== undefined ? node.il : (res && res.il !== undefined ? res.il : Number(node.elevation || 0) - 1.5);
+      extraFields += `<div class="field-row"><label>${t('dxfInvertLevel')} (m)</label><input type="number" step="0.05" data-prop="il" value="${fmt(effIl, 2)}" /></div>`;
+    }
     if (node.type === 'junction') {
-      extraFields = `<div class="field-row"><label>${t('baseDemand')}</label><input type="number" step="0.5" data-prop="demand" value="${node.demand ?? 0}" /></div>`;
+      extraFields += `<div class="field-row"><label>${isSewer ? t('localInflow') : t('baseDemand')}</label><input type="number" step="0.5" data-prop="demand" value="${node.demand ?? 0}" /></div>`;
     } else if (node.type === 'reservoir') {
-      extraFields = `<div class="field-row"><label>${t('totalHead')}</label><input type="number" step="0.5" data-prop="head" value="${node.head ?? node.elevation ?? 100}" /></div>`;
+      extraFields += `<div class="field-row"><label>${t('totalHead')}</label><input type="number" step="0.5" data-prop="head" value="${node.head ?? node.elevation ?? 100}" /></div>`;
     } else if (node.type === 'tank') {
-      extraFields = `
+      extraFields += `
         <div class="field-row"><label>${t('initialLevel')}</label><input type="number" step="0.5" min="0" data-prop="initialLevel" value="${node.initialLevel ?? 5}" /></div>
         <div class="field-row"><label>${t('minLevel')}</label><input type="number" step="0.5" min="0" data-prop="minLevel" value="${node.minLevel ?? 1}" /></div>
         <div class="field-row"><label>${t('maxLevel')}</label><input type="number" step="0.5" min="1" data-prop="maxLevel" value="${node.maxLevel ?? 8}" /></div>
@@ -1761,7 +1857,15 @@
 
       <div class="insp-section">
         <div class="insp-section-title">${t('computedResults')} ${state.simMode === 'eps' ? `(${fmtHour(state.epsHour)})` : ''}</div>
-        ${res && res.connected ? `
+        ${res && res.connected && res.isSewer ? `
+          <div class="results-card">
+            <div class="res-row"><span>${t('dxfInvertLevel')}</span><strong>${fmt(res.il, 2)} m</strong></div>
+            <div class="res-row"><span>${t('dxfDepth')}</span><strong>${fmt(res.depth, 2)} m</strong></div>
+            <div class="res-row"><span>${t('soilCover')}</span><strong>${fmt(res.cover, 2)} m</strong></div>
+            <div class="res-row"><span>${t('cumFlow')}</span><strong>${fmt(res.demand, 2)} L/s</strong></div>
+            <div class="res-row"><span>${t('status')}</span><span class="tag ${res.status}">${res.status.toUpperCase()}</span></div>
+          </div>
+        ` : res && res.connected ? `
           <div class="results-card">
             <div class="res-row"><span>${t('hgl')}</span><strong>${fmt(res.head, 2)} m</strong></div>
             ${node.type === 'tank'
@@ -1800,13 +1904,16 @@
     const formula = state.network.settings.formula || 'HW';
     const typeLabel = link.type === 'pump' ? t('typePump') : link.type === 'valve' ? t('typeValve') : t('typePipe');
 
+    const isSewer = state.simMode === 'sewer' || Boolean(res && res.isSewer);
     let propFields = '';
     if (link.type === 'pipe') {
       propFields = `
         <div class="field-row"><label>${t('lengthM')}</label><input type="number" step="10" min="1" data-prop="length" value="${link.length}" /></div>
         <div class="field-row"><label>${t('diameterMm')}</label><input type="number" step="10" min="10" data-prop="diameter" value="${link.diameter}" /></div>
-        <div class="field-row"><label>${t('pipeMaterial')}</label><input type="text" list="pipeMaterialList" data-prop="material" value="${link.material || ''}" placeholder="DI / HDPE / PVC" /></div>
-        ${formula === 'HW'
+        <div class="field-row"><label>${t('pipeMaterial')}</label><input type="text" list="pipeMaterialList" data-prop="material" value="${link.material || ''}" placeholder="DI / HDPE / RCC" /></div>
+        ${isSewer
+          ? `<div class="field-row"><label>${t('manningN')}</label><input type="number" step="0.001" min="0.008" max="0.030" data-prop="manningN" value="${link.manningN ?? (res && res.manningN ? res.manningN : 0.013)}" /></div>`
+          : formula === 'HW'
           ? `<div class="field-row"><label>${t('roughnessC')}</label><input type="number" step="5" min="20" max="160" data-prop="roughness" value="${link.roughness ?? 130}" /></div>`
           : `<div class="field-row"><label>${t('roughnessDw')}</label><input type="number" step="0.02" min="0.001" data-prop="roughnessDW" value="${link.roughnessDW ?? 0.1}" /></div>`
         }
@@ -1887,7 +1994,14 @@
               <span>${t('direction')}</span>
               <strong>${res.flowLps >= 0 ? `${nFrom.label} → ${nTo.label}` : `${nTo.label} → ${nFrom.label}`}</strong>
             </div>
-            ${link.type === 'pipe' ? `
+            ${link.type === 'pipe' && res.isSewer ? `
+              <div class="res-row"><span>${t('qFull')}</span><strong>${fmt(res.qFullLps, 2)} L/s</strong></div>
+              <div class="res-row"><span>${t('fillRatio')}</span><strong>${fmt(res.depthRatio, 2)}</strong></div>
+              <div class="res-row"><span>${t('actualDepth')}</span><strong>${fmt(res.depthMm, 1)} mm</strong></div>
+              <div class="res-row"><span>${t('velocity')}</span><strong>${fmt(res.velocity, 2)} m/s</strong></div>
+              <div class="res-row"><span>${t('dxfSlope')}</span><strong>${escHtml(res.slopeRatio || '—')}</strong></div>
+              <div class="res-row"><span>${t('shearStress')}</span><strong>${fmt(res.shearPa, 2)} Pa</strong></div>
+            ` : link.type === 'pipe' ? `
               <div class="res-row"><span>${t('velocity')}</span><strong>${fmt(res.velocity, 2)} m/s</strong></div>
               <div class="res-row"><span>${t('headloss')}</span><strong>${fmt(res.headloss, 2)} m</strong></div>
               <div class="res-row"><span>${t('gradient')}</span><strong>${fmt(res.unitHeadloss, 2)} m/km</strong></div>
@@ -2581,6 +2695,134 @@
     }
   }
 
+  // --- Auto-Diameter / Pipe Sizing Assistant Modal Controller ---
+  function openAutoSizeModal() {
+    if (!state.network || !window.WaterLiteSizer) return;
+    document.getElementById('sizeMinPress').value = state.network.settings.minPressure ?? 15;
+    document.getElementById('sizeMaxVel').value = Math.min(2.5, state.network.settings.maxVelocity ?? 2.0);
+    state.lastSizingResult = null;
+    document.getElementById('applyAutoSizeBtn').disabled = true;
+    autoSizeModal.classList.remove('hidden');
+    runAutoSizePreview();
+  }
+
+  function closeAutoSizeModal() {
+    autoSizeModal.classList.add('hidden');
+  }
+
+  function runAutoSizePreview() {
+    if (!state.network || !window.WaterLiteSizer) return;
+    const reportEl = document.getElementById('autoSizeReportBox');
+    const applyBtn = document.getElementById('applyAutoSizeBtn');
+
+    const opts = {
+      minVelocity: parseFloat(document.getElementById('sizeMinVel').value) || 0.6,
+      maxVelocity: parseFloat(document.getElementById('sizeMaxVel').value) || 2.0,
+      minPressure: parseFloat(document.getElementById('sizeMinPress').value) || 15,
+      minDiameter: parseFloat(document.getElementById('sizeMinDia').value) || 75,
+      maxDiameter: parseFloat(document.getElementById('sizeMaxDia').value) || 1000,
+      catalog: document.getElementById('sizeCatalogSelect').value || 'standard',
+      allowDownsize: document.getElementById('sizeAllowDownsizeChk').checked,
+      autoMaterial: document.getElementById('sizeAutoMatChk').checked
+    };
+
+    const res = window.WaterLiteSizer.autoSizeNetwork(state.network, opts);
+    state.lastSizingResult = res;
+
+    if (!res.ok) {
+      applyBtn.disabled = true;
+      reportEl.innerHTML = `<div class="alert-item error">✖ ${escHtml(res.error)}</div>`;
+      return;
+    }
+
+    const b = res.before;
+    const a = res.after;
+    const kpiHtml = `
+      <div class="sizing-kpi-compare">
+        <div class="sizing-kpi-cell">
+          <div class="k-lbl">${escHtml(t('minPressure'))} (${escHtml(t('sizeBefore'))} → ${escHtml(t('sizeAfter'))})</div>
+          <div class="k-val">${fmt(b.minPressure, 1)} → ${fmt(a.minPressure, 1)} m</div>
+        </div>
+        <div class="sizing-kpi-cell">
+          <div class="k-lbl">${escHtml(t('maxVelocity'))}</div>
+          <div class="k-val">${fmt(b.maxVelocity, 2)} → ${fmt(a.maxVelocity, 2)} m/s</div>
+        </div>
+        <div class="sizing-kpi-cell">
+          <div class="k-lbl">${escHtml(t('sizeChanged'))}</div>
+          <div class="k-val">${res.summary.pipesChanged} / ${res.summary.totalPipes}</div>
+        </div>
+        <div class="sizing-kpi-cell">
+          <div class="k-lbl">${escHtml(t('sizeUpsized'))} / ${escHtml(t('sizeDownsized'))}</div>
+          <div class="k-val">+${res.summary.upsized} / −${res.summary.downsized}</div>
+        </div>
+      </div>
+    `;
+
+    if (res.changes.length === 0) {
+      applyBtn.disabled = true;
+      reportEl.innerHTML = kpiHtml + `<div class="alert-item ok">✓ ${escHtml(t('sizeNoChanges'))}</div>`;
+      return;
+    }
+
+    applyBtn.disabled = false;
+    const rows = res.changes.slice(0, 120).map((c) => `
+      <tr>
+        <td>${escHtml(c.label)}</td>
+        <td>${c.oldDia} → <b>${c.newDia} mm</b></td>
+        <td>${fmt(c.flowLps, 1)} L/s</td>
+        <td>${fmt(c.oldVel, 2)} → ${fmt(c.newVel, 2)} m/s</td>
+        <td style="font-family:var(--font)">${escHtml(c.reason)}</td>
+      </tr>
+    `).join('');
+    const moreNote = res.changes.length > 120
+      ? `<div style="font-size:11px;color:#64748b;margin-top:6px">... +${res.changes.length - 120} more pipes</div>`
+      : '';
+
+    reportEl.innerHTML = kpiHtml + `
+      <table class="sizing-diff-table">
+        <thead><tr><th>Pipe</th><th>Dia (mm)</th><th>Flow</th><th>Velocity</th><th>Reason</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      ${moreNote}
+    `;
+  }
+
+  function applyAutoSizeChanges() {
+    if (!state.network || !state.lastSizingResult || !state.lastSizingResult.ok || !window.WaterLiteSizer) return;
+    pushHistory();
+    window.WaterLiteSizer.applySizingResult(state.network, state.lastSizingResult);
+    state.network.settings.minPressure = state.lastSizingResult.constraints.minPress;
+    state.network.settings.maxVelocity = state.lastSizingResult.constraints.maxVel;
+    closeAutoSizeModal();
+    if (state.simMode === 'sewer') {
+      state.simMode = 'steady';
+      simModeSelect.value = 'steady';
+    }
+    runSimulation();
+  }
+
+  // --- EPANET .INP File Importer ---
+  function importEpanetInpText(text, fileName) {
+    if (!window.WaterLiteEpanetImport) {
+      alert('EPANET .INP importer module is not loaded.');
+      return false;
+    }
+    const res = window.WaterLiteEpanetImport.parseEPANET(text, fileName);
+    if (!res || !res.ok) {
+      alert('Could not import EPANET .INP: ' + ((res && res.error) || 'Invalid file'));
+      return false;
+    }
+    if (state.simMode === 'sewer') {
+      state.simMode = 'steady';
+      simModeSelect.value = 'steady';
+      epsBar.classList.add('hidden');
+    }
+    loadExternalNetwork(res.network);
+    const st = res.stats;
+    showHint(`${t('inpImportedHint')}: ${st.junctions} J, ${st.reservoirs} R, ${st.tanks} T, ${st.pipes} P (${st.units} → SI)`);
+    return true;
+  }
+
   // --- Batch Custom Prefix Rename Controller (JN-, J-, MH-, M-, P-, CO-) ---
   function getRenamePrefixes() {
     const nMode = document.getElementById('renameNodePrefix').value;
@@ -2883,6 +3125,13 @@
   document.getElementById('downloadPngWithMarkBtn').addEventListener('click', () => exportMapSnapshotPng(true));
   document.getElementById('downloadPngNoMarkBtn').addEventListener('click', () => exportMapSnapshotPng(false));
 
+  // Auto-Diameter Sizing Modal Events
+  autoSizeBtn.addEventListener('click', openAutoSizeModal);
+  document.getElementById('closeAutoSizeModalBtn').addEventListener('click', closeAutoSizeModal);
+  document.getElementById('cancelAutoSizeBtn').addEventListener('click', closeAutoSizeModal);
+  document.getElementById('previewAutoSizeBtn').addEventListener('click', runAutoSizePreview);
+  document.getElementById('applyAutoSizeBtn').addEventListener('click', applyAutoSizeChanges);
+
   // Batch Rename Modal Events
   renameBtn.addEventListener('click', openRenameModal);
   document.getElementById('closeRenameModalBtn').addEventListener('click', closeRenameModal);
@@ -2955,6 +3204,18 @@
     URL.revokeObjectURL(url);
   }
 
+  document.getElementById('importInpBtn').addEventListener('click', () => document.getElementById('inpFileInput').click());
+  document.getElementById('inpFileInput').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      importEpanetInpText(reader.result, file.name || '');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
   document.getElementById('saveBtn').addEventListener('click', saveJson);
   document.getElementById('exportDxfBtn').addEventListener('click', exportDxfFile);
   document.getElementById('exportKmlBtn').addEventListener('click', exportKmlFile);
@@ -2966,8 +3227,14 @@
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
+      const txt = String(reader.result || '');
+      const isInp = (file.name && /\.inp$/i.test(file.name)) || /^\s*\[(TITLE|JUNCTIONS|RESERVOIRS|PIPES)\]/im.test(txt);
+      if (isInp) {
+        importEpanetInpText(txt, file.name || '');
+        return;
+      }
       try {
-        const parsed = JSON.parse(reader.result);
+        const parsed = JSON.parse(txt);
         if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.links)) throw new Error('Invalid JSON');
         state.network = parsed;
         state.network.settings = state.network.settings || { formula: 'HW', gridMeters: 50, minPressure: 15, maxVelocity: 2.5 };
@@ -3003,6 +3270,7 @@
       if (!geoModal.classList.contains('hidden')) { closeGeoModal(); return; }
       if (!offlineMapModal.classList.contains('hidden')) { closeOfflineMapModal(); return; }
       if (!renameModal.classList.contains('hidden')) { closeRenameModal(); return; }
+      if (!autoSizeModal.classList.contains('hidden')) { closeAutoSizeModal(); return; }
       state.pendingLinkFrom = null;
       setTool('select');
       return;

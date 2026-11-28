@@ -130,6 +130,40 @@ window.WaterLiteSamples = {
     ]
   },
 
+  gravitySewer: {
+    name: 'Gravity Sewer Trunk (Manning)',
+    defaultMode: 'sewer',
+    settings: {
+      formula: 'HW',
+      gridMeters: 30,
+      minPressure: 15,
+      maxVelocity: 2.5,
+      sewerPeakFactor: 1.0,
+      minSelfCleanVel: 0.6,
+      maxSewerVel: 3.0,
+      maxFillRatio: 0.8,
+      minCover: 0.9,
+      pattern: window.WaterLitePatterns.residential.slice()
+    },
+    nodes: [
+      { id: 'MH1', type: 'junction', label: 'MH-1', x: 140, y: 140, elevation: 82.0, il: 80.50, depth: 1.50, demand: 4.5 },
+      { id: 'MH2', type: 'junction', label: 'MH-2', x: 340, y: 140, elevation: 81.6, il: 79.90, depth: 1.70, demand: 5.5 },
+      { id: 'MH3', type: 'junction', label: 'MH-3', x: 140, y: 340, elevation: 81.8, il: 80.30, depth: 1.50, demand: 4.0 },
+      { id: 'MH4', type: 'junction', label: 'MH-4', x: 340, y: 340, elevation: 81.2, il: 79.60, depth: 1.60, demand: 6.0 },
+      { id: 'MH5', type: 'junction', label: 'MH-5', x: 560, y: 240, elevation: 80.6, il: 78.70, depth: 1.90, demand: 7.5 },
+      { id: 'MH6', type: 'junction', label: 'MH-6', x: 760, y: 240, elevation: 79.9, il: 77.70, depth: 2.20, demand: 8.5 },
+      { id: 'OUT1', type: 'reservoir', label: 'IPS-Outfall', x: 960, y: 240, elevation: 79.0, head: 79.0, il: 76.60, depth: 2.40 }
+    ],
+    links: [
+      { id: 'S1', type: 'pipe', label: 'CO-1', from: 'MH1', to: 'MH2', length: 90, diameter: 200, material: 'HDPE', manningN: 0.011, roughness: 140, status: 'open' },
+      { id: 'S2', type: 'pipe', label: 'CO-2', from: 'MH3', to: 'MH4', length: 105, diameter: 200, material: 'HDPE', manningN: 0.011, roughness: 140, status: 'open' },
+      { id: 'S3', type: 'pipe', label: 'CO-3', from: 'MH2', to: 'MH5', length: 150, diameter: 250, material: 'RCC', manningN: 0.013, roughness: 130, status: 'open' },
+      { id: 'S4', type: 'pipe', label: 'CO-4', from: 'MH4', to: 'MH5', length: 135, diameter: 250, material: 'RCC', manningN: 0.013, roughness: 130, status: 'open' },
+      { id: 'S5', type: 'pipe', label: 'CO-5', from: 'MH5', to: 'MH6', length: 180, diameter: 300, material: 'RCC', manningN: 0.013, roughness: 130, status: 'open' },
+      { id: 'S6', type: 'pipe', label: 'CO-6', from: 'MH6', to: 'OUT1', length: 200, diameter: 350, material: 'RCC', manningN: 0.013, roughness: 130, status: 'open' }
+    ]
+  },
+
   empty: {
     name: 'Empty Canvas',
     settings: {
