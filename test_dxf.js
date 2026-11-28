@@ -213,6 +213,42 @@ console.log('Running WaterLiteDXF Unit & Edge-Case Tests...\n');
   console.log(`  [PASS] Test 2c: Nightmare Messy DXF Rescue (Block+Spline+3m Gap+7m Island+Dangle+Box+Fragments+LayerDia -> 1 Comp, Health ${ext.stats.healthScore}%, Solved!)`);
 }
 
+// Test 2d: AutoCAD OFF / FROZEN Layers (TABLES->LAYER) & Paper Space (67=1) Filtering
+{
+  const hiddenLayerDxf = [
+    '0', 'SECTION', '2', 'TABLES',
+    '0', 'TABLE', '2', 'LAYER',
+    '0', 'LAYER', '2', 'PIPE', '70', '0', '62', '7',        // Visible!
+    '0', 'LAYER', '2', 'PIPE152', '70', '0', '62', '-7',    // OFF (negative color)!
+    '0', 'LAYER', '2', 'OLD_PIPE', '70', '1', '62', '5',    // FROZEN (flag bit 1)!
+    '0', 'ENDTAB',
+    '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    '0', 'LINE', '8', 'PIPE', '10', '0', '20', '0', '11', '50', '21', '0',
+    '0', 'LINE', '8', 'PIPE', '10', '50', '20', '0', '11', '100', '21', '0',
+    // Paper space line on PIPE layer (code 67 = 1 -> must be skipped!)
+    '0', 'LINE', '8', 'PIPE', '67', '1', '10', '0', '20', '500', '11', '100', '21', '500',
+    // OFF layer clutter
+    '0', 'LINE', '8', 'PIPE152', '10', '0', '20', '200', '11', '500', '21', '200',
+    // FROZEN layer clutter
+    '0', 'LINE', '8', 'OLD_PIPE', '10', '0', '20', '300', '11', '500', '21', '300',
+    '0', 'ENDSEC', '0', 'EOF'
+  ].join('\n');
+
+  const p = DXF.parseDXF(hiddenLayerDxf);
+  const pipeL = p.layers.find((l) => l.name === 'PIPE');
+  const offL = p.layers.find((l) => l.name === 'PIPE152');
+  const frzL = p.layers.find((l) => l.name === 'OLD_PIPE');
+  assert(pipeL && pipeL.suggestedRole === 'pipe' && !pipeL.isOff && !pipeL.isFrozen, 'Visible PIPE auto-selected');
+  assert(offL && offL.isOff && offL.suggestedRole === 'ignore', 'OFF layer (color < 0) auto-ignored');
+  assert(frzL && frzL.isFrozen && frzL.suggestedRole === 'ignore', 'FROZEN layer (flags & 1) auto-ignored');
+  assert.strictEqual(p.meta.paperSpaceSkipped, 1, 'Paper Space (67=1) entity skipped');
+
+  const ext = DXF.buildNetworkFromDXF(p);
+  assert.strictEqual(ext.stats.linkCount, 2, `Only 2 visible Model Space pipes should import (got ${ext.stats.linkCount})`);
+  console.log('  [PASS] Test 2d: AutoCAD TABLES->LAYER OFF/FROZEN & Paper Space (67=1) Filtering');
+}
+
 // Test 3: Real-world benchmark across ALL 9 DXF files in C:\Users\share\Desktop\dwg
 const REAL_DIR = 'C:\\Users\\share\\Desktop\\dwg';
 if (fs.existsSync(REAL_DIR)) {

@@ -502,9 +502,15 @@
         ? '[Blocks: ' + l.sampleBlocks.slice(0, 3).join(', ') + ']'
         : '—';
 
+      const visBadge = l.isOff
+        ? ' <span class="dxf-layer-hidden-tag">OFF</span>'
+        : l.isFrozen
+        ? ' <span class="dxf-layer-hidden-tag">FROZEN</span>'
+        : '';
+
       return `
-        <tr data-layer="${encodeURIComponent(l.name)}">
-          <td class="text-col">${escapeHtml(l.name)}</td>
+        <tr data-layer="${encodeURIComponent(l.name)}" class="${(l.isOff || l.isFrozen) ? 'dxf-layer-hidden-row' : ''}">
+          <td class="text-col">${escapeHtml(l.name)}${visBadge}</td>
           <td><input type="checkbox" class="l-role" data-role="pipe" ${isPipe ? 'checked' : ''} /></td>
           <td><input type="checkbox" class="l-role" data-role="node" ${isNode ? 'checked' : ''} /></td>
           <td><input type="checkbox" class="l-role" data-role="level" ${isLevel ? 'checked' : ''} /></td>

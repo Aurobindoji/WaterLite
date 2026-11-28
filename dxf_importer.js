@@ -230,6 +230,10 @@
     const texts = [];   // { layer, color, x, y, z, text, height, rotation }
     const blocks = new Map(); // blockName -> { baseX, baseY, baseZ, lines: [], points: [], texts: [] }
     const layerStats = new Map();
+    const layerTable = new Map(); // layerName -> { color: absAci, isOff: bool, isFrozen: bool }
+    let inLayerTable = false;
+    let curTblLayer = null;
+    let paperSpaceSkipped = 0;
     let splineCount = 0;
     let ellipseCount = 0;
     let blockDefsCount = 0;
@@ -265,6 +269,7 @@
     let et = null;
     let layer = '0';
     let color = 256;
+    let inPaperSpace = false;
     let x1 = 0, y1 = 0, z1 = 0;
     let x2 = 0, y2 = 0, z2 = 0;
     let hasX2 = false;
@@ -300,6 +305,10 @@
     function flushEntity() {
       if (!et) return;
       if (section === 'BLOCKS' && curBlockSkip) return;
+      if (section === 'ENTITIES' && inPaperSpace && et !== 'VERTEX' && et !== 'SEQEND' && et !== 'ATTRIB') {
+        paperSpaceSkipped++;
+        return;
+      }
 
       const tgt = getTargets();
 
@@ -468,6 +477,7 @@
       et = newType;
       layer = '0';
       color = 256;
+      inPaperSpace = false;
       x1 = 0; y1 = 0; z1 = 0;
       x2 = 0; y2 = 0; z2 = 0;
       hasX2 = false;
@@ -511,12 +521,55 @@
         }
         if (v === 'ENDSEC') {
           if (section === 'ENTITIES' || section === 'BLOCKS') flushEntity();
+          if (curTblLayer && curTblLayer.name) {
+            layerTable.set(curTblLayer.name, {
+              color: Math.abs(curTblLayer.color || 7),
+              isOff: curTblLayer.color < 0,
+              isFrozen: (curTblLayer.flags & 1) !== 0
+            });
+          }
           section = null;
+          inLayerTable = false;
+          curTblLayer = null;
           resetEntity(null);
           activePolyline = null;
           activeInsert = null;
           curBlock = null;
           curBlockSkip = false;
+          continue;
+        }
+        if (section === 'TABLES') {
+          if (v === 'TABLE') {
+            const c2 = nextLine();
+            const v2 = nextLine();
+            if (v2 === null) break;
+            inLayerTable = v2.trim().toUpperCase() === 'LAYER';
+            curTblLayer = null;
+            continue;
+          }
+          if (v === 'ENDTAB') {
+            if (curTblLayer && curTblLayer.name) {
+              layerTable.set(curTblLayer.name, {
+                color: Math.abs(curTblLayer.color || 7),
+                isOff: curTblLayer.color < 0,
+                isFrozen: (curTblLayer.flags & 1) !== 0
+              });
+            }
+            inLayerTable = false;
+            curTblLayer = null;
+            continue;
+          }
+          if (inLayerTable && v === 'LAYER') {
+            if (curTblLayer && curTblLayer.name) {
+              layerTable.set(curTblLayer.name, {
+                color: Math.abs(curTblLayer.color || 7),
+                isOff: curTblLayer.color < 0,
+                isFrozen: (curTblLayer.flags & 1) !== 0
+              });
+            }
+            curTblLayer = { name: '', color: 7, flags: 0 };
+            continue;
+          }
           continue;
         }
         if (section === 'BLOCKS') {
@@ -560,6 +613,15 @@
         continue;
       }
 
+      if (section === 'TABLES') {
+        if (inLayerTable && curTblLayer) {
+          if (code === '2') curTblLayer.name = valStr.trim();
+          else if (code === '62') curTblLayer.color = parseInt(valStr.trim(), 10) || 7;
+          else if (code === '70') curTblLayer.flags = parseInt(valStr.trim(), 10) || 0;
+        }
+        continue;
+      }
+
       if (section === 'BLOCKS' && et === 'BLOCK_HDR' && curBlock) {
         if (code === '2') {
           const bName = valStr.trim();
@@ -576,6 +638,7 @@
 
       if (code === '8') layer = valStr.trim();
       else if (code === '62') color = parseInt(valStr.trim(), 10) || 256;
+      else if (code === '67') inPaperSpace = parseInt(valStr.trim(), 10) === 1;
       else if (code === '38') elev = parseFloat(valStr) || 0;
       else if (code === '70') flags = parseInt(valStr.trim(), 10) || 0;
       else if (code === '40') { const f = parseFloat(valStr) || 0; radius = f; height = f; ellRatio = f; }
@@ -631,13 +694,17 @@
       }
     }
 
-    // Auto-classify layers with smart engineering heuristics
+    // Auto-classify layers with smart engineering heuristics (respecting AutoCAD OFF / FROZEN layer visibility!)
     const layers = Array.from(layerStats.values()).map((st) => {
-      const role = suggestLayerRole(st);
+      const tblInfo = layerTable.get(st.name);
+      const isOff = Boolean(tblInfo && tblInfo.isOff);
+      const isFrozen = Boolean(tblInfo && tblInfo.isFrozen);
+      const isHidden = isOff || isFrozen;
+      const role = isHidden ? 'ignore' : suggestLayerRole(st);
       const topColors = Array.from(st.colors.entries())
         .sort((a, b) => b[1] - a[1])
         .slice(0, 10)
-        .map(([aci, count]) => ({ aci, count, hex: aciToHex(aci) }));
+        .map(([aci, count]) => ({ aci, count, hex: aciToHex(aci === 256 && tblInfo ? tblInfo.color : aci) }));
       return {
         name: st.name,
         lines: st.lines,
@@ -646,17 +713,28 @@
         texts: st.texts,
         nonzeroZ: st.nonzeroZ,
         total: st.lines + st.points + st.blocks + st.texts,
+        isOff,
+        isFrozen,
+        layerColor: tblInfo ? tblInfo.color : 7,
         colors: topColors,
         sampleTexts: st.sampleTexts,
         sampleBlocks: Array.from(st.sampleBlocks),
         suggestedRole: role
       };
-    }).sort((a, b) => b.total - a.total);
+    }).sort((a, b) => {
+      // Keep visible layers above OFF/FROZEN hidden layers so active CAD layers are always easy to see!
+      const ha = (a.isOff || a.isFrozen) ? 1 : 0;
+      const hb = (b.isOff || b.isFrozen) ? 1 : 0;
+      if (ha !== hb) return ha - hb;
+      return b.total - a.total;
+    });
 
-    // If no layer was auto-classified as 'pipe' (e.g., ZONE-4 single-layer 0 or CENTER LINE only), fallback intelligently
+    // If no visible layer was auto-classified as 'pipe', try visible fallback first, then hidden layers as last resort
     const hasPipeLayer = layers.some((l) => l.suggestedRole === 'pipe');
     if (!hasPipeLayer) {
-      const fallback = layers.find((l) => /center|propos|main|line/i.test(l.name) && l.lines > 0)
+      const visibleLayers = layers.filter((l) => !l.isOff && !l.isFrozen);
+      const fallback = visibleLayers.find((l) => /center|propos|main|line/i.test(l.name) && l.lines > 0)
+        || visibleLayers.find((l) => l.lines > 0 && !/freme|frame|title|legend|border/i.test(l.name))
         || layers.find((l) => l.lines > 0 && !/freme|frame|title|legend|border/i.test(l.name));
       if (fallback) fallback.suggestedRole = 'pipe';
     }
@@ -699,6 +777,8 @@
         ellipseCount,
         blockDefsCount,
         blockLinesTotal,
+        hiddenLayersCount: layers.filter((l) => l.isOff || l.isFrozen).length,
+        paperSpaceSkipped,
         isMessySingleLayer
       },
       raw: { lines, points, texts, blocks: blocksObj }
