@@ -695,7 +695,7 @@
     entry.img.src = objUrl;
   }
 
-  function getCachedTile(basemapId, z, x, y) {
+  function getCachedTile(basemapId, z, x, y, cacheOnly = false) {
     const key = `${basemapId}/${z}/${x}/${y}`;
     const existing = tileCache.get(key);
     if (existing) return existing;
@@ -714,7 +714,7 @@
     tileCache.set(key, entry);
 
     const loadOnlineFallback = () => {
-      if (state.display.offlineOnly) {
+      if (cacheOnly || state.display.offlineOnly) {
         entry.error = true;
         return;
       }
@@ -797,6 +797,27 @@
     return { minMx: minMx - padX, maxMx: maxMx + padX, minMy: minMy - padY, maxMy: maxMy + padY };
   }
 
+  function findFallbackParentTile(bmId, z, tx, ty) {
+    const offMap = window.WaterLiteOfflineMap;
+    for (let delta = 1; delta <= 6 && z - delta >= 2; delta++) {
+      const pz = z - delta;
+      const px = tx >> delta;
+      const py = ty >> delta;
+      const key = `${bmId}/${pz}/${px}/${py}`;
+      const mem = tileCache.get(key);
+      if (mem && mem.loaded) {
+        return { img: mem.img, delta, px, py };
+      }
+      if (offMap && offMap.hasCachedKey && offMap.hasCachedKey(bmId, pz, px, py)) {
+        const fetched = getCachedTile(bmId, pz, px, py, true);
+        if (fetched && fetched.loaded) return { img: fetched.img, delta, px, py };
+        // Wait for async IndexedDB decode to trigger renderCanvas()
+        return null;
+      }
+    }
+    return null;
+  }
+
   function drawBasemapTiles(W, H, targetCtx = ctx, overrideOpacity = null) {
     const bmId = state.display.bgMap;
     if (!bmId || bmId === 'none' || !window.WaterLiteGeo || !state.network) return false;
@@ -808,21 +829,23 @@
     const Geo = window.WaterLiteGeo;
     const info = getCurrentViewMercatorInfo(W, H);
     if (!info) return false;
-    const z = Math.max(2, Math.min(bm.maxZoom || 19, info.rawZ));
+    let z = Math.max(2, Math.min(bm.maxZoom || 19, info.rawZ));
 
-    const tTL = Geo.mercatorToTileXY(info.minMx, info.maxMy, z);
-    const tBR = Geo.mercatorToTileXY(info.maxMx, info.minMy, z);
-    const maxTiles = 64;
-    const count = (tBR.x - tTL.x + 1) * (tBR.y - tTL.y + 1);
-    if (count > maxTiles) return false;
+    let tTL = Geo.mercatorToTileXY(info.minMx, info.maxMy, z);
+    let tBR = Geo.mercatorToTileXY(info.maxMx, info.minMy, z);
+    const maxTiles = 120;
+    while ((tBR.x - tTL.x + 1) * (tBR.y - tTL.y + 1) > maxTiles && z > 2) {
+      z--;
+      tTL = Geo.mercatorToTileXY(info.minMx, info.maxMy, z);
+      tBR = Geo.mercatorToTileXY(info.maxMx, info.minMy, z);
+    }
 
     targetCtx.save();
     targetCtx.globalAlpha = overrideOpacity !== null ? overrideOpacity : (state.display.mapOpacity ?? 0.75);
+    const offMap = window.WaterLiteOfflineMap;
 
     for (let tx = tTL.x; tx <= tBR.x; tx++) {
       for (let ty = tTL.y; ty <= tBR.y; ty++) {
-        const entry = getCachedTile(bmId, z, tx, ty);
-        if (!entry || !entry.loaded) continue;
         const tb = Geo.tileBoundsMercator(tx, ty, z);
         const cTL = Geo.mercatorToCanvas(tb.minX, tb.maxY, geo);
         const cTR = Geo.mercatorToCanvas(tb.maxX, tb.maxY, geo);
@@ -837,10 +860,51 @@
         const b = (sTR.y - sTL.y) / 256;
         const c = (sBL.x - sTL.x) / 256;
         const d = (sBL.y - sTL.y) / 256;
-        targetCtx.save();
-        targetCtx.transform(a, b, c, d, sTL.x, sTL.y);
-        targetCtx.drawImage(entry.img, 0, 0, 256.5, 256.5);
-        targetCtx.restore();
+
+        const entry = getCachedTile(bmId, z, tx, ty, false);
+        if (entry && entry.loaded) {
+          targetCtx.save();
+          targetCtx.transform(a, b, c, d, sTL.x, sTL.y);
+          targetCtx.drawImage(entry.img, 0, 0, 256.5, 256.5);
+          targetCtx.restore();
+          continue;
+        }
+
+        // Seamless Overzoom Parent-Tile Fallback (never blanks out when zooming in offline or loading!)
+        const parent = findFallbackParentTile(bmId, z, tx, ty);
+        if (parent) {
+          const scale = 1 << parent.delta;
+          const sub = 256 / scale;
+          const sx = (tx - (parent.px << parent.delta)) * sub;
+          const sy = (ty - (parent.py << parent.delta)) * sub;
+          targetCtx.save();
+          targetCtx.transform(a, b, c, d, sTL.x, sTL.y);
+          targetCtx.drawImage(parent.img, sx, sy, sub, sub, 0, 0, 256.5, 256.5);
+          targetCtx.restore();
+          continue;
+        }
+
+        // Underzoom Child-Tile Fallback (shows cached higher-zoom tiles when zooming out offline!)
+        if (z < (bm.maxZoom || 19)) {
+          const cz = z + 1;
+          for (let dx = 0; dx <= 1; dx++) {
+            for (let dy = 0; dy <= 1; dy++) {
+              const cx = tx * 2 + dx;
+              const cy = ty * 2 + dy;
+              const cKey = `${bmId}/${cz}/${cx}/${cy}`;
+              let cEntry = tileCache.get(cKey);
+              if (!cEntry && offMap && offMap.hasCachedKey && offMap.hasCachedKey(bmId, cz, cx, cy)) {
+                cEntry = getCachedTile(bmId, cz, cx, cy, true);
+              }
+              if (cEntry && cEntry.loaded) {
+                targetCtx.save();
+                targetCtx.transform(a, b, c, d, sTL.x, sTL.y);
+                targetCtx.drawImage(cEntry.img, 0, 0, 256, 256, dx * 128, dy * 128, 128.5, 128.5);
+                targetCtx.restore();
+              }
+            }
+          }
+        }
       }
     }
 
@@ -2625,8 +2689,13 @@
   });
   document.getElementById('offlineOnlyChk').addEventListener('change', (e) => {
     state.display.offlineOnly = e.target.checked;
-    tileCache.forEach((v) => { if (v.objUrl) URL.revokeObjectURL(v.objUrl); });
-    tileCache.clear();
+    // Remove only errored/unloaded entries so already-rendered tiles stay visible smoothly
+    tileCache.forEach((v, k) => {
+      if (!v.loaded) {
+        if (v.objUrl) URL.revokeObjectURL(v.objUrl);
+        tileCache.delete(k);
+      }
+    });
     renderCanvas();
     updateGeoStatusBadge(state.mouseWorld.x, state.mouseWorld.y);
   });
@@ -2845,6 +2914,9 @@
   window.WaterLiteApp = { t, loadExternalNetwork };
 
   // --- Boot ---
+  if (window.WaterLiteOfflineMap && window.WaterLiteOfflineMap.syncKnownKeys) {
+    window.WaterLiteOfflineMap.syncKnownKeys().then(() => renderCanvas());
+  }
   loadSample('gravityLoop');
   resizeCanvas();
   fitToView();

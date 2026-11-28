@@ -17,9 +17,41 @@
   const MAX_BATCH_TILES = 1500;
 
   let _dbPromise = null;
+  const _knownKeys = new Set();
+  let _keysSynced = false;
+  let _syncPromise = null;
 
   function isIndexedDBAvailable() {
     return typeof indexedDB !== 'undefined' && indexedDB !== null;
+  }
+
+  function syncKnownKeys() {
+    if (!isIndexedDBAvailable()) return Promise.resolve(_knownKeys);
+    if (_keysSynced) return Promise.resolve(_knownKeys);
+    if (_syncPromise) return _syncPromise;
+    _syncPromise = openDB().then((db) => {
+      if (!db) return _knownKeys;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).getAllKeys();
+          req.onsuccess = () => {
+            const keys = req.result || [];
+            for (let i = 0; i < keys.length; i++) _knownKeys.add(keys[i]);
+            _keysSynced = true;
+            resolve(_knownKeys);
+          };
+          req.onerror = () => resolve(_knownKeys);
+        } catch (_) {
+          resolve(_knownKeys);
+        }
+      });
+    });
+    return _syncPromise;
+  }
+
+  function hasCachedKey(basemapId, z, x, y) {
+    return _knownKeys.has(makeTileKey(basemapId, z, x, y));
   }
 
   function openDB() {
@@ -86,7 +118,10 @@
           size,
           savedAt: Date.now()
         });
-        tx.oncomplete = () => resolve(true);
+        tx.oncomplete = () => {
+          _knownKeys.add(key);
+          resolve(true);
+        };
         tx.onerror = () => resolve(false);
       } catch (_) {
         resolve(false);
@@ -146,7 +181,15 @@
             }
           };
         }
-        tx.oncomplete = () => resolve(true);
+        tx.oncomplete = () => {
+          if (!basemapId) {
+            _knownKeys.clear();
+          } else {
+            const prefix = `${basemapId}/`;
+            _knownKeys.forEach((k) => { if (k.startsWith(prefix)) _knownKeys.delete(k); });
+          }
+          resolve(true);
+        };
         tx.onerror = () => resolve(false);
       } catch (_) {
         resolve(false);
@@ -350,6 +393,8 @@
   return {
     MAX_BATCH_TILES,
     isIndexedDBAvailable,
+    syncKnownKeys,
+    hasCachedKey,
     makeTileKey,
     getTileBlob,
     putTileBlob,
