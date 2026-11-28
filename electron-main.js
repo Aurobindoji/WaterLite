@@ -49,7 +49,7 @@ function registerSecureTileProxy() {
       const resp = await net.fetch(rawUrl, {
         method: 'GET',
         signal: ctrl.signal,
-        headers: { 'User-Agent': 'WaterLite/2.0 (Hydraulic Network Studio)' }
+        headers: { 'User-Agent': 'WaterLite/2.1 (Hydraulic Network Studio)' }
       });
       if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}` };
       const arrBuf = await resp.arrayBuffer();
@@ -76,7 +76,7 @@ function createWindow() {
     height: 860,
     minWidth: 920,
     minHeight: 620,
-    title: 'WaterLite v2.0 — Hydraulic Network Studio',
+    title: 'WaterLite v2.1 — Hydraulic & Sewer Network Studio',
     icon: path.join(__dirname, 'build', 'icon.ico'),
     backgroundColor: '#f1f5f9',
     show: false,
@@ -134,13 +134,14 @@ function createWindow() {
           click: () => {
             dialog.showMessageBox(mainWindow, {
               type: 'info',
-              title: 'About WaterLite v2.0',
-              message: 'WaterLite v2.0 — Hydraulic Network Studio',
+              title: 'About WaterLite v2.1',
+              message: 'WaterLite v2.1 — Hydraulic & Sewer Network Studio',
               detail:
-                'Version 2.0.0\n\n' +
+                'Version 2.1.0\n\n' +
                 '• Background Web Worker Sparse Hydraulic Solver (up to 50,000 nodes)\n' +
-                '• Hazen-Williams & Darcy-Weisbach | Steady-State & 24h EPS | PRV & FCV\n' +
-                '• Smart AutoCAD DXF Importer + Custom Prefix Naming (JN/J/MH/M/P/CO)\n' +
+                '• Hazen-Williams, Darcy-Weisbach & Gravity Sewer Manning Mode\n' +
+                '• Steady-State & 24h EPS | PRV & FCV | Auto-Diameter Pipe Sizing\n' +
+                '• Smart AutoCAD DXF & EPANET 2.2 .INP Importers + Custom Prefix Naming\n' +
                 '• Live & 100% Offline Maps (Google & OpenSource) + Georeferencing\n' +
                 '• AutoCAD DXF, Google Earth KML, EPANET .INP & CSV Exporters\n' +
                 '• 50k Virtual-Scroll FlexTables + Auto-Save Crash Recovery'
