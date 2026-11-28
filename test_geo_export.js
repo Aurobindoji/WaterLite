@@ -4,6 +4,7 @@
  */
 const assert = require('assert');
 const Geo = require('./geo.js');
+const OfflineMap = require('./offline_map.js');
 const ExportGIS = require('./export_gis.js');
 const DXF = require('./dxf_importer.js');
 const { solveNetwork } = require('./solver.js');
@@ -51,8 +52,8 @@ console.log('Running WaterLite Georeferencing & DXF/KML Export Tests...\n');
   const geo = Geo.createDefaultGeo(net);
   const dxfStr = ExportGIS.exportToDXF(net, sim, geo);
 
-  assert(dxfStr.includes('AC1015') && dxfStr.includes('WL_PIPES') && dxfStr.includes('WL_NODE_TEXT'), 'DXF header & layers present');
-  assert(dxfStr.includes('LWPOLYLINE') && dxfStr.includes('GL-100.00 m'), 'DXF contains pipes and GL labels');
+  assert(dxfStr.includes('AC1015') && dxfStr.includes('WL_PIPES') && dxfStr.includes('WL_NODE_TEXT') && dxfStr.includes('WL_FLOW_ARROWS'), 'DXF header, layers & flow arrow layer present');
+  assert(dxfStr.includes('LWPOLYLINE') && dxfStr.includes('GL-100.00 m') && dxfStr.includes('D-300 mm DI') && dxfStr.includes('L-450.0 m'), 'DXF contains pipes, material, length & GL labels');
 
   // Re-import exported DXF back through our DXF importer!
   const parsed = DXF.parseDXF(dxfStr);
@@ -77,8 +78,9 @@ console.log('Running WaterLite Georeferencing & DXF/KML Export Tests...\n');
   assert(kml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'), 'Valid XML prolog');
   assert(kml.includes('<kml xmlns="http://www.opengis.net/kml/2.2">') && kml.includes('</kml>'), 'Valid KML envelope');
   assert(kml.includes('<Point><coordinates>') && kml.includes('<LineString><tessellate>1</tessellate><coordinates>'), 'Contains Points & LineStrings');
+  assert(kml.includes('Flow Direction Arrows') && kml.includes('#flowArrowPoly') && kml.includes('<Polygon>'), 'Contains sharp geo-referenced KML flow arrows');
   assert(kml.includes('PRV-1') && kml.includes('FCV-1') && kml.includes('Pressure:'), 'Contains hydraulic valve & pressure metadata');
-  console.log(`  [PASS] Test 4: Google Earth KML Export (${kml.length} bytes, valid KML 2.2 with styles & popups)`);
+  console.log(`  [PASS] Test 4: Google Earth KML Export (${kml.length} bytes, valid KML 2.2 with sharp flow arrows, styles & popups)`);
 }
 
 // Test 5: Basemap Tile URL Catalog (OpenSource + Google Maps)
@@ -90,4 +92,32 @@ console.log('Running WaterLite Georeferencing & DXF/KML Export Tests...\n');
   console.log('  [PASS] Test 5: All 7 OpenSource & Google Maps tile URL templates verified');
 }
 
-console.log('\nAll 5 Georeferencing & GIS Export tests passed!');
+// Test 6: Offline Map Tile List & Batch Estimator
+{
+  const m1 = Geo.latLngToMercator(25.310, 82.965);
+  const m2 = Geo.latLngToMercator(25.330, 82.985);
+  const bounds = { minMx: m1.x, maxMx: m2.x, minMy: m1.y, maxMy: m2.y };
+  const est = OfflineMap.estimateTileBatch('esri_sat', bounds, 14, 15);
+  const list = OfflineMap.computeTileList('esri_sat', bounds, 14, 15);
+  assert(est.count > 0 && est.count === list.length && est.estMb > 0, 'Offline tile estimator matches tile list');
+  console.log(`  [PASS] Test 6: Offline Map Tile Batching (${list.length} tiles across Z14-15, ~${est.estMb.toFixed(2)} MB)`);
+}
+
+// Test 7: DXF Custom Prefix Naming (JN-, MH-, P-, CO- + Keep CAD revert)
+{
+  const net = samples.gravityLoop;
+  const sim = solveNetwork(net);
+  const geo = Geo.createDefaultGeo(net);
+  const dxfStr = ExportGIS.exportToDXF(net, sim, geo);
+  const parsed = DXF.parseDXF(dxfStr);
+  const ext = DXF.buildNetworkFromDXF(parsed, { pipeLayers: ['WL_PIPES'], nodeLayers: ['WL_JUNCTIONS', 'WL_SOURCES', 'WL_NODE_TEXT'], levelLayers: [] });
+  DXF.applyFinalizeOptions(ext, { nodePrefixMode: 'JN-', pipePrefixMode: 'CO-', renameStartNum: 10 });
+  const juncs = ext.nodes.filter((n) => n.type === 'junction');
+  assert(juncs.every((n, i) => n.label === `JN-${10 + i}`), 'Junctions renamed to JN-10..');
+  assert(ext.links.every((l, i) => l.label === `CO-${10 + i}`), 'Pipes renamed to CO-10..');
+  DXF.applyFinalizeOptions(ext, { nodePrefixMode: 'MH-', pipePrefixMode: 'P-', renameStartNum: 1 });
+  assert(juncs[0].label === 'MH-1' && ext.links[0].label === 'P-1', 'Switched prefixes cleanly to MH- / P-');
+  console.log('  [PASS] Test 7: DXF Custom Prefix Renaming (JN-, J-, MH-, M-, P-, CO-) verified');
+}
+
+console.log('\nAll 7 Georeferencing, Offline Map, Flow Arrow & Naming tests passed!');

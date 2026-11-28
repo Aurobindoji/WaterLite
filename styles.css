@@ -523,17 +523,20 @@ body {
   position: absolute;
   top: 10px;
   left: 10px;
+  max-width: calc(100% - 20px);
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.94);
+  flex-wrap: wrap;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(6px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 5px 10px;
+  padding: 5px 9px;
   box-shadow: var(--shadow-sm);
   font-size: 11.5px;
   color: var(--text-muted);
+  z-index: 12;
 }
 
 .map-controls label {
@@ -1524,4 +1527,240 @@ body {
   display: flex;
   gap: 7px;
   flex-wrap: wrap;
+}
+
+/* Pipe Color Picker, Swatches, Width & Offline Map Controls */
+.pipe-style-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 5px;
+}
+
+.pipe-color-input {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.swatch-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(15, 23, 42, 0.45);
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+.swatch-dot:hover { transform: scale(1.18); }
+
+.btn-mini-style {
+  background: #fff;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: var(--mono);
+  cursor: pointer;
+}
+
+.btn-mini-style:hover { background: var(--primary-soft); border-color: var(--primary); }
+
+.btn-offline-map {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #6ee7b7;
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-offline-map:hover { background: #d1fae5; }
+
+/* Offline Map Downloader Modal */
+.offline-modal-card {
+  width: 650px;
+  max-width: 96vw;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.offline-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.offline-sec-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.offline-style-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.offline-group-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.offline-group-head {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--primary-hover);
+  margin-bottom: 2px;
+}
+
+.offline-radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.offline-radio input { margin: 0; accent-color: var(--primary); }
+
+.offline-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.offline-progress-track {
+  height: 10px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.offline-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #0284c7, #16a34a);
+  transition: width 0.15s;
+}
+
+.offline-progress-text {
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: #334155;
+}
+
+.offline-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.danger-text { color: var(--danger); border-color: #fecaca; }
+.danger-text:hover { background: var(--danger-soft); }
+
+.offline-toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+}
+
+.offline-cache-stats {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+
+.offline-png-box {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.offline-png-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Custom Prefix Rename Modal & DXF Naming Box */
+.rename-modal-card {
+  width: 520px;
+  max-width: 95vw;
+}
+
+.rename-preview-box {
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: #0c4a6e;
+  align-self: end;
+}
+
+.dxf-naming-box {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dxf-naming-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.dxf-naming-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 78px;
+  gap: 8px;
+}
+
+.dxf-naming-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.dxf-naming-grid select, .dxf-naming-grid input {
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font-size: 11.5px;
+  background: #fff;
 }

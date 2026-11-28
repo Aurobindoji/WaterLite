@@ -186,9 +186,18 @@
               <option value="velocity" data-i18n="velocityMs">वेग (m/s)</option>
               <option value="flow" data-i18n="flowLs">प्रवाह (L/s)</option>
               <option value="headloss" data-i18n="lossMkm">हानि (m/km)</option>
+              <option value="custom" data-i18n="customColor">कस्टम रंग</option>
               <option value="none" data-i18n="plain">सामान्य</option>
             </select>
           </label>
+          <div class="pipe-style-group" title="पाइप लाइन का रंग व मोटाई (Pipe Color & Width)">
+            <input type="color" id="pipeCustomColor" class="pipe-color-input" value="#facc15" title="Pipe Line Color" />
+            <button type="button" class="swatch-dot" data-pipe-color="#facc15" style="background:#facc15" title="Yellow (Satellite)"></button>
+            <button type="button" class="swatch-dot" data-pipe-color="#00e5ff" style="background:#00e5ff" title="Cyan (Satellite)"></button>
+            <button type="button" class="swatch-dot" data-pipe-color="#ff5722" style="background:#ff5722" title="Orange-Red"></button>
+            <button type="button" class="swatch-dot" data-pipe-color="#f43f5e" style="background:#f43f5e" title="Magenta"></button>
+            <button type="button" id="pipeWidthBtn" class="btn-mini-style" title="Toggle Pipe Thickness">1×</button>
+          </div>
           <span class="mc-sep"></span>
           <label>
             <span data-i18n="bgMap">मैप</span>
@@ -205,6 +214,7 @@
           </label>
           <input id="bgMapOpacity" class="map-opacity-slider hidden" type="range" min="20" max="100" value="75" title="Map Opacity" />
           <button id="georefBtn" class="btn-georef" data-i18n="georefBtn" title="Georeference Network (UTM / Lat-Lng / 2-Point Calibration)">Georef</button>
+          <button id="offlineMapBtn" class="btn-offline-map" data-i18n="offlineMapBtn" title="Download Offline Map Tiles & PNG (With / Without Markings)">ऑफ़लाइन मैप</button>
           <span class="mc-sep"></span>
           <label class="check-pill">
             <input type="checkbox" id="showArrows" checked />
@@ -254,6 +264,7 @@
           </div>
           <div class="drawer-tools">
             <input id="tableSearchInput" class="table-search hidden" type="text" placeholder="खोजें..." />
+            <button id="renameBtn" class="btn-ghost compact-btn" data-i18n="renameBtn" title="Rename Junctions (JN-, J-, MH-, M-) & Pipes (P-, CO-)">नाम बदलें</button>
             <button id="tableExportCsvBtn" class="btn-ghost compact-btn hidden" data-i18n="exportTableCsv">तालिका CSV</button>
             <div class="drawer-summary" id="drawerSummary"></div>
             <button id="expandDrawerBtn" class="btn-icon" title="Maximize / Normal Table">⛶</button>
@@ -545,8 +556,145 @@
     </div>
   </div>
 
+  <!-- Offline Map Downloader Modal (With / Without Markings + .wlmap Pack + PNG Snapshot) -->
+  <div id="offlineMapModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card offline-modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="offlineModalTitle">ऑफ़लाइन मैप डाउनलोडर (100% ऑफ़लाइन कार्य हेतु)</h3>
+        <button id="closeOfflineModalBtn" class="btn-icon">✕</button>
+      </div>
+
+      <div class="offline-section">
+        <div class="offline-sec-title" data-i18n="offlineStyleSection">1. मैप प्रकार चुनें (मार्किंग सहित या बिना मार्किंग)</div>
+        <div class="offline-style-grid">
+          <div class="offline-group-box">
+            <div class="offline-group-head" data-i18n="offlineNoMark">बिना मार्किंग (शुद्ध सैटेलाइट)</div>
+            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="esri_sat" checked /> Esri Satellite (Open)</label>
+            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="gmap_sat" /> Google Satellite</label>
+          </div>
+          <div class="offline-group-box">
+            <div class="offline-group-head" data-i18n="offlineWithMark">मार्किंग सहित (सड़कें व नाम)</div>
+            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="gmap_hybrid" /> Google Hybrid (Sat + Labels)</label>
+            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="gmap_road" /> Google Maps (Road)</label>
+            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="osm" /> OpenStreetMap (OSM)</label>
+            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="carto" /> CartoDB Light</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="geo-grid-2">
+        <label>
+          <span data-i18n="offlineAreaLabel">2. डाउनलोड क्षेत्र</span>
+          <select id="offlineAreaSelect">
+            <option value="view" data-i18n="offlineAreaView">वर्तमान स्क्रीन दृश्य (Current View)</option>
+            <option value="network" data-i18n="offlineAreaNet">पूरा नेटवर्क क्षेत्र (Full Network)</option>
+          </select>
+        </label>
+        <label>
+          <span data-i18n="offlineZoomLabel">3. ज़ूम स्तर (स्पष्टता)</span>
+          <select id="offlineZoomDepth">
+            <option value="0" data-i18n="offlineZoom0">वर्तमान ज़ूम (तेज़)</option>
+            <option value="1" selected data-i18n="offlineZoom1">विस्तृत (+1 ज़ूम)</option>
+            <option value="2" data-i18n="offlineZoom2">स्ट्रीट लेवल (+2 ज़ूम)</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="offlineEstimateBox" class="geo-summary-info"></div>
+
+      <div id="offlineProgressWrap" class="offline-progress-wrap hidden">
+        <div class="offline-progress-track"><div id="offlineProgressBar" class="offline-progress-bar"></div></div>
+        <div id="offlineProgressText" class="offline-progress-text"></div>
+      </div>
+
+      <div class="offline-actions-row">
+        <button id="offlineStartBtn" class="btn-primary" data-i18n="offlineStartBtn">ऑफ़लाइन टाइल्स डाउनलोड करें</button>
+        <button id="offlineCancelBtn" class="btn-ghost hidden" data-i18n="offlineCancelBtn">रद्द करें</button>
+        <button id="offlineExportPackBtn" class="btn-ghost" data-i18n="offlineExportPack">.wlmap पैक सेव</button>
+        <button id="offlineImportPackBtn" class="btn-ghost" data-i18n="offlineImportPack">.wlmap पैक लोड</button>
+        <input id="offlineImportPackInput" type="file" accept=".wlmap,.json" hidden />
+        <button id="offlineClearBtn" class="btn-ghost danger-text" data-i18n="offlineClearBtn">कैश साफ़ करें</button>
+      </div>
+
+      <div class="offline-toggles-row">
+        <label class="check-pill"><input type="checkbox" id="offlineOnlyChk" /><span data-i18n="offlineOnlyToggle">ऑफ़लाइन मोड (केवल सहेजा गया मैप दिखाएं)</span></label>
+        <label class="check-pill"><input type="checkbox" id="offlineAutoCacheChk" checked /><span data-i18n="offlineAutoCache">ऑटो-कैश (देखा गया मैप अपने आप सेव करें)</span></label>
+      </div>
+
+      <div id="offlineCacheStats" class="offline-cache-stats"></div>
+
+      <div class="offline-png-box">
+        <div class="offline-sec-title" data-i18n="offlinePngSection">मैप इमेज डाउनलोड (PNG — मार्किंग सहित / बिना मार्किंग)</div>
+        <div class="offline-png-btns">
+          <button id="downloadPngWithMarkBtn" class="btn-dxf" data-i18n="offlinePngWithMark">मार्किंग सहित PNG (मैप + नेटवर्क + तीर)</button>
+          <button id="downloadPngNoMarkBtn" class="btn-ghost" data-i18n="offlinePngNoMark">बिना मार्किंग PNG (केवल साफ मैप)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Prefix Rename Modal (JN-, J-, MH-, M-, P-, CO-) -->
+  <div id="renameModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card rename-modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="renameModalTitle">पाइप व जंक्शन नामकरण (Custom Prefix Rename)</h3>
+        <button id="closeRenameModalBtn" class="btn-icon">✕</button>
+      </div>
+
+      <div class="geo-grid-2">
+        <label>
+          <span data-i18n="junctionPrefix">जंक्शन प्रीफ़िक्स</span>
+          <select id="renameNodePrefix">
+            <option value="keep" data-i18n="keepCurrentNames">वर्तमान नाम रखें</option>
+            <option value="JN-" selected>JN- (JN-1, JN-2...)</option>
+            <option value="J-">J- (J-1, J-2...)</option>
+            <option value="MH-">MH- (MH-1, MH-2...)</option>
+            <option value="M-">M- (M-1, M-2...)</option>
+            <option value="custom" data-i18n="customPrefix">कस्टम प्रीफ़िक्स...</option>
+          </select>
+          <input id="renameNodeCustom" class="hidden" type="text" value="JN-" placeholder="e.g. JN-" />
+        </label>
+        <label>
+          <span data-i18n="pipePrefix">पाइप प्रीफ़िक्स</span>
+          <select id="renamePipePrefix">
+            <option value="keep" data-i18n="keepCurrentNames">वर्तमान नाम रखें</option>
+            <option value="P-" selected>P- (P-1, P-2...)</option>
+            <option value="CO-">CO- (CO-1, CO-2...)</option>
+            <option value="L-">L- (L-1, L-2...)</option>
+            <option value="custom" data-i18n="customPrefix">कस्टम प्रीफ़िक्स...</option>
+          </select>
+          <input id="renamePipeCustom" class="hidden" type="text" value="P-" placeholder="e.g. P-" />
+        </label>
+        <label>
+          <span data-i18n="startNumber">शुरू नंबर</span>
+          <input id="renameStartNum" type="number" min="1" step="1" value="1" />
+        </label>
+        <div id="renamePreviewBox" class="rename-preview-box"></div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="cancelRenameBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
+        <button id="applyRenameBtn" class="btn-primary" data-i18n="applyRename">नाम लागू करें</button>
+      </div>
+    </div>
+  </div>
+
+  <datalist id="pipeMaterialList">
+    <option value="DI"></option>
+    <option value="HDPE"></option>
+    <option value="PVC"></option>
+    <option value="uPVC"></option>
+    <option value="CI"></option>
+    <option value="GI"></option>
+    <option value="MS"></option>
+    <option value="AC"></option>
+    <option value="RCC"></option>
+    <option value="SW"></option>
+  </datalist>
+
   <script src="i18n.js"></script>
   <script src="geo.js"></script>
+  <script src="offline_map.js"></script>
   <script src="solver.js"></script>
   <script src="export_gis.js"></script>
   <script src="dxf_importer.js"></script>

@@ -55,7 +55,7 @@ function makeEl(id, tag = 'div') {
   const initialClasses =
     id === 'resultsDrawer'
       ? ['collapsed']
-      : ['patternModal', 'epsBar', 'patternBtn', 'canvasHint', 'alertCountBadge'].includes(id)
+      : ['patternModal', 'geoModal', 'offlineMapModal', 'renameModal', 'epsBar', 'patternBtn', 'canvasHint', 'alertCountBadge'].includes(id)
       ? ['hidden']
       : [];
   const el = {
@@ -152,7 +152,7 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 
 const ctx = vm.createContext(sandbox);
-['i18n.js', 'geo.js', 'solver.js', 'export_gis.js', 'dxf_importer.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+['i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'export_gis.js', 'dxf_importer.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
 });
 
@@ -288,12 +288,30 @@ assert.strictEqual(elements.langToggleBtn.textContent, 'हिं');
 elements.langToggleBtn.dispatch('click');
 assert.strictEqual(elements.langToggleBtn.textContent, 'EN');
 
-// Zoom, Fit, Color modes
+// Zoom, Fit, Color modes, Pipe Custom Color/Width, Offline Map Modal & Batch Rename Modal
 elements.zoomInBtn.dispatch('click');
 elements.zoomOutBtn.dispatch('click');
 elements.fitBtn.dispatch('click');
 ['pressure', 'head', 'none'].forEach((m) => { elements.nodeColorMode.value = m; elements.nodeColorMode.dispatch('change'); });
-['velocity', 'flow', 'headloss', 'none'].forEach((m) => { elements.pipeColorMode.value = m; elements.pipeColorMode.dispatch('change'); });
+['velocity', 'flow', 'headloss', 'custom', 'none'].forEach((m) => { elements.pipeColorMode.value = m; elements.pipeColorMode.dispatch('change'); });
+elements.pipeCustomColor.value = '#00e5ff';
+elements.pipeCustomColor.dispatch('input');
+elements.pipeWidthBtn.dispatch('click');
+assert.strictEqual(elements.pipeWidthBtn.textContent, '1.5×', 'Pipe width toggle cycles cleanly');
+
+elements.offlineMapBtn.dispatch('click');
+assert(!elements.offlineMapModal.classList.contains('hidden'), 'Offline Map modal opens');
+elements.closeOfflineModalBtn.dispatch('click');
+assert(elements.offlineMapModal.classList.contains('hidden'), 'Offline Map modal closes');
+
+elements.renameBtn.dispatch('click');
+assert(!elements.renameModal.classList.contains('hidden'), 'Batch Rename modal opens');
+elements.renameNodePrefix.value = 'JN-';
+elements.renamePipePrefix.value = 'CO-';
+elements.renameStartNum.value = '1';
+elements.applyRenameBtn.dispatch('click');
+assert(elements.renameModal.classList.contains('hidden'), 'Batch Rename modal closes after Apply');
+elements.undoBtn.dispatch('click');
 
 // Keyboard shortcuts
 (listeners.keydown || []).forEach((fn) => {

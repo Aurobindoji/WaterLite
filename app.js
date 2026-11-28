@@ -29,8 +29,13 @@
     display: {
       nodeColor: 'pressure',
       pipeColor: 'velocity',
+      customPipeColor: '#facc15',
+      userPickedPipeColor: false,
+      pipeWidthMult: 1.0,
       bgMap: 'none',
       mapOpacity: 0.75,
+      offlineOnly: false,
+      autoCacheTiles: true,
       showArrows: true,
       showLabels: true
     },
@@ -38,6 +43,7 @@
     tableSearch: '',
     tableSort: { col: null, dir: 1 },
     geoTab: 'utm',
+    offlineAbort: null,
     history: [],
     future: [],
     draftPattern: null
@@ -56,9 +62,12 @@
   const langToggleBtn = document.getElementById('langToggleBtn');
   const nodeColorMode = document.getElementById('nodeColorMode');
   const pipeColorMode = document.getElementById('pipeColorMode');
+  const pipeCustomColor = document.getElementById('pipeCustomColor');
+  const pipeWidthBtn = document.getElementById('pipeWidthBtn');
   const bgMapSelect = document.getElementById('bgMapSelect');
   const bgMapOpacity = document.getElementById('bgMapOpacity');
   const georefBtn = document.getElementById('georefBtn');
+  const offlineMapBtn = document.getElementById('offlineMapBtn');
   const geoStatusBadge = document.getElementById('geoStatusBadge');
   const showArrowsChk = document.getElementById('showArrows');
   const showLabelsChk = document.getElementById('showLabels');
@@ -77,6 +86,7 @@
   const expandDrawerBtn = document.getElementById('expandDrawerBtn');
   const tableSearchInput = document.getElementById('tableSearchInput');
   const tableExportCsvBtn = document.getElementById('tableExportCsvBtn');
+  const renameBtn = document.getElementById('renameBtn');
   const alertCountBadge = document.getElementById('alertCountBadge');
   const undoBtn = document.getElementById('undoBtn');
   const redoBtn = document.getElementById('redoBtn');
@@ -86,6 +96,8 @@
   const patternGrid = document.getElementById('patternGrid');
   const geoModal = document.getElementById('geoModal');
   const geoSummaryInfo = document.getElementById('geoSummaryInfo');
+  const offlineMapModal = document.getElementById('offlineMapModal');
+  const renameModal = document.getElementById('renameModal');
 
   // --- Localization ---
   function t(key) {
@@ -453,7 +465,7 @@
       link = { id: ids.id, type: 'valve', label: ids.label, from: fromId, to: toId, valveType: 'PRV', setting: 25, diameter: 150, status: 'open' };
     } else {
       const ids = nextId('P', state.network.links);
-      link = { id: ids.id, type: 'pipe', label: ids.label, from: fromId, to: toId, length: autoLength, diameter: 150, roughness: 130, roughnessDW: 0.1, status: 'open' };
+      link = { id: ids.id, type: 'pipe', label: ids.label, from: fromId, to: toId, length: autoLength, diameter: 150, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' };
     }
 
     state.network.links.push(link);
@@ -487,32 +499,37 @@
     return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }];
   }
 
-  function getPolylineMidAndAngle(pts) {
-    if (pts.length === 2) {
-      return {
-        x: (pts[0].x + pts[1].x) / 2,
-        y: (pts[0].y + pts[1].y) / 2,
-        angle: Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x)
-      };
-    }
+  function samplePolylinePoints(pts, fractions) {
     let total = 0;
-    for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-    const half = total / 2;
-    let acc = 0;
+    const segs = [];
     for (let i = 1; i < pts.length; i++) {
-      const seg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-      if (acc + seg >= half && seg > 1e-6) {
-        const f = (half - acc) / seg;
-        return {
-          x: pts[i - 1].x + f * (pts[i].x - pts[i - 1].x),
-          y: pts[i - 1].y + f * (pts[i].y - pts[i - 1].y),
-          angle: Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x)
-        };
-      }
-      acc += seg;
+      const len = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      segs.push({ i, len, angle: Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x) });
+      total += len;
     }
-    const last = pts[pts.length - 1];
-    return { x: last.x, y: last.y, angle: 0 };
+    if (total < 1e-6) {
+      return { total: 0, samples: fractions.map(() => ({ x: pts[0].x, y: pts[0].y, angle: 0 })) };
+    }
+    const samples = fractions.map((frac) => {
+      const target = total * frac;
+      let acc = 0;
+      for (let k = 0; k < segs.length; k++) {
+        const s = segs[k];
+        if (acc + s.len >= target && s.len > 1e-6) {
+          const f = (target - acc) / s.len;
+          const p0 = pts[s.i - 1], p1 = pts[s.i];
+          return { x: p0.x + f * (p1.x - p0.x), y: p0.y + f * (p1.y - p0.y), angle: s.angle };
+        }
+        acc += s.len;
+      }
+      const last = pts[pts.length - 1];
+      return { x: last.x, y: last.y, angle: segs[segs.length - 1].angle };
+    });
+    return { total, samples };
+  }
+
+  function getPolylineMidAndAngle(pts) {
+    return samplePolylinePoints(pts, [0.5]).samples[0];
   }
 
   // --- Hit Testing ---
@@ -596,9 +613,13 @@
     renderCanvas();
   }
 
-  // --- Georeference & Live Basemap Tile Engine ---
+  // --- Georeference & Offline-First Live Basemap Tile Engine ---
   const tileCache = new Map();
-  const MAX_TILE_CACHE = 240;
+  const MAX_TILE_CACHE = 320;
+
+  function isSatelliteBasemap(bmId) {
+    return bmId === 'esri_sat' || bmId === 'gmap_sat' || bmId === 'gmap_hybrid' || bmId === 'opentopo';
+  }
 
   function ensureGeo() {
     if (!state.network || !window.WaterLiteGeo) return null;
@@ -606,6 +627,17 @@
       state.network.geo = window.WaterLiteGeo.createDefaultGeo(state.network);
     }
     return state.network.geo;
+  }
+
+  function loadBlobIntoTileEntry(entry, blob) {
+    const objUrl = URL.createObjectURL(blob);
+    entry.objUrl = objUrl;
+    entry.img.onload = () => {
+      entry.loaded = true;
+      renderCanvas();
+    };
+    entry.img.onerror = () => { entry.error = true; };
+    entry.img.src = objUrl;
   }
 
   function getCachedTile(basemapId, z, x, y) {
@@ -618,21 +650,100 @@
 
     if (tileCache.size >= MAX_TILE_CACHE) {
       const oldestKey = tileCache.keys().next().value;
+      const old = tileCache.get(oldestKey);
+      if (old && old.objUrl) URL.revokeObjectURL(old.objUrl);
       tileCache.delete(oldestKey);
     }
 
-    const entry = { img: new Image(), loaded: false, error: false };
-    entry.img.onload = () => {
-      entry.loaded = true;
-      renderCanvas();
-    };
-    entry.img.onerror = () => { entry.error = true; };
-    entry.img.src = url;
+    const entry = { img: new Image(), loaded: false, error: false, fromOffline: false, objUrl: null };
     tileCache.set(key, entry);
+
+    const loadOnlineFallback = () => {
+      if (state.display.offlineOnly) {
+        entry.error = true;
+        return;
+      }
+      if (typeof fetch === 'function') {
+        fetch(url, { mode: 'cors' })
+          .then((resp) => {
+            if (!resp.ok) throw new Error('HTTP ' + resp.status);
+            return resp.blob();
+          })
+          .then((blob) => {
+            if (state.display.autoCacheTiles && window.WaterLiteOfflineMap) {
+              window.WaterLiteOfflineMap.putTileBlob(basemapId, z, x, y, blob);
+            }
+            loadBlobIntoTileEntry(entry, blob);
+          })
+          .catch(() => {
+            // Plain Image fallback for non-CORS browsers (e.g. file:// outside Electron with Google tiles)
+            entry.img.onload = () => { entry.loaded = true; renderCanvas(); };
+            entry.img.onerror = () => { entry.error = true; };
+            entry.img.src = url;
+          });
+      } else {
+        entry.img.onload = () => { entry.loaded = true; renderCanvas(); };
+        entry.img.onerror = () => { entry.error = true; };
+        entry.img.src = url;
+      }
+    };
+
+    if (window.WaterLiteOfflineMap && window.WaterLiteOfflineMap.isIndexedDBAvailable()) {
+      window.WaterLiteOfflineMap.getTileBlob(basemapId, z, x, y)
+        .then((blob) => {
+          if (blob) {
+            entry.fromOffline = true;
+            loadBlobIntoTileEntry(entry, blob);
+          } else {
+            loadOnlineFallback();
+          }
+        })
+        .catch(() => loadOnlineFallback());
+    } else {
+      loadOnlineFallback();
+    }
+
     return entry;
   }
 
-  function drawBasemapTiles(W, H) {
+  function getCurrentViewMercatorInfo(W, H) {
+    if (!window.WaterLiteGeo || !state.network) return null;
+    const geo = ensureGeo();
+    if (!geo) return null;
+    const Geo = window.WaterLiteGeo;
+    const cornersW = [screenToWorld(0, 0), screenToWorld(W, 0), screenToWorld(0, H), screenToWorld(W, H)];
+    const cornersG = cornersW.map((c) => Geo.canvasToGeo(c.x, c.y, geo)).filter(Boolean);
+    if (cornersG.length < 4) return null;
+    let minMx = Infinity, maxMx = -Infinity, minMy = Infinity, maxMy = -Infinity;
+    cornersG.forEach((g) => {
+      if (g.mx < minMx) minMx = g.mx; if (g.mx > maxMx) maxMx = g.mx;
+      if (g.my < minMy) minMy = g.my; if (g.my > maxMy) maxMy = g.my;
+    });
+    const mercSpanX = Math.max(maxMx - minMx, 1);
+    const mercPerScreenPx = mercSpanX / Math.max(W, 1);
+    const rawZ = Math.round(Math.log2((2 * 20037508.342789244) / (256 * mercPerScreenPx)));
+    return { minMx, maxMx, minMy, maxMy, rawZ };
+  }
+
+  function getNetworkMercatorBounds() {
+    if (!window.WaterLiteGeo || !state.network || state.network.nodes.length === 0) return null;
+    const geo = ensureGeo();
+    if (!geo) return null;
+    const Geo = window.WaterLiteGeo;
+    let minMx = Infinity, maxMx = -Infinity, minMy = Infinity, maxMy = -Infinity;
+    state.network.nodes.forEach((n) => {
+      const g = Geo.canvasToGeo(n.x, n.y, geo);
+      if (!g) return;
+      if (g.mx < minMx) minMx = g.mx; if (g.mx > maxMx) maxMx = g.mx;
+      if (g.my < minMy) minMy = g.my; if (g.my > maxMy) maxMy = g.my;
+    });
+    if (!Number.isFinite(minMx)) return null;
+    const padX = Math.max((maxMx - minMx) * 0.08, 80);
+    const padY = Math.max((maxMy - minMy) * 0.08, 80);
+    return { minMx: minMx - padX, maxMx: maxMx + padX, minMy: minMy - padY, maxMy: maxMy + padY };
+  }
+
+  function drawBasemapTiles(W, H, targetCtx = ctx, overrideOpacity = null) {
     const bmId = state.display.bgMap;
     if (!bmId || bmId === 'none' || !window.WaterLiteGeo || !state.network) return false;
     const bm = window.WaterLiteGeo.BASEMAPS[bmId];
@@ -641,35 +752,18 @@
     if (!geo) return false;
 
     const Geo = window.WaterLiteGeo;
-    const invZ = 1 / state.view.zoom;
-    const cornersW = [
-      screenToWorld(0, 0),
-      screenToWorld(W, 0),
-      screenToWorld(0, H),
-      screenToWorld(W, H)
-    ];
-    const cornersG = cornersW.map((c) => Geo.canvasToGeo(c.x, c.y, geo)).filter(Boolean);
-    if (cornersG.length < 4) return false;
+    const info = getCurrentViewMercatorInfo(W, H);
+    if (!info) return false;
+    const z = Math.max(2, Math.min(bm.maxZoom || 19, info.rawZ));
 
-    let minMx = Infinity, maxMx = -Infinity, minMy = Infinity, maxMy = -Infinity;
-    cornersG.forEach((g) => {
-      if (g.mx < minMx) minMx = g.mx; if (g.mx > maxMx) maxMx = g.mx;
-      if (g.my < minMy) minMy = g.my; if (g.my > maxMy) maxMy = g.my;
-    });
-
-    const mercSpanX = Math.max(maxMx - minMx, 1);
-    const mercPerScreenPx = mercSpanX / Math.max(W, 1);
-    const rawZ = Math.round(Math.log2((2 * 20037508.342789244) / (256 * mercPerScreenPx)));
-    const z = Math.max(2, Math.min(bm.maxZoom || 19, rawZ));
-
-    const tTL = Geo.mercatorToTileXY(minMx, maxMy, z);
-    const tBR = Geo.mercatorToTileXY(maxMx, minMy, z);
+    const tTL = Geo.mercatorToTileXY(info.minMx, info.maxMy, z);
+    const tBR = Geo.mercatorToTileXY(info.maxMx, info.minMy, z);
     const maxTiles = 64;
     const count = (tBR.x - tTL.x + 1) * (tBR.y - tTL.y + 1);
     if (count > maxTiles) return false;
 
-    ctx.save();
-    ctx.globalAlpha = state.display.mapOpacity ?? 0.75;
+    targetCtx.save();
+    targetCtx.globalAlpha = overrideOpacity !== null ? overrideOpacity : (state.display.mapOpacity ?? 0.75);
 
     for (let tx = tTL.x; tx <= tBR.x; tx++) {
       for (let ty = tTL.y; ty <= tBR.y; ty++) {
@@ -685,19 +779,18 @@
         const sTR = { x: cTR.x * state.view.zoom + state.view.x, y: cTR.y * state.view.zoom + state.view.y };
         const sBL = { x: cBL.x * state.view.zoom + state.view.x, y: cBL.y * state.view.zoom + state.view.y };
 
-        // Exact affine tile warp (handles both straight & rotated/2-point georeferencing cleanly!)
         const a = (sTR.x - sTL.x) / 256;
         const b = (sTR.y - sTL.y) / 256;
         const c = (sBL.x - sTL.x) / 256;
         const d = (sBL.y - sTL.y) / 256;
-        ctx.save();
-        ctx.transform(a, b, c, d, sTL.x, sTL.y);
-        ctx.drawImage(entry.img, 0, 0, 256.5, 256.5);
-        ctx.restore();
+        targetCtx.save();
+        targetCtx.transform(a, b, c, d, sTL.x, sTL.y);
+        targetCtx.drawImage(entry.img, 0, 0, 256.5, 256.5);
+        targetCtx.restore();
       }
     }
 
-    ctx.restore();
+    targetCtx.restore();
     return true;
   }
 
@@ -713,6 +806,7 @@
     const g = geo ? window.WaterLiteGeo.canvasToGeo(wx, wy, geo) : null;
     const bm = window.WaterLiteGeo.BASEMAPS[state.display.bgMap];
     const parts = [];
+    if (state.display.offlineOnly) parts.push('OFFLINE');
     if (g) parts.push(`${g.lat.toFixed(5)}°N, ${g.lng.toFixed(5)}°E`);
     if (geo && geo.mode === 'utm') parts.push(`UTM ${geo.zone}${geo.hemi}`);
     if (bm && bm.attribution) parts.push(bm.attribution);
@@ -819,6 +913,57 @@
     ctx.restore();
   }
 
+  function drawSharpFlowArrow(x, y, dirAngle, fillCol, scalePx, onSat) {
+    const invZ = 1 / state.view.zoom;
+    const s = scalePx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(invZ, invZ);
+    ctx.rotate(dirAngle);
+    ctx.beginPath();
+    ctx.moveTo(11 * s, 0);
+    ctx.lineTo(-6.5 * s, -5.6 * s);
+    ctx.lineTo(-2.2 * s, 0);
+    ctx.lineTo(-6.5 * s, 5.6 * s);
+    ctx.closePath();
+    ctx.fillStyle = fillCol;
+    ctx.fill();
+    ctx.strokeStyle = onSat ? '#0f172a' : '#ffffff';
+    ctx.lineWidth = onSat ? 1.7 : 1.3;
+    ctx.lineJoin = 'miter';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawRotatedPipeLabel(x, y, rawAngle, text, isSat, isAbove) {
+    const invZ = 1 / state.view.zoom;
+    let rot = rawAngle;
+    if (rot > Math.PI / 2) rot -= Math.PI;
+    if (rot < -Math.PI / 2) rot += Math.PI;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(invZ, invZ);
+    ctx.rotate(rot);
+    ctx.font = `${isAbove ? '600 ' : '500 '}10.5px "Segoe UI", "Nirmala UI", sans-serif`;
+    const m = ctx.measureText(text);
+    const w = m.width + 8;
+    const h = 14.5;
+    ctx.fillStyle = isSat ? 'rgba(15, 23, 42, 0.84)' : 'rgba(255, 255, 255, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 3.5);
+    ctx.fill();
+    if (isSat) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    ctx.fillStyle = isSat ? (isAbove ? '#fef08a' : '#e0f2fe') : (isAbove ? '#0f172a' : '#334155');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 0.5);
+    ctx.restore();
+  }
+
   function drawLink(link) {
     const a = getNode(link.from);
     const b = getNode(link.to);
@@ -827,15 +972,21 @@
     const isSelected = state.selected && state.selected.kind === 'link' && state.selected.id === link.id;
     const isHovered = state.hovered && state.hovered.kind === 'link' && state.hovered.id === link.id;
     const res = state.results && state.results.ok ? state.results.linkResults[link.id] : null;
+    const onSat = isSatelliteBasemap(state.display.bgMap);
+    const basePipeCol = (state.display.userPickedPipeColor || onSat || state.display.pipeColor === 'custom')
+      ? (state.display.customPipeColor || '#facc15')
+      : '#475569';
 
-    let stroke = '#475569';
+    let stroke = basePipeCol;
     if (link.status === 'closed' || (res && res.valveState === 'closed')) {
-      stroke = '#94a3b8';
+      stroke = onSat ? '#cbd5e1' : '#94a3b8';
     } else if (link.type === 'pump') {
-      stroke = '#d97706';
+      stroke = '#f59e0b';
     } else if (link.type === 'valve') {
-      stroke = res && res.valveState === 'active' ? '#7c3aed' : '#0d9488';
-    } else if (res && res.active) {
+      stroke = res && res.valveState === 'active' ? '#a855f7' : '#14b8a6';
+    } else if (state.display.pipeColor === 'custom') {
+      stroke = state.display.customPipeColor || '#facc15';
+    } else if (res && res.active && state.display.pipeColor !== 'none') {
       if (state.display.pipeColor === 'velocity') stroke = getVelocityColor(res.velocity);
       else if (state.display.pipeColor === 'flow') stroke = getFlowColor(Math.abs(res.flowLps));
       else if (state.display.pipeColor === 'headloss') stroke = getHeadlossColor(res.unitHeadloss);
@@ -849,13 +1000,31 @@
     };
 
     const invZ = 1 / state.view.zoom;
-    const isDense = _renderVisLinks > 250;
+    const isDense = _renderVisLinks > 350;
+    const wMult = state.display.pipeWidthMult || 1.0;
+    const rawW = (link.type === 'pipe' ? Math.min(Math.max((Number(link.diameter) || 150) / 75, 2.0), 4.4) : 3.2) * wMult;
+    const screenW = isDense
+      ? Math.max(onSat ? 2.0 * wMult : 1.25 * wMult, Math.min(rawW * 0.65, 2.6 * wMult))
+      : rawW;
+    const finalW = isSelected ? screenW + 1.6 : screenW;
 
     if (isSelected || isHovered) {
       ctx.save();
       tracePolyline();
-      ctx.strokeStyle = isSelected ? 'rgba(2, 132, 199, 0.28)' : 'rgba(2, 132, 199, 0.14)';
-      ctx.lineWidth = 10 * invZ;
+      ctx.strokeStyle = isSelected ? 'rgba(2, 132, 199, 0.35)' : 'rgba(2, 132, 199, 0.18)';
+      ctx.lineWidth = (finalW + 7) * invZ;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // High-contrast dark casing behind pipes on Satellite/Hybrid basemaps (so lines stand out clearly!)
+    if (onSat || state.display.pipeColor === 'custom') {
+      ctx.save();
+      tracePolyline();
+      ctx.strokeStyle = onSat ? 'rgba(15, 23, 42, 0.88)' : 'rgba(15, 23, 42, 0.32)';
+      ctx.lineWidth = (finalW + (onSat ? 2.4 : 1.4)) * invZ;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.stroke();
@@ -866,14 +1035,15 @@
     tracePolyline();
     if (link.status === 'closed' || (res && res.valveState === 'closed')) ctx.setLineDash([7 * invZ, 5 * invZ]);
     ctx.strokeStyle = stroke;
-    const rawW = link.type === 'pipe' ? Math.min(Math.max((Number(link.diameter) || 150) / 75, 1.8), 4.2) : 3.0;
-    const screenW = isDense ? Math.min(rawW * 0.55, 1.4) : rawW;
-    ctx.lineWidth = (isSelected ? screenW + 1.4 : screenW) * invZ;
+    ctx.lineWidth = finalW * invZ;
+    ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
     ctx.restore();
 
-    const midInfo = getPolylineMidAndAngle(pts);
+    const polySample = samplePolylinePoints(pts, [0.5]);
+    const screenLen = polySample.total * state.view.zoom;
+    const midInfo = polySample.samples[0];
     const mx = midInfo.x;
     const my = midInfo.y;
     const angle = midInfo.angle;
@@ -899,7 +1069,6 @@
       ctx.fill();
       ctx.restore();
     } else if (link.type === 'valve') {
-      // Classic Bowtie Valve Symbol
       ctx.save();
       ctx.translate(mx, my);
       ctx.scale(invZ, invZ);
@@ -920,7 +1089,6 @@
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Actuator stem
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(0, -10);
@@ -928,21 +1096,17 @@
       ctx.lineTo(5, -10);
       ctx.stroke();
       ctx.restore();
-    } else if (state.display.showArrows && !isDense && res && res.active && Math.abs(res.flowLps) > 0.01) {
-      const dirAngle = res.flowLps >= 0 ? angle : angle + Math.PI;
-      ctx.save();
-      ctx.translate(mx, my);
-      ctx.scale(invZ, invZ);
-      ctx.rotate(dirAngle);
-      ctx.fillStyle = stroke;
-      ctx.beginPath();
-      ctx.moveTo(7, 0);
-      ctx.lineTo(-5, -4.5);
-      ctx.lineTo(-3, 0);
-      ctx.lineTo(-5, 4.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+    } else if (state.display.showArrows && _renderVisLinks <= 1500 && screenLen >= 14 && res && res.active && Math.abs(res.flowLps) > 1e-4) {
+      // Sharp barbed directional flow arrowheads (visible on both CAD canvas and Satellite/Map view!)
+      const arrowScale = (_renderVisLinks > 450 ? 0.82 : 1.05) * Math.min(wMult, 1.35) * (onSat ? 1.12 : 1.0);
+      const arrowFill = onSat ? '#fde047' : stroke;
+      const fracs = screenLen > 175 ? [0.32, 0.68] : [0.5];
+      const arrowPts = fracs.length === 1 ? [midInfo] : samplePolylinePoints(pts, fracs).samples;
+      for (let k = 0; k < arrowPts.length; k++) {
+        const ap = arrowPts[k];
+        const dirAngle = res.flowLps >= 0 ? ap.angle : ap.angle + Math.PI;
+        drawSharpFlowArrow(ap.x, ap.y, dirAngle, arrowFill, arrowScale, onSat);
+      }
     }
 
     if (link.status === 'closed') {
@@ -965,31 +1129,36 @@
       ctx.restore();
     }
 
-    const showLinkLbl = state.display.showLabels && (_renderVisLinks <= 55 || isSelected || isHovered);
+    const showLinkLbl = state.display.showLabels && ((_renderVisLinks <= 75 && screenLen >= 34) || isSelected || isHovered);
     if (showLinkLbl) {
-      const nx = -Math.sin(angle);
-      const ny = Math.cos(angle);
-      const offset = (link.type === 'pipe' ? 13 : 22) * invZ;
-      const lx = mx + nx * offset;
-      const ly = my + ny * offset;
+      let uprightAng = angle;
+      if (uprightAng > Math.PI / 2) uprightAng -= Math.PI;
+      if (uprightAng < -Math.PI / 2) uprightAng += Math.PI;
+      // Unit normal pointing visually UPWARD in canvas coordinates (Y goes down, so up is negative sin/cos)
+      const upNx = Math.sin(uprightAng);
+      const upNy = -Math.cos(uprightAng);
 
-      let text = link.label;
-      if (res && res.active) {
-        if (link.type === 'pump') {
-          text = `${link.label} (${fmt(res.flowLps, 1)} L/s, +${fmt(res.pumpHead, 1)}m)`;
+      if (link.type === 'pipe') {
+        const gap = (12.5 + finalW * 0.5) * invZ;
+        const matStr = link.material ? ` ${link.material}` : '';
+        const aboveText = `${link.label} • Ø${link.diameter}mm${matStr}`;
+        const belowText = res && res.active
+          ? `L=${fmt(link.length, 1)}m • ${fmt(Math.abs(res.flowLps), 1)} L/s`
+          : `L=${fmt(link.length, 1)}m`;
+
+        drawRotatedPipeLabel(mx + upNx * gap, my + upNy * gap, uprightAng, aboveText, onSat, true);
+        drawRotatedPipeLabel(mx - upNx * gap, my - upNy * gap, uprightAng, belowText, onSat, false);
+      } else {
+        const offset = 22 * invZ;
+        let text = link.label;
+        if (res && res.active) {
+          if (link.type === 'pump') text = `${link.label} (${fmt(res.flowLps, 1)} L/s, +${fmt(res.pumpHead, 1)}m)`;
+          else text = `${link.label} [${link.valveType}:${(res.valveState || 'open').toUpperCase()}] ${fmt(Math.abs(res.flowLps), 1)} L/s`;
         } else if (link.type === 'valve') {
-          const st = (res.valveState || 'open').toUpperCase();
-          text = `${link.label} [${link.valveType}:${st}] ${fmt(Math.abs(res.flowLps), 1)} L/s`;
-        } else {
-          text = `${link.label} • ${fmt(Math.abs(res.flowLps), 1)} L/s`;
+          text = `${link.label} (${link.valveType} ${link.setting}${link.valveType === 'PRV' ? 'm' : 'L/s'})`;
         }
-      } else if (link.type === 'pipe') {
-        text = `${link.label} (Ø${link.diameter})`;
-      } else if (link.type === 'valve') {
-        text = `${link.label} (${link.valveType} ${link.setting}${link.valveType === 'PRV' ? 'm' : 'L/s'})`;
+        drawPillLabel(mx + upNx * offset, my + upNy * offset, text, onSat ? '#f8fafc' : '#334155', onSat ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.9)');
       }
-
-      drawPillLabel(lx, ly, text, '#334155', 'rgba(255,255,255,0.9)');
     }
   }
 
@@ -1428,6 +1597,7 @@
       propFields = `
         <div class="field-row"><label>${t('lengthM')}</label><input type="number" step="10" min="1" data-prop="length" value="${link.length}" /></div>
         <div class="field-row"><label>${t('diameterMm')}</label><input type="number" step="10" min="10" data-prop="diameter" value="${link.diameter}" /></div>
+        <div class="field-row"><label>${t('pipeMaterial')}</label><input type="text" list="pipeMaterialList" data-prop="material" value="${link.material || ''}" placeholder="DI / HDPE / PVC" /></div>
         ${formula === 'HW'
           ? `<div class="field-row"><label>${t('roughnessC')}</label><input type="number" step="5" min="20" max="160" data-prop="roughness" value="${link.roughness ?? 130}" /></div>`
           : `<div class="field-row"><label>${t('roughnessDw')}</label><input type="number" step="0.02" min="0.001" data-prop="roughnessDW" value="${link.roughnessDW ?? 0.1}" /></div>`
@@ -1711,9 +1881,8 @@
         </div>
       `;
     } else if (state.drawerTab === 'links') {
-      // Dedicated Pipe Table (with inline editing, search, sort, material, velocity, headloss & Totals)
+      // Dedicated Pipe Table (with inline editing of label, length, dia, material, C, status, search, sort & Totals)
       const pipes = state.network.links.filter((l) => l.type === 'pipe');
-      const hasMat = pipes.some((l) => l.material);
 
       let filtered = pipes.filter((l) => {
         if (!q) return true;
@@ -1731,6 +1900,7 @@
         if (col === 'label') return l.label;
         if (col === 'len') return Number(l.length || 0);
         if (col === 'dia') return Number(l.diameter || 0);
+        if (col === 'mat') return l.material || '';
         if (col === 'c') return Number(l.roughness || 130);
         if (col === 'flow') return r && r.active ? Math.abs(r.flowLps) : -1;
         if (col === 'vel') return r && r.active ? r.velocity : -1;
@@ -1759,7 +1929,7 @@
             <td class="text-col">${n1 ? n1.label : '?'} → ${n2 ? n2.label : '?'}</td>
             <td><input class="cell-edit" type="number" step="1" min="0.5" data-edit="length" value="${fmt(l.length, 1)}" /></td>
             <td><input class="cell-edit" type="number" step="10" min="10" data-edit="diameter" value="${l.diameter}" /></td>
-            ${hasMat ? `<td class="text-col">${l.material || '—'}</td>` : ''}
+            <td><input class="cell-edit" list="pipeMaterialList" data-edit="material" value="${l.material || ''}" placeholder="DI" /></td>
             <td><input class="cell-edit" type="number" step="5" min="20" max="160" data-edit="roughness" value="${l.roughness ?? 130}" /></td>
             <td>${r && r.active ? fmt(Math.abs(r.flowLps), 2) : '0.00'}</td>
             <td>${r && r.active ? fmt(r.velocity, 2) : '—'}</td>
@@ -1783,7 +1953,7 @@
               <th>${t('colNodes')}</th>
               <th class="sortable" data-sort="len">Len (m)${sortArrow('len')}</th>
               <th class="sortable" data-sort="dia">Dia (mm)${sortArrow('dia')}</th>
-              ${hasMat ? `<th>${t('dxfMaterial')}</th>` : ''}
+              <th class="sortable" data-sort="mat">${t('dxfMaterial')}${sortArrow('mat')}</th>
               <th class="sortable" data-sort="c">C${sortArrow('c')}</th>
               <th class="sortable" data-sort="flow">${t('colFlow')}${sortArrow('flow')}</th>
               <th class="sortable" data-sort="vel">${t('colVel')}${sortArrow('vel')}</th>
@@ -2345,6 +2515,224 @@
     URL.revokeObjectURL(url);
   }
 
+  // --- Offline Map Downloader, .wlmap Pack & PNG Snapshot Controller ---
+  function getSelectedOfflineBasemap() {
+    const checked = offlineMapModal.querySelector('input[name="offlineBasemap"]:checked');
+    return checked ? checked.value : (state.display.bgMap !== 'none' ? state.display.bgMap : 'esri_sat');
+  }
+
+  function getOfflineDownloadSpec() {
+    const bmId = getSelectedOfflineBasemap();
+    const bm = window.WaterLiteGeo && window.WaterLiteGeo.BASEMAPS[bmId];
+    const area = document.getElementById('offlineAreaSelect').value || 'view';
+    const depth = parseInt(document.getElementById('offlineZoomDepth').value, 10) || 0;
+    const rect = canvasWrap.getBoundingClientRect();
+    const viewInfo = getCurrentViewMercatorInfo(rect.width || 1000, rect.height || 600);
+    const bounds = area === 'network' ? (getNetworkMercatorBounds() || viewInfo) : viewInfo;
+    if (!bounds || !bm) return null;
+    const baseZ = Math.max(10, Math.min(bm.maxZoom || 19, viewInfo ? viewInfo.rawZ : 15));
+    const minZ = Math.max(2, Math.min(baseZ, (bm.maxZoom || 19) - depth));
+    const maxZ = Math.min(bm.maxZoom || 19, minZ + depth);
+    return { bmId, bm, bounds, minZ, maxZ };
+  }
+
+  function refreshOfflineEstimate() {
+    if (!window.WaterLiteOfflineMap) return;
+    const spec = getOfflineDownloadSpec();
+    const box = document.getElementById('offlineEstimateBox');
+    if (!spec) {
+      box.textContent = 'Georeference a network first to estimate offline tiles.';
+      return;
+    }
+    const est = window.WaterLiteOfflineMap.estimateTileBatch(spec.bmId, spec.bounds, spec.minZ, spec.maxZ);
+    const warn = est.capped ? ` (capped to first ${est.maxAllowed} tiles — zoom in closer)` : '';
+    box.textContent = `${spec.bm.name}  |  Zoom ${spec.minZ}–${spec.maxZ}  |  ${est.count.toLocaleString()} tiles (~${est.estMb.toFixed(1)} MB)${warn}`;
+  }
+
+  function refreshOfflineCacheStats() {
+    const statsEl = document.getElementById('offlineCacheStats');
+    if (!window.WaterLiteOfflineMap || !window.WaterLiteOfflineMap.isIndexedDBAvailable()) {
+      statsEl.textContent = 'Offline IndexedDB storage is unavailable in this environment.';
+      return;
+    }
+    window.WaterLiteOfflineMap.getCacheStats().then((st) => {
+      const mb = (st.totalBytes / (1024 * 1024)).toFixed(2);
+      const bmParts = Object.entries(st.byBasemap)
+        .map(([k, v]) => `${k}: ${v.count}`)
+        .join(', ');
+      statsEl.textContent = `Offline Cache: ${st.count.toLocaleString()} tiles (${mb} MB)${bmParts ? '  [' + bmParts + ']' : ''}`;
+    });
+  }
+
+  function openOfflineMapModal() {
+    if (!state.network) return;
+    ensureGeo();
+    if (state.display.bgMap && state.display.bgMap !== 'none') {
+      const radio = offlineMapModal.querySelector(`input[name="offlineBasemap"][value="${state.display.bgMap}"]`);
+      if (radio) radio.checked = true;
+    }
+    document.getElementById('offlineOnlyChk').checked = Boolean(state.display.offlineOnly);
+    document.getElementById('offlineAutoCacheChk').checked = Boolean(state.display.autoCacheTiles);
+    refreshOfflineEstimate();
+    refreshOfflineCacheStats();
+    offlineMapModal.classList.remove('hidden');
+  }
+
+  function closeOfflineMapModal() {
+    if (state.offlineAbort) { state.offlineAbort.abort(); state.offlineAbort = null; }
+    offlineMapModal.classList.add('hidden');
+  }
+
+  async function startOfflineTileDownload() {
+    if (!window.WaterLiteOfflineMap) return;
+    const spec = getOfflineDownloadSpec();
+    if (!spec) return;
+    const tiles = window.WaterLiteOfflineMap.computeTileList(spec.bmId, spec.bounds, spec.minZ, spec.maxZ);
+    if (tiles.length === 0) return;
+
+    const progWrap = document.getElementById('offlineProgressWrap');
+    const progBar = document.getElementById('offlineProgressBar');
+    const progTxt = document.getElementById('offlineProgressText');
+    const startBtn = document.getElementById('offlineStartBtn');
+    const cancelBtn = document.getElementById('offlineCancelBtn');
+
+    progWrap.classList.remove('hidden');
+    progBar.style.width = '0%';
+    progTxt.textContent = `0 / ${tiles.length} tiles...`;
+    startBtn.disabled = true;
+    cancelBtn.classList.remove('hidden');
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    state.offlineAbort = controller;
+
+    // Auto-switch active map to the selected basemap so user immediately sees downloaded tiles
+    state.display.bgMap = spec.bmId;
+    bgMapSelect.value = spec.bmId;
+    bgMapOpacity.classList.remove('hidden');
+
+    const summary = await window.WaterLiteOfflineMap.downloadTiles(tiles, {
+      concurrency: 6,
+      signal: controller ? controller.signal : null,
+      onProgress: (p) => {
+        const pct = Math.round((p.done / Math.max(p.total, 1)) * 100);
+        progBar.style.width = pct + '%';
+        progTxt.textContent = `${p.done} / ${p.total} tiles (${pct}%) • New: ${p.downloaded}, Cached: ${p.skipped}, Failed: ${p.failed} • ${(p.bytes / (1024 * 1024)).toFixed(2)} MB`;
+      }
+    });
+
+    state.offlineAbort = null;
+    startBtn.disabled = false;
+    cancelBtn.classList.add('hidden');
+
+    // Clear in-memory cache so newly downloaded IndexedDB tiles load immediately
+    tileCache.forEach((v) => { if (v.objUrl) URL.revokeObjectURL(v.objUrl); });
+    tileCache.clear();
+    refreshOfflineCacheStats();
+    renderCanvas();
+    updateGeoStatusBadge(state.mouseWorld.x, state.mouseWorld.y);
+
+    if (summary.failed > 0 && summary.downloaded === 0 && summary.skipped === 0) {
+      progTxt.textContent += ' — Tip: Use Esri Satellite/OSM or the WaterLite Desktop .exe for Google Maps CORS download.';
+    }
+  }
+
+  function exportMapSnapshotPng(includeNetwork) {
+    const rect = canvasWrap.getBoundingClientRect();
+    const W = Math.max(Math.floor(rect.width), 300);
+    const H = Math.max(Math.floor(rect.height), 200);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const off = document.createElement('canvas');
+    off.width = Math.floor(W * dpr);
+    off.height = Math.floor(H * dpr);
+    const octx = off.getContext('2d');
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    octx.fillStyle = '#f8fafc';
+    octx.fillRect(0, 0, W, H);
+
+    // Ensure selected basemap is active when exporting clean map without markings
+    if (!includeNetwork && (!state.display.bgMap || state.display.bgMap === 'none')) {
+      const selBm = getSelectedOfflineBasemap();
+      state.display.bgMap = selBm;
+      bgMapSelect.value = selBm;
+      bgMapOpacity.classList.remove('hidden');
+    }
+
+    try {
+      if (includeNetwork) {
+        // Re-render current main canvas cleanly and copy to offscreen PNG canvas
+        renderCanvas();
+        octx.drawImage(canvas, 0, 0, W, H);
+      } else {
+        const drew = drawBasemapTiles(W, H, octx, 1.0);
+        if (!drew) {
+          alert('No map tiles loaded yet in the current view. Select a basemap or download offline tiles first.');
+          return;
+        }
+      }
+      const dataUrl = off.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      const base = (state.network.name || 'waterlite-map').toLowerCase().replace(/\s+/g, '-');
+      a.download = `${base}-${includeNetwork ? 'with-markings' : 'clean-map'}.png`;
+      a.click();
+    } catch (err) {
+      alert('PNG export blocked by browser CORS on online tiles. Tip: Download Offline Tiles first, use Esri Satellite / OSM, or run the WaterLite Desktop .exe.');
+    }
+  }
+
+  // --- Batch Custom Prefix Rename Controller (JN-, J-, MH-, M-, P-, CO-) ---
+  function getRenamePrefixes() {
+    const nMode = document.getElementById('renameNodePrefix').value;
+    const pMode = document.getElementById('renamePipePrefix').value;
+    const nPre = nMode === 'custom' ? (document.getElementById('renameNodeCustom').value || 'JN-') : nMode;
+    const pPre = pMode === 'custom' ? (document.getElementById('renamePipeCustom').value || 'P-') : pMode;
+    const start = Math.max(1, parseInt(document.getElementById('renameStartNum').value, 10) || 1);
+    return { nMode, pMode, nPre, pPre, start };
+  }
+
+  function updateRenamePreview() {
+    const { nMode, pMode, nPre, pPre, start } = getRenamePrefixes();
+    document.getElementById('renameNodeCustom').classList.toggle('hidden', nMode !== 'custom');
+    document.getElementById('renamePipeCustom').classList.toggle('hidden', pMode !== 'custom');
+    const jEx = nMode === 'keep' ? 'Keep Junctions' : `${nPre}${start}, ${nPre}${start + 1}...`;
+    const pEx = pMode === 'keep' ? 'Keep Pipes' : `${pPre}${start}, ${pPre}${start + 1}...`;
+    document.getElementById('renamePreviewBox').textContent = `${jEx}  |  ${pEx}`;
+  }
+
+  function openRenameModal() {
+    if (!state.network) return;
+    updateRenamePreview();
+    renameModal.classList.remove('hidden');
+  }
+
+  function closeRenameModal() {
+    renameModal.classList.add('hidden');
+  }
+
+  function applyBatchRename() {
+    if (!state.network) return;
+    const { nMode, pMode, nPre, pPre, start } = getRenamePrefixes();
+    if (nMode === 'keep' && pMode === 'keep') {
+      closeRenameModal();
+      return;
+    }
+    pushHistory();
+    if (nMode !== 'keep') {
+      let seq = start;
+      state.network.nodes.forEach((n) => {
+        if (n.type === 'junction') n.label = `${nPre}${seq++}`;
+      });
+    }
+    if (pMode !== 'keep') {
+      let seq = start;
+      state.network.links.forEach((l) => {
+        if (l.type === 'pipe') l.label = `${pPre}${seq++}`;
+      });
+    }
+    closeRenameModal();
+    renderAll();
+  }
+
   // --- Save / Open / Export CSV ---
   function saveJson() {
     const blob = new Blob([JSON.stringify(state.network, null, 2)], { type: 'application/json' });
@@ -2444,11 +2832,41 @@
 
   nodeColorMode.addEventListener('change', () => { state.display.nodeColor = nodeColorMode.value; renderAll(); });
   pipeColorMode.addEventListener('change', () => { state.display.pipeColor = pipeColorMode.value; renderAll(); });
+  pipeCustomColor.addEventListener('input', () => {
+    state.display.customPipeColor = pipeCustomColor.value;
+    state.display.userPickedPipeColor = true;
+    state.display.pipeColor = 'custom';
+    pipeColorMode.value = 'custom';
+    renderAll();
+  });
+  document.querySelectorAll('.swatch-dot[data-pipe-color]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const col = btn.dataset.pipeColor;
+      state.display.customPipeColor = col;
+      state.display.userPickedPipeColor = true;
+      pipeCustomColor.value = col;
+      state.display.pipeColor = 'custom';
+      pipeColorMode.value = 'custom';
+      renderAll();
+    });
+  });
+  const WIDTH_STEPS = [1.0, 1.5, 2.2];
+  pipeWidthBtn.addEventListener('click', () => {
+    const idx = WIDTH_STEPS.indexOf(state.display.pipeWidthMult);
+    state.display.pipeWidthMult = WIDTH_STEPS[(idx + 1) % WIDTH_STEPS.length];
+    pipeWidthBtn.textContent = state.display.pipeWidthMult + '×';
+    renderCanvas();
+  });
+
   bgMapSelect.addEventListener('change', () => {
     state.display.bgMap = bgMapSelect.value;
     const active = state.display.bgMap !== 'none';
     bgMapOpacity.classList.toggle('hidden', !active);
     if (active) ensureGeo();
+    if (isSatelliteBasemap(state.display.bgMap) && !state.display.userPickedPipeColor) {
+      state.display.customPipeColor = '#facc15';
+      pipeCustomColor.value = '#facc15';
+    }
     renderCanvas();
     updateGeoStatusBadge(state.mouseWorld.x, state.mouseWorld.y);
   });
@@ -2457,6 +2875,85 @@
     renderCanvas();
   });
   georefBtn.addEventListener('click', openGeoModal);
+  offlineMapBtn.addEventListener('click', openOfflineMapModal);
+  document.getElementById('closeOfflineModalBtn').addEventListener('click', closeOfflineMapModal);
+  document.getElementById('offlineAreaSelect').addEventListener('change', refreshOfflineEstimate);
+  document.getElementById('offlineZoomDepth').addEventListener('change', refreshOfflineEstimate);
+  offlineMapModal.querySelectorAll('input[name="offlineBasemap"]').forEach((r) => {
+    r.addEventListener('change', refreshOfflineEstimate);
+  });
+  document.getElementById('offlineStartBtn').addEventListener('click', startOfflineTileDownload);
+  document.getElementById('offlineCancelBtn').addEventListener('click', () => {
+    if (state.offlineAbort) state.offlineAbort.abort();
+  });
+  document.getElementById('offlineOnlyChk').addEventListener('change', (e) => {
+    state.display.offlineOnly = e.target.checked;
+    tileCache.forEach((v) => { if (v.objUrl) URL.revokeObjectURL(v.objUrl); });
+    tileCache.clear();
+    renderCanvas();
+    updateGeoStatusBadge(state.mouseWorld.x, state.mouseWorld.y);
+  });
+  document.getElementById('offlineAutoCacheChk').addEventListener('change', (e) => {
+    state.display.autoCacheTiles = e.target.checked;
+  });
+  document.getElementById('offlineClearBtn').addEventListener('click', async () => {
+    if (!window.WaterLiteOfflineMap) return;
+    await window.WaterLiteOfflineMap.clearCache();
+    tileCache.forEach((v) => { if (v.objUrl) URL.revokeObjectURL(v.objUrl); });
+    tileCache.clear();
+    refreshOfflineCacheStats();
+    renderCanvas();
+  });
+  document.getElementById('offlineExportPackBtn').addEventListener('click', async () => {
+    if (!window.WaterLiteOfflineMap) return;
+    try {
+      const jsonStr = await window.WaterLiteOfflineMap.exportOfflinePack();
+      const blob = new Blob([jsonStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.network.name || 'waterlite').toLowerCase().replace(/\s+/g, '-')}-offline-map.wlmap`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert('Could not export offline pack: ' + err.message);
+    }
+  });
+  document.getElementById('offlineImportPackBtn').addEventListener('click', () => {
+    document.getElementById('offlineImportPackInput').click();
+  });
+  document.getElementById('offlineImportPackInput').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file || !window.WaterLiteOfflineMap) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const res = await window.WaterLiteOfflineMap.importOfflinePack(reader.result);
+        tileCache.forEach((v) => { if (v.objUrl) URL.revokeObjectURL(v.objUrl); });
+        tileCache.clear();
+        refreshOfflineCacheStats();
+        renderCanvas();
+        showHint(`Imported ${res.imported} offline map tiles!`);
+      } catch (err) {
+        alert('Could not import .wlmap pack: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+  document.getElementById('downloadPngWithMarkBtn').addEventListener('click', () => exportMapSnapshotPng(true));
+  document.getElementById('downloadPngNoMarkBtn').addEventListener('click', () => exportMapSnapshotPng(false));
+
+  // Batch Rename Modal Events
+  renameBtn.addEventListener('click', openRenameModal);
+  document.getElementById('closeRenameModalBtn').addEventListener('click', closeRenameModal);
+  document.getElementById('cancelRenameBtn').addEventListener('click', closeRenameModal);
+  document.getElementById('applyRenameBtn').addEventListener('click', applyBatchRename);
+  ['renameNodePrefix', 'renameNodeCustom', 'renamePipePrefix', 'renamePipeCustom', 'renameStartNum'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updateRenamePreview);
+    if (el) el.addEventListener('change', updateRenamePreview);
+  });
   document.getElementById('closeGeoModalBtn').addEventListener('click', closeGeoModal);
   document.getElementById('cancelGeoBtn').addEventListener('click', closeGeoModal);
   document.getElementById('applyGeoBtn').addEventListener('click', () => applyGeoModal(false));
@@ -2551,6 +3048,8 @@
     if (e.key === 'Escape') {
       if (!patternModal.classList.contains('hidden')) { closePatternModal(); return; }
       if (!geoModal.classList.contains('hidden')) { closeGeoModal(); return; }
+      if (!offlineMapModal.classList.contains('hidden')) { closeOfflineMapModal(); return; }
+      if (!renameModal.classList.contains('hidden')) { closeRenameModal(); return; }
       state.pendingLinkFrom = null;
       setTool('select');
       return;

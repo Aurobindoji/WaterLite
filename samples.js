@@ -37,15 +37,15 @@ window.WaterLiteSamples = {
       { id: 'J6', type: 'junction', label: 'J-6', x: 920, y: 240, elevation: 90, demand: 15 }
     ],
     links: [
-      { id: 'P1', type: 'pipe', label: 'P-1', from: 'R1', to: 'J1', length: 450, diameter: 300, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P2', type: 'pipe', label: 'P-2', from: 'J1', to: 'J2', length: 400, diameter: 250, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P3', type: 'pipe', label: 'P-3', from: 'J1', to: 'J3', length: 400, diameter: 250, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P4', type: 'pipe', label: 'P-4', from: 'J2', to: 'J3', length: 350, diameter: 150, roughness: 120, roughnessDW: 0.15, status: 'open' },
-      { id: 'P5', type: 'pipe', label: 'P-5', from: 'J2', to: 'J4', length: 420, diameter: 200, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P6', type: 'pipe', label: 'P-6', from: 'J3', to: 'J5', length: 420, diameter: 200, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P7', type: 'pipe', label: 'P-7', from: 'J4', to: 'J5', length: 350, diameter: 150, roughness: 120, roughnessDW: 0.15, status: 'open' },
-      { id: 'P8', type: 'pipe', label: 'P-8', from: 'J4', to: 'J6', length: 380, diameter: 150, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P9', type: 'pipe', label: 'P-9', from: 'J5', to: 'J6', length: 380, diameter: 150, roughness: 130, roughnessDW: 0.1, status: 'open' }
+      { id: 'P1', type: 'pipe', label: 'P-1', from: 'R1', to: 'J1', length: 450, diameter: 300, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P2', type: 'pipe', label: 'P-2', from: 'J1', to: 'J2', length: 400, diameter: 250, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P3', type: 'pipe', label: 'P-3', from: 'J1', to: 'J3', length: 400, diameter: 250, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P4', type: 'pipe', label: 'P-4', from: 'J2', to: 'J3', length: 350, diameter: 150, material: 'HDPE', roughness: 120, roughnessDW: 0.15, status: 'open' },
+      { id: 'P5', type: 'pipe', label: 'P-5', from: 'J2', to: 'J4', length: 420, diameter: 200, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P6', type: 'pipe', label: 'P-6', from: 'J3', to: 'J5', length: 420, diameter: 200, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P7', type: 'pipe', label: 'P-7', from: 'J4', to: 'J5', length: 350, diameter: 150, material: 'HDPE', roughness: 120, roughnessDW: 0.15, status: 'open' },
+      { id: 'P8', type: 'pipe', label: 'P-8', from: 'J4', to: 'J6', length: 380, diameter: 150, material: 'HDPE', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P9', type: 'pipe', label: 'P-9', from: 'J5', to: 'J6', length: 380, diameter: 150, material: 'HDPE', roughness: 130, roughnessDW: 0.1, status: 'open' }
     ]
   },
 
@@ -68,13 +68,13 @@ window.WaterLiteSamples = {
       { id: 'T1', type: 'tank', label: 'OHT-1', x: 660, y: 80, elevation: 95, initialLevel: 5, minLevel: 1, maxLevel: 8, diameter: 14 }
     ],
     links: [
-      { id: 'P1', type: 'pipe', label: 'Suction', from: 'R1', to: 'J1', length: 30, diameter: 300, roughness: 140, roughnessDW: 0.05, status: 'open' },
+      { id: 'P1', type: 'pipe', label: 'Suction', from: 'R1', to: 'J1', length: 30, diameter: 300, material: 'DI', roughness: 140, roughnessDW: 0.05, status: 'open' },
       { id: 'U1', type: 'pump', label: 'PMP-1', from: 'J1', to: 'J2', designHead: 55, designFlow: 80, shutoffHead: 72, efficiency: 0.78, status: 'open' },
-      { id: 'P2', type: 'pipe', label: 'P-2', from: 'J2', to: 'J3', length: 450, diameter: 250, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P3', type: 'pipe', label: 'P-3', from: 'J2', to: 'J4', length: 450, diameter: 200, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P4', type: 'pipe', label: 'P-4', from: 'J3', to: 'J5', length: 400, diameter: 200, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P5', type: 'pipe', label: 'P-5', from: 'J4', to: 'J5', length: 400, diameter: 200, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P6', type: 'pipe', label: 'Riser', from: 'J3', to: 'T1', length: 180, diameter: 250, roughness: 135, roughnessDW: 0.08, status: 'open' }
+      { id: 'P2', type: 'pipe', label: 'P-2', from: 'J2', to: 'J3', length: 450, diameter: 250, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P3', type: 'pipe', label: 'P-3', from: 'J2', to: 'J4', length: 450, diameter: 200, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P4', type: 'pipe', label: 'P-4', from: 'J3', to: 'J5', length: 400, diameter: 200, material: 'HDPE', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P5', type: 'pipe', label: 'P-5', from: 'J4', to: 'J5', length: 400, diameter: 200, material: 'HDPE', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P6', type: 'pipe', label: 'Riser', from: 'J3', to: 'T1', length: 180, diameter: 250, material: 'DI', roughness: 135, roughnessDW: 0.08, status: 'open' }
     ]
   },
 
@@ -97,12 +97,12 @@ window.WaterLiteSamples = {
       { id: 'T1', type: 'tank', label: 'Town-OHT', x: 960, y: 340, elevation: 112, initialLevel: 4, minLevel: 1, maxLevel: 8, diameter: 14 }
     ],
     links: [
-      { id: 'P1', type: 'pipe', label: 'Trunk', from: 'R1', to: 'J1', length: 400, diameter: 300, roughness: 135, roughnessDW: 0.08, status: 'open' },
+      { id: 'P1', type: 'pipe', label: 'Trunk', from: 'R1', to: 'J1', length: 400, diameter: 300, material: 'DI', roughness: 135, roughnessDW: 0.08, status: 'open' },
       { id: 'V1', type: 'valve', label: 'PRV-1', from: 'J1', to: 'J2', valveType: 'PRV', setting: 28, diameter: 200, status: 'open' },
-      { id: 'P2', type: 'pipe', label: 'Low-M', from: 'J2', to: 'J3', length: 350, diameter: 200, roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P2', type: 'pipe', label: 'Low-M', from: 'J2', to: 'J3', length: 350, diameter: 200, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' },
       { id: 'V2', type: 'valve', label: 'FCV-1', from: 'J1', to: 'J4', valveType: 'FCV', setting: 30, diameter: 200, status: 'open' },
-      { id: 'P3', type: 'pipe', label: 'Br-1', from: 'J4', to: 'J5', length: 350, diameter: 200, roughness: 130, roughnessDW: 0.1, status: 'open' },
-      { id: 'P4', type: 'pipe', label: 'Tank-Feed', from: 'J5', to: 'T1', length: 260, diameter: 200, roughness: 135, roughnessDW: 0.08, status: 'open' }
+      { id: 'P3', type: 'pipe', label: 'Br-1', from: 'J4', to: 'J5', length: 350, diameter: 200, material: 'HDPE', roughness: 130, roughnessDW: 0.1, status: 'open' },
+      { id: 'P4', type: 'pipe', label: 'Tank-Feed', from: 'J5', to: 'T1', length: 260, diameter: 200, material: 'DI', roughness: 135, roughnessDW: 0.08, status: 'open' }
     ]
   },
 
@@ -123,10 +123,10 @@ window.WaterLiteSamples = {
       { id: 'J4', type: 'junction', label: 'J-4', x: 820, y: 150, elevation: 88, demand: 7 }
     ],
     links: [
-      { id: 'P1', type: 'pipe', label: 'Main-1', from: 'T1', to: 'J1', length: 300, diameter: 200, roughness: 140, roughnessDW: 0.05, status: 'open' },
-      { id: 'P2', type: 'pipe', label: 'Br-1', from: 'J1', to: 'J2', length: 350, diameter: 150, roughness: 140, roughnessDW: 0.05, status: 'open' },
-      { id: 'P3', type: 'pipe', label: 'Br-2', from: 'J1', to: 'J3', length: 320, diameter: 150, roughness: 140, roughnessDW: 0.05, status: 'open' },
-      { id: 'P4', type: 'pipe', label: 'Br-3', from: 'J2', to: 'J4', length: 280, diameter: 100, roughness: 140, roughnessDW: 0.05, status: 'open' }
+      { id: 'P1', type: 'pipe', label: 'Main-1', from: 'T1', to: 'J1', length: 300, diameter: 200, material: 'HDPE', roughness: 140, roughnessDW: 0.05, status: 'open' },
+      { id: 'P2', type: 'pipe', label: 'Br-1', from: 'J1', to: 'J2', length: 350, diameter: 150, material: 'HDPE', roughness: 140, roughnessDW: 0.05, status: 'open' },
+      { id: 'P3', type: 'pipe', label: 'Br-2', from: 'J1', to: 'J3', length: 320, diameter: 150, material: 'HDPE', roughness: 140, roughnessDW: 0.05, status: 'open' },
+      { id: 'P4', type: 'pipe', label: 'Br-3', from: 'J2', to: 'J4', length: 280, diameter: 100, material: 'PVC', roughness: 140, roughnessDW: 0.05, status: 'open' }
     ]
   },
 

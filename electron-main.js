@@ -1,7 +1,31 @@
-const { app, BrowserWindow, Menu, dialog } = require('electron');
+const { app, BrowserWindow, Menu, dialog, session } = require('electron');
 const path = require('path');
 
 let mainWindow = null;
+
+const TILE_URL_PATTERNS = [
+  'https://tile.openstreetmap.org/*',
+  'https://*.cartocdn.com/*',
+  'https://tile.opentopomap.org/*',
+  'https://server.arcgisonline.com/*',
+  'https://*.google.com/*'
+];
+
+function setupOfflineTileCors() {
+  // Enable CORS on map tile hosts inside the desktop app so BOTH Google Maps and OpenSource
+  // tiles can be downloaded cleanly into IndexedDB for 100% offline use & PNG map export.
+  session.defaultSession.webRequest.onHeadersReceived(
+    { urls: TILE_URL_PATTERNS },
+    (details, callback) => {
+      const headers = Object.assign({}, details.responseHeaders || {});
+      for (const k of Object.keys(headers)) {
+        if (k.toLowerCase() === 'access-control-allow-origin') delete headers[k];
+      }
+      headers['Access-Control-Allow-Origin'] = ['*'];
+      callback({ responseHeaders: headers });
+    }
+  );
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -79,6 +103,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  setupOfflineTileCors();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

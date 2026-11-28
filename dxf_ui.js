@@ -786,6 +786,39 @@
             <input type="checkbox" id="fixHighlightGl" ${cfg.highlightEstimatedGl ? 'checked' : ''} />
             <span>${t('fixHighlightGl')}</span>
           </label>
+
+          <div class="dxf-naming-box">
+            <div class="dxf-naming-title">🏷 ${t('dxfNamingTitle')}</div>
+            <div class="dxf-naming-grid">
+              <label>
+                <span>${t('junctionPrefix')}</span>
+                <select id="fixNodePrefix">
+                  <option value="keep" ${(cfg.nodePrefixMode || 'keep') === 'keep' ? 'selected' : ''}>${t('keepCadNames')}</option>
+                  <option value="JN-" ${cfg.nodePrefixMode === 'JN-' ? 'selected' : ''}>JN- (JN-1, JN-2...)</option>
+                  <option value="J-" ${cfg.nodePrefixMode === 'J-' ? 'selected' : ''}>J- (J-1, J-2...)</option>
+                  <option value="MH-" ${cfg.nodePrefixMode === 'MH-' ? 'selected' : ''}>MH- (MH-1, MH-2...)</option>
+                  <option value="M-" ${cfg.nodePrefixMode === 'M-' ? 'selected' : ''}>M- (M-1, M-2...)</option>
+                  <option value="custom" ${cfg.nodePrefixMode === 'custom' ? 'selected' : ''}>${t('customPrefix')}</option>
+                </select>
+                ${cfg.nodePrefixMode === 'custom' ? `<input type="text" id="fixNodeCustomPrefix" value="${escapeHtml(cfg.nodeCustomPrefix || 'JN-')}" placeholder="JN-" />` : ''}
+              </label>
+              <label>
+                <span>${t('pipePrefix')}</span>
+                <select id="fixPipePrefix">
+                  <option value="keep" ${(cfg.pipePrefixMode || 'keep') === 'keep' ? 'selected' : ''}>${t('keepCadNames')}</option>
+                  <option value="P-" ${cfg.pipePrefixMode === 'P-' ? 'selected' : ''}>P- (P-1, P-2...)</option>
+                  <option value="CO-" ${cfg.pipePrefixMode === 'CO-' ? 'selected' : ''}>CO- (CO-1, CO-2...)</option>
+                  <option value="L-" ${cfg.pipePrefixMode === 'L-' ? 'selected' : ''}>L- (L-1, L-2...)</option>
+                  <option value="custom" ${cfg.pipePrefixMode === 'custom' ? 'selected' : ''}>${t('customPrefix')}</option>
+                </select>
+                ${cfg.pipePrefixMode === 'custom' ? `<input type="text" id="fixPipeCustomPrefix" value="${escapeHtml(cfg.pipeCustomPrefix || 'P-')}" placeholder="P-" />` : ''}
+              </label>
+              <label class="dxf-start-num-lbl">
+                <span>${t('startNumber')}</span>
+                <input type="number" id="fixRenameStart" min="1" step="1" value="${cfg.renameStartNum || 1}" />
+              </label>
+            </div>
+          </div>
         </div>
 
         <div class="dxf-mini-legend">
@@ -820,6 +853,11 @@
     bind('fixLargestComp', (e) => reapply({ keepLargestComp: e.target.checked }, true));
     bind('fixAutoSource', (e) => reapply({ autoAssignSource: e.target.checked }));
     bind('fixHighlightGl', (e) => { ext.finalizeChoices.highlightEstimatedGl = e.target.checked; });
+    bind('fixNodePrefix', (e) => reapply({ nodePrefixMode: e.target.value }));
+    bind('fixNodeCustomPrefix', (e) => reapply({ nodeCustomPrefix: e.target.value || 'JN-' }));
+    bind('fixPipePrefix', (e) => reapply({ pipePrefixMode: e.target.value }));
+    bind('fixPipeCustomPrefix', (e) => reapply({ pipeCustomPrefix: e.target.value || 'P-' }));
+    bind('fixRenameStart', (e) => reapply({ renameStartNum: Math.max(1, parseInt(e.target.value, 10) || 1) }));
 
     const resetBtn = previewTableBody.querySelector('#dxfResetOptBtn');
     if (resetBtn) {

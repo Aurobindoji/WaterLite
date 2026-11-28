@@ -29,6 +29,7 @@
       "styles.css",
       "i18n.js",
       "geo.js",
+      "offline_map.js",
       "solver.js",
       "export_gis.js",
       "dxf_importer.js",

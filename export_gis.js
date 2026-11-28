@@ -78,6 +78,7 @@
     const layers = [
       ['WL_PIPES', 5],
       ['WL_PIPE_TEXT', 4],
+      ['WL_FLOW_ARROWS', 2],
       ['WL_JUNCTIONS', 3],
       ['WL_SOURCES', 142],
       ['WL_NODE_TEXT', 7],
@@ -139,15 +140,40 @@
         push(20, p.y.toFixed(3));
       });
 
-      // Midpoint & angle for pipe label stack
+      // Midpoint & angle for pipe label stack & sharp directional flow arrow
       const midIdx = Math.floor((pts.length - 1) / 2);
       const p1 = pts[midIdx];
       const p2 = pts[Math.min(midIdx + 1, pts.length - 1)];
       const mx = (p1.x + p2.x) / 2;
       const my = (p1.y + p2.y) / 2;
-      let deg = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+      const rawRad = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+      let deg = (rawRad * 180) / Math.PI;
       if (deg > 90) deg -= 180;
       if (deg < -90) deg += 180;
+
+      // Emit sharp barbed directional flow arrow (WL_FLOW_ARROWS) after hydraulic solve
+      if (l.type === 'pipe' && lr && lr.active && Math.abs(lr.flowLps) > 1e-4) {
+        const flowRad = lr.flowLps >= 0 ? rawRad : rawRad + Math.PI;
+        const cA = Math.cos(flowRad), sA = Math.sin(flowRad);
+        const aLen = txtH * 1.45;
+        const aWing = txtH * 0.72;
+        const aNotch = txtH * 0.28;
+        const arrowPts = [
+          [mx + cA * aLen, my + sA * aLen],
+          [mx - cA * (aLen * 0.65) - sA * aWing, my - sA * (aLen * 0.65) + cA * aWing],
+          [mx - cA * aNotch, my - sA * aNotch],
+          [mx - cA * (aLen * 0.65) + sA * aWing, my - sA * (aLen * 0.65) - cA * aWing]
+        ];
+        push(0, 'LWPOLYLINE');
+        push(8, 'WL_FLOW_ARROWS');
+        push(62, 2);
+        push(90, arrowPts.length);
+        push(70, 1); // Closed sharp arrowhead polygon
+        arrowPts.forEach(([ax, ay]) => {
+          push(10, ax.toFixed(3));
+          push(20, ay.toFixed(3));
+        });
+      }
 
       // Emit symbol for pump/valve
       if (l.type === 'pump' || l.type === 'valve') {
@@ -159,25 +185,24 @@
         push(40, (nodeR * 1.4).toFixed(3));
       }
 
-      // Emit clean pipe label texts
+      // Emit clean pipe labels ABOVE (Number + Dia + Material) and BELOW (Length + Flow/Vel) the pipe
       const rad = (deg * Math.PI) / 180;
       const nx = -Math.sin(rad), ny = Math.cos(rad);
-      const lineStep = txtH * 1.35;
-      const labelLines = [l.label];
+      const offAbove = txtH * 1.1;
+      const offBelow = txtH * 1.5;
       if (l.type === 'pipe') {
-        labelLines.push(`L-${fmt(l.length, 1)} m`);
-        labelLines.push(`D-${l.diameter} mm${l.material ? ' ' + l.material : ''}`);
-        if (lr && lr.active) labelLines.push(`Q-${fmt(Math.abs(lr.flowLps), 2)} L/s | V-${fmt(lr.velocity, 2)} m/s`);
+        const matPart = l.material ? ` ${l.material}` : '';
+        const aboveTxt = `${l.label} | D-${l.diameter} mm${matPart}`;
+        const belowTxt = lr && lr.active
+          ? `L-${fmt(l.length, 1)} m | Q-${fmt(Math.abs(lr.flowLps), 2)} L/s | V-${fmt(lr.velocity, 2)} m/s`
+          : `L-${fmt(l.length, 1)} m`;
+        emitText('WL_PIPE_TEXT', mx + nx * offAbove, my + ny * offAbove, aboveTxt, txtH * 0.85, deg);
+        emitText('WL_PIPE_TEXT', mx - nx * offBelow, my - ny * offBelow, belowTxt, txtH * 0.82, deg);
       } else if (l.type === 'valve') {
-        labelLines.push(`${l.valveType}-${l.setting}${l.valveType === 'PRV' ? 'm' : 'L/s'}`);
+        emitText('WL_PIPE_TEXT', mx + nx * offAbove, my + ny * offAbove, `${l.label} (${l.valveType}-${l.setting}${l.valveType === 'PRV' ? 'm' : 'L/s'})`, txtH * 0.85, deg);
       } else {
-        labelLines.push(`H-${l.designHead}m Q-${l.designFlow}L/s`);
+        emitText('WL_PIPE_TEXT', mx + nx * offAbove, my + ny * offAbove, `${l.label} (H-${l.designHead}m Q-${l.designFlow}L/s)`, txtH * 0.85, deg);
       }
-
-      labelLines.forEach((txt, idx) => {
-        const off = (idx + 0.7) * lineStep;
-        emitText('WL_PIPE_TEXT', mx + nx * off, my + ny * off, txt, txtH * 0.85, deg);
-      });
     });
 
     // 2. Emit Nodes (3D POINT + CIRCLE + Stacked Text: Label, GL, IL, Pressure)
@@ -269,6 +294,10 @@
       }
       lines.push('  </Style>');
     });
+    lines.push('  <Style id="flowArrowPoly">');
+    lines.push('    <LineStyle><color>ff2a170f</color><width>1.5</width></LineStyle>');
+    lines.push('    <PolyStyle><color>ee00e5ff</color></PolyStyle>');
+    lines.push('  </Style>');
 
     // Folder 1: Sources (Reservoirs & Tanks)
     lines.push('  <Folder><name>Sources (Reservoirs &amp; Tanks)</name>');
@@ -358,6 +387,59 @@
       lines.push('    </Placemark>');
     });
     lines.push('  </Folder>');
+
+    // Folder 4: Sharp Directional Flow Arrows (Geo-referenced barbed arrow polygons — 100% offline in Google Earth)
+    if (results && results.ok) {
+      lines.push('  <Folder><name>Flow Direction Arrows</name>');
+      links.forEach((l) => {
+        if (l.type !== 'pipe') return;
+        const lr = results.linkResults[l.id];
+        if (!lr || !lr.active || Math.abs(lr.flowLps) <= 1e-4) return;
+        const a = nodeMap.get(l.from);
+        const b = nodeMap.get(l.to);
+        if (!a || !b) return;
+        let ptsGeo;
+        if (Array.isArray(l.vertices) && l.vertices.length >= 2) {
+          ptsGeo = l.vertices.map((v, idx) => idx === 0 ? nodeGeo.get(l.from) : idx === l.vertices.length - 1 ? nodeGeo.get(l.to) : Geo.canvasToGeo(v.x, v.y, effGeo));
+        } else {
+          ptsGeo = [nodeGeo.get(l.from), nodeGeo.get(l.to)];
+        }
+        const midIdx = Math.floor((ptsGeo.length - 1) / 2);
+        const g1 = ptsGeo[midIdx];
+        const g2 = ptsGeo[Math.min(midIdx + 1, ptsGeo.length - 1)];
+        if (!g1 || !g2) return;
+        const m1 = Geo.latLngToMercator(g1.lat, g1.lng);
+        const m2 = Geo.latLngToMercator(g2.lat, g2.lng);
+        const segM = Math.hypot(m2.x - m1.x, m2.y - m1.y);
+        if (segM < 0.5) return;
+        const mx = (m1.x + m2.x) / 2;
+        const my = (m1.y + m2.y) / 2;
+        const rawRad = Math.atan2(m2.y - m1.y, m2.x - m1.x);
+        const flowRad = lr.flowLps >= 0 ? rawRad : rawRad + Math.PI;
+        const cA = Math.cos(flowRad), sA = Math.sin(flowRad);
+        const aLen = Math.min(Math.max(segM * 0.14, 2.2), 9.0);
+        const aWing = aLen * 0.52;
+        const aNotch = aLen * 0.22;
+        const ring = [
+          [mx + cA * aLen, my + sA * aLen],
+          [mx - cA * (aLen * 0.65) - sA * aWing, my - sA * (aLen * 0.65) + cA * aWing],
+          [mx - cA * aNotch, my - sA * aNotch],
+          [mx - cA * (aLen * 0.65) + sA * aWing, my - sA * (aLen * 0.65) - cA * aWing],
+          [mx + cA * aLen, my + sA * aLen]
+        ].map(([px, py]) => {
+          const ll = Geo.mercatorToLatLng(px, py);
+          return `${ll.lng.toFixed(7)},${ll.lat.toFixed(7)},0`;
+        });
+        const dirText = lr.flowLps >= 0 ? `${a.label} → ${b.label}` : `${b.label} → ${a.label}`;
+        lines.push('    <Placemark>');
+        lines.push(`      <name>${xmlEsc(l.label)} (${fmt(Math.abs(lr.flowLps), 2)} L/s)</name>`);
+        lines.push('      <styleUrl>#flowArrowPoly</styleUrl>');
+        lines.push(`      <description><![CDATA[<b>Flow Direction:</b> ${xmlEsc(dirText)}<br/><b>Flow:</b> ${fmt(Math.abs(lr.flowLps), 2)} L/s | <b>Velocity:</b> ${fmt(lr.velocity, 2)} m/s]]></description>`);
+        lines.push(`      <Polygon><outerBoundaryIs><LinearRing><coordinates>${ring.join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon>`);
+        lines.push('    </Placemark>');
+      });
+      lines.push('  </Folder>');
+    }
 
     lines.push('</Document>');
     lines.push('</kml>');

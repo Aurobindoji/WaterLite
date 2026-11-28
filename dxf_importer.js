@@ -1498,6 +1498,10 @@
     const deadEnds = activeNodes.filter((n) => n.degree === 1).length;
     const rawSourcesCount = activeNodes.filter((n) => n._rawType === 'reservoir' || n._rawType === 'tank').length;
 
+    // Save raw CAD labels so custom prefix renaming can be toggled or reverted cleanly
+    activeNodes.forEach((n) => { n._rawLabel = n.label; });
+    links.forEach((l) => { l._rawLabel = l.label; });
+
     // Optimal recommended finalize defaults (pre-selected for the user!)
     const recommended = {
       usePipeInterp: true,
@@ -1509,7 +1513,12 @@
       defaultDiaValue: defaultDia,
       keepLargestComp: components.length > 1 && components[0].linkCount >= links.length * 0.6,
       autoAssignSource: rawSourcesCount === 0,
-      highlightEstimatedGl: true
+      highlightEstimatedGl: true,
+      nodePrefixMode: 'keep',
+      nodeCustomPrefix: 'JN-',
+      pipePrefixMode: 'keep',
+      pipeCustomPrefix: 'P-',
+      renameStartNum: 1
     };
 
     const extracted = {
@@ -1713,6 +1722,30 @@
       } else {
         l.diameter = cfg.fillDefaultDia ? defDia : defDia;
         l.diaSource = 'default';
+      }
+    });
+
+    // 8. Custom Junction & Pipe Naming (Keep CAD or apply JN-, J-, MH-, M-, P-, CO- / Custom prefix)
+    const startNum = Math.max(1, parseInt(cfg.renameStartNum, 10) || 1);
+    const nMode = cfg.nodePrefixMode || 'keep';
+    const nPrefix = nMode === 'custom' ? (cfg.nodeCustomPrefix || 'JN-') : nMode;
+    let jSeq = startNum;
+    nodes.forEach((nd) => {
+      if (nMode === 'keep' || nd.type !== 'junction') {
+        if (nd._rawLabel !== undefined) nd.label = nd._rawLabel;
+      } else {
+        nd.label = `${nPrefix}${jSeq++}`;
+      }
+    });
+
+    const pMode = cfg.pipePrefixMode || 'keep';
+    const pPrefix = pMode === 'custom' ? (cfg.pipeCustomPrefix || 'P-') : pMode;
+    let pSeq = startNum;
+    links.forEach((l) => {
+      if (pMode === 'keep') {
+        if (l._rawLabel !== undefined) l.label = l._rawLabel;
+      } else {
+        l.label = `${pPrefix}${pSeq++}`;
       }
     });
 
