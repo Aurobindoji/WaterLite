@@ -1596,7 +1596,7 @@
         <div class="insp-section">
           <div class="insp-section-title">${t('hydraulicSummary')} ${state.simMode === 'eps' ? `(${fmtHour(state.epsHour)})` : ''}</div>
           <div class="results-card">
-            <div class="res-row"><span>${t('totalDemand')}</span><strong>${fmt(sum.totalDemandLps, 2)} L/s</strong></div>
+            <div class="res-row"><span>${t('totalDemand')}</span><strong>${fmt(sum.totalDemandLps, 2)} L/s (${fmt(sum.totalDemandLps * 0.0864, 2)} MLD)</strong></div>
             <div class="res-row"><span>${t('totalSupply')}</span><strong>${fmt(sum.totalSupplyLps, 2)} L/s</strong></div>
             <div class="res-row"><span>${t('minPressure')}</span><strong>${fmt(sum.minPressure, 2)} m</strong></div>
             <div class="res-row"><span>${t('maxPressure')}</span><strong>${fmt(sum.maxPressure, 2)} m</strong></div>
@@ -1605,6 +1605,28 @@
           </div>
         </div>
       ` : ''}
+
+      <div class="insp-section">
+        <div class="insp-section-title">${t('bulkDemandTitle')}</div>
+        <div class="field-row">
+          <label>${t('bulkDemandMode')}</label>
+          <select id="inspBulkDemMode">
+            <option value="perNode">${t('bulkDemPerNode')}</option>
+            <option value="totalMld">${t('bulkDemTotalMld')}</option>
+            <option value="totalLps">${t('bulkDemTotalLps')}</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label>${t('bulkDemValue')}</label>
+          <input type="number" step="0.01" min="0" id="inspBulkDemVal" value="0.02" />
+        </div>
+        <label class="check-pill" style="font-size:11px;margin:2px 0 4px">
+          <input type="checkbox" id="inspBulkDemConnOnly" />
+          <span>${t('bulkDemConnOnly')}</span>
+        </label>
+        <div id="inspBulkDemPreview" style="font-size:10.5px;color:#0369a1;font-family:var(--mono);margin-bottom:4px"></div>
+        <button type="button" class="btn-primary" id="inspApplyBulkDemBtn" style="width:100%;justify-content:center">${t('applyBulkDemand')}</button>
+      </div>
 
       <div class="insp-section">
         <div class="insp-section-title">${t('designSettings')}</div>
@@ -1635,6 +1657,64 @@
     inspector.querySelector('#setGridM').addEventListener('change', (e) => {
       net.settings.gridMeters = Math.max(5, parseFloat(e.target.value) || 50);
     });
+
+    const bulkModeEl = inspector.querySelector('#inspBulkDemMode');
+    const bulkValEl = inspector.querySelector('#inspBulkDemVal');
+    const bulkConnEl = inspector.querySelector('#inspBulkDemConnOnly');
+    const bulkPrevEl = inspector.querySelector('#inspBulkDemPreview');
+    const updateInspBulkPreview = () => {
+      const info = computeBulkDemandTargets(bulkModeEl.value, parseFloat(bulkValEl.value), bulkConnEl.checked);
+      if (info.count === 0) {
+        bulkPrevEl.textContent = '0 junctions';
+      } else {
+        bulkPrevEl.textContent = `${info.count.toLocaleString()} J × ${info.perNode.toFixed(4)} L/s = ${info.totalLps.toFixed(2)} L/s (${(info.totalLps * 0.0864).toFixed(2)} MLD)`;
+      }
+    };
+    bulkModeEl.addEventListener('change', () => {
+      if (bulkModeEl.value === 'totalMld') bulkValEl.value = '5';
+      else if (bulkModeEl.value === 'totalLps') bulkValEl.value = '50';
+      else bulkValEl.value = '0.02';
+      updateInspBulkPreview();
+    });
+    bulkValEl.addEventListener('input', updateInspBulkPreview);
+    bulkConnEl.addEventListener('change', updateInspBulkPreview);
+    updateInspBulkPreview();
+    inspector.querySelector('#inspApplyBulkDemBtn').addEventListener('click', () => {
+      applyBulkDemandToNetwork(bulkModeEl.value, parseFloat(bulkValEl.value), bulkConnEl.checked, true);
+    });
+  }
+
+  function computeBulkDemandTargets(mode, rawVal, connectedOnly) {
+    const val = Math.max(0, Number.isNaN(rawVal) ? 0 : rawVal);
+    const allJ = (state.network ? state.network.nodes : []).filter((n) => n.type === 'junction');
+    let targets = allJ;
+    if (connectedOnly && state.results && state.results.ok) {
+      const conn = allJ.filter((n) => state.results.nodeResults[n.id] && state.results.nodeResults[n.id].connected);
+      if (conn.length > 0) targets = conn;
+    }
+    const count = targets.length;
+    if (count === 0) return { targets, count: 0, perNode: 0, totalLps: 0 };
+    let perNode = val;
+    if (mode === 'totalMld') perNode = (val * (1000000 / 86400)) / count;
+    else if (mode === 'totalLps') perNode = val / count;
+    return { targets, count, perNode, totalLps: perNode * count };
+  }
+
+  function applyBulkDemandToNetwork(mode, rawVal, connectedOnly, autoSolve = true) {
+    if (!state.network || mode === 'keep') return false;
+    const info = computeBulkDemandTargets(mode, rawVal, connectedOnly);
+    if (info.count === 0) return false;
+    pushHistory();
+    const rounded = Number(info.perNode.toFixed(5));
+    const targetIds = new Set(info.targets.map((n) => n.id));
+    state.network.nodes.forEach((n) => {
+      if (n.type !== 'junction') return;
+      if (targetIds.has(n.id)) n.demand = rounded;
+      else if (connectedOnly) n.demand = 0;
+    });
+    if (autoSolve) runSimulation();
+    else renderAll();
+    return true;
   }
 
   function renderNodeInspector(node) {
@@ -2517,7 +2597,15 @@
     document.getElementById('renamePipeCustom').classList.toggle('hidden', pMode !== 'custom');
     const jEx = nMode === 'keep' ? 'Keep Junctions' : `${nPre}${start}, ${nPre}${start + 1}...`;
     const pEx = pMode === 'keep' ? 'Keep Pipes' : `${pPre}${start}, ${pPre}${start + 1}...`;
-    document.getElementById('renamePreviewBox').textContent = `${jEx}  |  ${pEx}`;
+    const dModeEl = document.getElementById('renameDemandMode');
+    const dValEl = document.getElementById('renameDemandVal');
+    const dConnEl = document.getElementById('renameDemandConnOnly');
+    let dEx = '';
+    if (dModeEl && dModeEl.value !== 'keep') {
+      const info = computeBulkDemandTargets(dModeEl.value, parseFloat(dValEl.value), Boolean(dConnEl && dConnEl.checked));
+      dEx = `  |  ${info.count} J × ${info.perNode.toFixed(4)} L/s = ${info.totalLps.toFixed(2)} L/s (${(info.totalLps * 0.0864).toFixed(2)} MLD)`;
+    }
+    document.getElementById('renamePreviewBox').textContent = `${jEx}  |  ${pEx}${dEx}`;
   }
 
   function openRenameModal() {
@@ -2535,7 +2623,12 @@
     const { nMode, pMode, nPre, pPre, start } = getRenamePrefixes();
     const matModeEl = document.getElementById('renamePipeMaterial');
     const matMode = matModeEl ? matModeEl.value : 'keep';
-    if (nMode === 'keep' && pMode === 'keep' && matMode === 'keep') {
+    const dModeEl = document.getElementById('renameDemandMode');
+    const dMode = dModeEl ? dModeEl.value : 'keep';
+    const dValEl = document.getElementById('renameDemandVal');
+    const dConnEl = document.getElementById('renameDemandConnOnly');
+
+    if (nMode === 'keep' && pMode === 'keep' && matMode === 'keep' && dMode === 'keep') {
       closeRenameModal();
       return;
     }
@@ -2559,8 +2652,19 @@
         }
       });
     }
+    if (dMode !== 'keep') {
+      const info = computeBulkDemandTargets(dMode, parseFloat(dValEl.value), Boolean(dConnEl && dConnEl.checked));
+      const rounded = Number(info.perNode.toFixed(5));
+      const targetIds = new Set(info.targets.map((n) => n.id));
+      state.network.nodes.forEach((n) => {
+        if (n.type !== 'junction') return;
+        if (targetIds.has(n.id)) n.demand = rounded;
+        else if (dConnEl && dConnEl.checked) n.demand = 0;
+      });
+    }
     closeRenameModal();
-    renderAll();
+    if (dMode !== 'keep') runSimulation();
+    else renderAll();
   }
 
   // --- Save / Open / Export CSV ---
@@ -2784,7 +2888,7 @@
   document.getElementById('closeRenameModalBtn').addEventListener('click', closeRenameModal);
   document.getElementById('cancelRenameBtn').addEventListener('click', closeRenameModal);
   document.getElementById('applyRenameBtn').addEventListener('click', applyBatchRename);
-  ['renameNodePrefix', 'renameNodeCustom', 'renamePipePrefix', 'renamePipeCustom', 'renameStartNum'].forEach((id) => {
+  ['renameNodePrefix', 'renameNodeCustom', 'renamePipePrefix', 'renamePipeCustom', 'renameStartNum', 'renameDemandMode', 'renameDemandVal', 'renameDemandConnOnly'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', updateRenamePreview);
     if (el) el.addEventListener('change', updateRenamePreview);

@@ -674,7 +674,7 @@
         <label>
           <span data-i18n="pipeMaterial">मटेरियल (Material)</span>
           <select id="renamePipeMaterial">
-            <option value="keep" data-i18n="keepCurrentNames">वर्तमान नाम रखें</option>
+            <option value="keep" data-i18n="keepCurrentNames">वर्तमान रखें (बदलाव नहीं)</option>
             <option value="auto">Auto (≤200 HDPE / &gt;200 DI)</option>
             <option value="DI">DI</option>
             <option value="HDPE">HDPE</option>
@@ -686,6 +686,23 @@
             <option value="RCC">RCC</option>
             <option value="SW">SW</option>
           </select>
+        </label>
+        <label>
+          <span data-i18n="bulkDemandMode">माँग तरीका</span>
+          <select id="renameDemandMode">
+            <option value="keep" data-i18n="keepCurrentNames">वर्तमान रखें (बदलाव नहीं)</option>
+            <option value="perNode" data-i18n="bulkDemPerNode">प्रति जंक्शन (L/s)</option>
+            <option value="totalMld" data-i18n="bulkDemTotalMld">कुल माँग (MLD) बराबर बाँटें</option>
+            <option value="totalLps" data-i18n="bulkDemTotalLps">कुल माँग (L/s) बराबर बाँटें</option>
+          </select>
+        </label>
+        <label>
+          <span data-i18n="bulkDemValue">मान (Value)</span>
+          <input id="renameDemandVal" type="number" step="0.01" min="0" value="0.02" />
+        </label>
+        <label class="check-pill" style="grid-column:1 / -1">
+          <input id="renameDemandConnOnly" type="checkbox" />
+          <span data-i18n="bulkDemConnOnly">केवल जुड़े जंक्शन पर लागू करें</span>
         </label>
         <div id="renamePreviewBox" class="rename-preview-box" style="grid-column:1 / -1"></div>
       </div>
