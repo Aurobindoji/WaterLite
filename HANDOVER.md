@@ -1,4 +1,4 @@
-# WaterLite v2.1 — Project Handover Document
+# WaterLite v2.2 — Project Handover Document
 
 > **Purpose:** Reference this file at the start of any new chat to resume development on **WaterLite** with full architectural, functional, and workflow context.
 
@@ -6,14 +6,14 @@
 
 ## 1. Project Identity & Locations
 
-- **Project Name:** WaterLite v2.1 — Hydraulic & Gravity Sewer Network Studio (WaterGEMS-inspired lightweight desktop & offline web app)
+- **Project Name:** WaterLite v2.2 — Hydraulic & Gravity Sewer Network Studio (WaterGEMS-inspired lightweight desktop & offline web app)
 - **Local Project Directory:** `D:\Gemini_Apps\WaterLite`
 - **Built Windows Installers (`.exe`):**
-  - **Tauri v2 Installer (Recommended — ultra-lightweight):** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Setup-2.1.0.exe` (`1.25 MB`, x64 NSIS) & portable `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Portable-2.1.0.exe` (`3.14 MB`)
-  - **Electron Classic Installer:** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Setup-2.1.0.exe` (`80.18 MB`, x64 NSIS)
+  - **Tauri v2 Installer (Recommended — ultra-lightweight):** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Setup-2.2.0.exe` (`~1.25 MB`, x64 NSIS) & portable `D:\Gemini_Apps\WaterLite\dist\WaterLite-Tauri-Portable-2.2.0.exe` (`~3.14 MB`)
+  - **Electron Classic Installer:** `D:\Gemini_Apps\WaterLite\dist\WaterLite-Setup-2.2.0.exe` (`~80.2 MB`, x64 NSIS)
 - **GitHub Repository:** `https://github.com/Aurobindoji/WaterLite` (branch `main`)
-- **GitHub Releases:** `https://github.com/Aurobindoji/WaterLite/releases/tag/v2.1.0`
-- **Latest Git Commit:** synced to `origin/main` (`WaterLite v2.1.0`)
+- **GitHub Releases:** `https://github.com/Aurobindoji/WaterLite/releases/tag/v2.2.0`
+- **Latest Git Commit:** synced to `origin/main` (`WaterLite v2.2.0 — Messy DXF Rescue Engine`)
 - **Real-World Benchmark DXFs (local only, outside repo):** `C:\Users\share\Desktop\dwg` (9 real Varanasi AMRUT 2.0 / UPJN municipal DXFs ranging from 0.8 MB to 45 MB, WGS84 UTM Zone 44N)
 
 ---

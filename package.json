@@ -1,7 +1,7 @@
 {
   "name": "waterlite",
-  "version": "2.1.0",
-  "description": "WaterLite v2.1 — Fast, Secure, Offline-Ready Hydraulic & Gravity Sewer Network Studio (50k Worker Solver, EPANET INP Import/Export, Auto-Diameter Sizing, Manning's Sewer Mode, DXF/KML, Offline Maps)",
+  "version": "2.2.0",
+  "description": "WaterLite v2.2 — Fast, Secure, Offline-Ready Hydraulic & Gravity Sewer Network Studio (50k Worker Solver, Messy DXF Rescue Engine, EPANET INP Import/Export, Auto-Diameter Sizing, Manning's Sewer Mode, Offline Maps)",
   "main": "electron-main.js",
   "author": "WaterLite",
   "license": "MIT",

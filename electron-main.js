@@ -76,7 +76,7 @@ function createWindow() {
     height: 860,
     minWidth: 920,
     minHeight: 620,
-    title: 'WaterLite v2.1 — Hydraulic & Sewer Network Studio',
+    title: 'WaterLite v2.2 — Hydraulic & Sewer Network Studio',
     icon: path.join(__dirname, 'build', 'icon.ico'),
     backgroundColor: '#f1f5f9',
     show: false,
@@ -134,16 +134,16 @@ function createWindow() {
           click: () => {
             dialog.showMessageBox(mainWindow, {
               type: 'info',
-              title: 'About WaterLite v2.1',
-              message: 'WaterLite v2.1 — Hydraulic & Sewer Network Studio',
+              title: 'About WaterLite v2.2',
+              message: 'WaterLite v2.2 — Hydraulic & Sewer Network Studio',
               detail:
-                'Version 2.1.0\n\n' +
+                'Version 2.2.0\n\n' +
                 '• Background Web Worker Sparse Hydraulic Solver (up to 50,000 nodes)\n' +
                 '• Hazen-Williams, Darcy-Weisbach & Gravity Sewer Manning Mode\n' +
                 '• Steady-State & 24h EPS | PRV & FCV | Auto-Diameter Pipe Sizing\n' +
-                '• Smart AutoCAD DXF & EPANET 2.2 .INP Importers + Custom Prefix Naming\n' +
+                '• Messy DXF Rescue Engine (SPLINE, BLOCK Explode, Gap/Island Bridge, Fragment Merge)\n' +
+                '• EPANET 2.2 .INP Importer/Exporter + AutoCAD DXF, KML & CSV\n' +
                 '• Live & 100% Offline Maps (Google & OpenSource) + Georeferencing\n' +
-                '• AutoCAD DXF, Google Earth KML, EPANET .INP & CSV Exporters\n' +
                 '• 50k Virtual-Scroll FlexTables + Auto-Save Crash Recovery'
             });
           }
