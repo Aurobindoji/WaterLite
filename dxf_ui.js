@@ -39,6 +39,8 @@
   const colorBar = document.getElementById('dxfColorBar');
   const scaleSelect = document.getElementById('dxfScaleSelect');
   const snapInput = document.getElementById('dxfSnapInput');
+  const gapBridgeInput = document.getElementById('dxfGapBridgeInput');
+  const islandBridgeInput = document.getElementById('dxfIslandBridgeInput');
   const lenModeSelect = document.getElementById('dxfLenModeSelect');
   const defDiaInput = document.getElementById('dxfDefDiaInput');
   const defDemInput = document.getElementById('dxfDefDemInput');
@@ -46,6 +48,13 @@
   const splitXChk = document.getElementById('dxfSplitXChk');
   const clipOutChk = document.getElementById('dxfClipOutChk');
   const trimDangleChk = document.getElementById('dxfTrimDangleChk');
+  const explodeBlocksChk = document.getElementById('dxfExplodeBlocksChk');
+  const filterBoxesChk = document.getElementById('dxfFilterBoxesChk');
+  const mergeFragChk = document.getElementById('dxfMergeFragChk');
+  const scanAllTextChk = document.getElementById('dxfScanAllTextChk');
+  const presetStdBtn = document.getElementById('dxfPresetStdBtn');
+  const presetRescueBtn = document.getElementById('dxfPresetRescueBtn');
+  const rescueHint = document.getElementById('dxfRescueHint');
   const buildBtn = document.getElementById('dxfBuildBtn');
   const backBtn = document.getElementById('dxfBackBtn');
   const kpiStrip = document.getElementById('dxfKpiStrip');
@@ -587,13 +596,19 @@
       allowedColors: Array.from(dxfState.selectedColors),
       unitScale: parseFloat(scaleSelect.value) || 1.0,
       snapTol: parseFloat(snapInput.value) || 0.5,
+      bridgeGapTol: parseFloat(gapBridgeInput.value) || 0,
+      bridgeComponentsDist: parseFloat(islandBridgeInput.value) || 0,
       lengthMode: lenModeSelect.value || 'auto',
       defaultDia: parseFloat(defDiaInput.value) || 150,
       defaultDemand: parseFloat(defDemInput.value) || 0.25,
       splitTJunctions: splitTChk.checked,
       splitXCrossings: splitXChk.checked,
       clipOutliers: clipOutChk.checked,
-      trimTinyDangles: trimDangleChk.checked
+      trimTinyDangles: trimDangleChk.checked,
+      explodeBlocks: explodeBlocksChk.checked ? true : 'auto',
+      filterClosedBoxes: filterBoxesChk.checked,
+      mergeLineFragments: mergeFragChk.checked,
+      scanAllTextLayers: scanAllTextChk.checked
     };
     let res;
     try {
@@ -630,14 +645,16 @@
     const resolvedGl = s.nodeCount - (s.glFromDefault + s.glMissing);
     const glPct = Math.round((resolvedGl / Math.max(s.nodeCount, 1)) * 100);
     const diaPct = Math.round((s.diaMatched / Math.max(s.linkCount, 1)) * 100);
+    const health = s.healthScore ?? 0;
+    const healthCol = health >= 80 ? '#16a34a' : health >= 55 ? '#d97706' : '#dc2626';
 
     kpiStrip.innerHTML = `
-      <div class="dxf-kpi"><span>Nodes / Points</span><strong>${s.nodeCount.toLocaleString()}</strong></div>
-      <div class="dxf-kpi"><span>Pipes / Links</span><strong>${s.linkCount.toLocaleString()}</strong></div>
+      <div class="dxf-kpi"><span>Health Score</span><strong style="color:${healthCol}">${health}%</strong></div>
+      <div class="dxf-kpi"><span>Nodes / Pipes</span><strong>${s.nodeCount.toLocaleString()} / ${s.linkCount.toLocaleString()}</strong></div>
       <div class="dxf-kpi"><span>Total Length</span><strong>${(s.totalLengthM / 1000).toFixed(2)} km</strong></div>
       <div class="dxf-kpi"><span>Resolved GL</span><strong>${glPct}%</strong></div>
-      <div class="dxf-kpi"><span>Pipe-Interp / IDW</span><strong>${s.glFromPipeInterp} / ${s.glFromIdw}</strong></div>
       <div class="dxf-kpi"><span>Dia / IL</span><strong>${diaPct}% / ${s.ilCount}</strong></div>
+      <div class="dxf-kpi"><span>Healed (Gap/Isl/Mrg)</span><strong>${(s.gapsBridged || 0)}/${(s.islandsBridged || 0)}/${(s.fragmentsMerged || 0)}</strong></div>
     `;
 
     const compOpts = [`<option value="0">${t('dxfAllComps')} (${s.nodeCount} N, ${s.linkCount} P)</option>`];
@@ -719,9 +736,12 @@
       f.zElev > 0 ? (isHi ? `3D Z-Elevation: <b>${f.zElev.toLocaleString()}</b> नोड्स` : `3D Z-Elevation: <b>${f.zElev.toLocaleString()}</b> nodes`) : null,
       f.spotLevels > 0 ? (isHi ? `Spot Levels (IDW): <b>${f.spotLevels.toLocaleString()}</b> पॉइंट्स` : `Spot Levels (IDW): <b>${f.spotLevels.toLocaleString()}</b> points`) : null,
       f.il > 0 ? (isHi ? `Invert Level (IL): <b>${f.il.toLocaleString()}</b> नोड्स` : `Invert Level (IL): <b>${f.il.toLocaleString()}</b> nodes`) : null,
-      f.dia > 0 ? `Pipe Diameter: <b>${f.dia.toLocaleString()}</b> (${f.material > 0 ? f.material + ' Material' : 'mm'})` : null,
+      f.dia > 0 ? `Pipe Diameter: <b>${f.dia.toLocaleString()}</b>${f.layerDia > 0 ? ` (${f.layerDia} layer-name)` : ''}${f.material > 0 ? ', ' + f.material + ' Mat' : ''}` : null,
       f.sources > 0 ? `Sources (OHT/Res): <b>${f.sources}</b>` : null,
-      (f.tSplits > 0 || f.welds > 0) ? `Healed: <b>${f.tSplits}</b> T-splits, <b>${f.welds}</b> welds` : null
+      (f.splines > 0 || f.blocksExploded > 0) ? `CAD Recovered: <b>${f.splines || 0}</b> SPLINEs, <b>${f.blocksExploded || 0}</b> Blocks` : null,
+      (f.tSplits > 0 || f.xSplits > 0 || f.welds > 0 || f.gapsBridged > 0 || f.islandsBridged > 0 || f.fragmentsMerged > 0 || f.boxesFiltered > 0)
+        ? `Healed: <b>${f.tSplits}</b> T-splits, <b>${f.xSplits || 0}</b> X-splits, <b>${f.welds}</b> welds, <b>${f.gapsBridged || 0}</b> gaps, <b>${f.islandsBridged || 0}</b> islands, <b>${f.fragmentsMerged || 0}</b> merges${f.boxesFiltered > 0 ? `, <b>${f.boxesFiltered}</b> boxes removed` : ''}`
+        : null
     ].filter(Boolean);
 
     const missingItems = [
@@ -744,6 +764,7 @@
           <div class="dxf-audit-box missing">
             <div class="dxf-audit-box-title">⚠ ${t('dxfMissingTitle')}</div>
             <ul>${missingItems.map((x) => `<li>${x}</li>`).join('')}</ul>
+            ${m.disconnectedComps > 0 ? `<button type="button" id="dxfQuickRescueBtn" class="dxf-preset-btn rescue" style="margin-top:6px;width:100%">🚑 ${t('dxfQuickRescue')}</button>` : ''}
           </div>
         </div>
 
@@ -887,6 +908,14 @@
     bind('fixRenameStart', (e) => reapply({ renameStartNum: Math.max(1, parseInt(e.target.value, 10) || 1) }));
     bind('fixPipeMaterial', (e) => reapply({ defaultMaterialMode: e.target.value || 'auto' }));
 
+    const quickRescueBtn = previewTableBody.querySelector('#dxfQuickRescueBtn');
+    if (quickRescueBtn) {
+      quickRescueBtn.addEventListener('click', () => {
+        applyHealPreset('rescue');
+        runBuild();
+      });
+    }
+
     const resetBtn = previewTableBody.querySelector('#dxfResetOptBtn');
     if (resetBtn) {
       resetBtn.addEventListener('click', () => {
@@ -894,6 +923,39 @@
         dxfState.compIndex = ext.recommended.keepLargestComp ? 1 : 0;
         renderPreviewStep(true);
       });
+    }
+  }
+
+  function applyHealPreset(mode) {
+    const isRescue = mode === 'rescue';
+    presetStdBtn.classList.toggle('active', !isRescue);
+    presetRescueBtn.classList.toggle('active', isRescue);
+    if (isRescue) {
+      snapInput.value = '0.8';
+      gapBridgeInput.value = '4.0';
+      islandBridgeInput.value = '15.0';
+      splitTChk.checked = true;
+      splitXChk.checked = true;
+      clipOutChk.checked = true;
+      trimDangleChk.checked = true;
+      explodeBlocksChk.checked = true;
+      filterBoxesChk.checked = true;
+      mergeFragChk.checked = true;
+      scanAllTextChk.checked = true;
+      rescueHint.textContent = t('dxfRescueActiveHint');
+    } else {
+      snapInput.value = '0.5';
+      gapBridgeInput.value = '0';
+      islandBridgeInput.value = '0';
+      splitTChk.checked = true;
+      splitXChk.checked = false;
+      clipOutChk.checked = true;
+      trimDangleChk.checked = false;
+      explodeBlocksChk.checked = false;
+      filterBoxesChk.checked = false;
+      mergeFragChk.checked = false;
+      scanAllTextChk.checked = true;
+      rescueHint.textContent = '';
     }
   }
 
@@ -916,7 +978,19 @@
         dxfState.selectedColors.clear();
 
         scaleSelect.value = String(parsed.suggestedScale || 1);
-        fileMeta.textContent = `${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${parsed.layers.length} layers • ${parsed.raw.lines.length.toLocaleString()} lines • ${parsed.raw.texts.length.toLocaleString()} texts (${ms} ms)`;
+        const meta = parsed.meta || {};
+        const extraMeta = [
+          meta.splineCount > 0 ? `${meta.splineCount} splines` : null,
+          meta.blockLinesTotal > 0 ? `${meta.blockLinesTotal.toLocaleString()} block-lines` : null
+        ].filter(Boolean).join(' • ');
+        fileMeta.textContent = `${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${parsed.layers.length} layers • ${parsed.raw.lines.length.toLocaleString()} lines • ${parsed.raw.texts.length.toLocaleString()} texts${extraMeta ? ' • ' + extraMeta : ''} (${ms} ms)`;
+
+        // Suggest Messy DXF Rescue automatically if single-layer messy CAD or block-trapped CAD detected!
+        if (meta.isMessySingleLayer || (meta.blockLinesTotal > 20 && parsed.raw.lines.length < 20)) {
+          applyHealPreset('rescue');
+        } else {
+          applyHealPreset('std');
+        }
 
         step2.classList.add('hidden');
         step1.classList.remove('hidden');
@@ -931,6 +1005,8 @@
   }
 
   // --- Wire Events ---
+  presetStdBtn.addEventListener('click', () => applyHealPreset('std'));
+  presetRescueBtn.addEventListener('click', () => applyHealPreset('rescue'));
   openBtn.addEventListener('click', openModal);
   closeBtn.addEventListener('click', closeModal);
   cancelBtn1.addEventListener('click', closeModal);

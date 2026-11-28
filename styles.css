@@ -1841,3 +1841,57 @@ body {
   background: var(--danger-soft);
   color: #991b1b;
 }
+
+/* Messy DXF Rescue Mode Bar */
+.dxf-rescue-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 6px 9px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.dxf-rescue-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.dxf-preset-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dxf-preset-btn.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.dxf-preset-btn.rescue {
+  border-color: #fdba74;
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.dxf-preset-btn.rescue.active,
+.dxf-preset-btn.rescue:hover {
+  background: #ea580c;
+  color: #fff;
+  border-color: #ea580c;
+}
+
+.dxf-rescue-hint {
+  font-size: 11px;
+  color: #9a3412;
+  margin-left: auto;
+}

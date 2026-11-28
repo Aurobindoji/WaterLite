@@ -85,7 +85,7 @@ console.log('Running WaterLiteDXF Unit & Edge-Case Tests...\n');
   const p101 = ext.links.find((l) => l.label === 'P-101');
   assert(p101 && p101.diameter === 200 && p101.material === 'DI' && p101.roughness === 130, '200DI parsed to dia+material+C');
 
-  const hdPipe = ext.links.find((l) => l.material === 'HDPE');
+  const hdPipe = ext.links.find((l) => l.diameter === 110 && l.material === 'HDPE');
   assert(hdPipe && hdPipe.diameter === 110 && hdPipe.roughness === 145, '110HD parsed to dia+HDPE+C=145');
 
   const curved = ext.links.find((l) => l.pts.length > 2);
@@ -143,6 +143,74 @@ console.log('Running WaterLiteDXF Unit & Edge-Case Tests...\n');
   assert.strictEqual(nodeB.glSource, 'pipe-interp');
   assert(Math.abs(nodeB.gl - 77.70) < 0.005);
   console.log('  [PASS] Test 2b: Exact Pipe-Path Linear GL Interpolation (78.0 --30m--> 77.70 --70m--> 77.0) & Live Finalize Toggle');
+}
+
+// Test 2c: Worst-Case Nightmare Messy DXF Torture Test
+// (Pipes trapped in BLOCK, SPLINE pipe, 3m undershoot gap, 1.5m overshoot dangle, 7m disconnected island,
+//  shattered 4-piece line soup, closed house box clutter, diameter in layer name PIPE152 & off-layer 6" DI text!)
+{
+  const nightmareDxf = [
+    '0', 'SECTION', '2', 'BLOCKS',
+    '0', 'BLOCK', '2', 'TRAPPED_ZONE', '10', '0', '20', '0', '30', '0',
+    // Shattered 3-segment line soup trunk inside BLOCK: (0,0)->(30,0)->(60,0)->(100,0)
+    '0', 'LINE', '8', 'PIPE152', '10', '0', '20', '0', '11', '30', '21', '0',
+    '0', 'LINE', '8', 'PIPE152', '10', '30', '20', '0', '11', '60', '21', '0',
+    '0', 'LINE', '8', 'PIPE152', '10', '60', '20', '0', '11', '100', '21', '0',
+    // Overshoot stub sticking 1.5m below trunk at (50,0) -> (50,-1.5)
+    '0', 'LINE', '8', 'PIPE152', '10', '50', '20', '0', '11', '50', '21', '-1.5',
+    '0', 'ENDBLK',
+    '0', 'ENDSEC',
+    '0', 'SECTION', '2', 'ENTITIES',
+    // Insert the trapped block at (10,10)
+    '0', 'INSERT', '8', 'PIPE152', '2', 'TRAPPED_ZONE', '10', '10', '20', '10', '30', '0', '41', '1', '42', '1', '50', '0',
+    // Branch pipe with 3.0m undershoot gap! Stops at (60, 13) instead of touching trunk at (60, 10)
+    '0', 'LINE', '8', 'PIPE152', '10', '60', '20', '13', '11', '60', '21', '60',
+    // Curved SPLINE pipe from (110, 10) -> (110, 60)
+    '0', 'SPLINE', '8', 'PIPE152', '70', '0',
+    '10', '110', '20', '10', '30', '0',
+    '10', '125', '20', '35', '30', '0',
+    '10', '110', '20', '60', '30', '0',
+    // Disconnected island 7m away from (60, 60): starts at (67, 60) -> (110, 60)
+    '0', 'LINE', '8', 'PIPE152', '10', '67', '20', '60', '11', '110', '21', '60',
+    // Closed house box clutter dumped right on PIPE152 layer! (5m x 5m square)
+    '0', 'LWPOLYLINE', '8', 'PIPE152', '70', '1',
+    '10', '20', '20', '30', '10', '25', '20', '30', '10', '25', '20', '35', '10', '20', '20', '35',
+    // Off-layer imperial diameter text ("6\" DI") on separate ANNO_TEXT layer near branch pipe (60, 35)
+    '0', 'TEXT', '8', 'ANNO_TEXT', '10', '61', '20', '35', '1', '6" DI',
+    '0', 'ENDSEC', '0', 'EOF'
+  ].join('\n');
+
+  const p = DXF.parseDXF(nightmareDxf);
+  assert(p.meta.splineCount === 1 && p.meta.blockDefsCount === 1, 'Parser detected SPLINE & BLOCK definition');
+
+  const ext = DXF.buildNetworkFromDXF(p, {
+    pipeLayers: ['PIPE152'],
+    snapTol: 1.0,
+    bridgeGapTol: 4.0,
+    bridgeComponentsDist: 10.0,
+    explodeBlocks: true,
+    splitTJunctions: true,
+    splitXCrossings: true,
+    trimTinyDangles: true,
+    filterClosedBoxes: true,
+    mergeLineFragments: true,
+    scanAllTextLayers: true
+  });
+  assert(ext.ok, 'Nightmare messy DXF built successfully');
+  assert.strictEqual(ext.stats.blocksExploded, 1, 'Exploded trapped BLOCK');
+  assert.strictEqual(ext.stats.splinesParsed, 1, 'Parsed SPLINE pipe');
+  assert.strictEqual(ext.stats.boxesFiltered, 1, 'Filtered closed house box clutter');
+  assert(ext.stats.gapsBridged >= 1, `Bridged 3m undershoot gap (got ${ext.stats.gapsBridged})`);
+  assert(ext.stats.danglesRemoved >= 1, `Trimmed 1.5m overshoot dangle (got ${ext.stats.danglesRemoved})`);
+  assert(ext.stats.fragmentsMerged >= 1, `Merged shattered degree-2 line fragments (got ${ext.stats.fragmentsMerged})`);
+  assert.strictEqual(ext.stats.componentCount, 1, `Entire nightmare DXF healed into 1 connected network (got ${ext.stats.componentCount})`);
+  assert(ext.stats.layerDiaMatched >= 1, 'Recovered diameter 150mm from layer name PIPE152');
+  assert(ext.links.some((l) => l.diameter === 152 && l.material === 'DI'), 'Recovered 6" DI (152mm DI) from separate ANNO_TEXT layer');
+
+  const { network } = DXF.toWaterLiteNetwork(ext, { autoAssignSource: true });
+  const sim = solveNetwork(network);
+  assert(sim.ok && sim.converged, `Healed nightmare DXF must solve cleanly in WaterLite! Errors: ${(sim.errors || []).join('; ')}`);
+  console.log(`  [PASS] Test 2c: Nightmare Messy DXF Rescue (Block+Spline+3m Gap+7m Island+Dangle+Box+Fragments+LayerDia -> 1 Comp, Health ${ext.stats.healthScore}%, Solved!)`);
 }
 
 // Test 3: Real-world benchmark across ALL 9 DXF files in C:\Users\share\Desktop\dwg

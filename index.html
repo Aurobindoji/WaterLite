@@ -373,6 +373,14 @@
         <!-- ACI Color Filter (for single-layer drawings like ZONE-4) -->
         <div id="dxfColorBar" class="dxf-color-bar"></div>
 
+        <!-- 1-Click Standard vs Messy DXF Rescue Bar -->
+        <div class="dxf-rescue-bar">
+          <span class="dxf-rescue-lbl" data-i18n="dxfHealPreset">मरम्मत मोड:</span>
+          <button type="button" id="dxfPresetStdBtn" class="dxf-preset-btn active" data-i18n="dxfPresetStd">मानक CAD</button>
+          <button type="button" id="dxfPresetRescueBtn" class="dxf-preset-btn rescue" data-i18n="dxfPresetRescue">🚑 खराब / टूटा DXF रेस्क्यू (Auto-Heal)</button>
+          <span id="dxfRescueHint" class="dxf-rescue-hint"></span>
+        </div>
+
         <!-- Compact Topology & Attribute Settings -->
         <div class="dxf-options-grid">
           <label><span data-i18n="dxfScale">स्केल</span>
@@ -385,7 +393,13 @@
             </select>
           </label>
           <label><span data-i18n="dxfSnapTol">स्नैप दूरी (m)</span>
-            <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="10" value="0.5" />
+            <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="15" value="0.5" />
+          </label>
+          <label><span data-i18n="dxfGapBridge">गैप जोड़ें (m)</span>
+            <input id="dxfGapBridgeInput" type="number" step="0.5" min="0" max="25" value="0" />
+          </label>
+          <label><span data-i18n="dxfIslandBridge">द्वीप जोड़ें (m)</span>
+            <input id="dxfIslandBridgeInput" type="number" step="1" min="0" max="50" value="0" />
           </label>
           <label><span data-i18n="dxfLenMode">लंबाई स्रोत</span>
             <select id="dxfLenModeSelect">
@@ -407,6 +421,10 @@
           <label class="check-pill"><input id="dxfSplitXChk" type="checkbox" /><span data-i18n="dxfSplitX">X-क्रॉसिंग स्प्लिट</span></label>
           <label class="check-pill"><input id="dxfClipOutChk" type="checkbox" checked /><span data-i18n="dxfClipOut">दूर लीजेंड हटाएं</span></label>
           <label class="check-pill"><input id="dxfTrimDangleChk" type="checkbox" /><span data-i18n="dxfTrimDangle">छोटे डैंगल हटाएं</span></label>
+          <label class="check-pill"><input id="dxfExplodeBlocksChk" type="checkbox" /><span data-i18n="dxfExplodeBlocks">ब्लॉक एक्सप्लोड</span></label>
+          <label class="check-pill"><input id="dxfFilterBoxesChk" type="checkbox" /><span data-i18n="dxfFilterBoxes">बॉक्स/बिल्डिंग हटाएं</span></label>
+          <label class="check-pill"><input id="dxfMergeFragChk" type="checkbox" /><span data-i18n="dxfMergeFrag">टूटे टुकड़े जोड़ें</span></label>
+          <label class="check-pill"><input id="dxfScanAllTextChk" type="checkbox" checked /><span data-i18n="dxfScanAllText">सभी टेक्स्ट लेयर स्कैन</span></label>
         </div>
 
         <div class="modal-footer">
