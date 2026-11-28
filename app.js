@@ -1193,15 +1193,30 @@
       ctx.lineTo(5, -10);
       ctx.stroke();
       ctx.restore();
-    } else if (state.display.showArrows && _renderVisLinks <= 1500 && screenLen >= 14 && res && res.active && Math.abs(res.flowLps) > 1e-4) {
-      // Sharp barbed directional flow arrowheads (visible on both CAD canvas and Satellite/Map view!)
-      const arrowScale = (_renderVisLinks > 450 ? 0.82 : 1.05) * Math.min(wMult, 1.35) * (onSat ? 1.12 : 1.0);
-      const arrowFill = onSat ? '#fde047' : stroke;
-      const fracs = screenLen > 175 ? [0.32, 0.68] : [0.5];
+    } else if (state.display.showArrows && _renderVisLinks <= 1500 && screenLen >= 14 && link.status !== 'closed') {
+      // Determine flow direction:
+      // 1) Solved hydraulic flow direction (exact computed Q)
+      // 2) Fallback for unsolved / disconnected sub-networks: downhill IL -> downhill GL -> CAD From->To
+      const hasSolvedFlow = Boolean(res && res.active && Math.abs(res.flowLps) > 1e-4);
+      let forward = true;
+      if (hasSolvedFlow) {
+        forward = res.flowLps >= 0;
+      } else if (a.il !== null && a.il !== undefined && b.il !== null && b.il !== undefined && Math.abs(a.il - b.il) > 1e-4) {
+        forward = a.il >= b.il;
+      } else if (Math.abs((a.elevation ?? 0) - (b.elevation ?? 0)) > 1e-4) {
+        forward = (a.elevation ?? 0) >= (b.elevation ?? 0);
+      }
+
+      const arrowScale = (_renderVisLinks > 450 ? 0.88 : 1.12) * Math.min(wMult, 1.35) * (onSat ? 1.15 : 1.0);
+      const arrowFill = hasSolvedFlow
+        ? (onSat ? '#fde047' : stroke)
+        : (onSat ? '#38bdf8' : '#0284c7');
+      // Place arrows at 28% & 72% on medium/long pipes so they never hide behind midpoint labels!
+      const fracs = screenLen > 85 ? [0.28, 0.72] : [0.5];
       const arrowPts = fracs.length === 1 ? [midInfo] : samplePolylinePoints(pts, fracs).samples;
       for (let k = 0; k < arrowPts.length; k++) {
         const ap = arrowPts[k];
-        const dirAngle = res.flowLps >= 0 ? ap.angle : ap.angle + Math.PI;
+        const dirAngle = forward ? ap.angle : ap.angle + Math.PI;
         drawSharpFlowArrow(ap.x, ap.y, dirAngle, arrowFill, arrowScale, onSat);
       }
     }
