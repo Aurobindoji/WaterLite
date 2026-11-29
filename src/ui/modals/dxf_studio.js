@@ -348,8 +348,9 @@
     });
 
     // Draw node markers when zoomed in or moderate count
+    const isDark = document.body && document.body.getAttribute('data-theme') === 'dark';
     if (cachedLayerPoints.length > 0 && (cachedLayerPoints.length <= 2000 || map.zoom >= 3)) {
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
       const r = map.zoom >= 4 ? 2.6 : 1.7;
       for (let i = 0; i < cachedLayerPoints.length; i++) {
         const p = cachedLayerPoints[i];
@@ -399,9 +400,10 @@
     if (nodes.length === 0) return;
 
     const vb = map.screenToWorldBounds();
+    const isDark = document.body && document.body.getAttribute('data-theme') === 'dark';
 
     // Draw visible links
-    ctx.strokeStyle = '#64748b';
+    ctx.strokeStyle = isDark ? '#94a3b8' : '#64748b';
     ctx.lineWidth = map.zoom >= 4 ? 2.0 : links.length > 3000 ? 0.85 : 1.4;
     ctx.beginPath();
     for (let i = 0; i < links.length; i++) {
@@ -450,7 +452,7 @@
       const n = visNodes[i];
       if (n.type === 'reservoir' || n.type === 'tank') {
         const sp = map.worldToScreen(n.x, n.y);
-        ctx.strokeStyle = '#0f172a';
+        ctx.strokeStyle = isDark ? '#f8fafc' : '#0f172a';
         ctx.fillStyle = '#0284c7';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
@@ -469,10 +471,10 @@
         const n = visNodes[i];
         const sp = map.worldToScreen(n.x, n.y);
         const lbl = n.gl !== null ? `${n.label} (${n.gl.toFixed(1)})` : n.label;
-        ctx.fillStyle = 'rgba(255,255,255,0.86)';
+        ctx.fillStyle = isDark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.86)';
         const tw = ctx.measureText(lbl).width + 6;
         ctx.fillRect(sp.x - tw / 2, sp.y - 17, tw, 12);
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
         ctx.fillText(lbl, sp.x, sp.y - 6);
       }
     }
@@ -503,13 +505,16 @@
         : '—';
 
       const visBadge = l.isOff
-        ? ' <span class="dxf-layer-hidden-tag">OFF</span>'
+        ? ' <span class="dxf-layer-hidden-tag" title="AutoCAD OFF layer — optionally check Pipe/Node/Level to include">OFF</span>'
         : l.isFrozen
-        ? ' <span class="dxf-layer-hidden-tag">FROZEN</span>'
+        ? ' <span class="dxf-layer-hidden-tag" title="AutoCAD FROZEN layer — optionally check Pipe/Node/Level to include">FROZEN</span>'
         : '';
+      const isHidden = l.isOff || l.isFrozen;
+      const anyChecked = isPipe || isNode || isLevel;
+      const rowCls = isHidden ? (anyChecked ? 'dxf-layer-hidden-row is-enabled' : 'dxf-layer-hidden-row') : '';
 
       return `
-        <tr data-layer="${encodeURIComponent(l.name)}" class="${(l.isOff || l.isFrozen) ? 'dxf-layer-hidden-row' : ''}">
+        <tr data-layer="${encodeURIComponent(l.name)}" class="${rowCls}">
           <td class="text-col">${escapeHtml(l.name)}${visBadge}</td>
           <td><input type="checkbox" class="l-role" data-role="pipe" ${isPipe ? 'checked' : ''} /></td>
           <td><input type="checkbox" class="l-role" data-role="node" ${isNode ? 'checked' : ''} /></td>
@@ -530,8 +535,11 @@
       tr.querySelectorAll('.l-role').forEach((chk) => {
         chk.addEventListener('change', () => {
           lObj['_' + chk.dataset.role] = chk.checked;
+          if (lObj.isOff || lObj.isFrozen) {
+            tr.classList.toggle('is-enabled', Boolean(lObj._pipe || lObj._node || lObj._level));
+          }
           renderColorBar();
-          refreshLayerPreviewData(true);
+          refreshLayerPreviewData(chk.dataset.role === 'pipe');
         });
       });
     });
@@ -703,7 +711,7 @@
           <thead><tr><th>Pipe</th><th>From → To</th><th>Len (m)</th><th>Dia</th><th>Bends</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
-        ${links.length > 120 ? `<div style="padding:6px 10px;font-size:11px;color:#64748b">Showing first 120 of ${links.length.toLocaleString()} pipes (CSV/JSON exports all 100%).</div>` : ''}
+        ${links.length > 120 ? `<div style="padding:6px 10px;font-size:11px;color:var(--text-muted)">Showing first 120 of ${links.length.toLocaleString()} pipes (CSV/JSON exports all 100%).</div>` : ''}
       `;
     } else {
       const nodes = comp > 0 ? ext.nodes.filter((n) => n.component === comp) : ext.nodes;
@@ -727,7 +735,7 @@
           <thead><tr><th>Point</th><th>Type</th><th>GL (m)</th><th>IL (m)</th><th>Deg</th><th>GL Src</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
-        ${nodes.length > 120 ? `<div style="padding:6px 10px;font-size:11px;color:#64748b">Showing first 120 of ${nodes.length.toLocaleString()} points (CSV/JSON exports all 100%).</div>` : ''}
+        ${nodes.length > 120 ? `<div style="padding:6px 10px;font-size:11px;color:var(--text-muted)">Showing first 120 of ${nodes.length.toLocaleString()} points (CSV/JSON exports all 100%).</div>` : ''}
       `;
     }
   }

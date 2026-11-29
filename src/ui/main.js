@@ -27,6 +27,106 @@
   ];
 
   const S = () => root.WL.State.store;
+  const LARGE_NET_THRESHOLD = 1000;
+  const NON_HYDRAULIC_REASONS = new Set(['add_spot', 'edit_spot', 'draw', 'draw_overlay', 'move', 'shift']);
+
+  let computeWorker = null;
+  let workerUnavailable = false;
+  let workerMsgId = 0;
+  let solveSeq = 0;
+  const workerPending = new Map();
+
+  function getComputeWorker() {
+    if (workerUnavailable || typeof Worker === 'undefined') return null;
+    if (computeWorker) return computeWorker;
+    try {
+      const w = new Worker('src/workers/compute.worker.js');
+      w.onmessage = (ev) => {
+        const msg = ev.data || {};
+        const entry = workerPending.get(msg.id);
+        if (!entry) return;
+        workerPending.delete(msg.id);
+        if (msg.ok) entry.resolve(msg.result);
+        else entry.reject(new Error(msg.error || 'Worker solve failed'));
+      };
+      w.onerror = () => {
+        workerUnavailable = true;
+        computeWorker = null;
+        workerPending.forEach((entry) => entry.reject(new Error('WORKER_UNAVAILABLE')));
+        workerPending.clear();
+      };
+      computeWorker = w;
+      return w;
+    } catch (_) {
+      workerUnavailable = true;
+      return null;
+    }
+  }
+
+  function buildWorkerNetworkPayload(net) {
+    // Strip heavy rendering-only arrays (vertices/roads/wards/spots) for fast structured-clone transfer
+    const nodes = (net.nodes || []).map((n) => ({
+      id: n.id, label: n.label, type: n.type, x: n.x, y: n.y,
+      elevation: n.elevation, head: n.head, demand: n.demand, il: n.il,
+      initialLevel: n.initialLevel, minLevel: n.minLevel, maxLevel: n.maxLevel, diameter: n.diameter
+    }));
+    const links = (net.links || []).map((l) => ({
+      id: l.id, label: l.label, type: l.type, from: l.from, to: l.to,
+      length: l.length, diameter: l.diameter, roughness: l.roughness,
+      manningN: l.manningN, material: l.material, status: l.status,
+      designFlow: l.designFlow, designHead: l.designHead, efficiency: l.efficiency,
+      valveType: l.valveType, setting: l.setting, slope: l.slope
+    }));
+    return { formula: net.formula, settings: net.settings, nodes, links };
+  }
+
+  function runSolverAsync(moduleName, net) {
+    const action = moduleName === 'sewer' ? 'solve_sewer' : 'solve_water';
+    const w = getComputeWorker();
+    if (w) {
+      return new Promise((resolve, reject) => {
+        const id = ++workerMsgId;
+        workerPending.set(id, { resolve, reject });
+        try {
+          w.postMessage({ id, action, payload: { network: buildWorkerNetworkPayload(net), opts: {} } });
+        } catch (err) {
+          workerPending.delete(id);
+          reject(err);
+        }
+      }).catch((err) => {
+        if (err && err.message === 'WORKER_UNAVAILABLE') {
+          return new Promise((res) => setTimeout(() => {
+            res(moduleName === 'sewer'
+              ? root.WaterLiteSewerSolver.solveSewerNetwork(net)
+              : root.WaterLiteSolver.solveNetwork(net));
+          }, 16));
+        }
+        throw err;
+      });
+    }
+    // Offline file:// fallback (yields a frame so UI paints before solving)
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        resolve(moduleName === 'sewer'
+          ? root.WaterLiteSewerSolver.solveSewerNetwork(net)
+          : root.WaterLiteSolver.solveNetwork(net));
+      }, 16);
+    });
+  }
+
+  function applySolveResult(res, st) {
+    st.results = res;
+    const pill = document.getElementById('hudStatusPill');
+    if (pill) {
+      pill.className = `badge ${res && res.ok ? 'ok' : 'err'}`;
+      pill.textContent = res && res.ok
+        ? (st.module === 'sewer'
+          ? `Sewer OK (${Number(res.summary && (res.summary.totalDemandLps ?? res.summary.totalInflow) || 0).toFixed(1)} L/s)`
+          : `Balanced (MinP ${res.summary.minPressure.toFixed(1)}m)`)
+        : 'Check Network';
+    }
+    renderCanvasAndDrawer();
+  }
 
   function applyThemeAndMode() {
     const st = S();
@@ -109,25 +209,42 @@
     root.WL.Canvas.render();
   }
 
-  function quickSolve() {
+  function quickSolve(opts) {
     const st = S();
-    if (!st.network) return;
+    if (!st.network) return Promise.resolve(null);
     const pill = document.getElementById('hudStatusPill');
+    const nodeCount = (st.network.nodes || []).length;
+    const useAsync = nodeCount > LARGE_NET_THRESHOLD || Boolean(opts && opts.forceAsync);
+
+    if (useAsync) {
+      const mySeq = ++solveSeq;
+      const targetNet = st.network;
+      const targetMod = st.module;
+      if (pill) {
+        pill.className = 'badge info';
+        pill.textContent = st.lang === 'hi' ? `सॉल्व हो रहा है (${nodeCount.toLocaleString()} N)…` : `Solving (${nodeCount.toLocaleString()} N)…`;
+      }
+      return runSolverAsync(targetMod, targetNet).then((res) => {
+        if (mySeq !== solveSeq || S().network !== targetNet) return null;
+        applySolveResult(res, S());
+        return res;
+      }).catch(() => {
+        if (mySeq === solveSeq && pill) { pill.className = 'badge err'; pill.textContent = 'Error'; }
+        return null;
+      });
+    }
+
     try {
       const res = st.module === 'sewer'
         ? root.WaterLiteSewerSolver.solveSewerNetwork(st.network)
         : root.WaterLiteSolver.solveNetwork(st.network);
-      st.results = res;
-      if (pill) {
-        pill.className = `badge ${res && res.ok ? 'ok' : 'err'}`;
-        pill.textContent = res && res.ok
-          ? (st.module === 'sewer' ? `Sewer OK (${Number(res.summary && (res.summary.totalDemandLps ?? res.summary.totalInflow) || 0).toFixed(1)} L/s)` : `Balanced (MinP ${res.summary.minPressure.toFixed(1)}m)`)
-          : 'Check Network';
-      }
+      applySolveResult(res, st);
+      return Promise.resolve(res);
     } catch (err) {
       if (pill) { pill.className = 'badge err'; pill.textContent = 'Error'; }
+      renderCanvasAndDrawer();
+      return Promise.resolve(null);
     }
-    renderCanvasAndDrawer();
   }
 
   function renderCanvasAndDrawer() {
@@ -135,9 +252,22 @@
     root.WL.Drawer.render();
   }
 
-  function fullRefresh(shouldFit) {
+  function fullRefresh(shouldFit, opts) {
+    root.WL.State.bumpNetworkVersion();
+    if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
     applyThemeAndMode();
-    quickSolve();
+    const st = S();
+    const nodeCount = (st.network && st.network.nodes && st.network.nodes.length) || 0;
+    if (nodeCount > LARGE_NET_THRESHOLD) {
+      // Paint large networks IMMEDIATELY before running background worker solve!
+      renderActiveTab();
+      if (shouldFit) root.WL.Canvas.fitView();
+      else root.WL.Canvas.render();
+      root.WL.Drawer.render();
+      if (!(opts && opts.skipSolve)) quickSolve({ forceAsync: true });
+      return;
+    }
+    if (!(opts && opts.skipSolve)) quickSolve();
     renderActiveTab();
     if (shouldFit) root.WL.Canvas.fitView();
   }
@@ -406,7 +536,7 @@
         root.WL.State.snapshotNetwork();
         S().network = root.WL.State.ensureNetworkArrays(extNet);
         S().projectName = extNet.name || S().projectName;
-        S().zoning = null; S().design = null; S().selected = null;
+        S().results = null; S().zoning = null; S().design = null; S().selected = null;
         fullRefresh(true);
         root.WL.UI.toast(S().lang === 'hi'
           ? `DXF लोड सफल: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप`
@@ -415,7 +545,23 @@
     };
 
     // Reactive bus subscriptions
-    root.WL.State.bus.on('network:changed', () => { quickSolve(); if (S().activeTab === 'network') renderActiveTab(); });
+    root.WL.State.bus.on('network:changed', (payload) => {
+      const reason = payload && payload.reason;
+      const nodeCount = (S().network && S().network.nodes && S().network.nodes.length) || 0;
+      if (NON_HYDRAULIC_REASONS.has(reason)) {
+        renderCanvasAndDrawer();
+      } else if (nodeCount > LARGE_NET_THRESHOLD) {
+        const pill = document.getElementById('hudStatusPill');
+        if (pill) {
+          pill.className = 'badge warn';
+          pill.textContent = S().lang === 'hi' ? 'बदलाव — ▶ सॉल्व करें' : 'Edited — Click ▶ Solve';
+        }
+        renderCanvasAndDrawer();
+      } else {
+        quickSolve();
+      }
+      if (S().activeTab === 'network') renderActiveTab();
+    });
     root.WL.State.bus.on('selection:changed', () => { if (S().activeTab === 'network') renderActiveTab(); });
     root.WL.State.bus.on('ui:refreshTab', () => renderActiveTab());
 

@@ -14,11 +14,113 @@
   const spatialIdx = new root.WL.Spatial.SpatialViewportIndex(250);
   const tileCache = new Map();
   let canvas, ctx, stageEl, legendEl, coordsEl, hintEl;
+  let sceneCanvas = null, sceneCtx = null;
   let isPanning = false, dragNode = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
   let mouseWorld = { x: 0, y: 0 }, mouseInCanvas = false;
+  let spatialDirty = true;
+  let indexedNetRef = null, indexedNodeCount = -1, indexedLinkCount = -1;
+  let sceneDirty = true;
+  let rafId = 0, pendingSceneRedraw = false;
+  let lastLegendHtml = '', lastCursor = '';
 
   function S() { return root.WL.State.store; }
   function Sp() { return root.WL.Spatial; }
+
+  function markSpatialDirty() {
+    spatialDirty = true;
+    sceneDirty = true;
+  }
+
+  function ensureSpatialIndex(net) {
+    if (!net) return;
+    const nLen = (net.nodes && net.nodes.length) || 0;
+    const lLen = (net.links && net.links.length) || 0;
+    if (spatialDirty || indexedNetRef !== net || indexedNodeCount !== nLen || indexedLinkCount !== lLen) {
+      spatialIdx.rebuild(net.nodes, net.links);
+      spatialDirty = false;
+      indexedNetRef = net;
+      indexedNodeCount = nLen;
+      indexedLinkCount = lLen;
+    }
+  }
+
+  function findSnapNode(wx, wy, screenRadiusPx = 20) {
+    const net = S().network;
+    if (!net) return null;
+    ensureSpatialIndex(net);
+    const tolWorld = screenRadiusPx / Math.max(0.05, S().view.zoom);
+    return spatialIdx.hitTestNode(wx, wy, tolWorld);
+  }
+
+  function hitTestSpot(net, wx, wy, tolWorld) {
+    const spots = (net && net.spots) || [];
+    let best = null, bestD = tolWorld;
+    for (let i = 0; i < spots.length; i++) {
+      const sp = spots[i];
+      const d = Math.hypot(sp.x - wx, sp.y - wy);
+      if (d <= bestD) { bestD = d; best = sp; }
+    }
+    return best;
+  }
+
+  function estimateLocalGL(net, wx, wy, fallback = 100) {
+    if (!net) return fallback;
+    ensureSpatialIndex(net);
+    const samples = [];
+    const spots = net.spots || [];
+    for (let i = 0; i < spots.length; i++) {
+      const gl = Number(spots[i].gl);
+      if (Number.isFinite(gl)) samples.push({ x: spots[i].x, y: spots[i].y, gl });
+    }
+
+    // Query nearby existing nodes via spatial index (fast O(1) lookup even on 50k nodes!)
+    const baseR = Math.max(250, 200 / Math.max(0.05, S().view.zoom));
+    let candNodes = spatialIdx.queryViewport(wx - baseR, wy - baseR, wx + baseR, wy + baseR).nodes;
+    if (candNodes.length < 6 && (net.nodes || []).length > 0) {
+      const widerR = Math.max(1500, baseR * 4);
+      candNodes = spatialIdx.queryViewport(wx - widerR, wy - widerR, wx + widerR, wy + widerR).nodes;
+    }
+
+    if (candNodes.length > 0) {
+      for (let i = 0; i < candNodes.length; i++) {
+        const n = candNodes[i];
+        const gl = Number(n.elevation);
+        if (Number.isFinite(gl)) samples.push({ x: n.x, y: n.y, gl });
+      }
+    } else if ((net.nodes || []).length > 0) {
+      // Fallback: find nearest 6 valid nodes linearly without sorting entire array
+      const best = [];
+      const allN = net.nodes;
+      for (let i = 0; i < allN.length; i++) {
+        const n = allN[i];
+        const gl = Number(n.elevation);
+        if (!Number.isFinite(gl)) continue;
+        const d2 = (n.x - wx) * (n.x - wx) + (n.y - wy) * (n.y - wy);
+        if (best.length < 6) {
+          best.push({ x: n.x, y: n.y, gl, d2 });
+        } else {
+          let maxIdx = 0;
+          for (let k = 1; k < best.length; k++) if (best[k].d2 > best[maxIdx].d2) maxIdx = k;
+          if (d2 < best[maxIdx].d2) best[maxIdx] = { x: n.x, y: n.y, gl, d2 };
+        }
+      }
+      for (let i = 0; i < best.length; i++) samples.push(best[i]);
+    }
+
+    if (!samples.length) return fallback;
+    return Sp().interpolateGL(wx, wy, samples, fallback);
+  }
+
+  function scheduleRender(fullScene = true) {
+    if (fullScene) pendingSceneRedraw = true;
+    if (rafId) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      const doFull = pendingSceneRedraw || sceneDirty;
+      pendingSceneRedraw = false;
+      renderInternal(doFull);
+    });
+  }
 
   function worldToScreen(wx, wy) {
     const v = S().view;
@@ -40,6 +142,16 @@
     canvas.style.width = w + 'px';
     canvas.style.height = h + 'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!sceneCanvas && typeof document !== 'undefined') {
+      sceneCanvas = document.createElement('canvas');
+      sceneCtx = sceneCanvas.getContext('2d');
+    }
+    if (sceneCanvas && sceneCtx) {
+      sceneCanvas.width = canvas.width;
+      sceneCanvas.height = canvas.height;
+      sceneCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    sceneDirty = true;
     render();
   }
 
@@ -139,7 +251,7 @@
     return net.geo;
   }
 
-  function drawBasemap(w, h) {
+  function drawBasemap(targetCtx, w, h) {
     const bg = S().display.bgMap;
     const net = S().network;
     if (!bg || bg === 'none' || !net || !root.WaterLiteGeo) return;
@@ -171,8 +283,8 @@
     const ty1 = Math.max(0, Math.min(nPow - 1, Math.max(lat2t(g1.lat), lat2t(g2.lat))));
     if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 64) return;
 
-    ctx.save();
-    ctx.globalAlpha = S().display.mapOpacity ?? 0.82;
+    targetCtx.save();
+    targetCtx.globalAlpha = S().display.mapOpacity ?? 0.82;
     for (let tx = tx0; tx <= tx1; tx++) {
       for (let ty = ty0; ty <= ty1; ty++) {
         const key = `${bg}/${z}/${tx}/${ty}`;
@@ -188,11 +300,11 @@
           const cA = Geo.geoToCanvas(latA, lngA, geo);
           const cB = Geo.geoToCanvas(latB, lngB, geo);
           const pA = worldToScreen(cA.x, cA.y), pB = worldToScreen(cB.x, cB.y);
-          ctx.drawImage(entry.img, Math.min(pA.x, pB.x), Math.min(pA.y, pB.y), Math.abs(pB.x - pA.x) + 1, Math.abs(pB.y - pA.y) + 1);
+          targetCtx.drawImage(entry.img, Math.min(pA.x, pB.x), Math.min(pA.y, pB.y), Math.abs(pB.x - pA.x) + 1, Math.abs(pB.y - pA.y) + 1);
         }
       }
     }
-    ctx.restore();
+    targetCtx.restore();
   }
 
   function pipeColorFor(l, lr, viewMode, isSewer) {
@@ -232,33 +344,31 @@
     return '#16a34a';
   }
 
-  function render() {
-    if (!canvas || !ctx || !stageEl) return;
-    const w = stageEl.clientWidth || 800, h = stageEl.clientHeight || 500;
+  function drawSceneTo(c, w, h) {
     const st = S();
     const net = st.network;
     const isDark = st.theme === 'dark';
     const isSewer = st.module === 'sewer';
 
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = isDark ? '#0f172a' : '#f8fafc';
-    ctx.fillRect(0, 0, w, h);
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = isDark ? '#0f172a' : '#f8fafc';
+    c.fillRect(0, 0, w, h);
 
     // Light CAD dot grid
     if (st.display.bgMap === 'none') {
       const step = Math.max(20, 50 * st.view.zoom);
-      ctx.fillStyle = isDark ? '#1e293b' : '#cbd5e1';
+      c.fillStyle = isDark ? '#1e293b' : '#cbd5e1';
       const ox = ((st.view.x % step) + step) % step;
       const oy = ((st.view.y % step) + step) % step;
       for (let x = ox; x < w; x += step) {
-        for (let y = oy; y < h; y += step) ctx.fillRect(x, y, 1.5, 1.5);
+        for (let y = oy; y < h; y += step) c.fillRect(x, y, 1.5, 1.5);
       }
     } else {
-      drawBasemap(w, h);
+      drawBasemap(c, w, h);
     }
 
     if (!net) return;
-    spatialIdx.rebuild(net.nodes, net.links);
+    ensureSpatialIndex(net);
     const tl = screenToWorld(0, 0), br = screenToWorld(w, h);
     const vis = spatialIdx.queryViewport(tl.x - 40, tl.y - 40, br.x + 40, br.y + 40);
     const nodeMap = spatialIdx.nodeMap;
@@ -267,20 +377,20 @@
     const drawPoly = (poly, stroke, fill, label) => {
       const pts = poly.points || [];
       if (pts.length < 3) return;
-      ctx.beginPath();
+      c.beginPath();
       pts.forEach((p, i) => {
         const s = worldToScreen(p.x, p.y);
-        if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y);
+        if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
       });
-      ctx.closePath();
-      ctx.fillStyle = fill; ctx.fill();
-      ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke();
+      c.closePath();
+      c.fillStyle = fill; c.fill();
+      c.strokeStyle = stroke; c.lineWidth = 2; c.stroke();
       if (label) {
         const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
         const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
         const sc = worldToScreen(cx, cy);
-        ctx.fillStyle = stroke; ctx.font = 'bold 11px Segoe UI';
-        ctx.fillText(label, sc.x - 24, sc.y);
+        c.fillStyle = stroke; c.font = 'bold 11px Segoe UI';
+        c.fillText(label, sc.x - 24, sc.y);
       }
     };
     (net.boundaries || []).forEach((b) => drawPoly(b, '#64748b', 'rgba(100,116,139,0.06)', b.name));
@@ -291,33 +401,33 @@
     (net.roads || []).forEach((rd) => {
       const pts = rd.points || [];
       if (pts.length < 2) return;
-      ctx.beginPath();
-      pts.forEach((p, i) => { const s = worldToScreen(p.x, p.y); if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
-      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+      c.beginPath();
+      pts.forEach((p, i) => { const s = worldToScreen(p.x, p.y); if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y); });
+      c.strokeStyle = '#94a3b8'; c.lineWidth = 5; c.lineCap = 'round'; c.setLineDash([6, 4]); c.stroke(); c.setLineDash([]);
     });
 
     // 3. Barriers & Crossings
     (net.barriers || []).forEach((brObj) => {
       const pts = brObj.points || [];
       if (pts.length < 2) return;
-      ctx.beginPath();
-      pts.forEach((p, i) => { const s = worldToScreen(p.x, p.y); if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
-      ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 4; ctx.setLineDash([8, 4]); ctx.stroke(); ctx.setLineDash([]);
+      c.beginPath();
+      pts.forEach((p, i) => { const s = worldToScreen(p.x, p.y); if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y); });
+      c.strokeStyle = '#dc2626'; c.lineWidth = 4; c.setLineDash([8, 4]); c.stroke(); c.setLineDash([]);
     });
     (net.crossings || []).forEach((cr) => {
       const pts = cr.points || [];
       if (pts.length < 2) return;
       const p1 = worldToScreen(pts[0].x, pts[0].y), p2 = worldToScreen(pts[1].x, pts[1].y);
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = '#7c3aed'; ctx.lineWidth = 5; ctx.stroke();
+      c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
+      c.strokeStyle = '#7c3aed'; c.lineWidth = 5; c.stroke();
     });
 
     // 4. Disconnected Near-Gap Warning Lines (red dashed)
     const nearGaps = (st.zoning && st.zoning.nearGaps) || [];
     nearGaps.forEach((g) => {
       const p1 = worldToScreen(g.a.x, g.a.y), p2 = worldToScreen(g.b.x, g.b.y);
-      ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+      c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
+      c.strokeStyle = '#ef4444'; c.lineWidth = 2; c.setLineDash([4, 4]); c.stroke(); c.setLineDash([]);
     });
 
     // 5. Pipes / Conduits + Arrows + Labels (Fast batched LOD for 10k-50k networks!)
@@ -337,20 +447,33 @@
         arr.push(Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]);
       }
       byCol.forEach((list, col) => {
-        ctx.beginPath();
+        c.beginPath();
         for (let i = 0; i < list.length; i++) {
           const pts = list[i];
           const p0 = worldToScreen(pts[0].x, pts[0].y);
-          ctx.moveTo(p0.x, p0.y);
+          c.moveTo(p0.x, p0.y);
           for (let j = 1; j < pts.length; j++) {
             const pj = worldToScreen(pts[j].x, pts[j].y);
-            ctx.lineTo(pj.x, pj.y);
+            c.lineTo(pj.x, pj.y);
           }
         }
-        ctx.strokeStyle = col;
-        ctx.lineWidth = Math.max(1.2, 1.6 * st.display.pipeWidthMult);
-        ctx.stroke();
+        c.strokeStyle = col;
+        c.lineWidth = Math.max(1.2, 1.6 * st.display.pipeWidthMult);
+        c.stroke();
       });
+      // Highlight selected link even in dense LOD mode
+      if (st.selected && st.selected.kind === 'link') {
+        const selL = (net.links || []).find((x) => x.id === st.selected.id);
+        if (selL) {
+          const a = nodeMap.get(selL.from), b = nodeMap.get(selL.to);
+          if (a && b) {
+            const pts = (Array.isArray(selL.vertices) && selL.vertices.length >= 2 ? selL.vertices : [a, b]).map((p) => worldToScreen(p.x, p.y));
+            c.beginPath();
+            pts.forEach((p, i) => { if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y); });
+            c.strokeStyle = '#facc15'; c.lineWidth = 5 * st.display.pipeWidthMult; c.stroke();
+          }
+        }
+      }
     } else {
       vis.links.forEach((l) => {
         const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
@@ -361,37 +484,37 @@
         const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]).map((p) => worldToScreen(p.x, p.y));
 
         const drawPath = () => {
-          ctx.beginPath();
-          pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+          c.beginPath();
+          pts.forEach((p, i) => { if (i === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y); });
         };
         if (satHalo || isSel) {
           drawPath();
-          ctx.strokeStyle = isSel ? '#facc15' : 'rgba(255,255,255,0.85)';
-          ctx.lineWidth = (isSel ? 7 : 5.5) * st.display.pipeWidthMult;
-          ctx.stroke();
+          c.strokeStyle = isSel ? '#facc15' : 'rgba(255,255,255,0.85)';
+          c.lineWidth = (isSel ? 7 : 5.5) * st.display.pipeWidthMult;
+          c.stroke();
         }
         drawPath();
-        ctx.strokeStyle = col;
-        ctx.lineWidth = Math.max(2, (l.diameter >= 250 ? 4.2 : 2.8) * st.display.pipeWidthMult);
-        if (l.status === 'closed') ctx.setLineDash([5, 4]);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        c.strokeStyle = col;
+        c.lineWidth = Math.max(2, (l.diameter >= 250 ? 4.2 : 2.8) * st.display.pipeWidthMult);
+        if (l.status === 'closed') c.setLineDash([5, 4]);
+        c.stroke();
+        c.setLineDash([]);
 
         // Directional Flow Arrow
         const p1 = pts[0], p2 = pts[pts.length - 1];
         const mx = (p1.x + p2.x) * 0.5, my = (p1.y + p2.y) * 0.5;
         if (st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && Math.hypot(p2.x - p1.x, p2.y - p1.y) > 22) {
           const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) + (lr.flowLps < 0 ? Math.PI : 0);
-          ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
-          ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4); ctx.lineTo(-2, 0); ctx.lineTo(-4, 4); ctx.closePath();
-          ctx.fillStyle = isDark ? '#fff' : '#0f172a'; ctx.fill();
-          ctx.restore();
+          c.save(); c.translate(mx, my); c.rotate(ang);
+          c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, -4); c.lineTo(-2, 0); c.lineTo(-4, 4); c.closePath();
+          c.fillStyle = isDark ? '#fff' : '#0f172a'; c.fill();
+          c.restore();
         }
         if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
-          ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
-          ctx.font = '10px Segoe UI';
+          c.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
+          c.font = '10px Segoe UI';
           const txt = `${l.label} Ø${l.diameter || 150}${lr && lr.velocity != null ? ` • ${lr.velocity.toFixed(1)}m/s` : ''}`;
-          ctx.fillText(txt, mx + 4, my - 4);
+          c.fillText(txt, mx + 4, my - 4);
         }
       });
     }
@@ -408,41 +531,74 @@
 
       if (n.type === 'junction') {
         if (denseNodes && !isSel) {
-          ctx.fillStyle = col;
-          ctx.fillRect(p.x - 1.4, p.y - 1.4, 2.8, 2.8);
+          c.fillStyle = col;
+          c.fillRect(p.x - 1.4, p.y - 1.4, 2.8, 2.8);
         } else {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, isSel ? 7 : 5, 0, Math.PI * 2);
-          ctx.fillStyle = col; ctx.fill();
-          ctx.strokeStyle = isSel ? '#facc15' : '#ffffff'; ctx.lineWidth = isSel ? 2.5 : 1.5; ctx.stroke();
+          c.beginPath();
+          c.arc(p.x, p.y, isSel ? 7 : 5, 0, Math.PI * 2);
+          c.fillStyle = col; c.fill();
+          c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = isSel ? 2.5 : 1.5; c.stroke();
         }
       } else if (n.type === 'tank') {
-        ctx.beginPath();
-        ctx.rect(p.x - 8, p.y - 8, 16, 16);
-        ctx.fillStyle = '#0284c7'; ctx.fill();
-        ctx.strokeStyle = isSel ? '#facc15' : '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+        c.beginPath();
+        c.rect(p.x - 8, p.y - 8, 16, 16);
+        c.fillStyle = '#0284c7'; c.fill();
+        c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       } else {
-        ctx.beginPath();
-        ctx.moveTo(p.x - 9, p.y - 6); ctx.lineTo(p.x + 9, p.y - 6); ctx.lineTo(p.x + 6, p.y + 7); ctx.lineTo(p.x - 6, p.y + 7); ctx.closePath();
-        ctx.fillStyle = isSewer ? '#9333ea' : '#0369a1'; ctx.fill();
-        ctx.strokeStyle = isSel ? '#facc15' : '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+        c.beginPath();
+        c.moveTo(p.x - 9, p.y - 6); c.lineTo(p.x + 9, p.y - 6); c.lineTo(p.x + 6, p.y + 7); c.lineTo(p.x - 6, p.y + 7); c.closePath();
+        c.fillStyle = isSewer ? '#9333ea' : '#0369a1'; c.fill();
+        c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       }
 
       if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.4 && vis.nodes.length < 400))) {
-        ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
-        ctx.font = n.type === 'junction' ? '10px Segoe UI' : 'bold 11px Segoe UI';
+        c.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+        c.font = n.type === 'junction' ? '10px Segoe UI' : 'bold 11px Segoe UI';
         const pTxt = !isSewer && nr && nr.pressure != null ? ` (${nr.pressure.toFixed(1)}m)` : (isSewer && n.il != null ? ` IL:${n.il.toFixed(1)}` : '');
-        ctx.fillText(`${n.label}${pTxt}`, p.x + 8, p.y - 6);
+        c.fillText(`${n.label}${pTxt}`, p.x + 8, p.y - 6);
       }
     });
 
     // 7. Spot Levels (GL)
     (net.spots || []).forEach((sp) => {
       const p = worldToScreen(sp.x, sp.y);
-      ctx.fillStyle = '#0d9488';
-      ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill();
-      ctx.font = 'bold 10px Consolas'; ctx.fillText(`GL ${sp.gl}`, p.x + 5, p.y + 3);
+      const isSel = st.selected && st.selected.kind === 'spot' && st.selected.id === sp.id;
+      if (isSel) {
+        c.beginPath(); c.arc(p.x, p.y, 7, 0, Math.PI * 2);
+        c.strokeStyle = '#facc15'; c.lineWidth = 2.5; c.stroke();
+      }
+      c.fillStyle = '#0d9488';
+      c.beginPath(); c.arc(p.x, p.y, isSel ? 4.5 : 3.5, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.stroke();
+      c.fillStyle = isDark ? '#5eead4' : '#0f766e';
+      c.font = 'bold 10px Consolas';
+      c.fillText(`GL ${Number(sp.gl).toFixed(2)}`, p.x + 7, p.y + 3);
     });
+  }
+
+  function renderInternal(redrawScene) {
+    if (!canvas || !ctx || !stageEl) return;
+    const w = stageEl.clientWidth || 800, h = stageEl.clientHeight || 500;
+    const st = S();
+    const net = st.network;
+
+    if (sceneCanvas && sceneCtx) {
+      if (redrawScene || sceneDirty) {
+        drawSceneTo(sceneCtx, w, h);
+        sceneDirty = false;
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(sceneCanvas, 0, 0);
+      ctx.restore();
+    } else {
+      drawSceneTo(ctx, w, h);
+      sceneDirty = false;
+    }
+
+    if (net) ensureSpatialIndex(net);
+    const nodeMap = spatialIdx.nodeMap;
 
     // 8. Live Dotted Rubber-Band Preview & Active-Tool Reticle (Lasso, Road, Barrier, Zone Loop, Pipe, etc.)
     const isPolyTool = ['lasso', 'ward', 'boundary', 'zonePoly'].includes(st.tool);
@@ -501,19 +657,70 @@
         ctx.lineWidth = 1.2;
         ctx.stroke();
       });
-    } else if (isLinkTool && st.pendingFrom && mouseInCanvas) {
-      const fromNd = nodeMap.get(st.pendingFrom);
+    } else if (isLinkTool && mouseInCanvas) {
+      const snapNd = findSnapNode(mouseWorld.x, mouseWorld.y, 20);
+      const fromNd = st.pendingFrom ? (nodeMap.get(st.pendingFrom) || nodeMapGet(net, st.pendingFrom)) : null;
+
+      // Live dotted rubber-band line from start node to snapped node (or cursor)
       if (fromNd) {
         const pA = worldToScreen(fromNd.x, fromNd.y);
-        const pB = worldToScreen(mouseWorld.x, mouseWorld.y);
+        const targetW = snapNd && snapNd.id !== fromNd.id ? { x: snapNd.x, y: snapNd.y } : mouseWorld;
+        const pB = worldToScreen(targetW.x, targetW.y);
+        ctx.save();
         ctx.beginPath();
         ctx.moveTo(pA.x, pA.y);
         ctx.lineTo(pB.x, pB.y);
-        ctx.strokeStyle = toolColor;
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = snapNd && snapNd.id !== fromNd.id ? '#facc15' : toolColor;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([5, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // Highlight start node anchor so it stays clearly visible even at 16k LOD
+        ctx.beginPath();
+        ctx.arc(pA.x, pA.y, 7, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.30)';
+        ctx.fill();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Live length badge along rubber-band midpoint
+        const distM = Math.round(Sp().dist2D(fromNd.x, fromNd.y, targetW.x, targetW.y));
+        if (distM > 0) {
+          const mx = (pA.x + pB.x) * 0.5, my = (pA.y + pB.y) * 0.5;
+          const lbl = `${distM} m`;
+          ctx.font = 'bold 10.5px Consolas, monospace';
+          const tw = ctx.measureText(lbl).width + 8;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.fillRect(mx - tw / 2, my - 16, tw, 15);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(lbl, mx - tw / 2 + 4, my - 5);
+        }
+        ctx.restore();
+      }
+
+      // Live yellow snap highlight circle around nearest node within 20px screen radius!
+      if (snapNd) {
+        const sp = worldToScreen(snapNd.x, snapNd.y);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 10, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.fill();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        // Crisp snap label pill
+        const sLbl = `SNAP: ${snapNd.label}`;
+        ctx.font = 'bold 10px Segoe UI';
+        const sw = ctx.measureText(sLbl).width + 8;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(sp.x + 12, sp.y - 16, sw, 15);
+        ctx.fillStyle = '#facc15';
+        ctx.fillText(sLbl, sp.x + 16, sp.y - 5);
+        ctx.restore();
       }
     }
 
@@ -537,31 +744,46 @@
 
     // Update Canvas CSS cursor to match active tool (never plain arrow when tool is active!)
     if (canvas) {
-      if (isPanning) canvas.style.cursor = 'grabbing';
-      else if (st.tool === 'select') canvas.style.cursor = 'default';
-      else if (st.tool === 'delete') canvas.style.cursor = 'not-allowed';
+      let nextCursor = 'default';
+      if (isPanning) nextCursor = 'grabbing';
+      else if (st.tool === 'select') nextCursor = 'default';
+      else if (st.tool === 'delete') nextCursor = 'not-allowed';
       else if (isPolyTool || isLineTool || isLinkTool || ['junction', 'source', 'spot', 'merge', 'split', 'pickExtraLoad', 'pickFireNode'].includes(st.tool)) {
-        canvas.style.cursor = 'crosshair';
+        nextCursor = 'crosshair';
+      }
+      if (nextCursor !== lastCursor) {
+        canvas.style.cursor = nextCursor;
+        lastCursor = nextCursor;
       }
     }
 
     updateLegend();
   }
 
+  function render() {
+    sceneDirty = true;
+    renderInternal(true);
+  }
+
   function updateLegend() {
     if (!legendEl) return;
     const st = S();
     const isHi = st.lang === 'hi';
+    let html = '';
     if (st.viewMode === 'zones') {
       const zs = (st.zoning && st.zoning.zones) || [];
-      legendEl.innerHTML = `<strong>${isHi ? 'ज़ोन (OZ / Sub-zones)' : 'Zones (OZ / Sub-zones)'}</strong>` +
+      html = `<strong>${isHi ? 'ज़ोन (OZ / Sub-zones)' : 'Zones (OZ / Sub-zones)'}</strong>` +
         (zs.length ? zs.slice(0, 6).map((z) => `<div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${z.color};margin-right:4px"></span>${z.zoneId} (${z.ohtKl} KL)</div>`).join('') : `<div style="color:var(--text-dim)">${isHi ? 'ज़ोनिंग चलाएँ' : 'Run Zoning'}</div>`);
     } else if (st.viewMode === 'layout') {
-      legendEl.innerHTML = `<strong>${isHi ? 'लेआउट व्यू' : 'Layout View'}</strong><div>— ${isHi ? 'सड़कें / पाइप / स्पॉट GL' : 'Roads / Pipes / Spot GLs'}</div>`;
+      html = `<strong>${isHi ? 'लेआउट व्यू' : 'Layout View'}</strong><div>— ${isHi ? 'सड़कें / पाइप / स्पॉट GL' : 'Roads / Pipes / Spot GLs'}</div>`;
     } else if (st.module === 'sewer') {
-      legendEl.innerHTML = `<strong>${isHi ? 'सीवर भराव (d/D)' : 'Sewer Fill (d/D)'}</strong><div>🟢 ≤0.65 • 🟠 0.65–0.85 • 🔴 >0.85</div>`;
+      html = `<strong>${isHi ? 'सीवर भराव (d/D)' : 'Sewer Fill (d/D)'}</strong><div>🟢 ≤0.65 • 🟠 0.65–0.85 • 🔴 >0.85</div>`;
     } else {
-      legendEl.innerHTML = `<strong>${isHi ? 'दाब / वेग (CPHEEO)' : 'Pressure / Velocity'}</strong><div>🟢 ≥17m OK • 🟠 &lt;17m • 🔴 &lt;0m / &gt;3m/s • 🟣 &gt;35m</div>`;
+      html = `<strong>${isHi ? 'दाब / वेग (CPHEEO)' : 'Pressure / Velocity'}</strong><div>🟢 ≥17m OK • 🟠 &lt;17m • 🔴 &lt;0m / &gt;3m/s • 🟣 &gt;35m</div>`;
+    }
+    if (html !== lastLegendHtml) {
+      legendEl.innerHTML = html;
+      lastLegendHtml = html;
     }
   }
 
@@ -607,8 +829,9 @@
         root.WL.UI.toast(`Lasso deleted ${rmIds.size} nodes & connected pipes`);
       }
     }
+    const reason = st.tool === 'lasso' ? 'lasso_delete' : 'draw_overlay';
     st.pendingPts = [];
-    root.WL.State.bus.emit('network:changed', { reason: 'draw' });
+    root.WL.State.bus.emit('network:changed', { reason });
     render();
   }
 
@@ -616,13 +839,23 @@
     const st = S();
     const net = st.network;
     if (!net) return;
-    const tol = 14 / st.view.zoom;
+    ensureSpatialIndex(net);
+    const tol = 14 / Math.max(0.05, st.view.zoom);
+    const hitSpot = hitTestSpot(net, wx, wy, tol);
     const hitN = spatialIdx.hitTestNode(wx, wy, tol);
-    const hitL = !hitN ? spatialIdx.hitTestLink(wx, wy, tol) : null;
+    const hitL = (!hitN && !hitSpot) ? spatialIdx.hitTestLink(wx, wy, tol) : null;
     const isSewer = st.module === 'sewer';
 
     if (st.tool === 'select') {
-      st.selected = hitN ? { kind: 'node', id: hitN.id } : hitL ? { kind: 'link', id: hitL.id } : null;
+      if (hitSpot && (!hitN || Sp().dist2D(hitSpot.x, hitSpot.y, wx, wy) <= Sp().dist2D(hitN.x, hitN.y, wx, wy) + 4 / Math.max(0.05, st.view.zoom))) {
+        st.selected = { kind: 'spot', id: hitSpot.id };
+      } else if (hitN) {
+        st.selected = { kind: 'node', id: hitN.id };
+      } else if (hitL) {
+        st.selected = { kind: 'link', id: hitL.id };
+      } else {
+        st.selected = null;
+      }
       root.WL.State.bus.emit('selection:changed', st.selected);
       render();
       return;
@@ -630,43 +863,81 @@
     if (st.tool === 'junction') {
       root.WL.State.snapshotNetwork();
       const idx = net.nodes.length + 1;
-      net.nodes.push({ id: `N_${Date.now()}`, type: 'junction', label: `${isSewer ? 'MH-' : 'J-'}${idx}`, x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)), elevation: 100, il: isSewer ? 98.8 : undefined, demand: 1.5 });
+      const gl = estimateLocalGL(net, wx, wy, 100);
+      net.nodes.push({ id: `N_${Date.now()}`, type: 'junction', label: `${isSewer ? 'MH-' : 'J-'}${idx}`, x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)), elevation: gl, il: isSewer ? Number((gl - 1.2).toFixed(2)) : undefined, demand: isSewer ? 0 : 1.5 });
       root.WL.State.bus.emit('network:changed', { reason: 'add_node' });
     } else if (st.tool === 'source') {
       root.WL.State.snapshotNetwork();
       const idx = net.nodes.filter((n) => n.type !== 'junction').length + 1;
+      const localGl = estimateLocalGL(net, wx, wy, 100);
       net.nodes.push({
         id: `SRC_${Date.now()}`, type: isSewer ? 'reservoir' : 'tank',
         label: isSewer ? `STP-${idx}` : `Prop-OHT-${idx}`,
         x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)),
-        elevation: isSewer ? 96 : 116, head: isSewer ? 94 : 120, il: isSewer ? 94 : undefined,
+        elevation: isSewer ? Number((localGl - 4).toFixed(2)) : Number((localGl + 16).toFixed(2)),
+        head: isSewer ? Number((localGl - 6).toFixed(2)) : Number((localGl + 20).toFixed(2)),
+        il: isSewer ? Number((localGl - 6).toFixed(2)) : undefined,
         initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 14, demand: 0, ohtCapKl: 600, stagingM: 18
       });
       root.WL.State.bus.emit('network:changed', { reason: 'add_source' });
     } else if (st.tool === 'spot') {
       root.WL.State.snapshotNetwork();
-      const gl = Sp().interpolateGL(wx, wy, net.spots, 100);
-      net.spots.push({ id: `SP_${Date.now()}`, x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)), gl });
-      root.WL.UI.toast(`Spot GL ${gl} m placed`);
+      const gl = estimateLocalGL(net, wx, wy, 100);
+      const sp = { id: `SP_${Date.now()}`, x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)), gl };
+      net.spots.push(sp);
+      st.selected = { kind: 'spot', id: sp.id };
+      root.WL.UI.toast(`Spot GL ${Number(gl).toFixed(2)} m placed (click in Select mode to edit)`);
       root.WL.State.bus.emit('network:changed', { reason: 'add_spot' });
+      root.WL.State.bus.emit('selection:changed', st.selected);
     } else if (st.tool === 'pipe' || st.tool === 'connect' || st.tool === 'pump' || st.tool === 'valve') {
-      if (!hitN) { root.WL.UI.toast('Click a start node, then an end node'); return; }
-      if (!st.pendingFrom) {
-        st.pendingFrom = hitN.id;
-        root.WL.UI.toast(`Start: ${hitN.label} — now click end node`);
-      } else if (st.pendingFrom !== hitN.id) {
+      let targetN = findSnapNode(wx, wy, 20);
+      let createdNode = false;
+      let snapshotted = false;
+
+      if (!targetN) {
+        // Auto-create a new Junction at clicked empty space (AutoCAD / EPANET UX!)
         root.WL.State.snapshotNetwork();
-        const a = nodeMapGet(net, st.pendingFrom);
-        const len = Math.max(10, Math.round(Sp().dist2D(a.x, a.y, hitN.x, hitN.y)));
+        snapshotted = true;
+        const idx = net.nodes.length + 1;
+        const gl = estimateLocalGL(net, wx, wy, 100);
+        targetN = {
+          id: `N_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          type: 'junction',
+          label: `${isSewer ? 'MH-' : 'J-'}${idx}`,
+          x: Number(wx.toFixed(1)),
+          y: Number(wy.toFixed(1)),
+          elevation: gl,
+          il: isSewer ? Number((gl - 1.2).toFixed(2)) : undefined,
+          demand: isSewer ? 0 : 0.25
+        };
+        net.nodes.push(targetN);
+        markSpatialDirty();
+        ensureSpatialIndex(net);
+        createdNode = true;
+      }
+
+      if (!st.pendingFrom) {
+        st.pendingFrom = targetN.id;
+        root.WL.UI.toast(`${createdNode ? 'Created & ' : ''}Start: ${targetN.label} — click end node or empty space`);
+        if (createdNode) root.WL.State.bus.emit('network:changed', { reason: 'add_node' });
+      } else if (st.pendingFrom !== targetN.id) {
+        if (!snapshotted) root.WL.State.snapshotNetwork();
+        const a = spatialIdx.nodeMap.get(st.pendingFrom) || nodeMapGet(net, st.pendingFrom);
+        const len = Math.max(1, Math.round(Sp().dist2D(a.x, a.y, targetN.x, targetN.y)));
         const idx = net.links.length + 1;
+        let createdLabel = '';
         if (st.tool === 'pump') {
-          net.links.push({ id: `PMP_${Date.now()}`, type: 'pump', label: `PMP-${idx}`, from: st.pendingFrom, to: hitN.id, designFlow: 45, designHead: 30, efficiency: 75, status: 'open' });
+          createdLabel = `PMP-${idx}`;
+          net.links.push({ id: `PMP_${Date.now()}`, type: 'pump', label: createdLabel, from: st.pendingFrom, to: targetN.id, designFlow: 45, designHead: 30, efficiency: 75, status: 'open' });
         } else if (st.tool === 'valve') {
-          net.links.push({ id: `V_${Date.now()}`, type: 'valve', label: `PRV-${idx}`, from: st.pendingFrom, to: hitN.id, valveType: 'PRV', setting: 22, diameter: 150, status: 'open' });
+          createdLabel = `PRV-${idx}`;
+          net.links.push({ id: `V_${Date.now()}`, type: 'valve', label: createdLabel, from: st.pendingFrom, to: targetN.id, valveType: 'PRV', setting: 22, diameter: 150, status: 'open' });
         } else {
-          net.links.push({ id: `L_${Date.now()}`, type: 'pipe', label: `${isSewer ? 'CO-' : 'P-'}${idx}`, from: st.pendingFrom, to: hitN.id, length: len, diameter: isSewer ? 200 : 140, roughness: 145, manningN: 0.013, material: isSewer ? 'RCC NP3' : 'HDPE', status: 'open' });
+          createdLabel = `${isSewer ? 'CO-' : 'P-'}${idx}`;
+          net.links.push({ id: `L_${Date.now()}`, type: 'pipe', label: createdLabel, from: st.pendingFrom, to: targetN.id, length: len, diameter: isSewer ? 200 : 140, roughness: 145, manningN: 0.013, material: isSewer ? 'RCC NP3' : 'HDPE', status: 'open' });
         }
         st.pendingFrom = null;
+        root.WL.UI.toast(`Added ${createdLabel} (${a.label || 'start'} → ${targetN.label}, ${len} m)`);
         root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
       }
     } else if (st.tool === 'merge') {
@@ -687,7 +958,13 @@
         root.WL.State.bus.emit('network:changed', { reason: 'split' });
       }
     } else if (st.tool === 'delete') {
-      if (hitN) {
+      if (hitSpot) {
+        root.WL.State.snapshotNetwork();
+        net.spots = (net.spots || []).filter((s) => s.id !== hitSpot.id);
+        if (st.selected && st.selected.kind === 'spot' && st.selected.id === hitSpot.id) st.selected = null;
+        root.WL.UI.toast(`Deleted Spot GL ${hitSpot.gl} m`);
+        root.WL.State.bus.emit('network:changed', { reason: 'edit_spot' });
+      } else if (hitN) {
         root.WL.State.snapshotNetwork();
         net.nodes = net.nodes.filter((n) => n.id !== hitN.id);
         net.links = net.links.filter((l) => l.from !== hitN.id && l.to !== hitN.id);
@@ -726,6 +1003,8 @@
     hintEl = document.getElementById('cursorHint');
     if (!canvas || !stageEl) return;
     ctx = canvas.getContext('2d');
+    root.WL.State.bus.on('network:changed', markSpatialDirty);
+    root.WL.State.bus.on('project:loaded', markSpatialDirty);
 
     canvas.addEventListener('mousedown', (e) => {
       const rect = canvas.getBoundingClientRect();
@@ -735,7 +1014,17 @@
         isPanning = true; panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y }; return;
       }
       if (e.button === 0 && S().tool === 'select') {
-        const hitN = spatialIdx.hitTestNode(w.x, w.y, 14 / S().view.zoom);
+        const net = S().network;
+        ensureSpatialIndex(net);
+        const tol = 14 / Math.max(0.05, S().view.zoom);
+        const hitSpot = hitTestSpot(net, w.x, w.y, tol);
+        const hitN = spatialIdx.hitTestNode(w.x, w.y, tol);
+        if (hitSpot && (!hitN || Sp().dist2D(hitSpot.x, hitSpot.y, w.x, w.y) <= Sp().dist2D(hitN.x, hitN.y, w.x, w.y) + 4 / Math.max(0.05, S().view.zoom))) {
+          S().selected = { kind: 'spot', id: hitSpot.id };
+          root.WL.State.bus.emit('selection:changed', S().selected);
+          render();
+          return;
+        }
         if (hitN) { dragNode = hitN; S().selected = { kind: 'node', id: hitN.id }; root.WL.State.bus.emit('selection:changed', S().selected); render(); return; }
         isPanning = true; panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y };
         handleCanvasClick(w.x, w.y);
@@ -757,7 +1046,12 @@
       if (hintEl) {
         if (S().tool !== 'select' && inside) {
           const multi = ['road', 'barrier', 'boundary', 'ward', 'zonePoly', 'lasso'].includes(S().tool);
-          hintEl.textContent = multi ? `Tool: ${S().tool} (Click pts • Double-click to finish • Esc cancel)` : `Tool: ${S().tool} (Esc to cancel)`;
+          const linkT = ['pipe', 'connect', 'pump', 'valve'].includes(S().tool);
+          hintEl.textContent = multi
+            ? `Tool: ${S().tool} (Click pts • Double-click to finish • Esc cancel)`
+            : linkT
+              ? (S().pendingFrom ? `Tool: ${S().tool} (Click end node or empty space • Esc cancel)` : `Tool: ${S().tool} (Click snapped node or empty space to start • Esc cancel)`)
+              : `Tool: ${S().tool} (Esc to cancel)`;
           hintEl.style.left = (e.clientX + 16) + 'px';
           hintEl.style.top = (e.clientY + 16) + 'px';
           hintEl.classList.remove('hidden');
@@ -769,29 +1063,29 @@
       if (dragNode) {
         dragNode.x = Number(w.x.toFixed(1));
         dragNode.y = Number(w.y.toFixed(1));
-        render();
+        scheduleRender(true);
         return;
       }
       if (isPanning) {
         S().view.x = e.clientX - panStart.x;
         S().view.y = e.clientY - panStart.y;
-        render();
+        scheduleRender(true);
         return;
       }
-      // Live dotted rubber-band & active tool reticle update!
+      // Fast overlay-only redraw via rAF (zero spatial rebuild, zero 16k pipe redraw!)
       if (S().tool !== 'select' && inside) {
-        render();
+        scheduleRender(false);
       }
     });
 
     canvas.addEventListener('mouseleave', () => {
       mouseInCanvas = false;
       if (hintEl) hintEl.classList.add('hidden');
-      if (S().tool !== 'select') render();
+      if (S().tool !== 'select') scheduleRender(false);
     });
 
     window.addEventListener('mouseup', () => {
-      if (dragNode) { dragNode = null; root.WL.State.bus.emit('network:changed', { reason: 'move' }); }
+      if (dragNode) { dragNode = null; markSpatialDirty(); root.WL.State.bus.emit('network:changed', { reason: 'move' }); }
       isPanning = false;
     });
 
@@ -809,12 +1103,12 @@
       S().view.zoom = Math.max(0.05, Math.min(8, S().view.zoom * factor));
       S().view.x = sx - before.x * S().view.zoom;
       S().view.y = sy - before.y * S().view.zoom;
-      render();
+      scheduleRender(true);
     }, { passive: false });
 
     window.addEventListener('resize', resize);
     resize();
   }
 
-  return { init, resize, render, fitView, zoomTo, finishPendingShape };
+  return { init, resize, render, markSpatialDirty, fitView, zoomTo, finishPendingShape };
 });

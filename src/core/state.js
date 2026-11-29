@@ -44,6 +44,9 @@
         return () => map.get(ev) && map.get(ev).delete(fn);
       },
       emit(ev, payload) {
+        if (ev === 'network:changed' || ev === 'project:loaded') {
+          store.networkVersion = (store.networkVersion || 0) + 1;
+        }
         const set = map.get(ev);
         if (!set) return;
         set.forEach((fn) => {
@@ -237,6 +240,7 @@
     // Undo / Redo & dirty flags
     history: [],
     future: [],
+    networkVersion: 0,
     stepDone: {
       project: false, network: false, population: false,
       zoning: false, design: false, simulation: false, tank: false, outputs: false
@@ -255,11 +259,17 @@
     });
   }
 
+  function bumpNetworkVersion() {
+    store.networkVersion = (store.networkVersion || 0) + 1;
+    return store.networkVersion;
+  }
+
   function snapshotNetwork() {
     if (!store.network) return;
     try {
+      const maxHist = (store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
       store.history.push(JSON.stringify(store.network));
-      if (store.history.length > 40) store.history.shift();
+      while (store.history.length > maxHist) store.history.shift();
       store.future = [];
     } catch (_) {}
   }
@@ -380,6 +390,7 @@
     defaultDrawOffPattern,
     defaultSor,
     savePrefs,
+    bumpNetworkVersion,
     snapshotNetwork,
     undo,
     redo,

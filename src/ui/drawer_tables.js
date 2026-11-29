@@ -29,6 +29,8 @@
 
     const probs = st.problems || [];
     if (cntEl) cntEl.textContent = String(probs.length);
+    const dr = document.getElementById('flexDrawer');
+    if (dr && dr.classList.contains('collapsed')) return;
 
     if (activeTab === 'alerts') {
       body.innerHTML = probs.length

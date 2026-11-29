@@ -12,6 +12,28 @@
 
   const S = () => root.WL.State.store;
   const esc = (s) => root.WL.Spatial.escHtml(s);
+  let qaCache = { netRef: null, version: -1, gapWarnM: -1, nLen: -1, lLen: -1, qa: null, totalKm: '0.00' };
+
+  function getCachedNetworkQA(net, st) {
+    const gapM = (st.waterCriteria && st.waterCriteria.gapWarnM) || 50;
+    const ver = st.networkVersion || 0;
+    const nLen = (net.nodes || []).length;
+    const lLen = (net.links || []).length;
+    if (
+      qaCache.netRef === net &&
+      qaCache.version === ver &&
+      qaCache.gapWarnM === gapM &&
+      qaCache.nLen === nLen &&
+      qaCache.lLen === lLen &&
+      qaCache.qa
+    ) {
+      return qaCache;
+    }
+    const qa = root.WL.Layout.inspectProblems(net, gapM);
+    const totalKm = ((net.links || []).reduce((s, l) => s + root.WL.Spatial.num(l.length, 0), 0) / 1000).toFixed(2);
+    qaCache = { netRef: net, version: ver, gapWarnM: gapM, nLen, lLen, qa, totalKm };
+    return qaCache;
+  }
 
   // =========================================================================
   // TAB 1: PROJECT (Save/Open, Samples, DXF/INP/KML Import, Selective Map Export)
@@ -98,14 +120,15 @@
     const net = st.network || {};
     const isHi = st.lang === 'hi';
     const isSewer = st.module === 'sewer';
-    const qa = root.WL.Layout.inspectProblems(net, st.waterCriteria.gapWarnM || 50);
+    const cached = getCachedNetworkQA(net, st);
+    const qa = cached.qa;
     st.problems = qa.problems;
-    const totalKm = ((net.links || []).reduce((s, l) => s + root.WL.Spatial.num(l.length, 0), 0) / 1000).toFixed(2);
+    const totalKm = cached.totalKm;
 
     const tBtn = (id, lbl) => `<button class="btn-tool${st.tool === id ? ' active' : ''}" data-settool="${id}">${lbl}</button>`;
 
     // Selected feature inspector
-    let selHtml = `<div style="font-size:11px;color:var(--text-dim)">${isHi ? 'कैनवास पर किसी नोड या पाइप पर क्लिक कर प्रॉपर्टी एडिट करें।' : 'Click any node or pipe on canvas to edit properties.'}</div>`;
+    let selHtml = `<div style="font-size:11px;color:var(--text-dim)">${isHi ? 'कैनवास पर किसी नोड, पाइप या स्पॉट GL पर क्लिक कर प्रॉपर्टी एडिट करें।' : 'Click any node, pipe, or Spot GL on canvas to edit properties.'}</div>`;
     if (st.selected) {
       if (st.selected.kind === 'node') {
         const nd = (net.nodes || []).find((n) => n.id === st.selected.id);
@@ -123,6 +146,18 @@
             <label class="field"><span>Label</span><input id="selLLabel" type="text" value="${esc(lk.label)}" /></label>
             <label class="field"><span>Dia (mm)</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? 150}" /></label>
             <label class="field"><span>Length (m)</span><input id="selLLen" type="number" step="1" value="${lk.length ?? 50}" /></label>
+          </div>`;
+        }
+      } else if (st.selected.kind === 'spot') {
+        const sp = (net.spots || []).find((s) => s.id === st.selected.id);
+        if (sp) {
+          selHtml = `<div class="grid-3">
+            <label class="field"><span>Spot GL (m)</span><input id="selSpGl" type="number" step="0.05" value="${sp.gl ?? 100}" /></label>
+            <label class="field"><span>X (m)</span><input id="selSpX" type="number" step="0.1" value="${sp.x ?? 0}" /></label>
+            <label class="field"><span>Y (m)</span><input id="selSpY" type="number" step="0.1" value="${sp.y ?? 0}" /></label>
+          </div>
+          <div class="field-row" style="margin-top:4px">
+            <button id="selSpDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'स्पॉट हटाएँ' : 'Delete Spot'}</button>
           </div>`;
         }
       }
@@ -196,6 +231,7 @@
         st.tool = b.getAttribute('data-settool');
         st.pendingPts = [];
         st.pendingFrom = null;
+        if (root.WL.Canvas) root.WL.Canvas.render();
         renderTabNetwork(host, ctxApi);
       });
     });
@@ -215,6 +251,28 @@
         wireSel('#selLLabel', (v) => { lk.label = v; });
         wireSel('#selLDia', (v) => { lk.diameter = Number(v); });
         wireSel('#selLLen', (v) => { lk.length = Number(v); });
+      }
+    } else if (st.selected && st.selected.kind === 'spot') {
+      const sp = (net.spots || []).find((s) => s.id === st.selected.id);
+      if (sp) {
+        const wireSpot = (id, fn) => {
+          const el = host.querySelector(id);
+          if (el) el.addEventListener('change', () => {
+            fn(el.value);
+            root.WL.State.bus.emit('network:changed', { reason: 'edit_spot' });
+          });
+        };
+        wireSpot('#selSpGl', (v) => { sp.gl = Number(Number(v).toFixed(2)); });
+        wireSpot('#selSpX', (v) => { sp.x = Number(Number(v).toFixed(1)); });
+        wireSpot('#selSpY', (v) => { sp.y = Number(Number(v).toFixed(1)); });
+        const delBtn = host.querySelector('#selSpDel');
+        if (delBtn) delBtn.addEventListener('click', () => {
+          root.WL.State.snapshotNetwork();
+          net.spots = (net.spots || []).filter((s) => s.id !== sp.id);
+          st.selected = null;
+          root.WL.State.bus.emit('network:changed', { reason: 'edit_spot' });
+          root.WL.UI.toast(isHi ? 'स्पॉट GL हटाया गया' : 'Spot GL deleted');
+        });
       }
     }
 
@@ -264,7 +322,7 @@
       root.WL.State.snapshotNetwork();
       root.WL.Layout.shiftNetwork(net, 25, 0);
       root.WL.UI.toast('Shifted entire network +25m East');
-      ctxApi.renderCanvasAndDrawer();
+      root.WL.State.bus.emit('network:changed', { reason: 'shift' });
     });
 
     host.querySelectorAll('[data-zoomx]').forEach((tr) => {
@@ -410,11 +468,11 @@
     host.querySelectorAll('[data-pm]').forEach((tr) => tr.addEventListener('click', () => { pop.selectedMethod = tr.getAttribute('data-pm'); renderTabPopulation(host, ctxApi); }));
 
     host.querySelector('#t3ApplyBtn').addEventListener('click', () => {
-      root.WL.UI.withBusy(isHi ? 'सभी जंक्शनों पर लोड लागू व सॉल्व हो रहा है…' : 'Applying nodal loads & solving…', () => {
+      root.WL.UI.withBusy(isHi ? 'सभी जंक्शनों पर लोड लागू व सॉल्व हो रहा है…' : 'Applying nodal loads & solving…', async () => {
         root.WL.State.snapshotNetwork();
         const cnt = P.applyNodalDemands(st.network, alloc);
         st.stepDone.population = true;
-        ctxApi.quickSolve();
+        await ctxApi.quickSolve();
         root.WL.UI.toast(isHi ? `${cnt} जंक्शनों पर ${stageMld.toFixed(2)} MLD लोड लागू हुआ!` : `Applied ${stageMld.toFixed(2)} MLD across ${cnt} junctions!`);
         ctxApi.renderStepTabs();
       });

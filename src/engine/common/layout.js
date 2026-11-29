@@ -202,33 +202,92 @@
     const candidates = [];
     let skippedByBarrier = 0;
 
+    // Spatial grid hash for O(N) dead-end & T-snap lookup (scales cleanly to 50,000+ nodes)
+    const cellSz = Math.max(1, maxDistM);
+    const deGrid = new Map();
     for (let i = 0; i < deadEnds.length; i++) {
-      for (let j = i + 1; j < deadEnds.length; j++) {
-        const a = deadEnds[i], b = deadEnds[j];
-        if (adj.has(`${a.id}|${b.id}`)) continue;
-        const d = Spatial.dist2D(a.x, a.y, b.x, b.y);
-        if (d <= maxDistM && d > 0.1) {
-          if (respectBarriers && crossesBarrier(network.barriers, network.crossings, a.x, a.y, b.x, b.y)) {
-            skippedByBarrier++;
-            continue;
+      const a = deadEnds[i];
+      const k = `${Math.floor(a.x / cellSz)},${Math.floor(a.y / cellSz)}`;
+      let arr = deGrid.get(k);
+      if (!arr) { arr = []; deGrid.set(k, arr); }
+      arr.push(i);
+    }
+
+    const linkGrid = new Map();
+    const globalLinks = [];
+    if (allowTSnap) {
+      for (let k = 0; k < links.length; k++) {
+        const l = links[k];
+        const u = nodeMap.get(l.from), v = nodeMap.get(l.to);
+        if (!u || !v) continue;
+        const x0 = Math.floor(Math.min(u.x, v.x) / cellSz);
+        const x1 = Math.floor(Math.max(u.x, v.x) / cellSz);
+        const y0 = Math.floor(Math.min(u.y, v.y) / cellSz);
+        const y1 = Math.floor(Math.max(u.y, v.y) / cellSz);
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
+          globalLinks.push(k);
+        } else {
+          for (let cx = x0; cx <= x1; cx++) {
+            for (let cy = y0; cy <= y1; cy++) {
+              const gk = `${cx},${cy}`;
+              let arr = linkGrid.get(gk);
+              if (!arr) { arr = []; linkGrid.set(gk, arr); }
+              arr.push(k);
+            }
           }
-          candidates.push({ kind: 'node', from: a, to: b, dist: d });
+        }
+      }
+    }
+
+    const seenTLink = new Set();
+    for (let i = 0; i < deadEnds.length; i++) {
+      const a = deadEnds[i];
+      const cx = Math.floor(a.x / cellSz);
+      const cy = Math.floor(a.y / cellSz);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = deGrid.get(`${cx + dx},${cy + dy}`);
+          if (!bucket) continue;
+          for (let m = 0; m < bucket.length; m++) {
+            const j = bucket[m];
+            if (j <= i) continue;
+            const b = deadEnds[j];
+            if (adj.has(`${a.id}|${b.id}`)) continue;
+            const d = Spatial.dist2D(a.x, a.y, b.x, b.y);
+            if (d <= maxDistM && d > 0.1) {
+              if (respectBarriers && crossesBarrier(network.barriers, network.crossings, a.x, a.y, b.x, b.y)) {
+                skippedByBarrier++;
+                continue;
+              }
+              candidates.push({ kind: 'node', from: a, to: b, dist: d });
+            }
+          }
         }
       }
       if (allowTSnap) {
-        const a = deadEnds[i];
-        for (let k = 0; k < links.length; k++) {
+        seenTLink.clear();
+        const checkLinkIdx = (k) => {
+          if (seenTLink.has(k)) return;
+          seenTLink.add(k);
           const l = links[k];
-          if (l.from === a.id || l.to === a.id) continue;
+          if (l.from === a.id || l.to === a.id) return;
           const u = nodeMap.get(l.from), v = nodeMap.get(l.to);
-          if (!u || !v) continue;
+          if (!u || !v) return;
           const pr = Spatial.projectPointToSeg(a.x, a.y, u.x, u.y, v.x, v.y);
           if (pr.t > 0.08 && pr.t < 0.92 && pr.dist <= maxDistM && pr.dist > 0.5) {
             if (respectBarriers && crossesBarrier(network.barriers, network.crossings, a.x, a.y, pr.x, pr.y)) {
               skippedByBarrier++;
-              continue;
+              return;
             }
             candidates.push({ kind: 'tsnap', from: a, link: l, x: pr.x, y: pr.y, dist: pr.dist });
+          }
+        };
+        for (let g = 0; g < globalLinks.length; g++) checkLinkIdx(globalLinks[g]);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const bucket = linkGrid.get(`${cx + dx},${cy + dy}`);
+            if (!bucket) continue;
+            for (let m = 0; m < bucket.length; m++) checkLinkIdx(bucket[m]);
           }
         }
       }
@@ -342,46 +401,86 @@
       }
     });
 
-    // Connected components & nearby disconnected gaps
+    // Connected components (O(V+E) index-pointer BFS) & O(N) spatial-grid nearby disconnected gaps
     const compOf = new Map();
     const comps = [];
-    nodes.forEach((n) => {
-      if (compOf.has(n.id)) return;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (compOf.has(n.id)) continue;
       const cid = comps.length;
       const list = [];
       const q = [n.id];
+      let head = 0;
       compOf.set(n.id, cid);
-      while (q.length) {
-        const u = q.shift();
+      while (head < q.length) {
+        const u = q[head++];
         list.push(nodeMap.get(u));
-        (adj.get(u) || []).forEach((v) => {
-          if (!compOf.has(v)) { compOf.set(v, cid); q.push(v); }
-        });
-      }
-      comps.push(list);
-    });
-
-    const nearGaps = [];
-    if (comps.length > 1) {
-      for (let i = 0; i < comps.length; i++) {
-        for (let j = i + 1; j < comps.length; j++) {
-          let best = null, bestD = gapWarnM;
-          for (let a = 0; a < comps[i].length; a++) {
-            for (let b = 0; b < comps[j].length; b++) {
-              const d = Spatial.dist2D(comps[i][a].x, comps[i][a].y, comps[j][b].x, comps[j][b].y);
-              if (d <= bestD) { bestD = d; best = { a: comps[i][a], b: comps[j][b], distM: Number(d.toFixed(1)) }; }
-            }
-          }
-          if (best) {
-            nearGaps.push(best);
-            problems.push({
-              kind: 'near_gap', severity: 'warn',
-              id: `${best.a.id}-${best.b.id}`, x: (best.a.x + best.b.x) * 0.5, y: (best.a.y + best.b.y) * 0.5,
-              msg: `Disconnected parts gap ${best.distM} m (${best.a.label} ↔ ${best.b.label})`
-            });
+        const nbrs = adj.get(u);
+        if (nbrs) {
+          for (let k = 0; k < nbrs.length; k++) {
+            const v = nbrs[k];
+            if (!compOf.has(v)) { compOf.set(v, cid); q.push(v); }
           }
         }
       }
+      comps.push(list);
+    }
+
+    const nearGaps = [];
+    if (comps.length > 1) {
+      const warnM = Math.max(1, num(gapWarnM, 50));
+      const warnM2 = warnM * warnM;
+      const grid = new Map();
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (!Number.isFinite(n.x) || !Number.isFinite(n.y)) continue;
+        const gk = `${Math.floor(n.x / warnM)},${Math.floor(n.y / warnM)}`;
+        let arr = grid.get(gk);
+        if (!arr) { arr = []; grid.set(gk, arr); }
+        arr.push(n);
+      }
+
+      const bestByPair = new Map();
+      for (let i = 0; i < nodes.length; i++) {
+        const u = nodes[i];
+        if (!Number.isFinite(u.x) || !Number.isFinite(u.y)) continue;
+        const cu = compOf.get(u.id);
+        const cx = Math.floor(u.x / warnM);
+        const cy = Math.floor(u.y / warnM);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const cell = grid.get(`${cx + dx},${cy + dy}`);
+            if (!cell) continue;
+            for (let m = 0; m < cell.length; m++) {
+              const v = cell[m];
+              const cv = compOf.get(v.id);
+              if (cv <= cu) continue;
+              const ddx = u.x - v.x;
+              if (ddx > warnM || ddx < -warnM) continue;
+              const ddy = u.y - v.y;
+              if (ddy > warnM || ddy < -warnM) continue;
+              const d2 = ddx * ddx + ddy * ddy;
+              if (d2 > warnM2) continue;
+              const pk = `${cu}|${cv}`;
+              const prev = bestByPair.get(pk);
+              if (!prev || d2 < prev.d2) {
+                bestByPair.set(pk, { a: u, b: v, d2 });
+              }
+            }
+          }
+        }
+      }
+
+      bestByPair.forEach((rec) => {
+        const distM = Number(Math.sqrt(rec.d2).toFixed(1));
+        const gap = { a: rec.a, b: rec.b, distM };
+        nearGaps.push(gap);
+        problems.push({
+          kind: 'near_gap', severity: 'warn',
+          id: `${gap.a.id}-${gap.b.id}`, x: (gap.a.x + gap.b.x) * 0.5, y: (gap.a.y + gap.b.y) * 0.5,
+          msg: `Disconnected parts gap ${gap.distM} m (${gap.a.label} ↔ ${gap.b.label})`
+        });
+      });
     }
 
     return { problems, componentCount: comps.length, nearGaps };
@@ -435,14 +534,19 @@
 
     const bfs = (startId) => {
       const q = [startId];
+      let head = 0;
       visited.add(startId);
-      while (q.length) {
-        const u = q.shift();
+      while (head < q.length) {
+        const u = q[head++];
         const nd = nodeMap.get(u);
         if (nd && nd.type === 'junction') order.push(nd);
-        (adj.get(u) || []).forEach((v) => {
-          if (!visited.has(v)) { visited.add(v); q.push(v); }
-        });
+        const nbrs = adj.get(u);
+        if (nbrs) {
+          for (let k = 0; k < nbrs.length; k++) {
+            const v = nbrs[k];
+            if (!visited.has(v)) { visited.add(v); q.push(v); }
+          }
+        }
       }
     };
 

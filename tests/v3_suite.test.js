@@ -182,6 +182,56 @@ const dxfMissing = Array.from(dxfUi.matchAll(/document\.getElementById\(['"]([^'
   .map((m) => m[1])
   .filter((id) => id !== 'importDxfBtn' && !html.includes(`id="${id}"`));
 assert.strictEqual(dxfMissing.length, 0, `Missing DXF Studio DOM IDs in index.html: ${dxfMissing.join(', ')}`);
-console.log(`  [PASS] Test 11: i18n 100% complete (${i18nKeys.length} HI/EN keys), all ${scripts.length} modular scripts & all DXF Studio IDs verified`);
+assert(!/l-role[^>]+disabled/.test(dxfUi), 'DXF Studio OFF/FROZEN layer role checkboxes must remain unlocked');
+const dxfCss = fs.readFileSync(path.join(__dirname, '..', 'styles', 'dxf_splash.css'), 'utf8');
+assert(dxfCss.includes('body[data-theme="dark"] #dxfModal .dxf-audit-box.found'), 'DXF Studio Dark Mode audit-box overrides present');
+assert(dxfCss.includes('#dxfModal .aci-chip'), 'DXF Studio Dark Mode ACI chip overrides present');
+console.log(`  [PASS] Test 11: i18n 100% complete (${i18nKeys.length} HI/EN keys), all ${scripts.length} modular scripts, Dark Mode CSS & DXF Studio IDs verified`);
 
-console.log('\nAll 11 WaterLite v3.0 Modular Architecture & Engineering Tests PASSED!');
+// Test 12: 16,500-Node / 170-Component Stress Test (O(N) Spatial QA + SpatialViewportIndex + Local GL Interpolation)
+const stressNodes = [];
+const stressLinks = [];
+let nidSeq = 0;
+// Main component (~14,800 nodes) + 169 disconnected island components (10 nodes each, separated by ~18m gaps)
+for (let i = 0; i < 14800; i++) {
+  const gx = i % 125;
+  const gy = Math.floor(i / 125);
+  stressNodes.push({
+    id: `SN${++nidSeq}`, type: i === 0 ? 'tank' : 'junction',
+    label: i === 0 ? 'OHT-1' : `MH-${nidSeq}`,
+    x: gx * 35, y: gy * 35,
+    elevation: Number((82.5 + Math.sin(gx * 0.08) * 2.1 + Math.cos(gy * 0.08) * 1.4).toFixed(2)),
+    demand: i === 0 ? 0 : 0.02
+  });
+  if (gx > 0) stressLinks.push({ id: `SL${stressLinks.length + 1}`, type: 'pipe', label: `P-${stressLinks.length + 1}`, from: `SN${nidSeq - 1}`, to: `SN${nidSeq}`, length: 35, diameter: 150, roughness: 145, status: 'open' });
+  if (gy > 0 && gx % 4 === 0) stressLinks.push({ id: `SL${stressLinks.length + 1}`, type: 'pipe', label: `P-${stressLinks.length + 1}`, from: `SN${nidSeq - 125}`, to: `SN${nidSeq}`, length: 35, diameter: 150, roughness: 145, status: 'open' });
+}
+for (let c = 0; c < 169; c++) {
+  const ox = (c % 13) * 320 + 18;
+  const oy = Math.floor(c / 13) * 320 + 18;
+  let prev = null;
+  for (let k = 0; k < 10; k++) {
+    const id = `SN${++nidSeq}`;
+    stressNodes.push({ id, type: 'junction', label: `MH-${nidSeq}`, x: ox + k * 14, y: oy, elevation: 83.2, demand: 0.02 });
+    if (prev) stressLinks.push({ id: `SL${stressLinks.length + 1}`, type: 'pipe', label: `P-${stressLinks.length + 1}`, from: prev, to: id, length: 14, diameter: 110, roughness: 145, status: 'open' });
+    prev = id;
+  }
+}
+const stressNet = { nodes: stressNodes, links: stressLinks, spots: [], barriers: [], crossings: [] };
+const tQa0 = Date.now();
+const qa16k = Layout.inspectProblems(stressNet, 50);
+const qaMs = Date.now() - tQa0;
+assert(stressNodes.length >= 16490 && qa16k.componentCount === 170, `Expected 170 components on ${stressNodes.length} nodes, got ${qa16k.componentCount}`);
+assert(qa16k.nearGaps.length >= 100, `Spatial-grid QA detected ${qa16k.nearGaps.length} nearby component gaps`);
+assert(qaMs < 500, `16.5k-node QA inspectProblems must finish in <500ms (took ${qaMs}ms)`);
+
+const spIdx = new Spatial.SpatialViewportIndex(250);
+const tIdx0 = Date.now();
+spIdx.rebuild(stressNodes, stressLinks);
+const idxMs = Date.now() - tIdx0;
+const nearLocal = spIdx.queryViewport(350 - 250, 350 - 250, 350 + 250, 350 + 250).nodes.map((n) => ({ x: n.x, y: n.y, gl: n.elevation }));
+const spotGlReal = Spatial.interpolateGL(352, 348, nearLocal, 100);
+assert(spotGlReal > 78 && spotGlReal < 88, `Local terrain GL interpolation returned realistic elevation ${spotGlReal}m (not 100m)`);
+console.log(`  [PASS] Test 12: 16,490-Node / 170-Component Stress Test — QA ${qaMs}ms (${qa16k.nearGaps.length} gaps), Index ${idxMs}ms, Local Spot GL ${spotGlReal}m`);
+
+console.log('\nAll 12 WaterLite v3.0 Modular Architecture, Performance & Engineering Tests PASSED!');
