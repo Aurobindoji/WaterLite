@@ -617,11 +617,14 @@
       scanAllTextLayers: scanAllTextChk.checked
     };
     let res;
+    if (window.WL && window.WL.UI) window.WL.UI.showBusy('DXF नेटवर्क बन रहा है…', 'टोपोलॉजी वेल्डिंग, T-स्प्लिट व GL/व्यास मिलान चल रहा है');
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 24)));
     try {
       res = window.WaterLiteCompute
         ? await window.WaterLiteCompute.buildDxfAsync(dxfState.parsed, buildOpts)
         : window.WaterLiteDXF.buildNetworkFromDXF(dxfState.parsed, buildOpts);
     } finally {
+      if (window.WL && window.WL.UI) window.WL.UI.hideBusy();
       buildBtn.disabled = false;
       buildBtn.textContent = prevBtnTxt;
     }
@@ -973,6 +976,8 @@
 
     const reader = new FileReader();
     reader.onload = async () => {
+      if (window.WL && window.WL.UI) window.WL.UI.showBusy(`${file.name} पढ़ा जा रहा है…`, `${dxfState.fileSizeMb.toFixed(2)} MB DXF लेयर्स व टेक्स्ट पार्स हो रहे हैं`);
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 24)));
       try {
         const t0 = performance.now();
         const parsed = window.WaterLiteCompute
@@ -1005,6 +1010,8 @@
         refreshLayerPreviewData(true);
       } catch (err) {
         fileMeta.textContent = 'Error parsing DXF: ' + err.message;
+      } finally {
+        if (window.WL && window.WL.UI) window.WL.UI.hideBusy();
       }
     };
     reader.readAsText(file, 'ISO-8859-1');
@@ -1081,20 +1088,24 @@
 
   document.getElementById('dxfLoadBtn').addEventListener('click', () => {
     if (!dxfState.extracted || !window.WaterLiteApp) return;
-    const cfg = dxfState.extracted.finalizeChoices;
-    const conv = window.WaterLiteDXF.toWaterLiteNetwork(dxfState.extracted, {
-      name: dxfState.fileName.replace(/\.dxf$/i, ''),
-      componentIndex: dxfState.compIndex,
-      maxNodes: 50000,
-      autoAssignSource: cfg.autoAssignSource
-    });
-    if (conv.truncated) {
-      alert('Network exceeds 50,000 nodes. Loaded first 50,000 nodes onto canvas (use Nodes/Network CSV or JSON export for 100%).');
-    }
-    closeModal();
-    window.WaterLiteApp.loadExternalNetwork(conv.network, {
-      highlightEstimatedGl: cfg.highlightEstimatedGl
-    });
+    const runLoad = () => {
+      const cfg = dxfState.extracted.finalizeChoices;
+      const conv = window.WaterLiteDXF.toWaterLiteNetwork(dxfState.extracted, {
+        name: dxfState.fileName.replace(/\.dxf$/i, ''),
+        componentIndex: dxfState.compIndex,
+        maxNodes: 50000,
+        autoAssignSource: cfg.autoAssignSource
+      });
+      if (conv.truncated) {
+        alert('Network exceeds 50,000 nodes. Loaded first 50,000 nodes onto canvas (use Nodes/Network CSV or JSON export for 100%).');
+      }
+      closeModal();
+      window.WaterLiteApp.loadExternalNetwork(conv.network, {
+        highlightEstimatedGl: cfg.highlightEstimatedGl
+      });
+    };
+    if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नेटवर्क लोड व सॉल्व हो रहा है…', runLoad);
+    else runLoad();
   });
 
   function redrawActivePreviewMap() {

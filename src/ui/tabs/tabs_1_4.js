@@ -235,18 +235,22 @@
     });
 
     host.querySelector('#t2AjBtn').addEventListener('click', () => {
-      root.WL.State.snapshotNetwork();
       const d = Number(host.querySelector('#t2AjDist').value) || 50;
-      const r = root.WL.Layout.autoJoinPipes(net, { maxDistM: d, respectBarriers: true, allowTSnap: true });
-      root.WL.UI.toast(`Auto-Join (${d}m): +${r.joins.length} pipes (${r.skippedByBarrier} barrier-blocked)`);
-      ctxApi.fullRefresh(false);
+      root.WL.UI.withBusy(isHi ? `निकटतम ${d}m पाइप जोड़े जा रहे हैं…` : `Auto-joining pipes within ${d}m…`, () => {
+        root.WL.State.snapshotNetwork();
+        const r = root.WL.Layout.autoJoinPipes(net, { maxDistM: d, respectBarriers: true, allowTSnap: true });
+        root.WL.UI.toast(`Auto-Join (${d}m): +${r.joins.length} pipes (${r.skippedByBarrier} barrier-blocked)`);
+        ctxApi.fullRefresh(false);
+      });
     });
 
     host.querySelector('#t2RepairBtn').addEventListener('click', () => {
-      root.WL.State.snapshotNetwork();
-      const r = root.WL.Layout.autoRepair(net, 5);
-      root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`);
-      ctxApi.fullRefresh(false);
+      root.WL.UI.withBusy(isHi ? 'नेटवर्क ऑटो-रिपेयर चल रहा है…' : 'Running Auto-Repair…', () => {
+        root.WL.State.snapshotNetwork();
+        const r = root.WL.Layout.autoRepair(net, 5);
+        root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`);
+        ctxApi.fullRefresh(false);
+      });
     });
 
     host.querySelector('#t2RenumBtn').addEventListener('click', () => {
@@ -406,12 +410,14 @@
     host.querySelectorAll('[data-pm]').forEach((tr) => tr.addEventListener('click', () => { pop.selectedMethod = tr.getAttribute('data-pm'); renderTabPopulation(host, ctxApi); }));
 
     host.querySelector('#t3ApplyBtn').addEventListener('click', () => {
-      root.WL.State.snapshotNetwork();
-      const cnt = P.applyNodalDemands(st.network, alloc);
-      st.stepDone.population = true;
-      ctxApi.quickSolve();
-      root.WL.UI.toast(isHi ? `${cnt} जंक्शनों पर ${stageMld.toFixed(2)} MLD लोड लागू हुआ!` : `Applied ${stageMld.toFixed(2)} MLD across ${cnt} junctions!`);
-      ctxApi.renderStepTabs();
+      root.WL.UI.withBusy(isHi ? 'सभी जंक्शनों पर लोड लागू व सॉल्व हो रहा है…' : 'Applying nodal loads & solving…', () => {
+        root.WL.State.snapshotNetwork();
+        const cnt = P.applyNodalDemands(st.network, alloc);
+        st.stepDone.population = true;
+        ctxApi.quickSolve();
+        root.WL.UI.toast(isHi ? `${cnt} जंक्शनों पर ${stageMld.toFixed(2)} MLD लोड लागू हुआ!` : `Applied ${stageMld.toFixed(2)} MLD across ${cnt} junctions!`);
+        ctxApi.renderStepTabs();
+      });
     });
   }
 
@@ -529,15 +535,17 @@
     const gp = host.querySelector('#t4GapM'); if (gp) gp.addEventListener('change', (e) => { cr.gapWarnM = Number(e.target.value); });
 
     host.querySelector('#t4RunWaterZone').addEventListener('click', () => {
-      const totalPop = st.population.lastForecast ? st.population.lastForecast.designPopUlt : undefined;
-      const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, { totalPop, pattern24: st.sim.pattern }));
-      if (!res.ok) { root.WL.UI.toast(res.error); return; }
-      st.zoning = res;
-      root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
-      st.stepDone.zoning = true;
-      ctxApi.setViewMode('zones');
-      renderTabZoning(host, ctxApi);
-      root.WL.UI.toast(`Zoning complete: ${res.zoneCount} OZ, ${res.dmaCount} DMAs`);
+      root.WL.UI.withBusy(isHi ? 'OZ / DMA ज़ोनिंग गणना चल रही है…' : 'Running OZ / DMA Zoning…', () => {
+        const totalPop = st.population.lastForecast ? st.population.lastForecast.designPopUlt : undefined;
+        const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, { totalPop, pattern24: st.sim.pattern }));
+        if (!res.ok) { root.WL.UI.toast(res.error); return; }
+        st.zoning = res;
+        root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+        st.stepDone.zoning = true;
+        ctxApi.setViewMode('zones');
+        renderTabZoning(host, ctxApi);
+        root.WL.UI.toast(`Zoning complete: ${res.zoneCount} OZ, ${res.dmaCount} DMAs`);
+      });
     });
     host.querySelector('#t4ExpZoneDxf').addEventListener('click', () => {
       const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: false });

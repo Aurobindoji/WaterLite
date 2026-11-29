@@ -37,6 +37,8 @@
     document.getElementById('modWaterBtn').classList.toggle('active', st.module === 'water');
     document.getElementById('modSewerBtn').classList.toggle('active', st.module === 'sewer');
     document.getElementById('btnThemeTop').textContent = st.theme === 'dark' ? '☀️' : '🌙';
+    const spTh = document.getElementById('splashThemeBtn');
+    if (spTh) spTh.textContent = st.theme === 'dark' ? '☀️ Light' : '🌙 Dark';
     applyI18n();
   }
 
@@ -53,7 +55,7 @@
       hiBtn.classList.toggle('active', lang === 'hi');
       enBtn.classList.toggle('active', lang === 'en');
     }
-    if (track) track.classList.toggle('en', lang === 'en');
+    if (track) track.classList.toggle('lang-en', lang === 'en');
     updateHeader();
     renderStepTabs();
     if (root.WL.Canvas) root.WL.Canvas.render();
@@ -365,13 +367,22 @@
     document.getElementById('hudZoomIn').addEventListener('click', () => { S().view.zoom = Math.min(8, S().view.zoom * 1.25); root.WL.Canvas.render(); });
     document.getElementById('hudZoomOut').addEventListener('click', () => { S().view.zoom = Math.max(0.05, S().view.zoom * 0.8); root.WL.Canvas.render(); });
     document.getElementById('hudFitBtn').addEventListener('click', () => root.WL.Canvas.fitView());
-    document.getElementById('hudQuickSolveBtn').addEventListener('click', quickSolve);
+    document.getElementById('hudQuickSolveBtn').addEventListener('click', () => {
+      root.WL.UI.withBusy(S().lang === 'hi' ? 'हाइड्रॉलिक सॉल्वर चल रहा है…' : 'Running Hydraulic Solver…', quickSolve);
+    });
 
     // Modal close
     document.getElementById('wlModalClose').addEventListener('click', root.WL.UI.closeModal);
     document.getElementById('wlModal').addEventListener('click', (e) => { if (e.target.id === 'wlModal') root.WL.UI.closeModal(); });
 
     // v2.2 Clean Welcome Screen controls
+    const spThemeBtn = document.getElementById('splashThemeBtn');
+    if (spThemeBtn) spThemeBtn.addEventListener('click', () => {
+      S().theme = S().theme === 'dark' ? 'light' : 'dark';
+      root.WL.State.savePrefs();
+      applyThemeAndMode();
+      root.WL.Canvas.render();
+    });
     const hiSp = document.getElementById('splashLangHi');
     const enSp = document.getElementById('splashLangEn');
     if (hiSp) hiSp.addEventListener('click', () => { S().lang = 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });

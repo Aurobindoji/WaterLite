@@ -1104,6 +1104,7 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+  min-height: 196px;
   transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
 }
 
@@ -1151,6 +1152,7 @@
   line-height: 1.45;
   color: #475569;
   flex: 1;
+  min-height: 70px;
 }
 
 .splash-mode-cta {
@@ -1175,7 +1177,80 @@
   .splash-card { padding: 20px; }
 }
 
-/* v3.0 Instant Splash Reveal & Light-Card Guarantee */
+/* v3.0 Instant Splash Reveal, Fixed Width, Theme Toggle & Full Light/Dark Support for Welcome + DXF Studio */
 #homeSplash.splash-ready .splash-reveal-body { opacity: 1 !important; max-height: 900px !important; transform: none !important; }
-#homeSplash, #dxfModal .dxf-modal-card { color: #0f172a; }
-#dxfModal .dxf-modal-card { background: #ffffff; }
+.splash-card { width: 680px; max-width: 95vw; }
+.splash-theme-btn {
+  position: absolute; top: 18px; right: 20px;
+  border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a;
+  border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.splash-theme-btn:hover { border-color: #0284c7; background: #e0f2fe; }
+
+body[data-theme="dark"] .splash-overlay {
+  background: radial-gradient(circle at 22% 18%, #0f172a 0%, #0b1120 55%, #020617 100%);
+}
+body[data-theme="dark"] .splash-card {
+  background: rgba(17, 24, 39, 0.94); border-color: #334155; color: #f1f5f9;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+body[data-theme="dark"] .splash-brand { border-bottom-color: #1f2937; }
+body[data-theme="dark"] .splash-title, body[data-theme="dark"] .splash-mode-title { color: #f8fafc; }
+body[data-theme="dark"] .splash-subtitle, body[data-theme="dark"] .splash-step-label, body[data-theme="dark"] .splash-mode-desc { color: #cbd5e1; }
+body[data-theme="dark"] .splash-footer { color: #94a3b8; border-top-color: #1f2937; }
+body[data-theme="dark"] .splash-lang-track { background: #1e293b; border-color: #334155; }
+body[data-theme="dark"] .splash-lang-slider { background: #0284c7; border-color: #38bdf8; }
+body[data-theme="dark"] .splash-lang-track.lang-en .splash-lang-slider { background: #15803d; border-color: #4ade80; }
+body[data-theme="dark"] .splash-lang-btn { color: #94a3b8; }
+body[data-theme="dark"] .splash-lang-btn.active { color: #ffffff !important; }
+body[data-theme="dark"] .splash-mode-card { background: #1e293b; border-color: #334155; }
+body[data-theme="dark"] .splash-mode-card.water:hover { background: rgba(2, 132, 199, 0.18); border-color: #38bdf8; }
+body[data-theme="dark"] .splash-mode-card.sewer:hover { background: rgba(22, 163, 74, 0.18); border-color: #4ade80; }
+body[data-theme="dark"] .splash-theme-btn { background: #1e293b; border-color: #334155; color: #f1f5f9; }
+
+/* DXF Studio Header, Footer Alignment & Crisp Light/Dark Theme Contrast */
+#dxfModal .dxf-modal-card {
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  padding: 12px 16px; display: flex; flex-direction: column; gap: 8px;
+}
+#dxfModal .modal-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding-bottom: 8px; border-bottom: 1px solid var(--border-soft);
+}
+#dxfModal .modal-header h3 { margin: 0; font-size: 14px; font-weight: 800; color: var(--text); }
+#dxfModal .icon-btn, #dxfModal .btn-ghost {
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+#dxfModal .icon-btn:hover, #dxfModal .btn-ghost:hover { border-color: var(--accent); background: var(--accent-soft); }
+#dxfModal .modal-footer {
+  display: flex; justify-content: flex-end; align-items: center; gap: 8px;
+  padding-top: 8px; border-top: 1px solid var(--border-soft); margin-top: auto;
+}
+#dxfModal .modal-footer.dxf-footer-between { justify-content: space-between; }
+#dxfModal .dxf-export-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+#dxfModal .dxf-file-bar, #dxfModal .dxf-color-bar, #dxfModal .dxf-rescue-bar,
+#dxfModal .dxf-options-grid, #dxfModal .dxf-checks-row, #dxfModal .dxf-layer-table-wrap,
+#dxfModal .dxf-preview-table-wrap, #dxfModal .dxf-kpi, #dxfModal .dxf-qa-box, #dxfModal .dxf-fix-box {
+  background: var(--surface-2); color: var(--text); border-color: var(--border);
+}
+#dxfModal table th { background: var(--surface-3); color: var(--text); }
+#dxfModal table td { color: var(--text); border-bottom-color: var(--border-soft); }
+#dxfModal .dxf-sample-txt, #dxfModal .dxf-file-meta, #dxfModal label, #dxfModal .dxf-color-lbl, #dxfModal .dxf-rescue-lbl {
+  color: var(--text-muted);
+}
+#dxfModal .dxf-color-chip, #dxfModal .dxf-preset-btn, #dxfModal .dxf-ptab {
+  background: var(--surface); color: var(--text); border-color: var(--border);
+}
+#dxfModal .dxf-color-chip.active, #dxfModal .dxf-preset-btn.active, #dxfModal .dxf-ptab.active {
+  background: var(--accent); color: #ffffff; border-color: var(--accent);
+}
+#dxfModal .dxf-map-box { background: var(--canvas-bg); border-color: var(--border); }
+#dxfModal .dxf-map-badge, #dxfModal .dxf-map-toolbar {
+  background: var(--surface); color: var(--text); border-color: var(--border);
+}
+#dxfModal .dxf-map-toolbar button { color: var(--text); }
+#dxfModal .dxf-map-toolbar button:hover { background: var(--accent-soft); }
+#dxfModal .dxf-qa-box.found { background: var(--ok-soft); border-color: #86efac; color: var(--text); }
+#dxfModal .dxf-qa-box.missing { background: var(--warn-soft); border-color: #fcd34d; color: var(--text); }
+#dxfModal .dxf-checks-row input[type="checkbox"], #dxfModal table input[type="checkbox"] { width: auto; }

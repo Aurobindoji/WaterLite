@@ -15,6 +15,7 @@
   const tileCache = new Map();
   let canvas, ctx, stageEl, legendEl, coordsEl, hintEl;
   let isPanning = false, dragNode = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
+  let mouseWorld = { x: 0, y: 0 }, mouseInCanvas = false;
 
   function S() { return root.WL.State.store; }
   function Sp() { return root.WL.Spatial; }
@@ -82,56 +83,112 @@
   }
 
   function tileUrlFor(bg, z, x, y) {
-    if (bg === 'osm') return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-    if (bg === 'esri_sat') return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
-    if (bg === 'google_hybrid') return `https://mt1.google.com/vt/lyrs=y&x=${x}&y=${y}&z=${z}`;
     if (bg === 'custom' && S().display.customMapUrl) {
       return S().display.customMapUrl.replace('{z}', z).replace('{x}', x).replace('{y}', y);
     }
+    const Geo = root.WaterLiteGeo;
+    const bm = Geo && Geo.BASEMAPS && Geo.BASEMAPS[bg];
+    if (bm && bm.url) {
+      return bm.url.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+    }
     return null;
+  }
+
+  function loadTileImage(key, url) {
+    const entry = { img: null, loading: true, failed: false };
+    tileCache.set(key, entry);
+    const hasTauri = typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+    if (hasTauri && S().display.bgMap !== 'custom') {
+      window.__TAURI__.core.invoke('fetch_tile_bytes', { url }).then((resp) => {
+        if (resp && resp.ok && resp.bytes) {
+          const blob = new Blob([new Uint8Array(resp.bytes)], { type: resp.mime || 'image/png' });
+          const blobUrl = URL.createObjectURL(blob);
+          const im = new Image();
+          im.onload = () => { entry.img = im; entry.loading = false; render(); };
+          im.onerror = () => { entry.failed = true; entry.loading = false; };
+          im.src = blobUrl;
+        } else {
+          // Fallback to direct image load
+          const im = new Image();
+          im.onload = () => { entry.img = im; entry.loading = false; render(); };
+          im.onerror = () => { entry.failed = true; entry.loading = false; };
+          im.src = url;
+        }
+      }).catch(() => {
+        const im = new Image();
+        im.onload = () => { entry.img = im; entry.loading = false; render(); };
+        im.onerror = () => { entry.failed = true; entry.loading = false; };
+        im.src = url;
+      });
+    } else {
+      const im = new Image();
+      im.onload = () => { entry.img = im; entry.loading = false; render(); };
+      im.onerror = () => { entry.failed = true; entry.loading = false; };
+      im.src = url;
+    }
+  }
+
+  function ensureNetworkGeo(net) {
+    if (!net || !root.WaterLiteGeo) return null;
+    if (net.geo && net.geo.enabled) return net.geo;
+    if (net.georef && net.georef.enabled && net.georef.metersPerCanvasPx) {
+      net.geo = net.georef;
+      return net.geo;
+    }
+    net.geo = root.WaterLiteGeo.createDefaultGeo(net);
+    return net.geo;
   }
 
   function drawBasemap(w, h) {
     const bg = S().display.bgMap;
     const net = S().network;
-    if (!bg || bg === 'none' || !net || !net.georef || !net.georef.enabled || !root.WaterLiteGeo) return;
+    if (!bg || bg === 'none' || !net || !root.WaterLiteGeo) return;
     const Geo = root.WaterLiteGeo;
+    const geo = ensureNetworkGeo(net);
+    if (!geo || !geo.enabled) return;
+
     const tl = screenToWorld(0, 0), br = screenToWorld(w, h);
-    const g1 = Geo.canvasToGeo(tl.x, tl.y, net.georef);
-    const g2 = Geo.canvasToGeo(br.x, br.y, net.georef);
-    if (!g1 || !g2) return;
-    const z = Math.max(12, Math.min(18, Math.round(Math.log2(S().view.zoom * 16) + 12)));
-    const lat2t = (lat) => Math.floor((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2 * Math.pow(2, z));
+    const g1 = Geo.canvasToGeo(tl.x, tl.y, geo);
+    const g2 = Geo.canvasToGeo(br.x, br.y, geo);
+    if (!g1 || !g2 || !Number.isFinite(g1.lat) || !Number.isFinite(g2.lat)) return;
+
+    const bm = Geo.BASEMAPS && Geo.BASEMAPS[bg];
+    const maxZ = (bm && bm.maxZoom) || 19;
+    const mPerScreenPx = (geo.metersPerCanvasPx || 1) / Math.max(1e-4, S().view.zoom);
+    const latCos = Math.max(0.2, Math.cos(((g1.lat + g2.lat) * 0.5 * Math.PI) / 180));
+    const zFloat = Math.log2((156543.03392 * latCos) / Math.max(0.05, mPerScreenPx));
+    const z = Math.max(10, Math.min(maxZ, Math.round(zFloat)));
+
+    const lat2t = (lat) => {
+      const cl = Math.max(-85, Math.min(85, lat));
+      return Math.floor((1 - Math.log(Math.tan((cl * Math.PI) / 180) + 1 / Math.cos((cl * Math.PI) / 180)) / Math.PI) / 2 * Math.pow(2, z));
+    };
     const lng2t = (lng) => Math.floor(((lng + 180) / 360) * Math.pow(2, z));
-    const tx0 = Math.min(lng2t(g1.lng), lng2t(g2.lng)), tx1 = Math.max(lng2t(g1.lng), lng2t(g2.lng));
-    const ty0 = Math.min(lat2t(g1.lat), lat2t(g2.lat)), ty1 = Math.max(lat2t(g1.lat), lat2t(g2.lat));
-    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 42) return;
+    const nPow = Math.pow(2, z);
+    const tx0 = Math.max(0, Math.min(nPow - 1, Math.min(lng2t(g1.lng), lng2t(g2.lng))));
+    const tx1 = Math.max(0, Math.min(nPow - 1, Math.max(lng2t(g1.lng), lng2t(g2.lng))));
+    const ty0 = Math.max(0, Math.min(nPow - 1, Math.min(lat2t(g1.lat), lat2t(g2.lat))));
+    const ty1 = Math.max(0, Math.min(nPow - 1, Math.max(lat2t(g1.lat), lat2t(g2.lat))));
+    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 64) return;
 
     ctx.save();
-    ctx.globalAlpha = S().display.mapOpacity ?? 0.75;
+    ctx.globalAlpha = S().display.mapOpacity ?? 0.82;
     for (let tx = tx0; tx <= tx1; tx++) {
       for (let ty = ty0; ty <= ty1; ty++) {
         const key = `${bg}/${z}/${tx}/${ty}`;
-        let img = tileCache.get(key);
-        if (!img && !S().display.offlineOnly) {
+        let entry = tileCache.get(key);
+        if (!entry && !S().display.offlineOnly) {
           const url = tileUrlFor(bg, z, tx, ty);
-          if (url) {
-            img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = () => render();
-            img.src = url;
-            tileCache.set(key, img);
-          }
+          if (url) loadTileImage(key, url);
         }
-        if (img && img.complete && img.naturalWidth > 0) {
-          const nPow = Math.pow(2, z);
+        if (entry && entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
           const lngA = (tx / nPow) * 360 - 180, lngB = ((tx + 1) / nPow) * 360 - 180;
           const latA = (Math.atan(Math.sinh(Math.PI * (1 - (2 * ty) / nPow))) * 180) / Math.PI;
           const latB = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (ty + 1)) / nPow))) * 180) / Math.PI;
-          const cA = Geo.geoToCanvas(latA, lngA, net.georef);
-          const cB = Geo.geoToCanvas(latB, lngB, net.georef);
+          const cA = Geo.geoToCanvas(latA, lngA, geo);
+          const cB = Geo.geoToCanvas(latB, lngB, geo);
           const pA = worldToScreen(cA.x, cA.y), pB = worldToScreen(cB.x, cB.y);
-          ctx.drawImage(img, Math.min(pA.x, pB.x), Math.min(pA.y, pB.y), Math.abs(pB.x - pA.x) + 1, Math.abs(pB.y - pA.y) + 1);
+          ctx.drawImage(entry.img, Math.min(pA.x, pB.x), Math.min(pA.y, pB.y), Math.abs(pB.x - pA.x) + 1, Math.abs(pB.y - pA.y) + 1);
         }
       }
     }
@@ -387,15 +444,105 @@
       ctx.font = 'bold 10px Consolas'; ctx.fillText(`GL ${sp.gl}`, p.x + 5, p.y + 3);
     });
 
-    // 8. In-progress multi-point drawing / lasso polygon
+    // 8. Live Dotted Rubber-Band Preview & Active-Tool Reticle (Lasso, Road, Barrier, Zone Loop, Pipe, etc.)
+    const isPolyTool = ['lasso', 'ward', 'boundary', 'zonePoly'].includes(st.tool);
+    const isLineTool = ['road', 'barrier', 'crossing'].includes(st.tool);
+    const isLinkTool = ['pipe', 'connect', 'pump', 'valve'].includes(st.tool);
+    const toolColor = (st.tool === 'lasso' || st.tool === 'barrier' || st.tool === 'delete') ? '#ef4444'
+      : st.tool === 'ward' ? '#22c55e'
+      : st.tool === 'crossing' ? '#a855f7'
+      : '#38bdf8';
+
     if (st.pendingPts && st.pendingPts.length) {
+      const screenPts = st.pendingPts.map((pt) => worldToScreen(pt.x, pt.y));
+      const curScr = mouseInCanvas ? worldToScreen(mouseWorld.x, mouseWorld.y) : null;
+
+      // Translucent polygon preview fill for lasso / ward / boundary / zonePoly
+      if (isPolyTool && screenPts.length >= 2) {
+        ctx.beginPath();
+        screenPts.forEach((s, i) => { if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
+        if (curScr) ctx.lineTo(curScr.x, curScr.y);
+        ctx.closePath();
+        ctx.fillStyle = st.tool === 'lasso' ? 'rgba(239,68,68,0.14)' : 'rgba(56,189,248,0.12)';
+        ctx.fill();
+      }
+
+      // Clicked polyline segments
       ctx.beginPath();
-      st.pendingPts.forEach((pt, i) => {
-        const s = worldToScreen(pt.x, pt.y);
-        if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y);
+      screenPts.forEach((s, i) => { if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
+      ctx.strokeStyle = toolColor;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+
+      // Live dotted rubber-band line from last clicked point to cursor in mid-air!
+      if (curScr) {
+        const lastS = screenPts[screenPts.length - 1];
+        ctx.beginPath();
+        ctx.moveTo(lastS.x, lastS.y);
+        ctx.lineTo(curScr.x, curScr.y);
+        if (isPolyTool && screenPts.length >= 2) {
+          ctx.lineTo(screenPts[0].x, screenPts[0].y);
+        }
+        ctx.strokeStyle = toolColor;
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([3, 4]);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Draw crisp vertex handles
+      screenPts.forEach((s, idx) => {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, idx === 0 ? 4.5 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = idx === 0 ? '#facc15' : toolColor;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
       });
-      ctx.strokeStyle = st.tool === 'lasso' ? '#ef4444' : '#0284c7';
-      ctx.lineWidth = 2.2; ctx.setLineDash([5, 3]); ctx.stroke(); ctx.setLineDash([]);
+    } else if (isLinkTool && st.pendingFrom && mouseInCanvas) {
+      const fromNd = nodeMap.get(st.pendingFrom);
+      if (fromNd) {
+        const pA = worldToScreen(fromNd.x, fromNd.y);
+        const pB = worldToScreen(mouseWorld.x, mouseWorld.y);
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.lineTo(pB.x, pB.y);
+        ctx.strokeStyle = toolColor;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    // Active-Tool Glowing Reticle Ring at Cursor so user ALWAYS knows a tool is armed!
+    if (st.tool !== 'select' && mouseInCanvas) {
+      const cs = worldToScreen(mouseWorld.x, mouseWorld.y);
+      ctx.save();
+      ctx.strokeStyle = toolColor;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cs.x, cs.y, 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cs.x - 14, cs.y); ctx.lineTo(cs.x - 5, cs.y);
+      ctx.moveTo(cs.x + 5, cs.y);  ctx.lineTo(cs.x + 14, cs.y);
+      ctx.moveTo(cs.x, cs.y - 14); ctx.lineTo(cs.x, cs.y - 5);
+      ctx.moveTo(cs.x, cs.y + 5);  ctx.lineTo(cs.x, cs.y + 14);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Update Canvas CSS cursor to match active tool (never plain arrow when tool is active!)
+    if (canvas) {
+      if (isPanning) canvas.style.cursor = 'grabbing';
+      else if (st.tool === 'select') canvas.style.cursor = 'default';
+      else if (st.tool === 'delete') canvas.style.cursor = 'not-allowed';
+      else if (isPolyTool || isLineTool || isLinkTool || ['junction', 'source', 'spot', 'merge', 'split', 'pickExtraLoad', 'pickFireNode'].includes(st.tool)) {
+        canvas.style.cursor = 'crosshair';
+      }
     }
 
     updateLegend();
@@ -601,15 +748,18 @@
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+      const inside = sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height;
+      mouseInCanvas = inside;
       const w = screenToWorld(sx, sy);
+      mouseWorld = w;
       if (coordsEl) coordsEl.textContent = `X: ${w.x.toFixed(1)}, Y: ${w.y.toFixed(1)} • ${Math.round(S().view.zoom * 100)}%`;
 
       if (hintEl) {
-        if (S().tool !== 'select' && sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height) {
+        if (S().tool !== 'select' && inside) {
           const multi = ['road', 'barrier', 'boundary', 'ward', 'zonePoly', 'lasso'].includes(S().tool);
-          hintEl.textContent = multi ? `Tool: ${S().tool} (Click pts • Double-click to finish)` : `Tool: ${S().tool}`;
-          hintEl.style.left = (e.clientX + 14) + 'px';
-          hintEl.style.top = (e.clientY + 14) + 'px';
+          hintEl.textContent = multi ? `Tool: ${S().tool} (Click pts • Double-click to finish • Esc cancel)` : `Tool: ${S().tool} (Esc to cancel)`;
+          hintEl.style.left = (e.clientX + 16) + 'px';
+          hintEl.style.top = (e.clientY + 16) + 'px';
           hintEl.classList.remove('hidden');
         } else {
           hintEl.classList.add('hidden');
@@ -626,7 +776,18 @@
         S().view.x = e.clientX - panStart.x;
         S().view.y = e.clientY - panStart.y;
         render();
+        return;
       }
+      // Live dotted rubber-band & active tool reticle update!
+      if (S().tool !== 'select' && inside) {
+        render();
+      }
+    });
+
+    canvas.addEventListener('mouseleave', () => {
+      mouseInCanvas = false;
+      if (hintEl) hintEl.classList.add('hidden');
+      if (S().tool !== 'select') render();
     });
 
     window.addEventListener('mouseup', () => {

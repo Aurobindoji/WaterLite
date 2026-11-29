@@ -70,12 +70,50 @@
     return String(s || 'waterlite').toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'waterlite';
   }
 
+  function showBusy(msg, sub) {
+    const ov = typeof document !== 'undefined' && document.getElementById('busyOverlay');
+    const tx = typeof document !== 'undefined' && document.getElementById('busyText');
+    const sb = typeof document !== 'undefined' && document.getElementById('busySub');
+    if (tx) tx.textContent = msg || 'Processing…';
+    if (sb) sb.textContent = sub || '';
+    if (ov) ov.classList.remove('hidden');
+  }
+
+  function hideBusy() {
+    const ov = typeof document !== 'undefined' && document.getElementById('busyOverlay');
+    if (ov) ov.classList.add('hidden');
+  }
+
+  // Ensures browser paints the centered blurred spinner BEFORE running heavy sync/async computation
+  function withBusy(msg, fn, sub) {
+    showBusy(msg, sub);
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => {
+        setTimeout(async () => {
+          try {
+            const res = await fn();
+            resolve(res);
+          } catch (err) {
+            console.error('[WL Busy]', err);
+            toast(`Error: ${err && err.message ? err.message : err}`);
+            resolve(null);
+          } finally {
+            hideBusy();
+          }
+        }, 24);
+      });
+    });
+  }
+
   return {
     toast,
     downloadText,
     downloadBytes,
     openModal,
     closeModal,
-    safeSlug
+    safeSlug,
+    showBusy,
+    hideBusy,
+    withBusy
   };
 });

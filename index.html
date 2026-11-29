@@ -139,12 +139,16 @@
             <button id="viewZonesBtn" data-i18n="viewZones">ज़ोन</button>
             <button id="viewDesignBtn" class="active" data-i18n="viewDesign">डिज़ाइन</button>
           </div>
-          <select id="bgMapSelect" style="width:128px" title="Basemap Layer">
-            <option value="none">Map: Grid</option>
-            <option value="osm">OSM Street</option>
+          <select id="bgMapSelect" style="width:150px" title="Basemap Layer">
+            <option value="none">Off (CAD Grid)</option>
+            <option value="osm">OpenStreetMap (OSM)</option>
+            <option value="carto">CartoDB Light</option>
+            <option value="opentopo">OpenTopoMap (Terrain)</option>
             <option value="esri_sat">Esri Satellite</option>
-            <option value="google_hybrid">Google Hybrid</option>
-            <option value="custom">Custom URL</option>
+            <option value="gmap_road">Google Maps (Road)</option>
+            <option value="gmap_sat">Google Satellite</option>
+            <option value="gmap_hybrid">Google Hybrid (Sat+Lbl)</option>
+            <option value="custom">Custom XYZ URL</option>
           </select>
           <button id="hudGeorefBtn" class="btn-tiny adv-only">🌐 Georef</button>
           <button id="hudOfflineBtn" class="btn-tiny adv-only">📡 Offline</button>
@@ -205,6 +209,7 @@
     <div class="splash-ripple r1"></div>
     <div class="splash-ripple r2"></div>
     <div class="splash-card">
+      <button type="button" id="splashThemeBtn" class="splash-theme-btn" title="Light / Dark Theme">🌙 Dark</button>
       <div class="splash-brand">
         <div class="splash-logo-wrap">
           <svg class="splash-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -435,9 +440,16 @@
   </div>
 
 
-  <!-- Cursor-Following Tool Hint & Toast -->
+  <!-- Cursor-Following Tool Hint, Toast & Centered Blurred Processing Overlay -->
   <div id="cursorHint" class="cursor-hint hidden"></div>
   <div id="toastBar" class="toast-bar hidden"></div>
+  <div id="busyOverlay" class="busy-overlay hidden" role="status" aria-live="polite">
+    <div class="busy-card">
+      <div class="busy-spinner"></div>
+      <div id="busyText" class="busy-text">प्रोसेस हो रहा है…</div>
+      <div id="busySub" class="busy-sub">कृपया प्रतीक्षा करें</div>
+    </div>
+  </div>
 
   <!-- Hidden File Inputs -->
   <input id="fileInpOpen" type="file" accept=".inp" hidden />

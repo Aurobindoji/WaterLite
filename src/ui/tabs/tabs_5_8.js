@@ -58,16 +58,18 @@
           </div>` : ''}`;
 
       host.querySelector('#t5RunSewerDes').addEventListener('click', () => {
-        root.WL.State.snapshotNetwork();
-        const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
-        if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
-        st.design = res;
-        st.results = res.results;
-        st.stepDone.design = true;
-        ctxApi.setViewMode('design');
-        ctxApi.renderCanvasAndDrawer();
-        renderTabDesign(host, ctxApi);
-        root.WL.UI.toast(`Sewer Design OK: Max Depth ${res.maxDepthM}m`);
+        root.WL.UI.withBusy(isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन चल रहा है…' : 'Running Gravity Sewer Auto-Design…', () => {
+          root.WL.State.snapshotNetwork();
+          const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
+          if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
+          st.design = res;
+          st.results = res.results;
+          st.stepDone.design = true;
+          ctxApi.setViewMode('design');
+          ctxApi.renderCanvasAndDrawer();
+          renderTabDesign(host, ctxApi);
+          root.WL.UI.toast(`Sewer Design OK: Max Depth ${res.maxDepthM}m`);
+        });
       });
       host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
       host.querySelector('#t5SwPlanDxf').addEventListener('click', () => {
@@ -132,16 +134,18 @@
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
 
     host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
-      root.WL.State.snapshotNetwork();
-      const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, st.population.lastForecast);
-      if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
-      st.design = res;
-      st.results = res.results;
-      st.stepDone.design = true;
-      ctxApi.setViewMode('design');
-      ctxApi.renderCanvasAndDrawer();
-      renderTabDesign(host, ctxApi);
-      root.WL.UI.toast(`Design Done: +${res.upsized} upsized, -${res.downsized} economised`);
+      root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', () => {
+        root.WL.State.snapshotNetwork();
+        const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, st.population.lastForecast);
+        if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
+        st.design = res;
+        st.results = res.results;
+        st.stepDone.design = true;
+        ctxApi.setViewMode('design');
+        ctxApi.renderCanvasAndDrawer();
+        renderTabDesign(host, ctxApi);
+        root.WL.UI.toast(`Design Done: +${res.upsized} upsized, -${res.downsized} economised`);
+      });
     });
     host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
 
@@ -226,22 +230,24 @@
     const cl = host.querySelector('#t6ClearLoads'); if (cl) cl.addEventListener('click', () => { sim.extraLoads = []; sim.fireNodes = []; renderTabSimulation(host, ctxApi); });
 
     host.querySelector('#t6RunSim').addEventListener('click', () => {
-      const pf = st.population.lastForecast;
-      const scale = sim.stage === 'base' ? (pf ? pf.designPopBase / pf.designPopUlt : 0.65) : sim.stage === 'inter' ? (pf ? pf.designPopInter / pf.designPopUlt : 0.82) : 1.0;
-      const res = root.WL.WaterSim.runSimulation(st.network, {
-        mode: sim.mode, stageScale: scale, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
-        epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
-        extraLoads: sim.extraLoads, fireNodes: sim.fireNodes
+      root.WL.UI.withBusy(isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / EPS) चल रहा है…' : 'Running Hydraulic Simulation (SSA / EPS)…', () => {
+        const pf = st.population.lastForecast;
+        const scale = sim.stage === 'base' ? (pf ? pf.designPopBase / pf.designPopUlt : 0.65) : sim.stage === 'inter' ? (pf ? pf.designPopInter / pf.designPopUlt : 0.82) : 1.0;
+        const res = root.WL.WaterSim.runSimulation(st.network, {
+          mode: sim.mode, stageScale: scale, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
+          epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
+          extraLoads: sim.extraLoads, fireNodes: sim.fireNodes
+        });
+        if (!res.ok) { root.WL.UI.toast(res.error || 'Simulation error'); return; }
+        sim.lastRun = res;
+        sim.currentHour = 0;
+        st.results = res.steps[0].res;
+        st.stepDone.simulation = true;
+        ctxApi.setViewMode('design');
+        ctxApi.renderCanvasAndDrawer();
+        renderTabSimulation(host, ctxApi);
+        root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))`);
       });
-      if (!res.ok) { root.WL.UI.toast(res.error || 'Simulation error'); return; }
-      sim.lastRun = res;
-      sim.currentHour = 0;
-      st.results = res.steps[0].res;
-      st.stepDone.simulation = true;
-      ctxApi.setViewMode('design');
-      ctxApi.renderCanvasAndDrawer();
-      renderTabSimulation(host, ctxApi);
-      root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))`);
     });
 
     const slider = host.querySelector('#t6Slider');
