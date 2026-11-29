@@ -16,49 +16,112 @@
 
   function openDxfStudio(ctxApi) {
     const isHi = S().lang === 'hi';
+    let lastParsedDxf = null;
+    let lastFileName = 'imported.dxf';
+
     const body = root.WL.UI.openModal(
-      isHi ? '📐 AutoCAD DXF इम्पोर्ट स्टूडियो (Messy DXF Rescue Engine)' : '📐 AutoCAD DXF Import Studio',
+      isHi ? '📐 AutoCAD DXF इम्पोर्ट स्टूडियो (100% Read-Only Rescue Engine)' : '📐 AutoCAD DXF Import Studio (100% Read-Only Rescue Engine)',
       `<div class="field-row">
          <input id="mDxfFile" type="file" accept=".dxf" style="flex:1"/>
-         <label style="font-size:11px">Weld (m): <input id="mDxfWeld" type="number" value="0.5" step="0.1" style="width:58px"/></label>
-         <label style="font-size:11px"><input id="mDxfTSplit" type="checkbox" checked style="width:auto"/> T/X Split</label>
+         <label style="font-size:11px">Snap (m): <input id="mDxfWeld" type="number" value="0.5" step="0.1" style="width:54px"/></label>
+         <label style="font-size:11px">Bridge (m): <input id="mDxfBridge" type="number" value="0" step="1" style="width:50px"/></label>
+         <label style="font-size:11px"><input id="mDxfTSplit" type="checkbox" checked style="width:auto"/> T-Split</label>
+         <label style="font-size:11px"><input id="mDxfXSplit" type="checkbox" style="width:auto"/> X-Split</label>
+         <label style="font-size:11px"><input id="mDxfBoxFilt" type="checkbox" style="width:auto"/> Filter Boxes</label>
        </div>
-       <div id="mDxfInfo" class="callout">${isHi ? 'कोई भी AutoCAD .DXF फ़ाइल चुनें — सभी लेयर्स व लाइन्स स्वतः पार्स होंगी।' : 'Choose any AutoCAD .DXF file — layers, lines, polylines & GL texts are parsed automatically.'}</div>`,
+       <div id="mDxfInfo" class="callout">${isHi ? 'कोई भी AutoCAD .DXF फ़ाइल चुनें — WaterLite मूल फ़ाइल को केवल पढ़ता है (Read-Only), कभी बदलता या करप्ट नहीं करता।' : 'Choose any AutoCAD .DXF file — WaterLite reads it strictly Read-Only in memory and never modifies your original drawing.'}</div>
+       <div id="mDxfLayersBox" class="tbl-wrap" style="max-height:260px;display:none"></div>`,
       [
         { label: isHi ? 'बंद करें' : 'Close', cls: 'btn', onClick: root.WL.UI.closeModal },
         {
           label: isHi ? 'नेटवर्क इम्पोर्ट करें' : 'Import Network', cls: 'btn-primary',
           onClick: () => {
-            if (!lastParsedDxf) { root.WL.UI.toast('Select a .DXF file first'); return; }
-            const built = root.WaterLiteDxfImporter.buildNetworkFromDxf(lastParsedDxf, {
-              weldTol: Number(body.querySelector('#mDxfWeld').value) || 0.5,
-              splitIntersections: body.querySelector('#mDxfTSplit').checked,
-              isSewer: S().module === 'sewer'
+            if (!lastParsedDxf) { root.WL.UI.toast(isHi ? 'पहले कोई .DXF फ़ाइल चुनें' : 'Select a .DXF file first'); return; }
+            const DXF = root.WaterLiteDXF;
+            if (!DXF || !DXF.buildNetworkFromDXF) { root.WL.UI.toast('DXF engine unavailable'); return; }
+            const pipeLayers = Array.from(body.querySelectorAll('input[data-dl-pipe]:checked')).map((c) => c.getAttribute('data-dl-pipe'));
+            const nodeLayers = Array.from(body.querySelectorAll('input[data-dl-node]:checked')).map((c) => c.getAttribute('data-dl-node'));
+            const levelLayers = Array.from(body.querySelectorAll('input[data-dl-lvl]:checked')).map((c) => c.getAttribute('data-dl-lvl'));
+
+            const extracted = DXF.buildNetworkFromDXF(lastParsedDxf, {
+              pipeLayers: pipeLayers.length ? pipeLayers : undefined,
+              nodeLayers: nodeLayers.length ? nodeLayers : undefined,
+              levelLayers: levelLayers.length ? levelLayers : undefined,
+              snapTol: Number(body.querySelector('#mDxfWeld').value) || 0.5,
+              bridgeGapTol: Number(body.querySelector('#mDxfBridge').value) || 0,
+              splitTJunctions: body.querySelector('#mDxfTSplit').checked,
+              splitXCrossings: body.querySelector('#mDxfXSplit').checked,
+              filterClosedBoxes: body.querySelector('#mDxfBoxFilt').checked,
+              explodeBlocks: 'auto'
             });
-            if (built && built.nodes && built.nodes.length) {
+            if (!extracted || !extracted.ok) {
+              body.querySelector('#mDxfInfo').innerHTML = `<span style="color:var(--err)"><b>DXF Error:</b> ${esc((extracted && extracted.error) || 'No valid pipes extracted — check Pipe layer checkboxes.')}</span>`;
+              return;
+            }
+            const converted = DXF.toWaterLiteNetwork(extracted, {
+              name: lastFileName.replace(/\.dxf$/i, ''),
+              autoAssignSource: true
+            });
+            const builtNet = converted && converted.network;
+            if (builtNet && builtNet.nodes && builtNet.nodes.length) {
               root.WL.State.snapshotNetwork();
-              S().network = root.WL.State.ensureNetworkArrays(built);
+              S().network = root.WL.State.ensureNetworkArrays(builtNet);
+              S().projectName = builtNet.name || S().projectName;
+              S().zoning = null; S().design = null; S().selected = null;
               root.WL.UI.closeModal();
               ctxApi.fullRefresh(true);
-              root.WL.UI.toast(`Imported DXF: ${built.nodes.length} nodes, ${built.links.length} pipes`);
+              root.WL.UI.toast(isHi
+                ? `DXF इम्पोर्ट सफल: ${builtNet.nodes.length} नोड्स, ${builtNet.links.length} पाइप`
+                : `Imported DXF: ${builtNet.nodes.length} nodes, ${builtNet.links.length} pipes`);
+            } else {
+              root.WL.UI.toast('No nodes found in selected DXF layers');
             }
           }
         }
       ]
     );
-    let lastParsedDxf = null;
+
     body.querySelector('#mDxfFile').addEventListener('change', (ev) => {
       const f = ev.target.files && ev.target.files[0];
       if (!f) return;
+      lastFileName = f.name;
+      const infoEl = body.querySelector('#mDxfInfo');
+      const lyrBox = body.querySelector('#mDxfLayersBox');
+      infoEl.textContent = isHi ? `${f.name} पढ़ा जा रहा है…` : `Reading ${f.name}…`;
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          lastParsedDxf = root.WaterLiteDxfImporter.parseDxfString(String(reader.result || ''));
-          const lc = (lastParsedDxf.layers || []).length;
-          const ec = (lastParsedDxf.segments || []).length;
-          body.querySelector('#mDxfInfo').innerHTML = `<b>${esc(f.name)}</b> parsed: <b>${lc}</b> layers, <b>${ec}</b> segments, <b>${(lastParsedDxf.texts || []).length}</b> texts. Click "Import Network" below!`;
+          const DXF = root.WaterLiteDXF;
+          if (!DXF || !DXF.parseDXF) throw new Error('WaterLiteDXF module not loaded');
+          const text = String(reader.result || '');
+          if (text.startsWith('AutoCAD Binary DXF') || text.startsWith('AC10')) {
+            throw new Error(isHi ? 'यह Binary DXF / DWG फ़ाइल है — कृपया AutoCAD में ASCII DXF के रूप में Save As करें।' : 'Binary DXF/DWG detected — please Save As ASCII DXF in AutoCAD.');
+          }
+          lastParsedDxf = DXF.parseDXF(text, f.name);
+          const layers = lastParsedDxf.layers || [];
+          const totalLines = (lastParsedDxf.raw && lastParsedDxf.raw.lines ? lastParsedDxf.raw.lines.length : 0);
+          const totalTexts = (lastParsedDxf.raw && lastParsedDxf.raw.texts ? lastParsedDxf.raw.texts.length : 0);
+          infoEl.innerHTML = `<b>${esc(f.name)}</b>: <b>${layers.length}</b> layers • <b>${totalLines.toLocaleString()}</b> lines/polylines • <b>${totalTexts.toLocaleString()}</b> texts (Scale: ${lastParsedDxf.suggestedScale || 1}). ${isHi ? 'नीचे लेयर्स जाँचें और "नेटवर्क इम्पोर्ट करें" दबाएँ।' : 'Verify layers below and click "Import Network".'}`;
+
+          const rows = layers.slice(0, 120).map((ly) => {
+            const pChk = ly.suggestedRole === 'pipe' || (ly.lines > 0 && layers.length <= 3) ? 'checked' : '';
+            const nChk = ly.suggestedRole === 'node' ? 'checked' : '';
+            const tChk = ly.suggestedRole === 'level' || ly.texts > 0 ? 'checked' : '';
+            return `<tr>
+              <td><b>${esc(ly.name)}</b></td>
+              <td>${ly.lines || 0}</td>
+              <td>${ly.points || 0}</td>
+              <td>${ly.texts || 0}</td>
+              <td><input type="checkbox" data-dl-pipe="${esc(ly.name)}" ${pChk} style="width:auto"/></td>
+              <td><input type="checkbox" data-dl-node="${esc(ly.name)}" ${nChk} style="width:auto"/></td>
+              <td><input type="checkbox" data-dl-lvl="${esc(ly.name)}" ${tChk} style="width:auto"/></td>
+            </tr>`;
+          }).join('');
+          lyrBox.innerHTML = `<table class="wl-tbl"><thead><tr><th>Layer</th><th>Lines</th><th>Pts</th><th>Texts</th><th>Pipe</th><th>Node</th><th>GL/Txt</th></tr></thead><tbody>${rows}</tbody></table>`;
+          lyrBox.style.display = 'block';
         } catch (err) {
-          body.querySelector('#mDxfInfo').textContent = `DXF parse error: ${err.message}`;
+          lastParsedDxf = null;
+          infoEl.innerHTML = `<span style="color:var(--err)">DXF parse error: ${esc(err.message)}</span>`;
         }
       };
       reader.readAsText(f);

@@ -13,6 +13,7 @@ const I18n = require('../src/core/i18n.js');
 
 const Xlsx = require('../src/io/xlsx_builder.js');
 const Kml = require('../src/io/kml_io.js');
+const DxfParser = require('../src/io/dxf_parser.js');
 const DxfWriter = require('../src/io/dxf_writer.js');
 const Epanet = require('../src/io/epanet_io.js');
 
@@ -149,6 +150,15 @@ const parsedKml = Kml.parseKML(kmz);
 assert(parsedKml.ok && parsedKml.count >= 5, `KMZ round-trip parsed ${parsedKml.count} placemarks`);
 const planDxf = DxfWriter.exportPlanDXF(wNet, wd.results, { isSewer: false });
 assert(planDxf.includes('W_PIPE_') && planDxf.includes('EOF'), 'Size-layered Water Plan DXF valid');
+const parsedDxf = DxfParser.parseDXF(planDxf, 'test_plan.dxf');
+assert(parsedDxf && parsedDxf.layers.length >= 2, 'WaterLiteDXF.parseDXF parses exported DXF cleanly');
+const extractedDxf = DxfParser.buildNetworkFromDXF(parsedDxf, {
+  pipeLayers: parsedDxf.layers.filter((l) => l.name.startsWith('W_PIPE_')).map((l) => l.name),
+  snapTol: 1.0
+});
+assert(extractedDxf.ok && extractedDxf.nodes.length >= 4 && extractedDxf.links.length >= 4, 'WaterLiteDXF.buildNetworkFromDXF extracts full network');
+const convDxf = DxfParser.toWaterLiteNetwork(extractedDxf, { name: 'Roundtrip DXF' });
+assert(convDxf.network && convDxf.network.nodes.length >= 4, 'WaterLiteDXF.toWaterLiteNetwork converts cleanly');
 const lsec = DxfWriter.extractTrunkProfile(sNet, sDes.results, { isSewer: true, vExag: 10 });
 assert(lsec.ok && DxfWriter.exportLSectionDXF(lsec).includes('LSEC_PIPE'), 'Sewer L-Section DXF valid');
 const inpTxt = Epanet.exportToEPANET(wNet, State.defaultDrawOffPattern());
