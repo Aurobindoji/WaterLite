@@ -927,14 +927,17 @@
         <button id="closeCpheeoModalBtn" class="btn-icon" title="Close">✕</button>
       </div>
 
-      <!-- 6 CPHEEO Tool Tabs -->
+      <!-- 9 CPHEEO & DPR Engineering Tool Tabs -->
       <div class="cpheeo-tabs" id="cpheeoTabsBar">
         <button type="button" class="cpheeo-tab active" data-ctab="design" data-i18n="ctabDesign">📐 डिज़ाइन (Design)</button>
+        <button type="button" class="cpheeo-tab" data-ctab="population" data-i18n="ctabPopulation">👥 जनसंख्या व लोड</button>
         <button type="button" class="cpheeo-tab" data-ctab="zoning" data-i18n="ctabZoning">🗺️ ज़ोनिंग (Zoning)</button>
         <button type="button" class="cpheeo-tab" data-ctab="dma" data-i18n="ctabDma">📊 DMA व NRW</button>
         <button type="button" class="cpheeo-tab" data-ctab="cwr" data-i18n="ctabCwr">🏗️ CWR / सम्प</button>
         <button type="button" class="cpheeo-tab" data-ctab="oht" data-i18n="ctabOht">💧 OHT / ESR</button>
         <button type="button" class="cpheeo-tab" data-ctab="tubewell" data-i18n="ctabTubewell">⚙️ ट्यूबवेल (TW)</button>
+        <button type="button" class="cpheeo-tab" data-ctab="lsection" data-i18n="ctabLSection">📈 L-Section DXF</button>
+        <button type="button" class="cpheeo-tab" data-ctab="dpr" data-i18n="ctabDpr">📑 DPR एस्टिमेट</button>
       </div>
 
       <div class="cpheeo-body">
@@ -1077,6 +1080,80 @@
           </div>
           <div id="cpheeoOut_tubewell" class="cpheeo-output"></div>
         </div>
+
+        <!-- TAB 7: 6-METHOD POPULATION FORECAST & SMART NODAL LOAD ALLOCATION -->
+        <div id="cpheeoPane_population" class="cpheeo-pane hidden">
+          <div class="geo-grid-2" style="margin-bottom:8px">
+            <label><span data-i18n="cpPopCensusLbl">जनगणना डेटा (वर्ष:जनसंख्या, कॉमा से अलग)</span>
+              <input id="cpPopCensus" type="text" value="1981:28000, 1991:36500, 2001:47200, 2011:60500, 2021:76000" />
+            </label>
+            <label><span data-i18n="cpPopMethodLbl">प्रक्षेपण विधि (6 CPHEEO विधियाँ)</span>
+              <select id="cpPopMethod">
+                <option value="recommended">Auto Recommended (CPHEEO)</option>
+                <option value="incremental">Incremental Increase (वृद्धिशील)</option>
+                <option value="arithmetical">Arithmetical Increase (अंकगणितीय)</option>
+                <option value="geometrical">Geometrical Increase (ज्यामितीय)</option>
+                <option value="decreasing">Decreasing Rate (घटती दर)</option>
+                <option value="graphical">Simple Graphical (Linear OLS)</option>
+                <option value="semilog">Semi-Logarithmic (Exp. OLS)</option>
+              </select>
+            </label>
+          </div>
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpPopBaseYr">आधार वर्ष (Base Year)</span><input id="cpPopBaseYr" type="number" min="2020" max="2060" value="2026" /></label>
+            <label><span data-i18n="cpPopAreaHa">कस्बा क्षेत्रफल (Hectares)</span><input id="cpPopAreaHa" type="number" min="5" step="10" value="450" /></label>
+            <label><span data-i18n="cpPopSatDens">सैचुरेशन घनत्व (Persons/ha)</span><input id="cpPopSatDens" type="number" min="50" max="1500" step="25" value="350" /></label>
+            <label><span data-i18n="cpLpcd">आपूर्ति दर (LPCD)</span><input id="cpPopLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
+            <label><span data-i18n="cpPopAllocMethod">नोडल लोड वितरण विधि</span>
+              <select id="cpPopAllocMethod">
+                <option value="pipeLength">Pipe-Length Weighted (पाइप लंबाई अनुसार)</option>
+                <option value="thiessen">Thiessen / Voronoi Area (क्षेत्रफल अनुसार)</option>
+                <option value="equal">Equal per Junction (समान वितरण)</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpPopStageUse">नेटवर्क पर लागू करने का चरण</span>
+              <select id="cpPopStage">
+                <option value="ult">Ultimate (+30 yr — Distribution)</option>
+                <option value="inter">Intermediate (+15 yr — WTP/CWR/TW)</option>
+                <option value="base">Base Year (0 yr — Commissioning)</option>
+              </select>
+            </label>
+          </div>
+          <div id="cpheeoOut_population" class="cpheeo-output"></div>
+        </div>
+
+        <!-- TAB 8: LONGITUDINAL SECTION (L-SECTION DXF — SEWER & WATER TRUNK) -->
+        <div id="cpheeoPane_lsection" class="cpheeo-pane hidden">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpLsecStart">प्रारंभ नोड (Auto = Source / High GL)</span>
+              <select id="cpLsecStart"><option value="">Auto (Trunk Start)</option></select>
+            </label>
+            <label><span data-i18n="cpLsecEnd">अंतिम नोड (Auto = Farthest Tail)</span>
+              <select id="cpLsecEnd"><option value="">Auto (Longest Path)</option></select>
+            </label>
+            <label><span data-i18n="cpLsecVExag">ऊर्ध्वाधर स्केल (V-Exaggeration)</span>
+              <select id="cpLsecVExag">
+                <option value="5">5× (Gentle)</option>
+                <option value="10" selected>10× (Standard PHE / Jal Nigam)</option>
+                <option value="20">20× (Flat Plain)</option>
+              </select>
+            </label>
+          </div>
+          <div id="cpheeoOut_lsection" class="cpheeo-output"></div>
+        </div>
+
+        <!-- TAB 9: LIVE-FORMULA DPR COST ESTIMATE (EXCEL .XLSX + EDITABLE SOR) -->
+        <div id="cpheeoPane_dpr" class="cpheeo-pane hidden">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpDprProjName">परियोजना नाम (DPR Title)</span><input id="cpDprProjName" type="text" value="Municipal Water Supply Scheme DPR" /></label>
+            <label><span data-i18n="cpDprOhtRate">OHT / ESR दर (₹ / KL)</span><input id="cpDprOhtRate" type="number" min="5000" step="500" value="24500" /></label>
+            <label><span data-i18n="cpDprCwrRate">CWR / सम्प दर (₹ / KL)</span><input id="cpDprCwrRate" type="number" min="5000" step="500" value="16800" /></label>
+            <label><span data-i18n="cpDprExcavRate">खुदाई दर (₹ / m³)</span><input id="cpDprExcavRate" type="number" min="50" step="10" value="285" /></label>
+            <label><span data-i18n="cpDprHscRate">FHTC घर कनेक्शन दर (₹ / घर)</span><input id="cpDprHscRate" type="number" min="1000" step="200" value="4800" /></label>
+            <label><span data-i18n="cpDprGstPct">GST (%)</span><input id="cpDprGstPct" type="number" min="0" max="28" step="1" value="18" /></label>
+          </div>
+          <div id="cpheeoOut_dpr" class="cpheeo-output"></div>
+        </div>
       </div>
 
       <div class="modal-footer cpheeo-footer">
@@ -1164,6 +1241,7 @@
   <script src="sewer_solver.js"></script>
   <script src="sizing.js"></script>
   <script src="cpheeo_tools.js"></script>
+  <script src="dpr_suite.js"></script>
   <script src="export_gis.js"></script>
   <script src="epanet_importer.js"></script>
   <script src="dxf_importer.js"></script>

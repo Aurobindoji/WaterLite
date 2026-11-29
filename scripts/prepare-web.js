@@ -18,6 +18,7 @@ const filesToCopy = [
   'sewer_solver.js',
   'sizing.js',
   'cpheeo_tools.js',
+  'dpr_suite.js',
   'export_gis.js',
   'epanet_importer.js',
   'dxf_importer.js',

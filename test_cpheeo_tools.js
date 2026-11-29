@@ -274,4 +274,63 @@ const fixed5Zones = C.computeZoningPlan({ method: 'elevation', maxElevDiff: 20, 
 assert.strictEqual(fixed5Zones.zones.length, 5, `Explicit targetZones=5 must yield 5 zones, got ${fixed5Zones.zones.length}`);
 console.log(`  [PASS] Test 12: Large Flat-City Auto-Zoning (105 km flat city → Auto ${autoCityZones.zones.length} balanced OHT Zones; Fixed=5 verified)`);
 
-console.log('\nAll 12 CPHEEO Engineering Tools tests passed!');
+// Tests 13–16: PravaahForge Top-3 Capabilities inside WaterLite (dpr_suite.js)
+const D = require('./dpr_suite.js');
+
+// Test 13: CPHEEO 6-Method Population Forecast + Saturation Density Check
+const pf = D.computePopulationForecast({
+  censusText: '1981:28000, 1991:36500, 2001:47200, 2011:60500, 2021:76000',
+  baseYear: 2026,
+  areaHa: 450,
+  maxDensityPpha: 350,
+  lpcd: 135,
+  lossPct: 15,
+  peakFactor: 2.5
+});
+assert.strictEqual(pf.methods.length, 6, 'All 6 CPHEEO projection methods must be computed');
+assert(pf.designPopUlt > pf.designPopInter && pf.designPopInter > pf.designPopBase, 'Population increases Base < Inter < Ultimate');
+assert(pf.designPopUlt <= pf.saturationPop, 'Design population capped at saturation ceiling');
+assert(pf.ultMld > 15 && pf.ultMld < 40, `Expected reasonable Ultimate MLD, got ${pf.ultMld.toFixed(2)}`);
+console.log(`  [PASS] Test 13: CPHEEO 6-Method Population Forecast (Ult ${pf.ultYear}=${pf.designPopUlt.toLocaleString()}, ${pf.ultMld.toFixed(2)} MLD, Rec=${pf.recommendedKey})`);
+
+// Test 14: 3-Method Nodal Load Allocation (Pipe-Length, Thiessen Voronoi, Equal)
+const allocNet = JSON.parse(JSON.stringify(Samples.gravityLoop));
+['pipeLength', 'thiessen', 'equal'].forEach((m) => {
+  const al = D.allocateNodalDemands(allocNet, { method: m, totalDemandLps: 60 });
+  let sumQ = 0;
+  al.allocations.forEach((q) => { sumQ += q; });
+  assert(Math.abs(sumQ - 60) < 0.05, `${m} load allocation must conserve total demand 60 L/s, got ${sumQ.toFixed(3)}`);
+});
+const plAlloc = D.allocateNodalDemands(allocNet, { method: 'pipeLength', totalDemandLps: 60 });
+const upd = D.applyNodalDemands(allocNet, plAlloc);
+assert(upd === 6, `Applied demands to 6 junctions, got ${upd}`);
+console.log(`  [PASS] Test 14: Nodal Load Allocation (Pipe-Length, Thiessen Voronoi & Equal conserve 60.00 L/s across ${upd} junctions)`);
+
+// Test 15: AutoCAD L-Section DXF + Live SVG (BOTH Water Trunk HGL & Gravity Sewer!)
+const waterRes = Solver.solveNetwork(Samples.gravityLoop);
+const waterProf = D.extractTrunkProfile(Samples.gravityLoop, waterRes, { isSewer: false, vExag: 10 });
+assert(waterProf.ok && waterProf.stations.length >= 3, 'Water trunk L-Section extracted');
+const waterSvg = D.buildLSectionSVG(waterProf);
+assert(waterSvg.includes('<svg') && waterSvg.includes('polyline'), 'Live SVG L-Section preview valid');
+const waterDxf = D.exportLSectionDXF(waterProf);
+assert(waterDxf.includes('AC1009') && waterDxf.includes('LSEC_GL') && waterDxf.includes('LSEC_PIPE') && waterDxf.includes('LSEC_HGL') && waterDxf.includes('EOF'), 'Water Trunk L-Section DXF valid with HGL layer');
+
+const sewerProf = D.extractTrunkProfile(Samples.gravitySewer, null, { isSewer: true, vExag: 10 });
+assert(sewerProf.ok && sewerProf.stations.length >= 3, 'Gravity Sewer L-Section extracted');
+const sewerDxf = D.exportLSectionDXF(sewerProf);
+assert(sewerDxf.includes('SLOPE / d/D RATIO') && sewerDxf.includes('INVERT LEVEL IL'), 'Sewer L-Section DXF includes 7-row PHE datum table');
+console.log(`  [PASS] Test 15: AutoCAD L-Section DXF + SVG (Water Trunk=${waterProf.totalLengthM}m, Sewer=${sewerProf.totalLengthM}m, ${waterDxf.length} bytes DXF)`);
+
+// Test 16: Live-Formula DPR Cost Estimate Excel (.xlsx) with Editable SOR
+const dprEst = D.computeDprEstimate(Samples.gravityLoop, waterRes, { projectName: 'Test Town Water DPR', popForecast: pf });
+assert(dprEst.costs.grandTotalInr > 1e7, 'DPR Grand Total realistic');
+const xlsxBytes = D.buildDprXlsxBytes(dprEst);
+assert(xlsxBytes instanceof Uint8Array && xlsxBytes.length > 5000, 'XLSX binary built cleanly');
+assert.strictEqual(xlsxBytes[0], 0x50); // 'P'
+assert.strictEqual(xlsxBytes[1], 0x4b); // 'K'
+const xlsxAscii = Buffer.from(xlsxBytes).toString('utf8');
+assert(xlsxAscii.includes('Abstract_Summary') && xlsxAscii.includes('SOR_Rates') && xlsxAscii.includes('Pipe_BOQ'), 'All 5 DPR sheets present');
+assert(xlsxAscii.includes('<f>SUM(') && xlsxAscii.includes("'SOR_Rates'!C3"), 'Live Excel cross-sheet & SUM formulas present');
+console.log(`  [PASS] Test 16: Live-Formula DPR Excel .xlsx (₹${dprEst.costs.grandTotalCrores.toFixed(2)} Cr, 5 linked sheets, ${xlsxBytes.length} bytes)`);
+
+console.log('\nAll 16 CPHEEO & DPR Suite tests passed!');

@@ -4237,9 +4237,9 @@
   });
 
   // =========================================================================
-  // CPHEEO Water Engineering Tools Studio (Design, Zoning, DMA, CWR, OHT, TW)
+  // CPHEEO & DPR Water Engineering Tools Studio (9 Tabs)
   // =========================================================================
-  const CPHEEO_TABS = ['design', 'zoning', 'dma', 'cwr', 'oht', 'tubewell'];
+  const CPHEEO_TABS = ['design', 'population', 'zoning', 'dma', 'cwr', 'oht', 'tubewell', 'lsection', 'dpr'];
   let activeCpheeoTab = 'design';
   let lastCpheeoCalc = {};
 
@@ -4274,6 +4274,21 @@
     const avgLps = demMld * (1000 / 86.4);
     setElVal('cpDmaMnf', Number((avgLps * 0.14).toFixed(2)));
     setElVal('cpDmaLnf', Number((avgLps * 0.05).toFixed(2)));
+    if (state.network.name) setElVal('cpDprProjName', `${state.network.name} — DPR`);
+
+    // Populate L-Section node dropdowns (capped at 250 for 50k-node speed)
+    const startSel = document.getElementById('cpLsecStart');
+    const endSel = document.getElementById('cpLsecEnd');
+    if (startSel && endSel) {
+      const prevStart = startSel.value;
+      const prevEnd = endSel.value;
+      const slice = (state.network.nodes || []).slice(0, 250);
+      const optsHtml = slice.map((n) => `<option value="${escHtml(n.id)}">${escHtml(n.label || n.id)} (GL ${fmt(n.elevation ?? 0, 1)}m)</option>`).join('');
+      startSel.innerHTML = `<option value="">Auto (Trunk Start)</option>${optsHtml}`;
+      endSel.innerHTML = `<option value="">Auto (Longest Path)</option>${optsHtml}`;
+      if (prevStart && slice.some((n) => n.id === prevStart)) startSel.value = prevStart;
+      if (prevEnd && slice.some((n) => n.id === prevEnd)) endSel.value = prevEnd;
+    }
   }
 
   function updateCpheeoApplyBtnLabel() {
@@ -4281,11 +4296,14 @@
     if (!btn) return;
     const keyMap = {
       design: 'cpApplyDesignBtn',
+      population: 'cpApplyPopBtn',
       zoning: 'cpApplyZoningBtn',
       dma: 'cpApplyDmaBtn',
       cwr: 'cpApplyCwrBtn',
       oht: 'cpApplyOhtBtn',
-      tubewell: 'cpApplyTwBtn'
+      tubewell: 'cpApplyTwBtn',
+      lsection: 'cpApplyLsecBtn',
+      dpr: 'cpApplyDprBtn'
     };
     btn.textContent = t(keyMap[activeCpheeoTab] || 'cpApplyAction');
   }
@@ -4522,6 +4540,149 @@
             ${isHi ? 'ट्यूबवेल को सीधे वितरण नेटवर्क में न जोड़ें — पहले कॉमन CWR (' + res.recommendedCwrKl + ' KL) फिर ESR/OHT में पंप करें। कुल भूजल हानि ≤11%, पंप हाउस छत ऊँचाई ≥5.5 m, बोरवेल आयु ≥25 वर्ष, और जल गुणवत्ता BIS IS 10500:2012 के अनुरूप हो।' : 'Never pump tubewells directly into distribution — pump to common CWR (' + res.recommendedCwrKl + ' KL) then ESR/OHT. Max groundwater loss ≤11%, pump house ceiling ≥5.5 m, well design life ≥25 yrs, water quality per BIS IS 10500:2012.'}
           </div>`;
       }
+    } else if (tab === 'population' && window.WaterLiteDprSuite) {
+      const D = window.WaterLiteDprSuite;
+      const selMethod = getElVal('cpPopMethod', 'recommended');
+      const pf = D.computePopulationForecast({
+        censusText: getElVal('cpPopCensus', ''),
+        selectedMethod: selMethod === 'recommended' ? null : selMethod,
+        baseYear: Number(getElVal('cpPopBaseYr', 2026)),
+        areaHa: Number(getElVal('cpPopAreaHa', 450)),
+        maxDensityPpha: Number(getElVal('cpPopSatDens', 350)),
+        lpcd: Number(getElVal('cpPopLpcd', 135)),
+        lossPct: getElVal('cpDesSourceType', 'surface') === 'groundwater' ? 11 : 15,
+        peakFactor: Number(getElVal('cpDesPeakFactor', 2.5))
+      });
+      const stage = getElVal('cpPopStage', 'ult');
+      const stageMld = stage === 'base' ? pf.baseMld : stage === 'inter' ? pf.interMld : pf.ultMld;
+      const allocMethod = getElVal('cpPopAllocMethod', 'pipeLength');
+      const alloc = D.allocateNodalDemands(state.network, {
+        method: allocMethod,
+        totalDemandMld: stageMld,
+        results: state.results
+      });
+      lastCpheeoCalc.population = { pf, alloc, stageMld };
+      const rowsHtml = pf.methods.map((m) => `
+        <tr${m.key === pf.selectedKey ? ' style="background:#f0f9ff;font-weight:600"' : ''}>
+          <td>${escHtml(isHi ? m.hi : m.name)}${m.key === pf.recommendedKey ? ' <span class="cpheeo-badge ok">CPHEEO Rec.</span>' : ''}</td>
+          <td>${m.base.toLocaleString()}</td>
+          <td>${m.intermediate.toLocaleString()}</td>
+          <td>${m.ultimate.toLocaleString()}</td>
+          <td>${m.exceedsSaturation ? '<span class="cpheeo-badge warn">Capped (' + pf.saturationPop.toLocaleString() + ')</span>' : '<span class="cpheeo-badge ok">OK</span>'}</td>
+        </tr>`).join('');
+      const box = document.getElementById('cpheeoOut_population');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? `अंतिम जनसंख्या (${pf.ultYear})` : `Ultimate Pop (${pf.ultYear})`}</div><div class="cpheeo-kpi-val">${pf.designPopUlt.toLocaleString()}</div><div class="cpheeo-kpi-sub">Base ${pf.designPopBase.toLocaleString()} • Inter ${pf.designPopInter.toLocaleString()}</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'कुल डिज़ाइन माँग (MLD)' : 'Gross Design Demand'}</div><div class="cpheeo-kpi-val">${fmt(stageMld, 2)} MLD</div><div class="cpheeo-kpi-sub">${fmt(stageMld * (1000 / 86.4), 2)} L/s • Peak ${fmt(pf.ultPeakLps, 1)} L/s</div></div>
+            <div class="cpheeo-kpi ${pf.saturationTriggered ? 'warn' : 'ok'}"><div class="cpheeo-kpi-lbl">${isHi ? 'सैचुरेशन सीमा' : 'Saturation Ceiling'}</div><div class="cpheeo-kpi-val">${pf.saturationPop.toLocaleString()}</div><div class="cpheeo-kpi-sub">${pf.areaHa} ha × ${pf.maxDensityPpha} ppha</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'नोडल लोड वितरण' : 'Nodal Load Allocation'}</div><div class="cpheeo-kpi-val">${alloc.junctionCount} J</div><div class="cpheeo-kpi-sub">${fmt(alloc.minDemandLps, 3)}–${fmt(alloc.maxDemandLps, 3)} L/s (${allocMethod})</div></div>
+          </div>
+          <div class="cpheeo-table-wrap">
+            <table class="cpheeo-table">
+              <thead><tr><th>CPHEEO Method</th><th>Base (${pf.baseYear})</th><th>+15 yr (${pf.interYear})</th><th>+30 yr (${pf.ultYear})</th><th>Saturation</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>CPHEEO Ch. 2 (Sec 2.2.7):</strong>
+            ${isHi ? 'सभी 6 विधियों की एक साथ तुलना; Pipe-Length या Thiessen/Voronoi क्षेत्रफल के अनुसार हर जंक्शन पर स्वतः लोड बाँटें — नीचे Apply दबाने पर सभी जंक्शनों की डिमांड अपडेट होकर सॉल्वर चल जाएगा।' : 'Compares all 6 CPHEEO methods side-by-side with saturation density check; allocates nodal demands by Pipe-Length, Thiessen Voronoi area, or Equal — click Apply to load onto the live network.'}
+          </div>`;
+      }
+    } else if (tab === 'lsection' && window.WaterLiteDprSuite) {
+      const D = window.WaterLiteDprSuite;
+      const prof = D.extractTrunkProfile(state.network, state.results, {
+        isSewer: state.simMode === 'sewer' || Boolean(state.results && state.results.isSewer),
+        startNodeId: getElVal('cpLsecStart', ''),
+        endNodeId: getElVal('cpLsecEnd', ''),
+        vExag: Number(getElVal('cpLsecVExag', 10))
+      });
+      lastCpheeoCalc.lsection = prof;
+      const box = document.getElementById('cpheeoOut_lsection');
+      if (box) {
+        if (!prof.ok) {
+          box.innerHTML = `<div class="alert-item warn">${escHtml(prof.error)}</div>`;
+        } else {
+          const rowsHtml = prof.stations.slice(0, 40).map((s, idx) => {
+            const seg = idx > 0 ? prof.segments[idx - 1] : null;
+            return `<tr>
+              <td><b>${escHtml(s.label)}</b></td>
+              <td>${fmt(s.chainage, 1)} m</td>
+              <td>${fmt(s.gl, 2)} m</td>
+              <td>${fmt(s.il, 2)} m</td>
+              <td>${fmt(s.depth, 2)} m</td>
+              <td>${seg ? `Ø${seg.diameter} ${escHtml(seg.material)} (${seg.slopeRatio})` : '—'}</td>
+              <td>${prof.isSewer ? (seg && seg.depthRatio !== null ? `d/D ${seg.depthRatio}` : '—') : (s.hgl !== null ? `HGL ${fmt(s.hgl, 1)}m (P=${fmt(s.pressure, 1)}m)` : '—')}</td>
+            </tr>`;
+          }).join('');
+          box.innerHTML = `
+            <div class="cpheeo-kpi-grid">
+              <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'ट्रंक लंबाई' : 'Trunk Length'}</div><div class="cpheeo-kpi-val">${fmt(prof.totalLengthM, 1)} m</div><div class="cpheeo-kpi-sub">${prof.stationCount} ${isHi ? 'स्टेशन / मैनहोल' : 'Stations / Manholes'}</div></div>
+              <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'अधिकतम खुदाई गहराई' : 'Max Cutting Depth'}</div><div class="cpheeo-kpi-val">${fmt(prof.maxDepth, 2)} m</div><div class="cpheeo-kpi-sub">Datum ${fmt(prof.datum, 1)} m • V-Scale ${prof.vExag}×</div></div>
+              <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रोफ़ाइल प्रकार' : 'Profile Mode'}</div><div class="cpheeo-kpi-val">${prof.isSewer ? 'Gravity Sewer' : 'Water Trunk + HGL'}</div><div class="cpheeo-kpi-sub">AutoCAD R12 DXF (7-Row Datum)</div></div>
+            </div>
+            <div style="margin:6px 0">${D.buildLSectionSVG(prof)}</div>
+            <div class="cpheeo-table-wrap">
+              <table class="cpheeo-table">
+                <thead><tr><th>Station</th><th>Chainage</th><th>GL</th><th>IL</th><th>Depth</th><th>Pipe / Slope</th><th>${prof.isSewer ? 'Fill d/D' : 'HGL / Press'}</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>`;
+        }
+      }
+    } else if (tab === 'dpr' && window.WaterLiteDprSuite) {
+      const D = window.WaterLiteDprSuite;
+      const popCalc = lastCpheeoCalc.population ? lastCpheeoCalc.population.pf : D.computePopulationForecast({
+        censusText: getElVal('cpPopCensus', ''),
+        baseYear: Number(getElVal('cpPopBaseYr', 2026)),
+        areaHa: Number(getElVal('cpPopAreaHa', 450)),
+        maxDensityPpha: Number(getElVal('cpPopSatDens', 350)),
+        lpcd: Number(getElVal('cpPopLpcd', 135))
+      });
+      const est = D.computeDprEstimate(state.network, state.results, {
+        projectName: getElVal('cpDprProjName', 'Municipal Water Supply Scheme DPR'),
+        isSewer: state.simMode === 'sewer',
+        popForecast: popCalc,
+        sor: {
+          ohtRatePerKl: Number(getElVal('cpDprOhtRate', 24500)),
+          cwrRatePerKl: Number(getElVal('cpDprCwrRate', 16800)),
+          excavationRateM3: Number(getElVal('cpDprExcavRate', 285)),
+          hscUnitRate: Number(getElVal('cpDprHscRate', 4800)),
+          gstPct: Number(getElVal('cpDprGstPct', 18))
+        }
+      });
+      lastCpheeoCalc.dpr = est;
+      const c = est.costs;
+      const pipeRowsHtml = est.pipeRows.slice(0, 20).map((r) => `
+        <tr>
+          <td>Ø${r.diameter} mm ${escHtml(r.material)}</td>
+          <td>${r.count}</td>
+          <td>${fmt(r.lengthM, 1)} m</td>
+          <td>₹${r.ratePerM.toLocaleString()}</td>
+          <td><b>₹${(r.amount / 1e5).toFixed(2)} L</b></td>
+        </tr>`).join('');
+      const box = document.getElementById('cpheeoOut_dpr');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'कुल DPR परियोजना लागत' : 'Grand Total DPR Cost'}</div><div class="cpheeo-kpi-val">₹${fmt(c.grandTotalCrores, 2)} Cr</div><div class="cpheeo-kpi-sub">₹${fmt(c.grandTotalLakhs, 2)} Lakhs (incl. GST ${est.sor.gstPct}%)</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'पाइप नेटवर्क व खुदाई' : 'Pipes + Earthwork'}</div><div class="cpheeo-kpi-val">₹${fmt((c.pipeCost + c.excavCost + c.beddingCost + c.roadRestoreCost) / 1e5, 1)} L</div><div class="cpheeo-kpi-sub">${est.totalPipeLenKm} km (${est.pipeRows.length} sizes)</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'OHT, CWR, TW, DMA व FHTC' : 'Structures, Valves & E&M'}</div><div class="cpheeo-kpi-val">₹${fmt(c.structuresCost / 1e5, 1)} L</div><div class="cpheeo-kpi-sub">${est.structureRows.length} Civil/E&M heads</div></div>
+            <div class="cpheeo-kpi ok"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रति व्यक्ति लागत' : 'Per-Capita Cost'}</div><div class="cpheeo-kpi-val">₹${c.perCapitaInr.toLocaleString()}</div><div class="cpheeo-kpi-sub">${est.designPop.toLocaleString()} persons • ${fmt(est.designMld, 2)} MLD</div></div>
+          </div>
+          <div class="cpheeo-table-wrap">
+            <table class="cpheeo-table">
+              <thead><tr><th>Pipe Dia &amp; Material</th><th>Links</th><th>Length</th><th>SOR Rate/m</th><th>Amount</th></tr></thead>
+              <tbody>${pipeRowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>${isHi ? '5-शीट लाइव-फ़ॉर्मूला Excel (.xlsx):' : '5-Sheet Live-Formula Excel (.xlsx):'}</strong>
+            <code>Abstract_Summary</code> • <code>Technical_Statement</code> • <code>Pipe_BOQ</code> • <code>Structures_EM</code> • <code>SOR_Rates</code> —
+            ${isHi ? 'Excel में SOR_Rates शीट का कोई भी रेट बदलते ही पूरा एस्टिमेट व GST स्वतः री-कैलकुलेट होगा!' : 'Editing any rate in SOR_Rates recalculates the entire BOQ, GST, and Grand Abstract live in Microsoft Excel!'}
+          </div>`;
+      }
     }
   }
 
@@ -4626,6 +4787,37 @@
       closeCpheeoModal();
       invalidateResults();
       renderAll();
+    } else if (activeCpheeoTab === 'population' && window.WaterLiteDprSuite) {
+      pushHistory();
+      const updated = window.WaterLiteDprSuite.applyNodalDemands(state.network, data.alloc);
+      setElVal('cpDesPop', data.pf.designPopUlt);
+      setElVal('cpDesCityPop', Math.max(data.pf.designPopUlt, 50000));
+      closeCpheeoModal();
+      runSimulation();
+      showHint(state.lang === 'hi'
+        ? `👥 ${updated} जंक्शनों पर ${fmt(data.stageMld, 2)} MLD लोड (${data.alloc.method}) लागू हुआ!`
+        : `👥 Applied ${fmt(data.stageMld, 2)} MLD across ${updated} junctions (${data.alloc.method})!`, false);
+    } else if (activeCpheeoTab === 'lsection' && window.WaterLiteDprSuite) {
+      if (!data.ok) return;
+      const dxf = window.WaterLiteDprSuite.exportLSectionDXF(data);
+      const blob = new Blob([dxf], { type: 'application/dxf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.network.name || 'waterlite').toLowerCase().replace(/\s+/g, '-')}-lsection.dxf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+      showHint(state.lang === 'hi' ? `📈 AutoCAD L-Section DXF एक्सपोर्ट हुआ (${data.totalLengthM} m)!` : `📈 Exported AutoCAD L-Section DXF (${data.totalLengthM} m)!`, false);
+    } else if (activeCpheeoTab === 'dpr' && window.WaterLiteDprSuite) {
+      const xlsxBytes = window.WaterLiteDprSuite.buildDprXlsxBytes(data);
+      const blob = new Blob([xlsxBytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(data.projectName || 'waterlite-dpr').toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+      showHint(state.lang === 'hi' ? `📑 लाइव-फ़ॉर्मूला DPR Excel (.xlsx) डाउनलोड हुआ (₹${fmt(data.costs.grandTotalCrores, 2)} Cr)!` : `📑 Downloaded Live-Formula DPR Excel (.xlsx) (₹${fmt(data.costs.grandTotalCrores, 2)} Cr)!`, false);
     }
   }
 
@@ -4715,7 +4907,10 @@
     'cpDmaTargetHsc', 'cpDmaPph', 'cpDmaLpcd', 'cpDmaInflow', 'cpDmaBilled', 'cpDmaMnf', 'cpDmaLnf', 'cpDmaTerrain',
     'cpCwrDemand', 'cpCwrRule', 'cpCwrPumpHrs', 'cpCwrShape', 'cpCwrSwd', 'cpCwrTdh', 'cpCwrPumpCfg', 'cpCwrBellDia',
     'cpOhtDemand', 'cpOhtScheme', 'cpOhtSiteGl', 'cpOhtMaxGl', 'cpOhtMinRes', 'cpOhtHf', 'cpOhtOzPop', 'cpOhtCityPop',
-    'cpTwDemand', 'cpTwYield', 'cpTwHours', 'cpTwSwl', 'cpTwSeasonal', 'cpTwDrawdown', 'cpTwDelivHead', 'cpTwRmLen', 'cpTwC'
+    'cpTwDemand', 'cpTwYield', 'cpTwHours', 'cpTwSwl', 'cpTwSeasonal', 'cpTwDrawdown', 'cpTwDelivHead', 'cpTwRmLen', 'cpTwC',
+    'cpPopCensus', 'cpPopMethod', 'cpPopBaseYr', 'cpPopAreaHa', 'cpPopSatDens', 'cpPopLpcd', 'cpPopAllocMethod', 'cpPopStage',
+    'cpLsecStart', 'cpLsecEnd', 'cpLsecVExag',
+    'cpDprProjName', 'cpDprOhtRate', 'cpDprCwrRate', 'cpDprExcavRate', 'cpDprHscRate', 'cpDprGstPct'
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {

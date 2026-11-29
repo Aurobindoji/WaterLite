@@ -152,7 +152,7 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 
 const ctx = vm.createContext(sandbox);
-['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'sewer_solver.js', 'sizing.js', 'cpheeo_tools.js', 'export_gis.js', 'epanet_importer.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'sewer_solver.js', 'sizing.js', 'cpheeo_tools.js', 'dpr_suite.js', 'export_gis.js', 'epanet_importer.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
 });
 
@@ -280,11 +280,25 @@ assert(elements.autoSizeModal.classList.contains('hidden'), 'Auto-Size modal sho
 elements.cpheeoToolsBtn.dispatch('click');
 assert(!elements.cpheeoToolsModal.classList.contains('hidden'), 'CPHEEO Tools modal should open');
 assert(elements.cpheeoOut_design.innerHTML.includes('MLD'), 'CPHEEO Design tab should render demand KPIs');
-for (const ctab of ['zoning', 'dma', 'cwr', 'oht', 'tubewell']) {
+for (const ctab of ['population', 'zoning', 'dma', 'cwr', 'oht', 'tubewell', 'lsection', 'dpr']) {
   const fakeTabBtn = { dataset: { ctab }, closest: () => fakeTabBtn };
   elements.cpheeoTabsBar.dispatch('click', { target: fakeTabBtn });
   assert(elements[`cpheeoOut_${ctab}`].innerHTML.length > 40, `CPHEEO ${ctab} tab should render output`);
 }
+// Export L-Section DXF & Live-Formula DPR Excel (.xlsx)
+const fakeLsecTab = { dataset: { ctab: 'lsection' }, closest: () => fakeLsecTab };
+elements.cpheeoTabsBar.dispatch('click', { target: fakeLsecTab });
+elements.cpheeoApplyBtn.dispatch('click');
+const fakeDprTab = { dataset: { ctab: 'dpr' }, closest: () => fakeDprTab };
+elements.cpheeoTabsBar.dispatch('click', { target: fakeDprTab });
+elements.cpheeoApplyBtn.dispatch('click');
+// Apply Population Forecast Nodal Loads
+const fakePopTab = { dataset: { ctab: 'population' }, closest: () => fakePopTab };
+elements.cpheeoTabsBar.dispatch('click', { target: fakePopTab });
+elements.cpheeoApplyBtn.dispatch('click');
+assert(elements.cpheeoToolsModal.classList.contains('hidden'), 'Applying CPHEEO Population Loads should close modal');
+elements.undoBtn.dispatch('click');
+elements.cpheeoToolsBtn.dispatch('click');
 // Apply Zoning color mode & verify canvas color switch
 const fakeZoneTab = { dataset: { ctab: 'zoning' }, closest: () => fakeZoneTab };
 elements.cpheeoTabsBar.dispatch('click', { target: fakeZoneTab });
