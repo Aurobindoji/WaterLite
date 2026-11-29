@@ -38,12 +38,14 @@
     downloadBlob(new Blob([uint8], { type: mime }), filename);
   }
 
-  function openModal(title, bodyHtml, footButtons) {
+  function openModal(title, bodyHtml, footButtons, opts) {
     const modal = document.getElementById('wlModal');
+    const card = modal && modal.querySelector('.modal-card');
     const tEl = document.getElementById('wlModalTitle');
     const bEl = document.getElementById('wlModalBody');
     const fEl = document.getElementById('wlModalFoot');
     if (!modal || !tEl || !bEl || !fEl) return null;
+    if (card) card.classList.toggle('wide', Boolean(opts && opts.wide));
     tEl.textContent = title;
     bEl.innerHTML = bodyHtml || '';
     fEl.innerHTML = '';
