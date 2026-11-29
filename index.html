@@ -299,6 +299,17 @@
           <div id="viewModeBar" class="view-mode-group" role="group" aria-label="Workspace Views">
             <button type="button" id="viewLayoutBtn" class="view-mode-btn" data-view="layout" data-i18n="viewLayout" title="Layout View — Clean pipe network geometry (1)">लेआउट</button>
             <button type="button" id="viewZoningBtn" class="view-mode-btn" data-view="zoning" data-i18n="viewZoning" title="Zoning View — Zones, Barrier Lines &amp; Crossings (2)">ज़ोनिंग</button>
+            <select id="quickZoneCount" class="quick-zone-select hidden" title="Target Operational Zones (Auto CPHEEO OHT Command or fixed count)">
+              <option value="0">Auto</option>
+              <option value="2">2 OZ</option>
+              <option value="3">3 OZ</option>
+              <option value="4">4 OZ</option>
+              <option value="5">5 OZ</option>
+              <option value="6">6 OZ</option>
+              <option value="8">8 OZ</option>
+              <option value="10">10 OZ</option>
+              <option value="12">12 OZ</option>
+            </select>
             <button type="button" id="viewDesignBtn" class="view-mode-btn active" data-view="design" data-i18n="viewDesign" title="Design View — Hydraulic Pressures, Velocities &amp; Flow Arrows (3)">डिज़ाइन</button>
           </div>
           <span class="mc-sep"></span>
@@ -973,6 +984,8 @@
             <label><span data-i18n="cpMaxElevDiff">अधिकतम ऊँचाई अंतर ΔGL (m)</span><input id="cpZoneMaxElev" type="number" min="5" max="60" step="1" value="20" /></label>
             <label><span data-i18n="cpMinResHead">न्यूनतम अवशिष्ट दाब (m)</span><input id="cpZoneMinRes" type="number" min="7" max="30" step="1" value="17" /></label>
             <label><span data-i18n="cpZoneHeadloss">ज़ोन हेड-लॉस मार्जिन (m, Sec 12.11.3)</span><input id="cpZoneHf" type="number" min="1" max="20" step="0.5" value="5" /></label>
+            <label><span data-i18n="cpZoneTargetCount">ज़ोन संख्या (0 = ऑटो CPHEEO)</span><input id="cpZoneTargetCount" type="number" min="0" max="20" step="1" value="0" /></label>
+            <label><span data-i18n="cpZoneMaxPipeKm">अधिकतम पाइप / ज़ोन (km)</span><input id="cpZoneMaxPipeKm" type="number" min="5" max="150" step="5" value="35" /></label>
           </div>
           <div id="cpheeoOut_zoning" class="cpheeo-output"></div>
         </div>

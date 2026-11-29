@@ -115,6 +115,7 @@
   const autoJoinModal = document.getElementById('autoJoinModal');
   const viewLayoutBtn = document.getElementById('viewLayoutBtn');
   const viewZoningBtn = document.getElementById('viewZoningBtn');
+  const quickZoneCount = document.getElementById('quickZoneCount');
   const viewDesignBtn = document.getElementById('viewDesignBtn');
   const homeSplash = document.getElementById('homeSplash');
   const splashLangTrack = document.getElementById('splashLangTrack');
@@ -609,6 +610,7 @@
     if (viewLayoutBtn) viewLayoutBtn.classList.toggle('active', state.viewMode === 'layout');
     if (viewZoningBtn) viewZoningBtn.classList.toggle('active', state.viewMode === 'zoning');
     if (viewDesignBtn) viewDesignBtn.classList.toggle('active', state.viewMode === 'design');
+    if (quickZoneCount) quickZoneCount.classList.toggle('hidden', state.viewMode !== 'zoning');
   }
 
   function setViewMode(mode, opts = {}) {
@@ -656,7 +658,9 @@
       method: getElVal('cpZoneMethod', 'elevation'),
       maxElevDiff: Number(getElVal('cpZoneMaxElev', 20)),
       minResidualHead: Number(getElVal('cpZoneMinRes', 17)),
-      headlossAllowance: Number(getElVal('cpZoneHf', 5))
+      headlossAllowance: Number(getElVal('cpZoneHf', 5)),
+      targetZones: Number(getElVal('cpZoneTargetCount', 0)),
+      maxZonePipeKm: Number(getElVal('cpZoneMaxPipeKm', 35))
     }, state.network, state.results);
 
     const zByIdx = new Map(plan.zones.map((z) => [z.index, z]));
@@ -1449,15 +1453,35 @@
       }
     }
 
-    // 4. Barrier Lines & Approved Pipe Crossing Gates (rendered crisply above network)
+    // 4. Barrier Lines, Approved Pipe Crossing Gates & Auto-Zone Center Badges
     drawBarrierLines(invZ);
     drawCrossingGates(invZ);
+    drawAutoZoneBadges(invZ);
 
     // 5. Live Interactive Drawing Previews (Barrier Line, Zone Polygon, Crossing Corridor) + Auto-Join Preview
     drawPendingZoningPreviews(invZ);
     drawAutoJoinPreview(invZ);
 
     ctx.restore();
+  }
+
+  function drawAutoZoneBadges(invZ) {
+    if (state.viewMode !== 'zoning') return;
+    const plan = state.lastZoningPlan;
+    if (!plan || !Array.isArray(plan.zones) || plan.zones.length === 0) return;
+    const maxBadges = 20;
+    let drawn = 0;
+    for (let i = 0; i < plan.zones.length && drawn < maxBadges; i++) {
+      const z = plan.zones[i];
+      if (z.manual || z.nodeCount < 2) continue;
+      if (plan.zones.length > 8 && z.nodeCount < 5) continue;
+      if (!Number.isFinite(z.cx) || !Number.isFinite(z.cy)) continue;
+      const caption = z.pipeLenKm >= 0.5
+        ? `${z.zoneId} • ${z.junctionCount} nd • ${fmt(z.pipeLenKm, 1)} km`
+        : `${z.zoneId} • ${z.junctionCount} nd`;
+      drawPillLabel(z.cx, z.cy, caption, '#ffffff', z.color || '#0284c7', true);
+      drawn++;
+    }
   }
 
   function drawAutoJoinPreview(invZ) {
@@ -3939,6 +3963,12 @@
   if (autoZoneBtn) autoZoneBtn.addEventListener('click', () => setViewMode('zoning'));
   if (viewLayoutBtn) viewLayoutBtn.addEventListener('click', () => setViewMode('layout'));
   if (viewZoningBtn) viewZoningBtn.addEventListener('click', () => setViewMode('zoning'));
+  if (quickZoneCount) {
+    quickZoneCount.addEventListener('change', () => {
+      setElVal('cpZoneTargetCount', quickZoneCount.value);
+      runAutoZoning({ switchView: true, render: true });
+    });
+  }
   if (viewDesignBtn) viewDesignBtn.addEventListener('click', () => setViewMode('design'));
   runBtn.addEventListener('click', () => {
     state.viewMode = 'design';
@@ -4323,7 +4353,9 @@
         method: getElVal('cpZoneMethod', 'elevation'),
         maxElevDiff: Number(getElVal('cpZoneMaxElev', 20)),
         minResidualHead: Number(getElVal('cpZoneMinRes', 17)),
-        headlossAllowance: Number(getElVal('cpZoneHf', 5))
+        headlossAllowance: Number(getElVal('cpZoneHf', 5)),
+        targetZones: Number(getElVal('cpZoneTargetCount', 0)),
+        maxZonePipeKm: Number(getElVal('cpZoneMaxPipeKm', 35))
       }, state.network, state.results);
       lastCpheeoCalc.zoning = res;
       const rowsHtml = res.zones.map((z) => `
@@ -4679,7 +4711,7 @@
 
   [
     'cpDesPop', 'cpDesCityPop', 'cpDesLpcd', 'cpDesPeakFactor', 'cpDesSourceType', 'cpDesFloatPct', 'cpDesSemiComm', 'cpDesTerrain',
-    'cpZoneMethod', 'cpZoneMaxElev', 'cpZoneMinRes', 'cpZoneHf',
+    'cpZoneMethod', 'cpZoneMaxElev', 'cpZoneMinRes', 'cpZoneHf', 'cpZoneTargetCount', 'cpZoneMaxPipeKm',
     'cpDmaTargetHsc', 'cpDmaPph', 'cpDmaLpcd', 'cpDmaInflow', 'cpDmaBilled', 'cpDmaMnf', 'cpDmaLnf', 'cpDmaTerrain',
     'cpCwrDemand', 'cpCwrRule', 'cpCwrPumpHrs', 'cpCwrShape', 'cpCwrSwd', 'cpCwrTdh', 'cpCwrPumpCfg', 'cpCwrBellDia',
     'cpOhtDemand', 'cpOhtScheme', 'cpOhtSiteGl', 'cpOhtMaxGl', 'cpOhtMinRes', 'cpOhtHf', 'cpOhtOzPop', 'cpOhtCityPop',

@@ -422,6 +422,10 @@ elements.viewZoningBtn.dispatch('click');
 assert.strictEqual(elements.nodeColorMode.value, 'zone', 'Zoning view sets zone node colors');
 assert.strictEqual(elements.pipeColorMode.value, 'zone', 'Zoning view sets zone pipe colors');
 assert(elements.viewZoningBtn.classList.contains('active'), 'Zoning button marked active');
+elements.quickZoneCount.value = '4';
+elements.quickZoneCount.dispatch('change');
+elements.quickZoneCount.value = '0';
+elements.quickZoneCount.dispatch('change');
 
 elements.viewDesignBtn.dispatch('click');
 assert.strictEqual(elements.nodeColorMode.value, 'pressure', 'Design view sets pressure node colors');

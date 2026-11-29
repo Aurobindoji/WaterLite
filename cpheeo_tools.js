@@ -538,8 +538,131 @@
     return out;
   }
 
+  // Farthest-point seeding + 2-pass Graph-Connected Voronoi (O(k*N), fast for 50k nodes)
+  function partitionComponentGraph(comp, adj, k, nodeById) {
+    const assignment = new Map();
+    if (!comp || comp.length === 0) return assignment;
+    const count = Math.max(1, Math.min(k, comp.length));
+    if (count === 1) {
+      for (let i = 0; i < comp.length; i++) assignment.set(comp[i].id, 0);
+      return assignment;
+    }
+
+    const compSet = new Set(comp.map((n) => n.id));
+    // Deterministic start seed: westernmost (lowest x, then lowest y)
+    let firstIdx = 0;
+    for (let i = 1; i < comp.length; i++) {
+      if (comp[i].x < comp[firstIdx].x || (comp[i].x === comp[firstIdx].x && comp[i].y < comp[firstIdx].y)) {
+        firstIdx = i;
+      }
+    }
+
+    const seeds = [comp[firstIdx]];
+    const minDistSq = new Float64Array(comp.length);
+    for (let i = 0; i < comp.length; i++) {
+      const dx = comp[i].x - seeds[0].x;
+      const dy = comp[i].y - seeds[0].y;
+      minDistSq[i] = dx * dx + dy * dy;
+    }
+
+    for (let s = 1; s < count; s++) {
+      let farIdx = 0;
+      let farD = -1;
+      for (let i = 0; i < comp.length; i++) {
+        if (minDistSq[i] > farD) { farD = minDistSq[i]; farIdx = i; }
+      }
+      const chosen = comp[farIdx];
+      seeds.push(chosen);
+      for (let i = 0; i < comp.length; i++) {
+        const dx = comp[i].x - chosen.x;
+        const dy = comp[i].y - chosen.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < minDistSq[i]) minDistSq[i] = d2;
+      }
+    }
+
+    const runMultiSourceBfs = (seedNodes) => {
+      const localMap = new Map();
+      const q = [];
+      for (let s = 0; s < seedNodes.length; s++) {
+        const id = seedNodes[s].id;
+        if (!localMap.has(id)) {
+          localMap.set(id, s);
+          q.push(id);
+        }
+      }
+      let head = 0;
+      while (head < q.length) {
+        const cur = q[head++];
+        const cls = localMap.get(cur);
+        const nbrs = adj.get(cur) || [];
+        for (let i = 0; i < nbrs.length; i++) {
+          const nxt = nbrs[i].to;
+          if (compSet.has(nxt) && !localMap.has(nxt)) {
+            localMap.set(nxt, cls);
+            q.push(nxt);
+          }
+        }
+      }
+      // Fallback for any unreached node in comp -> nearest seed by Euclidean distance
+      for (let i = 0; i < comp.length; i++) {
+        const n = comp[i];
+        if (!localMap.has(n.id)) {
+          let bestS = 0, bestD = Infinity;
+          for (let s = 0; s < seedNodes.length; s++) {
+            const d = Math.hypot(n.x - seedNodes[s].x, n.y - seedNodes[s].y);
+            if (d < bestD) { bestD = d; bestS = s; }
+          }
+          localMap.set(n.id, bestS);
+        }
+      }
+      return localMap;
+    };
+
+    // 2 Lloyd-style refinement passes over actual pipe graph for compact, balanced zones
+    let curSeeds = seeds;
+    let curMap = runMultiSourceBfs(curSeeds);
+    for (let iter = 0; iter < 2; iter++) {
+      const sums = Array.from({ length: count }, () => ({ sx: 0, sy: 0, n: 0, members: [] }));
+      for (let i = 0; i < comp.length; i++) {
+        const nd = comp[i];
+        const cls = curMap.get(nd.id) ?? 0;
+        sums[cls].sx += nd.x;
+        sums[cls].sy += nd.y;
+        sums[cls].n++;
+        sums[cls].members.push(nd);
+      }
+      const nextSeeds = [];
+      for (let s = 0; s < count; s++) {
+        const st = sums[s];
+        if (st.n === 0) { nextSeeds.push(curSeeds[s]); continue; }
+        const cx = st.sx / st.n;
+        const cy = st.sy / st.n;
+        let bestNd = st.members[0];
+        let bestD = Infinity;
+        for (let j = 0; j < st.members.length; j++) {
+          const nd = st.members[j];
+          const d = (nd.x - cx) * (nd.x - cx) + (nd.y - cy) * (nd.y - cy);
+          if (d < bestD) { bestD = d; bestNd = nd; }
+        }
+        nextSeeds.push(bestNd);
+      }
+      curSeeds = nextSeeds;
+      curMap = runMultiSourceBfs(curSeeds);
+    }
+
+    // Re-index clusters cleanly left-to-right (west-to-east) for intuitive OZ-1, OZ-2... numbering
+    const order = Array.from({ length: count }, (_, s) => ({ s, x: curSeeds[s].x, y: curSeeds[s].y }));
+    order.sort((a, b) => (Math.abs(a.x - b.x) > 10 ? a.x - b.x : a.y - b.y));
+    const remap = new Map();
+    order.forEach((o, newIdx) => remap.set(o.s, newIdx));
+
+    curMap.forEach((oldCls, nid) => assignment.set(nid, remap.get(oldCls) ?? 0));
+    return assignment;
+  }
+
   // =========================================================================
-  // 2. CPHEEO PRE-SOLVER AUTOMATIC ZONING (BARRIERS + POLYGONS + GL/SOURCE)
+  // 2. CPHEEO PRE-SOLVER AUTOMATIC ZONING (BARRIERS + POLYGONS + OHT COMMAND + GL)
   // =========================================================================
   function computeZoningPlan(params, network, results) {
     const p = params || {};
@@ -547,6 +670,10 @@
     const minResidualM = Math.max(5, num(p.minResidualHead, 17));
     const headlossM = Math.max(1, num(p.headlossAllowance, 5)); // CPHEEO Sec 12.11.3: 5m default
     const method = p.method === 'source' ? 'source' : 'elevation';
+    const targetZones = Math.max(0, Math.min(20, Math.round(num(p.targetZones, 0)))); // 0 = Auto CPHEEO OHT command sizing
+    const maxZonePipeKm = Math.max(2, num(p.maxZonePipeKm, 35)); // ~35 km distribution pipe per OHT OZ
+    const maxZoneRadiusM = Math.max(250, num(p.maxZoneRadiusM, 1250)); // ~1.25 km OHT command radius (2.5 km span)
+    const maxZoneNodes = Math.max(80, num(p.maxZoneNodes, 2000)); // ~2,000 junctions per OHT OZ
 
     const nodes = (network && Array.isArray(network.nodes)) ? network.nodes : [];
     const links = (network && Array.isArray(network.links)) ? network.links : [];
@@ -554,6 +681,7 @@
     const crossings = (network && Array.isArray(network.crossings)) ? network.crossings : [];
     const zonePolygons = (network && Array.isArray(network.zonePolygons)) ? network.zonePolygons : [];
     const metrics = summarizeNetworkMetrics(network, results);
+    const mPerPx = getMetersPerCanvasUnit(network);
 
     const nodeById = new Map();
     for (let i = 0; i < nodes.length; i++) nodeById.set(nodes[i].id, nodes[i]);
@@ -634,8 +762,15 @@
       components.push(comp);
     }
 
-    // Sort components deterministically (left-to-right / top-to-bottom by centroid)
+    // Sort components deterministically: for large city networks (>=40 nodes), major components first
+    // (so tiny 1-2 node DXF scraps never steal OZ-1), then left-to-right west-to-east!
+    const largeNet = remainingNodes.length >= 40;
     components.sort((a, b) => {
+      if (largeNet) {
+        const aMajor = a.length >= 10 ? 1 : 0;
+        const bMajor = b.length >= 10 ? 1 : 0;
+        if (aMajor !== bMajor) return bMajor - aMajor;
+      }
       const ax = a.reduce((s, n) => s + n.x, 0) / Math.max(1, a.length);
       const bx = b.reduce((s, n) => s + n.x, 0) / Math.max(1, b.length);
       if (Math.abs(ax - bx) > 10) return ax - bx;
@@ -644,8 +779,44 @@
       return ay - by;
     });
 
-    // If multiple components exist only because there are NO pipes at all yet, group by barrier side
-    // Otherwise each hydraulically barrier-separated component is zoned independently!
+    // Compute per-component pipe length (km) for CPHEEO OHT command sizing
+    const nodeCompIdx = new Map();
+    components.forEach((comp, ci) => {
+      for (let i = 0; i < comp.length; i++) nodeCompIdx.set(comp[i].id, ci);
+    });
+    const compPipeKmArr = new Float64Array(components.length);
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (l.type !== 'pipe' || l.status === 'closed' || blockedLinkIds.has(l.id)) continue;
+      const ca = nodeCompIdx.get(l.from);
+      const cb = nodeCompIdx.get(l.to);
+      if (ca !== undefined && ca === cb) {
+        compPipeKmArr[ca] += Math.max(0, num(l.length, 0)) / 1000;
+      }
+    }
+
+    // Allocate targetZones proportionally across major components if user picked an explicit Zone Count (> 0)
+    const compTargetK = new Int32Array(components.length);
+    if (targetZones > 0 && components.length > 0) {
+      const majorIndices = components
+        .map((c, idx) => ({ idx, len: c.length }))
+        .filter((item) => !largeNet || item.len >= 10);
+      const pool = majorIndices.length > 0 ? majorIndices : components.map((c, idx) => ({ idx, len: c.length }));
+      const totalMajorNodes = pool.reduce((s, it) => s + it.len, 0) || 1;
+      let assigned = 0;
+      for (let i = 0; i < pool.length; i++) {
+        const it = pool[i];
+        const share = Math.max(1, Math.round((it.len / totalMajorNodes) * targetZones));
+        compTargetK[it.idx] = share;
+        assigned += share;
+      }
+      // Adjust largest component so total matches targetZones cleanly
+      if (pool.length > 0 && assigned !== targetZones) {
+        const largest = pool.reduce((best, cur) => (cur.len > best.len ? cur : best), pool[0]);
+        compTargetK[largest.idx] = Math.max(1, compTargetK[largest.idx] + (targetZones - assigned));
+      }
+    }
+
     let autoZoneCounter = 1;
     const allocAutoZone = () => {
       const idx = nextZoneIdx++;
@@ -663,6 +834,32 @@
     for (let ci = 0; ci < components.length; ci++) {
       const comp = components[ci];
       const compSources = comp.filter((n) => n.type === 'reservoir' || n.type === 'tank');
+
+      // Spatial span & elevation range of this barrier-isolated component
+      let cMinGl = Infinity, cMaxGl = -Infinity;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i < comp.length; i++) {
+        const n = comp[i];
+        const gl = num(n.elevation, 0);
+        if (gl < cMinGl) cMinGl = gl;
+        if (gl > cMaxGl) cMaxGl = gl;
+        if (n.x < minX) minX = n.x;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.y > maxY) maxY = n.y;
+      }
+      const cSpanGl = Math.max(0, cMaxGl - cMinGl);
+      const diagM = Math.hypot(maxX - minX, maxY - minY) * mPerPx;
+      const compPipeKm = compPipeKmArr[ci] || 0;
+
+      // Explicit target zone count overrides auto heuristics for major components
+      if (compTargetK[ci] > 1) {
+        const k = Math.min(compTargetK[ci], comp.length);
+        const subMap = partitionComponentGraph(comp, adj, k, nodeById);
+        const zIds = Array.from({ length: k }, () => allocAutoZone());
+        subMap.forEach((subIdx, nid) => nodeZoneMap.set(nid, zIds[subIdx] ?? zIds[0]));
+        continue;
+      }
 
       if (method === 'source' && compSources.length > 1) {
         // Multi-source BFS inside this barrier-isolated component
@@ -688,26 +885,46 @@
             }
           }
         }
-      } else {
-        // Elevation-band Pressure Zoning (CPHEEO Sec 12.2.5) within this barrier-isolated component
-        let cMinGl = Infinity, cMaxGl = -Infinity;
-        for (let i = 0; i < comp.length; i++) {
-          const gl = num(comp[i].elevation, 0);
-          if (gl < cMinGl) cMinGl = gl;
-          if (gl > cMaxGl) cMaxGl = gl;
-        }
-        const cSpan = Math.max(0.01, cMaxGl - cMinGl);
-        const bandCount = Math.max(1, Math.min(12, Math.ceil(cSpan / maxElevDiff)));
-        const bandStep = cSpan / bandCount;
-        const bandZoneIds = [];
-        for (let b = 0; b < bandCount; b++) bandZoneIds.push(allocAutoZone());
-
+      } else if (cSpanGl > maxElevDiff) {
+        // Steep terrain: CPHEEO Sec 12.2.5 Elevation-Band Pressure Zoning
+        const bandCount = Math.max(2, Math.min(12, Math.ceil(cSpanGl / maxElevDiff)));
+        const bandStep = cSpanGl / bandCount;
+        const bands = Array.from({ length: bandCount }, () => []);
         for (let i = 0; i < comp.length; i++) {
           const gl = num(comp[i].elevation, cMinGl);
           let bIdx = Math.floor((gl - cMinGl) / Math.max(bandStep, 0.01));
           if (bIdx < 0) bIdx = 0;
           if (bIdx >= bandCount) bIdx = bandCount - 1;
-          nodeZoneMap.set(comp[i].id, bandZoneIds[bIdx]);
+          bands[bIdx].push(comp[i]);
+        }
+        for (let b = 0; b < bandCount; b++) {
+          if (bands[b].length === 0) continue;
+          const bSubK = Math.max(1, Math.min(6, Math.ceil(bands[b].length / maxZoneNodes)));
+          if (bSubK > 1) {
+            const subMap = partitionComponentGraph(bands[b], adj, bSubK, nodeById);
+            const zIds = Array.from({ length: bSubK }, () => allocAutoZone());
+            subMap.forEach((subIdx, nid) => nodeZoneMap.set(nid, zIds[subIdx] ?? zIds[0]));
+          } else {
+            const zIdx = allocAutoZone();
+            for (let i = 0; i < bands[b].length; i++) nodeZoneMap.set(bands[b][i].id, zIdx);
+          }
+        }
+      } else {
+        // Flat / Moderate Terrain: CPHEEO OHT Operational Command Auto-Subdivision!
+        // Ensures large flat-city networks (e.g., after Auto-Join) split into balanced OHT Command Zones
+        // instead of collapsing into 1 giant single-color zone!
+        const byPipe = Math.ceil(compPipeKm / maxZonePipeKm);
+        const byRadius = comp.length >= 40 ? Math.ceil(diagM / (maxZoneRadiusM * 2)) : 1;
+        const byNodes = Math.ceil(comp.length / maxZoneNodes);
+        const k = Math.max(1, Math.min(16, Math.max(byPipe, byRadius, byNodes)));
+
+        if (k > 1) {
+          const subMap = partitionComponentGraph(comp, adj, k, nodeById);
+          const zIds = Array.from({ length: k }, () => allocAutoZone());
+          subMap.forEach((subIdx, nid) => nodeZoneMap.set(nid, zIds[subIdx] ?? zIds[0]));
+        } else {
+          const zIdx = allocAutoZone();
+          for (let i = 0; i < comp.length; i++) nodeZoneMap.set(comp[i].id, zIdx);
         }
       }
     }
@@ -730,7 +947,9 @@
           pipeLenM: 0,
           minGl: Infinity,
           maxGl: -Infinity,
-          sumGl: 0
+          sumGl: 0,
+          sumX: 0,
+          sumY: 0
         });
       }
     });
@@ -753,11 +972,15 @@
           pipeLenM: 0,
           minGl: Infinity,
           maxGl: -Infinity,
-          sumGl: 0
+          sumGl: 0,
+          sumX: 0,
+          sumY: 0
         });
       }
       const b = zoneBuckets.get(zIdx);
       b.nodes.push(n.id);
+      b.sumX += n.x;
+      b.sumY += n.y;
       const gl = num(n.elevation, 0);
       if (gl < b.minGl) b.minGl = gl;
       if (gl > b.maxGl) b.maxGl = gl;
@@ -798,6 +1021,8 @@
       .sort((a, b) => a.index - b.index)
       .map((b) => {
         const avgGl = b.nodes.length > 0 ? b.sumGl / b.nodes.length : 0;
+        const cx = b.nodes.length > 0 ? b.sumX / b.nodes.length : 0;
+        const cy = b.nodes.length > 0 ? b.sumY / b.nodes.length : 0;
         const minGl = Number.isFinite(b.minGl) ? b.minGl : 0;
         const maxGl = Number.isFinite(b.maxGl) ? b.maxGl : 0;
         const glSpread = Math.max(0, maxGl - minGl);
@@ -814,6 +1039,8 @@
           color: b.color,
           manual: b.manual,
           polygonId: b.polygonId,
+          cx,
+          cy,
           nodeCount: b.nodes.length,
           junctionCount: b.junctionCount,
           sourceCount: b.sourceCount,

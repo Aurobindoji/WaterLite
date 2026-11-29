@@ -245,4 +245,33 @@ assert(solvedJoined.ok && solvedJoined.nodeResults.J4.connected && solvedJoined.
 assert.strictEqual(solvedJoined.nodeResults.J6.connected, false, 'J6 behind Barrier Line remains unconnected');
 console.log(`  [PASS] Test 11: Auto-Join 100m Applied & Solved (+${applied.addedPipes} pipes, +${applied.addedTJunctions} T-node, J5 P=${solvedJoined.nodeResults.J5.pressure.toFixed(1)}m)`);
 
-console.log('\nAll 11 CPHEEO Engineering Tools tests passed!');
+// Test 12: Large Flat-Plain Connected City (Post Auto-Join, ΔGL < 20m) MUST auto-split into balanced OHT Zones!
+const flatCity = {
+  nodes: [],
+  links: [],
+  barriers: [],
+  crossings: [],
+  zonePolygons: [],
+  geo: { enabled: true, mode: 'utm', metersPerCanvasPx: 1.0 },
+  settings: { formula: 'HW', gridMeters: 40, minPressure: 15, maxVelocity: 2.5 }
+};
+const G = 12;
+for (let r = 0; r < G; r++) {
+  for (let col = 0; col < G; col++) {
+    const id = `N_${r}_${col}`;
+    flatCity.nodes.push({
+      id, type: (r === 0 && col === 0) ? 'reservoir' : 'junction',
+      label: id, x: col * 400, y: r * 400, elevation: 80 + ((r + col) % 4), head: 110, demand: 0.5
+    });
+    if (col > 0) flatCity.links.push({ id: `LH_${r}_${col}`, type: 'pipe', label: `LH_${r}_${col}`, from: `N_${r}_${col - 1}`, to: id, length: 400, diameter: 150, roughness: 130, status: 'open' });
+    if (r > 0) flatCity.links.push({ id: `LV_${r}_${col}`, type: 'pipe', label: `LV_${r}_${col}`, from: `N_${r - 1}_${col}`, to: id, length: 400, diameter: 150, roughness: 130, status: 'open' });
+  }
+}
+const autoCityZones = C.computeZoningPlan({ method: 'elevation', maxElevDiff: 20, targetZones: 0, maxZonePipeKm: 35 }, flatCity, null);
+assert(autoCityZones.zones.length >= 3, `Flat connected 105 km city must auto-split into >= 3 OHT zones (not 1 green blob!), got ${autoCityZones.zones.length}`);
+assert(autoCityZones.zones.every((z) => z.nodeCount >= 10 && Number.isFinite(z.cx)), 'All auto-split city zones must be balanced with valid centroids');
+const fixed5Zones = C.computeZoningPlan({ method: 'elevation', maxElevDiff: 20, targetZones: 5 }, flatCity, null);
+assert.strictEqual(fixed5Zones.zones.length, 5, `Explicit targetZones=5 must yield 5 zones, got ${fixed5Zones.zones.length}`);
+console.log(`  [PASS] Test 12: Large Flat-City Auto-Zoning (105 km flat city → Auto ${autoCityZones.zones.length} balanced OHT Zones; Fixed=5 verified)`);
+
+console.log('\nAll 12 CPHEEO Engineering Tools tests passed!');

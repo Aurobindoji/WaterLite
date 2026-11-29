@@ -499,7 +499,9 @@ window.WaterLiteI18n = {
     autoJoinTSnap: 'पाइप बॉडी पर T-जंक्शन स्नैप करें',
     autoJoinRespectBarriers: 'बैरियर लाइन का सम्मान करें (पार न करें)',
     autoJoinApplyBtn: 'पाइप जोड़ें',
-    cancel: 'रद्द करें'
+    cancel: 'रद्द करें',
+    cpZoneTargetCount: 'ज़ोन संख्या (0 = ऑटो CPHEEO)',
+    cpZoneMaxPipeKm: 'अधिकतम पाइप / ज़ोन (km)'
   },
 
   en: {
@@ -987,6 +989,8 @@ window.WaterLiteI18n = {
     autoJoinTSnap: 'Snap T-Junction onto nearby pipe body',
     autoJoinRespectBarriers: 'Respect Barrier Lines (never cross)',
     autoJoinApplyBtn: 'Join Pipes',
-    cancel: 'Cancel'
+    cancel: 'Cancel',
+    cpZoneTargetCount: 'Target Zones (0 = Auto CPHEEO)',
+    cpZoneMaxPipeKm: 'Max Pipe / Zone (km)'
   }
 };
