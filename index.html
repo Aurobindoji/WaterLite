@@ -75,7 +75,237 @@
     </div>
   </div>
 
-  <!-- Top Header Bar -->
+  <!-- Standard Windows Desktop Menu Bar -->
+  <nav class="win-menubar" id="winMenuBar" role="menubar" aria-label="Application Menu">
+    <!-- 1. FILE -->
+    <div class="win-menu" data-menu="file">
+      <button type="button" class="win-menu-trigger" data-i18n="menuFile">फ़ाइल</button>
+      <div class="win-menu-dropdown" role="menu">
+        <button type="button" class="win-menu-item" data-menu-action="home">
+          <span data-i18n="miHomeScreen">होम स्क्रीन (Water / Sewer)</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="newEmpty">
+          <span data-i18n="miNewEmpty">नया खाली कैनवास</span><span class="win-menu-kbd"></span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" id="openBtn" class="win-menu-item">
+          <span data-i18n="miOpenProject">खोलें (.JSON / .INP)...</span><span class="win-menu-kbd">Ctrl+O</span>
+        </button>
+        <button type="button" id="saveBtn" class="win-menu-item">
+          <span data-i18n="miSaveProject">प्रोजेक्ट सेव करें (.JSON)</span><span class="win-menu-kbd">Ctrl+S</span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" id="importDxfBtn" class="win-menu-item">
+          <span data-i18n="miImportDxf">AutoCAD DXF इम्पोर्ट करें...</span><span class="win-menu-kbd">DXF</span>
+        </button>
+        <button type="button" id="importInpBtn" class="win-menu-item">
+          <span data-i18n="miImportInp">EPANET / WaterGEMS .INP इम्पोर्ट...</span><span class="win-menu-kbd">INP</span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" id="exportDxfBtn" class="win-menu-item">
+          <span data-i18n="miExportDxf">एक्सपोर्ट AutoCAD (.DXF)</span><span class="win-menu-kbd">DXF</span>
+        </button>
+        <button type="button" id="exportKmlBtn" class="win-menu-item">
+          <span data-i18n="miExportKml">एक्सपोर्ट Google Earth (.KML)</span><span class="win-menu-kbd">KML</span>
+        </button>
+        <button type="button" id="exportInpBtn" class="win-menu-item">
+          <span data-i18n="miExportInp">एक्सपोर्ट EPANET 2.2 (.INP)</span><span class="win-menu-kbd">INP</span>
+        </button>
+        <button type="button" id="exportCsvBtn" class="win-menu-item">
+          <span data-i18n="miExportCsv">एक्सपोर्ट हाइड्रॉलिक परिणाम (.CSV)</span><span class="win-menu-kbd">CSV</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. EDIT -->
+    <div class="win-menu" data-menu="edit">
+      <button type="button" class="win-menu-trigger" data-i18n="menuEdit">एडिट</button>
+      <div class="win-menu-dropdown" role="menu">
+        <button type="button" class="win-menu-item" data-menu-action="undo">
+          <span data-i18n="undo">पूर्ववत</span><span class="win-menu-kbd">Ctrl+Z</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="redo">
+          <span data-i18n="redo">पुनः करें</span><span class="win-menu-kbd">Ctrl+Y</span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="autoJoin">
+          <span data-i18n="miAutoJoin">निकटतम पाइप स्वतः जोड़ें (50m Auto-Join)...</span><span class="win-menu-kbd">A</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="rename">
+          <span data-i18n="miBatchRename">बैच रीनेम / डिमांड / मटेरियल...</span><span class="win-menu-kbd"></span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="toolDelete">
+          <span data-i18n="miDeleteTool">हटाएं टूल (Delete Mode)</span><span class="win-menu-kbd">X</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. VIEW -->
+    <div class="win-menu" data-menu="view">
+      <button type="button" class="win-menu-trigger" data-i18n="menuView">व्यू</button>
+      <div class="win-menu-dropdown" role="menu">
+        <button type="button" class="win-menu-item" data-menu-action="viewLayout">
+          <span data-i18n="miViewLayout">📐 लेआउट व्यू (Layout)</span><span class="win-menu-kbd">1</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="viewZoning">
+          <span data-i18n="miViewZoning">🗺️ ज़ोनिंग व्यू (Zoning)</span><span class="win-menu-kbd">2</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="viewDesign">
+          <span data-i18n="miViewDesign">⚙️ डिज़ाइन व्यू (Design)</span><span class="win-menu-kbd">3</span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="zoomIn">
+          <span data-i18n="miZoomIn">ज़ूम इन (Zoom In)</span><span class="win-menu-kbd">+</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="zoomOut">
+          <span data-i18n="miZoomOut">ज़ूम आउट (Zoom Out)</span><span class="win-menu-kbd">−</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="fitView">
+          <span data-i18n="miFitView">स्क्रीन में फ़िट करें (Fit)</span><span class="win-menu-kbd"></span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="toggleDrawer">
+          <span data-i18n="miToggleTable">डेटा तालिका (FlexTable)</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="georef">
+          <span data-i18n="miGeoref">Georeferencing (UTM / Lat-Lng)...</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="offlineMap">
+          <span data-i18n="miOfflineMap">ऑफ़लाइन मैप व PNG डाउनलोड...</span><span class="win-menu-kbd"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 4. DRAW & ZONING -->
+    <div class="win-menu" data-menu="draw">
+      <button type="button" class="win-menu-trigger" data-i18n="menuDraw">ड्रॉ व ज़ोनिंग</button>
+      <div class="win-menu-dropdown" role="menu">
+        <button type="button" class="win-menu-item" data-menu-action="tool:select">
+          <span data-i18n="toolSelect">चुनें</span><span class="win-menu-kbd">V</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:junction">
+          <span data-i18n="toolJunction">जंक्शन / मैनहोल</span><span class="win-menu-kbd">J</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:reservoir">
+          <span data-i18n="toolReservoir">जलाशय (Reservoir)</span><span class="win-menu-kbd">R</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:tank">
+          <span data-i18n="toolTank">टैंक (OHT)</span><span class="win-menu-kbd">T</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:pipe">
+          <span data-i18n="toolPipe">पाइप</span><span class="win-menu-kbd">P</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:pump">
+          <span data-i18n="toolPump">पंप</span><span class="win-menu-kbd">U</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:valve">
+          <span data-i18n="toolValve">वाल्व (PRV / FCV)</span><span class="win-menu-kbd">L</span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="tool:barrier">
+          <span data-i18n="miDrawBarrier">🚧 बैरियर लाइन (Barrier Line)</span><span class="win-menu-kbd">B</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:zonePoly">
+          <span data-i18n="miDrawZonePoly">📐 ज़ोन घेरा (Draw Zone)</span><span class="win-menu-kbd">Z</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="tool:crossing">
+          <span data-i18n="miDrawCrossing">🌉 पाइप क्रॉसिंग गेट (Crossing)</span><span class="win-menu-kbd">C</span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="autoZone">
+          <span data-i18n="miRunAutoZone">🗺️ प्री-सॉल्वर ऑटो ज़ोनिंग चलाएँ</span><span class="win-menu-kbd">2</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 5. DESIGN & SOLVER -->
+    <div class="win-menu" data-menu="design">
+      <button type="button" class="win-menu-trigger" data-i18n="menuDesign">डिज़ाइन</button>
+      <div class="win-menu-dropdown" role="menu">
+        <button type="button" class="win-menu-item" data-menu-action="solve">
+          <span data-i18n="miRunSolver">▶ हाइड्रॉलिक गणना चलाएँ (Solve)</span><span class="win-menu-kbd">F5</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="autoSize">
+          <span data-i18n="miAutoSize">ऑटो-व्यास साइज़िंग (Auto-Sizer)...</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="pattern">
+          <span data-i18n="miPatternEdit">24-घंटे डिमांड पैटर्न एडिटर...</span><span class="win-menu-kbd"></span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="mode:steady">
+          <span data-i18n="modeSteady">स्टेडी (1-स्टेप)</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="mode:eps">
+          <span data-i18n="modeEps">24-घंटे EPS</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="mode:sewer">
+          <span data-i18n="modeSewer">सीवर (Manning)</span><span class="win-menu-kbd"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 6. CPHEEO & DPR TOOLS -->
+    <div class="win-menu" data-menu="tools">
+      <button type="button" class="win-menu-trigger" data-i18n="menuTools">CPHEEO / DPR टूल्स</button>
+      <div class="win-menu-dropdown" role="menu">
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:design">
+          <span data-i18n="ctabDesign">📐 डिज़ाइन (Design)</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:population">
+          <span data-i18n="ctabPopulation">👥 जनसंख्या व लोड</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:zoning">
+          <span data-i18n="ctabZoning">🗺️ ज़ोनिंग (Zoning)</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:dma">
+          <span data-i18n="ctabDma">📊 DMA व NRW</span><span class="win-menu-kbd"></span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:cwr">
+          <span data-i18n="ctabCwr">🏗️ CWR / सम्प</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:oht">
+          <span data-i18n="ctabOht">💧 OHT / ESR</span><span class="win-menu-kbd"></span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:tubewell">
+          <span data-i18n="ctabTubewell">⚙️ ट्यूबवेल (TW)</span><span class="win-menu-kbd"></span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:lsection">
+          <span data-i18n="ctabLSection">📈 L-Section DXF</span><span class="win-menu-kbd">DXF</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="cpheeo:dpr">
+          <span data-i18n="ctabDpr">📑 DPR एस्टिमेट</span><span class="win-menu-kbd">XLSX</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 7. HELP -->
+    <div class="win-menu" data-menu="help">
+      <button type="button" class="win-menu-trigger" data-i18n="menuHelp">सहायता</button>
+      <div class="win-menu-dropdown" role="menu">
+        <button type="button" class="win-menu-item" data-menu-action="toggleLang">
+          <span data-i18n="miSwitchLang">भाषा बदलें (हिंदी ↔ English)</span><span class="win-menu-kbd"></span>
+        </button>
+        <div class="win-menu-sep"></div>
+        <button type="button" class="win-menu-item" data-menu-action="shortcuts">
+          <span data-i18n="miShortcuts">कीबोर्ड शॉर्टकट्स व गाइड</span><span class="win-menu-kbd">F1</span>
+        </button>
+        <button type="button" class="win-menu-item" data-menu-action="about">
+          <span data-i18n="miAbout">WaterLite के बारे में (v2.2.0)</span><span class="win-menu-kbd"></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="win-menubar-spacer"></div>
+    <span class="win-menubar-badge">WaterLite v2.2 • CPHEEO</span>
+  </nav>
+
+  <input id="inpFileInput" type="file" accept=".inp" hidden />
+  <input id="openFileInput" type="file" accept=".json,.inp" hidden />
+
+  <!-- Clean Quick-Action Toolbar (Row 2) -->
   <header class="topbar">
     <div class="topbar-left">
       <div class="brand" id="homeBrandBtn" title="होम स्क्रीन (Home Screen — Water / Sewer)" style="cursor:pointer">
@@ -138,20 +368,8 @@
     </div>
 
     <div class="topbar-right">
-      <button id="cpheeoToolsBtn" class="btn-tools" data-i18n="cpheeoToolsBtn" title="CPHEEO Engineering Tools: Design, Zoning, DMA, CWR, OHT &amp; Tubewell">🛠️ टूल्स</button>
+      <button id="cpheeoToolsBtn" class="btn-tools" data-i18n="cpheeoToolsBtn" title="CPHEEO Engineering Tools: Design, Population, Zoning, DMA, CWR, OHT, Tubewell, L-Section &amp; DPR">🛠️ टूल्स</button>
       <button id="langToggleBtn" class="btn-lang" title="Switch Hindi / English">EN</button>
-      <button id="importDxfBtn" class="btn-dxf" data-i18n="importDxf" title="Import AutoCAD DXF drawing into a design-ready hydraulic network">DXF इम्पोर्ट</button>
-      <button id="importInpBtn" class="btn-inp" data-i18n="importInp" title="Import EPANET 2.0 / 2.2 / WaterGEMS .INP file">INP इम्पोर्ट</button>
-      <input id="inpFileInput" type="file" accept=".inp" hidden />
-      <button id="openBtn" class="btn-ghost" data-i18n="open" title="Open WaterLite .JSON or EPANET .INP">खोलें</button>
-      <input id="openFileInput" type="file" accept=".json,.inp" hidden />
-      <button id="saveBtn" class="btn-ghost" data-i18n="save">सेव</button>
-      <div class="export-pill-group" title="Export Network as AutoCAD DXF, Google Earth KML, EPANET INP, or CSV">
-        <button id="exportDxfBtn" data-i18n="exportDxf" title="Export AutoCAD DXF">DXF</button>
-        <button id="exportKmlBtn" data-i18n="exportKml" title="Export Google Earth KML">KML</button>
-        <button id="exportInpBtn" data-i18n="exportInp" title="Export EPANET 2.2 / WaterGEMS .INP">INP</button>
-        <button id="exportCsvBtn" data-i18n="exportCsvShort" title="Export Hydraulic Results CSV">CSV</button>
-      </div>
     </div>
   </header>
 
@@ -1216,6 +1434,20 @@
       <div class="modal-footer">
         <button id="cancelAutoJoinBtn" class="btn-ghost" data-i18n="cancel">रद्द करें</button>
         <button id="applyAutoJoinBtn" class="btn-primary" data-i18n="autoJoinApplyBtn">पाइप जोड़ें</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Help / Shortcuts / About Modal -->
+  <div id="helpModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card" style="width:520px;max-width:95vw">
+      <div class="modal-header">
+        <strong id="helpModalTitle" data-i18n="miShortcuts">कीबोर्ड शॉर्टकट्स व गाइड</strong>
+        <button id="closeHelpModalBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body" id="helpModalBody"></div>
+      <div class="modal-footer">
+        <button id="okHelpModalBtn" class="btn-primary" data-i18n="close">बंद करें</button>
       </div>
     </div>
   </div>

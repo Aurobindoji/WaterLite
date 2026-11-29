@@ -113,6 +113,8 @@
   const cpheeoToolsModal = document.getElementById('cpheeoToolsModal');
   const autoJoinBtn = document.getElementById('autoJoinBtn');
   const autoJoinModal = document.getElementById('autoJoinModal');
+  const winMenuBar = document.getElementById('winMenuBar');
+  const helpModal = document.getElementById('helpModal');
   const viewLayoutBtn = document.getElementById('viewLayoutBtn');
   const viewZoningBtn = document.getElementById('viewZoningBtn');
   const quickZoneCount = document.getElementById('quickZoneCount');
@@ -5044,6 +5046,135 @@
     }
   });
 
+  // =========================================================================
+  // Standard Windows Desktop Menu Bar & Help Modal Controller
+  // =========================================================================
+  function closeAllWinMenus() {
+    if (!winMenuBar || !winMenuBar.querySelectorAll) return;
+    winMenuBar.querySelectorAll('.win-menu.open').forEach((m) => m.classList.remove('open'));
+  }
+
+  function hasOpenWinMenu() {
+    if (!winMenuBar || !winMenuBar.querySelectorAll) return false;
+    return winMenuBar.querySelectorAll('.win-menu.open').length > 0;
+  }
+
+  function openHelpModal(kind) {
+    if (!helpModal) return;
+    const titleEl = document.getElementById('helpModalTitle');
+    const bodyEl = document.getElementById('helpModalBody');
+    const isHi = state.lang === 'hi';
+    if (kind === 'about') {
+      if (titleEl) titleEl.textContent = isHi ? 'WaterLite v2.2.0 के बारे में' : 'About WaterLite v2.2.0';
+      if (bodyEl) {
+        bodyEl.innerHTML = `
+          <div style="font-size:12.5px;line-height:1.6;color:#1e293b">
+            <p style="margin:0 0 8px"><strong>WaterLite v2.2.0 — CPHEEO Hydraulic &amp; DPR Studio</strong></p>
+            <p style="margin:0 0 8px">${isHi
+              ? '100% ऑफ़लाइन, अल्ट्रा-फ़ास्ट जल आपूर्ति और ग्रैविटी सीवर नेटवर्क डिज़ाइन स्टूडियो (50,000 नोड्स तक समर्थित)।'
+              : '100% Offline, Ultra-Fast Water Supply &amp; Gravity Sewer Network Design Studio (supports up to 50,000 nodes).'}</p>
+            <ul style="margin:0;padding-left:18px;font-size:12px;color:#334155">
+              <li>Hazen-Williams, Darcy-Weisbach, Manning's Sewer &amp; 24-hr EPS Solver</li>
+              <li>Pre-Solver Auto-Zoning, Barrier Lines, Crossing Gates, Zone Polygons &amp; 50m Auto-Join</li>
+              <li>CPHEEO Tools: Design, 6-Method Population + Thiessen Load, DMA/NRW, CWR, OHT, Tubewell</li>
+              <li>AutoCAD DXF Rescue + L-Section DXF, EPANET .INP, Google Earth KML, Offline Maps &amp; Live-Formula DPR Excel (.xlsx)</li>
+            </ul>
+          </div>`;
+      }
+    } else {
+      if (titleEl) titleEl.textContent = isHi ? 'कीबोर्ड शॉर्टकट्स व कार्यप्रवाह गाइड' : 'Keyboard Shortcuts & Workflow Guide';
+      if (bodyEl) {
+        bodyEl.innerHTML = `
+          <table class="cpheeo-table">
+            <thead><tr><th>${isHi ? 'शॉर्टकट' : 'Shortcut'}</th><th>${isHi ? 'कार्य' : 'Action'}</th></tr></thead>
+            <tbody>
+              <tr><td><b>1 / 2 / 3</b></td><td>${isHi ? 'लेआउट / ज़ोनिंग / डिज़ाइन व्यू बदलें' : 'Switch Layout / Zoning / Design View'}</td></tr>
+              <tr><td><b>B / Z / C</b></td><td>${isHi ? 'बैरियर लाइन / ज़ोन घेरा / पाइप क्रॉसिंग गेट' : 'Barrier Line / Zone Polygon / Crossing Gate'}</td></tr>
+              <tr><td><b>A</b></td><td>${isHi ? 'निकटतम पाइप स्वतः जोड़ें (50m Auto-Join)' : 'Auto-Join Nearby Pipes (50m customizable)'}</td></tr>
+              <tr><td><b>V, J, R, T, P, U, L, X</b></td><td>${isHi ? 'चुनें, जंक्शन, जलाशय, टैंक, पाइप, पंप, वाल्व, हटाएं' : 'Select, Junction, Reservoir, Tank, Pipe, Pump, Valve, Delete'}</td></tr>
+              <tr><td><b>F5 / Ctrl+Enter</b></td><td>${isHi ? 'हाइड्रॉलिक डिज़ाइन सॉल्वर चलाएँ' : 'Run Hydraulic Design Solver'}</td></tr>
+              <tr><td><b>Ctrl+Z / Ctrl+Y</b></td><td>${isHi ? 'पूर्ववत (Undo) / पुनः (Redo)' : 'Undo / Redo'}</td></tr>
+              <tr><td><b>Ctrl+O / Ctrl+S</b></td><td>${isHi ? 'प्रोजेक्ट खोलें / सेव करें' : 'Open / Save Project'}</td></tr>
+              <tr><td><b>Enter / Esc</b></td><td>${isHi ? 'बैरियर या घेरा पूरा करें / रद्द करें' : 'Finish Barrier or Zone Polygon / Cancel'}</td></tr>
+            </tbody>
+          </table>`;
+      }
+    }
+    helpModal.classList.remove('hidden');
+  }
+
+  function closeHelpModal() {
+    if (helpModal) helpModal.classList.add('hidden');
+  }
+
+  const closeHelpBtnEl = document.getElementById('closeHelpModalBtn');
+  const okHelpBtnEl = document.getElementById('okHelpModalBtn');
+  if (closeHelpBtnEl) closeHelpBtnEl.addEventListener('click', closeHelpModal);
+  if (okHelpBtnEl) okHelpBtnEl.addEventListener('click', closeHelpModal);
+  if (helpModal) helpModal.addEventListener('click', (e) => { if (e.target === helpModal) closeHelpModal(); });
+
+  function runWinMenuAction(action) {
+    if (!action) return;
+    if (action === 'home') openHomeSplash();
+    else if (action === 'newEmpty') { sampleSelect.value = 'empty'; loadSample('empty'); }
+    else if (action === 'undo') undo();
+    else if (action === 'redo') redo();
+    else if (action === 'autoJoin') openAutoJoinModal();
+    else if (action === 'rename') openRenameModal();
+    else if (action === 'toolDelete') setTool('delete');
+    else if (action === 'viewLayout') setViewMode('layout');
+    else if (action === 'viewZoning') setViewMode('zoning');
+    else if (action === 'viewDesign') setViewMode('design');
+    else if (action === 'zoomIn') { const r = canvasWrap.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.2); }
+    else if (action === 'zoomOut') { const r = canvasWrap.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / 1.2); }
+    else if (action === 'fitView') fitToView();
+    else if (action === 'toggleDrawer') toggleDrawer();
+    else if (action === 'georef') openGeoModal();
+    else if (action === 'offlineMap') openOfflineMapModal();
+    else if (action === 'autoZone') setViewMode('zoning');
+    else if (action === 'solve') { state.viewMode = 'design'; syncViewModeButtons(); runSimulation(); }
+    else if (action === 'autoSize') openAutoSizeModal();
+    else if (action === 'pattern') openPatternModal();
+    else if (action === 'toggleLang') toggleLanguage();
+    else if (action === 'shortcuts') openHelpModal('shortcuts');
+    else if (action === 'about') openHelpModal('about');
+    else if (action.startsWith('tool:')) setTool(action.slice(5));
+    else if (action.startsWith('mode:')) setSimMode(action.slice(5));
+    else if (action.startsWith('cpheeo:')) openCpheeoModal(action.slice(7));
+  }
+
+  if (winMenuBar && winMenuBar.querySelectorAll) {
+    winMenuBar.querySelectorAll('.win-menu').forEach((menuEl) => {
+      const trigger = menuEl.querySelector ? menuEl.querySelector('.win-menu-trigger') : null;
+      if (trigger) {
+        trigger.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const wasOpen = menuEl.classList.contains('open');
+          closeAllWinMenus();
+          if (!wasOpen) menuEl.classList.add('open');
+        });
+        trigger.addEventListener('mouseenter', () => {
+          if (hasOpenWinMenu() && !menuEl.classList.contains('open')) {
+            closeAllWinMenus();
+            menuEl.classList.add('open');
+          }
+        });
+      }
+    });
+    winMenuBar.querySelectorAll('.win-menu-item').forEach((itemEl) => {
+      itemEl.addEventListener('click', () => {
+        const act = itemEl.dataset ? itemEl.dataset.menuAction : null;
+        closeAllWinMenus();
+        if (act) runWinMenuAction(act);
+      });
+    });
+  }
+  window.addEventListener('click', (e) => {
+    if (winMenuBar && e.target && winMenuBar.contains && !winMenuBar.contains(e.target)) {
+      closeAllWinMenus();
+    }
+  });
+
   document.getElementById('saveBtn').addEventListener('click', saveJson);
   document.getElementById('exportDxfBtn').addEventListener('click', exportDxfFile);
   document.getElementById('exportKmlBtn').addEventListener('click', exportKmlFile);
@@ -5092,12 +5223,17 @@
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveJson(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); document.getElementById('openFileInput').click(); return; }
+    if (e.key === 'F1') { e.preventDefault(); openHelpModal('shortcuts'); return; }
     if (e.key === 'F5' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); runSimulation(); return; }
     if (e.key === 'Enter') {
       if (state.tool === 'barrier' && state.pendingBarrierPts.length >= 2) { e.preventDefault(); finishBarrierDrawing(); return; }
       if (state.tool === 'zonePoly' && state.pendingZonePts.length >= 3) { e.preventDefault(); finishZonePolyDrawing(); return; }
     }
     if (e.key === 'Escape') {
+      if (hasOpenWinMenu()) { closeAllWinMenus(); return; }
+      if (helpModal && !helpModal.classList.contains('hidden')) { closeHelpModal(); return; }
       if (!patternModal.classList.contains('hidden')) { closePatternModal(); return; }
       if (!geoModal.classList.contains('hidden')) { closeGeoModal(); return; }
       if (!offlineMapModal.classList.contains('hidden')) { closeOfflineMapModal(); return; }
