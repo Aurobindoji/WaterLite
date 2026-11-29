@@ -33,6 +33,19 @@
       finalizedPop: null,
       finalizedMld: null
     },
+    popWards: [
+      { no: 1, name: 'Ward 1 (Core)', character: 'core', pop: 24500, pctCovered: 100, households: 4900, areaHa: 38 },
+      { no: 2, name: 'Ward 2 (High)', character: 'high', pop: 20500, pctCovered: 100, households: 4100, areaHa: 62 },
+      { no: 3, name: 'Ward 3 (Medium)', character: 'medium', pop: 17000, pctCovered: 100, households: 3400, areaHa: 85 },
+      { no: 4, name: 'Ward 4 (Far-open)', character: 'low', pop: 14000, pctCovered: 100, households: 2800, areaHa: 265 }
+    ],
+    popCensus: [
+      { year: 1981, pop: 28000 },
+      { year: 1991, pop: 36500 },
+      { year: 2001, pop: 47200 },
+      { year: 2011, pop: 60500 },
+      { year: 2021, pop: 76000 }
+    ],
     draggingNode: null,
     dragMoved: false,
     isPanning: false,
@@ -4556,7 +4569,7 @@
     renderCpheeoTab(activeCpheeoTab);
   }
 
-  function renderCpheeoTab(tab) {
+  function renderCpheeoTab(tab, opts) {
     if (!window.WaterLiteCpheeo) return;
     const C = window.WaterLiteCpheeo;
     const isHi = state.lang === 'hi';
@@ -4835,14 +4848,23 @@
       }
     } else if (tab === 'population' && window.WaterLiteDprSuite) {
       const D = window.WaterLiteDprSuite;
+      if (!opts || !opts.skipTables) renderPopEditableTables();
+      const satDens = Number(getElVal('cpPopSatDens', 1880));
+      const wardModel = D.computeWardPopulationModel(state.popWards, null, { saturationDensity: satDens });
+      const areaHaInput = Number(getElVal('cpPopAreaHa', 450));
+      const effAreaHa = wardModel.wardCount > 0 ? wardModel.totalAreaHa : areaHaInput;
       const selMethod = getElVal('cpPopMethod', 'recommended');
+      const floatingPct = Number(getElVal('cpPopFloatingPct', 5));
       const pf = D.computePopulationForecast({
+        censusSeries: state.popCensus,
         censusText: getElVal('cpPopCensus', ''),
+        projectCurrentPop: wardModel.wardCount > 0 ? wardModel.totalCurPop : 0,
         selectedMethod: selMethod === 'recommended' ? null : selMethod,
         baseYear: Number(getElVal('cpPopBaseYr', 2026)),
-        areaHa: Number(getElVal('cpPopAreaHa', 450)),
-        maxDensityPpha: Number(getElVal('cpPopSatDens', 350)),
+        areaHa: effAreaHa,
+        maxDensityPpha: satDens,
         lpcd: Number(getElVal('cpPopLpcd', 135)),
+        floatingPct,
         lossPct: getElVal('cpDesSourceType', 'surface') === 'groundwater' ? 11 : 15,
         peakFactor: Number(getElVal('cpDesPeakFactor', 2.5))
       });
@@ -4854,34 +4876,100 @@
         totalDemandMld: stageMld,
         results: state.results
       });
-      lastCpheeoCalc.population = { pf, alloc, stageMld };
-      const rowsHtml = pf.methods.map((m) => `
-        <tr${m.key === pf.selectedKey ? ' style="background:#f0f9ff;font-weight:600"' : ''}>
-          <td>${escHtml(isHi ? m.hi : m.name)}${m.key === pf.recommendedKey ? ' <span class="cpheeo-badge ok">CPHEEO Rec.</span>' : ''}</td>
+      lastCpheeoCalc.population = { pf, wardModel, alloc, stageMld };
+
+      const wardSumEl = document.getElementById('popWardSummary');
+      if (wardSumEl) {
+        wardSumEl.textContent = wardModel.wardCount > 0
+          ? (isHi
+            ? `${wardModel.wardCount} वार्ड • प्रोजेक्ट आबादी: ${wardModel.totalCurPop.toLocaleString()} • कुल क्षेत्रफल: ${wardModel.totalAreaHa} ha • चरित्र-वार +30 वर्ष: ${wardModel.totalUlt.toLocaleString()} (×${wardModel.effectiveUltRatio})`
+            : `${wardModel.wardCount} wards • Project Pop: ${wardModel.totalCurPop.toLocaleString()} • Area: ${wardModel.totalAreaHa} ha • Character +30 yr: ${wardModel.totalUlt.toLocaleString()} (×${wardModel.effectiveUltRatio})`)
+          : (isHi ? 'कोई वार्ड नहीं — सीधे ULB जनगणना से प्रक्षेपण' : 'No wards — projecting directly from ULB census');
+      }
+
+      const projRowsHtml = pf.methods.map((m) => {
+        const isSel = m.key === pf.selectedKey;
+        return `
+        <tr class="pop-method-row${isSel ? ' selected' : ''}" data-pmethod="${m.key}">
+          <td><input type="radio" name="cpPopMethodRadio" value="${m.key}" ${isSel ? 'checked' : ''} style="margin-right:5px;vertical-align:middle"/><span class="pop-swatch" style="background:${m.color}"></span>${escHtml(isHi ? m.hi : m.name)}${m.key === pf.recommendedKey ? ' <span class="cpheeo-badge ok">CPHEEO Rec.</span>' : ''}</td>
+          <td>${m.projectBase.toLocaleString()}</td>
+          <td>${m.projectInter.toLocaleString()}</td>
+          <td><b>${m.projectUlt.toLocaleString()}</b></td>
+          <td>${m.ratioToLast.toFixed(2)}×</td>
+          <td>${m.exceedsSaturation ? '<span class="cpheeo-badge warn">Capped (' + pf.saturationPop.toLocaleString() + ')</span>' : '<span class="cpheeo-badge ok">OK</span>'}</td>
+        </tr>`;
+      }).join('');
+
+      const cityRowsHtml = pf.methods.map((m) => {
+        const isSel = m.key === pf.selectedKey;
+        return `
+        <tr class="pop-method-row${isSel ? ' selected' : ''}" data-pmethod="${m.key}">
+          <td><span class="pop-swatch" style="background:${m.color}"></span>${escHtml(isHi ? m.shortName : m.shortName)}</td>
           <td>${m.base.toLocaleString()}</td>
           <td>${m.intermediate.toLocaleString()}</td>
-          <td>${m.ultimate.toLocaleString()}</td>
-          <td>${m.exceedsSaturation ? '<span class="cpheeo-badge warn">Capped (' + pf.saturationPop.toLocaleString() + ')</span>' : '<span class="cpheeo-badge ok">OK</span>'}</td>
-        </tr>`).join('');
+          <td><b>${m.ultimate.toLocaleString()}</b></td>
+          <td>${m.ratioToLast.toFixed(2)}×</td>
+          <td>${m.cagrPct.toFixed(2)}%</td>
+        </tr>`;
+      }).join('');
+
+      const allWarnings = [...(pf.warnings || []), ...(wardModel.advisories || [])];
+      const warnHtml = allWarnings.length
+        ? `<div class="pop-warn-box">${allWarnings.map((w) => `<div>⚠ ${escHtml(isHi ? w.hi : w.en)}</div>`).join('')}</div>`
+        : '';
+
+      const lastCen = pf.series[pf.series.length - 1];
+      const firstCen = pf.series[0];
+      const decSpanCount = Math.max(1, pf.series.length - 1);
+      const sSign = pf.sAvgChangePct >= 0 ? '+' : '';
+      const statsText = isHi
+        ? `X = ${Math.round(pf.xBar).toLocaleString()} /दशक, Y = ${Math.round(pf.yBar).toLocaleString()}, r = ${pf.rGeomPct.toFixed(2)}% /दशक, S = ${sSign}${pf.sAvgChangePct.toFixed(2)}% /दशक (Census ${firstCen.year}–${lastCen.year}, ${decSpanCount} अंतराल)`
+        : `X = ${Math.round(pf.xBar).toLocaleString()} /dec, Y = ${Math.round(pf.yBar).toLocaleString()}, r = ${pf.rGeomPct.toFixed(2)}% /dec, S = ${sSign}${pf.sAvgChangePct.toFixed(2)}% /dec (Census ${firstCen.year}–${lastCen.year}, ${decSpanCount} intervals)`;
+
+      const svgChart = D.buildPopulationChartSVG(pf);
       const box = document.getElementById('cpheeoOut_population');
       if (box) {
         box.innerHTML = `
           <div class="cpheeo-kpi-grid">
-            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? `अंतिम जनसंख्या (${pf.ultYear})` : `Ultimate Pop (${pf.ultYear})`}</div><div class="cpheeo-kpi-val">${pf.designPopUlt.toLocaleString()}</div><div class="cpheeo-kpi-sub">Base ${pf.designPopBase.toLocaleString()} • Inter ${pf.designPopInter.toLocaleString()}</div></div>
-            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'कुल डिज़ाइन माँग (MLD)' : 'Gross Design Demand'}</div><div class="cpheeo-kpi-val">${fmt(stageMld, 2)} MLD</div><div class="cpheeo-kpi-sub">${fmt(stageMld * (1000 / 86.4), 2)} L/s • Peak ${fmt(pf.ultPeakLps, 1)} L/s</div></div>
-            <div class="cpheeo-kpi ${pf.saturationTriggered ? 'warn' : 'ok'}"><div class="cpheeo-kpi-lbl">${isHi ? 'सैचुरेशन सीमा' : 'Saturation Ceiling'}</div><div class="cpheeo-kpi-val">${pf.saturationPop.toLocaleString()}</div><div class="cpheeo-kpi-sub">${pf.areaHa} ha × ${pf.maxDensityPpha} ppha</div></div>
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? `प्रोजेक्ट अंतिम आबादी (${pf.ultYear})` : `Project Ult Pop (${pf.ultYear})`}</div><div class="cpheeo-kpi-val">${pf.designPopUlt.toLocaleString()}</div><div class="cpheeo-kpi-sub">Base ${pf.designPopBase.toLocaleString()} • +15yr ${pf.designPopInter.toLocaleString()}</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? `डिज़ाइन माँग (+${pf.floatingPct}% Floating)` : `Design Demand (+${pf.floatingPct}% Floating)`}</div><div class="cpheeo-kpi-val">${fmt(stageMld, 2)} MLD</div><div class="cpheeo-kpi-sub">${fmt(stageMld * (1000 / 86.4), 2)} L/s • Peak ${fmt(pf.ultPeakLps, 1)} L/s</div></div>
+            <div class="cpheeo-kpi ${pf.saturationTriggered ? 'warn' : 'ok'}"><div class="cpheeo-kpi-lbl">${isHi ? 'सैचुरेशन सीमा' : 'Saturation Ceiling'}</div><div class="cpheeo-kpi-val">${pf.saturationPop.toLocaleString()}</div><div class="cpheeo-kpi-sub">${pf.areaHa} ha × ${pf.maxDensityPpha} /ha</div></div>
             <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'नोडल लोड वितरण' : 'Nodal Load Allocation'}</div><div class="cpheeo-kpi-val">${alloc.junctionCount} J</div><div class="cpheeo-kpi-sub">${fmt(alloc.minDemandLps, 3)}–${fmt(alloc.maxDemandLps, 3)} L/s (${allocMethod})</div></div>
           </div>
           <div class="cpheeo-table-wrap">
             <table class="cpheeo-table">
-              <thead><tr><th>CPHEEO Method</th><th>Base (${pf.baseYear})</th><th>+15 yr (${pf.interYear})</th><th>+30 yr (${pf.ultYear})</th><th>Saturation</th></tr></thead>
-              <tbody>${rowsHtml}</tbody>
+              <thead><tr><th>${isHi ? 'प्रोजेक्ट विधि (चुनने हेतु क्लिक करें)' : 'Project Method (Click to Select)'}</th><th>Base (${pf.baseYear})</th><th>+15 yr (${pf.interYear})</th><th>+30 yr (${pf.ultYear})</th><th>×</th><th>${isHi ? 'सैचुरेशन' : 'Saturation'}</th></tr></thead>
+              <tbody>${projRowsHtml}</tbody>
             </table>
           </div>
+          <div class="pop-stats-line">${escHtml(statsText)}</div>
+          ${warnHtml}
+          <div class="pop-chart-grid">
+            <div class="pop-chart-card">
+              ${svgChart}
+              <div class="pop-chart-caption">${isHi ? 'चित्र: ऐतिहासिक ULB जनगणना (बिंदु) और सभी 6 CPHEEO विधियों से +30 वर्ष प्रक्षेपण कर्व।' : 'Chart: Historical ULB census (dots) and all 6 CPHEEO +30 yr projection curves.'}</div>
+            </div>
+            <div class="cpheeo-table-wrap" style="max-height:240px">
+              <table class="cpheeo-table">
+                <thead><tr><th colspan="6">${isHi ? `पूरे शहर (ULB) की आबादी (Census ${lastCen.year}: ${lastCen.pop.toLocaleString()})` : `Whole City (ULB) Pop (Census ${lastCen.year}: ${lastCen.pop.toLocaleString()})`}</th></tr><tr><th>${isHi ? 'विधि' : 'Method'}</th><th>${pf.baseYear}</th><th>${pf.interYear}</th><th>${pf.ultYear}</th><th>×</th><th>%/yr</th></tr></thead>
+                <tbody>${cityRowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
           <div class="cpheeo-rule-box">
-            <strong>CPHEEO Ch. 2 (Sec 2.2.7):</strong>
-            ${isHi ? 'सभी 6 विधियों की एक साथ तुलना; Pipe-Length या Thiessen/Voronoi क्षेत्रफल के अनुसार हर जंक्शन पर स्वतः लोड बाँटें — नीचे Apply दबाने पर सभी जंक्शनों की डिमांड अपडेट होकर सॉल्वर चल जाएगा।' : 'Compares all 6 CPHEEO methods side-by-side with saturation density check; allocates nodal demands by Pipe-Length, Thiessen Voronoi area, or Equal — click Apply to load onto the live network.'}
+            <strong>CPHEEO Ch. 2 (Annex 2.7 &amp; 2.8):</strong>
+            ${isHi ? 'वार्ड-वार आबादी, पूरे शहर की जनगणना व 6 विधियों की एक साथ तुलना। किसी भी विधि की पंक्ति पर क्लिक कर चुनें, फिर नीचे Apply दबाकर सभी जंक्शनों पर लोड लागू करें।' : 'Ward-wise population, ULB census table, and 6-method visual comparison. Click any method row to select, then click Apply to allocate nodal demands onto the live network.'}
           </div>`;
+
+        box.querySelectorAll('.pop-method-row').forEach((tr) => {
+          tr.addEventListener('click', () => {
+            const mKey = tr.getAttribute('data-pmethod');
+            if (mKey) {
+              setElVal('cpPopMethod', mKey);
+              renderCpheeoTab('population');
+            }
+          });
+        });
       }
     } else if (tab === 'lsection' && window.WaterLiteDprSuite) {
       const D = window.WaterLiteDprSuite;
@@ -5202,6 +5290,9 @@
     } else if (activeCpheeoTab === 'dma' && data.dmas) {
       rows.push(['DMA', 'Connections_HSC', 'Population', 'Junctions', 'Demand_MLD', 'Pipe_Length_km', 'Delta_GL_m', 'Boundary_Shut_Valves', 'Repair_Valves', 'Critical_Node', 'Min_Pressure_m']);
       data.dmas.forEach((d) => rows.push([d.dmaId, d.hsc, d.population, d.junctions, d.demandMld.toFixed(3), d.pipeLenKm.toFixed(3), d.glSpread.toFixed(2), d.isolationValvesToClose, d.repairValvesNeeded, d.criticalNode, d.minPressure !== null ? d.minPressure.toFixed(2) : '']));
+    } else if (activeCpheeoTab === 'population' && data.pf && data.pf.methods) {
+      rows.push(['Method', `Project_${data.pf.baseYear}`, `Project_${data.pf.interYear}`, `Project_${data.pf.ultYear}`, `City_${data.pf.baseYear}`, `City_${data.pf.interYear}`, `City_${data.pf.ultYear}`, 'Ratio_x', 'CAGR_Pct']);
+      data.pf.methods.forEach((m) => rows.push([m.name, m.projectBase, m.projectInter, m.projectUlt, m.base, m.intermediate, m.ultimate, m.ratioToLast, m.cagrPct]));
     } else {
       rows.push(['Parameter', 'Value']);
       Object.entries(data).forEach(([k, v]) => {
@@ -5292,16 +5383,273 @@
     'cpOhtDemand', 'cpOhtScheme', 'cpOhtSiteGl', 'cpOhtMaxGl', 'cpOhtMinRes', 'cpOhtHf', 'cpOhtOzPop', 'cpOhtCityPop',
     'cpIntzeSeismic', 'cpIntzeSbc', 'cpIntzeWind', 'cpIntzeGrade',
     'cpTwDemand', 'cpTwYield', 'cpTwHours', 'cpTwSwl', 'cpTwSeasonal', 'cpTwDrawdown', 'cpTwDelivHead', 'cpTwRmLen', 'cpTwC',
-    'cpPopCensus', 'cpPopMethod', 'cpPopBaseYr', 'cpPopAreaHa', 'cpPopSatDens', 'cpPopLpcd', 'cpPopAllocMethod', 'cpPopStage',
+    'cpPopCensus', 'cpPopMethod', 'cpPopBaseYr', 'cpPopAreaHa', 'cpPopSatDens', 'cpPopLpcd', 'cpPopFloatingPct', 'cpPopAllocMethod', 'cpPopStage',
     'cpLsecStart', 'cpLsecEnd', 'cpLsecVExag',
     'cpDprProjName', 'cpDprOhtRate', 'cpDprCwrRate', 'cpDprExcavRate', 'cpDprHscRate', 'cpDprGstPct'
   ].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
-      el.addEventListener('input', () => renderCpheeoTab(activeCpheeoTab));
-      el.addEventListener('change', () => renderCpheeoTab(activeCpheeoTab));
+      el.addEventListener('input', () => renderCpheeoTab(activeCpheeoTab, { skipTables: true }));
+      el.addEventListener('change', () => renderCpheeoTab(activeCpheeoTab, { skipTables: true }));
     }
   });
+
+  // =========================================================================
+  // Stage ② Population: Interactive Ward Table, ULB Census Table & Ward CSV
+  // =========================================================================
+  function syncPopCensusHidden() {
+    const text = (state.popCensus || [])
+      .filter((r) => Number(r.year) >= 1900 && Number(r.pop) > 0)
+      .sort((a, b) => a.year - b.year)
+      .map((r) => `${Math.round(r.year)}:${Math.round(r.pop)}`)
+      .join(', ');
+    setElVal('cpPopCensus', text);
+  }
+
+  function renderPopEditableTables() {
+    const D = window.WaterLiteDprSuite;
+    if (!D) return;
+    const isHi = state.lang === 'hi';
+    syncPopCensusHidden();
+
+    // 1. Ward-Wise Table
+    const wardWrap = document.getElementById('popWardTableWrap');
+    if (wardWrap) {
+      const satDens = Number(getElVal('cpPopSatDens', 1880));
+      const wm = D.computeWardPopulationModel(state.popWards, null, { saturationDensity: satDens });
+      if (wm.wardCount > 0) setElVal('cpPopAreaHa', wm.totalAreaHa);
+
+      const charOpts = (curKey) => Object.values(D.WARD_CHARACTERS)
+        .map((c) => `<option value="${c.key}" ${c.key === curKey ? 'selected' : ''}>${escHtml(isHi ? c.hi : c.label)}</option>`)
+        .join('');
+
+      const rowsHtml = state.popWards.map((w, idx) => {
+        const calc = wm.rows[idx] || {};
+        const densBadge = calc.exceedsSaturation ? ' style="color:#b91c1c;font-weight:700"' : '';
+        return `<tr data-widx="${idx}">
+          <td><input class="pop-num-xs" data-wfield="no" type="number" min="1" value="${w.no || idx + 1}" /></td>
+          <td><input class="pop-name-in" data-wfield="name" type="text" value="${escHtml(w.name || '')}" /></td>
+          <td><select class="pop-char-sel" data-wfield="character">${charOpts(w.character)}</select></td>
+          <td><input class="pop-num-sm" data-wfield="pop" type="number" min="0" step="100" value="${Math.round(w.pop || 0)}" /></td>
+          <td><input class="pop-num-xs" data-wfield="pctCovered" type="number" min="0" max="100" step="5" value="${w.pctCovered ?? 100}" /></td>
+          <td><input class="pop-num-sm" data-wfield="households" type="number" min="0" step="50" value="${Math.round(w.households || 0)}" /></td>
+          <td><input class="pop-num-xs" data-wfield="areaHa" type="number" min="0.5" step="1" value="${w.areaHa || 50}" /></td>
+          <td class="pop-w-dens"${densBadge}>${calc.curDensity || 0}/ha</td>
+          <td class="pop-w-ult"><b>${(calc.ultPop || 0).toLocaleString()}</b></td>
+          <td><button type="button" class="pop-del-btn" data-wdel="${idx}" title="${isHi ? 'वार्ड हटाएँ' : 'Remove ward'}">×</button></td>
+        </tr>`;
+      }).join('');
+
+      wardWrap.innerHTML = `
+        <table class="cpheeo-table pop-edit-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>${isHi ? 'नाम' : 'Ward Name'}</th>
+              <th>${isHi ? 'चरित्र (Annex 2.7)' : 'Character (Annex 2.7)'}</th>
+              <th>${isHi ? 'आबादी' : 'Pop'}</th>
+              <th>% Cov</th>
+              <th>HH</th>
+              <th>${isHi ? 'क्षेत्रफल ha' : 'Area ha'}</th>
+              <th>${isHi ? 'घनत्व' : 'Density'}</th>
+              <th>+30 yr</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || `<tr><td colspan="10" style="text-align:center;color:#64748b">${isHi ? 'कोई वार्ड नहीं — "+ वार्ड जोड़ें" क्लिक करें या सीधे ULB जनगणना उपयोग करें।' : 'No wards — click "+ Add Ward" or project directly from ULB census.'}</td></tr>`}
+          </tbody>
+        </table>`;
+
+      wardWrap.querySelectorAll('input[data-wfield], select[data-wfield]').forEach((inp) => {
+        const handler = () => {
+          const tr = inp.closest('tr');
+          const idx = Number(tr && tr.getAttribute('data-widx'));
+          const field = inp.getAttribute('data-wfield');
+          if (!Number.isInteger(idx) || !state.popWards[idx]) return;
+          if (field === 'name' || field === 'character') {
+            state.popWards[idx][field] = inp.value;
+          } else {
+            const v = Number(inp.value);
+            if (Number.isFinite(v)) state.popWards[idx][field] = v;
+          }
+          const updatedWm = D.computeWardPopulationModel(state.popWards, null, { saturationDensity: Number(getElVal('cpPopSatDens', 1880)) });
+          if (updatedWm.wardCount > 0) setElVal('cpPopAreaHa', updatedWm.totalAreaHa);
+          const rowCalc = updatedWm.rows[idx];
+          if (rowCalc && tr) {
+            const dCell = tr.querySelector('.pop-w-dens');
+            const uCell = tr.querySelector('.pop-w-ult');
+            if (dCell) {
+              dCell.textContent = `${rowCalc.curDensity}/ha`;
+              dCell.style.color = rowCalc.exceedsSaturation ? '#b91c1c' : '';
+            }
+            if (uCell) uCell.innerHTML = `<b>${rowCalc.ultPop.toLocaleString()}</b>`;
+          }
+          renderCpheeoTab('population', { skipTables: true });
+        };
+        inp.addEventListener('input', handler);
+        inp.addEventListener('change', handler);
+      });
+
+      wardWrap.querySelectorAll('button[data-wdel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-wdel'));
+          if (Number.isInteger(idx) && idx >= 0 && idx < state.popWards.length) {
+            state.popWards.splice(idx, 1);
+            renderCpheeoTab('population');
+          }
+        });
+      });
+    }
+
+    // 2. ULB Census Decade-by-Decade Table
+    const cenWrap = document.getElementById('popCensusTableWrap');
+    if (cenWrap) {
+      const cRowsHtml = state.popCensus.map((c, idx) => `
+        <tr data-cidx="${idx}">
+          <td><input class="pop-num-sm" data-cfield="year" type="number" min="1901" max="2060" step="1" value="${c.year}" /></td>
+          <td><input class="pop-name-in" data-cfield="pop" type="number" min="100" step="500" value="${Math.round(c.pop)}" style="text-align:right" /></td>
+          <td><button type="button" class="pop-del-btn" data-cdel="${idx}" ${state.popCensus.length <= 2 ? 'disabled' : ''}>×</button></td>
+        </tr>`).join('');
+
+      cenWrap.innerHTML = `
+        <table class="cpheeo-table pop-edit-table">
+          <thead><tr><th>${isHi ? 'दशक (वर्ष)' : 'Census Year'}</th><th>${isHi ? 'पूरे शहर की आबादी (ULB)' : 'Whole City Pop (ULB)'}</th><th></th></tr></thead>
+          <tbody>${cRowsHtml}</tbody>
+        </table>`;
+
+      cenWrap.querySelectorAll('input[data-cfield]').forEach((inp) => {
+        const handler = () => {
+          const tr = inp.closest('tr');
+          const idx = Number(tr && tr.getAttribute('data-cidx'));
+          const field = inp.getAttribute('data-cfield');
+          const v = Number(inp.value);
+          if (Number.isInteger(idx) && state.popCensus[idx] && Number.isFinite(v)) {
+            state.popCensus[idx][field] = Math.round(v);
+            syncPopCensusHidden();
+            renderCpheeoTab('population', { skipTables: true });
+          }
+        };
+        inp.addEventListener('input', handler);
+        inp.addEventListener('change', handler);
+      });
+
+      cenWrap.querySelectorAll('button[data-cdel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (state.popCensus.length <= 2) return;
+          const idx = Number(btn.getAttribute('data-cdel'));
+          if (Number.isInteger(idx) && idx >= 0 && idx < state.popCensus.length) {
+            state.popCensus.splice(idx, 1);
+            syncPopCensusHidden();
+            renderCpheeoTab('population');
+          }
+        });
+      });
+    }
+  }
+
+  const popAddWardBtnEl = document.getElementById('popAddWardBtn');
+  if (popAddWardBtnEl) {
+    popAddWardBtnEl.addEventListener('click', () => {
+      const nextNo = state.popWards.length + 1;
+      state.popWards.push({
+        no: nextNo,
+        name: `Ward ${nextNo}`,
+        character: 'medium',
+        pop: 12000,
+        pctCovered: 100,
+        households: 2400,
+        areaHa: 60
+      });
+      renderCpheeoTab('population');
+    });
+  }
+
+  const popAutoCharBtnEl = document.getElementById('popAutoCharBtn');
+  if (popAutoCharBtnEl) {
+    popAutoCharBtnEl.addEventListener('click', () => {
+      if (!window.WaterLiteDprSuite) return;
+      state.popWards = window.WaterLiteDprSuite.autoClassifyWardsByDensity(state.popWards);
+      renderCpheeoTab('population');
+      showHint(state.lang === 'hi'
+        ? '↻ सभी वार्डों का चरित्र उनके घनत्व (/ha) के अनुसार स्वतः सेट हुआ (CPHEEO Annex 2.7)!'
+        : '↻ Auto-classified all wards by density (/ha) per CPHEEO Annex 2.7!', false);
+    });
+  }
+
+  const popAddDecadeBtnEl = document.getElementById('popAddDecadeBtn');
+  if (popAddDecadeBtnEl) {
+    popAddDecadeBtnEl.addEventListener('click', () => {
+      const last = state.popCensus[state.popCensus.length - 1] || { year: 2011, pop: 50000 };
+      state.popCensus.push({
+        year: Math.min(2060, Number(last.year) + 10),
+        pop: Math.round(Number(last.pop) * 1.22)
+      });
+      syncPopCensusHidden();
+      renderCpheeoTab('population');
+    });
+  }
+
+  const popExportWardsBtnEl = document.getElementById('popExportWardsBtn');
+  if (popExportWardsBtnEl) {
+    popExportWardsBtnEl.addEventListener('click', () => {
+      const header = ['WardNo', 'Name', 'Character', 'Population', 'PctCovered', 'Households', 'AreaHa'];
+      const lines = [header.join(',')].concat(
+        state.popWards.map((w) => [w.no, `"${String(w.name || '').replace(/"/g, '""')}"`, w.character, w.pop, w.pctCovered, w.households, w.areaHa].join(','))
+      );
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(state.network && state.network.name ? state.network.name : 'waterlite').toLowerCase().replace(/\s+/g, '-')}-wards.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+    });
+  }
+
+  const popImportWardsBtnEl = document.getElementById('popImportWardsBtn');
+  const popWardCsvInputEl = document.getElementById('popWardCsvInput');
+  if (popImportWardsBtnEl && popWardCsvInputEl) {
+    popImportWardsBtnEl.addEventListener('click', () => popWardCsvInputEl.click());
+    popWardCsvInputEl.addEventListener('change', (ev) => {
+      const file = ev.target && ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '').trim();
+        const rows = text.split(/\r?\n/).filter((l) => l.trim());
+        const imported = [];
+        for (let i = 0; i < rows.length; i++) {
+          const cols = rows[i].split(',').map((s) => s.trim().replace(/^"|"$/g, ''));
+          if (i === 0 && isNaN(Number(cols[0])) && isNaN(Number(cols[3]))) continue;
+          const popVal = Number(cols[3]);
+          if (!Number.isFinite(popVal) || popVal <= 0) continue;
+          const chRaw = (cols[2] || '').toLowerCase();
+          const ch = ['core', 'high', 'medium', 'low'].includes(chRaw) ? chRaw : 'medium';
+          imported.push({
+            no: Number(cols[0]) || (imported.length + 1),
+            name: cols[1] || `Ward ${imported.length + 1}`,
+            character: ch,
+            pop: Math.round(popVal),
+            pctCovered: Number(cols[4]) || 100,
+            households: Number(cols[5]) || Math.round(popVal / 5),
+            areaHa: Math.max(0.5, Number(cols[6]) || 50)
+          });
+        }
+        if (imported.length > 0) {
+          state.popWards = window.WaterLiteDprSuite
+            ? window.WaterLiteDprSuite.autoClassifyWardsByDensity(imported)
+            : imported;
+          renderCpheeoTab('population');
+          showHint(state.lang === 'hi'
+            ? `⬆ ${imported.length} वार्ड CSV से इम्पोर्ट हुए!`
+            : `⬆ Imported ${imported.length} wards from CSV!`, false);
+        }
+        popWardCsvInputEl.value = '';
+      };
+      reader.readAsText(file);
+    });
+  }
 
   // =========================================================================
   // Auto-Join Nearby Pipes Modal Controller (Default 50 m — Customizable)

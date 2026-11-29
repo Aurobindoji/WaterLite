@@ -351,4 +351,45 @@ const intzeXlsxStr = Buffer.from(intzeXlsx).toString('utf8');
 assert(intzeXlsxStr.includes('Intze_BBS_BOQ') && intzeXlsxStr.includes('<f>SUM('), 'Intze BBS XLSX contains live SUM formulas');
 console.log(`  [PASS] Test 17: Intze OHT Structural Design (${intzeDes.geometry.actualCapKl} KL @ 16m: Ø${intzeDes.geometry.D}m, ${intzeDes.totals.totalConcM3} m³ RCC, ${intzeDes.totals.totalSteelMT} MT steel, GA DXF + BBS XLSX)`);
 
-console.log('\nAll 17 CPHEEO, DPR & Intze Structural tests passed!');
+// Test 18: Ward-Wise Population Model (CPHEEO Annex 2.7), Annex 2.8 S>0 Warning & 6-Curve SVG Chart
+const sampleWards = [
+  { no: 1, name: 'Old Core', pop: 32000, pctCovered: 100, areaHa: 45 },      // 711/ha -> core
+  { no: 2, name: 'Civil Lines', pop: 22000, pctCovered: 100, areaHa: 60 },   // 367/ha -> high
+  { no: 3, name: 'Station Rd', pop: 18000, pctCovered: 100, areaHa: 90 },    // 200/ha -> medium
+  { no: 4, name: 'Outer Ext', pop: 15000, pctCovered: 100, areaHa: 180 }     // 83/ha  -> low
+];
+const classifiedWards = D.autoClassifyWardsByDensity(sampleWards);
+assert.strictEqual(classifiedWards[0].character, 'core', 'Ward >585/ha classified as core');
+assert.strictEqual(classifiedWards[1].character, 'high', 'Ward >310/ha classified as high');
+assert.strictEqual(classifiedWards[2].character, 'medium', 'Ward >170/ha classified as medium');
+assert.strictEqual(classifiedWards[3].character, 'low', 'Ward <=170/ha classified as low');
+
+const wardModel = D.computeWardPopulationModel(classifiedWards, null, { saturationDensity: 1880 });
+assert.strictEqual(wardModel.totalCurPop, 87000, 'Ward total current pop matches');
+assert.strictEqual(wardModel.totalAreaHa, 375, 'Ward total area matches');
+assert(wardModel.totalUlt > wardModel.totalCurPop * 1.3, 'Character-weighted +30yr projection increases realistically');
+
+// Accelerating census series -> triggers CPHEEO Annex 2.8 S > 0 warning
+const pfAcc = D.computePopulationForecast({
+  censusSeries: [
+    { year: 1971, pop: 100000 },
+    { year: 1981, pop: 120000 },
+    { year: 1991, pop: 150000 },
+    { year: 2001, pop: 198000 },
+    { year: 2011, pop: 280000 }
+  ],
+  projectCurrentPop: wardModel.totalCurPop,
+  baseYear: 2026,
+  areaHa: wardModel.totalAreaHa,
+  maxDensityPpha: 1880,
+  floatingPct: 10,
+  lpcd: 135
+});
+assert(pfAcc.sAvgChangePct > 0, `Accelerating growth rate yields S > 0 (got ${pfAcc.sAvgChangePct})`);
+assert(pfAcc.warnings.some((w) => w.code === 'decr_not_declining'), 'CPHEEO Annex 2.8 warning emitted when S > 0');
+assert(pfAcc.methods.every((m) => m.projectUlt > 0 && m.ratioToLast > 1 && m.cagrPct > 0), 'All 6 methods report Project/City projections, ratio & CAGR');
+const popSvg = D.buildPopulationChartSVG(pfAcc);
+assert(popSvg.includes('<svg') && (popSvg.match(/<polyline/g) || []).length === 7, 'Population SVG renders 1 historical + 6 method polylines');
+console.log(`  [PASS] Test 18: Ward-Wise Annex 2.7 + Annex 2.8 S=+${pfAcc.sAvgChangePct}% warning + 6-Curve SVG (${wardModel.wardCount} wards, ${pfAcc.warnings.length} warnings)`);
+
+console.log('\nAll 18 CPHEEO, DPR, Ward Population & Intze Structural tests passed!');

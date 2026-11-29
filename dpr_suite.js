@@ -172,37 +172,81 @@
     };
 
     const defs = [
-      { key: 'arithmetical', name: 'Arithmetical Increase', hi: 'अंकगणितीय वृद्धि (स्थिर शहर)' },
-      { key: 'incremental', name: 'Incremental Increase', hi: 'वृद्धिशील वृद्धि (CPHEEO सामान्य शहर)' },
-      { key: 'geometrical', name: 'Geometrical Increase', hi: 'ज्यामितीय वृद्धि (तेज़ी से बढ़ता शहर)' },
-      { key: 'decreasing', name: 'Decreasing Rate of Growth', hi: 'घटती वृद्धि दर (सैचुरेशन की ओर)' },
-      { key: 'graphical', name: 'Simple Graphical (Linear OLS)', hi: 'सरल ग्राफ़ीय (रेखीय ट्रेंड)' },
-      { key: 'semilog', name: 'Semi-Logarithmic (Exp. OLS)', hi: 'सेमी-लॉग (घातांकीय ट्रेंड)' }
+      { key: 'arithmetical', shortName: 'Arith.', color: '#3b82f6', name: 'Arithmetical Increase', hi: 'अंकगणितीय वृद्धि (समान वृद्धि)' },
+      { key: 'incremental', shortName: 'Incr.', color: '#f97316', name: 'Incremental Increase', hi: 'वृद्धिशील वृद्धि (बढ़ती वृद्धि)' },
+      { key: 'geometrical', shortName: 'Geom.', color: '#10b981', name: 'Geometrical Increase', hi: 'ज्यामितीय वृद्धि (समान दर)' },
+      { key: 'decreasing', shortName: 'Decr.', color: '#a855f7', name: 'Decreasing Rate of Growth', hi: 'घटती वृद्धि दर (Decreasing)' },
+      { key: 'graphical', shortName: 'Graph', color: '#eab308', name: 'Simple Graphical (Linear OLS)', hi: 'सरल ग्राफ़ीय (सीधी रेखा)' },
+      { key: 'semilog', shortName: 'Semi-log', color: '#ec4899', name: 'Semi-Logarithmic (Exp. OLS)', hi: 'सेमी-लॉग (Semi-log graph)' }
     ];
+
+    const floatingPct = Math.max(0, Math.min(30, num(p.floatingPct, 5)));
+    const projSeedPop = num(p.projectCurrentPop, 0);
+    const yearsToUlt = Math.max(1, ultYear - last.year);
+
+    // CPHEEO Annexure 2.8: average decade change in growth rate S = mean(r_i - r_{i-1})
+    const sChanges = [];
+    for (let i = 1; i < rList.length; i++) sChanges.push(rList[i] - rList[i - 1]);
+    const sAvgChangePct = sChanges.length > 0
+      ? (sChanges.reduce((a, b) => a + b, 0) / sChanges.length) * 100
+      : 0;
 
     const methods = defs.map((d) => {
       const base = projectAt(baseYear, d.key);
       const intermediate = projectAt(interYear, d.key);
       const ultimate = projectAt(ultYear, d.key);
-      const exceedsSaturation = ultimate > saturationPop;
+      const ratioToLast = ultimate / Math.max(1, last.pop);
+      const cagrPct = (Math.pow(Math.max(ratioToLast, 1e-6), 1 / yearsToUlt) - 1) * 100;
+      const projRatioB = base / Math.max(1, last.pop);
+      const projRatioI = intermediate / Math.max(1, last.pop);
+      const projRatioU = ratioToLast;
+      const projectBase = projSeedPop > 0 ? Math.round(projSeedPop * projRatioB) : base;
+      const projectInter = projSeedPop > 0 ? Math.round(projSeedPop * projRatioI) : intermediate;
+      const projectUlt = projSeedPop > 0 ? Math.round(projSeedPop * projRatioU) : ultimate;
+      const exceedsSaturation = projectUlt > saturationPop;
       return {
         key: d.key,
+        shortName: d.shortName,
+        color: d.color,
         name: d.name,
         hi: d.hi,
         base,
         intermediate,
         ultimate,
-        designUltimate: Math.min(ultimate, saturationPop),
+        projectBase,
+        projectInter,
+        projectUlt,
+        ratioToLast: Number(ratioToLast.toFixed(3)),
+        cagrPct: Number(cagrPct.toFixed(2)),
+        designUltimate: Math.min(projectUlt, saturationPop),
         exceedsSaturation
       };
     });
 
-    // CPHEEO selection heuristic:
-    // Fast accelerating city (yBar > 0 & rGeom > 0.18) -> Incremental; declining rate -> Decreasing; else Incremental/Arithmetical
+    // CPHEEO Annexure 2.8 Diagnostic Warnings
+    const warnings = [];
+    if (sAvgChangePct > 0.05) {
+      warnings.push({
+        code: 'decr_not_declining',
+        en: `Decadal growth rate is NOT declining (avg change S = +${sAvgChangePct.toFixed(2)}%/decade) — CPHEEO Annexure 2.8: Decreasing Rate method is only for cities with falling growth rate.`,
+        hi: `दशक-वार वृद्धि दर घट नहीं रही (औसत बदलाव S = +${sAvgChangePct.toFixed(2)}% प्रति दशक) — CPHEEO Annexure 2.8: घटती दर विधि केवल घटती वृद्धि वाले शहरों के लिए है।`
+      });
+    }
+    const ults = methods.map((m) => m.ultimate);
+    const minUlt = Math.min(...ults), maxUlt = Math.max(...ults);
+    if (minUlt > 0 && maxUlt / minUlt > 1.75) {
+      warnings.push({
+        code: 'wide_spread',
+        en: `Large spread across methods at +30 yr (${(minUlt / last.pop).toFixed(2)}× to ${(maxUlt / last.pop).toFixed(2)}×) — verify selected method carefully.`,
+        hi: `विधियों में बड़ा अंतर (+30 वर्ष पर ${(minUlt / last.pop).toFixed(2)}× से ${(maxUlt / last.pop).toFixed(2)}×) — अपनाई विधि सोचकर चुनें।`
+      });
+    }
+
+    // CPHEEO selection heuristic
     let recommendedKey = 'incremental';
     if (drDrops.length > 0 && avgDrop > 0.025 && lastRate < rList[0]) {
       recommendedKey = 'decreasing';
-    } else if (last.pop / areaHa > maxDensityPpha * 0.72) {
+    } else if ((projSeedPop || last.pop) / areaHa > maxDensityPpha * 0.72) {
       recommendedKey = 'arithmetical';
     } else if (yBar < -0.15 * Math.abs(xBar)) {
       recommendedKey = 'arithmetical';
@@ -213,12 +257,13 @@
       : recommendedKey;
     const chosen = methods.find((m) => m.key === selectedKey) || methods[1];
     const capAtSaturation = p.capAtSaturation !== false;
-    const designPopUlt = capAtSaturation ? chosen.designUltimate : chosen.ultimate;
-    const designPopInter = capAtSaturation ? Math.min(chosen.intermediate, saturationPop) : chosen.intermediate;
-    const designPopBase = capAtSaturation ? Math.min(chosen.base, saturationPop) : chosen.base;
+    const designPopUlt = capAtSaturation ? chosen.designUltimate : chosen.projectUlt;
+    const designPopInter = capAtSaturation ? Math.min(chosen.projectInter, saturationPop) : chosen.projectInter;
+    const designPopBase = capAtSaturation ? Math.min(chosen.projectBase, saturationPop) : chosen.projectBase;
 
     const toMld = (pop) => {
-      const netMld = (pop * lpcd) / 1e6;
+      const floatPop = pop * (floatingPct / 100);
+      const netMld = (pop * lpcd + floatPop * 45) / 1e6;
       const fireMld = pop >= 50000 ? (100 * Math.sqrt(pop / 1000)) / 1000 : (pop >= 20000 ? (50 * Math.sqrt(pop / 1000)) / 1000 : 0);
       return netMld / Math.max(0.5, 1 - lossPct / 100) + fireMld;
     };
@@ -240,9 +285,12 @@
       lpcd,
       lossPct,
       peakFactor,
+      floatingPct,
       xBar,
       yBar,
       rGeomPct: rGeom * 100,
+      sAvgChangePct: Number(sAvgChangePct.toFixed(2)),
+      warnings,
       recommendedKey,
       selectedKey,
       chosen,
@@ -255,8 +303,179 @@
       ultMld,
       ultAvgLps,
       ultPeakLps,
-      saturationTriggered: chosen.ultimate > saturationPop
+      saturationTriggered: chosen.projectUlt > saturationPop
     };
+  }
+
+  // CPHEEO Annexure 2.7 Ward-Wise Character Multipliers & Auto-Classification
+  const WARD_CHARACTERS = {
+    core:   { key: 'core',   label: 'Saturated (Core)',           hi: 'Saturated (Core)',          minDensity: 585, mBase: 1.01, mInter: 1.10, mUlt: 1.20 },
+    high:   { key: 'high',   label: 'High (Proximal Developed)',  hi: 'High (विकसित निकटवर्ती)',     minDensity: 310, mBase: 1.02, mInter: 1.20, mUlt: 1.40 },
+    medium: { key: 'medium', label: 'Medium (Proximal Developing)', hi: 'Medium (विकासशील)',         minDensity: 170, mBase: 1.03, mInter: 1.32, mUlt: 1.70 },
+    low:    { key: 'low',    label: 'Low (Far-open)',             hi: 'Low (बाहरी खुला क्षेत्र)',      minDensity: 0,   mBase: 1.05, mInter: 1.46, mUlt: 2.05 }
+  };
+
+  function autoClassifyWardsByDensity(wards) {
+    if (!Array.isArray(wards)) return [];
+    return wards.map((w) => {
+      const area = Math.max(0.1, num(w.areaHa, 50));
+      const dens = num(w.pop, 0) / area;
+      let ch = 'low';
+      if (dens > WARD_CHARACTERS.core.minDensity) ch = 'core';
+      else if (dens > WARD_CHARACTERS.high.minDensity) ch = 'high';
+      else if (dens > WARD_CHARACTERS.medium.minDensity) ch = 'medium';
+      return Object.assign({}, w, { character: ch });
+    });
+  }
+
+  function computeWardPopulationModel(wards, forecast, opts) {
+    const list = Array.isArray(wards) ? wards : [];
+    const o = opts || {};
+    const satDensity = Math.max(50, num(o.saturationDensity, 1880));
+    const charMults = Object.assign({}, WARD_CHARACTERS, o.charMults || {});
+
+    let totalCurPop = 0, totalAreaHa = 0, totalBase = 0, totalInter = 0, totalUlt = 0;
+    const satWarnings = [];
+
+    const rows = list.map((w, idx) => {
+      const pop = Math.max(0, Math.round(num(w.pop, 0)));
+      const pct = Math.max(0, Math.min(100, num(w.pctCovered, 100)));
+      const covPop = Math.round(pop * (pct / 100));
+      const areaHa = Math.max(0.5, num(w.areaHa, 50));
+      const hh = Math.max(0, Math.round(num(w.households, Math.round(pop / 5))));
+      const chKey = charMults[w.character] ? w.character : 'medium';
+      const cm = charMults[chKey];
+      const baseP = Math.round(covPop * cm.mBase);
+      const interP = Math.round(covPop * cm.mInter);
+      const ultP = Math.round(covPop * cm.mUlt);
+      const curDensity = pop / areaHa;
+      const ultDensity = ultP / areaHa;
+      const satFlag = ultDensity > satDensity;
+      if (satFlag) satWarnings.push(`${w.name || 'Ward ' + (idx + 1)} (${Math.round(ultDensity)}/ha > ${satDensity}/ha)`);
+
+      totalCurPop += covPop;
+      totalAreaHa += areaHa;
+      totalBase += baseP;
+      totalInter += interP;
+      totalUlt += ultP;
+
+      return {
+        no: w.no || (idx + 1),
+        name: w.name || `Ward ${idx + 1}`,
+        character: chKey,
+        pop,
+        pctCovered: pct,
+        covPop,
+        households: hh,
+        areaHa,
+        curDensity: Math.round(curDensity),
+        ultDensity: Math.round(ultDensity),
+        basePop: baseP,
+        interPop: interP,
+        ultPop: ultP,
+        exceedsSaturation: satFlag
+      };
+    });
+
+    const advisories = [];
+    if (charMults.core.mUlt > 1.15) {
+      advisories.push({
+        en: `Saturated (Core) +30yr multiplier (${charMults.core.mUlt}×) > 1.10 — CPHEEO Annexure 2.7 p.974 advises keeping core multiplier near 1.0–1.1 unless FSI increases.`,
+        hi: `Saturated (Core) का +30 गुणक (${charMults.core.mUlt}×) 1.1 से ऊपर है — CPHEEO Annexure 2.7 p.974 के अनुसार कोर का गुणक 1.0–1.1 के पास रखें।`
+      });
+    }
+    if (satWarnings.length > 0) {
+      advisories.push({
+        en: `Saturation density exceeded in: ${satWarnings.join(', ')}`,
+        hi: `सैचुरेशन घनत्व सीमा पार: ${satWarnings.join(', ')}`
+      });
+    }
+
+    return {
+      rows,
+      wardCount: rows.length,
+      totalCurPop,
+      totalAreaHa: Number(totalAreaHa.toFixed(1)),
+      totalBase,
+      totalInter,
+      totalUlt,
+      effectiveUltRatio: totalCurPop > 0 ? Number((totalUlt / totalCurPop).toFixed(4)) : 1,
+      advisories
+    };
+  }
+
+  function buildPopulationChartSVG(pf) {
+    if (!pf || !Array.isArray(pf.series) || pf.series.length < 2) return '';
+    const W = 470, H = 200;
+    const padL = 50, padR = 96, padT = 16, padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const minYr = pf.series[0].year;
+    const maxYr = pf.ultYear;
+    const spanYr = Math.max(1, maxYr - minYr);
+
+    const allVals = pf.series.map((s) => s.pop);
+    pf.methods.forEach((m) => allVals.push(m.base, m.intermediate, m.ultimate));
+    const maxVal = Math.max(...allVals, 1000) * 1.08;
+
+    const sx = (yr) => padL + ((yr - minYr) / spanYr) * plotW;
+    const sy = (val) => padT + plotH - (val / maxVal) * plotH;
+    const fmtPop = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(v));
+
+    // Y gridlines
+    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => {
+      const v = maxVal * f;
+      const y = sy(v).toFixed(1);
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e2e8f0" stroke-width="0.9"/><text x="${padL - 5}" y="${Number(y) + 3}" text-anchor="end" font-size="9" fill="#64748b">${fmtPop(v)}</text>`;
+    }).join('');
+
+    // Historical census dashed path + dots
+    const histPts = pf.series.map((s) => `${sx(s.year).toFixed(1)},${sy(s.pop).toFixed(1)}`).join(' ');
+    const histDots = pf.series.map((s) => `<circle cx="${sx(s.year).toFixed(1)}" cy="${sy(s.pop).toFixed(1)}" r="2.8" fill="#475569" stroke="#ffffff" stroke-width="1"/>`).join('');
+
+    const lastPt = pf.series[pf.series.length - 1];
+    // Sort endpoints for clean non-overlapping right labels
+    const labelMeta = pf.methods.map((m) => ({
+      m,
+      rawY: sy(m.ultimate)
+    })).sort((a, b) => a.rawY - b.rawY);
+    for (let i = 1; i < labelMeta.length; i++) {
+      if (labelMeta[i].rawY - labelMeta[i - 1].rawY < 13) {
+        labelMeta[i].rawY = labelMeta[i - 1].rawY + 13;
+      }
+    }
+    const labelYMap = new Map(labelMeta.map((x) => [x.m.key, Math.min(padT + plotH, x.rawY)]));
+
+    const curves = pf.methods.map((m) => {
+      const isSel = m.key === pf.selectedKey;
+      const pts = [
+        `${sx(lastPt.year).toFixed(1)},${sy(lastPt.pop).toFixed(1)}`,
+        `${sx(pf.baseYear).toFixed(1)},${sy(m.base).toFixed(1)}`,
+        `${sx(pf.interYear).toFixed(1)},${sy(m.intermediate).toFixed(1)}`,
+        `${sx(pf.ultYear).toFixed(1)},${sy(m.ultimate).toFixed(1)}`
+      ].join(' ');
+      const endX = sx(pf.ultYear);
+      const endY = sy(m.ultimate);
+      const lblY = labelYMap.get(m.key) ?? endY;
+      return `
+        <polyline points="${pts}" fill="none" stroke="${m.color}" stroke-width="${isSel ? 2.6 : 1.5}" opacity="${isSel ? 1 : 0.82}"/>
+        <circle cx="${endX.toFixed(1)}" cy="${endY.toFixed(1)}" r="${isSel ? 3.5 : 2.3}" fill="${m.color}"/>
+        <text x="${(endX + 6).toFixed(1)}" y="${(lblY + 3).toFixed(1)}" font-size="${isSel ? '9.5' : '8.8'}" font-weight="${isSel ? '700' : '500'}" fill="${m.color}">${m.shortName} ${fmtPop(m.ultimate)}</text>
+      `;
+    }).join('');
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:7px">
+        ${yTicks}
+        <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#334155" stroke-width="1"/>
+        <polyline points="${histPts}" fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="4,3"/>
+        ${histDots}
+        ${curves}
+        <text x="${sx(minYr).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="#475569">${minYr}</text>
+        <text x="${sx(pf.baseYear).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" font-weight="600" fill="#0369a1">${pf.baseYear}</text>
+        <text x="${sx(pf.ultYear).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" font-weight="700" fill="#0f172a">${pf.ultYear}</text>
+      </svg>`;
   }
 
   // =========================================================================
@@ -1294,8 +1513,12 @@
 
   return {
     DEFAULT_SOR,
+    WARD_CHARACTERS,
     parseCensusSeries,
     computePopulationForecast,
+    autoClassifyWardsByDensity,
+    computeWardPopulationModel,
+    buildPopulationChartSVG,
     allocateNodalDemands,
     applyNodalDemands,
     extractTrunkProfile,

@@ -464,6 +464,19 @@ elements.autoJoinDist.dispatch('input');
 elements.applyAutoJoinBtn.dispatch('click');
 assert(elements.autoJoinModal.classList.contains('hidden'), 'Auto-Join modal closes after Apply');
 
+// Stage ② Population: Ward-Wise Table, ULB Census Table & 6-Curve SVG Chart
+elements.wfStep_population.dispatch('click');
+assert(!elements.cpheeoToolsModal.classList.contains('hidden'), 'Stage ② Population modal opens');
+assert(elements.popWardTableWrap.innerHTML.includes('Ward 1'), 'Ward-wise editable table rendered');
+assert(elements.popCensusTableWrap.innerHTML.includes('2021'), 'ULB Census decade table rendered');
+assert(elements.cpheeoOut_population.innerHTML.includes('<svg'), '6-Curve SVG population projection chart rendered');
+elements.popAddWardBtn.dispatch('click');
+assert(elements.popWardTableWrap.innerHTML.includes('Ward 5'), '+ Add Ward adds new ward row');
+elements.popAutoCharBtn.dispatch('click');
+elements.popAddDecadeBtn.dispatch('click');
+assert(elements.popCensusTableWrap.innerHTML.includes('2031'), '+ Add Decade adds next census decade');
+elements.closeCpheeoBtn.dispatch('click');
+
 assert.strictEqual(alerts.length, 0, `Unexpected alerts: ${alerts.join('; ')}`);
 console.log('  [PASS] 7. Drawing (Reservoir, Tank, Pipe, Pump, Valve, Barrier, Zone Polygon, Crossing), Auto-Join, Layout/Zoning/Design Views, Compute, Undo/Redo & Shortcuts');
 console.log('\nAll 7 E2E functional audit suites passed!');

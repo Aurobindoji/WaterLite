@@ -1357,44 +1357,76 @@
           <div id="cpheeoOut_tubewell" class="cpheeo-output"></div>
         </div>
 
-        <!-- TAB 7: 6-METHOD POPULATION FORECAST & SMART NODAL LOAD ALLOCATION -->
+        <!-- TAB 7: 6-METHOD POPULATION FORECAST, WARD-WISE MODEL & SMART NODAL LOAD ALLOCATION -->
         <div id="cpheeoPane_population" class="cpheeo-pane hidden">
-          <div class="geo-grid-2" style="margin-bottom:8px">
-            <label><span data-i18n="cpPopCensusLbl">जनगणना डेटा (वर्ष:जनसंख्या, कॉमा से अलग)</span>
-              <input id="cpPopCensus" type="text" value="1981:28000, 1991:36500, 2001:47200, 2011:60500, 2021:76000" />
-            </label>
-            <label><span data-i18n="cpPopMethodLbl">प्रक्षेपण विधि (6 CPHEEO विधियाँ)</span>
-              <select id="cpPopMethod">
-                <option value="recommended">Auto Recommended (CPHEEO)</option>
-                <option value="incremental">Incremental Increase (वृद्धिशील)</option>
-                <option value="arithmetical">Arithmetical Increase (अंकगणितीय)</option>
-                <option value="geometrical">Geometrical Increase (ज्यामितीय)</option>
-                <option value="decreasing">Decreasing Rate (घटती दर)</option>
-                <option value="graphical">Simple Graphical (Linear OLS)</option>
-                <option value="semilog">Semi-Logarithmic (Exp. OLS)</option>
-              </select>
-            </label>
+          <!-- Section 1: Ward-Wise Population Table (CPHEEO Annexure 2.7) -->
+          <div class="pop-section-card">
+            <div class="pop-section-head">
+              <div>
+                <strong data-i18n="cpPopWardsTitle">वार्ड-वार आबादी (Ward-Wise Population — CPHEEO Annexure 2.7)</strong>
+                <div id="popWardSummary" class="pop-section-sub"></div>
+              </div>
+              <div class="pop-section-actions">
+                <button id="popAddWardBtn" type="button" class="btn-tiny" data-i18n="cpPopAddWard">+ वार्ड जोड़ें</button>
+                <button id="popAutoCharBtn" type="button" class="btn-tiny" data-i18n="cpPopAutoChar">↻ सब चरित्र Density से</button>
+                <button id="popExportWardsBtn" type="button" class="btn-tiny" data-i18n="cpPopExportCsv">⬇ Ward CSV</button>
+                <button id="popImportWardsBtn" type="button" class="btn-tiny" data-i18n="cpPopImportCsv">⬆ Ward CSV</button>
+                <input id="popWardCsvInput" type="file" accept=".csv,text/csv" hidden />
+              </div>
+            </div>
+            <div id="popWardTableWrap" class="cpheeo-table-wrap pop-edit-wrap"></div>
           </div>
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpPopBaseYr">आधार वर्ष (Base Year)</span><input id="cpPopBaseYr" type="number" min="2020" max="2060" value="2026" /></label>
-            <label><span data-i18n="cpPopAreaHa">कस्बा क्षेत्रफल (Hectares)</span><input id="cpPopAreaHa" type="number" min="5" step="10" value="450" /></label>
-            <label><span data-i18n="cpPopSatDens">सैचुरेशन घनत्व (Persons/ha)</span><input id="cpPopSatDens" type="number" min="50" max="1500" step="25" value="350" /></label>
-            <label><span data-i18n="cpLpcd">आपूर्ति दर (LPCD)</span><input id="cpPopLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
-            <label><span data-i18n="cpPopAllocMethod">नोडल लोड वितरण विधि</span>
-              <select id="cpPopAllocMethod">
-                <option value="pipeLength">Pipe-Length Weighted (पाइप लंबाई अनुसार)</option>
-                <option value="thiessen">Thiessen / Voronoi Area (क्षेत्रफल अनुसार)</option>
-                <option value="equal">Equal per Junction (समान वितरण)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpPopStageUse">नेटवर्क पर लागू करने का चरण</span>
-              <select id="cpPopStage">
-                <option value="ult">Ultimate (+30 yr — Distribution)</option>
-                <option value="inter">Intermediate (+15 yr — WTP/CWR/TW)</option>
-                <option value="base">Base Year (0 yr — Commissioning)</option>
-              </select>
-            </label>
+
+          <!-- Section 2: ULB Census Decades + Design Parameters -->
+          <div class="pop-two-col">
+            <div class="pop-section-card">
+              <div class="pop-section-head">
+                <strong data-i18n="cpPopUlbCensusTitle">पूरे शहर की जनगणना (ULB Census — दशक-वार)</strong>
+                <button id="popAddDecadeBtn" type="button" class="btn-tiny" data-i18n="cpPopAddDecade">+ दशक जोड़ें</button>
+              </div>
+              <div id="popCensusTableWrap" class="cpheeo-table-wrap pop-census-wrap"></div>
+              <input id="cpPopCensus" type="hidden" value="1981:28000, 1991:36500, 2001:47200, 2011:60500, 2021:76000" />
+            </div>
+
+            <div class="pop-section-card">
+              <div class="pop-section-head">
+                <strong data-i18n="cpPopParamsTitle">प्रक्षेपण व डिज़ाइन पैरामीटर</strong>
+              </div>
+              <div class="geo-grid-2 pop-params-grid">
+                <label><span data-i18n="cpPopBaseYr">आधार वर्ष (Base Year)</span><input id="cpPopBaseYr" type="number" min="2020" max="2060" value="2026" /></label>
+                <label><span data-i18n="cpPopAreaHa">कुल क्षेत्रफल (Hectares)</span><input id="cpPopAreaHa" type="number" min="5" step="10" value="450" /></label>
+                <label><span data-i18n="cpPopSatDens">सैचुरेशन घनत्व (Persons/ha)</span><input id="cpPopSatDens" type="number" min="50" max="2500" step="25" value="1880" /></label>
+                <label><span data-i18n="cpLpcd">आपूर्ति दर (LPCD)</span><input id="cpPopLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
+                <label><span data-i18n="cpPopFloatingLbl">Floating आबादी (%)</span><input id="cpPopFloatingPct" type="number" min="0" max="30" step="1" value="5" /></label>
+                <label><span data-i18n="cpPopMethodLbl">अपनाई विधि (6 CPHEEO विधियाँ)</span>
+                  <select id="cpPopMethod">
+                    <option value="recommended">Auto Recommended (CPHEEO)</option>
+                    <option value="incremental">Incremental Increase (वृद्धिशील)</option>
+                    <option value="arithmetical">Arithmetical Increase (अंकगणितीय)</option>
+                    <option value="geometrical">Geometrical Increase (ज्यामितीय)</option>
+                    <option value="decreasing">Decreasing Rate (घटती दर)</option>
+                    <option value="graphical">Simple Graphical (Linear OLS)</option>
+                    <option value="semilog">Semi-Logarithmic (Exp. OLS)</option>
+                  </select>
+                </label>
+                <label><span data-i18n="cpPopAllocMethod">नोडल लोड वितरण विधि</span>
+                  <select id="cpPopAllocMethod">
+                    <option value="pipeLength">Pipe-Length Weighted (पाइप लंबाई अनुसार)</option>
+                    <option value="thiessen">Thiessen / Voronoi Area (क्षेत्रफल अनुसार)</option>
+                    <option value="equal">Equal per Junction (समान वितरण)</option>
+                  </select>
+                </label>
+                <label><span data-i18n="cpPopStageUse">नेटवर्क पर लागू करने का चरण</span>
+                  <select id="cpPopStage">
+                    <option value="ult">Ultimate (+30 yr — Distribution)</option>
+                    <option value="inter">Intermediate (+15 yr — WTP/CWR/TW)</option>
+                    <option value="base">Base Year (0 yr — Commissioning)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
           </div>
+
           <div id="cpheeoOut_population" class="cpheeo-output"></div>
         </div>
 

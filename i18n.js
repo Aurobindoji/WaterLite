@@ -579,7 +579,16 @@ window.WaterLiteI18n = {
     cpIntzeSeismic: 'भूकंप ज़ोन (IS 1893 Pt 2)',
     cpIntzeSbc: 'मिट्टी SBC (kN/m² — Annular Raft)',
     cpIntzeWind: 'हवा गति (m/s — IS 875 Pt 3)',
-    cpIntzeGrade: 'RCC ग्रेड (IS 3370:2021)'
+    cpIntzeGrade: 'RCC ग्रेड (IS 3370:2021)',
+    cpPopWardsTitle: 'वार्ड-वार आबादी (Ward-Wise Population — CPHEEO Annexure 2.7)',
+    cpPopAddWard: '+ वार्ड जोड़ें',
+    cpPopAutoChar: '↻ सब चरित्र Density से',
+    cpPopExportCsv: '⬇ Ward CSV',
+    cpPopImportCsv: '⬆ Ward CSV',
+    cpPopUlbCensusTitle: 'पूरे शहर की जनगणना (ULB Census — दशक-वार)',
+    cpPopAddDecade: '+ दशक जोड़ें',
+    cpPopParamsTitle: 'प्रक्षेपण व डिज़ाइन पैरामीटर',
+    cpPopFloatingLbl: 'Floating आबादी (%)'
   },
 
   en: {
@@ -1147,6 +1156,15 @@ window.WaterLiteI18n = {
     cpIntzeSeismic: 'Seismic Zone (IS 1893 Pt 2)',
     cpIntzeSbc: 'Soil SBC (kN/m² — Annular Raft)',
     cpIntzeWind: 'Wind Speed (m/s — IS 875 Pt 3)',
-    cpIntzeGrade: 'RCC Grade (IS 3370:2021)'
+    cpIntzeGrade: 'RCC Grade (IS 3370:2021)',
+    cpPopWardsTitle: 'Ward-Wise Population (CPHEEO Annexure 2.7)',
+    cpPopAddWard: '+ Add Ward',
+    cpPopAutoChar: '↻ Auto Character by Density',
+    cpPopExportCsv: '⬇ Ward CSV',
+    cpPopImportCsv: '⬆ Ward CSV',
+    cpPopUlbCensusTitle: 'Whole City Census (ULB — Decade-Wise)',
+    cpPopAddDecade: '+ Add Decade',
+    cpPopParamsTitle: 'Projection & Design Parameters',
+    cpPopFloatingLbl: 'Floating Population (%)'
   }
 };
