@@ -101,6 +101,8 @@
   const offlineMapModal = document.getElementById('offlineMapModal');
   const renameModal = document.getElementById('renameModal');
   const autoSizeModal = document.getElementById('autoSizeModal');
+  const cpheeoToolsBtn = document.getElementById('cpheeoToolsBtn');
+  const cpheeoToolsModal = document.getElementById('cpheeoToolsModal');
   const homeSplash = document.getElementById('homeSplash');
   const splashLangTrack = document.getElementById('splashLangTrack');
   const splashLangHi = document.getElementById('splashLangHi');
@@ -162,6 +164,10 @@
     }
     updateStatusPill();
     renderAll();
+    if (cpheeoToolsModal && !cpheeoToolsModal.classList.contains('hidden')) {
+      updateCpheeoApplyBtnLabel();
+      renderCpheeoTab(activeCpheeoTab);
+    }
   }
 
   function toggleLanguage() {
@@ -432,6 +438,10 @@
     }
     updateStatusPill();
     renderAll();
+    if (cpheeoToolsModal && !cpheeoToolsModal.classList.contains('hidden')) {
+      updateCpheeoApplyBtnLabel();
+      renderCpheeoTab(activeCpheeoTab);
+    }
   }
 
   function syncFormulaDropdown() {
@@ -471,9 +481,13 @@
       epsBar.classList.add('hidden');
     }
     state.display.highlightEstimatedGl = false;
-    if (state.display.nodeColor === 'glSource') {
+    if (state.display.nodeColor === 'glSource' || state.display.nodeColor === 'zone' || state.display.nodeColor === 'dma') {
       state.display.nodeColor = 'pressure';
       nodeColorMode.value = 'pressure';
+    }
+    if (state.display.pipeColor === 'zone' || state.display.pipeColor === 'dma') {
+      state.display.pipeColor = 'velocity';
+      pipeColorMode.value = 'velocity';
     }
     state.selected = null;
     state.pendingLinkFrom = null;
@@ -1227,6 +1241,10 @@
       stroke = res && res.valveState === 'active' ? '#a855f7' : '#14b8a6';
     } else if (state.display.pipeColor === 'custom') {
       stroke = state.display.customPipeColor || '#facc15';
+    } else if (state.display.pipeColor === 'zone' && link.zoneColor) {
+      stroke = link.zoneColor;
+    } else if (state.display.pipeColor === 'dma' && link.dmaColor) {
+      stroke = link.dmaColor;
     } else if (res && res.active && res.isSewer && state.display.pipeColor !== 'none') {
       if (state.display.pipeColor === 'flow') stroke = getFlowColor(Math.abs(res.flowLps));
       else stroke = getSewerFillColor(res);
@@ -1487,6 +1505,12 @@
       if (isNodeDisc) {
         fill = '#e2e8f0';
         stroke = '#dc2626';
+      } else if (state.display.nodeColor === 'zone' && node.zoneColor) {
+        fill = node.zoneColor;
+        stroke = '#0f172a';
+      } else if (state.display.nodeColor === 'dma' && node.dmaColor) {
+        fill = node.dmaColor;
+        stroke = '#0f172a';
       } else if (state.display.nodeColor === 'glSource' && node.glSource) {
         fill = getGlSourceColor(node.glSource);
         stroke = '#0f172a';
@@ -1598,7 +1622,29 @@
     const minP = state.network.settings.minPressure ?? 15;
     const maxV = state.network.settings.maxVelocity ?? 2.5;
 
-    if (state.display.nodeColor === 'glSource') {
+    if (state.display.nodeColor === 'zone' || state.display.pipeColor === 'zone') {
+      const seenZ = new Map();
+      state.network.nodes.forEach((n) => {
+        if (n.zoneId && n.zoneColor && !seenZ.has(n.zoneId)) seenZ.set(n.zoneId, n.zoneColor);
+      });
+      if (seenZ.size > 0) {
+        const items = Array.from(seenZ.entries()).slice(0, 8)
+          .map(([zid, col]) => `<div class="legend-item"><span class="legend-swatch" style="background:${col}"></span>${escHtml(zid)}</div>`)
+          .join('');
+        groups.push(`<div><div class="legend-group-title">${t('legZonesTitle')}</div>${items}</div>`);
+      }
+    } else if (state.display.nodeColor === 'dma' || state.display.pipeColor === 'dma') {
+      const seenD = new Map();
+      state.network.nodes.forEach((n) => {
+        if (n.dmaId && n.dmaColor && !seenD.has(n.dmaId)) seenD.set(n.dmaId, n.dmaColor);
+      });
+      if (seenD.size > 0) {
+        const items = Array.from(seenD.entries()).slice(0, 8)
+          .map(([did, col]) => `<div class="legend-item"><span class="legend-swatch" style="background:${col}"></span>${escHtml(did)}</div>`)
+          .join('');
+        groups.push(`<div><div class="legend-group-title">${t('legDmasTitle')}</div>${items}</div>`);
+      }
+    } else if (state.display.nodeColor === 'glSource') {
       groups.push(`
         <div>
           <div class="legend-group-title">${t('legGlSource')}</div>
@@ -3341,6 +3387,504 @@
     e.target.value = '';
   });
 
+  // =========================================================================
+  // CPHEEO Water Engineering Tools Studio (Design, Zoning, DMA, CWR, OHT, TW)
+  // =========================================================================
+  const CPHEEO_TABS = ['design', 'zoning', 'dma', 'cwr', 'oht', 'tubewell'];
+  let activeCpheeoTab = 'design';
+  let lastCpheeoCalc = {};
+
+  function getElVal(id, fallback) {
+    const el = document.getElementById(id);
+    if (!el) return fallback;
+    return el.value !== '' ? el.value : fallback;
+  }
+
+  function setElVal(id, val) {
+    const el = document.getElementById(id);
+    if (el && val !== undefined && val !== null && !Number.isNaN(val)) el.value = String(val);
+  }
+
+  function syncCpheeoInputsFromNetwork() {
+    if (!window.WaterLiteCpheeo || !state.network) return;
+    const m = window.WaterLiteCpheeo.summarizeNetworkMetrics(state.network, state.results);
+    const demMld = m.totalDemandMld > 0.01 ? Number(m.totalDemandMld.toFixed(2)) : 3.0;
+    const estPop = Math.max(500, Math.round((demMld * 1e6) / 150));
+    setElVal('cpDesPop', estPop);
+    setElVal('cpDesCityPop', Math.max(estPop, 50000));
+    setElVal('cpCwrDemand', demMld);
+    setElVal('cpOhtDemand', demMld);
+    setElVal('cpOhtOzPop', estPop);
+    setElVal('cpOhtCityPop', Math.max(estPop, 50000));
+    setElVal('cpOhtSiteGl', Number((m.avgGl || 100).toFixed(1)));
+    setElVal('cpOhtMaxGl', Number((m.maxGl || 102).toFixed(1)));
+    setElVal('cpOhtHf', Number((m.maxHeadlossM > 1 ? Math.min(m.maxHeadlossM, 20) : 5).toFixed(1)));
+    setElVal('cpTwDemand', demMld);
+    setElVal('cpDmaInflow', demMld);
+    setElVal('cpDmaBilled', Number((demMld * 0.9).toFixed(2)));
+    const avgLps = demMld * (1000 / 86.4);
+    setElVal('cpDmaMnf', Number((avgLps * 0.14).toFixed(2)));
+    setElVal('cpDmaLnf', Number((avgLps * 0.05).toFixed(2)));
+  }
+
+  function updateCpheeoApplyBtnLabel() {
+    const btn = document.getElementById('cpheeoApplyBtn');
+    if (!btn) return;
+    const keyMap = {
+      design: 'cpApplyDesignBtn',
+      zoning: 'cpApplyZoningBtn',
+      dma: 'cpApplyDmaBtn',
+      cwr: 'cpApplyCwrBtn',
+      oht: 'cpApplyOhtBtn',
+      tubewell: 'cpApplyTwBtn'
+    };
+    btn.textContent = t(keyMap[activeCpheeoTab] || 'cpApplyAction');
+  }
+
+  function switchCpheeoTab(tab) {
+    activeCpheeoTab = CPHEEO_TABS.includes(tab) ? tab : 'design';
+    const bar = document.getElementById('cpheeoTabsBar');
+    if (bar && bar.querySelectorAll) {
+      bar.querySelectorAll('.cpheeo-tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.ctab === activeCpheeoTab);
+      });
+    }
+    CPHEEO_TABS.forEach((tb) => {
+      const pane = document.getElementById(`cpheeoPane_${tb}`);
+      if (pane) pane.classList.toggle('hidden', tb !== activeCpheeoTab);
+    });
+    updateCpheeoApplyBtnLabel();
+    renderCpheeoTab(activeCpheeoTab);
+  }
+
+  function renderCpheeoTab(tab) {
+    if (!window.WaterLiteCpheeo) return;
+    const C = window.WaterLiteCpheeo;
+    const isHi = state.lang === 'hi';
+
+    if (tab === 'design') {
+      const res = C.computeDesignAndAudit({
+        cityClass: getElVal('cpDesCityClass', 'class12'),
+        population: Number(getElVal('cpDesPop', 50000)),
+        cityPopulation: Number(getElVal('cpDesCityPop', 200000)),
+        lpcd: Number(getElVal('cpDesLpcd', 135)),
+        peakFactor: Number(getElVal('cpDesPeakFactor', 2.5)),
+        sourceType: getElVal('cpDesSourceType', 'surface'),
+        floatingPct: Number(getElVal('cpDesFloatPct', 3)),
+        semiCommPct: Number(getElVal('cpDesSemiComm', 5)),
+        terrain: getElVal('cpDesTerrain', 'plain')
+      }, state.network, state.results);
+      lastCpheeoCalc.design = res;
+      const a = res.audit;
+      const scoreCls = a.complianceScore >= 85 ? 'ok' : a.complianceScore >= 60 ? 'warn' : 'bad';
+      const box = document.getElementById('cpheeoOut_design');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'कुल डिज़ाइन माँग (हानि+फायर)' : 'Gross Design Demand'}</div><div class="cpheeo-kpi-val">${fmt(res.totalDesignMld, 2)} MLD</div><div class="cpheeo-kpi-sub">${fmt(res.avgFlowLps, 2)} L/s (Loss ${res.lossPct}%)</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'पीक वितरण प्रवाह' : 'Peak Dist. Flow'} (×${fmt(res.peakFactor, 1)})</div><div class="cpheeo-kpi-val">${fmt(res.peakFlowLps, 2)} L/s</div><div class="cpheeo-kpi-sub">${fmt(res.peakFlowMld, 2)} MLD</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? '22-घंटे ट्रांसमिशन प्रवाह' : '22-hr Transmission Flow'}</div><div class="cpheeo-kpi-val">${fmt(res.trans22hrLps, 2)} L/s</div><div class="cpheeo-kpi-sub">${isHi ? 'फायर माँग' : 'Fire'}: ${fmt(res.ozFireKld, 0)} KLD (1/3 ESR: ${fmt(res.esrFireReserveKl, 0)} KL)</div></div>
+            <div class="cpheeo-kpi ${scoreCls}"><div class="cpheeo-kpi-lbl">${isHi ? 'वर्तमान नेटवर्क CPHEEO स्कोर' : 'Network CPHEEO Audit'}</div><div class="cpheeo-kpi-val">${a.complianceScore}%</div><div class="cpheeo-kpi-sub">${isHi ? 'न्यूनतम दाब लक्ष्य' : 'Target P'}: ${res.minResidualM}–${res.maxResidualM} m</div></div>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>${isHi ? 'CPHEEO डिज़ाइन अवधि (Table 2.7):' : 'CPHEEO Design Periods (Table 2.7):'}</strong>
+            Headworks: <b>50 yrs</b> • Tubewells / WTP / CWR / Pumps: <b>15 yrs</b> • ESR/OHT &amp; Pipes: <b>30 yrs</b> •
+            ${isHi ? 'न्यूनतम पाइप व्यास' : 'Min Primary Dia'}: <b>Ø${res.minPipeDiaMm} mm</b> •
+            ${isHi ? 'वेग सीमा' : 'Velocity'}: <b>0.30 – 2.0 m/s</b>.<br/>
+            <strong>${isHi ? 'लाइव नेटवर्क ऑडिट:' : 'Live Network Audit:'}</strong>
+            ${isHi ? 'कम दाब नोड्स' : 'Low-P Nodes'}: <b>${a.lowPressNodes + a.negPressNodes}</b> |
+            ${isHi ? 'कम वेग (<0.3 m/s)' : 'Stagnant (<0.3 m/s)'}: <b>${a.lowVelPipes}</b> |
+            ${isHi ? 'उच्च वेग (>2.0 m/s)' : 'High-V (>2.0 m/s)'}: <b>${a.highVelPipes}</b> |
+            ${isHi ? 'छोटे पाइप (<Ø' + res.minPipeDiaMm + ')' : 'Undersized (<Ø' + res.minPipeDiaMm + ')'}: <b>${a.undersizedPipes}</b> |
+            ${isHi ? 'ΔGL फैलाव' : 'GL Spread'}: <b>${fmt(a.glSpread, 1)} m</b> ${a.needsPressureZoning ? '<span class="cpheeo-badge warn">Pressure Zoning Recommended (&gt;20m)</span>' : '<span class="cpheeo-badge ok">Single Pressure Band OK</span>'}
+          </div>`;
+      }
+    } else if (tab === 'zoning') {
+      const res = C.computeZoningPlan({
+        method: getElVal('cpZoneMethod', 'elevation'),
+        maxElevDiff: Number(getElVal('cpZoneMaxElev', 20)),
+        minResidualHead: Number(getElVal('cpZoneMinRes', 17)),
+        headlossAllowance: Number(getElVal('cpZoneHf', 5))
+      }, state.network, state.results);
+      lastCpheeoCalc.zoning = res;
+      const rowsHtml = res.zones.map((z) => `
+        <tr>
+          <td><span class="cpheeo-dot" style="background:${z.color}"></span><b>${escHtml(z.zoneId)}</b></td>
+          <td>${z.junctionCount} (${z.sourceCount} src)</td>
+          <td>${fmt(z.demandMld, 2)} MLD (${fmt(z.demandLps, 1)} L/s)</td>
+          <td>${fmt(z.minGl, 1)} – ${fmt(z.maxGl, 1)} m (Δ${fmt(z.glSpread, 1)}m)</td>
+          <td>${fmt(z.commandingLsl, 1)} m</td>
+          <td>${z.suggestedStaging} m / ${z.suggestedEsrKl} KL</td>
+          <td>${z.needsPrvBpt ? '<span class="cpheeo-badge warn">PRV/BPT (21m)</span>' : '<span class="cpheeo-badge ok">Equitable OK</span>'}</td>
+        </tr>`).join('');
+      const box = document.getElementById('cpheeoOut_zoning');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रस्तावित ज़ोन (OZ)' : 'Proposed Zones (OZ)'}</div><div class="cpheeo-kpi-val">${res.zones.length}</div><div class="cpheeo-kpi-sub">${res.method === 'elevation' ? 'Pressure / GL Band' : 'Source Voronoi'}</div></div>
+            <div class="cpheeo-kpi ${res.needsPressureZoning ? 'warn' : 'ok'}"><div class="cpheeo-kpi-lbl">${isHi ? 'नेटवर्क ΔGL अंतर' : 'Network GL Spread'}</div><div class="cpheeo-kpi-val">${fmt(res.networkGlSpread, 1)} m</div><div class="cpheeo-kpi-sub">${isHi ? 'सीमा (Sec 12.2.5)' : 'Limit'}: ${res.maxElevDiff} m</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'क्रॉस-कनेक्शन पाइप' : 'Cross-Connection Pipes'}</div><div class="cpheeo-kpi-val">${res.crossConnections.length}</div><div class="cpheeo-kpi-sub">${isHi ? 'हटाएँ या PRV/वाल्व लगाएँ' : 'Isolate / PRV control'}</div></div>
+          </div>
+          <div class="cpheeo-table-wrap">
+            <table class="cpheeo-table">
+              <thead><tr><th>Zone</th><th>Nodes</th><th>Demand</th><th>GL Range</th><th>Cmd. LSL</th><th>ESR Staging / Cap</th><th>CPHEEO Check</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>CPHEEO Sec 12.2.5 &amp; 12.11.3:</strong>
+            ${isHi ? 'यदि ΔGL > 20–25 m हो तो अलग प्रेशर ज़ोन बनाएँ; दो OZ के बीच क्रॉस-कनेक्शन बंद/वाल्व करें; ESR LSL = उच्चतम GL + अवशिष्ट दाब + हेड-लॉस (~5 m); पहाड़ी/ढाल वाले ज़ोन में BPT/PRV (17–21 m) लगाएँ।' : 'Split into Pressure Zones when ΔGL > 20–25 m; hydraulically isolate OZ cross-connections; ESR LSL = Max GL + Residual Head + Headloss (~5 m); use PRV/BPT (17–21 m) on steep slopes.'}
+          </div>`;
+      }
+    } else if (tab === 'dma') {
+      const res = C.computeDmaPlan({
+        targetConnections: Number(getElVal('cpDmaTargetHsc', 1500)),
+        personsPerHH: Number(getElVal('cpDmaPph', 5)),
+        lpcd: Number(getElVal('cpDmaLpcd', 135)),
+        dmaInflowMld: Number(getElVal('cpDmaInflow', 2.0)),
+        billedConsumptionMld: Number(getElVal('cpDmaBilled', 1.8)),
+        mnfLps: Number(getElVal('cpDmaMnf', 3.2)),
+        lnfLps: Number(getElVal('cpDmaLnf', 1.1)),
+        terrain: getElVal('cpDmaTerrain', 'plain')
+      }, state.network, state.results);
+      lastCpheeoCalc.dma = res;
+      const wa = res.waterAudit;
+      const rowsHtml = res.dmas.map((d) => `
+        <tr>
+          <td><span class="cpheeo-dot" style="background:${d.color}"></span><b>${escHtml(d.dmaId)}</b></td>
+          <td>${d.hsc} HH (${d.junctions} nd)</td>
+          <td>${fmt(d.demandMld, 2)} MLD</td>
+          <td>${fmt(d.pipeLenKm, 2)} km</td>
+          <td>Δ${fmt(d.glSpread, 1)} m ${d.flatTerrainOk ? '<span class="cpheeo-badge ok">≤5m</span>' : '<span class="cpheeo-badge warn">&gt;5m</span>'}</td>
+          <td>1 Inlet + ${d.isolationValvesToClose} Shut</td>
+          <td>${d.minPressure !== null ? `${fmt(d.minPressure, 1)}m (${escHtml(d.criticalNode)})` : '—'}</td>
+        </tr>`).join('');
+      const box = document.getElementById('cpheeoOut_dma');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रस्तावित DMAs' : 'Planned DMAs'}</div><div class="cpheeo-kpi-val">${res.dmas.length}</div><div class="cpheeo-kpi-sub">${res.totalHsc} HSC • ${res.boundaryValves.length} ${isHi ? 'बाउंड्री पाइप' : 'Boundary Links'}</div></div>
+            <div class="cpheeo-kpi ${wa.compliant10Pct ? 'ok' : 'bad'}"><div class="cpheeo-kpi-lbl">${isHi ? 'DMA NRW (लक्ष्य ≤10%)' : 'DMA NRW (Target ≤10%)'}</div><div class="cpheeo-kpi-val">${fmt(wa.totalNrwPct, 1)}%</div><div class="cpheeo-kpi-sub">${fmt(wa.totalNrwMld, 2)} MLD (Eq. 12.16)</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'भौतिक रिसाव NNF (MNF−LNF)' : 'Physical Loss NNF'}</div><div class="cpheeo-kpi-val">${fmt(wa.nnfLps, 2)} L/s</div><div class="cpheeo-kpi-sub">${fmt(wa.physicalLossMld, 2)} MLD (Eq. 12.17)</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'वाणिज्यिक हानि' : 'Commercial Loss'}</div><div class="cpheeo-kpi-val">${fmt(wa.commercialLossMld, 2)} MLD</div><div class="cpheeo-kpi-sub">NRW − NNF (Eq. 12.18)</div></div>
+          </div>
+          <div class="cpheeo-table-wrap">
+            <table class="cpheeo-table">
+              <thead><tr><th>DMA</th><th>Connections</th><th>Demand</th><th>Pipes</th><th>ΔGL (4–5m)</th><th>Isolation</th><th>Critical Node P</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>CPHEEO Sec 14.7 &amp; Fig. 12.21:</strong>
+            ${isHi ? 'हर DMA में 500–3,000 कनेक्शन, सिंगल मीटर्ड इनलेट (Isolation Valve → Bulk Meter → PRV/FCV + SCADA), Zero-Pressure Test से बाउंड्री सत्यापन और ≤10% NRW लक्ष्य।' : 'Target 500–3,000 HSC/DMA, single metered inlet (Isolation Valve → Bulk Meter → PRV/FCV + SCADA), verify isolation via Zero-Pressure Test, maintain DMA NRW ≤ 10%.'}
+          </div>`;
+      }
+    } else if (tab === 'cwr') {
+      const res = C.computeCwrDesign({
+        dailyDemandMld: Number(getElVal('cpCwrDemand', 5.0)),
+        cwrRule: getElVal('cpCwrRule', 'tubewell25esr'),
+        pumpingHours: Number(getElVal('cpCwrPumpHrs', 22)),
+        shape: getElVal('cpCwrShape', 'circular'),
+        swd: Number(getElVal('cpCwrSwd', 4.0)),
+        tdhM: Number(getElVal('cpCwrTdh', 32)),
+        pumpConfig: getElVal('cpCwrPumpCfg', '1W+1S'),
+        bellMouthDiaMm: Number(getElVal('cpCwrBellDia', 300))
+      });
+      lastCpheeoCalc.cwr = res;
+      const g = res.is1710;
+      const dimTxt = res.shape === 'circular'
+        ? `Ø${fmt(res.circularDiaM, 2)} m × ${fmt(res.swd, 2)} m SWD (+${fmt(res.freeboard, 2)}m FB)`
+        : `${fmt(res.rectLenM, 2)} × ${fmt(res.rectWidthM, 2)} × ${fmt(res.swd, 2)} m SWD`;
+      const box = document.getElementById('cpheeoOut_cwr');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'CWR / सम्प क्षमता' : 'Design CWR Capacity'}</div><div class="cpheeo-kpi-val">${res.designCapKl} KL</div><div class="cpheeo-kpi-sub">${fmt(res.detentionHours, 1)} hrs (${escHtml(res.ruleDesc)})</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'टैंक आयाम (Dimensions)' : 'Tank Dimensions'}</div><div class="cpheeo-kpi-val">${res.shape === 'circular' ? 'Ø' + fmt(res.circularDiaM, 1) + ' m' : fmt(res.rectLenM, 1) + '×' + fmt(res.rectWidthM, 1) + 'm'}</div><div class="cpheeo-kpi-sub">${dimTxt}</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'बूस्टर पंप ड्यूटी' : 'Clear Water Pump Duty'} (${res.pumpConfig})</div><div class="cpheeo-kpi-val">${fmt(res.kwPerPump, 1)} kW (${fmt(res.hpPerPump, 1)} HP)</div><div class="cpheeo-kpi-sub">Q = ${fmt(res.qPerPumpLps, 1)} L/s (${fmt(res.qPerPumpLpm, 0)} LPM) @ ${res.tdhM} m</div></div>
+            <div class="cpheeo-kpi ${g.velocityOk ? 'ok' : 'warn'}"><div class="cpheeo-kpi-lbl">${isHi ? 'सम्प अप्रोच वेग (≤0.3 m/s)' : 'Sump Approach Vel (≤0.3)'}</div><div class="cpheeo-kpi-val">${fmt(g.approachVelMs, 3)} m/s</div><div class="cpheeo-kpi-sub">${g.velocityOk ? 'IS 1710 Vortex-Free OK' : 'Increase sump width/dia'}</div></div>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>CPHEEO Sec 5.2.7 (IS 1710 Sump Geometry) &amp; Sec 5.3:</strong>
+            Floor Clearance C = <b>${fmt(g.floorClearanceM, 2)} m</b> (D/2) •
+            Pump Spacing S = <b>${fmt(g.minSpacingM, 2)}–${fmt(g.maxSpacingM, 2)} m</b> (2–2.5D) •
+            Rear Wall B ≤ <b>${fmt(g.rearClearanceMaxM, 2)} m</b> (0.75D) •
+            Flat Approach Bay ≥ <b>${fmt(g.flatApproachMinM, 2)} m</b> (5D) •
+            RCC Slab Top ≥ <b>0.75–1.0 m</b> above GL (or 1–2m above HFL), 500 mm manhole, 15-yr design period (land for 30 yrs).
+          </div>`;
+      }
+    } else if (tab === 'oht') {
+      const res = C.computeOhtDesign({
+        dailyDemandMld: Number(getElVal('cpOhtDemand', 3.0)),
+        schemeType: getElVal('cpOhtScheme', 'urban'),
+        ohtSiteGl: Number(getElVal('cpOhtSiteGl', 100)),
+        maxZoneGl: Number(getElVal('cpOhtMaxGl', 102)),
+        minResidualHead: Number(getElVal('cpOhtMinRes', 17)),
+        headlossM: Number(getElVal('cpOhtHf', 5)),
+        ozPopulation: Number(getElVal('cpOhtOzPop', 25000)),
+        cityPopulation: Number(getElVal('cpOhtCityPop', 200000))
+      }, state.network, state.results);
+      lastCpheeoCalc.oht = res;
+      const box = document.getElementById('cpheeoOut_oht');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रस्तावित OHT / ESR क्षमता' : 'Design OHT / ESR Capacity'}</div><div class="cpheeo-kpi-val">${res.designCapKl} KL</div><div class="cpheeo-kpi-sub">Bal ${fmt(res.balancingKl, 0)} KL (${res.storagePct}%) + Fire ${fmt(res.fireReserveKl, 0)} KL</div></div>
+            <div class="cpheeo-kpi ${res.vfdAdvisory ? 'warn' : 'ok'}"><div class="cpheeo-kpi-lbl">${isHi ? 'अनुशंसित स्टेजिंग ऊँचाई' : 'Recommended Staging'}</div><div class="cpheeo-kpi-val">${res.recommendedStaging} m</div><div class="cpheeo-kpi-sub">LSL ${fmt(res.lsl, 1)} m • FSL ${fmt(res.fsl, 1)} m</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'टैंक व्यास व अधिकतम SWD' : 'Tank Dia & Max SWD'}</div><div class="cpheeo-kpi-val">Ø${fmt(res.tankDiaM, 2)} m</div><div class="cpheeo-kpi-sub">SWD ${fmt(res.swd, 1)} m (CPHEEO Max: ${res.maxAllowedSwd} m) + ${res.freeboard}m FB</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'फ़ायर रिज़र्व गहराई (बॉटम)' : 'Fire Reserve Bottom Depth'}</div><div class="cpheeo-kpi-val">${fmt(res.fireDepthM, 2)} m</div><div class="cpheeo-kpi-sub">${isHi ? 'सामान्य आउटलेट इससे ऊपर' : 'Normal outlet above fire zone'}</div></div>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>CPHEEO Table 2.7 (Sl. 10–13) &amp; Sec 12.11.3:</strong>
+            LSL = Max GL (${fmt(res.maxZoneGl, 1)}m) + Min P (${res.minResidualM}m) + hf (${fmt(res.headlossM, 1)}m) = <b>${fmt(res.requiredLsl, 1)} m</b> •
+            Max SWD Rule: ≤100 KL → <b>3m</b>, ≤1000 KL → <b>4m</b>, &gt;1000 KL → <b>5m</b> •
+            Inlet Assembly: <b>${res.inletSequence}</b>
+            ${res.vfdAdvisory ? '<br/><span class="cpheeo-badge warn">Note: Staging &gt;24m — consider splitting OZ or VFD booster with critical-node sensor (Table 2.7 Sl. 10)</span>' : ''}
+          </div>`;
+      }
+    } else if (tab === 'tubewell') {
+      const res = C.computeTubewellDesign({
+        dailyDemandMld: Number(getElVal('cpTwDemand', 3.0)),
+        safeYieldLpm: Number(getElVal('cpTwYield', 1500)),
+        pumpingHours: Number(getElVal('cpTwHours', 16)),
+        staticWaterDepth: Number(getElVal('cpTwSwl', 15)),
+        seasonalDrop: Number(getElVal('cpTwSeasonal', 3)),
+        drawdown: Number(getElVal('cpTwDrawdown', 6)),
+        deliveryHeight: Number(getElVal('cpTwDelivHead', 20)),
+        risingMainLen: Number(getElVal('cpTwRmLen', 500)),
+        hazenC: Number(getElVal('cpTwC', 140))
+      });
+      lastCpheeoCalc.tubewell = res;
+      const velOk = res.risingVelMs >= 0.6 && res.risingVelMs <= 1.8;
+      const box = document.getElementById('cpheeoOut_tubewell');
+      if (box) {
+        box.innerHTML = `
+          <div class="cpheeo-kpi-grid">
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'आवश्यक ट्यूबवेल (W + S)' : 'Required Tubewells (W + S)'}</div><div class="cpheeo-kpi-val">${res.workingWells} W + ${res.standbyWells} S = ${res.totalWells}</div><div class="cpheeo-kpi-sub">${fmt(res.grossDailyKl, 0)} KLD (incl. ${res.gwLossPct}% GW loss)</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'सबमर्सिबल पंप TDH व मोटर' : 'Submersible TDH & Motor'}</div><div class="cpheeo-kpi-val">${fmt(res.tdhM, 1)} m • ${fmt(res.kwPerPump, 1)} kW</div><div class="cpheeo-kpi-sub">${fmt(res.hpPerPump, 1)} HP (${res.powerPhase}) • Q=${fmt(res.qPerWellLps, 1)} L/s</div></div>
+            <div class="cpheeo-kpi ${velOk ? 'ok' : 'warn'}"><div class="cpheeo-kpi-lbl">${isHi ? 'मितव्ययी राइज़िंग मेन व्यास' : 'Economical Rising Main'}</div><div class="cpheeo-kpi-val">Ø${res.risingDiaMm} mm DI K-9</div><div class="cpheeo-kpi-sub">V = ${fmt(res.risingVelMs, 2)} m/s • hf = ${fmt(res.risingHfM, 2)} m (${fmt(res.risingGradMPerKm, 1)} m/km)</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'अनुशंसित कॉमन CWR (25% ESR)' : 'Recommended Common CWR'}</div><div class="cpheeo-kpi-val">${res.recommendedCwrKl} KL</div><div class="cpheeo-kpi-sub">Sp. Cap K = ${fmt(res.specificCapacityLpmPerM, 0)} LPM/m (Eq. 4.3)</div></div>
+          </div>
+          <div class="cpheeo-rule-box">
+            <strong>CPHEEO Sec 2.8.1.17, 4.10 &amp; 5.4:</strong>
+            ${isHi ? 'ट्यूबवेल को सीधे वितरण नेटवर्क में न जोड़ें — पहले कॉमन CWR (' + res.recommendedCwrKl + ' KL) फिर ESR/OHT में पंप करें। कुल भूजल हानि ≤11%, पंप हाउस छत ऊँचाई ≥5.5 m, बोरवेल आयु ≥25 वर्ष, और जल गुणवत्ता BIS IS 10500:2012 के अनुरूप हो।' : 'Never pump tubewells directly into distribution — pump to common CWR (' + res.recommendedCwrKl + ' KL) then ESR/OHT. Max groundwater loss ≤11%, pump house ceiling ≥5.5 m, well design life ≥25 yrs, water quality per BIS IS 10500:2012.'}
+          </div>`;
+      }
+    }
+  }
+
+  function applyCurrentCpheeoAction() {
+    if (!state.network || !window.WaterLiteCpheeo) return;
+    if (!lastCpheeoCalc[activeCpheeoTab]) renderCpheeoTab(activeCpheeoTab);
+    const data = lastCpheeoCalc[activeCpheeoTab];
+    if (!data) return;
+
+    if (activeCpheeoTab === 'design') {
+      pushHistory();
+      state.network.settings = state.network.settings || {};
+      state.network.settings.minPressure = data.minResidualM;
+      state.network.settings.maxVelocity = 2.0;
+      const junctions = state.network.nodes.filter((n) => n.type === 'junction');
+      if (junctions.length > 0 && data.avgFlowLps > 0) {
+        const perJ = Number((data.avgFlowLps / junctions.length).toFixed(4));
+        junctions.forEach((n) => { n.demand = perJ; });
+      }
+      closeCpheeoModal();
+      runSimulation();
+    } else if (activeCpheeoTab === 'zoning') {
+      pushHistory();
+      const zByIdx = new Map(data.zones.map((z) => [z.index, z]));
+      state.network.nodes.forEach((n) => {
+        const z = zByIdx.get(data.nodeZoneMap.get(n.id) ?? 0);
+        if (z) { n.zoneId = z.zoneId; n.zoneColor = z.color; }
+      });
+      state.network.links.forEach((l) => {
+        const z = zByIdx.get(data.linkZoneMap.get(l.id) ?? 0);
+        if (z) { l.zoneId = z.zoneId; l.zoneColor = z.color; }
+      });
+      state.display.nodeColor = 'zone';
+      state.display.pipeColor = 'zone';
+      nodeColorMode.value = 'zone';
+      pipeColorMode.value = 'zone';
+      closeCpheeoModal();
+      renderAll();
+    } else if (activeCpheeoTab === 'dma') {
+      pushHistory();
+      const dByIdx = new Map(data.dmas.map((d) => [d.index, d]));
+      state.network.nodes.forEach((n) => {
+        const d = dByIdx.get(data.nodeDmaMap.get(n.id) ?? 0);
+        if (d) { n.dmaId = d.dmaId; n.dmaColor = d.color; }
+      });
+      state.network.links.forEach((l) => {
+        const d = dByIdx.get(data.linkDmaMap.get(l.id) ?? 0);
+        if (d) { l.dmaId = d.dmaId; l.dmaColor = d.color; }
+      });
+      state.display.nodeColor = 'dma';
+      state.display.pipeColor = 'dma';
+      nodeColorMode.value = 'dma';
+      pipeColorMode.value = 'dma';
+      closeCpheeoModal();
+      renderAll();
+    } else if (activeCpheeoTab === 'cwr') {
+      pushHistory();
+      const b = getNetworkCenterOffset(-120, -60);
+      const id = nextId('R', state.network.nodes);
+      const gl = Number(getElVal('cpOhtSiteGl', 100));
+      state.network.nodes.push({
+        id, type: 'reservoir', label: `CWR-${data.designCapKl}KL`,
+        x: b.x, y: b.y, elevation: gl, head: Number((gl + data.swd).toFixed(2)), demand: 0
+      });
+      state.selected = { kind: 'node', id };
+      closeCpheeoModal();
+      invalidateResults();
+      renderAll();
+    } else if (activeCpheeoTab === 'oht') {
+      pushHistory();
+      const b = getNetworkCenterOffset(0, -100);
+      const id = nextId('T', state.network.nodes);
+      const initLvl = Number((data.swd * 0.75).toFixed(2));
+      state.network.nodes.push({
+        id, type: 'tank', label: `OHT-${data.designCapKl}KL`,
+        x: b.x, y: b.y,
+        elevation: Number(data.lsl.toFixed(2)),
+        initialLevel: initLvl,
+        minLevel: Number(Math.max(0.5, data.fireDepthM).toFixed(2)),
+        maxLevel: Number(data.swd.toFixed(2)),
+        diameter: Number(data.tankDiaM.toFixed(2)),
+        demand: 0
+      });
+      state.selected = { kind: 'node', id };
+      closeCpheeoModal();
+      invalidateResults();
+      renderAll();
+    } else if (activeCpheeoTab === 'tubewell') {
+      pushHistory();
+      const b = getNetworkCenterOffset(-160, 40);
+      const twId = nextId('R', state.network.nodes);
+      const delId = nextId('J', state.network.nodes);
+      const pmId = nextId('PMP', state.network.links);
+      const twGl = Number(getElVal('cpOhtSiteGl', 100));
+      state.network.nodes.push({
+        id: twId, type: 'reservoir', label: `TW-${data.safeYieldLpm}LPM`,
+        x: b.x, y: b.y,
+        elevation: Number((twGl - data.pumpingWaterLevelDepth).toFixed(2)),
+        head: Number((twGl - data.pumpingWaterLevelDepth).toFixed(2)),
+        demand: 0
+      });
+      state.network.nodes.push({
+        id: delId, type: 'junction', label: `TW-Out`,
+        x: b.x + 110, y: b.y, elevation: twGl, demand: 0
+      });
+      state.network.links.push({
+        id: pmId, type: 'pump', label: `TW-Pump`,
+        from: twId, to: delId,
+        designFlow: Number(data.qPerWellLps.toFixed(2)),
+        designHead: Number(data.tdhM.toFixed(1)),
+        efficiency: 72,
+        status: 'open'
+      });
+      state.selected = { kind: 'link', id: pmId };
+      closeCpheeoModal();
+      invalidateResults();
+      renderAll();
+    }
+  }
+
+  function getNetworkCenterOffset(dx, dy) {
+    const nodes = state.network && state.network.nodes ? state.network.nodes : [];
+    if (!nodes.length) return { x: 240 + dx, y: 200 + dy };
+    let sx = 0, sy = 0;
+    nodes.forEach((n) => { sx += n.x; sy += n.y; });
+    return { x: Math.round(sx / nodes.length + dx), y: Math.round(sy / nodes.length + dy) };
+  }
+
+  function exportCpheeoCsvReport() {
+    if (!lastCpheeoCalc[activeCpheeoTab]) renderCpheeoTab(activeCpheeoTab);
+    const data = lastCpheeoCalc[activeCpheeoTab];
+    if (!data) return;
+    const rows = [[`WaterLite CPHEEO Engineering Report — ${activeCpheeoTab.toUpperCase()}`], []];
+    if (activeCpheeoTab === 'zoning' && data.zones) {
+      rows.push(['Zone', 'Junctions', 'Sources', 'Demand_MLD', 'Demand_Lps', 'Min_GL_m', 'Max_GL_m', 'Delta_GL_m', 'Commanding_LSL_m', 'Staging_m', 'ESR_KL', 'PRV_BPT_Required']);
+      data.zones.forEach((z) => rows.push([z.zoneId, z.junctionCount, z.sourceCount, z.demandMld.toFixed(3), z.demandLps.toFixed(2), z.minGl.toFixed(2), z.maxGl.toFixed(2), z.glSpread.toFixed(2), z.commandingLsl.toFixed(2), z.suggestedStaging, z.suggestedEsrKl, z.needsPrvBpt ? 'YES' : 'NO']));
+    } else if (activeCpheeoTab === 'dma' && data.dmas) {
+      rows.push(['DMA', 'Connections_HSC', 'Population', 'Junctions', 'Demand_MLD', 'Pipe_Length_km', 'Delta_GL_m', 'Boundary_Shut_Valves', 'Repair_Valves', 'Critical_Node', 'Min_Pressure_m']);
+      data.dmas.forEach((d) => rows.push([d.dmaId, d.hsc, d.population, d.junctions, d.demandMld.toFixed(3), d.pipeLenKm.toFixed(3), d.glSpread.toFixed(2), d.isolationValvesToClose, d.repairValvesNeeded, d.criticalNode, d.minPressure !== null ? d.minPressure.toFixed(2) : '']));
+    } else {
+      rows.push(['Parameter', 'Value']);
+      Object.entries(data).forEach(([k, v]) => {
+        if (v !== null && typeof v !== 'object') rows.push([k, typeof v === 'number' ? Number(v.toFixed(4)) : v]);
+      });
+    }
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `waterlite_cpheeo_${activeCpheeoTab}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  }
+
+  function openCpheeoModal(tab = activeCpheeoTab) {
+    if (!cpheeoToolsModal) return;
+    syncCpheeoInputsFromNetwork();
+    cpheeoToolsModal.classList.remove('hidden');
+    switchCpheeoTab(tab);
+  }
+
+  function closeCpheeoModal() {
+    if (cpheeoToolsModal) cpheeoToolsModal.classList.add('hidden');
+  }
+
+  if (cpheeoToolsBtn) cpheeoToolsBtn.addEventListener('click', () => openCpheeoModal(activeCpheeoTab));
+  const closeCpheeoModalBtnEl = document.getElementById('closeCpheeoModalBtn');
+  if (closeCpheeoModalBtnEl) closeCpheeoModalBtnEl.addEventListener('click', closeCpheeoModal);
+  const closeCpheeoBtnEl = document.getElementById('closeCpheeoBtn');
+  if (closeCpheeoBtnEl) closeCpheeoBtnEl.addEventListener('click', closeCpheeoModal);
+  if (cpheeoToolsModal) cpheeoToolsModal.addEventListener('click', (e) => { if (e.target === cpheeoToolsModal) closeCpheeoModal(); });
+  const cpheeoSyncNetBtnEl = document.getElementById('cpheeoSyncNetBtn');
+  if (cpheeoSyncNetBtnEl) cpheeoSyncNetBtnEl.addEventListener('click', () => { syncCpheeoInputsFromNetwork(); renderCpheeoTab(activeCpheeoTab); });
+  const cpheeoExportCsvBtnEl = document.getElementById('cpheeoExportCsvBtn');
+  if (cpheeoExportCsvBtnEl) cpheeoExportCsvBtnEl.addEventListener('click', exportCpheeoCsvReport);
+  const cpheeoApplyBtnEl = document.getElementById('cpheeoApplyBtn');
+  if (cpheeoApplyBtnEl) cpheeoApplyBtnEl.addEventListener('click', applyCurrentCpheeoAction);
+
+  const cpheeoTabsBarEl = document.getElementById('cpheeoTabsBar');
+  if (cpheeoTabsBarEl) {
+    cpheeoTabsBarEl.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.cpheeo-tab') : e.target;
+      if (btn && btn.dataset && btn.dataset.ctab) switchCpheeoTab(btn.dataset.ctab);
+    });
+  }
+
+  // City class preset auto-fills LPCD & Peak Factor on Design tab
+  const cpDesCityClassEl = document.getElementById('cpDesCityClass');
+  if (cpDesCityClassEl) {
+    cpDesCityClassEl.addEventListener('change', () => {
+      const pr = window.WaterLiteCpheeo && window.WaterLiteCpheeo.CITY_PRESETS[cpDesCityClassEl.value];
+      if (pr) {
+        setElVal('cpDesLpcd', pr.lpcd);
+        setElVal('cpDesPeakFactor', pr.peakFactor);
+      }
+      renderCpheeoTab('design');
+    });
+  }
+
+  [
+    'cpDesPop', 'cpDesCityPop', 'cpDesLpcd', 'cpDesPeakFactor', 'cpDesSourceType', 'cpDesFloatPct', 'cpDesSemiComm', 'cpDesTerrain',
+    'cpZoneMethod', 'cpZoneMaxElev', 'cpZoneMinRes', 'cpZoneHf',
+    'cpDmaTargetHsc', 'cpDmaPph', 'cpDmaLpcd', 'cpDmaInflow', 'cpDmaBilled', 'cpDmaMnf', 'cpDmaLnf', 'cpDmaTerrain',
+    'cpCwrDemand', 'cpCwrRule', 'cpCwrPumpHrs', 'cpCwrShape', 'cpCwrSwd', 'cpCwrTdh', 'cpCwrPumpCfg', 'cpCwrBellDia',
+    'cpOhtDemand', 'cpOhtScheme', 'cpOhtSiteGl', 'cpOhtMaxGl', 'cpOhtMinRes', 'cpOhtHf', 'cpOhtOzPop', 'cpOhtCityPop',
+    'cpTwDemand', 'cpTwYield', 'cpTwHours', 'cpTwSwl', 'cpTwSeasonal', 'cpTwDrawdown', 'cpTwDelivHead', 'cpTwRmLen', 'cpTwC'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', () => renderCpheeoTab(activeCpheeoTab));
+      el.addEventListener('change', () => renderCpheeoTab(activeCpheeoTab));
+    }
+  });
+
   document.getElementById('saveBtn').addEventListener('click', saveJson);
   document.getElementById('exportDxfBtn').addEventListener('click', exportDxfFile);
   document.getElementById('exportKmlBtn').addEventListener('click', exportKmlFile);
@@ -3396,6 +3940,7 @@
       if (!offlineMapModal.classList.contains('hidden')) { closeOfflineMapModal(); return; }
       if (!renameModal.classList.contains('hidden')) { closeRenameModal(); return; }
       if (!autoSizeModal.classList.contains('hidden')) { closeAutoSizeModal(); return; }
+      if (cpheeoToolsModal && !cpheeoToolsModal.classList.contains('hidden')) { closeCpheeoModal(); return; }
       state.pendingLinkFrom = null;
       setTool('select');
       return;

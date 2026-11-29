@@ -131,6 +131,7 @@
     </div>
 
     <div class="topbar-right">
+      <button id="cpheeoToolsBtn" class="btn-tools" data-i18n="cpheeoToolsBtn" title="CPHEEO Engineering Tools: Design, Zoning, DMA, CWR, OHT &amp; Tubewell">🛠️ टूल्स</button>
       <button id="langToggleBtn" class="btn-lang" title="Switch Hindi / English">EN</button>
       <button id="importDxfBtn" class="btn-dxf" data-i18n="importDxf" title="Import AutoCAD DXF drawing into a design-ready hydraulic network">DXF इम्पोर्ट</button>
       <button id="importInpBtn" class="btn-inp" data-i18n="importInp" title="Import EPANET 2.0 / 2.2 / WaterGEMS .INP file">INP इम्पोर्ट</button>
@@ -250,6 +251,8 @@
             <select id="nodeColorMode">
               <option value="pressure" data-i18n="pressureM">दाब (m)</option>
               <option value="head" data-i18n="hglM">HGL (m)</option>
+              <option value="zone" data-i18n="zoneColorMode">ज़ोन (OZ)</option>
+              <option value="dma" data-i18n="dmaColorMode">DMA</option>
               <option value="glSource" data-i18n="glSourceMode">GL स्रोत (DXF)</option>
               <option value="none" data-i18n="plain">सामान्य</option>
             </select>
@@ -260,6 +263,8 @@
               <option value="velocity" data-i18n="velocityMs">वेग (m/s)</option>
               <option value="flow" data-i18n="flowLs">प्रवाह (L/s)</option>
               <option value="headloss" data-i18n="lossMkm">हानि (m/km)</option>
+              <option value="zone" data-i18n="zoneColorMode">ज़ोन (OZ)</option>
+              <option value="dma" data-i18n="dmaColorMode">DMA</option>
               <option value="custom" data-i18n="customColor">कस्टम रंग</option>
               <option value="none" data-i18n="plain">सामान्य</option>
             </select>
@@ -844,6 +849,180 @@
     </div>
   </div>
 
+  <!-- CPHEEO Water Engineering Tools Studio Modal -->
+  <div id="cpheeoToolsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card cpheeo-modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 data-i18n="cpheeoModalTitle">CPHEEO जल आपूर्ति इंजीनियरिंग टूल्स (Design • Zoning • DMA • CWR • OHT • Tubewell)</h3>
+          <div class="cpheeo-sub-note" data-i18n="cpheeoManualRef">CPHEEO Manual (Part A — Engineering): Table 2.4, 2.7, Eq. 2.1, Sec 5.2–5.4, Ch. 6, 12 &amp; 14 के अनुसार</div>
+        </div>
+        <button id="closeCpheeoModalBtn" class="btn-icon" title="Close">✕</button>
+      </div>
+
+      <!-- 6 CPHEEO Tool Tabs -->
+      <div class="cpheeo-tabs" id="cpheeoTabsBar">
+        <button type="button" class="cpheeo-tab active" data-ctab="design" data-i18n="ctabDesign">📐 डिज़ाइन (Design)</button>
+        <button type="button" class="cpheeo-tab" data-ctab="zoning" data-i18n="ctabZoning">🗺️ ज़ोनिंग (Zoning)</button>
+        <button type="button" class="cpheeo-tab" data-ctab="dma" data-i18n="ctabDma">📊 DMA व NRW</button>
+        <button type="button" class="cpheeo-tab" data-ctab="cwr" data-i18n="ctabCwr">🏗️ CWR / सम्प</button>
+        <button type="button" class="cpheeo-tab" data-ctab="oht" data-i18n="ctabOht">💧 OHT / ESR</button>
+        <button type="button" class="cpheeo-tab" data-ctab="tubewell" data-i18n="ctabTubewell">⚙️ ट्यूबवेल (TW)</button>
+      </div>
+
+      <div class="cpheeo-body">
+        <!-- TAB 1: DESIGN & DEMAND -->
+        <div id="cpheeoPane_design" class="cpheeo-pane">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpCityClass">शहर श्रेणी (Table 2.4 / 2.7)</span>
+              <select id="cpDesCityClass">
+                <option value="metro">Metro / ≥10L (150 LPCD, 17–21m)</option>
+                <option value="class12" selected>Class I/II &lt;10L (135 LPCD, 17–21m)</option>
+                <option value="otherTown">Other Towns (135 LPCD, 12–15m)</option>
+                <option value="scarcity">Water-Scarce (100 LPCD, 12–15m)</option>
+                <option value="rural">Rural Scheme (70 LPCD, PF 3.0)</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpOzPop">ज़ोन जनसंख्या (Ultimate)</span><input id="cpDesPop" type="number" min="100" step="500" value="50000" /></label>
+            <label><span data-i18n="cpCityPop">कुल शहर जनसंख्या (Fire हेतु)</span><input id="cpDesCityPop" type="number" min="100" step="1000" value="200000" /></label>
+            <label><span data-i18n="cpLpcd">प्रति व्यक्ति माँग (LPCD)</span><input id="cpDesLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
+            <label><span data-i18n="cpPeakFactor">पीक फ़ैक्टर (24×7: 2.5 / Rural: 3.0)</span><input id="cpDesPeakFactor" type="number" min="1" max="4" step="0.1" value="2.5" /></label>
+            <label><span data-i18n="cpSourceType">जल स्रोत व हानि सीमा (Fig. 2.4)</span>
+              <select id="cpDesSourceType">
+                <option value="surface" selected>Surface + WTP (Max 15% Loss)</option>
+                <option value="groundwater">Groundwater / TW (Max 11% Loss)</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpFloatingPct">फ़्लोटिंग जनसंख्या (%)</span><input id="cpDesFloatPct" type="number" min="0" max="30" step="0.5" value="3" /></label>
+            <label><span data-i18n="cpSemiCommPct">अर्ध-वाणिज्यिक माँग (%)</span><input id="cpDesSemiComm" type="number" min="0" max="25" step="1" value="5" /></label>
+            <label><span data-i18n="cpTerrain">भौगोलिक क्षेत्र (Min Dia)</span>
+              <select id="cpDesTerrain">
+                <option value="plain" selected>Plain (Min Primary Ø100 mm)</option>
+                <option value="hilly">Hilly (Min Primary Ø80 mm)</option>
+              </select>
+            </label>
+          </div>
+          <div id="cpheeoOut_design" class="cpheeo-output"></div>
+        </div>
+
+        <!-- TAB 2: ZONING -->
+        <div id="cpheeoPane_zoning" class="cpheeo-pane hidden">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpZoneMethod">ज़ोनिंग विधि (Sec 12.2.5)</span>
+              <select id="cpZoneMethod">
+                <option value="elevation" selected>Elevation / Pressure Zones (GL Band)</option>
+                <option value="source">Nearest Source / ESR Operational Zones</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpMaxElevDiff">अधिकतम ऊँचाई अंतर ΔGL (m)</span><input id="cpZoneMaxElev" type="number" min="5" max="60" step="1" value="20" /></label>
+            <label><span data-i18n="cpMinResHead">न्यूनतम अवशिष्ट दाब (m)</span><input id="cpZoneMinRes" type="number" min="7" max="30" step="1" value="17" /></label>
+            <label><span data-i18n="cpZoneHeadloss">ज़ोन हेड-लॉस मार्जिन (m, Sec 12.11.3)</span><input id="cpZoneHf" type="number" min="1" max="20" step="0.5" value="5" /></label>
+          </div>
+          <div id="cpheeoOut_zoning" class="cpheeo-output"></div>
+        </div>
+
+        <!-- TAB 3: DMA & NRW -->
+        <div id="cpheeoPane_dma" class="cpheeo-pane hidden">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpDmaTargetHsc">प्रति DMA लक्ष्य कनेक्शन (500–3000)</span><input id="cpDmaTargetHsc" type="number" min="100" max="3000" step="100" value="1500" /></label>
+            <label><span data-i18n="cpDmaPph">प्रति परिवार सदस्य (Persons/HH)</span><input id="cpDmaPph" type="number" min="2" max="10" step="0.5" value="5" /></label>
+            <label><span data-i18n="cpDmaLpcd">आपूर्ति दर (LPCD)</span><input id="cpDmaLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
+            <label><span data-i18n="cpDmaInflow">DMA इनफ़्लो — वाटर ऑडिट (MLD)</span><input id="cpDmaInflow" type="number" min="0.01" step="0.1" value="2.0" /></label>
+            <label><span data-i18n="cpDmaBilled">बिल की गई खपत (MLD)</span><input id="cpDmaBilled" type="number" min="0" step="0.1" value="1.8" /></label>
+            <label><span data-i18n="cpDmaMnf">न्यूनतम रात्रि प्रवाह MNF (L/s)</span><input id="cpDmaMnf" type="number" min="0" step="0.1" value="3.2" /></label>
+            <label><span data-i18n="cpDmaLnf">वैध रात्रि खपत LNF (L/s)</span><input id="cpDmaLnf" type="number" min="0" step="0.1" value="1.1" /></label>
+            <label><span data-i18n="cpDmaTerrain">रिपेयर आइसोलेशन सीमा (Sec 12.2)</span>
+              <select id="cpDmaTerrain">
+                <option value="plain" selected>Plain (Max 250 HH / valve)</option>
+                <option value="hilly">Hilly (Max 80 HH / valve)</option>
+              </select>
+            </label>
+          </div>
+          <div id="cpheeoOut_dma" class="cpheeo-output"></div>
+        </div>
+
+        <!-- TAB 4: CWR / SUMP -->
+        <div id="cpheeoPane_cwr" class="cpheeo-pane hidden">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpDailyDemand">दैनिक माँग (MLD)</span><input id="cpCwrDemand" type="number" min="0.05" step="0.1" value="5.0" /></label>
+            <label><span data-i18n="cpCwrRule">CWR क्षमता नियम (CPHEEO)</span>
+              <select id="cpCwrRule">
+                <option value="tubewell25esr" selected>Tubewell CWR (25% of ESR — Sec 2.8.1.17)</option>
+                <option value="suction1_5hr">Suction Sump (Min 1.5 hr — Sec 5.3b)</option>
+                <option value="wtp8hr">WTP Clear Water Reservoir (8 hr / 33%)</option>
+                <option value="customPct">Custom % of Daily Demand</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpCwrPumpHrs">पंपिंग घंटे / दिन (Ch. 2: 22 hr)</span><input id="cpCwrPumpHrs" type="number" min="4" max="24" step="1" value="22" /></label>
+            <label><span data-i18n="cpCwrShape">आकार (Shape)</span>
+              <select id="cpCwrShape">
+                <option value="circular" selected>Circular Sump (IS 1710)</option>
+                <option value="rectangular">Rectangular CWR (1.5:1)</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpSwd">साइड वॉटर डेप्थ SWD (m)</span><input id="cpCwrSwd" type="number" min="2" max="6" step="0.25" value="4.0" /></label>
+            <label><span data-i18n="cpCwrTdh">पंप हेड TDH (m)</span><input id="cpCwrTdh" type="number" min="5" max="150" step="1" value="32" /></label>
+            <label><span data-i18n="cpPumpConfig">पंप व्यवस्था (Sec 5.3c)</span>
+              <select id="cpCwrPumpCfg">
+                <option value="1W+1S" selected>1 Working + 1 Standby (100%)</option>
+                <option value="2W+1S">2 Working + 1 Standby (50% each)</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpBellDia">सक्शन बेल-माउथ व्यास D (mm)</span><input id="cpCwrBellDia" type="number" min="100" max="1200" step="50" value="300" /></label>
+          </div>
+          <div id="cpheeoOut_cwr" class="cpheeo-output"></div>
+        </div>
+
+        <!-- TAB 5: OHT / ESR -->
+        <div id="cpheeoPane_oht" class="cpheeo-pane hidden">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpOhtDemand">अल्टीमेट 30-वर्ष OZ माँग (MLD)</span><input id="cpOhtDemand" type="number" min="0.05" step="0.1" value="3.0" /></label>
+            <label><span data-i18n="cpOhtScheme">योजना प्रकार (Table 2.7 Sl. 12)</span>
+              <select id="cpOhtScheme">
+                <option value="urban" selected>Urban 24×7 (Min 33% Storage)</option>
+                <option value="rural">Rural Scheme (50% Storage)</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpOhtSiteGl">OHT साइट ग्राउंड लेवल GL (m)</span><input id="cpOhtSiteGl" type="number" step="0.5" value="100" /></label>
+            <label><span data-i18n="cpOhtMaxGl">ज़ोन का उच्चतम GL (m)</span><input id="cpOhtMaxGl" type="number" step="0.5" value="102" /></label>
+            <label><span data-i18n="cpMinResHead">न्यूनतम अवशिष्ट दाब (m)</span><input id="cpOhtMinRes" type="number" min="7" max="30" step="1" value="17" /></label>
+            <label><span data-i18n="cpZoneHeadloss">नेटवर्क हेड-लॉस hf (m)</span><input id="cpOhtHf" type="number" min="1" max="25" step="0.5" value="5" /></label>
+            <label><span data-i18n="cpOzPop">ज़ोन जनसंख्या (Fire हेतु)</span><input id="cpOhtOzPop" type="number" min="100" step="500" value="25000" /></label>
+            <label><span data-i18n="cpCityPop">कुल शहर जनसंख्या</span><input id="cpOhtCityPop" type="number" min="100" step="1000" value="200000" /></label>
+          </div>
+          <div id="cpheeoOut_oht" class="cpheeo-output"></div>
+        </div>
+
+        <!-- TAB 6: TUBEWELL & RISING MAIN -->
+        <div id="cpheeoPane_tubewell" class="cpheeo-pane hidden">
+          <div class="geo-grid-3">
+            <label><span data-i18n="cpTwDemand">15-वर्ष दैनिक माँग (MLD)</span><input id="cpTwDemand" type="number" min="0.05" step="0.1" value="3.0" /></label>
+            <label><span data-i18n="cpTwYield">प्रति ट्यूबवेल सुरक्षित उपज (LPM)</span><input id="cpTwYield" type="number" min="100" max="5000" step="50" value="1500" /></label>
+            <label><span data-i18n="cpTwHours">दैनिक पंपिंग घंटे (16–20 hr)</span><input id="cpTwHours" type="number" min="4" max="22" step="1" value="16" /></label>
+            <label><span data-i18n="cpTwSwl">स्थिर जल स्तर SWL (m BGL)</span><input id="cpTwSwl" type="number" min="1" max="150" step="1" value="15" /></label>
+            <label><span data-i18n="cpTwSeasonal">मौसमी गिरावट (m)</span><input id="cpTwSeasonal" type="number" min="0" max="30" step="0.5" value="3" /></label>
+            <label><span data-i18n="cpTwDrawdown">पंपिंग ड्रॉडाउन (m)</span><input id="cpTwDrawdown" type="number" min="0.5" max="40" step="0.5" value="6" /></label>
+            <label><span data-i18n="cpTwDelivHead">डिलीवरी ऊँचाई (OHT FSL / CWR, m)</span><input id="cpTwDelivHead" type="number" min="0" max="60" step="1" value="20" /></label>
+            <label><span data-i18n="cpTwRmLen">राइज़िंग मेन लंबाई (m)</span><input id="cpTwRmLen" type="number" min="10" max="20000" step="50" value="500" /></label>
+            <label><span data-i18n="cpTwHazenC">पाइप Hazen-Williams C (DI K-9: 140)</span><input id="cpTwC" type="number" min="80" max="155" step="5" value="140" /></label>
+          </div>
+          <div id="cpheeoOut_tubewell" class="cpheeo-output"></div>
+        </div>
+      </div>
+
+      <div class="modal-footer cpheeo-footer">
+        <div class="cpheeo-footer-left">
+          <button id="cpheeoSyncNetBtn" class="btn-ghost" data-i18n="cpSyncFromNet">🔄 नेटवर्क से डेटा भरें</button>
+          <button id="cpheeoExportCsvBtn" class="btn-ghost" data-i18n="cpExportReport">⬇ रिपोर्ट CSV</button>
+        </div>
+        <div class="cpheeo-footer-right">
+          <button id="closeCpheeoBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
+          <button id="cpheeoApplyBtn" class="btn-primary" data-i18n="cpApplyAction">नेटवर्क पर लागू करें</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <datalist id="pipeMaterialList">
     <option value="DI"></option>
     <option value="HDPE"></option>
@@ -864,6 +1043,7 @@
   <script src="solver.js"></script>
   <script src="sewer_solver.js"></script>
   <script src="sizing.js"></script>
+  <script src="cpheeo_tools.js"></script>
   <script src="export_gis.js"></script>
   <script src="epanet_importer.js"></script>
   <script src="dxf_importer.js"></script>

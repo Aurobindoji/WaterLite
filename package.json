@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node test_solver.js && node test_geo_export.js && node test_v21_features.js && node test_e2e.js && node test_dxf.js",
+    "test": "node test_solver.js && node test_geo_export.js && node test_v21_features.js && node test_cpheeo_tools.js && node test_e2e.js && node test_dxf.js",
     "prepare:web": "node scripts/prepare-web.js",
     "build:tauri": "tauri build",
     "build:win": "electron-builder --win nsis --x64",
@@ -41,6 +41,7 @@
       "solver.js",
       "sewer_solver.js",
       "sizing.js",
+      "cpheeo_tools.js",
       "export_gis.js",
       "epanet_importer.js",
       "dxf_importer.js",

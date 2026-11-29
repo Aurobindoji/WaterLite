@@ -55,7 +55,7 @@ function makeEl(id, tag = 'div') {
   const initialClasses =
     id === 'resultsDrawer'
       ? ['collapsed']
-      : ['patternModal', 'geoModal', 'offlineMapModal', 'renameModal', 'autoSizeModal', 'epsBar', 'patternBtn', 'canvasHint', 'alertCountBadge'].includes(id)
+      : ['patternModal', 'geoModal', 'offlineMapModal', 'renameModal', 'autoSizeModal', 'cpheeoToolsModal', 'epsBar', 'patternBtn', 'canvasHint', 'alertCountBadge'].includes(id)
       ? ['hidden']
       : [];
   const el = {
@@ -152,7 +152,7 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 
 const ctx = vm.createContext(sandbox);
-['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'sewer_solver.js', 'sizing.js', 'export_gis.js', 'epanet_importer.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'sewer_solver.js', 'sizing.js', 'cpheeo_tools.js', 'export_gis.js', 'epanet_importer.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
 });
 
@@ -275,6 +275,29 @@ assert(!elements.autoSizeModal.classList.contains('hidden'), 'Auto-Size modal sh
 assert(elements.autoSizeReportBox.innerHTML.length > 20, 'Auto-Size preview report should populate');
 elements.closeAutoSizeModalBtn.dispatch('click');
 assert(elements.autoSizeModal.classList.contains('hidden'), 'Auto-Size modal should close');
+
+// CPHEEO Engineering Tools Modal E2E (Design, Zoning, DMA, CWR, OHT, Tubewell)
+elements.cpheeoToolsBtn.dispatch('click');
+assert(!elements.cpheeoToolsModal.classList.contains('hidden'), 'CPHEEO Tools modal should open');
+assert(elements.cpheeoOut_design.innerHTML.includes('MLD'), 'CPHEEO Design tab should render demand KPIs');
+for (const ctab of ['zoning', 'dma', 'cwr', 'oht', 'tubewell']) {
+  const fakeTabBtn = { dataset: { ctab }, closest: () => fakeTabBtn };
+  elements.cpheeoTabsBar.dispatch('click', { target: fakeTabBtn });
+  assert(elements[`cpheeoOut_${ctab}`].innerHTML.length > 40, `CPHEEO ${ctab} tab should render output`);
+}
+// Apply Zoning color mode & verify canvas color switch
+const fakeZoneTab = { dataset: { ctab: 'zoning' }, closest: () => fakeZoneTab };
+elements.cpheeoTabsBar.dispatch('click', { target: fakeZoneTab });
+elements.cpheeoApplyBtn.dispatch('click');
+assert(elements.cpheeoToolsModal.classList.contains('hidden'), 'Applying CPHEEO Zoning should close modal');
+assert.strictEqual(elements.nodeColorMode.value, 'zone', 'Applying Zoning should switch node color to zone');
+assert.strictEqual(elements.pipeColorMode.value, 'zone', 'Applying Zoning should switch pipe color to zone');
+// Reopen & apply OHT Tank placement
+elements.cpheeoToolsBtn.dispatch('click');
+const fakeOhtTab = { dataset: { ctab: 'oht' }, closest: () => fakeOhtTab };
+elements.cpheeoTabsBar.dispatch('click', { target: fakeOhtTab });
+elements.cpheeoApplyBtn.dispatch('click');
+assert(elements.cpheeoToolsModal.classList.contains('hidden'), 'Applying CPHEEO OHT should close modal');
 
 elements.sampleSelect.value = 'gravitySewer';
 elements.sampleSelect.dispatch('change');

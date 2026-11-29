@@ -1,0 +1,137 @@
+/**
+ * Unit Tests for WaterLite CPHEEO Engineering Tools Engine (cpheeo_tools.js)
+ * Verifies exact formulas from CPHEEO Manual on Water Supply & Treatment (Part A — Engineering):
+ *  1. Design & Demand (Tables 2.4 & 2.7, Eq. 2.1 Fire Demand 100*sqrt(P), 15%/11% Loss, Peak Factor)
+ *  2. Zoning (Sec 12.2.5 ΔGL > 20m Pressure Zones, Cross-Connections, Sec 12.11.3 Commanding LSL)
+ *  3. DMA & NRW Audit (Sec 14.7 500–3000 HSC, Eq. 12.16–12.18 NRW, NNF = MNF - LNF, Commercial Loss)
+ *  4. CWR & IS 1710 Sump (Sec 2.8.1.17 25% ESR, Sec 5.3b 1.5 hr sump, Sec 5.2.7 V <= 0.3 m/s & clearances)
+ *  5. OHT / ESR (Table 2.7 Sl. 12: 33% urban / 50% rural, SWD 3/4/5m, 1/3 Fire reserve, LSL Staging)
+ *  6. Tubewell & Rising Main (Sec 2.8.1.17 11% loss + 25% CWR, Eq. 4.3 K=Q/h, Lea's Eco Dia, kW/HP)
+ */
+const assert = require('assert');
+global.window = {};
+require('./samples.js');
+const Samples = global.window.WaterLiteSamples;
+const C = require('./cpheeo_tools.js');
+const Solver = require('./solver.js');
+
+console.log('Running WaterLite CPHEEO Engineering Tools Tests...\n');
+
+// Test 1: CPHEEO Design & Demand + Fire Eq. 2.1 + Live Network Audit
+const net = JSON.parse(JSON.stringify(Samples.gravityLoop));
+const solved = Solver.solveNetwork(net);
+const des = C.computeDesignAndAudit({
+  cityClass: 'metro',
+  population: 100000,
+  cityPopulation: 400000,
+  lpcd: 150,
+  peakFactor: 2.5,
+  sourceType: 'surface',
+  floatingPct: 5,
+  semiCommPct: 5,
+  terrain: 'plain'
+}, net, solved);
+
+assert.strictEqual(des.domesticKld, 15000, '100k * 150 LPCD = 15,000 KLD');
+// City fire = 100 * sqrt(400) = 2000 m3/day; OZ share = 100k/400k = 500 KLD; 1/3 ESR fire = 166.67 KL
+assert(Math.abs(des.cityFireKld - 2000) < 0.01, `City fire Eq. 2.1 should be 2000 KLD, got ${des.cityFireKld}`);
+assert(Math.abs(des.ozFireKld - 500) < 0.01, `OZ fire should be 500 KLD, got ${des.ozFireKld}`);
+assert(Math.abs(des.esrFireReserveKl - 500 / 3) < 0.1, 'ESR fire reserve should be 1/3 of OZ fire');
+assert.strictEqual(des.lossPct, 15, 'Surface source max loss = 15%');
+assert.strictEqual(des.minResidualM, 17, 'Metro min residual pressure = 17 m');
+assert.strictEqual(des.minPipeDiaMm, 100, 'Plain urban min primary dia = 100 mm');
+assert(des.peakFlowLps > des.avgFlowLps * 2.49, 'Peak flow = 2.5x avg');
+assert(des.audit.hasResults && des.audit.complianceScore >= 0 && des.audit.complianceScore <= 100, 'Audit score valid');
+console.log(`  [PASS] Test 1: CPHEEO Design & Fire Eq. 2.1 (Gross=${des.totalDesignMld.toFixed(2)} MLD, Fire=${des.ozFireKld} KLD, Audit=${des.audit.complianceScore}%)`);
+
+// Test 2: Pressure Zoning (Sec 12.2.5: ΔGL > 20m triggers multi-zone split + cross-connection detection)
+const hillyNet = {
+  nodes: [
+    { id: 'R1', type: 'reservoir', label: 'R1', x: 0, y: 0, elevation: 150, head: 155, demand: 0 },
+    { id: 'J1', type: 'junction', label: 'J1', x: 50, y: 0, elevation: 145, demand: 5 },
+    { id: 'J2', type: 'junction', label: 'J2', x: 100, y: 0, elevation: 120, demand: 5 },
+    { id: 'J3', type: 'junction', label: 'J3', x: 150, y: 0, elevation: 95, demand: 5 }
+  ],
+  links: [
+    { id: 'P1', type: 'pipe', label: 'P1', from: 'R1', to: 'J1', length: 200, diameter: 200, roughnessHW: 140 },
+    { id: 'P2', type: 'pipe', label: 'P2', from: 'J1', to: 'J2', length: 200, diameter: 150, roughnessHW: 140 },
+    { id: 'P3', type: 'pipe', label: 'P3', from: 'J2', to: 'J3', length: 200, diameter: 150, roughnessHW: 140 }
+  ],
+  settings: { formula: 'HW', minPressure: 17, maxVelocity: 2.0 }
+};
+const zPlan = C.computeZoningPlan({ method: 'elevation', maxElevDiff: 20, minResidualHead: 17, headlossAllowance: 5 }, hillyNet, null);
+assert(zPlan.needsPressureZoning === true, 'ΔGL=50m > 20m must trigger Pressure Zoning');
+assert(zPlan.zones.length >= 3, `Expected >= 3 pressure zones for 50m GL spread, got ${zPlan.zones.length}`);
+assert(zPlan.crossConnections.length >= 2, 'Cross-connection pipes between elevation zones detected');
+console.log(`  [PASS] Test 2: CPHEEO Pressure Zoning (ΔGL=${zPlan.networkGlSpread}m → ${zPlan.zones.length} Zones, ${zPlan.crossConnections.length} cross-connections)`);
+
+// Test 3: DMA Planning & Eq. 12.16–12.18 Water Audit
+const dmaPlan = C.computeDmaPlan({
+  targetConnections: 1500,
+  personsPerHH: 5,
+  lpcd: 135,
+  dmaInflowMld: 2.0,
+  billedConsumptionMld: 1.7,
+  mnfLps: 3.5,
+  lnfLps: 1.5,
+  terrain: 'plain'
+}, net, solved);
+assert(dmaPlan.dmas.length >= 1, 'At least 1 DMA formed');
+assert(Math.abs(dmaPlan.waterAudit.totalNrwMld - 0.3) < 1e-6, 'NRW = Inflow - Billed = 0.3 MLD');
+assert(Math.abs(dmaPlan.waterAudit.totalNrwPct - 15.0) < 1e-4, 'NRW% = 15%');
+assert(dmaPlan.waterAudit.compliant10Pct === false, '15% NRW exceeds CPHEEO 10% DMA limit');
+assert(Math.abs(dmaPlan.waterAudit.nnfLps - 2.0) < 1e-6, 'NNF = MNF(3.5) - LNF(1.5) = 2.0 L/s');
+console.log(`  [PASS] Test 3: CPHEEO DMA & Water Audit (${dmaPlan.dmas.length} DMAs, NRW=${dmaPlan.waterAudit.totalNrwPct.toFixed(1)}%, NNF=${dmaPlan.waterAudit.nnfLps.toFixed(1)} L/s)`);
+
+// Test 4: CWR & IS 1710 Sump Hydraulics
+const cwr = C.computeCwrDesign({
+  dailyDemandMld: 6.0,
+  cwrRule: 'tubewell25esr',
+  pumpingHours: 22,
+  shape: 'circular',
+  swd: 4.0,
+  tdhM: 30,
+  pumpConfig: '1W+1S',
+  bellMouthDiaMm: 300
+});
+// 6 MLD -> ESR = ceil(2000, 50) = 2000 KL -> CWR = 25% = 500 KL
+assert.strictEqual(cwr.designCapKl, 500, `CWR 25% of 2000 KL ESR should be 500 KL, got ${cwr.designCapKl}`);
+assert(cwr.is1710.velocityOk === true, 'Approach velocity <= 0.3 m/s');
+assert(Math.abs(cwr.is1710.floorClearanceM - 0.15) < 1e-6, 'Bell-mouth floor clearance = D/2 = 0.15 m');
+assert(cwr.kwPerPump > 25 && cwr.kwPerPump < 45, `Pump kW reasonable, got ${cwr.kwPerPump.toFixed(1)}`);
+console.log(`  [PASS] Test 4: CPHEEO CWR & IS 1710 Sump (${cwr.designCapKl} KL, Ø${cwr.circularDiaM.toFixed(2)}m, V=${cwr.is1710.approachVelMs.toFixed(3)} m/s, ${cwr.kwPerPump.toFixed(1)} kW)`);
+
+// Test 5: OHT / ESR Capacity, Max SWD Rule (3/4/5m) & Staging Height
+const ohtSmall = C.computeOhtDesign({ dailyDemandMld: 0.25, schemeType: 'urban', ohtSiteGl: 100, maxZoneGl: 101, minResidualHead: 17, headlossM: 5, ozPopulation: 1500, cityPopulation: 1500 }, null, null);
+assert.strictEqual(ohtSmall.maxAllowedSwd, 3.0, 'OHT <= 100 KL max SWD must be 3.0 m');
+const ohtMed = C.computeOhtDesign({ dailyDemandMld: 2.0, schemeType: 'urban', ohtSiteGl: 100, maxZoneGl: 102, minResidualHead: 17, headlossM: 5, ozPopulation: 15000, cityPopulation: 100000 }, null, null);
+assert.strictEqual(ohtMed.maxAllowedSwd, 4.0, 'OHT 101–1000 KL max SWD must be 4.0 m');
+assert.strictEqual(ohtMed.requiredLsl, 124, 'LSL = 102 + 17 + 5 = 124 m');
+assert.strictEqual(ohtMed.recommendedStaging, 24, 'Staging = 124 - 100 = 24 m');
+const ohtLarge = C.computeOhtDesign({ dailyDemandMld: 5.0, schemeType: 'urban', ohtSiteGl: 100, maxZoneGl: 100, minResidualHead: 17, headlossM: 5, ozPopulation: 35000, cityPopulation: 100000 }, null, null);
+assert.strictEqual(ohtLarge.maxAllowedSwd, 5.0, 'OHT > 1000 KL max SWD must be 5.0 m');
+console.log(`  [PASS] Test 5: CPHEEO OHT / ESR (Small SWD=${ohtSmall.maxAllowedSwd}m, Med=${ohtMed.designCapKl} KL @ ${ohtMed.recommendedStaging}m staging, Large SWD=${ohtLarge.maxAllowedSwd}m)`);
+
+// Test 6: Tubewell Field & Economical Rising Main
+const tw = C.computeTubewellDesign({
+  dailyDemandMld: 3.0,
+  gwLossPct: 11,
+  safeYieldLpm: 1500,
+  pumpingHours: 16,
+  staticWaterDepth: 15,
+  seasonalDrop: 3,
+  drawdown: 6,
+  twGl: 80,
+  deliveryGl: 82,
+  deliveryHeight: 20,
+  risingMainLen: 600,
+  hazenC: 140
+});
+assert(tw.workingWells >= 3, `3 MLD / (1500 LPM * 16h = 1440 KLD) with 11% loss needs >= 3 working wells, got ${tw.workingWells}`);
+assert(tw.standbyWells >= 1, 'At least 1 standby tubewell required');
+assert.strictEqual(tw.specificCapacityLpmPerM, 250, 'Specific Capacity K = 1500 / 6 = 250 LPM/m');
+assert(tw.risingVelMs <= 1.8, `Rising main velocity must stay <= 1.8 m/s, got ${tw.risingVelMs.toFixed(2)}`);
+assert(tw.tdhM > 45 && tw.kwPerPump > 15, 'Submersible pump TDH & kW valid');
+console.log(`  [PASS] Test 6: CPHEEO Tubewell & Rising Main (${tw.workingWells}W+${tw.standbyWells}S, Ø${tw.risingDiaMm}mm V=${tw.risingVelMs.toFixed(2)}m/s, TDH=${tw.tdhM.toFixed(1)}m, ${tw.kwPerPump.toFixed(1)} kW, CWR=${tw.recommendedCwrKl} KL)`);
+
+console.log('\nAll 6 CPHEEO Engineering Tools tests passed!');

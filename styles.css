@@ -2243,3 +2243,203 @@ body {
   .splash-mode-grid { grid-template-columns: 1fr; }
   .splash-card { padding: 20px; }
 }
+
+/* CPHEEO Engineering Tools Button & Studio Modal */
+.btn-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid #0284c7;
+  background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 100%);
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.btn-tools:hover {
+  background: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.25);
+}
+
+.cpheeo-modal-card {
+  width: min(980px, 95vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cpheeo-sub-note {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.cpheeo-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.cpheeo-tab {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.cpheeo-tab:hover {
+  border-color: #38bdf8;
+  background: #f0f9ff;
+}
+.cpheeo-tab.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(2, 132, 199, 0.22);
+}
+
+.cpheeo-body {
+  overflow-y: auto;
+  max-height: 64vh;
+  padding-right: 4px;
+}
+
+.cpheeo-pane.hidden {
+  display: none;
+}
+
+.cpheeo-output {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cpheeo-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.cpheeo-kpi {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.cpheeo-kpi.highlight {
+  background: #f0f9ff;
+  border-color: #7dd3fc;
+}
+.cpheeo-kpi.ok {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+.cpheeo-kpi.warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+.cpheeo-kpi.bad {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+.cpheeo-kpi-lbl {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+.cpheeo-kpi-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-top: 2px;
+}
+.cpheeo-kpi-sub {
+  font-size: 10.5px;
+  color: #475569;
+  margin-top: 1px;
+}
+
+.cpheeo-rule-box {
+  background: #f8fafc;
+  border-left: 3px solid #0284c7;
+  border-radius: 6px;
+  padding: 8px 11px;
+  font-size: 11.5px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.cpheeo-table-wrap {
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.cpheeo-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.cpheeo-table th,
+.cpheeo-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+  white-space: nowrap;
+}
+.cpheeo-table th {
+  position: sticky;
+  top: 0;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-weight: 700;
+  z-index: 1;
+}
+
+.cpheeo-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+
+.cpheeo-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.cpheeo-badge.ok { background: #dcfce7; color: #166534; }
+.cpheeo-badge.warn { background: #fef3c7; color: #92400e; }
+.cpheeo-badge.bad { background: #fee2e2; color: #991b1b; }
+
+.cpheeo-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cpheeo-footer-left,
+.cpheeo-footer-right {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
