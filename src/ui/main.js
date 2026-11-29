@@ -42,11 +42,20 @@
 
   function applyI18n() {
     const lang = S().lang;
+    document.documentElement.lang = lang;
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       el.textContent = root.WL.I18n.t(el.getAttribute('data-i18n'), lang);
     });
+    const hiBtn = document.getElementById('spLangHi');
+    const enBtn = document.getElementById('spLangEn');
+    if (hiBtn && enBtn) {
+      hiBtn.className = lang === 'hi' ? 'btn-primary' : 'btn';
+      enBtn.className = lang === 'en' ? 'btn-primary' : 'btn';
+    }
     updateHeader();
     renderStepTabs();
+    if (root.WL.Canvas) root.WL.Canvas.render();
+    if (root.WL.Drawer) root.WL.Drawer.render();
   }
 
   function updateHeader() {
@@ -320,6 +329,10 @@
   }
 
   function bootstrap() {
+    // Immediately reveal Tauri desktop window with zero startup sleep
+    if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
+      try { window.__TAURI__.core.invoke('show_main_window'); } catch (_) {}
+    }
     root.WL.Canvas.init();
     root.WL.Drawer.init(ctxApi);
     wireMenus();
@@ -357,8 +370,8 @@
     document.getElementById('wlModal').addEventListener('click', (e) => { if (e.target.id === 'wlModal') root.WL.UI.closeModal(); });
 
     // Splash controls
-    document.getElementById('spLangHi').addEventListener('click', () => { S().lang = 'hi'; root.WL.State.savePrefs(); applyI18n(); });
-    document.getElementById('spLangEn').addEventListener('click', () => { S().lang = 'en'; root.WL.State.savePrefs(); applyI18n(); });
+    document.getElementById('spLangHi').addEventListener('click', () => { S().lang = 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
+    document.getElementById('spLangEn').addEventListener('click', () => { S().lang = 'en'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
     document.getElementById('spStartWater').addEventListener('click', () => {
       document.getElementById('splashOverlay').classList.add('hidden');
       loadSample('water_gravity', 'water');

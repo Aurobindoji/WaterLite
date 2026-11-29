@@ -136,16 +136,10 @@ fn show_main_window(window: tauri::WebviewWindow) {
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            // Safety fallback: ensure main window always becomes visible within 1.5s even if frontend fails early
             if let Some(win) = app.get_webview_window("main") {
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(1500));
-                    if !win.is_visible().unwrap_or(true) {
-                        let _ = win.maximize();
-                        let _ = win.show();
-                        let _ = win.set_focus();
-                    }
-                });
+                let _ = win.maximize();
+                let _ = win.show();
+                let _ = win.set_focus();
             }
             Ok(())
         })
