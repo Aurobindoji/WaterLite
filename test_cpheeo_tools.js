@@ -333,4 +333,22 @@ assert(xlsxAscii.includes('Abstract_Summary') && xlsxAscii.includes('SOR_Rates')
 assert(xlsxAscii.includes('<f>SUM(') && xlsxAscii.includes("'SOR_Rates'!C3"), 'Live Excel cross-sheet & SUM formulas present');
 console.log(`  [PASS] Test 16: Live-Formula DPR Excel .xlsx (₹${dprEst.costs.grandTotalCrores.toFixed(2)} Cr, 5 linked sheets, ${xlsxBytes.length} bytes)`);
 
-console.log('\nAll 16 CPHEEO & DPR Suite tests passed!');
+// Test 17: Intze OHT Structural Design (IS 3370/456/1893/875) + Live SVG + AutoCAD GA DXF + BBS XLSX
+const Intze = require('./intze_design.js');
+const intzeDes = Intze.designIntzeTank({ capacityKl: 500, stagingM: 16, seismicZone: 'III', windSpeedMs: 47, sbcKpa: 120, concreteGrade: 'M30' });
+assert(intzeDes.ok && intzeDes.geometry.actualCapKl >= 480, `Intze actual capacity valid: ${intzeDes.geometry.actualCapKl}`);
+assert.strictEqual(intzeDes.components.length, 11, 'All 11 Intze structural components designed');
+assert(intzeDes.checks.wallCrackSafe, 'IS 3370 uncracked wall tension check safe');
+assert(intzeDes.totals.totalConcM3 > 100 && intzeDes.totals.totalSteelMT > 10, 'Realistic RCC concrete & steel totals');
+const intzeSvg = Intze.buildIntzeSVG(intzeDes);
+assert(intzeSvg.includes('<svg') && intzeSvg.includes('Annular Raft'), 'Intze live SVG cross-section valid');
+const intzeDxf = Intze.exportIntzeGADxf(intzeDes);
+assert(intzeDxf.includes('AC1009') && intzeDxf.includes('INTZE_SHELL') && intzeDxf.includes('EOF'), 'Intze AutoCAD GA DXF valid');
+const intzeXlsx = Intze.buildIntzeBbsXlsxBytes(intzeDes);
+assert.strictEqual(intzeXlsx[0], 0x50);
+assert.strictEqual(intzeXlsx[1], 0x4b);
+const intzeXlsxStr = Buffer.from(intzeXlsx).toString('utf8');
+assert(intzeXlsxStr.includes('Intze_BBS_BOQ') && intzeXlsxStr.includes('<f>SUM('), 'Intze BBS XLSX contains live SUM formulas');
+console.log(`  [PASS] Test 17: Intze OHT Structural Design (${intzeDes.geometry.actualCapKl} KL @ 16m: Ø${intzeDes.geometry.D}m, ${intzeDes.totals.totalConcM3} m³ RCC, ${intzeDes.totals.totalSteelMT} MT steel, GA DXF + BBS XLSX)`);
+
+console.log('\nAll 17 CPHEEO, DPR & Intze Structural tests passed!');

@@ -368,12 +368,11 @@
     </div>
 
     <div class="topbar-right">
-      <button id="cpheeoToolsBtn" class="btn-tools" data-i18n="cpheeoToolsBtn" title="Open Current Stage Engineering Panel">📋 चरण पैनल</button>
       <button id="langToggleBtn" class="btn-lang" title="Switch Hindi / English">EN</button>
     </div>
   </header>
 
-  <!-- 7-Stage Guided Project Progression Bar (Edit Any Step Anytime) -->
+  <!-- 7-Stage Guided Project Progression Bar (All Tools Organized In Natural Flow — Edit Any Step Anytime) -->
   <div class="workflow-bar" id="workflowBar" role="navigation" aria-label="Project Workflow Stages">
     <div class="wf-steps">
       <button type="button" class="wf-step active" data-wf="layout" id="wfStep_layout">
@@ -393,7 +392,7 @@
       </button>
       <span class="wf-arrow">›</span>
       <button type="button" class="wf-step" data-wf="tank" id="wfStep_tank">
-        <span class="wf-num">5</span><span data-i18n="wfTank">टैंक / OHT</span><span class="wf-check">✓</span>
+        <span class="wf-num">5</span><span data-i18n="wfTank">Intze टैंक</span><span class="wf-check">✓</span>
       </button>
       <span class="wf-arrow">›</span>
       <button type="button" class="wf-step" data-wf="dpr" id="wfStep_dpr">
@@ -1322,6 +1321,22 @@
             <label><span data-i18n="cpZoneHeadloss">नेटवर्क हेड-लॉस hf (m)</span><input id="cpOhtHf" type="number" min="1" max="25" step="0.5" value="5" /></label>
             <label><span data-i18n="cpOzPop">ज़ोन जनसंख्या (Fire हेतु)</span><input id="cpOhtOzPop" type="number" min="100" step="500" value="25000" /></label>
             <label><span data-i18n="cpCityPop">कुल शहर जनसंख्या</span><input id="cpOhtCityPop" type="number" min="100" step="1000" value="200000" /></label>
+            <label><span data-i18n="cpIntzeSeismic">भूकंप ज़ोन (IS 1893 Pt 2)</span>
+              <select id="cpIntzeSeismic">
+                <option value="II">Zone II (Z=0.10)</option>
+                <option value="III" selected>Zone III (Z=0.16 — UP/Gangetic)</option>
+                <option value="IV">Zone IV (Z=0.24)</option>
+                <option value="V">Zone V (Z=0.36)</option>
+              </select>
+            </label>
+            <label><span data-i18n="cpIntzeSbc">मिट्टी SBC (kN/m² — Annular Raft)</span><input id="cpIntzeSbc" type="number" min="60" max="400" step="10" value="120" /></label>
+            <label><span data-i18n="cpIntzeWind">हवा गति (m/s — IS 875 Pt 3)</span><input id="cpIntzeWind" type="number" min="33" max="55" step="1" value="47" /></label>
+            <label><span data-i18n="cpIntzeGrade">RCC ग्रेड (IS 3370:2021)</span>
+              <select id="cpIntzeGrade">
+                <option value="M30" selected>M30 / Fe500D</option>
+                <option value="M35">M35 / Fe500D</option>
+              </select>
+            </label>
           </div>
           <div id="cpheeoOut_oht" class="cpheeo-output"></div>
         </div>
@@ -1524,6 +1539,7 @@
   <script src="sizing.js"></script>
   <script src="cpheeo_tools.js"></script>
   <script src="dpr_suite.js"></script>
+  <script src="intze_design.js"></script>
   <script src="export_gis.js"></script>
   <script src="epanet_importer.js"></script>
   <script src="dxf_importer.js"></script>

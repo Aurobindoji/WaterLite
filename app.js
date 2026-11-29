@@ -115,7 +115,6 @@
   const offlineMapModal = document.getElementById('offlineMapModal');
   const renameModal = document.getElementById('renameModal');
   const autoSizeModal = document.getElementById('autoSizeModal');
-  const cpheeoToolsBtn = document.getElementById('cpheeoToolsBtn');
   const cpheeoToolsModal = document.getElementById('cpheeoToolsModal');
   const autoJoinBtn = document.getElementById('autoJoinBtn');
   const autoJoinModal = document.getElementById('autoJoinModal');
@@ -4727,23 +4726,84 @@
         ozPopulation: Number(getElVal('cpOhtOzPop', 25000)),
         cityPopulation: Number(getElVal('cpOhtCityPop', 200000))
       }, state.network, state.results);
-      lastCpheeoCalc.oht = res;
+      const intze = window.WaterLiteIntze ? window.WaterLiteIntze.designIntzeTank({
+        capacityKl: res.designCapKl,
+        stagingM: Math.min(26, res.recommendedStaging),
+        seismicZone: getElVal('cpIntzeSeismic', 'III'),
+        windSpeedMs: Number(getElVal('cpIntzeWind', 47)),
+        sbcKpa: Number(getElVal('cpIntzeSbc', 120)),
+        concreteGrade: getElVal('cpIntzeGrade', 'M30')
+      }) : null;
+      lastCpheeoCalc.oht = Object.assign({}, res, { intze });
       const box = document.getElementById('cpheeoOut_oht');
       if (box) {
+        const structRowsHtml = intze ? intze.components.map((c) => `
+          <tr>
+            <td><b>${escHtml(c.name)}</b></td>
+            <td>${escHtml(c.dims)}</td>
+            <td>${escHtml(c.rebar)}</td>
+            <td>${fmt(c.concM3, 2)} m³</td>
+            <td>${c.steelKg.toLocaleString()} kg</td>
+          </tr>`).join('') : '';
         box.innerHTML = `
           <div class="cpheeo-kpi-grid">
-            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रस्तावित OHT / ESR क्षमता' : 'Design OHT / ESR Capacity'}</div><div class="cpheeo-kpi-val">${res.designCapKl} KL</div><div class="cpheeo-kpi-sub">Bal ${fmt(res.balancingKl, 0)} KL (${res.storagePct}%) + Fire ${fmt(res.fireReserveKl, 0)} KL</div></div>
-            <div class="cpheeo-kpi ${res.vfdAdvisory ? 'warn' : 'ok'}"><div class="cpheeo-kpi-lbl">${isHi ? 'अनुशंसित स्टेजिंग ऊँचाई' : 'Recommended Staging'}</div><div class="cpheeo-kpi-val">${res.recommendedStaging} m</div><div class="cpheeo-kpi-sub">LSL ${fmt(res.lsl, 1)} m • FSL ${fmt(res.fsl, 1)} m</div></div>
-            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'टैंक व्यास व अधिकतम SWD' : 'Tank Dia & Max SWD'}</div><div class="cpheeo-kpi-val">Ø${fmt(res.tankDiaM, 2)} m</div><div class="cpheeo-kpi-sub">SWD ${fmt(res.swd, 1)} m (CPHEEO Max: ${res.maxAllowedSwd} m) + ${res.freeboard}m FB</div></div>
-            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'फ़ायर रिज़र्व गहराई (बॉटम)' : 'Fire Reserve Bottom Depth'}</div><div class="cpheeo-kpi-val">${fmt(res.fireDepthM, 2)} m</div><div class="cpheeo-kpi-sub">${isHi ? 'सामान्य आउटलेट इससे ऊपर' : 'Normal outlet above fire zone'}</div></div>
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'Intze OHT क्षमता व स्टेजिंग' : 'Intze OHT Cap & Staging'}</div><div class="cpheeo-kpi-val">${res.designCapKl} KL @ ${res.recommendedStaging}m</div><div class="cpheeo-kpi-sub">LSL ${fmt(res.lsl, 1)}m • FSL ${fmt(res.fsl, 1)}m • Bal ${fmt(res.balancingKl, 0)}+Fire ${fmt(res.fireReserveKl, 0)} KL</div></div>
+            ${intze ? `
+              <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'कुल RCC कंक्रीट व स्टील' : 'Total RCC & Steel'} (${intze.inputs.concreteGrade})</div><div class="cpheeo-kpi-val">${intze.totals.totalConcM3} m³ • ${intze.totals.totalSteelMT} MT</div><div class="cpheeo-kpi-sub">${intze.totals.avgSteelRatio} kg/m³ • ${intze.geometry.numCols} Cols Ø${intze.geometry.colDiaMm}mm</div></div>
+              <div class="cpheeo-kpi ${intze.checks.wallCrackSafe ? 'ok' : 'warn'}"><div class="cpheeo-kpi-lbl">${isHi ? 'दीवार टेंशन व भूकंप/हवा' : 'Wall Tension & Lateral'}</div><div class="cpheeo-kpi-val">${intze.checks.wallStressMpa} / ${intze.checks.wallStressLimitMpa} MPa</div><div class="cpheeo-kpi-sub">${escHtml(intze.checks.governingCase)}</div></div>
+              <div class="cpheeo-kpi ${intze.checks.sbcSafe ? 'ok' : 'warn'}"><div class="cpheeo-kpi-lbl">${isHi ? 'एन्युलर राफ़्ट SBC जांच' : 'Annular Raft Soil Check'}</div><div class="cpheeo-kpi-val">${intze.checks.qMaxKpa} / ${intze.checks.sbcPermSeismic} kPa</div><div class="cpheeo-kpi-sub">OD ${intze.geometry.raftOuterDiaM}m / ID ${intze.geometry.raftInnerDiaM}m (${intze.checks.sbcSafe ? 'SAFE' : 'CHECK'})</div></div>
+            ` : ''}
           </div>
+          ${intze ? `
+            <div style="display:flex;gap:8px;align-items:center;margin:6px 0;flex-wrap:wrap">
+              <button type="button" id="dlIntzeDxfBtn" class="btn-primary compact-btn">⬇ ${isHi ? 'AutoCAD Intze GA ड्राइंग (.DXF)' : 'AutoCAD Intze GA Drawing (.DXF)'}</button>
+              <button type="button" id="dlIntzeXlsxBtn" class="btn-primary compact-btn">⬇ ${isHi ? 'Intze BBS व BOQ Excel (.XLSX)' : 'Intze BBS & BOQ Excel (.XLSX)'}</button>
+              <span style="font-size:11px;color:#64748b">${isHi ? 'नोट: निर्माण/टेंडर से पहले स्ट्रक्चरल इंजीनियर द्वारा सत्यापन अनिवार्य।' : 'Note: Verify structural rebar with a licensed structural engineer before construction.'}</span>
+            </div>
+            <div style="margin:6px 0">${window.WaterLiteIntze.buildIntzeSVG(intze)}</div>
+            <div class="cpheeo-table-wrap">
+              <table class="cpheeo-table">
+                <thead><tr><th>Intze Member (IS 3370/456)</th><th>Dimensions</th><th>Reinforcement</th><th>Concrete</th><th>Steel</th></tr></thead>
+                <tbody>${structRowsHtml}</tbody>
+              </table>
+            </div>
+          ` : ''}
           <div class="cpheeo-rule-box">
-            <strong>CPHEEO Table 2.7 (Sl. 10–13) &amp; Sec 12.11.3:</strong>
+            <strong>CPHEEO Table 2.7 + IS 3370:2021 / IS 456 / IS 1893 Pt 2:</strong>
             LSL = Max GL (${fmt(res.maxZoneGl, 1)}m) + Min P (${res.minResidualM}m) + hf (${fmt(res.headlossM, 1)}m) = <b>${fmt(res.requiredLsl, 1)} m</b> •
-            Max SWD Rule: ≤100 KL → <b>3m</b>, ≤1000 KL → <b>4m</b>, &gt;1000 KL → <b>5m</b> •
-            Inlet Assembly: <b>${res.inletSequence}</b>
-            ${res.vfdAdvisory ? '<br/><span class="cpheeo-badge warn">Note: Staging &gt;24m — consider splitting OZ or VFD booster with critical-node sensor (Table 2.7 Sl. 10)</span>' : ''}
+            Max SWD Rule: ≤100 KL → <b>3m</b>, ≤1000 KL → <b>4m</b>, &gt;1000 KL → <b>5m</b>.
           </div>`;
+
+        const dxfBtn = box.querySelector ? box.querySelector('#dlIntzeDxfBtn') : null;
+        const xlsxBtn = box.querySelector ? box.querySelector('#dlIntzeXlsxBtn') : null;
+        if (dxfBtn && intze) {
+          dxfBtn.addEventListener('click', () => {
+            const dxf = window.WaterLiteIntze.exportIntzeGADxf(intze);
+            const blob = new Blob([dxf], { type: 'application/dxf' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `intze-oht-${intze.geometry.actualCapKl}kl-ga.dxf`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 500);
+            state.workflow.done.tank = true;
+            updateWorkflowBarUI();
+          });
+        }
+        if (xlsxBtn && intze) {
+          xlsxBtn.addEventListener('click', () => {
+            const bytes = window.WaterLiteIntze.buildIntzeBbsXlsxBytes(intze);
+            const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `intze-oht-${intze.geometry.actualCapKl}kl-bbs.xlsx`;
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 500);
+            state.workflow.done.tank = true;
+            updateWorkflowBarUI();
+          });
+        }
       }
     } else if (tab === 'tubewell') {
       const res = C.computeTubewellDesign({
@@ -5169,12 +5229,6 @@
     if (cpheeoToolsModal) cpheeoToolsModal.classList.add('hidden');
   }
 
-  if (cpheeoToolsBtn) {
-    cpheeoToolsBtn.addEventListener('click', () => {
-      const stageTabMap = { layout: 'design', population: 'population', zoning: 'zoning', design: 'design', tank: 'oht', dpr: 'dpr', export: 'export' };
-      openCpheeoModal(stageTabMap[state.workflow.stage] || activeCpheeoTab);
-    });
-  }
   WF_STAGES.forEach((st) => {
     const btn = document.getElementById(`wfStep_${st}`);
     if (btn) btn.addEventListener('click', () => goToWorkflowStage(st));
@@ -5236,6 +5290,7 @@
     'cpDmaTargetHsc', 'cpDmaPph', 'cpDmaLpcd', 'cpDmaInflow', 'cpDmaBilled', 'cpDmaMnf', 'cpDmaLnf', 'cpDmaTerrain',
     'cpCwrDemand', 'cpCwrRule', 'cpCwrPumpHrs', 'cpCwrShape', 'cpCwrSwd', 'cpCwrTdh', 'cpCwrPumpCfg', 'cpCwrBellDia',
     'cpOhtDemand', 'cpOhtScheme', 'cpOhtSiteGl', 'cpOhtMaxGl', 'cpOhtMinRes', 'cpOhtHf', 'cpOhtOzPop', 'cpOhtCityPop',
+    'cpIntzeSeismic', 'cpIntzeSbc', 'cpIntzeWind', 'cpIntzeGrade',
     'cpTwDemand', 'cpTwYield', 'cpTwHours', 'cpTwSwl', 'cpTwSeasonal', 'cpTwDrawdown', 'cpTwDelivHead', 'cpTwRmLen', 'cpTwC',
     'cpPopCensus', 'cpPopMethod', 'cpPopBaseYr', 'cpPopAreaHa', 'cpPopSatDens', 'cpPopLpcd', 'cpPopAllocMethod', 'cpPopStage',
     'cpLsecStart', 'cpLsecEnd', 'cpLsecVExag',

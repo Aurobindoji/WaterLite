@@ -575,7 +575,11 @@ window.WaterLiteI18n = {
     wfNextStage: 'अगला चरण →',
     cpOhtZoneLbl: 'लक्ष्य ज़ोन चुनें (Per-Zone OHT)',
     ctabExport: '⑦b एक्सपोर्ट हब',
-    cpApplyExportBtn: '⬇ AutoCAD Plan DXF डाउनलोड'
+    cpApplyExportBtn: '⬇ AutoCAD Plan DXF डाउनलोड',
+    cpIntzeSeismic: 'भूकंप ज़ोन (IS 1893 Pt 2)',
+    cpIntzeSbc: 'मिट्टी SBC (kN/m² — Annular Raft)',
+    cpIntzeWind: 'हवा गति (m/s — IS 875 Pt 3)',
+    cpIntzeGrade: 'RCC ग्रेड (IS 3370:2021)'
   },
 
   en: {
@@ -1139,6 +1143,10 @@ window.WaterLiteI18n = {
     wfNextStage: 'Next Stage →',
     cpOhtZoneLbl: 'Target Zone (Per-Zone OHT)',
     ctabExport: '⑦b Export Hub',
-    cpApplyExportBtn: '⬇ Download AutoCAD Plan DXF'
+    cpApplyExportBtn: '⬇ Download AutoCAD Plan DXF',
+    cpIntzeSeismic: 'Seismic Zone (IS 1893 Pt 2)',
+    cpIntzeSbc: 'Soil SBC (kN/m² — Annular Raft)',
+    cpIntzeWind: 'Wind Speed (m/s — IS 875 Pt 3)',
+    cpIntzeGrade: 'RCC Grade (IS 3370:2021)'
   }
 };

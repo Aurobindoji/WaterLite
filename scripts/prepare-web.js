@@ -19,6 +19,7 @@ const filesToCopy = [
   'sizing.js',
   'cpheeo_tools.js',
   'dpr_suite.js',
+  'intze_design.js',
   'export_gis.js',
   'epanet_importer.js',
   'dxf_importer.js',

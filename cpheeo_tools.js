@@ -835,14 +835,18 @@
       const comp = components[ci];
       const compSources = comp.filter((n) => n.type === 'reservoir' || n.type === 'tank');
 
-      // Spatial span & elevation range of this barrier-isolated component
+      // Spatial span & junction elevation range (never let a high-head Reservoir alone spawn an empty 0-junction zone!)
+      const compJuncs = comp.filter((n) => n.type === 'junction');
+      const glPool = compJuncs.length > 0 ? compJuncs : comp;
       let cMinGl = Infinity, cMaxGl = -Infinity;
+      for (let i = 0; i < glPool.length; i++) {
+        const gl = num(glPool[i].elevation, 0);
+        if (gl < cMinGl) cMinGl = gl;
+        if (gl > cMaxGl) cMaxGl = gl;
+      }
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       for (let i = 0; i < comp.length; i++) {
         const n = comp[i];
-        const gl = num(n.elevation, 0);
-        if (gl < cMinGl) cMinGl = gl;
-        if (gl > cMaxGl) cMaxGl = gl;
         if (n.x < minX) minX = n.x;
         if (n.x > maxX) maxX = n.x;
         if (n.y < minY) minY = n.y;

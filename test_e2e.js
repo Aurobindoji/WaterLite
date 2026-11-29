@@ -152,7 +152,7 @@ sandbox.window = sandbox;
 sandbox.self = sandbox;
 
 const ctx = vm.createContext(sandbox);
-['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'sewer_solver.js', 'sizing.js', 'cpheeo_tools.js', 'dpr_suite.js', 'export_gis.js', 'epanet_importer.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
+['src/core/core.js', 'i18n.js', 'geo.js', 'offline_map.js', 'solver.js', 'sewer_solver.js', 'sizing.js', 'cpheeo_tools.js', 'dpr_suite.js', 'intze_design.js', 'export_gis.js', 'epanet_importer.js', 'dxf_importer.js', 'src/core/worker_bridge.js', 'src/ui/tables.js', 'samples.js', 'app.js', 'dxf_ui.js'].forEach((f) => {
   vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
 });
 
@@ -277,14 +277,15 @@ elements.closeAutoSizeModalBtn.dispatch('click');
 assert(elements.autoSizeModal.classList.contains('hidden'), 'Auto-Size modal should close');
 
 // CPHEEO Engineering Tools Modal E2E (Design, Zoning, DMA, CWR, OHT, Tubewell)
-elements.cpheeoToolsBtn.dispatch('click');
-assert(!elements.cpheeoToolsModal.classList.contains('hidden'), 'CPHEEO Tools modal should open');
-assert(elements.cpheeoOut_design.innerHTML.includes('MLD'), 'CPHEEO Design tab should render demand KPIs');
+elements.wfStep_population.dispatch('click');
+assert(!elements.cpheeoToolsModal.classList.contains('hidden'), 'Stage 2 Population opens Engineering Stage modal');
 for (const ctab of ['population', 'zoning', 'dma', 'design', 'oht', 'cwr', 'tubewell', 'dpr', 'lsection', 'export']) {
   const fakeTabBtn = { dataset: { ctab }, closest: () => fakeTabBtn };
   elements.cpheeoTabsBar.dispatch('click', { target: fakeTabBtn });
   assert(elements[`cpheeoOut_${ctab}`].innerHTML.length > 40, `CPHEEO ${ctab} tab should render output`);
 }
+assert(elements.cpheeoOut_design.innerHTML.includes('MLD'), 'CPHEEO Design tab should render demand KPIs');
+assert(elements.cpheeoOut_oht.innerHTML.includes('Annular Raft'), 'Intze OHT tab renders structural SVG & Annular Raft check');
 // Step-by-step 7-Stage Workflow Bar Progression + Edit-Anytime Jump Back
 ['layout', 'population', 'zoning', 'design', 'tank', 'dpr', 'export'].forEach((st) => {
   elements[`wfStep_${st}`].dispatch('click');
@@ -307,7 +308,7 @@ elements.cpheeoTabsBar.dispatch('click', { target: fakePopTab });
 elements.cpheeoApplyBtn.dispatch('click');
 assert(elements.cpheeoToolsModal.classList.contains('hidden'), 'Applying CPHEEO Population Loads should close modal');
 elements.undoBtn.dispatch('click');
-elements.cpheeoToolsBtn.dispatch('click');
+elements.wfStep_tank.dispatch('click');
 // Apply Zoning color mode & verify canvas color switch
 const fakeZoneTab = { dataset: { ctab: 'zoning' }, closest: () => fakeZoneTab };
 elements.cpheeoTabsBar.dispatch('click', { target: fakeZoneTab });
@@ -315,8 +316,8 @@ elements.cpheeoApplyBtn.dispatch('click');
 assert(elements.cpheeoToolsModal.classList.contains('hidden'), 'Applying CPHEEO Zoning should close modal');
 assert.strictEqual(elements.nodeColorMode.value, 'zone', 'Applying Zoning should switch node color to zone');
 assert.strictEqual(elements.pipeColorMode.value, 'zone', 'Applying Zoning should switch pipe color to zone');
-// Reopen & apply OHT Tank placement
-elements.cpheeoToolsBtn.dispatch('click');
+// Reopen Stage 5 Intze Tank & apply OHT Tank placement
+elements.wfStep_tank.dispatch('click');
 const fakeOhtTab = { dataset: { ctab: 'oht' }, closest: () => fakeOhtTab };
 elements.cpheeoTabsBar.dispatch('click', { target: fakeOhtTab });
 elements.cpheeoApplyBtn.dispatch('click');
