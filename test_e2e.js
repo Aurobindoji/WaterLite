@@ -280,11 +280,20 @@ assert(elements.autoSizeModal.classList.contains('hidden'), 'Auto-Size modal sho
 elements.cpheeoToolsBtn.dispatch('click');
 assert(!elements.cpheeoToolsModal.classList.contains('hidden'), 'CPHEEO Tools modal should open');
 assert(elements.cpheeoOut_design.innerHTML.includes('MLD'), 'CPHEEO Design tab should render demand KPIs');
-for (const ctab of ['population', 'zoning', 'dma', 'cwr', 'oht', 'tubewell', 'lsection', 'dpr']) {
+for (const ctab of ['population', 'zoning', 'dma', 'design', 'oht', 'cwr', 'tubewell', 'dpr', 'lsection', 'export']) {
   const fakeTabBtn = { dataset: { ctab }, closest: () => fakeTabBtn };
   elements.cpheeoTabsBar.dispatch('click', { target: fakeTabBtn });
   assert(elements[`cpheeoOut_${ctab}`].innerHTML.length > 40, `CPHEEO ${ctab} tab should render output`);
 }
+// Step-by-step 7-Stage Workflow Bar Progression + Edit-Anytime Jump Back
+['layout', 'population', 'zoning', 'design', 'tank', 'dpr', 'export'].forEach((st) => {
+  elements[`wfStep_${st}`].dispatch('click');
+  assert(elements[`wfStep_${st}`].classList.contains('active'), `Workflow stage ${st} should activate`);
+});
+elements.wfStep_layout.dispatch('click');
+elements.wfNextBtn.dispatch('click');
+assert(elements.wfStep_layout.classList.contains('done'), 'Layout stage marked done on Finalize -> Next');
+assert(elements.wfStep_population.classList.contains('active'), 'Finalize Layout advances to Population stage');
 // Export L-Section DXF & Live-Formula DPR Excel (.xlsx)
 const fakeLsecTab = { dataset: { ctab: 'lsection' }, closest: () => fakeLsecTab };
 elements.cpheeoTabsBar.dispatch('click', { target: fakeLsecTab });

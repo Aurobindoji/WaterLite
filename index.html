@@ -368,10 +368,47 @@
     </div>
 
     <div class="topbar-right">
-      <button id="cpheeoToolsBtn" class="btn-tools" data-i18n="cpheeoToolsBtn" title="CPHEEO Engineering Tools: Design, Population, Zoning, DMA, CWR, OHT, Tubewell, L-Section &amp; DPR">🛠️ टूल्स</button>
+      <button id="cpheeoToolsBtn" class="btn-tools" data-i18n="cpheeoToolsBtn" title="Open Current Stage Engineering Panel">📋 चरण पैनल</button>
       <button id="langToggleBtn" class="btn-lang" title="Switch Hindi / English">EN</button>
     </div>
   </header>
+
+  <!-- 7-Stage Guided Project Progression Bar (Edit Any Step Anytime) -->
+  <div class="workflow-bar" id="workflowBar" role="navigation" aria-label="Project Workflow Stages">
+    <div class="wf-steps">
+      <button type="button" class="wf-step active" data-wf="layout" id="wfStep_layout">
+        <span class="wf-num">1</span><span data-i18n="wfLayout">लेआउट</span><span class="wf-check">✓</span>
+      </button>
+      <span class="wf-arrow">›</span>
+      <button type="button" class="wf-step" data-wf="population" id="wfStep_population">
+        <span class="wf-num">2</span><span data-i18n="wfPopulation">जनसंख्या</span><span class="wf-check">✓</span>
+      </button>
+      <span class="wf-arrow">›</span>
+      <button type="button" class="wf-step" data-wf="zoning" id="wfStep_zoning">
+        <span class="wf-num">3</span><span data-i18n="wfZoning">ज़ोनिंग</span><span class="wf-check">✓</span>
+      </button>
+      <span class="wf-arrow">›</span>
+      <button type="button" class="wf-step" data-wf="design" id="wfStep_design">
+        <span class="wf-num">4</span><span data-i18n="wfDesign">डिज़ाइन</span><span class="wf-check">✓</span>
+      </button>
+      <span class="wf-arrow">›</span>
+      <button type="button" class="wf-step" data-wf="tank" id="wfStep_tank">
+        <span class="wf-num">5</span><span data-i18n="wfTank">टैंक / OHT</span><span class="wf-check">✓</span>
+      </button>
+      <span class="wf-arrow">›</span>
+      <button type="button" class="wf-step" data-wf="dpr" id="wfStep_dpr">
+        <span class="wf-num">6</span><span data-i18n="wfDpr">DPR (.xlsx)</span><span class="wf-check">✓</span>
+      </button>
+      <span class="wf-arrow">›</span>
+      <button type="button" class="wf-step" data-wf="export" id="wfStep_export">
+        <span class="wf-num">7</span><span data-i18n="wfExport">एक्सपोर्ट</span><span class="wf-check">✓</span>
+      </button>
+    </div>
+    <div class="wf-actions">
+      <span id="wfStageSummary" class="wf-summary"></span>
+      <button type="button" id="wfNextBtn" class="btn-wf-next" data-i18n="wfFinalizeNext">✓ फाइनल करें → अगला चरण</button>
+    </div>
+  </div>
 
   <!-- Main Workspace -->
   <div class="workspace">
@@ -1145,17 +1182,18 @@
         <button id="closeCpheeoModalBtn" class="btn-icon" title="Close">✕</button>
       </div>
 
-      <!-- 9 CPHEEO & DPR Engineering Tool Tabs -->
+      <!-- Chronological Project-Stage Tabs (Steps 2 -> 7, Editable Anytime) -->
       <div class="cpheeo-tabs" id="cpheeoTabsBar">
-        <button type="button" class="cpheeo-tab active" data-ctab="design" data-i18n="ctabDesign">📐 डिज़ाइन (Design)</button>
-        <button type="button" class="cpheeo-tab" data-ctab="population" data-i18n="ctabPopulation">👥 जनसंख्या व लोड</button>
-        <button type="button" class="cpheeo-tab" data-ctab="zoning" data-i18n="ctabZoning">🗺️ ज़ोनिंग (Zoning)</button>
-        <button type="button" class="cpheeo-tab" data-ctab="dma" data-i18n="ctabDma">📊 DMA व NRW</button>
-        <button type="button" class="cpheeo-tab" data-ctab="cwr" data-i18n="ctabCwr">🏗️ CWR / सम्प</button>
-        <button type="button" class="cpheeo-tab" data-ctab="oht" data-i18n="ctabOht">💧 OHT / ESR</button>
-        <button type="button" class="cpheeo-tab" data-ctab="tubewell" data-i18n="ctabTubewell">⚙️ ट्यूबवेल (TW)</button>
-        <button type="button" class="cpheeo-tab" data-ctab="lsection" data-i18n="ctabLSection">📈 L-Section DXF</button>
-        <button type="button" class="cpheeo-tab" data-ctab="dpr" data-i18n="ctabDpr">📑 DPR एस्टिमेट</button>
+        <button type="button" class="cpheeo-tab" data-ctab="population" data-i18n="ctabPopulation">② जनसंख्या व लोड</button>
+        <button type="button" class="cpheeo-tab" data-ctab="zoning" data-i18n="ctabZoning">③ ज़ोनिंग</button>
+        <button type="button" class="cpheeo-tab" data-ctab="dma" data-i18n="ctabDma">③b DMA व NRW</button>
+        <button type="button" class="cpheeo-tab active" data-ctab="design" data-i18n="ctabDesign">④ डिज़ाइन ऑडिट</button>
+        <button type="button" class="cpheeo-tab" data-ctab="oht" data-i18n="ctabOht">⑤a टैंक (OHT/ESR)</button>
+        <button type="button" class="cpheeo-tab" data-ctab="cwr" data-i18n="ctabCwr">⑤b CWR / सम्प</button>
+        <button type="button" class="cpheeo-tab" data-ctab="tubewell" data-i18n="ctabTubewell">⑤c ट्यूबवेल</button>
+        <button type="button" class="cpheeo-tab" data-ctab="dpr" data-i18n="ctabDpr">⑥ DPR (.xlsx)</button>
+        <button type="button" class="cpheeo-tab" data-ctab="lsection" data-i18n="ctabLSection">⑦a L-Section DXF</button>
+        <button type="button" class="cpheeo-tab" data-ctab="export" data-i18n="ctabExport">⑦b एक्सपोर्ट हब</button>
       </div>
 
       <div class="cpheeo-body">
@@ -1263,9 +1301,14 @@
           <div id="cpheeoOut_cwr" class="cpheeo-output"></div>
         </div>
 
-        <!-- TAB 5: OHT / ESR -->
+        <!-- TAB 5: OHT / ESR (Per-Zone Finalized Demand & GL!) -->
         <div id="cpheeoPane_oht" class="cpheeo-pane hidden">
           <div class="geo-grid-3">
+            <label><span data-i18n="cpOhtZoneLbl">लक्ष्य ज़ोन चुनें (Per-Zone OHT)</span>
+              <select id="cpOhtZoneSelect">
+                <option value="__avg__">Average per Zone (Auto)</option>
+              </select>
+            </label>
             <label><span data-i18n="cpOhtDemand">अल्टीमेट 30-वर्ष OZ माँग (MLD)</span><input id="cpOhtDemand" type="number" min="0.05" step="0.1" value="3.0" /></label>
             <label><span data-i18n="cpOhtScheme">योजना प्रकार (Table 2.7 Sl. 12)</span>
               <select id="cpOhtScheme">
@@ -1372,16 +1415,23 @@
           </div>
           <div id="cpheeoOut_dpr" class="cpheeo-output"></div>
         </div>
+
+        <!-- TAB 10: STEP 7 UNIFIED EXPORT & OUTPUTS HUB -->
+        <div id="cpheeoPane_export" class="cpheeo-pane hidden">
+          <div id="cpheeoOut_export" class="cpheeo-output"></div>
+        </div>
       </div>
 
       <div class="modal-footer cpheeo-footer">
         <div class="cpheeo-footer-left">
+          <button id="cpheeoPrevStageBtn" class="btn-ghost" data-i18n="wfPrevStage">← पिछला चरण</button>
           <button id="cpheeoSyncNetBtn" class="btn-ghost" data-i18n="cpSyncFromNet">🔄 नेटवर्क से डेटा भरें</button>
           <button id="cpheeoExportCsvBtn" class="btn-ghost" data-i18n="cpExportReport">⬇ रिपोर्ट CSV</button>
         </div>
         <div class="cpheeo-footer-right">
           <button id="closeCpheeoBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
           <button id="cpheeoApplyBtn" class="btn-primary" data-i18n="cpApplyAction">नेटवर्क पर लागू करें</button>
+          <button id="cpheeoNextStageBtn" class="btn-wf-next" data-i18n="wfNextStage">अगला चरण →</button>
         </div>
       </div>
     </div>

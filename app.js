@@ -27,6 +27,12 @@
     lastZoningPlan: null,
     viewMode: 'design', // 'layout' | 'zoning' | 'design'
     autoJoinPreview: null,
+    workflow: {
+      stage: 'layout',
+      done: { layout: false, population: false, zoning: false, design: false, tank: false, dpr: false, export: false },
+      finalizedPop: null,
+      finalizedMld: null
+    },
     draggingNode: null,
     dragMoved: false,
     isPanning: false,
@@ -174,6 +180,7 @@
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       el.textContent = t(el.dataset.i18n);
     });
+    updateWorkflowBarUI();
     if (state.network) {
       const pat = ensurePattern();
       epsMultPill.textContent = `${t('epsMult')}: ×${fmt(pat[state.epsHour], 2)}`;
@@ -509,6 +516,13 @@
     clearPendingDrawings();
     ensureZoningLayers();
     state.lastZoningPlan = null;
+    state.workflow = {
+      stage: 'layout',
+      done: { layout: false, population: false, zoning: false, design: false, tank: false, dpr: false, export: false },
+      finalizedPop: null,
+      finalizedMld: null
+    };
+    updateWorkflowBarUI();
     state.history = [];
     state.future = [];
     markNetworkMutated(false);
@@ -4239,9 +4253,10 @@
   });
 
   // =========================================================================
-  // CPHEEO & DPR Water Engineering Tools Studio (9 Tabs)
+  // CPHEEO & DPR Water Engineering Tools Studio (10 Stage-Ordered Tabs)
   // =========================================================================
-  const CPHEEO_TABS = ['design', 'population', 'zoning', 'dma', 'cwr', 'oht', 'tubewell', 'lsection', 'dpr'];
+  const CPHEEO_TABS = ['population', 'zoning', 'dma', 'design', 'oht', 'cwr', 'tubewell', 'dpr', 'lsection', 'export'];
+  const WF_STAGES = ['layout', 'population', 'zoning', 'design', 'tank', 'dpr', 'export'];
   let activeCpheeoTab = 'design';
   let lastCpheeoCalc = {};
 
@@ -4256,27 +4271,236 @@
     if (el && val !== undefined && val !== null && !Number.isNaN(val)) el.value = String(val);
   }
 
+  function updateWorkflowBarUI() {
+    const wf = state.workflow;
+    WF_STAGES.forEach((st) => {
+      const btn = document.getElementById(`wfStep_${st}`);
+      if (!btn) return;
+      btn.classList.toggle('active', wf.stage === st);
+      btn.classList.toggle('done', Boolean(wf.done[st]));
+    });
+    const sumEl = document.getElementById('wfStageSummary');
+    if (sumEl && state.network) {
+      const nCnt = state.network.nodes.length;
+      const zCnt = state.lastZoningPlan && state.lastZoningPlan.zones ? state.lastZoningPlan.zones.length : 0;
+      const popTxt = wf.finalizedPop ? `${wf.finalizedPop.toLocaleString()} pop (${fmt(wf.finalizedMld, 1)} MLD)` : `${nCnt} nd`;
+      sumEl.textContent = zCnt > 0 ? `${popTxt} • ${zCnt} OZ` : popTxt;
+    }
+    const nextBtn = document.getElementById('wfNextBtn');
+    if (nextBtn) {
+      const idx = WF_STAGES.indexOf(wf.stage);
+      const isHi = state.lang === 'hi';
+      const nextLabelsHi = {
+        layout: '✓ लेआउट फाइनल → जनसंख्या ›',
+        population: '✓ जनसंख्या फाइनल → ज़ोनिंग ›',
+        zoning: '✓ ज़ोनिंग फाइनल → डिज़ाइन ›',
+        design: '✓ डिज़ाइन फाइनल → टैंक / OHT ›',
+        tank: '✓ टैंक फाइनल → DPR (.xlsx) ›',
+        dpr: '✓ DPR फाइनल → एक्सपोर्ट ›',
+        export: '📤 एक्सपोर्ट हब खोलें'
+      };
+      const nextLabelsEn = {
+        layout: '✓ Finalize Layout → Population ›',
+        population: '✓ Finalize Pop → Zoning ›',
+        zoning: '✓ Finalize Zoning → Design ›',
+        design: '✓ Finalize Design → Tank / OHT ›',
+        tank: '✓ Finalize Tank → DPR (.xlsx) ›',
+        dpr: '✓ Finalize DPR → Export ›',
+        export: '📤 Open Export Hub'
+      };
+      nextBtn.textContent = (isHi ? nextLabelsHi : nextLabelsEn)[wf.stage] || (idx < WF_STAGES.length - 1 ? t('wfFinalizeNext') : t('wfExport'));
+    }
+  }
+
+  function goToWorkflowStage(stage, opts = {}) {
+    if (!WF_STAGES.includes(stage)) return;
+    state.workflow.stage = stage;
+    updateWorkflowBarUI();
+
+    if (stage === 'layout') {
+      closeCpheeoModal();
+      setViewMode('layout', { silent: true });
+      if (!opts.silent) {
+        showHint(state.lang === 'hi'
+          ? '① लेआउट चरण: DXF इम्पोर्ट करें, बैरियर (B) / क्रॉसिंग (C) खींचें व 50m ऑटो-जॉइन (A) करें — फिर "लेआउट फाइनल" दबाएँ'
+          : '① Layout Stage: Import DXF, draw Barriers (B) / Crossings (C), run 50m Auto-Join (A) — then click Finalize Layout', false);
+      }
+    } else if (stage === 'population') {
+      openCpheeoModal('population');
+    } else if (stage === 'zoning') {
+      closeCpheeoModal();
+      setViewMode('zoning', { silent: true });
+      if (!opts.silent) {
+        showHint(state.lang === 'hi'
+          ? '③ ज़ोनिंग चरण: ऊपर ज़ोन संख्या चुनें या ज़ोन घेरा (Z) / बैरियर (B) खींचें — फिर "ज़ोनिंग फाइनल" दबाएँ'
+          : '③ Zoning Stage: Adjust Zone count or draw Zone Polygons (Z) / Barriers (B) — then click Finalize Zoning', false);
+      }
+    } else if (stage === 'design') {
+      closeCpheeoModal();
+      setViewMode('design', { silent: true, autoSolve: true });
+      if (!opts.silent) {
+        showHint(state.lang === 'hi'
+          ? '④ डिज़ाइन चरण: प्रेशर व वेग जाँचें, ज़रूरत हो तो ऑटो-व्यास चलाएँ — फिर "डिज़ाइन फाइनल" दबाएँ'
+          : '④ Design Stage: Inspect pressures & velocities, run Auto-Sizer if needed — then click Finalize Design', false);
+      }
+    } else if (stage === 'tank') {
+      if (!state.lastZoningPlan && window.WaterLiteCpheeo) {
+        runAutoZoning({ switchView: false, silent: true, render: false });
+      }
+      openCpheeoModal('oht');
+    } else if (stage === 'dpr') {
+      openCpheeoModal('dpr');
+    } else if (stage === 'export') {
+      openCpheeoModal('export');
+    }
+  }
+
+  function finalizeCurrentWorkflowStage() {
+    const st = state.workflow.stage;
+    state.workflow.done[st] = true;
+    if (st === 'layout') {
+      if (window.WaterLiteCpheeo && state.network) window.WaterLiteCpheeo.syncNetworkBarriers(state.network);
+      goToWorkflowStage('population');
+    } else if (st === 'population') {
+      if (lastCpheeoCalc.population && window.WaterLiteDprSuite) {
+        const d = lastCpheeoCalc.population;
+        pushHistory();
+        window.WaterLiteDprSuite.applyNodalDemands(state.network, d.alloc);
+        state.workflow.finalizedPop = d.pf.designPopUlt;
+        state.workflow.finalizedMld = d.stageMld;
+      }
+      goToWorkflowStage('zoning');
+    } else if (st === 'zoning') {
+      runAutoZoning({ switchView: true, silent: true, render: false });
+      goToWorkflowStage('design');
+    } else if (st === 'design') {
+      runSimulation();
+      goToWorkflowStage('tank');
+    } else if (st === 'tank') {
+      goToWorkflowStage('dpr');
+    } else if (st === 'dpr') {
+      goToWorkflowStage('export');
+    } else {
+      openCpheeoModal('export');
+    }
+    updateWorkflowBarUI();
+  }
+
+  function syncOhtFromSelectedZone() {
+    if (!state.network || !window.WaterLiteCpheeo) return;
+    const sel = document.getElementById('cpOhtZoneSelect');
+    const plan = state.lastZoningPlan || window.WaterLiteCpheeo.computeZoningPlan({
+      method: getElVal('cpZoneMethod', 'elevation'),
+      maxElevDiff: Number(getElVal('cpZoneMaxElev', 20)),
+      targetZones: Number(getElVal('cpZoneTargetCount', 0)),
+      maxZonePipeKm: Number(getElVal('cpZoneMaxPipeKm', 35))
+    }, state.network, state.results);
+    const zones = (plan && Array.isArray(plan.zones)) ? plan.zones : [];
+    const majorZones = zones.filter((z) => z.junctionCount > 0);
+    const totalJ = Math.max(1, majorZones.reduce((s, z) => s + z.junctionCount, 0));
+
+    const choice = sel ? sel.value : '__avg__';
+    let targetZ = majorZones.find((z) => z.zoneId === choice) || null;
+    const wf = state.workflow;
+
+    let ozMld = 3.0;
+    let ozPop = 20000;
+    let cityPop = wf.finalizedPop || 50000;
+    let siteGl = 100;
+    let maxGl = 102;
+
+    if (targetZ) {
+      siteGl = Number(targetZ.avgGl.toFixed(1));
+      maxGl = Number(targetZ.maxGl.toFixed(1));
+      if (wf.finalizedMld && wf.finalizedPop) {
+        const share = targetZ.junctionCount / totalJ;
+        ozMld = Math.max(0.1, Number((wf.finalizedMld * share).toFixed(2)));
+        ozPop = Math.max(200, Math.round(wf.finalizedPop * share));
+        cityPop = wf.finalizedPop;
+      } else if (targetZ.demandMld >= 0.05 && targetZ.demandMld <= 45) {
+        ozMld = Number(targetZ.demandMld.toFixed(2));
+        ozPop = Math.max(500, Math.round((ozMld * 1e6) / 150));
+        cityPop = Math.max(ozPop * Math.max(1, majorZones.length), 50000);
+      } else {
+        // Guard against uncalibrated giant raw DXF placeholder demands (e.g. 351 MLD!)
+        ozMld = Number(Math.max(0.5, Math.min(8.0, (targetZ.pipeLenKm || 15) * 0.12)).toFixed(2));
+        ozPop = Math.max(1000, Math.round((ozMld * 1e6) / 150));
+        cityPop = Math.max(ozPop * Math.max(1, majorZones.length), 50000);
+      }
+    } else {
+      const m = window.WaterLiteCpheeo.summarizeNetworkMetrics(state.network, state.results);
+      siteGl = Number((m.avgGl || 100).toFixed(1));
+      maxGl = Number((m.maxGl || 102).toFixed(1));
+      const zDiv = Math.max(1, majorZones.length);
+      if (wf.finalizedMld && wf.finalizedPop) {
+        ozMld = Math.max(0.1, Number((wf.finalizedMld / zDiv).toFixed(2)));
+        ozPop = Math.max(200, Math.round(wf.finalizedPop / zDiv));
+        cityPop = wf.finalizedPop;
+      } else if (m.totalDemandMld >= 0.05 && (m.totalDemandMld / zDiv) <= 45) {
+        ozMld = Number((m.totalDemandMld / zDiv).toFixed(2));
+        ozPop = Math.max(500, Math.round((ozMld * 1e6) / 150));
+        cityPop = Math.max(ozPop * zDiv, 50000);
+      } else {
+        ozMld = Number(Math.max(0.5, Math.min(8.0, (m.totalPipeLenKm / zDiv || 15) * 0.12)).toFixed(2));
+        ozPop = Math.max(1000, Math.round((ozMld * 1e6) / 150));
+        cityPop = Math.max(ozPop * zDiv, 50000);
+      }
+    }
+
+    setElVal('cpOhtDemand', ozMld);
+    setElVal('cpOhtSiteGl', siteGl);
+    setElVal('cpOhtMaxGl', maxGl);
+    setElVal('cpOhtHf', 5);
+    setElVal('cpOhtOzPop', ozPop);
+    setElVal('cpOhtCityPop', cityPop);
+    setElVal('cpCwrDemand', ozMld);
+    setElVal('cpTwDemand', ozMld);
+  }
+
   function syncCpheeoInputsFromNetwork() {
     if (!window.WaterLiteCpheeo || !state.network) return;
     const m = window.WaterLiteCpheeo.summarizeNetworkMetrics(state.network, state.results);
-    const demMld = m.totalDemandMld > 0.01 ? Number(m.totalDemandMld.toFixed(2)) : 3.0;
-    const estPop = Math.max(500, Math.round((demMld * 1e6) / 150));
+    const plan = state.lastZoningPlan || window.WaterLiteCpheeo.computeZoningPlan({
+      method: getElVal('cpZoneMethod', 'elevation'),
+      maxElevDiff: Number(getElVal('cpZoneMaxElev', 20)),
+      targetZones: Number(getElVal('cpZoneTargetCount', 0)),
+      maxZonePipeKm: Number(getElVal('cpZoneMaxPipeKm', 35))
+    }, state.network, state.results);
+    const majorZones = (plan && Array.isArray(plan.zones)) ? plan.zones.filter((z) => z.junctionCount > 0) : [];
+
+    // Populate Per-Zone Selector for OHT / CWR / TW (prevents whole-city 351 MLD single-tank bug!)
+    const ohtZoneSel = document.getElementById('cpOhtZoneSelect');
+    if (ohtZoneSel) {
+      const prevZ = ohtZoneSel.value;
+      const zOpts = majorZones.slice(0, 20).map((z) => {
+        const mldHint = state.workflow.finalizedMld
+          ? fmt(state.workflow.finalizedMld * (z.junctionCount / Math.max(1, m.junctions)), 2)
+          : fmt(Math.min(z.demandMld, 45), 2);
+        return `<option value="${escHtml(z.zoneId)}">${escHtml(z.zoneId)} (${z.junctionCount} nd • GL ${fmt(z.minGl, 0)}–${fmt(z.maxGl, 0)}m • ~${mldHint} MLD)</option>`;
+      }).join('');
+      ohtZoneSel.innerHTML = `<option value="__avg__">Average per Zone (${majorZones.length || 1} OZ)</option>${zOpts}`;
+      if (prevZ && (prevZ === '__avg__' || majorZones.some((z) => z.zoneId === prevZ))) {
+        ohtZoneSel.value = prevZ;
+      } else if (majorZones.length > 0) {
+        ohtZoneSel.value = majorZones[0].zoneId;
+      }
+    }
+
+    const wf = state.workflow;
+    const rawMld = (wf.finalizedMld && wf.finalizedMld > 0)
+      ? wf.finalizedMld
+      : (m.totalDemandMld > 0.01 && m.totalDemandMld <= 100 ? Number(m.totalDemandMld.toFixed(2)) : 3.0);
+    const estPop = wf.finalizedPop || Math.max(500, Math.round((rawMld * 1e6) / 150));
     setElVal('cpDesPop', estPop);
     setElVal('cpDesCityPop', Math.max(estPop, 50000));
-    setElVal('cpCwrDemand', demMld);
-    setElVal('cpOhtDemand', demMld);
-    setElVal('cpOhtOzPop', estPop);
-    setElVal('cpOhtCityPop', Math.max(estPop, 50000));
-    setElVal('cpOhtSiteGl', Number((m.avgGl || 100).toFixed(1)));
-    setElVal('cpOhtMaxGl', Number((m.maxGl || 102).toFixed(1)));
-    setElVal('cpOhtHf', Number((m.maxHeadlossM > 1 ? Math.min(m.maxHeadlossM, 20) : 5).toFixed(1)));
-    setElVal('cpTwDemand', demMld);
-    setElVal('cpDmaInflow', demMld);
-    setElVal('cpDmaBilled', Number((demMld * 0.9).toFixed(2)));
-    const avgLps = demMld * (1000 / 86.4);
+    setElVal('cpDmaInflow', Number((rawMld / Math.max(1, majorZones.length)).toFixed(2)));
+    setElVal('cpDmaBilled', Number(((rawMld / Math.max(1, majorZones.length)) * 0.9).toFixed(2)));
+    const avgLps = (rawMld / Math.max(1, majorZones.length)) * (1000 / 86.4);
     setElVal('cpDmaMnf', Number((avgLps * 0.14).toFixed(2)));
     setElVal('cpDmaLnf', Number((avgLps * 0.05).toFixed(2)));
     if (state.network.name) setElVal('cpDprProjName', `${state.network.name} — DPR`);
+
+    syncOhtFromSelectedZone();
 
     // Populate L-Section node dropdowns (capped at 250 for 50k-node speed)
     const startSel = document.getElementById('cpLsecStart');
@@ -4291,6 +4515,7 @@
       if (prevStart && slice.some((n) => n.id === prevStart)) startSel.value = prevStart;
       if (prevEnd && slice.some((n) => n.id === prevEnd)) endSel.value = prevEnd;
     }
+    updateWorkflowBarUI();
   }
 
   function updateCpheeoApplyBtnLabel() {
@@ -4305,7 +4530,8 @@
       oht: 'cpApplyOhtBtn',
       tubewell: 'cpApplyTwBtn',
       lsection: 'cpApplyLsecBtn',
-      dpr: 'cpApplyDprBtn'
+      dpr: 'cpApplyDprBtn',
+      export: 'cpApplyExportBtn'
     };
     btn.textContent = t(keyMap[activeCpheeoTab] || 'cpApplyAction');
   }
@@ -4323,6 +4549,11 @@
       if (pane) pane.classList.toggle('hidden', tb !== activeCpheeoTab);
     });
     updateCpheeoApplyBtnLabel();
+    const tabToWf = { population: 'population', zoning: 'zoning', dma: 'zoning', design: 'design', oht: 'tank', cwr: 'tank', tubewell: 'tank', dpr: 'dpr', lsection: 'export', export: 'export' };
+    if (tabToWf[activeCpheeoTab]) {
+      state.workflow.stage = tabToWf[activeCpheeoTab];
+      updateWorkflowBarUI();
+    }
     renderCpheeoTab(activeCpheeoTab);
   }
 
@@ -4685,6 +4916,63 @@
             ${isHi ? 'Excel में SOR_Rates शीट का कोई भी रेट बदलते ही पूरा एस्टिमेट व GST स्वतः री-कैलकुलेट होगा!' : 'Editing any rate in SOR_Rates recalculates the entire BOQ, GST, and Grand Abstract live in Microsoft Excel!'}
           </div>`;
       }
+    } else if (tab === 'export') {
+      lastCpheeoCalc.export = { ok: true };
+      const box = document.getElementById('cpheeoOut_export');
+      if (box) {
+        box.innerHTML = `
+          <div class="export-hub-grid">
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">📑 ${isHi ? 'DPR एस्टिमेट Excel (.xlsx)' : 'Live-Formula DPR Excel (.xlsx)'}</div><div class="export-hub-desc">${isHi ? '5 लिंक्ड शीट्स: Abstract, Technical, Pipe BOQ, E&M, SOR' : '5 linked sheets: Abstract, Technical, Pipe BOQ, E&M, SOR'}</div></div>
+              <button type="button" class="btn-primary compact-btn" data-exphub="dpr">⬇ .XLSX</button>
+            </div>
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">📈 ${isHi ? 'AutoCAD L-Section (.dxf)' : 'AutoCAD L-Section (.dxf)'}</div><div class="export-hub-desc">${isHi ? '7-रो PHE डेटम टेबल सहित सीवर/वॉटर ट्रंक प्रोफ़ाइल' : 'Sewer/Water trunk profile with 7-row PHE datum table'}</div></div>
+              <button type="button" class="btn-primary compact-btn" data-exphub="lsec">⬇ L-Sec DXF</button>
+            </div>
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">📐 ${isHi ? 'AutoCAD नेटवर्क प्लान (.dxf)' : 'AutoCAD Network Plan (.dxf)'}</div><div class="export-hub-desc">${isHi ? 'संपूर्ण जियो-रेफ़रेंस्ड पाइप, नोड व लेबल ड्राइंग' : 'Full georeferenced pipes, nodes & labels CAD drawing'}</div></div>
+              <button type="button" class="btn-ghost compact-btn" data-exphub="dxf">⬇ Plan DXF</button>
+            </div>
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">🌍 ${isHi ? 'Google Earth (.kml)' : 'Google Earth (.kml)'}</div><div class="export-hub-desc">${isHi ? 'फ़्लो एरो, प्रेशर/ज़ोन रंग व क्लिकेबल पॉपअप' : 'Flow arrows, pressure/zone colors & interactive popups'}</div></div>
+              <button type="button" class="btn-ghost compact-btn" data-exphub="kml">⬇ .KML</button>
+            </div>
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">💧 ${isHi ? 'EPANET 2.2 / WaterGEMS (.inp)' : 'EPANET 2.2 / WaterGEMS (.inp)'}</div><div class="export-hub-desc">${isHi ? 'अन्य हाइड्रॉलिक सॉफ़्टवेयर के लिए मानक मॉडल फ़ाइल' : 'Standard hydraulic interchange file'}</div></div>
+              <button type="button" class="btn-ghost compact-btn" data-exphub="inp">⬇ .INP</button>
+            </div>
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">📊 ${isHi ? 'हाइड्रॉलिक परिणाम (.csv)' : 'Hydraulic Results (.csv)'}</div><div class="export-hub-desc">${isHi ? 'सभी नोड्स व पाइपों की विस्तृत गणना तालिका' : 'Complete nodes & pipes computed summary table'}</div></div>
+              <button type="button" class="btn-ghost compact-btn" data-exphub="csv">⬇ .CSV</button>
+            </div>
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">💾 ${isHi ? 'WaterLite प्रोजेक्ट (.json)' : 'WaterLite Project (.json)'}</div><div class="export-hub-desc">${isHi ? 'बैरियर, क्रॉसिंग, ज़ोन घेरे व सेटिंग्स सहित बैकअप' : 'Full project backup incl. barriers, crossings & zones'}</div></div>
+              <button type="button" class="btn-ghost compact-btn" data-exphub="json">⬇ .JSON</button>
+            </div>
+            <div class="export-hub-card">
+              <div><div class="export-hub-title">🗺️ ${isHi ? 'मैप PNG स्नैपशॉट व ऑफ़लाइन मैप' : 'Map PNG Snapshot & Offline Map'}</div><div class="export-hub-desc">${isHi ? 'हाई-रेज़ॉल्यूशन इमेज (मार्किंग सहित या बिना)' : 'High-res PNG export with or without markings'}</div></div>
+              <button type="button" class="btn-ghost compact-btn" data-exphub="png">🗺️ PNG / Map</button>
+            </div>
+          </div>`;
+        if (box.querySelectorAll) {
+          box.querySelectorAll('button[data-exphub]').forEach((b) => {
+            b.addEventListener('click', () => {
+              const kind = b.dataset.exphub;
+              state.workflow.done.export = true;
+              updateWorkflowBarUI();
+              if (kind === 'dpr') { switchCpheeoTab('dpr'); applyCurrentCpheeoAction(); switchCpheeoTab('export'); }
+              else if (kind === 'lsec') { switchCpheeoTab('lsection'); applyCurrentCpheeoAction(); switchCpheeoTab('export'); }
+              else if (kind === 'dxf') exportDxfFile();
+              else if (kind === 'kml') exportKmlFile();
+              else if (kind === 'inp') exportInpFile();
+              else if (kind === 'csv') exportCsv();
+              else if (kind === 'json') saveJson();
+              else if (kind === 'png') { closeCpheeoModal(); openOfflineMapModal(); }
+            });
+          });
+        }
+      }
     }
   }
 
@@ -4792,13 +5080,17 @@
     } else if (activeCpheeoTab === 'population' && window.WaterLiteDprSuite) {
       pushHistory();
       const updated = window.WaterLiteDprSuite.applyNodalDemands(state.network, data.alloc);
+      state.workflow.finalizedPop = data.pf.designPopUlt;
+      state.workflow.finalizedMld = data.stageMld;
+      state.workflow.done.population = true;
       setElVal('cpDesPop', data.pf.designPopUlt);
       setElVal('cpDesCityPop', Math.max(data.pf.designPopUlt, 50000));
       closeCpheeoModal();
       runSimulation();
+      updateWorkflowBarUI();
       showHint(state.lang === 'hi'
-        ? `👥 ${updated} जंक्शनों पर ${fmt(data.stageMld, 2)} MLD लोड (${data.alloc.method}) लागू हुआ!`
-        : `👥 Applied ${fmt(data.stageMld, 2)} MLD across ${updated} junctions (${data.alloc.method})!`, false);
+        ? `👥 चरण ② फाइनल: ${updated} जंक्शनों पर ${fmt(data.stageMld, 2)} MLD लोड (${data.alloc.method}) लागू हुआ!`
+        : `👥 Stage ② Finalized: Applied ${fmt(data.stageMld, 2)} MLD across ${updated} junctions (${data.alloc.method})!`, false);
     } else if (activeCpheeoTab === 'lsection' && window.WaterLiteDprSuite) {
       if (!data.ok) return;
       const dxf = window.WaterLiteDprSuite.exportLSectionDXF(data);
@@ -4809,6 +5101,8 @@
       a.download = `${(state.network.name || 'waterlite').toLowerCase().replace(/\s+/g, '-')}-lsection.dxf`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 500);
+      state.workflow.done.export = true;
+      updateWorkflowBarUI();
       showHint(state.lang === 'hi' ? `📈 AutoCAD L-Section DXF एक्सपोर्ट हुआ (${data.totalLengthM} m)!` : `📈 Exported AutoCAD L-Section DXF (${data.totalLengthM} m)!`, false);
     } else if (activeCpheeoTab === 'dpr' && window.WaterLiteDprSuite) {
       const xlsxBytes = window.WaterLiteDprSuite.buildDprXlsxBytes(data);
@@ -4819,7 +5113,13 @@
       a.download = `${(data.projectName || 'waterlite-dpr').toLowerCase().replace(/[^a-z0-9]+/gi, '-')}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 500);
+      state.workflow.done.dpr = true;
+      updateWorkflowBarUI();
       showHint(state.lang === 'hi' ? `📑 लाइव-फ़ॉर्मूला DPR Excel (.xlsx) डाउनलोड हुआ (₹${fmt(data.costs.grandTotalCrores, 2)} Cr)!` : `📑 Downloaded Live-Formula DPR Excel (.xlsx) (₹${fmt(data.costs.grandTotalCrores, 2)} Cr)!`, false);
+    } else if (activeCpheeoTab === 'export') {
+      state.workflow.done.export = true;
+      updateWorkflowBarUI();
+      exportDxfFile();
     }
   }
 
@@ -4869,7 +5169,34 @@
     if (cpheeoToolsModal) cpheeoToolsModal.classList.add('hidden');
   }
 
-  if (cpheeoToolsBtn) cpheeoToolsBtn.addEventListener('click', () => openCpheeoModal(activeCpheeoTab));
+  if (cpheeoToolsBtn) {
+    cpheeoToolsBtn.addEventListener('click', () => {
+      const stageTabMap = { layout: 'design', population: 'population', zoning: 'zoning', design: 'design', tank: 'oht', dpr: 'dpr', export: 'export' };
+      openCpheeoModal(stageTabMap[state.workflow.stage] || activeCpheeoTab);
+    });
+  }
+  WF_STAGES.forEach((st) => {
+    const btn = document.getElementById(`wfStep_${st}`);
+    if (btn) btn.addEventListener('click', () => goToWorkflowStage(st));
+  });
+  const wfNextBtnEl = document.getElementById('wfNextBtn');
+  if (wfNextBtnEl) wfNextBtnEl.addEventListener('click', finalizeCurrentWorkflowStage);
+  const cpheeoPrevStageBtnEl = document.getElementById('cpheeoPrevStageBtn');
+  if (cpheeoPrevStageBtnEl) {
+    cpheeoPrevStageBtnEl.addEventListener('click', () => {
+      const idx = WF_STAGES.indexOf(state.workflow.stage);
+      if (idx > 0) goToWorkflowStage(WF_STAGES[idx - 1]);
+    });
+  }
+  const cpheeoNextStageBtnEl = document.getElementById('cpheeoNextStageBtn');
+  if (cpheeoNextStageBtnEl) cpheeoNextStageBtnEl.addEventListener('click', finalizeCurrentWorkflowStage);
+  const cpOhtZoneSelEl = document.getElementById('cpOhtZoneSelect');
+  if (cpOhtZoneSelEl) {
+    cpOhtZoneSelEl.addEventListener('change', () => {
+      syncOhtFromSelectedZone();
+      renderCpheeoTab('oht');
+    });
+  }
   const closeCpheeoModalBtnEl = document.getElementById('closeCpheeoModalBtn');
   if (closeCpheeoModalBtnEl) closeCpheeoModalBtnEl.addEventListener('click', closeCpheeoModal);
   const closeCpheeoBtnEl = document.getElementById('closeCpheeoBtn');
@@ -5275,6 +5602,13 @@
     clearPendingDrawings();
     ensureZoningLayers();
     state.lastZoningPlan = null;
+    state.workflow = {
+      stage: 'layout',
+      done: { layout: false, population: false, zoning: false, design: false, tank: false, dpr: false, export: false },
+      finalizedPop: null,
+      finalizedMld: null
+    };
+    updateWorkflowBarUI();
     state.history = [];
     state.future = [];
     markNetworkMutated(true);

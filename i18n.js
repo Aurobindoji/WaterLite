@@ -562,7 +562,20 @@ window.WaterLiteI18n = {
     miPatternEdit: '24-घंटे डिमांड पैटर्न एडिटर...',
     miSwitchLang: 'भाषा बदलें (हिंदी ↔ English)',
     miShortcuts: 'कीबोर्ड शॉर्टकट्स व गाइड',
-    miAbout: 'WaterLite के बारे में (v2.2.0)'
+    miAbout: 'WaterLite के बारे में (v2.2.0)',
+    wfLayout: 'लेआउट',
+    wfPopulation: 'जनसंख्या',
+    wfZoning: 'ज़ोनिंग',
+    wfDesign: 'डिज़ाइन',
+    wfTank: 'टैंक / OHT',
+    wfDpr: 'DPR (.xlsx)',
+    wfExport: 'एक्सपोर्ट',
+    wfFinalizeNext: '✓ फाइनल करें → अगला चरण',
+    wfPrevStage: '← पिछला चरण',
+    wfNextStage: 'अगला चरण →',
+    cpOhtZoneLbl: 'लक्ष्य ज़ोन चुनें (Per-Zone OHT)',
+    ctabExport: '⑦b एक्सपोर्ट हब',
+    cpApplyExportBtn: '⬇ AutoCAD Plan DXF डाउनलोड'
   },
 
   en: {
@@ -1113,6 +1126,19 @@ window.WaterLiteI18n = {
     miPatternEdit: '24-Hour Demand Pattern Editor...',
     miSwitchLang: 'Switch Language (Hindi ↔ English)',
     miShortcuts: 'Keyboard Shortcuts & Guide',
-    miAbout: 'About WaterLite (v2.2.0)'
+    miAbout: 'About WaterLite (v2.2.0)',
+    wfLayout: 'Layout',
+    wfPopulation: 'Population',
+    wfZoning: 'Zoning',
+    wfDesign: 'Design',
+    wfTank: 'Tank / OHT',
+    wfDpr: 'DPR (.xlsx)',
+    wfExport: 'Export',
+    wfFinalizeNext: '✓ Finalize → Next Stage',
+    wfPrevStage: '← Previous Stage',
+    wfNextStage: 'Next Stage →',
+    cpOhtZoneLbl: 'Target Zone (Per-Zone OHT)',
+    ctabExport: '⑦b Export Hub',
+    cpApplyExportBtn: '⬇ Download AutoCAD Plan DXF'
   }
 };
