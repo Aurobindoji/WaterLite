@@ -272,12 +272,23 @@
     if (shouldFit) root.WL.Canvas.fitView();
   }
 
+  function resetSelectionState(st) {
+    st.selected = null;
+    st.hoveredZone = null;
+    if (st.multiSelected) st.multiSelected.clear();
+    if (st.multiSelectedLinks) st.multiSelectedLinks.clear();
+    st.lassoSelectionPoly = null;
+    st.pendingPts = [];
+    st.pendingFrom = null;
+  }
+
   function loadSample(sampleKey, mod) {
     const st = S();
     st.module = mod || st.module;
     st.network = root.WL.State.ensureNetworkArrays(root.WL.Samples.getSample(sampleKey));
     st.projectName = st.network.name;
-    st.zoning = null; st.design = null; st.sim.lastRun = null; st.selected = null;
+    st.zoning = null; st.design = null; st.sim.lastRun = null;
+    resetSelectionState(st);
     st.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
     fullRefresh(true);
     root.WL.UI.toast(`Loaded sample: ${st.network.name}`);
@@ -287,7 +298,8 @@
     const st = S();
     st.network = root.WL.State.ensureNetworkArrays({ name: 'new_project', formula: st.module === 'sewer' ? 'MANNING' : 'HW', gridMeters: 50, nodes: [], links: [] });
     st.projectName = 'new_project';
-    st.results = null; st.zoning = null; st.design = null; st.selected = null;
+    st.results = null; st.zoning = null; st.design = null;
+    resetSelectionState(st);
     fullRefresh(true);
     root.WL.UI.toast('Created new empty project');
   }
@@ -494,8 +506,8 @@
     document.getElementById('hudOfflineBtn').addEventListener('click', () => root.WL.Modals.openOfflineMapModal());
     document.getElementById('chkArrows').addEventListener('change', (e) => { S().display.showArrows = e.target.checked; root.WL.Canvas.render(); });
     document.getElementById('chkLabels').addEventListener('change', (e) => { S().display.showLabels = e.target.checked; root.WL.Canvas.render(); });
-    document.getElementById('hudZoomIn').addEventListener('click', () => { S().view.zoom = Math.min(8, S().view.zoom * 1.25); root.WL.Canvas.render(); });
-    document.getElementById('hudZoomOut').addEventListener('click', () => { S().view.zoom = Math.max(0.05, S().view.zoom * 0.8); root.WL.Canvas.render(); });
+    document.getElementById('hudZoomIn').addEventListener('click', () => root.WL.Canvas.zoomBy(1.35));
+    document.getElementById('hudZoomOut').addEventListener('click', () => root.WL.Canvas.zoomBy(1 / 1.35));
     document.getElementById('hudFitBtn').addEventListener('click', () => root.WL.Canvas.fitView());
     document.getElementById('hudQuickSolveBtn').addEventListener('click', () => {
       root.WL.UI.withBusy(S().lang === 'hi' ? 'हाइड्रॉलिक सॉल्वर चल रहा है…' : 'Running Hydraulic Solver…', quickSolve);
@@ -536,7 +548,8 @@
         root.WL.State.snapshotNetwork();
         S().network = root.WL.State.ensureNetworkArrays(extNet);
         S().projectName = extNet.name || S().projectName;
-        S().results = null; S().zoning = null; S().design = null; S().selected = null;
+        S().results = null; S().zoning = null; S().design = null;
+        resetSelectionState(S());
         fullRefresh(true);
         root.WL.UI.toast(S().lang === 'hi'
           ? `DXF लोड सफल: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप`
@@ -575,7 +588,26 @@
       else if (e.key === '2') setViewMode('zones');
       else if (e.key === '3') setViewMode('design');
       else if (e.key.toLowerCase() === 'f') root.WL.Canvas.fitView();
-      else if (e.key === 'Escape') { S().tool = 'select'; S().pendingPts = []; S().pendingFrom = null; root.WL.Canvas.render(); if (S().activeTab === 'network') renderActiveTab(); }
+      else if (e.key === 'Delete' || e.key === 'Backspace') {
+        const st = S();
+        if ((st.multiSelected && st.multiSelected.size) || (st.multiSelectedLinks && st.multiSelectedLinks.size)) {
+          e.preventDefault();
+          root.WL.Canvas.deleteMultiSelection();
+        }
+      }
+      else if (e.key === 'Escape') {
+        const st = S();
+        if (st.pendingFrom || (st.pendingPts && st.pendingPts.length)) {
+          st.pendingPts = []; st.pendingFrom = null;
+          root.WL.Canvas.render();
+        } else if ((st.multiSelected && st.multiSelected.size) || st.lassoSelectionPoly) {
+          root.WL.Canvas.clearMultiSelection();
+        } else {
+          st.tool = 'select';
+          root.WL.Canvas.render();
+          if (st.activeTab === 'network') renderActiveTab();
+        }
+      }
     });
 
     // Preload default water sample behind splash

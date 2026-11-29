@@ -191,7 +191,7 @@
           ${tBtn('zonePoly', '📐 Zone Loop')}
           ${tBtn('merge', '🔗 Merge')}
           ${tBtn('split', '✂️ Split Pipe')}
-          ${tBtn('lasso', '🧹 Lasso Delete')}
+          ${tBtn('lasso', isHi ? '✨ लैसो सिलेक्ट' : '✨ Lasso Select')}
           ${tBtn('delete', '🗑️ Delete')}
         </div>
       </div>
@@ -551,7 +551,11 @@
     // Water Zoning (OZ / DMA / OHT / CWR / Suggested OHTs)
     const cr = st.waterCriteria;
     const plan = st.zoning && st.zoning.zones ? st.zoning : null;
-    const zRows = plan ? plan.zones.map((z) => `<tr>
+    const zRows = plan ? plan.zones.map((z) => {
+      const tip = z.why ? (isHi ? z.why.hi : z.why.en) : '';
+      const zx = z.labelPt ? z.labelPt.x : '';
+      const zy = z.labelPt ? z.labelPt.y : '';
+      return `<tr class="clickable" data-zmx="${zx}" data-zmy="${zy}" title="${esc(tip)}">
       <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${z.color};margin-right:4px"></span><b>${z.zoneId}</b></td>
       <td>${z.pop.toLocaleString()}</td>
       <td>${z.demandMld}</td>
@@ -559,7 +563,8 @@
       <td>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</td>
       <td>${z.workingTw}+${z.standbyTw}</td>
       <td>${z.dmas.length} DMA</td>
-    </tr>`).join('') : '';
+    </tr>`;
+    }).join('') : '';
 
     host.innerHTML = `
       <div class="card">
@@ -617,6 +622,10 @@
       ctxApi.fullRefresh(false);
       root.WL.UI.toast(`Placed ${plan.suggestedOhts.length} suggested OHTs on map!`);
     });
+    host.querySelectorAll('[data-zmx]').forEach((tr) => tr.addEventListener('click', () => {
+      const zx = Number(tr.getAttribute('data-zmx')), zy = Number(tr.getAttribute('data-zmy'));
+      if (Number.isFinite(zx) && Number.isFinite(zy)) root.WL.Canvas.zoomTo(zx, zy, 0.8);
+    }));
   }
 
   return { renderTabProject, renderTabNetwork, renderTabPopulation, renderTabZoning };

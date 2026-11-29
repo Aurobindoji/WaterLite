@@ -378,6 +378,15 @@
   }
 
   /**
+   * Direct WGS84 (lat, lng) -> WaterLite canvas (x, y)
+   */
+  function geoToCanvas(lat, lng, geo) {
+    if (!geo || !geo.enabled) return null;
+    const m = latLngToMercator(lat, lng);
+    return mercatorToCanvas(m.x, m.y, geo);
+  }
+
+  /**
    * Slippy Map Tile Helpers
    */
   function tileBoundsMercator(tx, ty, z) {
@@ -416,6 +425,7 @@
     buildTwoPointGeo,
     canvasToGeo,
     mercatorToCanvas,
+    geoToCanvas,
     tileBoundsMercator,
     mercatorToTileXY,
     getTileUrl

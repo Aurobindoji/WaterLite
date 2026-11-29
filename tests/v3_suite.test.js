@@ -234,4 +234,28 @@ const spotGlReal = Spatial.interpolateGL(352, 348, nearLocal, 100);
 assert(spotGlReal > 78 && spotGlReal < 88, `Local terrain GL interpolation returned realistic elevation ${spotGlReal}m (not 100m)`);
 console.log(`  [PASS] Test 12: 16,490-Node / 170-Component Stress Test — QA ${qaMs}ms (${qa16k.nearGaps.length} gaps), Index ${idxMs}ms, Local Spot GL ${spotGlReal}m`);
 
-console.log('\nAll 12 WaterLite v3.0 Modular Architecture, Performance & Engineering Tests PASSED!');
+// Test 13: Geo Projection Round-Trip (Basemap Fix), High-Range Zoom, OZ/DMA Boundary Hulls & PravaahForge Rationale Tooltips
+const defGeo = Geo.createDefaultGeo(wNet);
+const gPt = Geo.canvasToGeo(250, 180, defGeo);
+const cBack = Geo.geoToCanvas(gPt.lat, gPt.lng, defGeo);
+assert(cBack && Math.abs(cBack.x - 250) < 0.5 && Math.abs(cBack.y - 180) < 0.5, `Geo.geoToCanvas exact round-trip: (${cBack.x.toFixed(2)}, ${cBack.y.toFixed(2)})`);
+assert(wz.zones.every((z) => Array.isArray(z.hull) && z.hull.length >= 3 && z.why && z.why.hi && z.why.en), 'Every Water OZ has padded boundary hull + HI/EN why rationale');
+assert(wz.zones.every((z) => z.dmas.every((d) => Array.isArray(d.hull) && d.hull.length >= 3 && d.whyHi && d.whyEn)), 'Every DMA has boundary hull + HI/EN rationale');
+assert(szCmp.options[0].subzones.every((sz) => Array.isArray(sz.hull) && sz.hull.length >= 3 && sz.why && sz.why.hi), 'Every Sewer sub-zone has boundary hull + HI/EN rationale');
+global.WL = { State, Spatial };
+global.WaterLiteGeo = Geo;
+const Viewport = require('../src/ui/canvas/viewport.js');
+const ZoneOverlay = require('../src/ui/canvas/zone_overlay.js');
+assert(Viewport.MIN_ZOOM <= 0.005 && Viewport.MAX_ZOOM >= 50, `High-range zoom verified: ${Viewport.MIN_ZOOM}..${Viewport.MAX_ZOOM}`);
+State.store.module = 'water';
+State.store.viewMode = 'zones';
+State.store.zoning = wz;
+const z0 = wz.zones[0];
+const zHit = ZoneOverlay.hitTestZoneHover(z0.labelPt.x, z0.labelPt.y, 1.0, State.store);
+assert(zHit && zHit.zoneId === z0.zoneId, 'ZoneOverlay hitTestZoneHover detects OZ/DMA boundary polygon');
+const tipHi = ZoneOverlay.buildTooltipHtml(zHit, 'hi');
+const tipEn = ZoneOverlay.buildTooltipHtml(zHit, 'en');
+assert(tipHi.includes('यह ज़ोन क्यों बना') && tipEn.includes('Why this zone:'), 'Bilingual PravaahForge-style Zone rationale tooltips generated');
+console.log(`  [PASS] Test 13: Basemap geoToCanvas Round-Trip, Zoom (${Viewport.MIN_ZOOM}..${Viewport.MAX_ZOOM}x), OZ/DMA Hulls & Bilingual Hover Tooltips`);
+
+console.log('\nAll 13 WaterLite v3.1 Modular Architecture, GIS/CAD & Engineering Tests PASSED!');

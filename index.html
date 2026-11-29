@@ -166,9 +166,11 @@
 
       <div id="canvasStage" class="canvas-stage">
         <canvas id="networkCanvas"></canvas>
+        <div id="selectionActionBar" class="selection-bar hidden"></div>
         <div id="canvasLegend" class="canvas-legend"></div>
         <div id="canvasCoords" class="canvas-coords">X: 0.0, Y: 0.0 • 100%</div>
       </div>
+      <div id="zoneHoverTooltip" class="zone-tooltip hidden" role="tooltip"></div>
 
       <!-- Collapsible Bottom Editable FlexTable Drawer -->
       <div id="flexDrawer" class="drawer collapsed">
@@ -486,6 +488,9 @@
   <script src="src/engine/sewer/dpr_sewer.js"></script>
 
   <script src="src/ui/utils.js"></script>
+  <script src="src/ui/canvas/viewport.js"></script>
+  <script src="src/ui/canvas/zone_overlay.js"></script>
+  <script src="src/ui/canvas/renderer.js"></script>
   <script src="src/ui/canvas/canvas_engine.js"></script>
   <script src="src/ui/tabs/tabs_1_4.js"></script>
   <script src="src/ui/tabs/tabs_5_8.js"></script>

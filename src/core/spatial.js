@@ -96,6 +96,72 @@
     return Math.abs(a) * 0.5;
   }
 
+  // O(N log N) Andrew's Monotone Chain Convex Hull + Outward Padding (for crisp OZ/DMA boundaries!)
+  function computePaddedHull(points, padDist = 18) {
+    if (!Array.isArray(points) || points.length === 0) return [];
+    const pts = [];
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) pts.push({ x: p.x, y: p.y });
+    }
+    if (!pts.length) return [];
+    const pad = Math.max(4, Number(padDist) || 18);
+    if (pts.length === 1) {
+      const p = pts[0];
+      return [
+        { x: p.x - pad, y: p.y - pad }, { x: p.x + pad, y: p.y - pad },
+        { x: p.x + pad, y: p.y + pad }, { x: p.x - pad, y: p.y + pad }
+      ];
+    }
+    if (pts.length === 2) {
+      const a = pts[0], b = pts[1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * pad, ny = (dx / len) * pad;
+      const ux = (dx / len) * pad, uy = (dy / len) * pad;
+      return [
+        { x: a.x - ux + nx, y: a.y - uy + ny },
+        { x: b.x + ux + nx, y: b.y + uy + ny },
+        { x: b.x + ux - nx, y: b.y + uy - ny },
+        { x: a.x - ux - nx, y: a.y - uy - ny }
+      ];
+    }
+
+    pts.sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lower = [];
+    for (let i = 0; i < pts.length; i++) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pts[i]) <= 0) lower.pop();
+      lower.push(pts[i]);
+    }
+    const upper = [];
+    for (let i = pts.length - 1; i >= 0; i--) {
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pts[i]) <= 0) upper.pop();
+      upper.push(pts[i]);
+    }
+    upper.pop();
+    lower.pop();
+    const hull = lower.concat(upper);
+    if (hull.length < 3) return computePaddedHull([pts[0], pts[pts.length - 1]], pad);
+
+    // Outward radial offset around hull centroid so boundary encloses all pipes/nodes cleanly
+    let cx = 0, cy = 0;
+    for (let i = 0; i < hull.length; i++) { cx += hull[i].x; cy += hull[i].y; }
+    cx /= hull.length; cy /= hull.length;
+    return hull.map((p) => {
+      const dx = p.x - cx, dy = p.y - cy;
+      const d = Math.hypot(dx, dy) || 1;
+      return { x: Number((p.x + (dx / d) * pad).toFixed(2)), y: Number((p.y + (dy / d) * pad).toFixed(2)) };
+    });
+  }
+
+  function polygonCentroid(poly) {
+    if (!Array.isArray(poly) || !poly.length) return { x: 0, y: 0 };
+    let cx = 0, cy = 0;
+    for (let i = 0; i < poly.length; i++) { cx += poly[i].x; cy += poly[i].y; }
+    return { x: Number((cx / poly.length).toFixed(2)), y: Number((cy / poly.length).toFixed(2)) };
+  }
+
   // TIN-like / Inverse-Distance Weighted Spot-Level GL Interpolation
   function interpolateGL(x, y, spots, fallbackGl = 100) {
     if (!Array.isArray(spots) || spots.length === 0) return fallbackGl;
@@ -339,6 +405,8 @@
     polylineCrossesSeg,
     pointInPolygon,
     polygonArea,
+    computePaddedHull,
+    polygonCentroid,
     interpolateGL,
     SpatialViewportIndex,
     findGraphBridges,

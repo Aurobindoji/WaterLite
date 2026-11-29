@@ -1,0 +1,531 @@
+/**
+ * WaterLite v3.1 — Multi-Layer 60 FPS CAD/GIS Canvas Renderer
+ * Layer 0 (Cached Offscreen Scene): Basemap / Grid, Boundaries, OZ & DMA Polygons, Roads/Barriers,
+ *   Batched LOD Pipes & Arrows, LOD Nodes, Spot Levels.
+ * Layer 1 (Live 60 FPS Overlay): Photoshop Marching-Ants Lasso Selection (drawing + persisted),
+ *   Continuous Pipe Chaining Snap + Rubber-Band + Live Distance, Polyline Preview, Active Reticle.
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.CanvasRenderer = api;
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (root) {
+  'use strict';
+
+  function S() { return root.WL.State.store; }
+  function Sp() { return root.WL.Spatial; }
+  function Vp() { return root.WL.Viewport; }
+  function Zo() { return root.WL.ZoneOverlay; }
+
+  function pipeColorFor(l, lr, viewMode, isSewer) {
+    if (l.status === 'closed') return '#94a3b8';
+    if (viewMode === 'layout') return '#334155';
+    if (viewMode === 'zones') return l.zoneColor || '#0284c7';
+    if (l.type === 'pump') return '#ea580c';
+    if (l.type === 'valve') return '#db2777';
+    if (isSewer) {
+      if (lr && lr.depthRatio != null) {
+        if (lr.depthRatio > 0.85) return '#dc2626';
+        if (lr.depthRatio > 0.65) return '#d97706';
+        return '#16a34a';
+      }
+      const d = l.diameter || 200;
+      return d <= 200 ? '#0284c7' : d <= 300 ? '#16a34a' : d <= 450 ? '#d97706' : '#dc2626';
+    }
+    if (lr && lr.active) {
+      if (lr.velocity > 3.0) return '#dc2626';
+      if (lr.velocity < 0.3) return '#f59e0b';
+      return '#16a34a';
+    }
+    const d = l.diameter || 110;
+    return d <= 110 ? '#38bdf8' : d <= 160 ? '#10b981' : d <= 250 ? '#f59e0b' : '#ef4444';
+  }
+
+  function nodeColorFor(n, nr, viewMode, isSewer) {
+    if (n.type !== 'junction') return isSewer ? '#9333ea' : '#0284c7';
+    if (viewMode === 'layout') return '#475569';
+    if (viewMode === 'zones') return n.zoneColor || '#0284c7';
+    if (!isSewer && nr && nr.connected) {
+      if (nr.pressure < 0) return '#dc2626';
+      if (nr.pressure < 17) return '#f59e0b';
+      if (nr.pressure > 35) return '#9333ea';
+      return '#16a34a';
+    }
+    return '#16a34a';
+  }
+
+  /**
+   * Photoshop-style dual-stroke marching ants path (crisp white base + animated dark dashes!)
+   */
+  function drawMarchingAnts(ctx, screenPts, closePath, fillRgba, antsOffset) {
+    if (!screenPts || screenPts.length < 2) return;
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < screenPts.length; i++) {
+      if (i === 0) ctx.moveTo(screenPts[i].x, screenPts[i].y);
+      else ctx.lineTo(screenPts[i].x, screenPts[i].y);
+    }
+    if (closePath && screenPts.length >= 3) ctx.closePath();
+
+    if (fillRgba && closePath && screenPts.length >= 3) {
+      ctx.fillStyle = fillRgba;
+      ctx.fill();
+    }
+
+    // Crisp white under-stroke
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([]);
+    ctx.stroke();
+
+    // Animated marching dark-indigo/black dashes (Photoshop selection look!)
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([6, 6]);
+    ctx.lineDashOffset = -antsOffset;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  /**
+   * Layer 0: Render static scene onto backing canvas
+   */
+  function drawScene(c, w, h, spatialIdx) {
+    const st = S();
+    const net = st.network;
+    const isDark = st.theme === 'dark';
+    const isSewer = st.module === 'sewer';
+    const w2s = Vp().worldToScreen;
+
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = isDark ? '#0f172a' : '#f8fafc';
+    c.fillRect(0, 0, w, h);
+
+    // 0. CAD Dot Grid OR Live Basemap Tiles
+    if (!st.display.bgMap || st.display.bgMap === 'none') {
+      const rawStep = 50 * (st.view.zoom || 1);
+      // Adapt grid spacing smoothly across 0.2% – 10,000% zoom!
+      let step = rawStep;
+      while (step < 18) step *= 2;
+      while (step > 90) step *= 0.5;
+      c.fillStyle = isDark ? '#1e293b' : '#cbd5e1';
+      const ox = ((st.view.x % step) + step) % step;
+      const oy = ((st.view.y % step) + step) % step;
+      for (let x = ox; x < w; x += step) {
+        for (let y = oy; y < h; y += step) c.fillRect(x, y, 1.5, 1.5);
+      }
+    } else {
+      Vp().drawBasemap(c, w, h);
+    }
+
+    if (!net) return;
+    const tl = Vp().screenToWorld(0, 0);
+    const br = Vp().screenToWorld(w, h);
+    const padW = 40 / Math.max(0.002, st.view.zoom || 1);
+    const vis = spatialIdx.queryViewport(tl.x - padW, tl.y - padW, br.x + padW, br.y + padW);
+    const nodeMap = spatialIdx.nodeMap;
+
+    // 1. Project Boundaries, Ward Polygons & Manual Zone Loops
+    const drawPoly = (poly, stroke, fill, label) => {
+      const pts = poly.points || [];
+      if (pts.length < 3) return;
+      c.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const s = w2s(pts[i].x, pts[i].y);
+        if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+      }
+      c.closePath();
+      c.fillStyle = fill; c.fill();
+      c.strokeStyle = stroke; c.lineWidth = 2; c.stroke();
+      if (label) {
+        const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+        const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+        const sc = w2s(cx, cy);
+        c.fillStyle = stroke; c.font = 'bold 11px Segoe UI';
+        c.fillText(label, sc.x - 24, sc.y);
+      }
+    };
+    (net.boundaries || []).forEach((b) => drawPoly(b, '#64748b', 'rgba(100,116,139,0.06)', b.name));
+    (net.wardsPoly || []).forEach((wp) => drawPoly(wp, '#16a34a', 'rgba(22,163,74,0.08)', `${wp.name} (${wp.pop || 0})`));
+    (net.zonePolys || []).forEach((zp) => drawPoly(zp, '#ad1457', 'rgba(173,20,87,0.08)', zp.name || 'Zone Loop'));
+
+    // 2. Operational Zoning (OZ) & DMA Boundary Polygons + Closed Valves
+    if (Zo()) Zo().drawZoneBoundaries(c, w2s, st);
+
+    // 3. Drawn Road Centrelines
+    (net.roads || []).forEach((rd) => {
+      const pts = rd.points || [];
+      if (pts.length < 2) return;
+      c.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const s = w2s(pts[i].x, pts[i].y);
+        if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+      }
+      c.strokeStyle = '#94a3b8'; c.lineWidth = 5; c.lineCap = 'round';
+      c.setLineDash([6, 4]); c.stroke(); c.setLineDash([]);
+    });
+
+    // 4. Barriers, Crossings & Near-Gap Red Warnings
+    (net.barriers || []).forEach((brObj) => {
+      const pts = brObj.points || [];
+      if (pts.length < 2) return;
+      c.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const s = w2s(pts[i].x, pts[i].y);
+        if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+      }
+      c.strokeStyle = '#dc2626'; c.lineWidth = 4; c.setLineDash([8, 4]); c.stroke(); c.setLineDash([]);
+    });
+    (net.crossings || []).forEach((cr) => {
+      const pts = cr.points || [];
+      if (pts.length < 2) return;
+      const p1 = w2s(pts[0].x, pts[0].y), p2 = w2s(pts[1].x, pts[1].y);
+      c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
+      c.strokeStyle = '#7c3aed'; c.lineWidth = 5; c.stroke();
+    });
+    const nearGaps = (st.zoning && st.zoning.nearGaps) || [];
+    for (let i = 0; i < nearGaps.length; i++) {
+      const g = nearGaps[i];
+      const p1 = w2s(g.a.x, g.a.y), p2 = w2s(g.b.x, g.b.y);
+      c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
+      c.strokeStyle = '#ef4444'; c.lineWidth = 2; c.setLineDash([4, 4]); c.stroke(); c.setLineDash([]);
+    }
+
+    // 5. Pipes / Conduits + Arrows + Labels (Smart Batched LOD for 10k-50k networks!)
+    const res = st.results;
+    const satHalo = st.display.bgMap === 'esri_sat' || st.display.bgMap === 'gmap_sat' || st.display.bgMap === 'gmap_hybrid';
+    const denseNet = vis.links.length > 600;
+    const multiLinks = st.multiSelectedLinks || new Set();
+
+    if (denseNet) {
+      const byCol = new Map();
+      const selBatch = [];
+      for (let i = 0; i < vis.links.length; i++) {
+        const l = vis.links[i];
+        const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+        if (!a || !b) continue;
+        const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
+        if ((st.selected && st.selected.kind === 'link' && st.selected.id === l.id) || multiLinks.has(l.id)) {
+          selBatch.push(pts);
+        }
+        const lr = res && res.linkResults ? res.linkResults[l.id] : null;
+        const col = pipeColorFor(l, lr, st.viewMode, isSewer);
+        let arr = byCol.get(col);
+        if (!arr) { arr = []; byCol.set(col, arr); }
+        arr.push(pts);
+      }
+      if (satHalo) {
+        c.beginPath();
+        byCol.forEach((list) => {
+          for (let i = 0; i < list.length; i++) {
+            const pts = list[i];
+            const p0 = w2s(pts[0].x, pts[0].y);
+            c.moveTo(p0.x, p0.y);
+            for (let j = 1; j < pts.length; j++) { const pj = w2s(pts[j].x, pts[j].y); c.lineTo(pj.x, pj.y); }
+          }
+        });
+        c.strokeStyle = 'rgba(255,255,255,0.65)';
+        c.lineWidth = Math.max(2.6, 3.0 * st.display.pipeWidthMult);
+        c.stroke();
+      }
+      byCol.forEach((list, col) => {
+        c.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const pts = list[i];
+          const p0 = w2s(pts[0].x, pts[0].y);
+          c.moveTo(p0.x, p0.y);
+          for (let j = 1; j < pts.length; j++) {
+            const pj = w2s(pts[j].x, pts[j].y);
+            c.lineTo(pj.x, pj.y);
+          }
+        }
+        c.strokeStyle = col;
+        c.lineWidth = Math.max(1.3, 1.7 * st.display.pipeWidthMult);
+        c.stroke();
+      });
+      if (selBatch.length) {
+        c.beginPath();
+        for (let i = 0; i < selBatch.length; i++) {
+          const pts = selBatch[i];
+          const p0 = w2s(pts[0].x, pts[0].y);
+          c.moveTo(p0.x, p0.y);
+          for (let j = 1; j < pts.length; j++) { const pj = w2s(pts[j].x, pts[j].y); c.lineTo(pj.x, pj.y); }
+        }
+        c.strokeStyle = '#facc15';
+        c.lineWidth = Math.max(3.6, 4.2 * st.display.pipeWidthMult);
+        c.stroke();
+      }
+    } else {
+      for (let i = 0; i < vis.links.length; i++) {
+        const l = vis.links[i];
+        const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+        if (!a || !b) continue;
+        const lr = res && res.linkResults ? res.linkResults[l.id] : null;
+        const col = pipeColorFor(l, lr, st.viewMode, isSewer);
+        const isSel = (st.selected && st.selected.kind === 'link' && st.selected.id === l.id) || multiLinks.has(l.id);
+        const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]).map((p) => w2s(p.x, p.y));
+
+        const drawPath = () => {
+          c.beginPath();
+          for (let j = 0; j < pts.length; j++) { if (j === 0) c.moveTo(pts[j].x, pts[j].y); else c.lineTo(pts[j].x, pts[j].y); }
+        };
+        if (satHalo || isSel) {
+          drawPath();
+          c.strokeStyle = isSel ? '#facc15' : 'rgba(255,255,255,0.85)';
+          c.lineWidth = (isSel ? 7 : 5.5) * st.display.pipeWidthMult;
+          c.stroke();
+        }
+        drawPath();
+        c.strokeStyle = col;
+        c.lineWidth = Math.max(2, (l.diameter >= 250 ? 4.2 : 2.8) * st.display.pipeWidthMult);
+        if (l.status === 'closed') c.setLineDash([5, 4]);
+        c.stroke();
+        c.setLineDash([]);
+
+        const p1 = pts[0], p2 = pts[pts.length - 1];
+        const mx = (p1.x + p2.x) * 0.5, my = (p1.y + p2.y) * 0.5;
+        if (st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && Math.hypot(p2.x - p1.x, p2.y - p1.y) > 22) {
+          const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) + (lr.flowLps < 0 ? Math.PI : 0);
+          c.save(); c.translate(mx, my); c.rotate(ang);
+          c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, -4); c.lineTo(-2, 0); c.lineTo(-4, 4); c.closePath();
+          c.fillStyle = isDark || satHalo ? '#fff' : '#0f172a'; c.fill();
+          c.restore();
+        }
+        if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
+          c.fillStyle = isDark || satHalo ? '#f8fafc' : '#0f172a';
+          c.font = '10px Segoe UI';
+          const txt = `${l.label} Ø${l.diameter || 150}${lr && lr.velocity != null ? ` • ${lr.velocity.toFixed(1)}m/s` : ''}`;
+          c.fillText(txt, mx + 4, my - 4);
+        }
+      }
+    }
+
+    // 6. Nodes (Smart LOD: shrink/hide dense junctions when zoomed out; ALWAYS show OHT/STP & selected!)
+    const denseNodes = vis.nodes.length > 500;
+    const hideJunctionDots = vis.nodes.length > 1500 && st.view.zoom < 0.45;
+    for (let i = 0; i < vis.nodes.length; i++) {
+      const n = vis.nodes[i];
+      const isSel = (st.selected && st.selected.kind === 'node' && st.selected.id === n.id) || st.multiSelected.has(n.id);
+      if (n.type === 'junction' && hideJunctionDots && !isSel) continue;
+      const p = w2s(n.x, n.y);
+      const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
+      const col = nodeColorFor(n, nr, st.viewMode, isSewer);
+
+      if (n.type === 'junction') {
+        if (denseNodes && !isSel) {
+          c.fillStyle = col;
+          c.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+        } else {
+          c.beginPath();
+          c.arc(p.x, p.y, isSel ? 6.5 : 4.8, 0, Math.PI * 2);
+          c.fillStyle = isSel ? '#facc15' : col; c.fill();
+          c.strokeStyle = isSel ? '#0f172a' : '#ffffff'; c.lineWidth = isSel ? 2.2 : 1.5; c.stroke();
+        }
+      } else if (n.type === 'tank') {
+        c.beginPath();
+        c.rect(p.x - 8, p.y - 8, 16, 16);
+        c.fillStyle = '#0284c7'; c.fill();
+        c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
+      } else {
+        c.beginPath();
+        c.moveTo(p.x - 9, p.y - 6); c.lineTo(p.x + 9, p.y - 6); c.lineTo(p.x + 6, p.y + 7); c.lineTo(p.x - 6, p.y + 7); c.closePath();
+        c.fillStyle = isSewer ? '#9333ea' : '#0369a1'; c.fill();
+        c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
+      }
+
+      if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.4 && vis.nodes.length < 400))) {
+        c.fillStyle = isDark || satHalo ? '#f8fafc' : '#0f172a';
+        c.font = n.type === 'junction' ? '10px Segoe UI' : 'bold 11px Segoe UI';
+        const pTxt = !isSewer && nr && nr.pressure != null ? ` (${nr.pressure.toFixed(1)}m)` : (isSewer && n.il != null ? ` IL:${n.il.toFixed(1)}` : '');
+        c.fillText(`${n.label}${pTxt}`, p.x + 8, p.y - 6);
+      }
+    }
+
+    // 7. Spot Levels (GL)
+    const spots = net.spots || [];
+    for (let i = 0; i < spots.length; i++) {
+      const sp = spots[i];
+      const p = w2s(sp.x, sp.y);
+      const isSel = st.selected && st.selected.kind === 'spot' && st.selected.id === sp.id;
+      if (isSel) {
+        c.beginPath(); c.arc(p.x, p.y, 7.5, 0, Math.PI * 2);
+        c.strokeStyle = '#facc15'; c.lineWidth = 2.5; c.stroke();
+      }
+      c.fillStyle = '#0d9488';
+      c.beginPath(); c.arc(p.x, p.y, isSel ? 4.5 : 3.5, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.stroke();
+      c.fillStyle = isDark || satHalo ? '#5eead4' : '#0f766e';
+      c.font = 'bold 10px Consolas';
+      c.fillText(`GL ${Number(sp.gl).toFixed(2)}`, p.x + 7, p.y + 3);
+    }
+  }
+
+  /**
+   * Layer 1: Live 60 FPS Overlay (Photoshop Marching Ants + Pipe Chaining Snap/Rubber-Band + Reticle)
+   */
+  function drawOverlay(ctx, spatialIdx, overlayState) {
+    const st = S();
+    const net = st.network;
+    const w2s = Vp().worldToScreen;
+    const { mouseWorld, mouseInCanvas, snapNode, antsOffset } = overlayState;
+    const nodeMap = spatialIdx.nodeMap;
+
+    // 1. Persisted Photoshop Marching-Ants Lasso Selection Polygon!
+    if (Array.isArray(st.lassoSelectionPoly) && st.lassoSelectionPoly.length >= 3) {
+      const sp = st.lassoSelectionPoly.map((pt) => w2s(pt.x, pt.y));
+      drawMarchingAnts(ctx, sp, true, 'rgba(56, 189, 248, 0.14)', antsOffset);
+    }
+
+    const isPolyTool = ['lasso', 'ward', 'boundary', 'zonePoly'].includes(st.tool);
+    const isLineTool = ['road', 'barrier', 'crossing'].includes(st.tool);
+    const isLinkTool = ['pipe', 'connect', 'pump', 'valve'].includes(st.tool);
+    const toolColor = (st.tool === 'barrier' || st.tool === 'delete') ? '#ef4444'
+      : st.tool === 'ward' ? '#22c55e'
+      : st.tool === 'crossing' ? '#a855f7'
+      : st.tool === 'zonePoly' ? '#ec4899'
+      : '#38bdf8';
+
+    // 2. Active Drawing Polyline / Polygon / Photoshop Lasso (in progress!)
+    if (st.pendingPts && st.pendingPts.length) {
+      const screenPts = st.pendingPts.map((pt) => w2s(pt.x, pt.y));
+      const curScr = mouseInCanvas ? w2s(mouseWorld.x, mouseWorld.y) : null;
+
+      if (st.tool === 'lasso') {
+        const previewPts = curScr ? screenPts.concat([curScr]) : screenPts;
+        drawMarchingAnts(ctx, previewPts, previewPts.length >= 3, 'rgba(56, 189, 248, 0.15)', antsOffset);
+      } else {
+        if (isPolyTool && screenPts.length >= 2) {
+          ctx.beginPath();
+          screenPts.forEach((s, i) => { if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
+          if (curScr) ctx.lineTo(curScr.x, curScr.y);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+          ctx.fill();
+        }
+        ctx.beginPath();
+        screenPts.forEach((s, i) => { if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });
+        ctx.strokeStyle = toolColor;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+
+        if (curScr) {
+          const lastS = screenPts[screenPts.length - 1];
+          ctx.beginPath();
+          ctx.moveTo(lastS.x, lastS.y);
+          ctx.lineTo(curScr.x, curScr.y);
+          if (isPolyTool && screenPts.length >= 2) ctx.lineTo(screenPts[0].x, screenPts[0].y);
+          ctx.strokeStyle = toolColor;
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([3, 4]);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+
+      // Vertex handles (yellow start ring — click it to close polygon!)
+      for (let idx = 0; idx < screenPts.length; idx++) {
+        const s = screenPts[idx];
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, idx === 0 ? 5 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = idx === 0 ? '#facc15' : toolColor;
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+    }
+
+    // 3. Continuous Pipe / Pump / Valve Chaining Snap + Live Dotted Rubber-Band
+    if (isLinkTool && mouseInCanvas) {
+      const fromNd = st.pendingFrom ? (nodeMap.get(st.pendingFrom) || (net && (net.nodes || []).find((n) => n.id === st.pendingFrom))) : null;
+
+      if (fromNd) {
+        const pA = w2s(fromNd.x, fromNd.y);
+        const targetW = snapNode && snapNode.id !== fromNd.id ? { x: snapNode.x, y: snapNode.y } : mouseWorld;
+        const pB = w2s(targetW.x, targetW.y);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(pA.x, pA.y);
+        ctx.lineTo(pB.x, pB.y);
+        ctx.strokeStyle = snapNode && snapNode.id !== fromNd.id ? '#facc15' : '#38bdf8';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Chain anchor highlight ring
+        ctx.beginPath();
+        ctx.arc(pA.x, pA.y, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.30)';
+        ctx.fill();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        // Live distance badge
+        const distM = Math.round(Sp().dist2D(fromNd.x, fromNd.y, targetW.x, targetW.y));
+        if (distM > 0) {
+          const mx = (pA.x + pB.x) * 0.5, my = (pA.y + pB.y) * 0.5;
+          const lbl = `${distM} m`;
+          ctx.font = 'bold 10.5px Consolas, monospace';
+          const tw = ctx.measureText(lbl).width + 10;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+          ctx.fillRect(mx - tw / 2, my - 17, tw, 16);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(lbl, mx - tw / 2 + 5, my - 5);
+        }
+        ctx.restore();
+      }
+
+      if (snapNode) {
+        const sp = w2s(snapNode.x, snapNode.y);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 10, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.fill();
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+
+        const isSameEnd = fromNd && snapNode.id === fromNd.id;
+        const sLbl = isSameEnd ? `FINISH: ${snapNode.label}` : `SNAP: ${snapNode.label}`;
+        ctx.font = 'bold 10px Segoe UI';
+        const sw = ctx.measureText(sLbl).width + 10;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(sp.x + 12, sp.y - 16, sw, 16);
+        ctx.fillStyle = isSameEnd ? '#38bdf8' : '#facc15';
+        ctx.fillText(sLbl, sp.x + 17, sp.y - 4);
+        ctx.restore();
+      }
+    }
+
+    // 4. Active-Tool Crisp Cursor Reticle
+    if (st.tool !== 'select' && mouseInCanvas) {
+      const cs = w2s(mouseWorld.x, mouseWorld.y);
+      ctx.save();
+      ctx.strokeStyle = toolColor;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cs.x, cs.y, 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cs.x - 14, cs.y); ctx.lineTo(cs.x - 5, cs.y);
+      ctx.moveTo(cs.x + 5, cs.y);  ctx.lineTo(cs.x + 14, cs.y);
+      ctx.moveTo(cs.x, cs.y - 14); ctx.lineTo(cs.x, cs.y - 5);
+      ctx.moveTo(cs.x, cs.y + 5);  ctx.lineTo(cs.x, cs.y + 14);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  return {
+    drawScene,
+    drawOverlay,
+    drawMarchingAnts
+  };
+});

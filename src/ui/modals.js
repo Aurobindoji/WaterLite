@@ -40,17 +40,20 @@
         {
           label: 'Apply Georef', cls: 'btn-primary',
           onClick: () => {
-            st.network.georef = Object.assign({}, g, {
+            const nextGeo = Object.assign({}, st.network.geo || g, {
               enabled: true,
               zone: Number(body.querySelector('#mgZone').value) || 44,
               anchorLat: Number(body.querySelector('#mgLat').value) || 25.3176,
               anchorLng: Number(body.querySelector('#mgLng').value) || 82.9739
             });
+            st.network.georef = nextGeo;
+            st.network.geo = nextGeo;
             st.display.customMapUrl = body.querySelector('#mgCustomUrl').value.trim();
             if (st.display.customMapUrl) {
               st.display.bgMap = 'custom';
               const sel = document.getElementById('bgMapSelect'); if (sel) sel.value = 'custom';
             }
+            if (root.WL.Viewport && root.WL.Viewport.clearTileCache) root.WL.Viewport.clearTileCache();
             root.WL.UI.closeModal();
             root.WL.Canvas.render();
             root.WL.UI.toast('Georeferencing updated');

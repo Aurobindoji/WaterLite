@@ -55,6 +55,15 @@
       }
       if (estDepth > maxEstDepth) maxEstDepth = estDepth;
       const subQ = slice.reduce((s, m) => s + Math.max(0.05, num(m.demand, 0.5)), 0);
+      const hull = Spatial && Spatial.computePaddedHull ? Spatial.computePaddedHull(slice, 18) : [];
+      const labelPt = Spatial && Spatial.polygonCentroid ? Spatial.polygonCentroid(hull) : { x: lowMh.x, y: lowMh.y };
+      const areaHa = Spatial && Spatial.polygonArea ? Number(Math.max(0.1, Spatial.polygonArea(hull) / 10000).toFixed(2)) : 0;
+      const whyHi = needsPs
+        ? `ग्रैविटी सीवर की गहराई अधिकतम सीमा (${maxDepthM.toFixed(1)} m) से अधिक जा रही थी — इसलिए ${lowMh.label} पर Pumping Station (SPS) के साथ अलग सब-ज़ोन बनाया गया (संशोधित गहराई ${estDepth.toFixed(2)} m)`
+        : `ज़मीन की प्राकृतिक ढलान के अनुसार सीधे ${stp.label} (STP) तक ग्रैविटी प्रवाह — अधिकतम गहराई ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
+      const whyEn = needsPs
+        ? `Gravity depth exceeded max limit (${maxDepthM.toFixed(1)} m) — separated into a Pumping Station (SPS) sub-zone at ${lowMh.label} (controlled depth ${estDepth.toFixed(2)} m)`
+        : `Drains by natural ground slope directly to ${stp.label} (STP) by gravity — max depth ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
       subzones.push({
         zoneId: zId,
         color: col,
@@ -62,7 +71,13 @@
         outfallNode: needsPs ? lowMh.label : stp.label,
         manholes: slice.length,
         flowLps: Number(subQ.toFixed(2)),
-        maxDepthM: Number(estDepth.toFixed(2))
+        maxDepthM: Number(estDepth.toFixed(2)),
+        minGl: Number(num(lowMh.elevation, 100).toFixed(2)),
+        maxGl: Number(num(highMh.elevation, 100).toFixed(2)),
+        areaHa,
+        hull,
+        labelPt,
+        why: { hi: whyHi, en: whyEn, tags: [needsPs ? 'Depth-Trigger SPS' : 'Gravity Basin'] }
       });
     }
 

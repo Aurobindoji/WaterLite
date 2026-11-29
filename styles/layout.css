@@ -203,6 +203,60 @@ table.wl-tbl input, table.wl-tbl select { padding: 2px 4px; font-size: 10.5px; }
   background: rgba(15, 23, 42, 0.9); color: #fff; font-size: 11px;
   padding: 3px 8px; border-radius: 5px; white-space: nowrap;
 }
+/* Photoshop-Style Lasso Selection Floating Action Bar */
+.selection-bar {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 65;
+  display: flex; align-items: center; gap: 8px;
+  background: var(--surface); color: var(--text);
+  border: 1.5px solid var(--accent); border-radius: 999px;
+  padding: 5px 12px; font-size: 11.5px; box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+}
+.sel-bar-count { font-weight: 600; white-space: nowrap; }
+
+/* PravaahForge-Style Rich Zone / DMA Rationale Hover Tooltip */
+.zone-tooltip {
+  position: fixed; pointer-events: none; z-index: 145;
+  max-width: 345px; min-width: 220px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 9px;
+  padding: 9px 11px; font-size: 11.5px; line-height: 1.42;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.24);
+  backdrop-filter: blur(8px);
+}
+.zt-head {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 5px;
+  font-size: 12.5px; color: var(--text);
+}
+.zt-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.zt-pill {
+  font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent);
+}
+.zt-meta { margin-left: auto; font-size: 10.5px; color: var(--text-dim); font-family: var(--mono); }
+.zt-why {
+  background: var(--surface-2); border-left: 3px solid var(--accent);
+  border-radius: 5px; padding: 5px 7px; margin-bottom: 6px;
+  font-size: 11px; color: var(--text);
+}
+.zt-dma-why {
+  background: var(--accent-soft); border-radius: 5px; padding: 4px 7px;
+  margin-bottom: 6px; font-size: 10.5px; color: var(--text);
+}
+.zt-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 8px;
+  font-size: 10.5px;
+}
+.zt-grid div {
+  display: flex; justify-content: space-between; gap: 6px;
+  border-bottom: 1px dashed var(--border-soft); padding-bottom: 2px;
+}
+.zt-grid span { color: var(--text-dim); }
+.zt-grid b { color: var(--text); font-family: var(--mono); }
+.zt-warn {
+  margin-top: 6px; padding: 4px 7px; border-radius: 5px;
+  background: var(--warn-soft); color: var(--warn); font-size: 10.5px; font-weight: 600;
+}
 .toast-bar {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
   background: #0f172a; color: #fff; padding: 7px 14px; border-radius: 8px;

@@ -170,7 +170,10 @@
     tool: 'select',
     selected: null,
     multiSelected: new Set(),
+    multiSelectedLinks: new Set(),
+    lassoSelectionPoly: null,
     hovered: null,
+    hoveredZone: null,
 
     projectName: 'sample_town_water',
     network: null, // { name, formula, gridMeters, nodes[], links[], roads[], boundaries[], wardsPoly[], spots[], barriers[], crossings[], zonePolys[], georef, settings }
