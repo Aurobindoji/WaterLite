@@ -1,0 +1,557 @@
+/**
+ * WaterLite v3.0 — Left Workbench Sidebar Tabs 1 to 4
+ * Tab 1: Project | Tab 2: Network & Repair | Tab 3: Population (6-Method + Wards + Chart) | Tab 4: Zoning (Water OZ/DMA & Sewer Multi-Option)
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.Tabs14 = api;
+})(typeof self !== 'undefined' ? self : this, function (root) {
+  'use strict';
+
+  const S = () => root.WL.State.store;
+  const esc = (s) => root.WL.Spatial.escHtml(s);
+
+  // =========================================================================
+  // TAB 1: PROJECT (Save/Open, Samples, DXF/INP/KML Import, Selective Map Export)
+  // =========================================================================
+  function renderTabProject(host, ctxApi) {
+    const st = S();
+    const isHi = st.lang === 'hi';
+    const saved = root.WL.State.listSavedProjects();
+    const savedOpts = Object.keys(saved).map((k) => `<option value="${esc(k)}">${esc(k)} (${saved[k].module})</option>`).join('');
+
+    host.innerHTML = `
+      <div class="card">
+        <div class="card-head"><span>📁 ${isHi ? 'प्रोजेक्ट प्रबंधन' : 'Project Management'}</span></div>
+        <div class="field">
+          <span>${isHi ? 'प्रोजेक्ट नाम' : 'Project Name'}</span>
+          <input id="t1ProjName" type="text" value="${esc(st.projectName)}" />
+        </div>
+        <div class="field-row">
+          <button id="t1SaveBtn" class="btn-primary">💾 ${isHi ? 'सेव करें' : 'Save'}</button>
+          <button id="t1NewBtn" class="btn">📄 ${isHi ? 'नया खाली' : 'New Empty'}</button>
+          <button id="t1ExportJsonBtn" class="btn-sm adv-only">⬇ JSON</button>
+          <button id="t1ImportJsonBtn" class="btn-sm adv-only">⬆ JSON</button>
+        </div>
+        <div class="field">
+          <span>${isHi ? 'सेव किए गए प्रोजेक्ट' : 'Saved Projects'}</span>
+          <div class="field-row">
+            <select id="t1SavedSel" style="flex:1"><option value="">— ${isHi ? 'प्रोजेक्ट चुनें' : 'Select Project'} —</option>${savedOpts}</select>
+            <button id="t1OpenSavedBtn" class="btn-sm">${isHi ? 'खोलें' : 'Open'}</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>⚡ ${isHi ? 'तैयार सैंपल लोड करें (1 क्लिक)' : 'Load Ready CPHEEO Samples'}</span></div>
+        <div class="tool-grid">
+          <button id="t1SampWater1" class="btn-sm">💧 ${isHi ? 'पेयजल ग्रैविटी टाउन' : 'Water Gravity Town'}</button>
+          <button id="t1SampWater2" class="btn-sm">🏗️ ${isHi ? 'पम्प + OHT डबल ज़ोन' : 'Pumped CWR + OHT'}</button>
+          <button id="t1SampSewer" class="btn-sm">🚰 ${isHi ? 'ग्रैविटी सीवर ट्रंक' : 'Gravity Sewer Trunk'}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>📥 ${isHi ? 'CAD / GIS इम्पोर्ट व मैप एक्सपोर्ट' : 'CAD / GIS Import & Map Export'}</span></div>
+        <div class="tool-grid">
+          <button id="t1DxfBtn" class="btn-primary">📐 ${isHi ? 'AutoCAD DXF स्टूडियो…' : 'AutoCAD DXF Studio…'}</button>
+          <button id="t1InpBtn" class="btn">💧 ${isHi ? 'EPANET .INP खोलें…' : 'Open EPANET .INP…'}</button>
+          <button id="t1KmlInBtn" class="btn">🌍 ${isHi ? 'KML / KMZ खोलें…' : 'Open KML / KMZ…'}</button>
+          <button id="t1KmlOutBtn" class="btn">🗺️ ${isHi ? 'मैप एक्सपोर्ट (11-फ़ोल्डर KML/KMZ)…' : 'Export Map (11-Folder KML/KMZ)…'}</button>
+        </div>
+      </div>`;
+
+    host.querySelector('#t1ProjName').addEventListener('input', (e) => { st.projectName = e.target.value; ctxApi.updateHeader(); });
+    host.querySelector('#t1SaveBtn').addEventListener('click', () => {
+      const nm = root.WL.State.saveCurrentProject(host.querySelector('#t1ProjName').value);
+      root.WL.UI.toast(isHi ? `प्रोजेक्ट "${nm}" सेव हुआ!` : `Saved project "${nm}"!`);
+      ctxApi.renderActiveTab();
+    });
+    host.querySelector('#t1NewBtn').addEventListener('click', () => ctxApi.newEmptyProject());
+    host.querySelector('#t1OpenSavedBtn').addEventListener('click', () => {
+      const k = host.querySelector('#t1SavedSel').value;
+      if (k && root.WL.State.loadSavedProject(k)) {
+        root.WL.UI.toast(`Opened "${k}"`);
+        ctxApi.fullRefresh(true);
+      }
+    });
+    host.querySelector('#t1ExportJsonBtn').addEventListener('click', () => {
+      root.WL.UI.downloadText(JSON.stringify(st.network, null, 2), `${root.WL.UI.safeSlug(st.projectName)}.json`, 'application/json');
+    });
+    host.querySelector('#t1ImportJsonBtn').addEventListener('click', () => document.getElementById('fileJsonOpen').click());
+    host.querySelector('#t1SampWater1').addEventListener('click', () => ctxApi.loadSample('water_gravity', 'water'));
+    host.querySelector('#t1SampWater2').addEventListener('click', () => ctxApi.loadSample('water_pumped', 'water'));
+    host.querySelector('#t1SampSewer').addEventListener('click', () => ctxApi.loadSample('sewer_trunk', 'sewer'));
+    host.querySelector('#t1DxfBtn').addEventListener('click', () => root.WL.Modals.openDxfStudio(ctxApi));
+    host.querySelector('#t1InpBtn').addEventListener('click', () => document.getElementById('fileInpOpen').click());
+    host.querySelector('#t1KmlInBtn').addEventListener('click', () => document.getElementById('fileKmlOpen').click());
+    host.querySelector('#t1KmlOutBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
+  }
+
+  // =========================================================================
+  // TAB 2: NETWORK (Draw, Roads->Layout, Auto-Join, Repair, Merge/Split/Lasso, Renumber)
+  // =========================================================================
+  function renderTabNetwork(host, ctxApi) {
+    const st = S();
+    const net = st.network || {};
+    const isHi = st.lang === 'hi';
+    const isSewer = st.module === 'sewer';
+    const qa = root.WL.Layout.inspectProblems(net, st.waterCriteria.gapWarnM || 50);
+    st.problems = qa.problems;
+    const totalKm = ((net.links || []).reduce((s, l) => s + root.WL.Spatial.num(l.length, 0), 0) / 1000).toFixed(2);
+
+    const tBtn = (id, lbl) => `<button class="btn-tool${st.tool === id ? ' active' : ''}" data-settool="${id}">${lbl}</button>`;
+
+    // Selected feature inspector
+    let selHtml = `<div style="font-size:11px;color:var(--text-dim)">${isHi ? 'कैनवास पर किसी नोड या पाइप पर क्लिक कर प्रॉपर्टी एडिट करें।' : 'Click any node or pipe on canvas to edit properties.'}</div>`;
+    if (st.selected) {
+      if (st.selected.kind === 'node') {
+        const nd = (net.nodes || []).find((n) => n.id === st.selected.id);
+        if (nd) {
+          selHtml = `<div class="grid-3">
+            <label class="field"><span>Label</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
+            <label class="field"><span>GL (m)</span><input id="selNGl" type="number" step="0.1" value="${nd.elevation ?? 100}" /></label>
+            <label class="field"><span>${isSewer ? 'IL (m)' : 'Demand (L/s)'}</span><input id="selNVal" type="number" step="0.1" value="${isSewer ? (nd.il ?? (nd.elevation - 1)) : (nd.demand ?? 0)}" /></label>
+          </div>`;
+        }
+      } else if (st.selected.kind === 'link') {
+        const lk = (net.links || []).find((l) => l.id === st.selected.id);
+        if (lk) {
+          selHtml = `<div class="grid-3">
+            <label class="field"><span>Label</span><input id="selLLabel" type="text" value="${esc(lk.label)}" /></label>
+            <label class="field"><span>Dia (mm)</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? 150}" /></label>
+            <label class="field"><span>Length (m)</span><input id="selLLen" type="number" step="1" value="${lk.length ?? 50}" /></label>
+          </div>`;
+        }
+      }
+    }
+
+    host.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-l">${isSewer ? 'Manholes' : 'Nodes'}</div><div class="kpi-v">${(net.nodes || []).length}</div></div>
+        <div class="kpi"><div class="kpi-l">${isSewer ? 'Conduits' : 'Pipes'}</div><div class="kpi-v">${(net.links || []).length}</div></div>
+        <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल लंबाई' : 'Length'}</div><div class="kpi-v">${totalKm} km</div></div>
+        <div class="kpi ${qa.problems.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'समस्याएँ' : 'QA Issues'}</div><div class="kpi-v">${qa.problems.length}</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>✏️ ${isHi ? 'नक्शे पर ड्रॉ करें (Draw Tools)' : 'Draw on Map'}</span></div>
+        <div class="tool-grid">
+          ${tBtn('select', '🖱️ Select')}
+          ${tBtn('road', '🛣️ Road')}
+          ${tBtn('junction', isSewer ? '⬤ Manhole' : '⬤ Junction')}
+          ${tBtn('pipe', isSewer ? '╱ Conduit' : '╱ Pipe')}
+          ${tBtn('source', isSewer ? '🏭 STP/Outfall' : '🏗️ OHT/Tank')}
+          ${tBtn('spot', '📍 Spot GL')}
+          ${tBtn('ward', '🏘️ Ward')}
+          ${tBtn('boundary', '⬜ Boundary')}
+          ${!isSewer ? tBtn('pump', '⚙️ Pump') + tBtn('valve', '🔧 PRV/Valve') : ''}
+        </div>
+        <div class="card-head" style="margin-top:4px"><span>🚧 ${isHi ? 'ज़ोनिंग व एडिट टूल्स' : 'Zoning & Repair Tools'}</span></div>
+        <div class="tool-grid">
+          ${tBtn('barrier', '🚧 Barrier')}
+          ${tBtn('crossing', '🌉 Crossing')}
+          ${tBtn('zonePoly', '📐 Zone Loop')}
+          ${tBtn('merge', '🔗 Merge')}
+          ${tBtn('split', '✂️ Split Pipe')}
+          ${tBtn('lasso', '🧹 Lasso Delete')}
+          ${tBtn('delete', '🗑️ Delete')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>🎯 ${isHi ? 'चुना गया तत्व (Inspector)' : 'Selected Element'}</span></div>
+        ${selHtml}
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>🏗️ ${isHi ? 'सड़कों से लेआउट बनाएँ (Roads → Network)' : 'Build Layout from Roads'}</span><span class="badge info">${(net.roads || []).length} Roads • ${(net.spots || []).length} Spots</span></div>
+        <div class="grid-3">
+          <label class="field"><span>GL Source</span>
+            <select id="t2GlMode"><option value="tin">Spot TIN</option><option value="flat">Flat (100m)</option><option value="none">Keep</option></select>
+          </label>
+          <label class="field"><span>${isHi ? 'अंतराल (m)' : 'Spacing (m)'}</span><input id="t2Spacing" type="number" min="0" value="${isSewer ? 30 : 0}" /></label>
+          <label class="field"><span>${isHi ? 'सिरों को जोड़ें (m)' : 'Join Ends (m)'}</span><input id="t2JoinEnds" type="number" min="1" value="5" /></label>
+        </div>
+        <button id="t2BuildLayoutBtn" class="btn-primary">⚡ ${isHi ? 'लेआउट बनाएँ (Make Layout)' : 'Make Layout'}</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>🔧 ${isHi ? 'नेटवर्क रिपेयर व ऑटो-जॉइन' : 'Network Repair & Auto-Join'}</span></div>
+        <div class="field-row">
+          <label style="font-size:11px">${isHi ? 'Auto-Join दूरी (m):' : 'Auto-Join (m):'}</label>
+          <input id="t2AjDist" type="number" min="1" max="500" value="50" style="width:65px" />
+          <button id="t2AjBtn" class="btn-sm">🔗 Auto-Join</button>
+          <button id="t2RepairBtn" class="btn-sm">🔧 Auto-Repair</button>
+          <button id="t2RenumBtn" class="btn-sm">🔢 Renumber</button>
+          <button id="t2ShiftBtn" class="btn-sm adv-only">✥ Shift All</button>
+        </div>
+        ${qa.problems.length ? `<div class="tbl-wrap" style="max-height:110px"><table class="wl-tbl"><tbody>${qa.problems.slice(0, 12).map((p) => `<tr class="clickable" data-zoomx="${p.x ?? ''}" data-zoomy="${p.y ?? ''}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.kind}</span></td><td>${esc(p.msg)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="callout">${isHi ? '✅ नेटवर्क टोपोलॉजी स्वस्थ है — कोई गंभीर समस्या नहीं मिली।' : '✅ Network topology healthy — zero QA errors detected.'}</div>`}
+      </div>`;
+
+    host.querySelectorAll('[data-settool]').forEach((b) => {
+      b.addEventListener('click', () => {
+        st.tool = b.getAttribute('data-settool');
+        st.pendingPts = [];
+        st.pendingFrom = null;
+        renderTabNetwork(host, ctxApi);
+      });
+    });
+
+    // Selected inspector live updates
+    const wireSel = (id, fn) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { fn(el.value); ctxApi.renderCanvasAndDrawer(); }); };
+    if (st.selected && st.selected.kind === 'node') {
+      const nd = (net.nodes || []).find((n) => n.id === st.selected.id);
+      if (nd) {
+        wireSel('#selNLabel', (v) => { nd.label = v; });
+        wireSel('#selNGl', (v) => { nd.elevation = Number(v); });
+        wireSel('#selNVal', (v) => { if (isSewer) nd.il = Number(v); else nd.demand = Number(v); });
+      }
+    } else if (st.selected && st.selected.kind === 'link') {
+      const lk = (net.links || []).find((l) => l.id === st.selected.id);
+      if (lk) {
+        wireSel('#selLLabel', (v) => { lk.label = v; });
+        wireSel('#selLDia', (v) => { lk.diameter = Number(v); });
+        wireSel('#selLLen', (v) => { lk.length = Number(v); });
+      }
+    }
+
+    host.querySelector('#t2BuildLayoutBtn').addEventListener('click', () => {
+      const res = root.WL.Layout.buildLayoutFromRoads(net, {
+        isSewer,
+        glMode: host.querySelector('#t2GlMode').value,
+        spacingM: Number(host.querySelector('#t2Spacing').value),
+        joinEndsM: Number(host.querySelector('#t2JoinEnds').value)
+      });
+      if (!res.ok) { root.WL.UI.toast(res.error); return; }
+      root.WL.State.snapshotNetwork();
+      net.nodes = res.nodes;
+      net.links = res.links;
+      st.stepDone.network = true;
+      root.WL.UI.toast(`Layout built: ${res.nodeCount} nodes, ${res.linkCount} pipes (${res.totalKm} km)`);
+      ctxApi.fullRefresh(true);
+    });
+
+    host.querySelector('#t2AjBtn').addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      const d = Number(host.querySelector('#t2AjDist').value) || 50;
+      const r = root.WL.Layout.autoJoinPipes(net, { maxDistM: d, respectBarriers: true, allowTSnap: true });
+      root.WL.UI.toast(`Auto-Join (${d}m): +${r.joins.length} pipes (${r.skippedByBarrier} barrier-blocked)`);
+      ctxApi.fullRefresh(false);
+    });
+
+    host.querySelector('#t2RepairBtn').addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      const r = root.WL.Layout.autoRepair(net, 5);
+      root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`);
+      ctxApi.fullRefresh(false);
+    });
+
+    host.querySelector('#t2RenumBtn').addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      const r = root.WL.Layout.autoRenumberFromSources(net, isSewer);
+      root.WL.UI.toast(`Renumbered ${r.renumberedNodes} nodes & ${r.renumberedLinks} pipes from sources`);
+      ctxApi.fullRefresh(false);
+    });
+
+    host.querySelector('#t2ShiftBtn').addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      root.WL.Layout.shiftNetwork(net, 25, 0);
+      root.WL.UI.toast('Shifted entire network +25m East');
+      ctxApi.renderCanvasAndDrawer();
+    });
+
+    host.querySelectorAll('[data-zoomx]').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        const zx = Number(tr.getAttribute('data-zoomx')), zy = Number(tr.getAttribute('data-zoomy'));
+        if (Number.isFinite(zx) && Number.isFinite(zy)) root.WL.Canvas.zoomTo(zx, zy, 1.8);
+      });
+    });
+  }
+
+  // =========================================================================
+  // TAB 3: POPULATION (Ward Table Annex 2.7 + ULB Census + 6-Method Radio + SVG Chart + Load Alloc)
+  // =========================================================================
+  function renderTabPopulation(host, ctxApi) {
+    const st = S();
+    const P = root.WL.Population;
+    const pop = st.population;
+    const isHi = st.lang === 'hi';
+    const isSewer = st.module === 'sewer';
+
+    const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
+    const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
+    const pf = P.computeForecast({
+      censusSeries: pop.census,
+      projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+      selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
+      baseYear: pop.baseYear,
+      areaHa: effArea,
+      maxDensityPpha: pop.satDensity,
+      lpcd: pop.lpcd,
+      sewageLpcd: st.sewerCriteria.sewageLpcd,
+      floatingPct: pop.floatingPct,
+      lossPct: st.waterCriteria.lossPct,
+      peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
+      isSewer
+    });
+    pop.lastForecast = pf;
+
+    const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
+    const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
+
+    const wardRows = pop.wards.map((w, idx) => {
+      const c = wm.rows[idx] || {};
+      const opts = Object.values(P.WARD_CHARACTERS).map((ch) => `<option value="${ch.key}" ${ch.key === w.character ? 'selected' : ''}>${esc(isHi ? ch.hi : ch.label)}</option>`).join('');
+      return `<tr data-wi="${idx}">
+        <td><input data-wf="name" type="text" value="${esc(w.name)}" style="width:76px"/></td>
+        <td><select data-wf="character" style="width:90px">${opts}</select></td>
+        <td><input data-wf="pop" type="number" value="${w.pop}" style="width:56px"/></td>
+        <td><input data-wf="areaHa" type="number" value="${w.areaHa}" style="width:40px"/></td>
+        <td>${c.curDensity || 0}</td>
+        <td><button class="btn-tiny" data-wdel="${idx}">×</button></td>
+      </tr>`;
+    }).join('');
+
+    const cenRows = pop.census.map((c, idx) => `<tr data-ci="${idx}">
+      <td><input data-cf="year" type="number" value="${c.year}" style="width:65px"/></td>
+      <td><input data-cf="pop" type="number" value="${c.pop}" style="width:95px"/></td>
+      <td><button class="btn-tiny" data-cdel="${idx}" ${pop.census.length <= 2 ? 'disabled' : ''}>×</button></td>
+    </tr>`).join('');
+
+    const methodRows = pf.methods.map((m) => {
+      const sel = m.key === pf.selectedKey;
+      return `<tr class="clickable${sel ? ' sel' : ''}" data-pm="${m.key}">
+        <td><input type="radio" name="t3m" ${sel ? 'checked' : ''} style="width:auto;margin-right:4px"/><span style="display:inline-block;width:8px;height:8px;background:${m.color};margin-right:4px"></span>${esc(isHi ? m.hi : m.shortName)}${m.key === pf.recommendedKey ? ' <span class="badge ok">Rec</span>' : ''}</td>
+        <td>${m.projectBase.toLocaleString()}</td>
+        <td>${m.projectInter.toLocaleString()}</td>
+        <td><b>${m.projectUlt.toLocaleString()}</b></td>
+        <td>${m.ratioToLast.toFixed(2)}×</td>
+      </tr>`;
+    }).join('');
+
+    const warns = [...pf.warnings, ...wm.advisories];
+
+    host.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi hi"><div class="kpi-l">${isHi ? `अंतिम आबादी (${pf.ultYear})` : `Ult Pop (${pf.ultYear})`}</div><div class="kpi-v">${pf.designPopUlt.toLocaleString()}</div><div class="kpi-s">Base ${pf.designPopBase.toLocaleString()}</div></div>
+        <div class="kpi"><div class="kpi-l">${isSewer ? 'Sewage MLD' : 'Gross MLD'}</div><div class="kpi-v">${stageMld.toFixed(2)} MLD</div><div class="kpi-s">+${pf.floatingPct}% Floating</div></div>
+        <div class="kpi ok"><div class="kpi-l">${isHi ? 'नोडल वितरण' : 'Allocation'}</div><div class="kpi-v">${alloc.junctionCount} J</div><div class="kpi-s">${pop.allocMethod}</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span>🏘️ ${isHi ? 'वार्ड-वार आबादी (Annex 2.7)' : 'Ward-Wise Population (Annex 2.7)'}</span>
+          <div class="field-row">
+            <button id="t3AddWard" class="btn-tiny">+ Ward</button>
+            <button id="t3AutoChar" class="btn-tiny">↻ Density</button>
+            <button id="t3ExpWard" class="btn-tiny">⬇ CSV</button>
+          </div>
+        </div>
+        <div class="tbl-wrap" style="max-height:140px"><table class="wl-tbl"><thead><tr><th>Ward</th><th>Character</th><th>Pop</th><th>ha</th><th>Dens</th><th></th></tr></thead><tbody>${wardRows}</tbody></table></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>📊 ${isHi ? 'ULB जनगणना व पैरामीटर' : 'ULB Census & Parameters'}</span><button id="t3AddDec" class="btn-tiny">+ Decade</button></div>
+        <div class="grid-3">
+          <label class="field"><span>Base Yr</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
+          <label class="field"><span>LPCD</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
+          <label class="field"><span>Floating %</span><input id="t3Float" type="number" value="${pop.floatingPct}"/></label>
+          <label class="field adv-only"><span>Sat /ha</span><input id="t3Sat" type="number" value="${pop.satDensity}"/></label>
+          <label class="field"><span>Load Alloc</span><select id="t3Alloc"><option value="pipeLength" ${pop.allocMethod === 'pipeLength' ? 'selected' : ''}>Pipe-Length</option><option value="thiessen" ${pop.allocMethod === 'thiessen' ? 'selected' : ''}>Thiessen Area</option><option value="equal" ${pop.allocMethod === 'equal' ? 'selected' : ''}>Equal</option></select></label>
+          <label class="field"><span>Stage</span><select id="t3Stage"><option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>+30 yr</option><option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>+15 yr</option><option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>Base</option></select></label>
+        </div>
+        <details class="wl-details"><summary>${isHi ? `पूरे शहर की जनगणना (${pop.census.length} दशक)` : `Whole City Census (${pop.census.length} Decades)`}</summary>
+          <div class="tbl-wrap" style="max-height:125px;margin-top:5px"><table class="wl-tbl"><thead><tr><th>Year</th><th>ULB City Pop</th><th></th></tr></thead><tbody>${cenRows}</tbody></table></div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>📈 ${isHi ? '6 CPHEEO विधियों की तुलना व ग्राफ़' : '6 CPHEEO Methods & Projection Chart'}</span></div>
+        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Method</th><th>${pf.baseYear}</th><th>${pf.interYear}</th><th>${pf.ultYear}</th><th>×</th></tr></thead><tbody>${methodRows}</tbody></table></div>
+        <div style="font-size:10.5px;font-family:var(--mono);color:var(--text-muted)">X=${Math.round(pf.xBar).toLocaleString()}, Y=${Math.round(pf.yBar).toLocaleString()}, r=${pf.rGeomPct.toFixed(1)}%, S=${pf.sAvgChangePct >= 0 ? '+' : ''}${pf.sAvgChangePct}%</div>
+        ${warns.length ? `<div class="callout warn">${warns.map((w) => `⚠ ${esc(isHi ? w.hi : w.en)}`).join('<br/>')}</div>` : ''}
+        <div>${P.buildChartSVG(pf)}</div>
+        <button id="t3ApplyBtn" class="btn-primary">✓ ${isHi ? 'जंक्शनों पर लोड लागू करें व सॉल्व करें' : 'Apply Nodal Loads & Solve Network'}</button>
+      </div>`;
+
+    host.querySelectorAll('[data-wf]').forEach((el) => el.addEventListener('change', () => {
+      const i = Number(el.closest('tr').getAttribute('data-wi')), f = el.getAttribute('data-wf');
+      pop.wards[i][f] = (f === 'name' || f === 'character') ? el.value : Number(el.value);
+      renderTabPopulation(host, ctxApi);
+    }));
+    host.querySelectorAll('[data-wdel]').forEach((b) => b.addEventListener('click', () => { pop.wards.splice(Number(b.getAttribute('data-wdel')), 1); renderTabPopulation(host, ctxApi); }));
+    host.querySelector('#t3AddWard').addEventListener('click', () => { pop.wards.push({ no: pop.wards.length + 1, name: `Ward ${pop.wards.length + 1}`, character: 'medium', pop: 12000, pctCovered: 100, households: 2400, areaHa: 60 }); renderTabPopulation(host, ctxApi); });
+    host.querySelector('#t3AutoChar').addEventListener('click', () => { pop.wards = P.autoClassifyWardsByDensity(pop.wards); renderTabPopulation(host, ctxApi); });
+    host.querySelector('#t3ExpWard').addEventListener('click', () => {
+      const csv = ['WardNo,Name,Character,Pop,AreaHa'].concat(pop.wards.map((w) => `${w.no},"${w.name}",${w.character},${w.pop},${w.areaHa}`)).join('\n');
+      root.WL.UI.downloadText(csv, `${root.WL.UI.safeSlug(st.projectName)}-wards.csv`, 'text/csv');
+    });
+    host.querySelectorAll('[data-cf]').forEach((el) => el.addEventListener('change', () => {
+      const i = Number(el.closest('tr').getAttribute('data-ci')), f = el.getAttribute('data-cf');
+      pop.census[i][f] = Number(el.value); renderTabPopulation(host, ctxApi);
+    }));
+    host.querySelectorAll('[data-cdel]').forEach((b) => b.addEventListener('click', () => { if (pop.census.length > 2) { pop.census.splice(Number(b.getAttribute('data-cdel')), 1); renderTabPopulation(host, ctxApi); } }));
+    host.querySelector('#t3AddDec').addEventListener('click', () => {
+      const last = pop.census[pop.census.length - 1] || { year: 2011, pop: 60000 };
+      pop.census.push({ year: last.year + 10, pop: Math.round(last.pop * 1.22) });
+      renderTabPopulation(host, ctxApi);
+    });
+    const bindNum = (sel, key) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { pop[key] = Number(el.value); renderTabPopulation(host, ctxApi); }); };
+    bindNum('#t3BaseYr', 'baseYear'); bindNum('#t3Lpcd', 'lpcd'); bindNum('#t3Float', 'floatingPct'); bindNum('#t3Sat', 'satDensity');
+    host.querySelector('#t3Alloc').addEventListener('change', (e) => { pop.allocMethod = e.target.value; renderTabPopulation(host, ctxApi); });
+    host.querySelector('#t3Stage').addEventListener('change', (e) => { pop.stageUse = e.target.value; renderTabPopulation(host, ctxApi); });
+    host.querySelectorAll('[data-pm]').forEach((tr) => tr.addEventListener('click', () => { pop.selectedMethod = tr.getAttribute('data-pm'); renderTabPopulation(host, ctxApi); }));
+
+    host.querySelector('#t3ApplyBtn').addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      const cnt = P.applyNodalDemands(st.network, alloc);
+      st.stepDone.population = true;
+      ctxApi.quickSolve();
+      root.WL.UI.toast(isHi ? `${cnt} जंक्शनों पर ${stageMld.toFixed(2)} MLD लोड लागू हुआ!` : `Applied ${stageMld.toFixed(2)} MLD across ${cnt} junctions!`);
+      ctxApi.renderStepTabs();
+    });
+  }
+
+  // =========================================================================
+  // TAB 4: ZONING (Water OZ/DMA + Suggested OHTs + CWR | Sewer Multi-Option Comparator)
+  // =========================================================================
+  function renderTabZoning(host, ctxApi) {
+    const st = S();
+    const isHi = st.lang === 'hi';
+
+    if (st.module === 'sewer') {
+      const cr = st.sewerCriteria;
+      const cmp = st.zoning && st.zoning.options ? st.zoning : null;
+      const optRows = cmp ? cmp.options.map((o) => {
+        const sel = (st.sewerSelectedOpt || cmp.recommendedId) === o.id;
+        return `<tr class="clickable${sel ? ' sel' : ''}" data-sopt="${o.id}">
+          <td><b>${esc(o.id)}</b>${o.id === cmp.recommendedId ? ' <span class="badge ok">Best</span>' : ''}</td>
+          <td>${o.zones}/${o.subZones}</td>
+          <td>${o.psCount}</td>
+          <td>${o.maxDepthM}m</td>
+          <td>₹${o.pipeCostLakhs}L</td>
+          <td><b>₹${o.totalCostLakhs}L</b></td>
+        </tr>`;
+      }).join('') : '';
+
+      host.innerHTML = `
+        <div class="card">
+          <div class="card-head"><span>🚰 ${isHi ? 'सीवर ज़ोनिंग पैरामीटर (CPHEEO 2013)' : 'Sewer Zoning Parameters (CPHEEO 2013)'}</span></div>
+          <div class="grid-2">
+            <label class="field"><span>Catalog</span><select id="t4SCat"><option value="UPJN_RCC_NP3_SRC" ${cr.catalog === 'UPJN_RCC_NP3_SRC' ? 'selected' : ''}>UPJN RCC NP3 SRC</option><option value="UPJN_DWC_SN8" ${cr.catalog === 'UPJN_DWC_SN8' ? 'selected' : ''}>UPJN HDPE DWC SN8</option></select></label>
+            <label class="field"><span>Mode</span><select id="t4SMode"><option value="auto" ${cr.zoningMode === 'auto' ? 'selected' : ''}>Auto PS (Depth Trigger)</option><option value="fixed" ${cr.zoningMode === 'fixed' ? 'selected' : ''}>Fixed Outfalls Only</option></select></label>
+            <label class="field"><span>Sewage LPCD</span><input id="t4SLpcd" type="number" value="${cr.sewageLpcd}"/></label>
+            <label class="field"><span>Max Depth (m)</span><input id="t4SMaxD" type="number" step="0.5" value="${cr.maxDepthM}"/></label>
+            <label class="field adv-only"><span>Start Depth (m)</span><input id="t4SStartD" type="number" step="0.1" value="${cr.startDepthM}"/></label>
+            <label class="field adv-only"><span>Max Basins</span><input id="t4SMaxZ" type="number" min="1" max="8" value="${cr.maxTerrainZones}"/></label>
+          </div>
+          <label class="field-row" style="font-size:11px"><input id="t4SDrop" type="checkbox" ${cr.bendDrop30mm ? 'checked' : ''} style="width:auto"/> 30mm bend drop (>10° deflection)</label>
+          <button id="t4RunSewerZone" class="btn-primary">🗺️ ${isHi ? 'सीवर ज़ोनिंग विकल्प निकालें' : 'Compare Sewer Zoning Options'}</button>
+        </div>
+        ${cmp ? `<div class="card">
+          <div class="card-head"><span>📊 ${isHi ? 'लागत व गहराई विकल्प तुलना (चुनने हेतु क्लिक करें)' : 'Zoning Cost & Depth Comparison (Click to Select)'}</span></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Option</th><th>Z/Sub</th><th>PS</th><th>Max D</th><th>Pipe</th><th>Total</th></tr></thead><tbody>${optRows}</tbody></table></div>
+        </div>` : ''}`;
+
+      host.querySelector('#t4SCat').addEventListener('change', (e) => { cr.catalog = e.target.value; });
+      host.querySelector('#t4SMode').addEventListener('change', (e) => { cr.zoningMode = e.target.value; });
+      host.querySelector('#t4SLpcd').addEventListener('change', (e) => { cr.sewageLpcd = Number(e.target.value); });
+      host.querySelector('#t4SMaxD').addEventListener('change', (e) => { cr.maxDepthM = Number(e.target.value); });
+      const sd = host.querySelector('#t4SStartD'); if (sd) sd.addEventListener('change', (e) => { cr.startDepthM = Number(e.target.value); });
+      const sz = host.querySelector('#t4SMaxZ'); if (sz) sz.addEventListener('change', (e) => { cr.maxTerrainZones = Number(e.target.value); });
+      host.querySelector('#t4SDrop').addEventListener('change', (e) => { cr.bendDrop30mm = e.target.checked; });
+      host.querySelector('#t4RunSewerZone').addEventListener('click', () => {
+        const res = root.WL.SewerZoning.compareSewerZoningOptions(st.network, cr, st.sor);
+        st.zoning = res;
+        st.sewerSelectedOpt = res.recommendedId;
+        const selObj = res.options.find((o) => o.id === st.sewerSelectedOpt);
+        if (selObj) root.WL.SewerZoning.applySewerZoneOption(st.network, selObj);
+        st.stepDone.zoning = true;
+        ctxApi.setViewMode('zones');
+        renderTabZoning(host, ctxApi);
+        root.WL.UI.toast(`Sewer Zoning: ${res.options.length} options compared — Best: ${res.recommendedId}`);
+      });
+      host.querySelectorAll('[data-sopt]').forEach((tr) => tr.addEventListener('click', () => {
+        st.sewerSelectedOpt = tr.getAttribute('data-sopt');
+        const selObj = cmp.options.find((o) => o.id === st.sewerSelectedOpt);
+        if (selObj) root.WL.SewerZoning.applySewerZoneOption(st.network, selObj);
+        ctxApi.setViewMode('zones');
+        renderTabZoning(host, ctxApi);
+      }));
+      return;
+    }
+
+    // Water Zoning (OZ / DMA / OHT / CWR / Suggested OHTs)
+    const cr = st.waterCriteria;
+    const plan = st.zoning && st.zoning.zones ? st.zoning : null;
+    const zRows = plan ? plan.zones.map((z) => `<tr>
+      <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${z.color};margin-right:4px"></span><b>${z.zoneId}</b></td>
+      <td>${z.pop.toLocaleString()}</td>
+      <td>${z.demandMld}</td>
+      <td><b>${z.ohtKl} KL</b> @${z.stagingM}m</td>
+      <td>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</td>
+      <td>${z.workingTw}+${z.standbyTw}</td>
+      <td>${z.dmas.length} DMA</td>
+    </tr>`).join('') : '';
+
+    host.innerHTML = `
+      <div class="card">
+        <div class="card-head"><span>🗺️ ${isHi ? 'पेयजल ज़ोनिंग (OZ / DMA — CPHEEO Table 2.7)' : 'Water Zoning (OZ / DMA — CPHEEO Table 2.7)'}</span></div>
+        <div class="grid-3">
+          <label class="field"><span>Persons/HSC</span><input id="t4Pph" type="number" value="${cr.personsPerConn}"/></label>
+          <label class="field"><span>Fill Hours</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
+          <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="12" value="${cr.targetZones}"/></label>
+          <label class="field adv-only"><span>Max ΔGL (m)</span><input id="t4MaxGl" type="number" value="${cr.maxElevSpreadM}"/></label>
+          <label class="field adv-only"><span>Gap Warn (m)</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
+        </div>
+        <div class="field-row">
+          <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)'}</button>
+          <button id="t4ExpZoneDxf" class="btn-sm">⬇ Zoning DXF</button>
+        </div>
+      </div>
+      ${plan ? `<div class="card">
+        <div class="kpi-grid">
+          <div class="kpi hi"><div class="kpi-l">Zones / DMAs</div><div class="kpi-v">${plan.zoneCount} OZ / ${plan.dmaCount} DMA</div></div>
+          <div class="kpi"><div class="kpi-l">Mass-Bal Share</div><div class="kpi-v">${plan.storageSharePct}%</div></div>
+          <div class="kpi ${plan.nearGaps.length ? 'warn' : 'ok'}"><div class="kpi-l">Part Gaps</div><div class="kpi-v">${plan.nearGaps.length}</div></div>
+        </div>
+        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OZ</th><th>Pop</th><th>MLD</th><th>OHT</th><th>CWR</th><th>TW</th><th>DMAs</th></tr></thead><tbody>${zRows}</tbody></table></div>
+        ${plan.suggestedOhts.length ? `<div class="field-row"><button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT नक्शे पर लगाएँ` : `Place ${plan.suggestedOhts.length} Suggested OHTs on Map`}</button></div>` : ''}
+      </div>` : ''}`;
+
+    host.querySelector('#t4Pph').addEventListener('change', (e) => { cr.personsPerConn = Number(e.target.value); });
+    host.querySelector('#t4Fill').addEventListener('change', (e) => { cr.ohtFillHours = e.target.value; });
+    host.querySelector('#t4Targ').addEventListener('change', (e) => { cr.targetZones = Number(e.target.value); });
+    const mg = host.querySelector('#t4MaxGl'); if (mg) mg.addEventListener('change', (e) => { cr.maxElevSpreadM = Number(e.target.value); });
+    const gp = host.querySelector('#t4GapM'); if (gp) gp.addEventListener('change', (e) => { cr.gapWarnM = Number(e.target.value); });
+
+    host.querySelector('#t4RunWaterZone').addEventListener('click', () => {
+      const totalPop = st.population.lastForecast ? st.population.lastForecast.designPopUlt : undefined;
+      const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, { totalPop, pattern24: st.sim.pattern }));
+      if (!res.ok) { root.WL.UI.toast(res.error); return; }
+      st.zoning = res;
+      root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+      st.stepDone.zoning = true;
+      ctxApi.setViewMode('zones');
+      renderTabZoning(host, ctxApi);
+      root.WL.UI.toast(`Zoning complete: ${res.zoneCount} OZ, ${res.dmaCount} DMAs`);
+    });
+    host.querySelector('#t4ExpZoneDxf').addEventListener('click', () => {
+      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: false });
+      root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-zoning.dxf`, 'application/dxf');
+      root.WL.State.registerOutput({ id: 'zoning_dxf', kind: 'DXF', title: 'Zoning Drawing (DXF)', detail: `${st.zoning ? st.zoning.zoneCount : 1} OZ` });
+    });
+    const po = host.querySelector('#t4PlaceOhts');
+    if (po) po.addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      root.WL.WaterZoning.applyZoningToNetwork(st.network, plan, true);
+      ctxApi.fullRefresh(false);
+      root.WL.UI.toast(`Placed ${plan.suggestedOhts.length} suggested OHTs on map!`);
+    });
+  }
+
+  return { renderTabProject, renderTabNetwork, renderTabPopulation, renderTabZoning };
+});

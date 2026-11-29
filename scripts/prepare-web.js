@@ -1,32 +1,11 @@
 /**
- * Stages clean frontend assets into web-dist/ for Tauri v2 bundling
- * without disturbing Electron packaging or direct offline index.html usage.
+ * WaterLite v3.0 — Stages clean modular frontend assets (index.html, styles/, src/) into web-dist/ for Tauri v2.
  */
 const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
 const outDir = path.join(root, 'web-dist');
-
-const filesToCopy = [
-  'index.html',
-  'styles.css',
-  'i18n.js',
-  'geo.js',
-  'offline_map.js',
-  'solver.js',
-  'sewer_solver.js',
-  'sizing.js',
-  'cpheeo_tools.js',
-  'dpr_suite.js',
-  'intze_design.js',
-  'export_gis.js',
-  'epanet_importer.js',
-  'dxf_importer.js',
-  'dxf_ui.js',
-  'samples.js',
-  'app.js'
-];
 
 function copyRecursive(src, dest) {
   const stat = fs.statSync(src);
@@ -44,12 +23,8 @@ function copyRecursive(src, dest) {
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
-for (const f of filesToCopy) {
-  const src = path.join(root, f);
-  if (fs.existsSync(src)) {
-    fs.copyFileSync(src, path.join(outDir, f));
-  }
-}
+fs.copyFileSync(path.join(root, 'index.html'), path.join(outDir, 'index.html'));
+copyRecursive(path.join(root, 'styles'), path.join(outDir, 'styles'));
 copyRecursive(path.join(root, 'src'), path.join(outDir, 'src'));
 
-console.log(`Staged ${filesToCopy.length} root files + src/ into web-dist/`);
+console.log('Staged WaterLite v3.0 (index.html + styles/ + src/) into web-dist/');

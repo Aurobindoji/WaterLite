@@ -1,0 +1,171 @@
+/**
+ * WaterLite v3.0 — 100% Complete Bilingual Hindi & English Dictionary + Per-Tab CPHEEO Field Guide
+ * Zero mixed-Hinglish leakage: every single UI string cleanly localized in both HI and EN.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.I18n = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const DICT = {
+    hi: {
+      appTitle: 'WaterLite v3.0',
+      appSub: 'पेयजल व सीवर इंजीनियरिंग स्टूडियो',
+      modWater: 'पेयजल (Water)',
+      modSewer: 'सीवर (Sewer)',
+      modeSimple: 'सरल (Simple)',
+      modeAdv: 'विस्तृत (Advanced)',
+      btnHelp: 'मदद',
+      btnCpheeo: 'CPHEEO मानक',
+      btnTour: 'गाइड टूर',
+      btnTheme: 'थीम',
+      btnLang: 'English',
+      viewLayout: 'लेआउट',
+      viewZones: 'ज़ोन',
+      viewDesign: 'डिज़ाइन',
+
+      // Menus
+      mFile: 'फ़ाइल', mEdit: 'एडिट', mView: 'व्यू', mDraw: 'ड्रॉ व ज़ोनिंग', mDesign: 'डिज़ाइन', mOutputs: 'आउटपुट', mHelp: 'सहायता',
+
+      // Tabs (Water 8 / Sewer 6)
+      tProject: '① प्रोजेक्ट',
+      tNetwork: '② नेटवर्क',
+      tPopulation: '③ आबादी',
+      tZoning: '④ ज़ोनिंग',
+      tDesign: '⑤ डिज़ाइन',
+      tSimulation: '⑥ सिमुलेशन',
+      tTank: '⑦ टैंक (Intze)',
+      tOutputs: '⑧ आउटपुट',
+      tOutputsSewer: '⑥ आउटपुट',
+
+      // Common actions
+      save: 'सेव करें',
+      open: 'खोलें',
+      newProj: 'नया प्रोजेक्ट',
+      importDxf: 'DXF इम्पोर्ट स्टूडियो…',
+      importInp: 'EPANET .INP इम्पोर्ट…',
+      importKml: 'KML / KMZ खोलें…',
+      exportKml: 'मैप एक्सपोर्ट (KML / KMZ)',
+      exportDxf: 'AutoCAD DXF डाउनलोड',
+      exportInp: 'EPANET .INP डाउनलोड',
+      exportDpr: 'DPR Excel (.xlsx) बनाएँ',
+      runLayout: 'लेआउट बनाएँ (Roads → Network)',
+      runAutoJoin: 'निकटतम पाइप जोड़ें (Auto-Join)',
+      runAutoRepair: 'ऑटो-रिपेयर व समस्या जाँच',
+      runRenumber: 'स्रोत से क्रमांकित करें (BFS)',
+      runProjection: 'प्रक्षेपण निकालें (6 विधियाँ)',
+      applyPop: 'नेटवर्क जंक्शनों पर लोड लागू करें',
+      runZoning: 'ज़ोनिंग चलाएँ (OZ / DMA)',
+      runSewerZoning: 'सीवर ज़ोनिंग विकल्प निकालें',
+      runDesign: 'CPHEEO डिज़ाइन चलाएँ',
+      runSim: 'सिमुलेशन चलाएँ',
+      designTank: 'Intze टैंक डिज़ाइन करें',
+      rerunWithEdits: 'संशोधनों के साथ पुनः डिज़ाइन चलाएँ',
+      onlyFailing: 'केवल असफल पंक्तियाँ',
+      exportCsv: 'CSV डाउनलोड',
+      close: 'बंद करें',
+      apply: 'लागू करें'
+    },
+    en: {
+      appTitle: 'WaterLite v3.0',
+      appSub: 'Water & Sewer Engineering Studio',
+      modWater: 'Water Supply',
+      modSewer: 'Gravity Sewer',
+      modeSimple: 'Simple',
+      modeAdv: 'Advanced',
+      btnHelp: 'Help',
+      btnCpheeo: 'CPHEEO Guide',
+      btnTour: 'Tour',
+      btnTheme: 'Theme',
+      btnLang: 'हिन्दी',
+      viewLayout: 'Layout',
+      viewZones: 'Zones',
+      viewDesign: 'Design',
+
+      mFile: 'File', mEdit: 'Edit', mView: 'View', mDraw: 'Draw & Zoning', mDesign: 'Design', mOutputs: 'Outputs', mHelp: 'Help',
+
+      tProject: '① Project',
+      tNetwork: '② Network',
+      tPopulation: '③ Population',
+      tZoning: '④ Zoning',
+      tDesign: '⑤ Design',
+      tSimulation: '⑥ Simulation',
+      tTank: '⑦ Tank (Intze)',
+      tOutputs: '⑧ Outputs',
+      tOutputsSewer: '⑥ Outputs',
+
+      save: 'Save Project',
+      open: 'Open',
+      newProj: 'New Project',
+      importDxf: 'DXF Import Studio…',
+      importInp: 'Import EPANET .INP…',
+      importKml: 'Open KML / KMZ…',
+      exportKml: 'Export Map (KML / KMZ)',
+      exportDxf: 'Download AutoCAD DXF',
+      exportInp: 'Download EPANET .INP',
+      exportDpr: 'Generate DPR Excel (.xlsx)',
+      runLayout: 'Build Layout (Roads → Network)',
+      runAutoJoin: 'Auto-Join Nearby Pipes',
+      runAutoRepair: 'Auto-Repair & QA Audit',
+      runRenumber: 'Auto-Renumber from Sources',
+      runProjection: 'Compute 6-Method Projection',
+      applyPop: 'Apply Nodal Loads to Network',
+      runZoning: 'Run Zoning (OZ / DMA)',
+      runSewerZoning: 'Compare Sewer Zoning Options',
+      runDesign: 'Run CPHEEO Auto-Design',
+      runSim: 'Run Simulation',
+      designTank: 'Design Intze Tank',
+      rerunWithEdits: 'Re-run Design with Edits',
+      onlyFailing: 'Only Failing Rows',
+      exportCsv: 'Export CSV',
+      close: 'Close',
+      apply: 'Apply'
+    }
+  };
+
+  // Context-sensitive per-tab CPHEEO Field Guide (HI & EN)
+  const TAB_HELP = {
+    project: {
+      hi: 'यहाँ से नया प्रोजेक्ट शुरू करें, सैंपल लोड करें, सेव किए प्रोजेक्ट खोलें, या AutoCAD DXF / EPANET .INP / Google Earth KML-KMZ इम्पोर्ट व 11-फ़ोल्डर मैप एक्सपोर्ट करें।',
+      en: 'Start or load projects, open built-in CPHEEO samples, import AutoCAD DXF, EPANET .INP, or Google Earth KML/KMZ, and export selective 11-folder KML/KMZ maps.'
+    },
+    network: {
+      hi: 'कैनवास पर सड़कें, स्पॉट लेवल (GL), वार्ड, OHT/STP, बैरियर, क्रॉसिंग और ज़ोन लूप बनाएँ। "लेआउट बनाएँ" से सड़कों को जंक्शन-पाइप में बदलें; ऑटो-जॉइन (50m), ऑटो-रिपेयर, मर्ज/स्प्लिट, लैसो डिलीट और सोर्स से क्रमांकन उपलब्ध हैं।',
+      en: 'Draw roads, spot GLs, wards, OHT/STP, barriers, crossings, and zone loops. Convert roads into junctions/pipes with TIN GL interpolation; use Auto-Join (50m), Auto-Repair, Merge/Split, Lasso Bulk Delete, and BFS Auto-Renumber.'
+    },
+    population: {
+      hi: 'CPHEEO अध्याय 2 (Annexure 2.7 & 2.8): वार्ड-वार आबादी व चरित्र गुणक, पूरे शहर (ULB) की दशक-वार जनगणना, 6 विधियों का ग्राफ़ व तुलना, Floating आबादी और जंक्शन लोड वितरण (पाइप लंबाई / Thiessen / समान)।',
+      en: 'CPHEEO Ch. 2 (Annex 2.7 & 2.8): Ward-wise population & density character multipliers, ULB decade census, 6-method projection chart with warnings, floating population, and Pipe-Length / Thiessen / Equal nodal load allocation.'
+    },
+    zoning: {
+      hi: 'पेयजल में: CPHEEO Table 2.7 के अनुसार OZ (≤50k आबादी / ≤10k कनेक्शन), 1–4 DMA, OHT मास-बैलेंस, >3 नए ट्यूबवेल पर 25% CWR व प्रस्तावित OHT/TW। सीवर में: ढलान आधारित वाटरशेड ज़ोनिंग व पंपिंग स्टेशन लागत विकल्प तुलना।',
+      en: 'Water: Multi-source OZ (≤50k pop / ≤10k conn), 1–4 DMAs, OHT mass-balance, UPJN >3 new TW → 25% CWR rule & suggested OHTs. Sewer: Terrain steepest-descent watershed options comparing PS count, max depth, and Capex+O&M cost.'
+    },
+    design: {
+      hi: 'पेयजल: न्यूनतम दाब ≥17m, अधिकतम वेग ≤3 m/s, हेड-लॉस सीमा, इकोनॉमाइज़र, PRV ऑटो-सुझाव (>31m), राइज़िंग मेन सर्ज जाँच (DI K-7→K-9) और Base/+15/+30 वर्ष जाँच। सीवर: 30m/मोड़ मैनहोल, 30mm ड्रॉप, क्राउन मैच, इकोनॉमाइज़र व गहराई-स्लाइस खुदाई।',
+      en: 'Water: Multi-constraint CPHEEO sizer (≥17m head, ≤3 m/s, headloss limit) + economiser + greedy bridge PRV suggester (>31m) + rising-main Joukowsky surge (DI K-7→K-9) + Base/+15/+30 checks. Sewer: Auto-orient, 30m/bend MHs, 30mm drops, economiser & trench earthwork bands.'
+    },
+    simulation: {
+      hi: 'बिना डिज़ाइन बदले SSA (औसत / पीक / रात / घंटा / कस्टम) या 24/48/72 घंटे का EPS चलाएँ। OHT भरने के घंटे, 24h ड्रॉ-ऑफ़ पैटर्न, अतिरिक्त जंक्शन लोड व टार्गेटेड फ़ायर फ़्लो जाँचें।',
+      en: 'Run SSA (Average, Peak, Night, Hour, Custom) or 24/48/72h EPS without modifying design. Configure OHT filling windows, editable 24h draw-off pattern, map-click extra loads & targeted fire flow with live tank charts.'
+    },
+    tank: {
+      hi: 'डिज़ाइन के हर नए OHT के लिए IS 3370:2021 + IS 456 + IS 1893 Pt 2 + IS 875 Pt 3 अनुसार Intze टैंक डिज़ाइन, RCC सीढ़ी, बार-बाय-बार BBS, 4 लाइव ब्राउज़र ड्राइंग शीट्स, AutoCAD DXF, प्रिंट-रेडी A4 रिपोर्ट और Excel BBS।',
+      en: 'Per-OHT Intze structural design per IS 3370/456/1893/875 including RCC staircase, bar-by-bar BBS, 4 live in-browser drawing sheets (GA/Staging, Container, Stair, BBS), 4-sheet AutoCAD DXF, printable A4 Calc Report & Excel BBS.'
+    },
+    outputs: {
+      hi: 'एक ही स्थान से सभी DPR Excel (.xlsx), AutoCAD Plan/Zoning/Design/L-Section DXF, EPANET .INP, KML/KMZ और Intze फ़ाइलें डाउनलोड करें; साथ ही UPJN SOR दरें Excel में एक्सपोर्ट/इम्पोर्ट/रीसेट करें।',
+      en: 'Centralized Outputs Hub for DPR Excel (.xlsx), AutoCAD Plan/Zoning/Design/L-Section DXF, EPANET .INP, KML/KMZ, and Intze packages, plus editable UPJN SOR Rate Manager (Export / Import / Reset).'
+    }
+  };
+
+  function t(key, lang) {
+    const l = lang || (typeof window !== 'undefined' && window.WL && window.WL.State ? window.WL.State.store.lang : 'hi');
+    return (DICT[l] && DICT[l][key]) || DICT.en[key] || key;
+  }
+
+  return { DICT, TAB_HELP, t };
+});

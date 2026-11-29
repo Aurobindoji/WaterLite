@@ -3,1582 +3,269 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.cartocdn.com https://tile.opentopomap.org https://server.arcgisonline.com https://*.google.com; connect-src 'self' ipc: http://ipc.localhost blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.cartocdn.com https://tile.opentopomap.org https://server.arcgisonline.com https://*.google.com;" />
-  <title>WaterLite v2.2 — Hydraulic & Sewer Network Studio</title>
-  <style>html, body { background: #eaf6fd; margin: 0; overflow: hidden; }</style>
-  <link rel="stylesheet" href="styles.css" />
+  <title>WaterLite v3.0 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/layout.css" />
 </head>
-<body>
-  <!-- Home / Splash Screen (3s Seamless Animated Intro -> Language -> Water / Sewer) -->
-  <div id="homeSplash" class="splash-overlay splash-intro" role="dialog" aria-modal="true" aria-label="WaterLite Home">
-    <div class="splash-ripple r1"></div>
-    <div class="splash-ripple r2"></div>
-    <div class="splash-card">
-      <div class="splash-brand">
-        <div class="splash-logo-wrap">
-          <svg class="splash-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M12 2.4C12 2.4 5 10.2 5 14.7a7 7 0 0 0 14 0C19 10.2 12 2.4 12 2.4z" fill="#e0f2fe" stroke="#0284c7"/>
-            <path d="M9.3 15.4a2.7 2.7 0 0 0 2.7 2.4" stroke="#0284c7" stroke-linecap="round"/>
-          </svg>
-        </div>
-        <div>
-          <h1 class="splash-title">WaterLite <span class="splash-ver">v2.2</span></h1>
-          <p class="splash-subtitle splash-fade-text" data-i18n="splashSubtitle">हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो</p>
-        </div>
-      </div>
-
-      <div class="splash-reveal-body">
-        <!-- Step 1: Smooth Sliding Language Choice -->
-        <div class="splash-step-block splash-stagger-1">
-          <div class="splash-step-label splash-fade-text" data-i18n="splashStepLang">1. भाषा चुनें / Choose Language</div>
-          <div class="splash-lang-track" id="splashLangTrack">
-            <div class="splash-lang-slider" id="splashLangSlider"></div>
-            <button type="button" id="splashLangHi" class="splash-lang-btn active">हिन्दी (Hindi)</button>
-            <button type="button" id="splashLangEn" class="splash-lang-btn">English</button>
-          </div>
-        </div>
-
-        <!-- Step 2: Water Supply vs Gravity Sewer Choice -->
-        <div class="splash-step-block splash-stagger-2">
-          <div class="splash-step-label splash-fade-text" data-i18n="splashStepApp">2. मॉड्यूल चुनें (खोलने के लिए क्लिक करें)</div>
-          <div class="splash-mode-grid">
-            <button type="button" id="splashWaterBtn" class="splash-mode-card water">
-              <div class="splash-mode-icon water">
-                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M12 2.7C12 2.7 5.5 10.2 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 2.7 12 2.7z" fill="#bae6fd"/>
-                  <path d="M9.5 15.2a2.5 2.5 0 0 0 2.5 2.3" stroke-linecap="round"/>
-                </svg>
-              </div>
-              <div class="splash-mode-title splash-fade-text" data-i18n="splashWaterTitle">जल आपूर्ति (Water Supply)</div>
-              <div class="splash-mode-desc splash-fade-text" data-i18n="splashWaterDesc">प्रेशराइज़्ड पाइप नेटवर्क, Hazen-Williams / Darcy-Weisbach, 24h EPS, पंप, PRV/FCV, ऑटो-व्यास, DXF व EPANET .INP</div>
-              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenWater">Water ऐप खोलें →</div>
-            </button>
-
-            <button type="button" id="splashSewerBtn" class="splash-mode-card sewer">
-              <div class="splash-mode-icon sewer">
-                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="6" cy="7" r="3" fill="#dcfce7"/>
-                  <circle cx="18" cy="17" r="3" fill="#dcfce7"/>
-                  <path d="M8.5 8.8L15.5 15.2" stroke-width="2.4" stroke-linecap="round"/>
-                  <path d="M4 19h16" stroke-dasharray="3 2" opacity="0.6"/>
-                </svg>
-              </div>
-              <div class="splash-mode-title splash-fade-text" data-i18n="splashSewerTitle">ग्रैविटी सीवर (Gravity Sewer)</div>
-              <div class="splash-mode-desc splash-fade-text" data-i18n="splashSewerDesc">Manning's समीकरण, मैनहोल GL/IL/Depth/Slope, भराव अनुपात (d/D), सेल्फ़-क्लींजिंग वेग व म्यूनिसिपल सीवर DXF</div>
-              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenSewer">Sewer ऐप खोलें →</div>
-            </button>
-          </div>
-        </div>
-
-        <div class="splash-footer splash-stagger-3 splash-fade-text" data-i18n="splashFooter">100% ऑफ़लाइन • 50,000 नोड्स तक समर्थित • होम स्क्रीन पर लौटने के लिए कभी भी WaterLite लोगो पर क्लिक करें</div>
+<body data-theme="light">
+  <!-- Standard Windows Menu Bar -->
+  <nav id="winMenuBar" class="win-menubar" aria-label="Main Menu">
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="file" data-i18n="mFile">फ़ाइल</button>
+      <div class="win-menu-drop">
+        <button data-act="home">🏠 होम स्क्रीन (Water / Sewer)</button>
+        <button data-act="newProj">📄 नया प्रोजेक्ट <span class="kbd">Ctrl+N</span></button>
+        <button data-act="saveProj">💾 प्रोजेक्ट सेव करें <span class="kbd">Ctrl+S</span></button>
+        <hr />
+        <button data-act="importDxf">📐 AutoCAD DXF स्टूडियो…</button>
+        <button data-act="importInp">💧 EPANET .INP इम्पोर्ट…</button>
+        <button data-act="importKml">🌍 Google Earth KML/KMZ…</button>
+        <hr />
+        <button data-act="exportDxf">⬇ एक्सपोर्ट Plan DXF</button>
+        <button data-act="exportKml">⬇ एक्सपोर्ट KML / KMZ…</button>
+        <button data-act="exportInp">⬇ एक्सपोर्ट EPANET .INP</button>
+        <button data-act="exportDpr">📑 एक्सपोर्ट DPR Excel (.xlsx)</button>
       </div>
     </div>
-  </div>
-
-  <!-- Standard Windows Desktop Menu Bar -->
-  <nav class="win-menubar" id="winMenuBar" role="menubar" aria-label="Application Menu">
-    <!-- 1. FILE -->
-    <div class="win-menu" data-menu="file">
-      <button type="button" class="win-menu-trigger" data-i18n="menuFile">फ़ाइल</button>
-      <div class="win-menu-dropdown" role="menu">
-        <button type="button" class="win-menu-item" data-menu-action="home">
-          <span data-i18n="miHomeScreen">होम स्क्रीन (Water / Sewer)</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="newEmpty">
-          <span data-i18n="miNewEmpty">नया खाली कैनवास</span><span class="win-menu-kbd"></span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" id="openBtn" class="win-menu-item">
-          <span data-i18n="miOpenProject">खोलें (.JSON / .INP)...</span><span class="win-menu-kbd">Ctrl+O</span>
-        </button>
-        <button type="button" id="saveBtn" class="win-menu-item">
-          <span data-i18n="miSaveProject">प्रोजेक्ट सेव करें (.JSON)</span><span class="win-menu-kbd">Ctrl+S</span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" id="importDxfBtn" class="win-menu-item">
-          <span data-i18n="miImportDxf">AutoCAD DXF इम्पोर्ट करें...</span><span class="win-menu-kbd">DXF</span>
-        </button>
-        <button type="button" id="importInpBtn" class="win-menu-item">
-          <span data-i18n="miImportInp">EPANET / WaterGEMS .INP इम्पोर्ट...</span><span class="win-menu-kbd">INP</span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" id="exportDxfBtn" class="win-menu-item">
-          <span data-i18n="miExportDxf">एक्सपोर्ट AutoCAD (.DXF)</span><span class="win-menu-kbd">DXF</span>
-        </button>
-        <button type="button" id="exportKmlBtn" class="win-menu-item">
-          <span data-i18n="miExportKml">एक्सपोर्ट Google Earth (.KML)</span><span class="win-menu-kbd">KML</span>
-        </button>
-        <button type="button" id="exportInpBtn" class="win-menu-item">
-          <span data-i18n="miExportInp">एक्सपोर्ट EPANET 2.2 (.INP)</span><span class="win-menu-kbd">INP</span>
-        </button>
-        <button type="button" id="exportCsvBtn" class="win-menu-item">
-          <span data-i18n="miExportCsv">एक्सपोर्ट हाइड्रॉलिक परिणाम (.CSV)</span><span class="win-menu-kbd">CSV</span>
-        </button>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="edit" data-i18n="mEdit">एडिट</button>
+      <div class="win-menu-drop">
+        <button data-act="undo">↶ Undo <span class="kbd">Ctrl+Z</span></button>
+        <button data-act="redo">↷ Redo <span class="kbd">Ctrl+Y</span></button>
+        <hr />
+        <button data-act="autoJoin">🔗 निकटतम पाइप जोड़ें (50m)</button>
+        <button data-act="autoRepair">🔧 ऑटो-रिपेयर व समस्या जाँच</button>
+        <button data-act="renumber">🔢 स्रोत से क्रमांकित करें (BFS)</button>
       </div>
     </div>
-
-    <!-- 2. EDIT -->
-    <div class="win-menu" data-menu="edit">
-      <button type="button" class="win-menu-trigger" data-i18n="menuEdit">एडिट</button>
-      <div class="win-menu-dropdown" role="menu">
-        <button type="button" class="win-menu-item" data-menu-action="undo">
-          <span data-i18n="undo">पूर्ववत</span><span class="win-menu-kbd">Ctrl+Z</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="redo">
-          <span data-i18n="redo">पुनः करें</span><span class="win-menu-kbd">Ctrl+Y</span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="autoJoin">
-          <span data-i18n="miAutoJoin">निकटतम पाइप स्वतः जोड़ें (50m Auto-Join)...</span><span class="win-menu-kbd">A</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="rename">
-          <span data-i18n="miBatchRename">बैच रीनेम / डिमांड / मटेरियल...</span><span class="win-menu-kbd"></span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="toolDelete">
-          <span data-i18n="miDeleteTool">हटाएं टूल (Delete Mode)</span><span class="win-menu-kbd">X</span>
-        </button>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="view" data-i18n="mView">व्यू</button>
+      <div class="win-menu-drop">
+        <button data-act="viewLayout">📐 लेआउट व्यू <span class="kbd">1</span></button>
+        <button data-act="viewZones">🗺️ ज़ोनिंग व्यू <span class="kbd">2</span></button>
+        <button data-act="viewDesign">⚙️ डिज़ाइन व्यू <span class="kbd">3</span></button>
+        <hr />
+        <button data-act="fitView">⤢ स्क्रीन में फ़िट करें <span class="kbd">F</span></button>
+        <button data-act="toggleDrawer">☷ डेटा तालिका (FlexTable)</button>
+        <button data-act="openGeoref">🌐 Georef / कस्टम मैप URL…</button>
+        <button data-act="openOffline">📡 ऑफ़लाइन मैप डाउनलोड…</button>
       </div>
     </div>
-
-    <!-- 3. VIEW -->
-    <div class="win-menu" data-menu="view">
-      <button type="button" class="win-menu-trigger" data-i18n="menuView">व्यू</button>
-      <div class="win-menu-dropdown" role="menu">
-        <button type="button" class="win-menu-item" data-menu-action="viewLayout">
-          <span data-i18n="miViewLayout">📐 लेआउट व्यू (Layout)</span><span class="win-menu-kbd">1</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="viewZoning">
-          <span data-i18n="miViewZoning">🗺️ ज़ोनिंग व्यू (Zoning)</span><span class="win-menu-kbd">2</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="viewDesign">
-          <span data-i18n="miViewDesign">⚙️ डिज़ाइन व्यू (Design)</span><span class="win-menu-kbd">3</span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="zoomIn">
-          <span data-i18n="miZoomIn">ज़ूम इन (Zoom In)</span><span class="win-menu-kbd">+</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="zoomOut">
-          <span data-i18n="miZoomOut">ज़ूम आउट (Zoom Out)</span><span class="win-menu-kbd">−</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="fitView">
-          <span data-i18n="miFitView">स्क्रीन में फ़िट करें (Fit)</span><span class="win-menu-kbd"></span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="toggleDrawer">
-          <span data-i18n="miToggleTable">डेटा तालिका (FlexTable)</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="georef">
-          <span data-i18n="miGeoref">Georeferencing (UTM / Lat-Lng)...</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="offlineMap">
-          <span data-i18n="miOfflineMap">ऑफ़लाइन मैप व PNG डाउनलोड...</span><span class="win-menu-kbd"></span>
-        </button>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="draw" data-i18n="mDraw">ड्रॉ व ज़ोनिंग</button>
+      <div class="win-menu-drop">
+        <button data-act="toolRoad">🛣️ सड़क (Road Centreline)</button>
+        <button data-act="toolSpot">📍 स्पॉट लेवल (GL)</button>
+        <button data-act="toolWard">🏘️ वार्ड घेरा (Ward Poly)</button>
+        <button data-act="toolSource">🏗️ OHT / STP स्रोत</button>
+        <hr />
+        <button data-act="toolBarrier">🚧 बैरियर लाइन</button>
+        <button data-act="toolCrossing">🌉 क्रॉसिंग गेट</button>
+        <button data-act="toolZonePoly">📐 ज़ोन लूप</button>
+        <button data-act="toolLasso">✂️ लैसो सिलेक्ट व डिलीट</button>
       </div>
     </div>
-
-    <!-- 4. DRAW & ZONING -->
-    <div class="win-menu" data-menu="draw">
-      <button type="button" class="win-menu-trigger" data-i18n="menuDraw">ड्रॉ व ज़ोनिंग</button>
-      <div class="win-menu-dropdown" role="menu">
-        <button type="button" class="win-menu-item" data-menu-action="tool:select">
-          <span data-i18n="toolSelect">चुनें</span><span class="win-menu-kbd">V</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:junction">
-          <span data-i18n="toolJunction">जंक्शन / मैनहोल</span><span class="win-menu-kbd">J</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:reservoir">
-          <span data-i18n="toolReservoir">जलाशय (Reservoir)</span><span class="win-menu-kbd">R</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:tank">
-          <span data-i18n="toolTank">टैंक (OHT)</span><span class="win-menu-kbd">T</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:pipe">
-          <span data-i18n="toolPipe">पाइप</span><span class="win-menu-kbd">P</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:pump">
-          <span data-i18n="toolPump">पंप</span><span class="win-menu-kbd">U</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:valve">
-          <span data-i18n="toolValve">वाल्व (PRV / FCV)</span><span class="win-menu-kbd">L</span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="tool:barrier">
-          <span data-i18n="miDrawBarrier">🚧 बैरियर लाइन (Barrier Line)</span><span class="win-menu-kbd">B</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:zonePoly">
-          <span data-i18n="miDrawZonePoly">📐 ज़ोन घेरा (Draw Zone)</span><span class="win-menu-kbd">Z</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="tool:crossing">
-          <span data-i18n="miDrawCrossing">🌉 पाइप क्रॉसिंग गेट (Crossing)</span><span class="win-menu-kbd">C</span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="autoZone">
-          <span data-i18n="miRunAutoZone">🗺️ प्री-सॉल्वर ऑटो ज़ोनिंग चलाएँ</span><span class="win-menu-kbd">2</span>
-        </button>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="design" data-i18n="mDesign">डिज़ाइन</button>
+      <div class="win-menu-drop">
+        <button data-act="goTab_population">③ आबादी व प्रक्षेपण</button>
+        <button data-act="goTab_zoning">④ ज़ोनिंग (OZ / DMA / PS)</button>
+        <button data-act="goTab_design">⑤ CPHEEO डिज़ाइन चलाएँ</button>
+        <button data-act="goTab_simulation">⑥ सिमुलेशन (SSA / 24-72h EPS)</button>
+        <button data-act="goTab_tank">⑦ Intze टैंक स्ट्रक्चरल डिज़ाइन</button>
       </div>
     </div>
-
-    <!-- 5. DESIGN & SOLVER -->
-    <div class="win-menu" data-menu="design">
-      <button type="button" class="win-menu-trigger" data-i18n="menuDesign">डिज़ाइन</button>
-      <div class="win-menu-dropdown" role="menu">
-        <button type="button" class="win-menu-item" data-menu-action="solve">
-          <span data-i18n="miRunSolver">▶ हाइड्रॉलिक गणना चलाएँ (Solve)</span><span class="win-menu-kbd">F5</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="autoSize">
-          <span data-i18n="miAutoSize">ऑटो-व्यास साइज़िंग (Auto-Sizer)...</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="pattern">
-          <span data-i18n="miPatternEdit">24-घंटे डिमांड पैटर्न एडिटर...</span><span class="win-menu-kbd"></span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="mode:steady">
-          <span data-i18n="modeSteady">स्टेडी (1-स्टेप)</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="mode:eps">
-          <span data-i18n="modeEps">24-घंटे EPS</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="mode:sewer">
-          <span data-i18n="modeSewer">सीवर (Manning)</span><span class="win-menu-kbd"></span>
-        </button>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="outputs" data-i18n="mOutputs">आउटपुट</button>
+      <div class="win-menu-drop">
+        <button data-act="goTab_outputs">📦 सभी आउटपुट व SOR दरें</button>
+        <button data-act="openLsec">📈 L-Section प्रोफ़ाइल व DXF</button>
       </div>
     </div>
-
-    <!-- 6. CPHEEO & DPR TOOLS -->
-    <div class="win-menu" data-menu="tools">
-      <button type="button" class="win-menu-trigger" data-i18n="menuTools">CPHEEO / DPR टूल्स</button>
-      <div class="win-menu-dropdown" role="menu">
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:design">
-          <span data-i18n="ctabDesign">📐 डिज़ाइन (Design)</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:population">
-          <span data-i18n="ctabPopulation">👥 जनसंख्या व लोड</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:zoning">
-          <span data-i18n="ctabZoning">🗺️ ज़ोनिंग (Zoning)</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:dma">
-          <span data-i18n="ctabDma">📊 DMA व NRW</span><span class="win-menu-kbd"></span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:cwr">
-          <span data-i18n="ctabCwr">🏗️ CWR / सम्प</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:oht">
-          <span data-i18n="ctabOht">💧 OHT / ESR</span><span class="win-menu-kbd"></span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:tubewell">
-          <span data-i18n="ctabTubewell">⚙️ ट्यूबवेल (TW)</span><span class="win-menu-kbd"></span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:lsection">
-          <span data-i18n="ctabLSection">📈 L-Section DXF</span><span class="win-menu-kbd">DXF</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="cpheeo:dpr">
-          <span data-i18n="ctabDpr">📑 DPR एस्टिमेट</span><span class="win-menu-kbd">XLSX</span>
-        </button>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="help" data-i18n="mHelp">सहायता</button>
+      <div class="win-menu-drop">
+        <button data-act="openHelp">❓ वर्तमान चरण की मदद</button>
+        <button data-act="openCpheeo">📘 CPHEEO मानक संदर्भ</button>
+        <button data-act="openTour">▶ इंटरैक्टिव टूर</button>
+        <button data-act="toggleLang">🌐 भाषा बदलें (हिन्दी ↔ English)</button>
       </div>
     </div>
-
-    <!-- 7. HELP -->
-    <div class="win-menu" data-menu="help">
-      <button type="button" class="win-menu-trigger" data-i18n="menuHelp">सहायता</button>
-      <div class="win-menu-dropdown" role="menu">
-        <button type="button" class="win-menu-item" data-menu-action="toggleLang">
-          <span data-i18n="miSwitchLang">भाषा बदलें (हिंदी ↔ English)</span><span class="win-menu-kbd"></span>
-        </button>
-        <div class="win-menu-sep"></div>
-        <button type="button" class="win-menu-item" data-menu-action="shortcuts">
-          <span data-i18n="miShortcuts">कीबोर्ड शॉर्टकट्स व गाइड</span><span class="win-menu-kbd">F1</span>
-        </button>
-        <button type="button" class="win-menu-item" data-menu-action="about">
-          <span data-i18n="miAbout">WaterLite के बारे में (v2.2.0)</span><span class="win-menu-kbd"></span>
-        </button>
-      </div>
-    </div>
-
-    <div class="win-menubar-spacer"></div>
-    <span class="win-menubar-badge">WaterLite v2.2 • CPHEEO</span>
   </nav>
 
-  <input id="inpFileInput" type="file" accept=".inp" hidden />
-  <input id="openFileInput" type="file" accept=".json,.inp" hidden />
-
-  <!-- Clean Quick-Action Toolbar (Row 2) -->
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand" id="homeBrandBtn" title="होम स्क्रीन (Home Screen — Water / Sewer)" style="cursor:pointer">
-        <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 2.7C12 2.7 5.5 10.2 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 2.7 12 2.7z" fill="#e0f2fe" stroke="#0284c7"/>
-          <path d="M9.5 15.2a2.5 2.5 0 0 0 2.5 2.3" stroke="#0284c7" stroke-linecap="round"/>
-        </svg>
-        <div>
-          <span class="brand-name">WaterLite</span>
-          <span class="brand-sub" data-i18n="appSub">हाइड्रोलिक मॉडलर</span>
-        </div>
+  <!-- Compact Workbench Topbar -->
+  <header class="wb-header">
+    <div id="brandHomeBtn" class="wb-brand" title="Return to Home Screen">
+      <div class="wb-logo">WL</div>
+      <div>
+        <div class="wb-title">WaterLite v3.0</div>
+        <div id="wbProjectBadge" class="wb-sub">पेयजल व सीवर इंजीनियरिंग स्टूडियो</div>
       </div>
-
-      <div class="divider"></div>
-
-      <label class="inline-control">
-        <span data-i18n="sample">सैंपल</span>
-        <select id="sampleSelect">
-          <option value="gravityLoop" data-i18n="sampleGravity">ग्रैविटी लूप टाउन नेटवर्क</option>
-          <option value="pumpedTank" data-i18n="samplePumped">पंप + ओवरहेड टैंक नेटवर्क</option>
-          <option value="prvFcvZone" data-i18n="samplePrvFcv">PRV और FCV वाल्व ज़ोन नेटवर्क</option>
-          <option value="simpleBranch" data-i18n="sampleBranch">सरल ग्रामीण ग्रैविटी ब्रांच</option>
-          <option value="gravitySewer" data-i18n="sampleSewer">ग्रैविटी सीवर ट्रंक (Manning)</option>
-          <option value="empty" data-i18n="sampleEmpty">खाली कैनवास</option>
-        </select>
-      </label>
-
-      <label class="inline-control">
-        <span data-i18n="formula">फ़ॉर्मूला</span>
-        <select id="formulaSelect">
-          <option value="HW">Hazen-Williams</option>
-          <option value="DW">Darcy-Weisbach</option>
-          <option value="MANNING">Manning's Equation</option>
-        </select>
-      </label>
-
-      <label class="inline-control">
-        <span data-i18n="mode">मोड</span>
-        <select id="simModeSelect">
-          <option value="steady" data-i18n="modeSteady">स्टेडी (1-स्टेप)</option>
-          <option value="eps" data-i18n="modeEps">24-घंटे EPS</option>
-          <option value="sewer" data-i18n="modeSewer">सीवर (Manning)</option>
-        </select>
-      </label>
     </div>
 
-    <div class="topbar-center">
-      <button id="autoZoneBtn" class="btn-autozone" title="Step 1: Run Automatic Pre-Solver Zoning (respects Barrier Lines &amp; Zone Polygons)">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="3,6 11,3 21,7 19,19 9,21 3,15" fill="rgba(14,165,233,0.18)"/>
-          <line x1="11" y1="3" x2="9" y2="21" stroke-dasharray="2.5 2"/>
-        </svg>
-        <span data-i18n="autoZoneBtn">ऑटो ज़ोन</span>
-      </button>
-      <button id="runBtn" class="btn-primary" title="Step 2: Run Hydraulic Design Solver (F5 / Ctrl+Enter)">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><polygon points="6,4 20,12 6,20"/></svg>
-        <span data-i18n="compute">गणना करें</span>
-      </button>
-      <div id="statusPill" class="status-pill idle">तैयार</div>
-    </div>
-
-    <div class="topbar-right">
-      <button id="langToggleBtn" class="btn-lang" title="Switch Hindi / English">EN</button>
+    <div class="wb-controls">
+      <div class="seg-pill" title="Switch Module">
+        <button id="modWaterBtn" class="active" data-i18n="modWater">पेयजल (Water)</button>
+        <button id="modSewerBtn" data-i18n="modSewer">सीवर (Sewer)</button>
+      </div>
+      <div class="seg-pill" title="Simple vs Advanced Mode">
+        <button id="modeSimpleBtn" data-i18n="modeSimple">सरल</button>
+        <button id="modeAdvBtn" class="active" data-i18n="modeAdv">विस्तृत</button>
+      </div>
+      <button id="btnHelpTop" class="btn-sm">❓ <span data-i18n="btnHelp">मदद</span></button>
+      <button id="btnCpheeoTop" class="btn-sm">📘 <span data-i18n="btnCpheeo">CPHEEO</span></button>
+      <button id="btnTourTop" class="btn-sm adv-only">▶ <span data-i18n="btnTour">टूर</span></button>
+      <button id="btnThemeTop" class="btn-sm" title="Light / Dark Theme">🌙</button>
+      <button id="btnLangTop" class="btn-sm" data-i18n="btnLang">English</button>
     </div>
   </header>
 
-  <!-- 7-Stage Guided Project Progression Bar (All Tools Organized In Natural Flow — Edit Any Step Anytime) -->
-  <div class="workflow-bar" id="workflowBar" role="navigation" aria-label="Project Workflow Stages">
-    <div class="wf-steps">
-      <button type="button" class="wf-step active" data-wf="layout" id="wfStep_layout">
-        <span class="wf-num">1</span><span data-i18n="wfLayout">लेआउट</span><span class="wf-check">✓</span>
-      </button>
-      <span class="wf-arrow">›</span>
-      <button type="button" class="wf-step" data-wf="population" id="wfStep_population">
-        <span class="wf-num">2</span><span data-i18n="wfPopulation">जनसंख्या</span><span class="wf-check">✓</span>
-      </button>
-      <span class="wf-arrow">›</span>
-      <button type="button" class="wf-step" data-wf="zoning" id="wfStep_zoning">
-        <span class="wf-num">3</span><span data-i18n="wfZoning">ज़ोनिंग</span><span class="wf-check">✓</span>
-      </button>
-      <span class="wf-arrow">›</span>
-      <button type="button" class="wf-step" data-wf="design" id="wfStep_design">
-        <span class="wf-num">4</span><span data-i18n="wfDesign">डिज़ाइन</span><span class="wf-check">✓</span>
-      </button>
-      <span class="wf-arrow">›</span>
-      <button type="button" class="wf-step" data-wf="tank" id="wfStep_tank">
-        <span class="wf-num">5</span><span data-i18n="wfTank">Intze टैंक</span><span class="wf-check">✓</span>
-      </button>
-      <span class="wf-arrow">›</span>
-      <button type="button" class="wf-step" data-wf="dpr" id="wfStep_dpr">
-        <span class="wf-num">6</span><span data-i18n="wfDpr">DPR (.xlsx)</span><span class="wf-check">✓</span>
-      </button>
-      <span class="wf-arrow">›</span>
-      <button type="button" class="wf-step" data-wf="export" id="wfStep_export">
-        <span class="wf-num">7</span><span data-i18n="wfExport">एक्सपोर्ट</span><span class="wf-check">✓</span>
-      </button>
-    </div>
-    <div class="wf-actions">
-      <span id="wfStageSummary" class="wf-summary"></span>
-      <button type="button" id="wfNextBtn" class="btn-wf-next" data-i18n="wfFinalizeNext">✓ फाइनल करें → अगला चरण</button>
-    </div>
-  </div>
-
-  <!-- Main Workspace -->
-  <div class="workspace">
-    <!-- Minimal Left Tool Palette -->
-    <aside class="tool-rail" aria-label="Drawing Tools">
-      <button class="tool-btn active" data-tool="select" title="Select & Move (V)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M5 3l14 8-6 2-3 6L5 3z"/>
-        </svg>
-        <span data-i18n="toolSelect">चुनें</span>
-      </button>
-
-      <div class="rail-sep"></div>
-
-      <button class="tool-btn" data-tool="junction" title="Junction (J)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="5" fill="#fff"/>
-        </svg>
-        <span data-i18n="toolJunction">जंक्शन</span>
-      </button>
-
-      <button class="tool-btn" data-tool="reservoir" title="Reservoir (R)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M4 8h16l-2 10H6L4 8z" fill="#bae6fd"/>
-          <path d="M5 12h14" stroke="#0284c7"/>
-        </svg>
-        <span data-i18n="toolReservoir">जलाशय</span>
-      </button>
-
-      <button class="tool-btn" data-tool="tank" title="Tank (T)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="6" y="4" width="12" height="9" rx="1.5" fill="#bae6fd"/>
-          <path d="M9 13l-2 7M15 13l2 7M8 17h8"/>
-        </svg>
-        <span data-i18n="toolTank">टैंक</span>
-      </button>
-
-      <div class="rail-sep"></div>
-
-      <button class="tool-btn" data-tool="pipe" title="Pipe (P)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          <line x1="4" y1="19" x2="20" y2="5"/>
-          <circle cx="4" cy="19" r="2.2" fill="currentColor"/>
-          <circle cx="20" cy="5" r="2.2" fill="currentColor"/>
-        </svg>
-        <span data-i18n="toolPipe">पाइप</span>
-      </button>
-
-      <button class="tool-btn" data-tool="pump" title="Pump (U)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="11" cy="13" r="6" fill="#fef3c7"/>
-          <path d="M11 7h9v4h-3"/>
-          <polygon points="9,10 15,13 9,16" fill="currentColor" stroke="none"/>
-        </svg>
-        <span data-i18n="toolPump">पंप</span>
-      </button>
-
-      <button class="tool-btn" data-tool="valve" title="PRV / FCV Valve (L)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polygon points="4,7 12,12 4,17" fill="#ede9fe" stroke="#7c3aed"/>
-          <polygon points="20,7 12,12 20,17" fill="#ede9fe" stroke="#7c3aed"/>
-          <line x1="12" y1="5" x2="12" y2="12" stroke="#7c3aed"/>
-          <line x1="9" y1="5" x2="15" y2="5" stroke="#7c3aed"/>
-        </svg>
-        <span data-i18n="toolValve">वाल्व</span>
-      </button>
-
-      <div class="rail-sep"></div>
-
-      <button class="tool-btn barrier" data-tool="barrier" title="Barrier Line — Network cannot cross; splits Zoning first (B)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2.2">
-          <line x1="3" y1="20" x2="21" y2="4" stroke-dasharray="4 2.5"/>
-          <line x1="6" y1="13" x2="10" y2="17" stroke-width="1.8"/>
-          <line x1="11" y1="8.5" x2="15" y2="12.5" stroke-width="1.8"/>
-          <line x1="15.5" y1="4.5" x2="19.5" y2="8.5" stroke-width="1.8"/>
-        </svg>
-        <span data-i18n="toolBarrier">बैरियर</span>
-      </button>
-
-      <button class="tool-btn zonepoly" data-tool="zonePoly" title="Draw Zone Polygon — Enclosed area becomes a Zone (Z)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2">
-          <polygon points="4,8 12,3 20,9 17,20 6,18" fill="#e0f2fe" stroke-dasharray="3.5 2"/>
-          <circle cx="4" cy="8" r="1.8" fill="#0284c7"/>
-          <circle cx="12" cy="3" r="1.8" fill="#0284c7"/>
-          <circle cx="20" cy="9" r="1.8" fill="#0284c7"/>
-          <circle cx="17" cy="20" r="1.8" fill="#0284c7"/>
-          <circle cx="6" cy="18" r="1.8" fill="#0284c7"/>
-        </svg>
-        <span data-i18n="toolZonePoly">ज़ोन घेरा</span>
-      </button>
-
-      <button class="tool-btn crossing" data-tool="crossing" title="Pipe Crossing Gate — Draw over Barrier Line to allow pipe crossing (C)">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2">
-          <line x1="12" y1="3" x2="12" y2="21" stroke="#dc2626" stroke-dasharray="3 2.5"/>
-          <rect x="4" y="8.5" width="16" height="7" rx="2" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
-          <line x1="2" y1="12" x2="22" y2="12" stroke="#15803d" stroke-width="1.8"/>
-        </svg>
-        <span data-i18n="toolCrossing">क्रॉसिंग</span>
-      </button>
-
-      <button id="autoJoinBtn" class="tool-btn autojoin" title="Auto-Join Nearby Pipes (default 50 m — customizable) (A)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2.1">
-          <circle cx="5" cy="12" r="2.8" fill="#ccfbf1"/>
-          <circle cx="19" cy="12" r="2.8" fill="#ccfbf1"/>
-          <line x1="8" y1="12" x2="16" y2="12" stroke-dasharray="2.5 2"/>
-          <path d="M12 6v3M12 15v3" stroke-linecap="round"/>
-        </svg>
-        <span data-i18n="toolAutoJoin">जोड़ें</span>
-      </button>
-
-      <div class="rail-sep"></div>
-
-      <button class="tool-btn danger" data-tool="delete" title="Delete (X)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12"/>
-        </svg>
-        <span data-i18n="toolDelete">हटाएं</span>
-      </button>
-
-      <div class="rail-spacer"></div>
-
-      <button id="undoBtn" class="tool-btn compact" title="Undo (Ctrl+Z)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/>
-        </svg>
-        <span data-i18n="undo">पूर्ववत</span>
-      </button>
-      <button id="redoBtn" class="tool-btn compact" title="Redo (Ctrl+Y)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h2"/>
-        </svg>
-        <span data-i18n="redo">पुनः</span>
-      </button>
+  <!-- Main Split Workbench -->
+  <main class="wb-main">
+    <!-- Left Resizable Guided Step Sidebar -->
+    <aside id="wbSidebar" class="wb-sidebar">
+      <div id="stepTabsBar" class="step-tabs"></div>
+      <div id="tabHost" class="tab-host"></div>
     </aside>
+    <div id="wbSplitter" class="wb-splitter" title="Drag to resize sidebar"></div>
 
-    <!-- Center Column: Canvas + EPS Timeline + Collapsible FlexTable -->
-    <main class="center-col">
-      <div class="canvas-wrap" id="canvasWrap">
+    <!-- Right Interactive CAD Canvas + Bottom Editable Drawer -->
+    <section class="wb-right">
+      <div class="canvas-hud">
+        <div class="canvas-hud-group">
+          <div class="seg-pill">
+            <button id="viewLayoutBtn" data-i18n="viewLayout">लेआउट</button>
+            <button id="viewZonesBtn" data-i18n="viewZones">ज़ोन</button>
+            <button id="viewDesignBtn" class="active" data-i18n="viewDesign">डिज़ाइन</button>
+          </div>
+          <select id="bgMapSelect" style="width:128px" title="Basemap Layer">
+            <option value="none">Map: Grid</option>
+            <option value="osm">OSM Street</option>
+            <option value="esri_sat">Esri Satellite</option>
+            <option value="google_hybrid">Google Hybrid</option>
+            <option value="custom">Custom URL</option>
+          </select>
+          <button id="hudGeorefBtn" class="btn-tiny adv-only">🌐 Georef</button>
+          <button id="hudOfflineBtn" class="btn-tiny adv-only">📡 Offline</button>
+          <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkArrows" type="checkbox" checked /> Arrows</label>
+          <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkLabels" type="checkbox" checked /> Labels</label>
+        </div>
+        <div class="canvas-hud-group">
+          <span id="hudStatusPill" class="badge info">Ready</span>
+          <button id="hudZoomIn" class="btn-tiny">+</button>
+          <button id="hudZoomOut" class="btn-tiny">−</button>
+          <button id="hudFitBtn" class="btn-tiny">⤢ Fit</button>
+          <button id="hudQuickSolveBtn" class="btn-primary" style="padding:3px 9px;font-size:11px">▶ Solve</button>
+        </div>
+      </div>
+
+      <div id="canvasStage" class="canvas-stage">
         <canvas id="networkCanvas"></canvas>
-
-        <!-- Floating Map Display Strip -->
-        <div class="map-controls">
-          <div id="viewModeBar" class="view-mode-group" role="group" aria-label="Workspace Views">
-            <button type="button" id="viewLayoutBtn" class="view-mode-btn" data-view="layout" data-i18n="viewLayout" title="Layout View — Clean pipe network geometry (1)">लेआउट</button>
-            <button type="button" id="viewZoningBtn" class="view-mode-btn" data-view="zoning" data-i18n="viewZoning" title="Zoning View — Zones, Barrier Lines &amp; Crossings (2)">ज़ोनिंग</button>
-            <select id="quickZoneCount" class="quick-zone-select hidden" title="Target Operational Zones (Auto CPHEEO OHT Command or fixed count)">
-              <option value="0">Auto</option>
-              <option value="2">2 OZ</option>
-              <option value="3">3 OZ</option>
-              <option value="4">4 OZ</option>
-              <option value="5">5 OZ</option>
-              <option value="6">6 OZ</option>
-              <option value="8">8 OZ</option>
-              <option value="10">10 OZ</option>
-              <option value="12">12 OZ</option>
-            </select>
-            <button type="button" id="viewDesignBtn" class="view-mode-btn active" data-view="design" data-i18n="viewDesign" title="Design View — Hydraulic Pressures, Velocities &amp; Flow Arrows (3)">डिज़ाइन</button>
-          </div>
-          <span class="mc-sep"></span>
-          <label>
-            <span data-i18n="nodes">नोड्स</span>
-            <select id="nodeColorMode">
-              <option value="pressure" data-i18n="pressureM">दाब (m)</option>
-              <option value="head" data-i18n="hglM">HGL (m)</option>
-              <option value="zone" data-i18n="zoneColorMode">ज़ोन (OZ)</option>
-              <option value="dma" data-i18n="dmaColorMode">DMA</option>
-              <option value="glSource" data-i18n="glSourceMode">GL स्रोत (DXF)</option>
-              <option value="none" data-i18n="plain">सामान्य</option>
-            </select>
-          </label>
-          <label>
-            <span data-i18n="pipes">पाइप</span>
-            <select id="pipeColorMode">
-              <option value="velocity" data-i18n="velocityMs">वेग (m/s)</option>
-              <option value="flow" data-i18n="flowLs">प्रवाह (L/s)</option>
-              <option value="headloss" data-i18n="lossMkm">हानि (m/km)</option>
-              <option value="zone" data-i18n="zoneColorMode">ज़ोन (OZ)</option>
-              <option value="dma" data-i18n="dmaColorMode">DMA</option>
-              <option value="custom" data-i18n="customColor">कस्टम रंग</option>
-              <option value="none" data-i18n="plain">सामान्य</option>
-            </select>
-          </label>
-          <div class="pipe-style-group" title="पाइप लाइन का रंग व मोटाई (Pipe Color & Width)">
-            <input type="color" id="pipeCustomColor" class="pipe-color-input" value="#facc15" title="Pipe Line Color" />
-            <button type="button" class="swatch-dot" data-pipe-color="#facc15" style="background:#facc15" title="Yellow (Satellite)"></button>
-            <button type="button" class="swatch-dot" data-pipe-color="#00e5ff" style="background:#00e5ff" title="Cyan (Satellite)"></button>
-            <button type="button" class="swatch-dot" data-pipe-color="#ff5722" style="background:#ff5722" title="Orange-Red"></button>
-            <button type="button" class="swatch-dot" data-pipe-color="#f43f5e" style="background:#f43f5e" title="Magenta"></button>
-            <button type="button" id="pipeWidthBtn" class="btn-mini-style" title="Toggle Pipe Thickness">1×</button>
-          </div>
-          <span class="mc-sep"></span>
-          <label>
-            <span data-i18n="bgMap">मैप</span>
-            <select id="bgMapSelect" title="Live Background Map (Google Maps & OpenSource)">
-              <option value="none" data-i18n="mapOff">बंद (ग्रिड)</option>
-              <option value="osm">OpenStreetMap (OSM)</option>
-              <option value="carto">CartoDB Light (Open)</option>
-              <option value="opentopo">OpenTopoMap</option>
-              <option value="esri_sat">Esri Satellite (Open)</option>
-              <option value="gmap_road">Google Maps (Road)</option>
-              <option value="gmap_sat">Google Satellite</option>
-              <option value="gmap_hybrid">Google Hybrid</option>
-            </select>
-          </label>
-          <input id="bgMapOpacity" class="map-opacity-slider hidden" type="range" min="20" max="100" value="75" title="Map Opacity" />
-          <button id="georefBtn" class="btn-georef" data-i18n="georefBtn" title="Georeference Network (UTM / Lat-Lng / 2-Point Calibration)">Georef</button>
-          <button id="offlineMapBtn" class="btn-offline-map" data-i18n="offlineMapBtn" title="Download Offline Map Tiles & PNG (With / Without Markings)">ऑफ़लाइन मैप</button>
-          <span class="mc-sep"></span>
-          <label class="check-pill">
-            <input type="checkbox" id="showArrows" checked />
-            <span data-i18n="arrows">तीर</span>
-          </label>
-          <label class="check-pill">
-            <input type="checkbox" id="showLabels" checked />
-            <span data-i18n="labels">लेबल</span>
-          </label>
-        </div>
-
-        <!-- Contextual Hint Banner -->
-        <div id="canvasHint" class="canvas-hint hidden"></div>
-
-        <!-- Color Legend -->
-        <div id="legendBox" class="legend-box"></div>
-
-        <!-- Live Lat/Lng & Map Attribution -->
-        <div id="geoStatusBadge" class="geo-status-badge hidden"></div>
-
-        <!-- Zoom Controls -->
-        <div class="zoom-controls">
-          <button id="zoomOutBtn" title="Zoom Out">−</button>
-          <span id="zoomLabel">100%</span>
-          <button id="zoomInBtn" title="Zoom In">+</button>
-          <button id="fitBtn" data-i18n="fit" title="Fit Network to View">फ़िट</button>
-        </div>
+        <div id="canvasLegend" class="canvas-legend"></div>
+        <div id="canvasCoords" class="canvas-coords">X: 0.0, Y: 0.0 • 100%</div>
       </div>
 
-      <!-- 24-Hour EPS Time Control Bar (Visible in EPS mode) -->
-      <div id="epsBar" class="eps-bar hidden">
-        <button id="epsPlayBtn" class="btn-eps-play" title="Play / Pause 24h Simulation">▶</button>
-        <div class="eps-clock" id="epsClock">00:00</div>
-        <input type="range" id="epsSlider" min="0" max="23" step="1" value="0" />
-        <div class="eps-mult-pill" id="epsMultPill">×1.00</div>
-        <button id="epsEditPatBtn" class="btn-ghost compact-btn" data-i18n="patternBtn">पैटर्न</button>
-      </div>
-
-      <!-- Bottom Collapsible Results Drawer (Interactive Pipe & Junction FlexTables) -->
-      <section class="drawer collapsed" id="resultsDrawer">
-        <div class="drawer-header">
-          <div class="drawer-tabs">
-            <button class="drawer-tab active" data-tab="nodes" data-i18n="tabJunctions">जंक्शन तालिका</button>
-            <button class="drawer-tab" data-tab="links" data-i18n="tabPipes">पाइप तालिका</button>
-            <button class="drawer-tab" data-tab="assets" data-i18n="tabAssets">स्रोत / पंप / वाल्व</button>
-            <button class="drawer-tab" data-tab="alerts"><span data-i18n="tabAlerts">चेतावनियाँ</span> <span id="alertCountBadge" class="badge hidden">0</span></button>
+      <!-- Collapsible Bottom Editable FlexTable Drawer -->
+      <div id="flexDrawer" class="drawer collapsed">
+        <div class="drawer-head">
+          <div class="field-row">
+            <button id="drawerToggleBtn" class="btn-tiny">▲ FlexTables</button>
+            <button id="drTabNodes" class="btn-tiny active">Nodes</button>
+            <button id="drTabLinks" class="btn-tiny">Pipes</button>
+            <button id="drTabAlerts" class="btn-tiny">Problems <span id="drAlertCnt" class="badge warn">0</span></button>
+            <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="drOnlyFail" type="checkbox" /> <span data-i18n="onlyFailing">Only Failing</span></label>
+            <input id="drSearch" type="text" placeholder="Search…" style="width:120px;padding:2px 6px" />
           </div>
-          <div class="drawer-tools">
-            <input id="tableSearchInput" class="table-search hidden" type="text" placeholder="खोजें..." />
-            <button id="autoSizeBtn" class="btn-ghost compact-btn" data-i18n="autoSizeBtn" title="Auto-Diameter / Pipe Sizing Assistant">ऑटो-व्यास</button>
-            <button id="renameBtn" class="btn-ghost compact-btn" data-i18n="renameBtn" title="Rename Junctions (JN-, J-, MH-, M-) & Pipes (P-, CO-)">नाम बदलें</button>
-            <button id="tableExportCsvBtn" class="btn-ghost compact-btn hidden" data-i18n="exportTableCsv">तालिका CSV</button>
-            <div class="drawer-summary" id="drawerSummary"></div>
-            <button id="expandDrawerBtn" class="btn-icon" title="Maximize / Normal Table">⛶</button>
-            <button id="toggleDrawerBtn" class="btn-icon" title="Expand / Collapse Results Table">▲</button>
+          <div class="field-row">
+            <button id="drRerunBtn" class="btn-primary" style="padding:2px 8px;font-size:10.5px" data-i18n="rerunWithEdits">Re-run Design with Edits</button>
+            <button id="drCsvBtn" class="btn-tiny" data-i18n="exportCsv">CSV</button>
           </div>
         </div>
-        <div class="drawer-body" id="drawerBody"></div>
-      </section>
-    </main>
+        <div id="drawerBody" class="drawer-body"></div>
+      </div>
+    </section>
+  </main>
 
-    <!-- Simple Right Property Inspector -->
-    <aside class="inspector" id="inspector"></aside>
-  </div>
-
-  <!-- 24-Hour Demand Pattern Modal -->
-  <div id="patternModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <!-- Reusable Generic Modal Host (DXF Studio, Georef, Offline, L-Section, KML Export, Help, CPHEEO, Tour) -->
+  <div id="wlModal" class="modal-backdrop hidden">
     <div class="modal-card">
-      <div class="modal-header">
-        <h3 data-i18n="patternModalTitle">24-घंटे का डिमांड पैटर्न (Demand Pattern)</h3>
-        <button id="closePatternBtn" class="btn-icon">✕</button>
+      <div class="modal-head">
+        <span id="wlModalTitle">Dialog</span>
+        <button id="wlModalClose" class="btn-tiny">✕</button>
       </div>
-      <div class="modal-toolbar">
-        <label class="inline-control">
-          <span data-i18n="patternPreset">प्रीसेट चुनें</span>
-          <select id="patternPresetSelect">
-            <option value="residential" data-i18n="presetResidential">आवासीय (सुबह/शाम पीक)</option>
-            <option value="commercial" data-i18n="presetCommercial">व्यावसायिक (दिन में पीक)</option>
-            <option value="constant" data-i18n="presetConstant">स्थिर (सभी घंटे 1.0)</option>
-          </select>
-        </label>
-      </div>
-      <div id="patternPreviewSvg" class="pattern-preview"></div>
-      <div id="patternGrid" class="pattern-grid"></div>
-      <div class="modal-footer">
-        <button id="cancelPatternBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
-        <button id="applyPatternBtn" class="btn-primary" data-i18n="applyPattern">लागू करें व गणना करें</button>
-      </div>
+      <div id="wlModalBody" class="modal-body"></div>
+      <div id="wlModalFoot" class="modal-foot"></div>
     </div>
   </div>
 
-  <!-- Smart DXF Network Importer Modal -->
-  <div id="dxfModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div id="dxfModalCard" class="modal-card dxf-modal-card">
-      <div class="modal-header">
-        <h3 data-i18n="dxfModalTitle">स्मार्ट DXF नेटवर्क इम्पोर्टर (Point + Connectivity Builder)</h3>
-        <div class="modal-header-actions">
-          <button id="maxDxfModalBtn" class="btn-icon" title="Maximize / Restore">⛶</button>
-          <button id="closeDxfModalBtn" class="btn-icon" title="Close">✕</button>
+  <!-- Clean Non-Blocking Splash Screen -->
+  <div id="splashOverlay" class="splash-overlay">
+    <div class="splash-box">
+      <div style="font-size:12px;letter-spacing:1.4px;color:#38bdf8;font-weight:700">100% OFFLINE • 50,000-NODE SPARSE ENGINE • TAURI v2 (3 MB)</div>
+      <h1 style="margin:6px 0 4px;font-size:26px">WaterLite v3.0 Studio</h1>
+      <p style="margin:0 0 14px;color:#cbd5e1;font-size:12.5px">Complete CPHEEO / UPJN Water Supply &amp; Gravity Sewer Workbench — Built cleanly from scratch</p>
+      <div style="display:flex;justify-content:center;gap:8px;margin-bottom:10px">
+        <button id="spLangHi" class="btn-primary">हिन्दी</button>
+        <button id="spLangEn" class="btn">English</button>
+      </div>
+      <div class="splash-cards">
+        <div id="spStartWater" class="splash-card">
+          <h3>💧 Water Supply (8-Step Workbench)</h3>
+          <p>Roads→Layout, Messy DXF Studio, 6-Method Population + Wards, OZ/DMA + OHT Mass-Balance + CWR, Multi-Constraint Optimizer + PRV + Surge, 24/48/72h EPS, 4-Sheet Intze OHT + Live DPR Excel.</p>
+        </div>
+        <div id="spStartSewer" class="splash-card">
+          <h3>🚰 Gravity Sewer (6-Step Workbench)</h3>
+          <p>Manning Auto-Designer, 30m/Bend Manholes, 30mm Drops, Terrain Watershed Zoning &amp; PS Cost Comparator, Trench Earthwork Slices, Multi-Stage Checks, L-Section DXF &amp; Sewer DPR Excel.</p>
         </div>
       </div>
-
-      <!-- File Picker Strip -->
-      <div class="dxf-file-bar">
-        <input id="dxfFileInput" type="file" accept=".dxf" hidden />
-        <button id="dxfChooseFileBtn" class="btn-primary" data-i18n="dxfChooseFile">DXF फ़ाइल चुनें</button>
-        <div id="dxfFileMeta" class="dxf-file-meta" data-i18n="dxfDropPrompt">कोई भी AutoCAD .DXF फ़ाइल चुनें (45 MB+ तक समर्थित)</div>
-      </div>
-
-      <!-- Step 1: Layer & Topology Rules -->
-      <div id="dxfStep1" class="dxf-step hidden">
-        <div class="dxf-section-head">
-          <strong data-i18n="dxfStepLayers">1. लेयर्स व सेटिंग्स</strong>
-          <input id="dxfLayerSearch" type="text" class="dxf-search" placeholder="Filter layers..." />
-        </div>
-
-        <div id="dxfStep1Split" class="dxf-step1-split">
-          <div class="dxf-layer-table-wrap">
-            <table class="flex-table dxf-layer-table">
-              <thead>
-                <tr>
-                  <th>Layer</th>
-                  <th>Pipe</th>
-                  <th>Node</th>
-                  <th>Level</th>
-                  <th>Lines</th>
-                  <th>Blk/Pt</th>
-                  <th>Texts</th>
-                  <th>3D Z</th>
-                  <th>Sample Text / Blocks</th>
-                </tr>
-              </thead>
-              <tbody id="dxfLayerTbody"></tbody>
-            </table>
-          </div>
-
-          <div class="dxf-map-box" id="dxfLayerMapBox">
-            <canvas id="dxfLayerPreviewCanvas" width="340" height="225"></canvas>
-            <div class="dxf-map-badge" id="dxfLayerPreviewMeta" data-i18n="dxfLivePreview">लाइव लेयर प्रीव्यू (स्क्रॉल=ज़ूम, ड्रैग=पैन)</div>
-            <div class="dxf-map-toolbar">
-              <button type="button" id="dxfLZoomOut" title="Zoom Out">−</button>
-              <span id="dxfLZoomVal">100%</span>
-              <button type="button" id="dxfLZoomIn" title="Zoom In">+</button>
-              <button type="button" id="dxfLFit" data-i18n="fit">फ़िट</button>
-              <button type="button" id="dxfLExpand" title="Expand / Restore">⛶</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- ACI Color Filter (for single-layer drawings like ZONE-4) -->
-        <div id="dxfColorBar" class="dxf-color-bar"></div>
-
-        <!-- 1-Click Standard vs Messy DXF Rescue Bar -->
-        <div class="dxf-rescue-bar">
-          <span class="dxf-rescue-lbl" data-i18n="dxfHealPreset">मरम्मत मोड:</span>
-          <button type="button" id="dxfPresetStdBtn" class="dxf-preset-btn active" data-i18n="dxfPresetStd">मानक CAD</button>
-          <button type="button" id="dxfPresetRescueBtn" class="dxf-preset-btn rescue" data-i18n="dxfPresetRescue">🚑 खराब / टूटा DXF रेस्क्यू (Auto-Heal)</button>
-          <span id="dxfRescueHint" class="dxf-rescue-hint"></span>
-        </div>
-
-        <!-- Compact Topology & Attribute Settings -->
-        <div class="dxf-options-grid">
-          <label><span data-i18n="dxfScale">स्केल</span>
-            <select id="dxfScaleSelect">
-              <option value="1">1.0 (Meters)</option>
-              <option value="0.001">0.001 (mm → m)</option>
-              <option value="0.01">0.01 (cm → m)</option>
-              <option value="0.3048">0.3048 (ft → m)</option>
-              <option value="0.0254">0.0254 (in → m)</option>
-            </select>
-          </label>
-          <label><span data-i18n="dxfSnapTol">स्नैप दूरी (m)</span>
-            <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="15" value="0.5" />
-          </label>
-          <label><span data-i18n="dxfGapBridge">गैप जोड़ें (m)</span>
-            <input id="dxfGapBridgeInput" type="number" step="0.5" min="0" max="25" value="0" />
-          </label>
-          <label><span data-i18n="dxfIslandBridge">द्वीप जोड़ें (m)</span>
-            <input id="dxfIslandBridgeInput" type="number" step="1" min="0" max="50" value="0" />
-          </label>
-          <label><span data-i18n="dxfLenMode">लंबाई स्रोत</span>
-            <select id="dxfLenModeSelect">
-              <option value="auto">Auto (Text/Geom)</option>
-              <option value="geom">Geometry Only</option>
-              <option value="text">Prefer Text</option>
-            </select>
-          </label>
-          <label><span data-i18n="dxfDefaultDia">डिफ़ॉल्ट व्यास (mm)</span>
-            <input id="dxfDefDiaInput" type="number" step="10" min="25" value="150" />
-          </label>
-          <label><span data-i18n="dxfDefaultDem">डिफ़ॉल्ट माँग (L/s)</span>
-            <input id="dxfDefDemInput" type="number" step="0.05" min="0" value="0.25" />
-          </label>
-        </div>
-
-        <div class="dxf-checks-row">
-          <label class="check-pill"><input id="dxfSplitTChk" type="checkbox" checked /><span data-i18n="dxfSplitT">T-जंक्शन ऑटो-स्प्लिट</span></label>
-          <label class="check-pill"><input id="dxfSplitXChk" type="checkbox" /><span data-i18n="dxfSplitX">X-क्रॉसिंग स्प्लिट</span></label>
-          <label class="check-pill"><input id="dxfClipOutChk" type="checkbox" checked /><span data-i18n="dxfClipOut">दूर लीजेंड हटाएं</span></label>
-          <label class="check-pill"><input id="dxfTrimDangleChk" type="checkbox" /><span data-i18n="dxfTrimDangle">छोटे डैंगल हटाएं</span></label>
-          <label class="check-pill"><input id="dxfExplodeBlocksChk" type="checkbox" /><span data-i18n="dxfExplodeBlocks">ब्लॉक एक्सप्लोड</span></label>
-          <label class="check-pill"><input id="dxfFilterBoxesChk" type="checkbox" /><span data-i18n="dxfFilterBoxes">बॉक्स/बिल्डिंग हटाएं</span></label>
-          <label class="check-pill"><input id="dxfMergeFragChk" type="checkbox" /><span data-i18n="dxfMergeFrag">टूटे टुकड़े जोड़ें</span></label>
-          <label class="check-pill"><input id="dxfScanAllTextChk" type="checkbox" checked /><span data-i18n="dxfScanAllText">सभी टेक्स्ट लेयर स्कैन</span></label>
-        </div>
-
-        <div class="modal-footer">
-          <button id="dxfCancelBtn1" class="btn-ghost" data-i18n="close">बंद करें</button>
-          <button id="dxfBuildBtn" class="btn-primary" data-i18n="dxfBuildBtn">नेटवर्क बनाएं व प्रीव्यू देखें →</button>
-        </div>
-      </div>
-
-      <!-- Step 2: QA Preview & Export -->
-      <div id="dxfStep2" class="dxf-step hidden">
-        <div id="dxfKpiStrip" class="dxf-kpi-strip"></div>
-
-        <div id="dxfStep2Split" class="dxf-preview-split">
-          <div class="dxf-mini-canvas-wrap">
-            <div class="dxf-map-box" id="dxfNetMapBox">
-              <canvas id="dxfPreviewCanvas" width="380" height="250"></canvas>
-              <div class="dxf-map-toolbar">
-                <button type="button" id="dxfPZoomOut" title="Zoom Out">−</button>
-                <span id="dxfPZoomVal">100%</span>
-                <button type="button" id="dxfPZoomIn" title="Zoom In">+</button>
-                <button type="button" id="dxfPFit" data-i18n="fit">फ़िट</button>
-                <button type="button" id="dxfPExpand" title="Expand / Restore">⛶</button>
-              </div>
-            </div>
-            <div class="dxf-comp-row">
-              <label class="inline-control">
-                <span data-i18n="dxfCompSelect">सब-नेटवर्क चुनें</span>
-                <select id="dxfCompSelect"></select>
-              </label>
-            </div>
-          </div>
-
-          <div class="dxf-preview-right">
-            <div class="dxf-preview-tabs">
-              <button class="dxf-ptab active" data-ptab="qa" data-i18n="dxfTabQa">समीक्षा व अंतिम चुनाव</button>
-              <button class="dxf-ptab" data-ptab="links" data-i18n="dxfTabLinks">Network डेटा (From → To)</button>
-              <button class="dxf-ptab" data-ptab="points" data-i18n="dxfTabPoints">Point डेटा (Nodes)</button>
-            </div>
-            <div id="dxfPreviewTableBody" class="dxf-preview-table-wrap"></div>
-          </div>
-        </div>
-
-        <div class="modal-footer dxf-footer-between">
-          <button id="dxfBackBtn" class="btn-ghost" data-i18n="dxfBackBtn">← लेयर्स बदलें</button>
-          <div class="dxf-export-group">
-            <button id="dxfExportNodesBtn" class="btn-ghost" data-i18n="dxfExportNodes">Nodes CSV</button>
-            <button id="dxfExportNetBtn" class="btn-ghost" data-i18n="dxfExportNetwork">Network CSV</button>
-            <button id="dxfExportJsonBtn" class="btn-ghost" data-i18n="dxfExportJson">JSON सेव</button>
-            <button id="dxfLoadBtn" class="btn-primary" data-i18n="dxfFinalizeLoad">फ़ाइनल करें व WaterLite में लोड करें</button>
-          </div>
-        </div>
-      </div>
+      <div style="font-size:11px;color:#94a3b8">Click WaterLite logo anytime to return • No blocking popups on launch</div>
     </div>
   </div>
 
-  <!-- Georeferencing Modal (UTM / 1-Point Anchor / 2-Point Control Point Calibration) -->
-  <div id="geoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card geo-modal-card">
-      <div class="modal-header">
-        <h3 data-i18n="georefModalTitle">जियो-रेफरेंसिंग (Georeferencing — CRS / Control Points)</h3>
-        <button id="closeGeoModalBtn" class="btn-icon">✕</button>
-      </div>
+  <!-- Cursor-Following Tool Hint & Toast -->
+  <div id="cursorHint" class="cursor-hint hidden"></div>
+  <div id="toastBar" class="toast-bar hidden"></div>
 
-      <div class="geo-tabs">
-        <button type="button" class="geo-tab active" data-geotab="utm" data-i18n="geoTabUtm">UTM / CRS ज़ोन</button>
-        <button type="button" class="geo-tab" data-geotab="anchor" data-i18n="geoTabAnchor">1-पॉइंट (Lat/Lng)</button>
-        <button type="button" class="geo-tab" data-geotab="twopoint" data-i18n="geoTabTwoPt">2-पॉइंट कैलिब्रेशन</button>
-      </div>
+  <!-- Hidden File Inputs -->
+  <input id="fileInpOpen" type="file" accept=".inp" hidden />
+  <input id="fileKmlOpen" type="file" accept=".kml,.kmz" hidden />
+  <input id="fileJsonOpen" type="file" accept=".json" hidden />
 
-      <!-- Tab 1: UTM / CRS -->
-      <div id="geoPaneUtm" class="geo-pane">
-        <div class="geo-grid-2">
-          <label><span data-i18n="geoZone">UTM ज़ोन</span>
-            <select id="geoUtmZone">
-              <option value="42">Zone 42 (66°E–72°E — Guj/West)</option>
-              <option value="43">Zone 43 (72°E–78°E — Delhi/MH/RJ/KA)</option>
-              <option value="44" selected>Zone 44 (78°E–84°E — UP/Varanasi/MP/TN)</option>
-              <option value="45">Zone 45 (84°E–90°E — Bihar/WB/Odisha)</option>
-              <option value="46">Zone 46 (90°E–96°E — Assam/NE India)</option>
-            </select>
-          </label>
-          <label><span data-i18n="geoHemi">गोलार्ध (Hemi)</span>
-            <select id="geoUtmHemi">
-              <option value="N" selected>North (N)</option>
-              <option value="S">South (S)</option>
-            </select>
-          </label>
-          <label><span data-i18n="geoShiftE">पूर्व शिफ़्ट ΔE (m)</span>
-            <input id="geoShiftE" type="number" step="1" value="0" />
-          </label>
-          <label><span data-i18n="geoShiftN">उत्तर शिफ़्ट ΔN (m)</span>
-            <input id="geoShiftN" type="number" step="1" value="0" />
-          </label>
-          <label><span data-i18n="geoRot">घुमाव (Rotation °)</span>
-            <input id="geoUtmRot" type="number" step="0.1" value="0" />
-          </label>
-          <label><span>Custom UTM Zone (1–60)</span>
-            <input id="geoUtmCustom" type="number" min="1" max="60" placeholder="e.g. 44" />
-          </label>
-        </div>
-      </div>
+  <!-- Modular WaterLite v3.0 Scripts (Zero-Build Dual Runtime: Offline file:// + Tauri v2) -->
+  <script src="src/core/spatial.js"></script>
+  <script src="src/core/geo.js"></script>
+  <script src="src/core/offline_map.js"></script>
+  <script src="src/core/state.js"></script>
+  <script src="src/core/samples.js"></script>
+  <script src="src/core/i18n.js"></script>
 
-      <!-- Tab 2: 1-Point Anchor -->
-      <div id="geoPaneAnchor" class="geo-pane hidden">
-        <div class="geo-grid-2">
-          <label><span data-i18n="geoAnchorNode">रेफरेंस नोड</span>
-            <select id="geoAnchorNode"></select>
-          </label>
-          <label><span>Quick Preset City</span>
-            <select id="geoCityPreset">
-              <option value="">— Custom —</option>
-              <option value="25.3176,82.9739">Varanasi (25.3176, 82.9739)</option>
-              <option value="26.8467,80.9462">Lucknow (26.8467, 80.9462)</option>
-              <option value="28.6139,77.2090">New Delhi (28.6139, 77.2090)</option>
-              <option value="19.0760,72.8777">Mumbai (19.0760, 72.8777)</option>
-              <option value="12.9716,77.5946">Bengaluru (12.9716, 77.5946)</option>
-            </select>
-          </label>
-          <label><span data-i18n="geoLat">अक्षांश (Latitude)</span>
-            <input id="geoAnchorLat" type="number" step="0.0001" value="25.3176" />
-          </label>
-          <label><span data-i18n="geoLng">देशांतर (Longitude)</span>
-            <input id="geoAnchorLng" type="number" step="0.0001" value="82.9739" />
-          </label>
-          <label><span data-i18n="geoScaleMpx">स्केल (m / ग्रिड सेल)</span>
-            <input id="geoAnchorGridM" type="number" step="1" min="1" value="50" />
-          </label>
-          <label><span data-i18n="geoRot">घुमाव (Rotation °)</span>
-            <input id="geoAnchorRot" type="number" step="0.5" value="0" />
-          </label>
-        </div>
-      </div>
+  <script src="src/io/xlsx_builder.js"></script>
+  <script src="src/io/kml_io.js"></script>
+  <script src="src/io/dxf_parser.js"></script>
+  <script src="src/io/dxf_writer.js"></script>
+  <script src="src/io/epanet_io.js"></script>
 
-      <!-- Tab 3: 2-Point Control Point Calibration -->
-      <div id="geoPaneTwoPt" class="geo-pane hidden">
-        <div class="geo-grid-3">
-          <label><span data-i18n="geoPt1Node">पॉइंट 1 नोड</span><select id="geoCp1Node"></select></label>
-          <label><span>Lat 1</span><input id="geoCp1Lat" type="number" step="0.00001" placeholder="25.31760" /></label>
-          <label><span>Lng 1</span><input id="geoCp1Lng" type="number" step="0.00001" placeholder="82.97390" /></label>
+  <script src="src/engine/common/layout.js"></script>
+  <script src="src/engine/common/population.js"></script>
 
-          <label><span data-i18n="geoPt2Node">पॉइंट 2 नोड</span><select id="geoCp2Node"></select></label>
-          <label><span>Lat 2</span><input id="geoCp2Lat" type="number" step="0.00001" placeholder="25.32500" /></label>
-          <label><span>Lng 2</span><input id="geoCp2Lng" type="number" step="0.00001" placeholder="82.98500" /></label>
-        </div>
-      </div>
+  <script src="src/engine/water/hydraulics.js"></script>
+  <script src="src/engine/water/zoning.js"></script>
+  <script src="src/engine/water/design.js"></script>
+  <script src="src/engine/water/simulate.js"></script>
+  <script src="src/engine/water/dpr_water.js"></script>
+  <script src="src/engine/intze/intze.js"></script>
 
-      <div id="geoSummaryInfo" class="geo-summary-info"></div>
+  <script src="src/engine/sewer/hydraulics.js"></script>
+  <script src="src/engine/sewer/zoning.js"></script>
+  <script src="src/engine/sewer/design.js"></script>
+  <script src="src/engine/sewer/dpr_sewer.js"></script>
 
-      <div class="modal-footer">
-        <button id="cancelGeoBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
-        <button id="applyGeoBtn" class="btn-ghost" data-i18n="geoApply">लागू करें</button>
-        <button id="applyGeoSatBtn" class="btn-primary" data-i18n="geoApplyMap">लागू करें व सैटेलाइट देखें</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Offline Map Downloader Modal (With / Without Markings + .wlmap Pack + PNG Snapshot) -->
-  <div id="offlineMapModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card offline-modal-card">
-      <div class="modal-header">
-        <h3 data-i18n="offlineModalTitle">ऑफ़लाइन मैप डाउनलोडर (100% ऑफ़लाइन कार्य हेतु)</h3>
-        <button id="closeOfflineModalBtn" class="btn-icon">✕</button>
-      </div>
-
-      <div class="offline-section">
-        <div class="offline-sec-title" data-i18n="offlineStyleSection">1. मैप प्रकार चुनें (मार्किंग सहित या बिना मार्किंग)</div>
-        <div class="offline-style-grid">
-          <div class="offline-group-box">
-            <div class="offline-group-head" data-i18n="offlineNoMark">बिना मार्किंग (शुद्ध सैटेलाइट)</div>
-            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="esri_sat" checked /> Esri Satellite (Open)</label>
-            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="gmap_sat" /> Google Satellite</label>
-          </div>
-          <div class="offline-group-box">
-            <div class="offline-group-head" data-i18n="offlineWithMark">मार्किंग सहित (सड़कें व नाम)</div>
-            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="gmap_hybrid" /> Google Hybrid (Sat + Labels)</label>
-            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="gmap_road" /> Google Maps (Road)</label>
-            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="osm" /> OpenStreetMap (OSM)</label>
-            <label class="offline-radio"><input type="radio" name="offlineBasemap" value="carto" /> CartoDB Light</label>
-          </div>
-        </div>
-      </div>
-
-      <div class="geo-grid-2">
-        <label>
-          <span data-i18n="offlineAreaLabel">2. डाउनलोड क्षेत्र</span>
-          <select id="offlineAreaSelect">
-            <option value="view" data-i18n="offlineAreaView">वर्तमान स्क्रीन दृश्य (Current View)</option>
-            <option value="network" data-i18n="offlineAreaNet">पूरा नेटवर्क क्षेत्र (Full Network)</option>
-          </select>
-        </label>
-        <label>
-          <span data-i18n="offlineZoomLabel">3. ज़ूम स्तर (स्पष्टता)</span>
-          <select id="offlineZoomDepth">
-            <option value="0" data-i18n="offlineZoom0">वर्तमान ज़ूम (तेज़)</option>
-            <option value="1" selected data-i18n="offlineZoom1">विस्तृत (+1 ज़ूम)</option>
-            <option value="2" data-i18n="offlineZoom2">स्ट्रीट लेवल (+2 ज़ूम)</option>
-          </select>
-        </label>
-      </div>
-
-      <div id="offlineEstimateBox" class="geo-summary-info"></div>
-
-      <div id="offlineProgressWrap" class="offline-progress-wrap hidden">
-        <div class="offline-progress-track"><div id="offlineProgressBar" class="offline-progress-bar"></div></div>
-        <div id="offlineProgressText" class="offline-progress-text"></div>
-      </div>
-
-      <div class="offline-actions-row">
-        <button id="offlineStartBtn" class="btn-primary" data-i18n="offlineStartBtn">ऑफ़लाइन टाइल्स डाउनलोड करें</button>
-        <button id="offlineCancelBtn" class="btn-ghost hidden" data-i18n="offlineCancelBtn">रद्द करें</button>
-        <button id="offlineExportPackBtn" class="btn-ghost" data-i18n="offlineExportPack">.wlmap पैक सेव</button>
-        <button id="offlineImportPackBtn" class="btn-ghost" data-i18n="offlineImportPack">.wlmap पैक लोड</button>
-        <input id="offlineImportPackInput" type="file" accept=".wlmap,.json" hidden />
-        <button id="offlineClearBtn" class="btn-ghost danger-text" data-i18n="offlineClearBtn">कैश साफ़ करें</button>
-      </div>
-
-      <div class="offline-toggles-row">
-        <label class="check-pill"><input type="checkbox" id="offlineOnlyChk" /><span data-i18n="offlineOnlyToggle">ऑफ़लाइन मोड (केवल सहेजा गया मैप दिखाएं)</span></label>
-        <label class="check-pill"><input type="checkbox" id="offlineAutoCacheChk" checked /><span data-i18n="offlineAutoCache">ऑटो-कैश (देखा गया मैप अपने आप सेव करें)</span></label>
-      </div>
-
-      <div id="offlineCacheStats" class="offline-cache-stats"></div>
-
-      <div class="offline-png-box">
-        <div class="offline-sec-title" data-i18n="offlinePngSection">मैप इमेज डाउनलोड (PNG — मार्किंग सहित / बिना मार्किंग)</div>
-        <div class="offline-png-btns">
-          <button id="downloadPngWithMarkBtn" class="btn-dxf" data-i18n="offlinePngWithMark">मार्किंग सहित PNG (मैप + नेटवर्क + तीर)</button>
-          <button id="downloadPngNoMarkBtn" class="btn-ghost" data-i18n="offlinePngNoMark">बिना मार्किंग PNG (केवल साफ मैप)</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Custom Prefix Rename Modal (JN-, J-, MH-, M-, P-, CO-) -->
-  <div id="renameModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card rename-modal-card">
-      <div class="modal-header">
-        <h3 data-i18n="renameModalTitle">पाइप व जंक्शन नामकरण (Custom Prefix Rename)</h3>
-        <button id="closeRenameModalBtn" class="btn-icon">✕</button>
-      </div>
-
-      <div class="geo-grid-2">
-        <label>
-          <span data-i18n="junctionPrefix">जंक्शन प्रीफ़िक्स</span>
-          <select id="renameNodePrefix">
-            <option value="keep" data-i18n="keepCurrentNames">वर्तमान नाम रखें</option>
-            <option value="JN-" selected>JN- (JN-1, JN-2...)</option>
-            <option value="J-">J- (J-1, J-2...)</option>
-            <option value="MH-">MH- (MH-1, MH-2...)</option>
-            <option value="M-">M- (M-1, M-2...)</option>
-            <option value="custom" data-i18n="customPrefix">कस्टम प्रीफ़िक्स...</option>
-          </select>
-          <input id="renameNodeCustom" class="hidden" type="text" value="JN-" placeholder="e.g. JN-" />
-        </label>
-        <label>
-          <span data-i18n="pipePrefix">पाइप प्रीफ़िक्स</span>
-          <select id="renamePipePrefix">
-            <option value="keep" data-i18n="keepCurrentNames">वर्तमान नाम रखें</option>
-            <option value="P-" selected>P- (P-1, P-2...)</option>
-            <option value="CO-">CO- (CO-1, CO-2...)</option>
-            <option value="L-">L- (L-1, L-2...)</option>
-            <option value="custom" data-i18n="customPrefix">कस्टम प्रीफ़िक्स...</option>
-          </select>
-          <input id="renamePipeCustom" class="hidden" type="text" value="P-" placeholder="e.g. P-" />
-        </label>
-        <label>
-          <span data-i18n="startNumber">शुरू नंबर</span>
-          <input id="renameStartNum" type="number" min="1" step="1" value="1" />
-        </label>
-        <label>
-          <span data-i18n="pipeMaterial">मटेरियल (Material)</span>
-          <select id="renamePipeMaterial">
-            <option value="keep" data-i18n="keepCurrentNames">वर्तमान रखें (बदलाव नहीं)</option>
-            <option value="auto">Auto (≤200 HDPE / &gt;200 DI)</option>
-            <option value="DI">DI</option>
-            <option value="HDPE">HDPE</option>
-            <option value="PVC">PVC</option>
-            <option value="uPVC">uPVC</option>
-            <option value="CI">CI</option>
-            <option value="GI">GI</option>
-            <option value="MS">MS</option>
-            <option value="RCC">RCC</option>
-            <option value="SW">SW</option>
-          </select>
-        </label>
-        <label>
-          <span data-i18n="bulkDemandMode">माँग तरीका</span>
-          <select id="renameDemandMode">
-            <option value="keep" data-i18n="keepCurrentNames">वर्तमान रखें (बदलाव नहीं)</option>
-            <option value="perNode" data-i18n="bulkDemPerNode">प्रति जंक्शन (L/s)</option>
-            <option value="totalMld" data-i18n="bulkDemTotalMld">कुल माँग (MLD) बराबर बाँटें</option>
-            <option value="totalLps" data-i18n="bulkDemTotalLps">कुल माँग (L/s) बराबर बाँटें</option>
-          </select>
-        </label>
-        <label>
-          <span data-i18n="bulkDemValue">मान (Value)</span>
-          <input id="renameDemandVal" type="number" step="0.01" min="0" value="0.02" />
-        </label>
-        <label class="check-pill" style="grid-column:1 / -1">
-          <input id="renameDemandConnOnly" type="checkbox" />
-          <span data-i18n="bulkDemConnOnly">केवल जुड़े जंक्शन पर लागू करें</span>
-        </label>
-        <div id="renamePreviewBox" class="rename-preview-box" style="grid-column:1 / -1"></div>
-      </div>
-
-      <div class="modal-footer">
-        <button id="cancelRenameBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
-        <button id="applyRenameBtn" class="btn-primary" data-i18n="applyRename">नाम लागू करें</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Auto-Diameter / Pipe Sizing Assistant Modal -->
-  <div id="autoSizeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card autosize-modal-card">
-      <div class="modal-header">
-        <h3 data-i18n="autoSizeModalTitle">ऑटो-व्यास / पाइप साइज़िंग असिस्टेंट (Auto-Diameter)</h3>
-        <button id="closeAutoSizeModalBtn" class="btn-icon">✕</button>
-      </div>
-
-      <div class="geo-grid-3">
-        <label><span data-i18n="sizeMinVel">न्यूनतम वेग (m/s)</span><input id="sizeMinVel" type="number" step="0.1" min="0.1" max="2.0" value="0.6" /></label>
-        <label><span data-i18n="sizeMaxVel">अधिकतम वेग (m/s)</span><input id="sizeMaxVel" type="number" step="0.1" min="0.5" max="5.0" value="2.0" /></label>
-        <label><span data-i18n="sizeMinPress">न्यूनतम दाब (m)</span><input id="sizeMinPress" type="number" step="1" min="0" value="15" /></label>
-        <label><span data-i18n="sizeMinDia">न्यूनतम व्यास (mm)</span><input id="sizeMinDia" type="number" step="10" min="25" value="75" /></label>
-        <label><span data-i18n="sizeMaxDia">अधिकतम व्यास (mm)</span><input id="sizeMaxDia" type="number" step="50" min="100" value="1000" /></label>
-        <label><span data-i18n="sizeCatalog">व्यास कैटलॉग (mm)</span>
-          <select id="sizeCatalogSelect">
-            <option value="standard">Standard (50–1200 mm)</option>
-            <option value="hdpe_di">HDPE + DI (63–1000 mm)</option>
-            <option value="di_is8329">DI IS 8329 (80–1200 mm)</option>
-            <option value="rural_small">Rural HDPE (50–300 mm)</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="offline-toggles-row" style="margin-top:8px">
-        <label class="check-pill"><input type="checkbox" id="sizeAllowDownsizeChk" checked /><span data-i18n="sizeAllowDownsize">कम वेग वाले पाइप छोटे करें (मितव्ययी)</span></label>
-        <label class="check-pill"><input type="checkbox" id="sizeAutoMatChk" checked /><span data-i18n="sizeAutoMat">व्यास के अनुसार मटेरियल/C ऑटो-अपडेट (≤200 HDPE / &gt;200 DI)</span></label>
-      </div>
-
-      <div id="autoSizeReportBox" class="sizing-report-box"></div>
-
-      <div class="modal-footer">
-        <button id="cancelAutoSizeBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
-        <button id="previewAutoSizeBtn" class="btn-ghost" data-i18n="sizePreviewBtn">प्रीव्यू गणना करें</button>
-        <button id="applyAutoSizeBtn" class="btn-primary" data-i18n="sizeApplyBtn" disabled>नए व्यास लागू करें</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- CPHEEO Water Engineering Tools Studio Modal -->
-  <div id="cpheeoToolsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="modal-card cpheeo-modal-card">
-      <div class="modal-header">
-        <div>
-          <h3 data-i18n="cpheeoModalTitle">CPHEEO जल आपूर्ति इंजीनियरिंग टूल्स (Design • Zoning • DMA • CWR • OHT • Tubewell)</h3>
-          <div class="cpheeo-sub-note" data-i18n="cpheeoManualRef">CPHEEO Manual (Part A — Engineering): Table 2.4, 2.7, Eq. 2.1, Sec 5.2–5.4, Ch. 6, 12 &amp; 14 के अनुसार</div>
-        </div>
-        <button id="closeCpheeoModalBtn" class="btn-icon" title="Close">✕</button>
-      </div>
-
-      <!-- Chronological Project-Stage Tabs (Steps 2 -> 7, Editable Anytime) -->
-      <div class="cpheeo-tabs" id="cpheeoTabsBar">
-        <button type="button" class="cpheeo-tab" data-ctab="population" data-i18n="ctabPopulation">② जनसंख्या व लोड</button>
-        <button type="button" class="cpheeo-tab" data-ctab="zoning" data-i18n="ctabZoning">③ ज़ोनिंग</button>
-        <button type="button" class="cpheeo-tab" data-ctab="dma" data-i18n="ctabDma">③b DMA व NRW</button>
-        <button type="button" class="cpheeo-tab active" data-ctab="design" data-i18n="ctabDesign">④ डिज़ाइन ऑडिट</button>
-        <button type="button" class="cpheeo-tab" data-ctab="oht" data-i18n="ctabOht">⑤a टैंक (OHT/ESR)</button>
-        <button type="button" class="cpheeo-tab" data-ctab="cwr" data-i18n="ctabCwr">⑤b CWR / सम्प</button>
-        <button type="button" class="cpheeo-tab" data-ctab="tubewell" data-i18n="ctabTubewell">⑤c ट्यूबवेल</button>
-        <button type="button" class="cpheeo-tab" data-ctab="dpr" data-i18n="ctabDpr">⑥ DPR (.xlsx)</button>
-        <button type="button" class="cpheeo-tab" data-ctab="lsection" data-i18n="ctabLSection">⑦a L-Section DXF</button>
-        <button type="button" class="cpheeo-tab" data-ctab="export" data-i18n="ctabExport">⑦b एक्सपोर्ट हब</button>
-      </div>
-
-      <div class="cpheeo-body">
-        <!-- TAB 1: DESIGN & DEMAND -->
-        <div id="cpheeoPane_design" class="cpheeo-pane">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpCityClass">शहर श्रेणी (Table 2.4 / 2.7)</span>
-              <select id="cpDesCityClass">
-                <option value="metro">Metro / ≥10L (150 LPCD, 17–21m)</option>
-                <option value="class12" selected>Class I/II &lt;10L (135 LPCD, 17–21m)</option>
-                <option value="otherTown">Other Towns (135 LPCD, 12–15m)</option>
-                <option value="scarcity">Water-Scarce (100 LPCD, 12–15m)</option>
-                <option value="rural">Rural Scheme (70 LPCD, PF 3.0)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpOzPop">ज़ोन जनसंख्या (Ultimate)</span><input id="cpDesPop" type="number" min="100" step="500" value="50000" /></label>
-            <label><span data-i18n="cpCityPop">कुल शहर जनसंख्या (Fire हेतु)</span><input id="cpDesCityPop" type="number" min="100" step="1000" value="200000" /></label>
-            <label><span data-i18n="cpLpcd">प्रति व्यक्ति माँग (LPCD)</span><input id="cpDesLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
-            <label><span data-i18n="cpPeakFactor">पीक फ़ैक्टर (24×7: 2.5 / Rural: 3.0)</span><input id="cpDesPeakFactor" type="number" min="1" max="4" step="0.1" value="2.5" /></label>
-            <label><span data-i18n="cpSourceType">जल स्रोत व हानि सीमा (Fig. 2.4)</span>
-              <select id="cpDesSourceType">
-                <option value="surface" selected>Surface + WTP (Max 15% Loss)</option>
-                <option value="groundwater">Groundwater / TW (Max 11% Loss)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpFloatingPct">फ़्लोटिंग जनसंख्या (%)</span><input id="cpDesFloatPct" type="number" min="0" max="30" step="0.5" value="3" /></label>
-            <label><span data-i18n="cpSemiCommPct">अर्ध-वाणिज्यिक माँग (%)</span><input id="cpDesSemiComm" type="number" min="0" max="25" step="1" value="5" /></label>
-            <label><span data-i18n="cpTerrain">भौगोलिक क्षेत्र (Min Dia)</span>
-              <select id="cpDesTerrain">
-                <option value="plain" selected>Plain (Min Primary Ø100 mm)</option>
-                <option value="hilly">Hilly (Min Primary Ø80 mm)</option>
-              </select>
-            </label>
-          </div>
-          <div id="cpheeoOut_design" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 2: ZONING -->
-        <div id="cpheeoPane_zoning" class="cpheeo-pane hidden">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpZoneMethod">ज़ोनिंग विधि (Sec 12.2.5)</span>
-              <select id="cpZoneMethod">
-                <option value="elevation" selected>Elevation / Pressure Zones (GL Band)</option>
-                <option value="source">Nearest Source / ESR Operational Zones</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpMaxElevDiff">अधिकतम ऊँचाई अंतर ΔGL (m)</span><input id="cpZoneMaxElev" type="number" min="5" max="60" step="1" value="20" /></label>
-            <label><span data-i18n="cpMinResHead">न्यूनतम अवशिष्ट दाब (m)</span><input id="cpZoneMinRes" type="number" min="7" max="30" step="1" value="17" /></label>
-            <label><span data-i18n="cpZoneHeadloss">ज़ोन हेड-लॉस मार्जिन (m, Sec 12.11.3)</span><input id="cpZoneHf" type="number" min="1" max="20" step="0.5" value="5" /></label>
-            <label><span data-i18n="cpZoneTargetCount">ज़ोन संख्या (0 = ऑटो CPHEEO)</span><input id="cpZoneTargetCount" type="number" min="0" max="20" step="1" value="0" /></label>
-            <label><span data-i18n="cpZoneMaxPipeKm">अधिकतम पाइप / ज़ोन (km)</span><input id="cpZoneMaxPipeKm" type="number" min="5" max="150" step="5" value="35" /></label>
-          </div>
-          <div id="cpheeoOut_zoning" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 3: DMA & NRW -->
-        <div id="cpheeoPane_dma" class="cpheeo-pane hidden">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpDmaTargetHsc">प्रति DMA लक्ष्य कनेक्शन (500–3000)</span><input id="cpDmaTargetHsc" type="number" min="100" max="3000" step="100" value="1500" /></label>
-            <label><span data-i18n="cpDmaPph">प्रति परिवार सदस्य (Persons/HH)</span><input id="cpDmaPph" type="number" min="2" max="10" step="0.5" value="5" /></label>
-            <label><span data-i18n="cpDmaLpcd">आपूर्ति दर (LPCD)</span><input id="cpDmaLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
-            <label><span data-i18n="cpDmaInflow">DMA इनफ़्लो — वाटर ऑडिट (MLD)</span><input id="cpDmaInflow" type="number" min="0.01" step="0.1" value="2.0" /></label>
-            <label><span data-i18n="cpDmaBilled">बिल की गई खपत (MLD)</span><input id="cpDmaBilled" type="number" min="0" step="0.1" value="1.8" /></label>
-            <label><span data-i18n="cpDmaMnf">न्यूनतम रात्रि प्रवाह MNF (L/s)</span><input id="cpDmaMnf" type="number" min="0" step="0.1" value="3.2" /></label>
-            <label><span data-i18n="cpDmaLnf">वैध रात्रि खपत LNF (L/s)</span><input id="cpDmaLnf" type="number" min="0" step="0.1" value="1.1" /></label>
-            <label><span data-i18n="cpDmaTerrain">रिपेयर आइसोलेशन सीमा (Sec 12.2)</span>
-              <select id="cpDmaTerrain">
-                <option value="plain" selected>Plain (Max 250 HH / valve)</option>
-                <option value="hilly">Hilly (Max 80 HH / valve)</option>
-              </select>
-            </label>
-          </div>
-          <div id="cpheeoOut_dma" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 4: CWR / SUMP -->
-        <div id="cpheeoPane_cwr" class="cpheeo-pane hidden">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpDailyDemand">दैनिक माँग (MLD)</span><input id="cpCwrDemand" type="number" min="0.05" step="0.1" value="5.0" /></label>
-            <label><span data-i18n="cpCwrRule">CWR क्षमता नियम (CPHEEO)</span>
-              <select id="cpCwrRule">
-                <option value="tubewell25esr" selected>Tubewell CWR (25% of ESR — Sec 2.8.1.17)</option>
-                <option value="suction1_5hr">Suction Sump (Min 1.5 hr — Sec 5.3b)</option>
-                <option value="wtp8hr">WTP Clear Water Reservoir (8 hr / 33%)</option>
-                <option value="customPct">Custom % of Daily Demand</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpCwrPumpHrs">पंपिंग घंटे / दिन (Ch. 2: 22 hr)</span><input id="cpCwrPumpHrs" type="number" min="4" max="24" step="1" value="22" /></label>
-            <label><span data-i18n="cpCwrShape">आकार (Shape)</span>
-              <select id="cpCwrShape">
-                <option value="circular" selected>Circular Sump (IS 1710)</option>
-                <option value="rectangular">Rectangular CWR (1.5:1)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpSwd">साइड वॉटर डेप्थ SWD (m)</span><input id="cpCwrSwd" type="number" min="2" max="6" step="0.25" value="4.0" /></label>
-            <label><span data-i18n="cpCwrTdh">पंप हेड TDH (m)</span><input id="cpCwrTdh" type="number" min="5" max="150" step="1" value="32" /></label>
-            <label><span data-i18n="cpPumpConfig">पंप व्यवस्था (Sec 5.3c)</span>
-              <select id="cpCwrPumpCfg">
-                <option value="1W+1S" selected>1 Working + 1 Standby (100%)</option>
-                <option value="2W+1S">2 Working + 1 Standby (50% each)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpBellDia">सक्शन बेल-माउथ व्यास D (mm)</span><input id="cpCwrBellDia" type="number" min="100" max="1200" step="50" value="300" /></label>
-          </div>
-          <div id="cpheeoOut_cwr" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 5: OHT / ESR (Per-Zone Finalized Demand & GL!) -->
-        <div id="cpheeoPane_oht" class="cpheeo-pane hidden">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpOhtZoneLbl">लक्ष्य ज़ोन चुनें (Per-Zone OHT)</span>
-              <select id="cpOhtZoneSelect">
-                <option value="__avg__">Average per Zone (Auto)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpOhtDemand">अल्टीमेट 30-वर्ष OZ माँग (MLD)</span><input id="cpOhtDemand" type="number" min="0.05" step="0.1" value="3.0" /></label>
-            <label><span data-i18n="cpOhtScheme">योजना प्रकार (Table 2.7 Sl. 12)</span>
-              <select id="cpOhtScheme">
-                <option value="urban" selected>Urban 24×7 (Min 33% Storage)</option>
-                <option value="rural">Rural Scheme (50% Storage)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpOhtSiteGl">OHT साइट ग्राउंड लेवल GL (m)</span><input id="cpOhtSiteGl" type="number" step="0.5" value="100" /></label>
-            <label><span data-i18n="cpOhtMaxGl">ज़ोन का उच्चतम GL (m)</span><input id="cpOhtMaxGl" type="number" step="0.5" value="102" /></label>
-            <label><span data-i18n="cpMinResHead">न्यूनतम अवशिष्ट दाब (m)</span><input id="cpOhtMinRes" type="number" min="7" max="30" step="1" value="17" /></label>
-            <label><span data-i18n="cpZoneHeadloss">नेटवर्क हेड-लॉस hf (m)</span><input id="cpOhtHf" type="number" min="1" max="25" step="0.5" value="5" /></label>
-            <label><span data-i18n="cpOzPop">ज़ोन जनसंख्या (Fire हेतु)</span><input id="cpOhtOzPop" type="number" min="100" step="500" value="25000" /></label>
-            <label><span data-i18n="cpCityPop">कुल शहर जनसंख्या</span><input id="cpOhtCityPop" type="number" min="100" step="1000" value="200000" /></label>
-            <label><span data-i18n="cpIntzeSeismic">भूकंप ज़ोन (IS 1893 Pt 2)</span>
-              <select id="cpIntzeSeismic">
-                <option value="II">Zone II (Z=0.10)</option>
-                <option value="III" selected>Zone III (Z=0.16 — UP/Gangetic)</option>
-                <option value="IV">Zone IV (Z=0.24)</option>
-                <option value="V">Zone V (Z=0.36)</option>
-              </select>
-            </label>
-            <label><span data-i18n="cpIntzeSbc">मिट्टी SBC (kN/m² — Annular Raft)</span><input id="cpIntzeSbc" type="number" min="60" max="400" step="10" value="120" /></label>
-            <label><span data-i18n="cpIntzeWind">हवा गति (m/s — IS 875 Pt 3)</span><input id="cpIntzeWind" type="number" min="33" max="55" step="1" value="47" /></label>
-            <label><span data-i18n="cpIntzeGrade">RCC ग्रेड (IS 3370:2021)</span>
-              <select id="cpIntzeGrade">
-                <option value="M30" selected>M30 / Fe500D</option>
-                <option value="M35">M35 / Fe500D</option>
-              </select>
-            </label>
-          </div>
-          <div id="cpheeoOut_oht" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 6: TUBEWELL & RISING MAIN -->
-        <div id="cpheeoPane_tubewell" class="cpheeo-pane hidden">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpTwDemand">15-वर्ष दैनिक माँग (MLD)</span><input id="cpTwDemand" type="number" min="0.05" step="0.1" value="3.0" /></label>
-            <label><span data-i18n="cpTwYield">प्रति ट्यूबवेल सुरक्षित उपज (LPM)</span><input id="cpTwYield" type="number" min="100" max="5000" step="50" value="1500" /></label>
-            <label><span data-i18n="cpTwHours">दैनिक पंपिंग घंटे (16–20 hr)</span><input id="cpTwHours" type="number" min="4" max="22" step="1" value="16" /></label>
-            <label><span data-i18n="cpTwSwl">स्थिर जल स्तर SWL (m BGL)</span><input id="cpTwSwl" type="number" min="1" max="150" step="1" value="15" /></label>
-            <label><span data-i18n="cpTwSeasonal">मौसमी गिरावट (m)</span><input id="cpTwSeasonal" type="number" min="0" max="30" step="0.5" value="3" /></label>
-            <label><span data-i18n="cpTwDrawdown">पंपिंग ड्रॉडाउन (m)</span><input id="cpTwDrawdown" type="number" min="0.5" max="40" step="0.5" value="6" /></label>
-            <label><span data-i18n="cpTwDelivHead">डिलीवरी ऊँचाई (OHT FSL / CWR, m)</span><input id="cpTwDelivHead" type="number" min="0" max="60" step="1" value="20" /></label>
-            <label><span data-i18n="cpTwRmLen">राइज़िंग मेन लंबाई (m)</span><input id="cpTwRmLen" type="number" min="10" max="20000" step="50" value="500" /></label>
-            <label><span data-i18n="cpTwHazenC">पाइप Hazen-Williams C (DI K-9: 140)</span><input id="cpTwC" type="number" min="80" max="155" step="5" value="140" /></label>
-          </div>
-          <div id="cpheeoOut_tubewell" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 7: 6-METHOD POPULATION FORECAST, WARD-WISE MODEL & SMART NODAL LOAD ALLOCATION -->
-        <div id="cpheeoPane_population" class="cpheeo-pane hidden">
-          <!-- Section 1: Ward-Wise Population Table (CPHEEO Annexure 2.7) -->
-          <div class="pop-section-card">
-            <div class="pop-section-head">
-              <div>
-                <strong data-i18n="cpPopWardsTitle">वार्ड-वार आबादी (Ward-Wise Population — CPHEEO Annexure 2.7)</strong>
-                <div id="popWardSummary" class="pop-section-sub"></div>
-              </div>
-              <div class="pop-section-actions">
-                <button id="popAddWardBtn" type="button" class="btn-tiny" data-i18n="cpPopAddWard">+ वार्ड जोड़ें</button>
-                <button id="popAutoCharBtn" type="button" class="btn-tiny" data-i18n="cpPopAutoChar">↻ सब चरित्र Density से</button>
-                <button id="popExportWardsBtn" type="button" class="btn-tiny" data-i18n="cpPopExportCsv">⬇ Ward CSV</button>
-                <button id="popImportWardsBtn" type="button" class="btn-tiny" data-i18n="cpPopImportCsv">⬆ Ward CSV</button>
-                <input id="popWardCsvInput" type="file" accept=".csv,text/csv" hidden />
-              </div>
-            </div>
-            <div id="popWardTableWrap" class="cpheeo-table-wrap pop-edit-wrap"></div>
-          </div>
-
-          <!-- Section 2: ULB Census Decades + Design Parameters -->
-          <div class="pop-two-col">
-            <div class="pop-section-card">
-              <div class="pop-section-head">
-                <strong data-i18n="cpPopUlbCensusTitle">पूरे शहर की जनगणना (ULB Census — दशक-वार)</strong>
-                <button id="popAddDecadeBtn" type="button" class="btn-tiny" data-i18n="cpPopAddDecade">+ दशक जोड़ें</button>
-              </div>
-              <div id="popCensusTableWrap" class="cpheeo-table-wrap pop-census-wrap"></div>
-              <input id="cpPopCensus" type="hidden" value="1981:28000, 1991:36500, 2001:47200, 2011:60500, 2021:76000" />
-            </div>
-
-            <div class="pop-section-card">
-              <div class="pop-section-head">
-                <strong data-i18n="cpPopParamsTitle">प्रक्षेपण व डिज़ाइन पैरामीटर</strong>
-              </div>
-              <div class="geo-grid-2 pop-params-grid">
-                <label><span data-i18n="cpPopBaseYr">आधार वर्ष (Base Year)</span><input id="cpPopBaseYr" type="number" min="2020" max="2060" value="2026" /></label>
-                <label><span data-i18n="cpPopAreaHa">कुल क्षेत्रफल (Hectares)</span><input id="cpPopAreaHa" type="number" min="5" step="10" value="450" /></label>
-                <label><span data-i18n="cpPopSatDens">सैचुरेशन घनत्व (Persons/ha)</span><input id="cpPopSatDens" type="number" min="50" max="2500" step="25" value="1880" /></label>
-                <label><span data-i18n="cpLpcd">आपूर्ति दर (LPCD)</span><input id="cpPopLpcd" type="number" min="40" max="250" step="5" value="135" /></label>
-                <label><span data-i18n="cpPopFloatingLbl">Floating आबादी (%)</span><input id="cpPopFloatingPct" type="number" min="0" max="30" step="1" value="5" /></label>
-                <label><span data-i18n="cpPopMethodLbl">अपनाई विधि (6 CPHEEO विधियाँ)</span>
-                  <select id="cpPopMethod">
-                    <option value="recommended">Auto Recommended (CPHEEO)</option>
-                    <option value="incremental">Incremental Increase (वृद्धिशील)</option>
-                    <option value="arithmetical">Arithmetical Increase (अंकगणितीय)</option>
-                    <option value="geometrical">Geometrical Increase (ज्यामितीय)</option>
-                    <option value="decreasing">Decreasing Rate (घटती दर)</option>
-                    <option value="graphical">Simple Graphical (Linear OLS)</option>
-                    <option value="semilog">Semi-Logarithmic (Exp. OLS)</option>
-                  </select>
-                </label>
-                <label><span data-i18n="cpPopAllocMethod">नोडल लोड वितरण विधि</span>
-                  <select id="cpPopAllocMethod">
-                    <option value="pipeLength">Pipe-Length Weighted (पाइप लंबाई अनुसार)</option>
-                    <option value="thiessen">Thiessen / Voronoi Area (क्षेत्रफल अनुसार)</option>
-                    <option value="equal">Equal per Junction (समान वितरण)</option>
-                  </select>
-                </label>
-                <label><span data-i18n="cpPopStageUse">नेटवर्क पर लागू करने का चरण</span>
-                  <select id="cpPopStage">
-                    <option value="ult">Ultimate (+30 yr — Distribution)</option>
-                    <option value="inter">Intermediate (+15 yr — WTP/CWR/TW)</option>
-                    <option value="base">Base Year (0 yr — Commissioning)</option>
-                  </select>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div id="cpheeoOut_population" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 8: LONGITUDINAL SECTION (L-SECTION DXF — SEWER & WATER TRUNK) -->
-        <div id="cpheeoPane_lsection" class="cpheeo-pane hidden">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpLsecStart">प्रारंभ नोड (Auto = Source / High GL)</span>
-              <select id="cpLsecStart"><option value="">Auto (Trunk Start)</option></select>
-            </label>
-            <label><span data-i18n="cpLsecEnd">अंतिम नोड (Auto = Farthest Tail)</span>
-              <select id="cpLsecEnd"><option value="">Auto (Longest Path)</option></select>
-            </label>
-            <label><span data-i18n="cpLsecVExag">ऊर्ध्वाधर स्केल (V-Exaggeration)</span>
-              <select id="cpLsecVExag">
-                <option value="5">5× (Gentle)</option>
-                <option value="10" selected>10× (Standard PHE / Jal Nigam)</option>
-                <option value="20">20× (Flat Plain)</option>
-              </select>
-            </label>
-          </div>
-          <div id="cpheeoOut_lsection" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 9: LIVE-FORMULA DPR COST ESTIMATE (EXCEL .XLSX + EDITABLE SOR) -->
-        <div id="cpheeoPane_dpr" class="cpheeo-pane hidden">
-          <div class="geo-grid-3">
-            <label><span data-i18n="cpDprProjName">परियोजना नाम (DPR Title)</span><input id="cpDprProjName" type="text" value="Municipal Water Supply Scheme DPR" /></label>
-            <label><span data-i18n="cpDprOhtRate">OHT / ESR दर (₹ / KL)</span><input id="cpDprOhtRate" type="number" min="5000" step="500" value="24500" /></label>
-            <label><span data-i18n="cpDprCwrRate">CWR / सम्प दर (₹ / KL)</span><input id="cpDprCwrRate" type="number" min="5000" step="500" value="16800" /></label>
-            <label><span data-i18n="cpDprExcavRate">खुदाई दर (₹ / m³)</span><input id="cpDprExcavRate" type="number" min="50" step="10" value="285" /></label>
-            <label><span data-i18n="cpDprHscRate">FHTC घर कनेक्शन दर (₹ / घर)</span><input id="cpDprHscRate" type="number" min="1000" step="200" value="4800" /></label>
-            <label><span data-i18n="cpDprGstPct">GST (%)</span><input id="cpDprGstPct" type="number" min="0" max="28" step="1" value="18" /></label>
-          </div>
-          <div id="cpheeoOut_dpr" class="cpheeo-output"></div>
-        </div>
-
-        <!-- TAB 10: STEP 7 UNIFIED EXPORT & OUTPUTS HUB -->
-        <div id="cpheeoPane_export" class="cpheeo-pane hidden">
-          <div id="cpheeoOut_export" class="cpheeo-output"></div>
-        </div>
-      </div>
-
-      <div class="modal-footer cpheeo-footer">
-        <div class="cpheeo-footer-left">
-          <button id="cpheeoPrevStageBtn" class="btn-ghost" data-i18n="wfPrevStage">← पिछला चरण</button>
-          <button id="cpheeoSyncNetBtn" class="btn-ghost" data-i18n="cpSyncFromNet">🔄 नेटवर्क से डेटा भरें</button>
-          <button id="cpheeoExportCsvBtn" class="btn-ghost" data-i18n="cpExportReport">⬇ रिपोर्ट CSV</button>
-        </div>
-        <div class="cpheeo-footer-right">
-          <button id="closeCpheeoBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
-          <button id="cpheeoApplyBtn" class="btn-primary" data-i18n="cpApplyAction">नेटवर्क पर लागू करें</button>
-          <button id="cpheeoNextStageBtn" class="btn-wf-next" data-i18n="wfNextStage">अगला चरण →</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Auto-Join Nearby Pipes Modal (Default 50 m — Customizable) -->
-  <div id="autoJoinModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-card autojoin-modal-card">
-      <div class="modal-header">
-        <strong data-i18n="autoJoinTitle">🔗 निकटतम पाइप स्वतः जोड़ें (Auto-Join)</strong>
-        <button id="closeAutoJoinModalBtn" class="icon-btn">✕</button>
-      </div>
-      <div class="modal-body">
-        <div class="geo-grid-2">
-          <label>
-            <span data-i18n="autoJoinMaxDist">अधिकतम जोड़ दूरी (मीटर)</span>
-            <input id="autoJoinDist" type="number" min="1" max="5000" step="5" value="50" />
-          </label>
-          <label>
-            <span data-i18n="autoJoinModeLbl">जोड़ने का प्रकार</span>
-            <select id="autoJoinMode">
-              <option value="allEnds" data-i18n="autoJoinModeAll">सभी खुले सिरे व गैप जोड़ें</option>
-              <option value="islands" data-i18n="autoJoinModeIslands">केवल टूटे अलग हिस्से जोड़ें</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="autojoin-presets">
-          <span class="autojoin-preset-lbl" data-i18n="autoJoinQuickDist">त्वरित विकल्प:</span>
-          <button type="button" class="autojoin-chip" data-dist="10">10 m</button>
-          <button type="button" class="autojoin-chip" data-dist="25">25 m</button>
-          <button type="button" class="autojoin-chip active" data-dist="50">50 m</button>
-          <button type="button" class="autojoin-chip" data-dist="100">100 m</button>
-          <button type="button" class="autojoin-chip" data-dist="200">200 m</button>
-        </div>
-
-        <div class="autojoin-checks">
-          <label class="check-pill">
-            <input type="checkbox" id="autoJoinTSnapChk" checked />
-            <span data-i18n="autoJoinTSnap">पाइप बॉडी पर T-जंक्शन स्नैप करें</span>
-          </label>
-          <label class="check-pill">
-            <input type="checkbox" id="autoJoinRespectBarriersChk" checked />
-            <span data-i18n="autoJoinRespectBarriers">बैरियर लाइन का सम्मान करें (पार न करें)</span>
-          </label>
-        </div>
-
-        <div id="autoJoinPreviewBox" class="autojoin-preview-box"></div>
-      </div>
-      <div class="modal-footer">
-        <button id="cancelAutoJoinBtn" class="btn-ghost" data-i18n="cancel">रद्द करें</button>
-        <button id="applyAutoJoinBtn" class="btn-primary" data-i18n="autoJoinApplyBtn">पाइप जोड़ें</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Help / Shortcuts / About Modal -->
-  <div id="helpModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-card" style="width:520px;max-width:95vw">
-      <div class="modal-header">
-        <strong id="helpModalTitle" data-i18n="miShortcuts">कीबोर्ड शॉर्टकट्स व गाइड</strong>
-        <button id="closeHelpModalBtn" class="icon-btn">✕</button>
-      </div>
-      <div class="modal-body" id="helpModalBody"></div>
-      <div class="modal-footer">
-        <button id="okHelpModalBtn" class="btn-primary" data-i18n="close">बंद करें</button>
-      </div>
-    </div>
-  </div>
-
-  <datalist id="pipeMaterialList">
-    <option value="DI"></option>
-    <option value="HDPE"></option>
-    <option value="PVC"></option>
-    <option value="uPVC"></option>
-    <option value="CI"></option>
-    <option value="GI"></option>
-    <option value="MS"></option>
-    <option value="AC"></option>
-    <option value="RCC"></option>
-    <option value="SW"></option>
-  </datalist>
-
-  <script src="src/core/core.js"></script>
-  <script src="i18n.js"></script>
-  <script src="geo.js"></script>
-  <script src="offline_map.js"></script>
-  <script src="solver.js"></script>
-  <script src="sewer_solver.js"></script>
-  <script src="sizing.js"></script>
-  <script src="cpheeo_tools.js"></script>
-  <script src="dpr_suite.js"></script>
-  <script src="intze_design.js"></script>
-  <script src="export_gis.js"></script>
-  <script src="epanet_importer.js"></script>
-  <script src="dxf_importer.js"></script>
-  <script src="src/core/worker_bridge.js"></script>
-  <script src="src/ui/tables.js"></script>
-  <script src="samples.js"></script>
-  <script src="app.js"></script>
-  <script src="dxf_ui.js"></script>
+  <script src="src/ui/utils.js"></script>
+  <script src="src/ui/canvas/canvas_engine.js"></script>
+  <script src="src/ui/tabs/tabs_1_4.js"></script>
+  <script src="src/ui/tabs/tabs_5_8.js"></script>
+  <script src="src/ui/drawer_tables.js"></script>
+  <script src="src/ui/modals.js"></script>
+  <script src="src/ui/main.js"></script>
 </body>
 </html>

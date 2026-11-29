@@ -1,0 +1,399 @@
+/**
+ * WaterLite v3.0 — Main Workbench Orchestrator
+ * Wires Splash, Windows Menu Bar, Resizable Sidebar, 8-Tab Water / 6-Tab Sewer Router,
+ * Theme/Mode/Language toggles, Keyboard Shortcuts & File Importers.
+ */
+(function (root) {
+  'use strict';
+
+  const WATER_TABS = [
+    { id: 'project', key: 'tProject' },
+    { id: 'network', key: 'tNetwork' },
+    { id: 'population', key: 'tPopulation' },
+    { id: 'zoning', key: 'tZoning' },
+    { id: 'design', key: 'tDesign' },
+    { id: 'simulation', key: 'tSimulation' },
+    { id: 'tank', key: 'tTank' },
+    { id: 'outputs', key: 'tOutputs' }
+  ];
+
+  const SEWER_TABS = [
+    { id: 'project', key: 'tProject' },
+    { id: 'network', key: 'tNetwork' },
+    { id: 'population', key: 'tPopulation' },
+    { id: 'zoning', key: 'tZoning' },
+    { id: 'design', key: 'tDesign' },
+    { id: 'outputs', key: 'tOutputsSewer' }
+  ];
+
+  const S = () => root.WL.State.store;
+
+  function applyThemeAndMode() {
+    const st = S();
+    document.body.setAttribute('data-theme', st.theme);
+    document.body.classList.toggle('mode-simple', st.uiMode === 'simple');
+    document.getElementById('modeSimpleBtn').classList.toggle('active', st.uiMode === 'simple');
+    document.getElementById('modeAdvBtn').classList.toggle('active', st.uiMode !== 'simple');
+    document.getElementById('modWaterBtn').classList.toggle('active', st.module === 'water');
+    document.getElementById('modSewerBtn').classList.toggle('active', st.module === 'sewer');
+    document.getElementById('btnThemeTop').textContent = st.theme === 'dark' ? '☀️' : '🌙';
+    applyI18n();
+  }
+
+  function applyI18n() {
+    const lang = S().lang;
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      el.textContent = root.WL.I18n.t(el.getAttribute('data-i18n'), lang);
+    });
+    updateHeader();
+    renderStepTabs();
+  }
+
+  function updateHeader() {
+    const st = S();
+    const b = document.getElementById('wbProjectBadge');
+    if (b) b.textContent = `${st.projectName} • ${st.module === 'sewer' ? 'Gravity Sewer' : 'Water Supply'}`;
+  }
+
+  function renderStepTabs() {
+    const bar = document.getElementById('stepTabsBar');
+    if (!bar) return;
+    const st = S();
+    const list = st.module === 'sewer' ? SEWER_TABS : WATER_TABS;
+    if (!list.some((x) => x.id === st.activeTab)) st.activeTab = 'project';
+    bar.innerHTML = list.map((tb) => {
+      const lbl = root.WL.I18n.t(tb.key, st.lang);
+      const ok = st.stepDone[tb.id] ? ' <span class="dot-ok">✓</span>' : '';
+      return `<button class="step-tab${st.activeTab === tb.id ? ' active' : ''}" data-tab="${tb.id}">${lbl}${ok}</button>`;
+    }).join('');
+    bar.querySelectorAll('[data-tab]').forEach((btn) => btn.addEventListener('click', () => {
+      st.activeTab = btn.getAttribute('data-tab');
+      renderStepTabs();
+      renderActiveTab();
+    }));
+  }
+
+  function renderActiveTab() {
+    const host = document.getElementById('tabHost');
+    if (!host) return;
+    const t = S().activeTab;
+    const T14 = root.WL.Tabs14, T58 = root.WL.Tabs58;
+    if (t === 'project') T14.renderTabProject(host, ctxApi);
+    else if (t === 'network') T14.renderTabNetwork(host, ctxApi);
+    else if (t === 'population') T14.renderTabPopulation(host, ctxApi);
+    else if (t === 'zoning') T14.renderTabZoning(host, ctxApi);
+    else if (t === 'design') T58.renderTabDesign(host, ctxApi);
+    else if (t === 'simulation') T58.renderTabSimulation(host, ctxApi);
+    else if (t === 'tank') T58.renderTabTank(host, ctxApi);
+    else if (t === 'outputs') T58.renderTabOutputs(host, ctxApi);
+  }
+
+  function setViewMode(mode) {
+    S().viewMode = mode;
+    document.getElementById('viewLayoutBtn').classList.toggle('active', mode === 'layout');
+    document.getElementById('viewZonesBtn').classList.toggle('active', mode === 'zones');
+    document.getElementById('viewDesignBtn').classList.toggle('active', mode === 'design');
+    root.WL.Canvas.render();
+  }
+
+  function quickSolve() {
+    const st = S();
+    if (!st.network) return;
+    const pill = document.getElementById('hudStatusPill');
+    try {
+      const res = st.module === 'sewer'
+        ? root.WaterLiteSewerSolver.solveSewerNetwork(st.network)
+        : root.WaterLiteSolver.solveNetwork(st.network);
+      st.results = res;
+      if (pill) {
+        pill.className = `badge ${res && res.ok ? 'ok' : 'err'}`;
+        pill.textContent = res && res.ok
+          ? (st.module === 'sewer' ? `Sewer OK (${Number(res.summary && (res.summary.totalDemandLps ?? res.summary.totalInflow) || 0).toFixed(1)} L/s)` : `Balanced (MinP ${res.summary.minPressure.toFixed(1)}m)`)
+          : 'Check Network';
+      }
+    } catch (err) {
+      if (pill) { pill.className = 'badge err'; pill.textContent = 'Error'; }
+    }
+    renderCanvasAndDrawer();
+  }
+
+  function renderCanvasAndDrawer() {
+    root.WL.Canvas.render();
+    root.WL.Drawer.render();
+  }
+
+  function fullRefresh(shouldFit) {
+    applyThemeAndMode();
+    quickSolve();
+    renderActiveTab();
+    if (shouldFit) root.WL.Canvas.fitView();
+  }
+
+  function loadSample(sampleKey, mod) {
+    const st = S();
+    st.module = mod || st.module;
+    st.network = root.WL.State.ensureNetworkArrays(root.WL.Samples.getSample(sampleKey));
+    st.projectName = st.network.name;
+    st.zoning = null; st.design = null; st.sim.lastRun = null; st.selected = null;
+    st.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
+    fullRefresh(true);
+    root.WL.UI.toast(`Loaded sample: ${st.network.name}`);
+  }
+
+  function newEmptyProject() {
+    const st = S();
+    st.network = root.WL.State.ensureNetworkArrays({ name: 'new_project', formula: st.module === 'sewer' ? 'MANNING' : 'HW', gridMeters: 50, nodes: [], links: [] });
+    st.projectName = 'new_project';
+    st.results = null; st.zoning = null; st.design = null; st.selected = null;
+    fullRefresh(true);
+    root.WL.UI.toast('Created new empty project');
+  }
+
+  function downloadDpr() {
+    const st = S();
+    const slug = root.WL.UI.safeSlug(st.projectName);
+    if (st.module === 'sewer') {
+      const dpr = root.WL.SewerDpr.computeSewerDpr(st.network, st.design, null, st.sor, st.projectName);
+      root.WL.UI.downloadBytes(root.WL.SewerDpr.buildSewerDprXlsx(dpr), `${slug}-sewer-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      root.WL.State.registerOutput({ id: 'sewer_dpr', kind: 'XLSX', title: 'Sewer DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
+      root.WL.UI.toast(`Sewer DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
+    } else {
+      const dpr = root.WL.WaterDpr.computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, st.projectName);
+      root.WL.UI.downloadBytes(root.WL.WaterDpr.buildWaterDprXlsx(dpr), `${slug}-water-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      root.WL.State.registerOutput({ id: 'water_dpr', kind: 'XLSX', title: 'Water DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
+      root.WL.UI.toast(`Water DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
+    }
+    st.stepDone.outputs = true;
+    renderStepTabs();
+  }
+
+  function rerunDesignFromEdits() {
+    const st = S();
+    if (st.module === 'sewer') {
+      st.design = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
+      st.results = st.design.results;
+    } else {
+      st.design = root.WL.WaterDesign.runWaterDesign(st.network, st.waterCriteria, st.population.lastForecast);
+      st.results = st.design.results;
+    }
+    renderCanvasAndDrawer();
+    renderActiveTab();
+    root.WL.UI.toast('Re-ran design with your FlexTable edits!');
+  }
+
+  const ctxApi = {
+    updateHeader, renderStepTabs, renderActiveTab, setViewMode,
+    quickSolve, renderCanvasAndDrawer, fullRefresh, loadSample,
+    newEmptyProject, downloadDpr, rerunDesignFromEdits,
+    openDrawer: (t) => root.WL.Drawer.open(t)
+  };
+
+  function wireMenus() {
+    const bar = document.getElementById('winMenuBar');
+    if (!bar) return;
+    const closeAll = () => bar.querySelectorAll('.win-menu-item.open').forEach((i) => i.classList.remove('open'));
+    bar.querySelectorAll('.win-menu-btn').forEach((btn) => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = btn.closest('.win-menu-item');
+      const wasOpen = item.classList.contains('open');
+      closeAll();
+      if (!wasOpen) item.classList.add('open');
+    }));
+    document.addEventListener('click', closeAll);
+
+    const actions = {
+      home: () => document.getElementById('splashOverlay').classList.remove('hidden'),
+      newProj: newEmptyProject,
+      saveProj: () => { const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); },
+      importDxf: () => root.WL.Modals.openDxfStudio(ctxApi),
+      importInp: () => document.getElementById('fileInpOpen').click(),
+      importKml: () => document.getElementById('fileKmlOpen').click(),
+      exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { isSewer: S().module === 'sewer' }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
+      exportKml: () => root.WL.Modals.openKmlExportModal(),
+      exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern), `${root.WL.UI.safeSlug(S().projectName)}.inp`),
+      exportDpr: downloadDpr,
+      undo: () => { if (root.WL.State.undo()) fullRefresh(false); },
+      redo: () => { if (root.WL.State.redo()) fullRefresh(false); },
+      autoJoin: () => { root.WL.State.snapshotNetwork(); const r = root.WL.Layout.autoJoinPipes(S().network, { maxDistM: 50 }); root.WL.UI.toast(`Auto-Join (50m): +${r.joins.length} pipes`); fullRefresh(false); },
+      autoRepair: () => { root.WL.State.snapshotNetwork(); const r = root.WL.Layout.autoRepair(S().network, 5); root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`); fullRefresh(false); },
+      renumber: () => { root.WL.State.snapshotNetwork(); root.WL.Layout.autoRenumberFromSources(S().network, S().module === 'sewer'); fullRefresh(false); },
+      viewLayout: () => setViewMode('layout'),
+      viewZones: () => setViewMode('zones'),
+      viewDesign: () => setViewMode('design'),
+      fitView: () => root.WL.Canvas.fitView(),
+      toggleDrawer: () => root.WL.Drawer.toggle(),
+      openGeoref: () => root.WL.Modals.openGeorefModal(),
+      openOffline: () => root.WL.Modals.openOfflineMapModal(),
+      openLsec: () => root.WL.Modals.openLSectionModal(),
+      openHelp: () => root.WL.Modals.openHelpModal(),
+      openCpheeo: () => root.WL.Modals.openCpheeoModal(),
+      openTour: () => root.WL.Modals.openTourModal(),
+      toggleLang: () => { S().lang = S().lang === 'hi' ? 'en' : 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); },
+      toolRoad: () => { S().activeTab = 'network'; S().tool = 'road'; renderStepTabs(); renderActiveTab(); },
+      toolSpot: () => { S().activeTab = 'network'; S().tool = 'spot'; renderStepTabs(); renderActiveTab(); },
+      toolWard: () => { S().activeTab = 'network'; S().tool = 'ward'; renderStepTabs(); renderActiveTab(); },
+      toolSource: () => { S().activeTab = 'network'; S().tool = 'source'; renderStepTabs(); renderActiveTab(); },
+      toolBarrier: () => { S().activeTab = 'network'; S().tool = 'barrier'; renderStepTabs(); renderActiveTab(); },
+      toolCrossing: () => { S().activeTab = 'network'; S().tool = 'crossing'; renderStepTabs(); renderActiveTab(); },
+      toolZonePoly: () => { S().activeTab = 'network'; S().tool = 'zonePoly'; renderStepTabs(); renderActiveTab(); },
+      toolLasso: () => { S().activeTab = 'network'; S().tool = 'lasso'; renderStepTabs(); renderActiveTab(); }
+    };
+
+    bar.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
+      const act = b.getAttribute('data-act');
+      closeAll();
+      if (act.startsWith('goTab_')) { S().activeTab = act.slice(6); renderStepTabs(); renderActiveTab(); return; }
+      if (actions[act]) actions[act]();
+    }));
+  }
+
+  function wireSplitter() {
+    const sp = document.getElementById('wbSplitter');
+    const sb = document.getElementById('wbSidebar');
+    if (!sp || !sb) return;
+    let dragging = false;
+    sp.addEventListener('mousedown', () => { dragging = true; });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const w = Math.max(320, Math.min(680, e.clientX));
+      sb.style.width = w + 'px';
+      root.WL.Canvas.resize();
+    });
+    window.addEventListener('mouseup', () => { dragging = false; });
+  }
+
+  function wireFileInputs() {
+    document.getElementById('fileInpOpen').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const res = root.WaterLiteEpanet.parseEPANET(String(r.result || ''), f.name);
+        if (!res.ok) { root.WL.UI.toast(res.error); return; }
+        S().module = 'water';
+        S().network = root.WL.State.ensureNetworkArrays(res.network);
+        S().projectName = f.name.replace(/\.inp$/i, '');
+        fullRefresh(true);
+        root.WL.UI.toast(`Imported EPANET .INP (${S().network.nodes.length} nodes)`);
+      };
+      r.readAsText(f);
+      ev.target.value = '';
+    });
+
+    document.getElementById('fileKmlOpen').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      const isKmz = /\.kmz$/i.test(f.name);
+      r.onload = () => {
+        const parsed = root.WL.Kml.parseKML(isKmz ? new Uint8Array(r.result) : String(r.result || ''), S().network.georef);
+        if (!parsed.ok) { root.WL.UI.toast(parsed.error); return; }
+        root.WL.State.snapshotNetwork();
+        const net = S().network;
+        net.georef = parsed.geo;
+        net.roads.push(...parsed.roads);
+        net.boundaries.push(...parsed.boundaries);
+        net.wardsPoly.push(...parsed.wardsPoly);
+        net.spots.push(...parsed.spots);
+        net.barriers.push(...parsed.barriers);
+        parsed.sources.forEach((s) => net.nodes.push(s));
+        parsed.wardsPoly.forEach((wp) => S().population.wards.push({ no: S().population.wards.length + 1, name: wp.name, character: 'medium', pop: wp.pop, pctCovered: 100, households: Math.round(wp.pop / 5), areaHa: 60 }));
+        fullRefresh(true);
+        root.WL.UI.toast(`Imported KML/KMZ: ${parsed.roads.length} roads, ${parsed.wardsPoly.length} wards, ${parsed.spots.length} spots`);
+      };
+      if (isKmz) r.readAsArrayBuffer(f); else r.readAsText(f);
+      ev.target.value = '';
+    });
+
+    document.getElementById('fileJsonOpen').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          S().network = root.WL.State.ensureNetworkArrays(JSON.parse(String(r.result || '{}')));
+          S().projectName = S().network.name || f.name.replace(/\.json$/i, '');
+          fullRefresh(true);
+          root.WL.UI.toast(`Opened JSON: ${S().projectName}`);
+        } catch (err) { root.WL.UI.toast('Invalid JSON file'); }
+      };
+      r.readAsText(f);
+      ev.target.value = '';
+    });
+  }
+
+  function bootstrap() {
+    root.WL.Canvas.init();
+    root.WL.Drawer.init(ctxApi);
+    wireMenus();
+    wireSplitter();
+    wireFileInputs();
+
+    // Header controls
+    document.getElementById('brandHomeBtn').addEventListener('click', () => document.getElementById('splashOverlay').classList.remove('hidden'));
+    document.getElementById('modWaterBtn').addEventListener('click', () => loadSample('water_gravity', 'water'));
+    document.getElementById('modSewerBtn').addEventListener('click', () => loadSample('sewer_trunk', 'sewer'));
+    document.getElementById('modeSimpleBtn').addEventListener('click', () => { S().uiMode = 'simple'; root.WL.State.savePrefs(); applyThemeAndMode(); });
+    document.getElementById('modeAdvBtn').addEventListener('click', () => { S().uiMode = 'advanced'; root.WL.State.savePrefs(); applyThemeAndMode(); });
+    document.getElementById('btnThemeTop').addEventListener('click', () => { S().theme = S().theme === 'dark' ? 'light' : 'dark'; root.WL.State.savePrefs(); applyThemeAndMode(); root.WL.Canvas.render(); });
+    document.getElementById('btnLangTop').addEventListener('click', () => { S().lang = S().lang === 'hi' ? 'en' : 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
+    document.getElementById('btnHelpTop').addEventListener('click', () => root.WL.Modals.openHelpModal());
+    document.getElementById('btnCpheeoTop').addEventListener('click', () => root.WL.Modals.openCpheeoModal());
+    document.getElementById('btnTourTop').addEventListener('click', () => root.WL.Modals.openTourModal());
+
+    // HUD controls
+    document.getElementById('viewLayoutBtn').addEventListener('click', () => setViewMode('layout'));
+    document.getElementById('viewZonesBtn').addEventListener('click', () => setViewMode('zones'));
+    document.getElementById('viewDesignBtn').addEventListener('click', () => setViewMode('design'));
+    document.getElementById('bgMapSelect').addEventListener('change', (e) => { S().display.bgMap = e.target.value; root.WL.Canvas.render(); });
+    document.getElementById('hudGeorefBtn').addEventListener('click', () => root.WL.Modals.openGeorefModal());
+    document.getElementById('hudOfflineBtn').addEventListener('click', () => root.WL.Modals.openOfflineMapModal());
+    document.getElementById('chkArrows').addEventListener('change', (e) => { S().display.showArrows = e.target.checked; root.WL.Canvas.render(); });
+    document.getElementById('chkLabels').addEventListener('change', (e) => { S().display.showLabels = e.target.checked; root.WL.Canvas.render(); });
+    document.getElementById('hudZoomIn').addEventListener('click', () => { S().view.zoom = Math.min(8, S().view.zoom * 1.25); root.WL.Canvas.render(); });
+    document.getElementById('hudZoomOut').addEventListener('click', () => { S().view.zoom = Math.max(0.05, S().view.zoom * 0.8); root.WL.Canvas.render(); });
+    document.getElementById('hudFitBtn').addEventListener('click', () => root.WL.Canvas.fitView());
+    document.getElementById('hudQuickSolveBtn').addEventListener('click', quickSolve);
+
+    // Modal close
+    document.getElementById('wlModalClose').addEventListener('click', root.WL.UI.closeModal);
+    document.getElementById('wlModal').addEventListener('click', (e) => { if (e.target.id === 'wlModal') root.WL.UI.closeModal(); });
+
+    // Splash controls
+    document.getElementById('spLangHi').addEventListener('click', () => { S().lang = 'hi'; root.WL.State.savePrefs(); applyI18n(); });
+    document.getElementById('spLangEn').addEventListener('click', () => { S().lang = 'en'; root.WL.State.savePrefs(); applyI18n(); });
+    document.getElementById('spStartWater').addEventListener('click', () => {
+      document.getElementById('splashOverlay').classList.add('hidden');
+      loadSample('water_gravity', 'water');
+    });
+    document.getElementById('spStartSewer').addEventListener('click', () => {
+      document.getElementById('splashOverlay').classList.add('hidden');
+      loadSample('sewer_trunk', 'sewer');
+    });
+
+    // Reactive bus subscriptions
+    root.WL.State.bus.on('network:changed', () => { quickSolve(); if (S().activeTab === 'network') renderActiveTab(); });
+    root.WL.State.bus.on('selection:changed', () => { if (S().activeTab === 'network') renderActiveTab(); });
+    root.WL.State.bus.on('ui:refreshTab', () => renderActiveTab());
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (root.WL.State.undo()) fullRefresh(false); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); if (root.WL.State.redo()) fullRefresh(false); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); }
+      else if (e.key === '1') setViewMode('layout');
+      else if (e.key === '2') setViewMode('zones');
+      else if (e.key === '3') setViewMode('design');
+      else if (e.key.toLowerCase() === 'f') root.WL.Canvas.fitView();
+      else if (e.key === 'Escape') { S().tool = 'select'; S().pendingPts = []; S().pendingFrom = null; root.WL.Canvas.render(); if (S().activeTab === 'network') renderActiveTab(); }
+    });
+
+    // Preload default water sample behind splash
+    loadSample('water_gravity', 'water');
+  }
+
+  root.WL = root.WL || {};
+  root.WL.Main = { bootstrap, ctxApi };
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap);
+    else bootstrap();
+  }
+})(typeof self !== 'undefined' ? self : this);

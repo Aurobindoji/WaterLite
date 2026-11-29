@@ -1,0 +1,216 @@
+/**
+ * WaterLite v3.0 — Dedicated Hydraulic Simulation Suite (Tab 6)
+ * Supports: SSA (Average / Peak / Night / Hour / Custom), EPS (24 / 48 / 72 h) with OHT Filling Windows,
+ * Extra Nodal Loads, Targeted Fire Flow, Design Load Cases, Weak Spots & Live SVG Charts.
+ */
+(function (root, factory) {
+  const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
+  const Solver = root.WaterLiteSolver || (typeof require === 'function' ? require('./hydraulics.js') : null);
+  const Zoning = (root.WL && root.WL.WaterZoning) || (typeof require === 'function' ? require('./zoning.js') : null);
+  const api = factory(Spatial, Solver, Zoning);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.WaterSim = api;
+})(typeof self !== 'undefined' ? self : this, function (Spatial, Solver, Zoning) {
+  'use strict';
+
+  const num = Spatial.num;
+
+  function applyExtraAndFire(clone, mult, extraLoads, fireNodes) {
+    (clone.nodes || []).forEach((n) => {
+      if (n.type === 'junction') n.demand = num(n.demand, 0) * mult;
+    });
+    const map = new Map(clone.nodes.map((n) => [n.id, n]));
+    (extraLoads || []).forEach((el) => {
+      const nd = map.get(el.nodeId);
+      if (nd && nd.type === 'junction') nd.demand += Math.max(0, num(el.lps, 0));
+    });
+    (fireNodes || []).forEach((fn) => {
+      const nd = map.get(fn.nodeId);
+      if (nd && nd.type === 'junction') nd.demand += Math.max(0, num(fn.lps, 0));
+    });
+  }
+
+  function extractWeakSpots(network, res) {
+    if (!res || !res.ok) return { lowestHead: [], highestHead: [], fastestPipes: [] };
+    const jList = (network.nodes || []).filter((n) => n.type === 'junction').map((n) => {
+      const nr = res.nodeResults[n.id];
+      return { id: n.id, label: n.label, pressure: nr && nr.connected ? nr.pressure : null, gl: n.elevation };
+    }).filter((x) => x.pressure !== null);
+
+    const lowestHead = jList.slice().sort((a, b) => a.pressure - b.pressure).slice(0, 5);
+    const highestHead = jList.slice().sort((a, b) => b.pressure - a.pressure).slice(0, 5);
+    const fastestPipes = (network.links || []).filter((l) => l.type === 'pipe').map((l) => {
+      const lr = res.linkResults[l.id];
+      return { id: l.id, label: l.label, dia: l.diameter, velocity: lr && lr.active ? lr.velocity : 0, flow: lr ? Math.abs(lr.flowLps) : 0 };
+    }).sort((a, b) => b.velocity - a.velocity).slice(0, 5);
+
+    return { lowestHead, highestHead, fastestPipes };
+  }
+
+  /**
+   * Run SSA or Multi-Day EPS (24 / 48 / 72 hours) without mutating design network
+   */
+  function runSimulation(network, opts) {
+    if (!network || !Solver) return { ok: false, error: 'Network or solver missing.' };
+    const o = opts || {};
+    const mode = o.mode || 'eps'; // 'ssa' | 'eps'
+    const stageScale = num(o.stageScale, 1.0);
+    const pattern = Array.isArray(o.pattern) && o.pattern.length === 24 ? o.pattern : Array(24).fill(1.0);
+    const fillHrs = Zoning ? Zoning.parseFillingWindows(o.fillHours || '5-12, 13-22') : Array(24).fill(true);
+    const fillCount = Math.max(1, fillHrs.filter(Boolean).length);
+    const extraLoads = o.extraLoads || [];
+    const fireNodes = o.fireNodes || [];
+
+    // Always run 3 standard Design Load Cases (Average, Peak, Night, Fire)
+    const runCase = (name, mult, addFire) => {
+      const cl = JSON.parse(JSON.stringify(network));
+      applyExtraAndFire(cl, mult * stageScale, extraLoads, addFire ? fireNodes : []);
+      const r = Solver.solveNetwork(cl);
+      return {
+        name,
+        mult: Number(mult.toFixed(2)),
+        ok: r.ok,
+        totalLps: r.ok ? Number((r.summary.totalDemandLps ?? r.summary.totalDemand ?? 0).toFixed(2)) : 0,
+        minP: r.ok ? Number(r.summary.minPressure.toFixed(2)) : 0,
+        maxP: r.ok ? Number(r.summary.maxPressure.toFixed(2)) : 0,
+        maxV: r.ok ? Number(r.summary.maxVelocity.toFixed(2)) : 0,
+        res: r
+      };
+    };
+
+    const loadCases = [
+      runCase('Average (×1.0)', 1.0, false),
+      runCase('Peak (Design)', Math.max(...pattern, 1.8), false),
+      runCase('Night (Min Hr)', Math.min(...pattern, 0.35), false)
+    ];
+    if (fireNodes.length) loadCases.push(runCase('Targeted Fire', 1.0, true));
+
+    if (mode === 'ssa') {
+      let mult = 1.0;
+      if (o.ssaLoad === 'peak') mult = Math.max(...pattern, 1.8);
+      else if (o.ssaLoad === 'night') mult = Math.min(...pattern, 0.35);
+      else if (o.ssaLoad === 'hour') mult = pattern[Math.max(0, Math.min(23, Math.round(num(o.ssaHour, 7))))] || 1.0;
+      else if (o.ssaLoad === 'custom') mult = Math.max(0.1, num(o.ssaFactor, 1.5));
+
+      const cl = JSON.parse(JSON.stringify(network));
+      applyExtraAndFire(cl, mult * stageScale, extraLoads, fireNodes);
+      const res = Solver.solveNetwork(cl);
+      return {
+        ok: res.ok,
+        mode: 'ssa',
+        mult,
+        steps: [{ hour: 0, mult, res, tanks: [] }],
+        loadCases,
+        weakSpots: extractWeakSpots(network, res),
+        tankSummary: []
+      };
+    }
+
+    // EPS: 24, 48, or 72 hours with OHT cylindrical continuity + filling window inflows
+    const totalHours = [24, 48, 72].includes(Number(o.epsHours)) ? Number(o.epsHours) : 24;
+    const baseClone = JSON.parse(JSON.stringify(network));
+    const totalDailyM3 = (baseClone.nodes || []).filter((n) => n.type === 'junction')
+      .reduce((s, n) => s + num(n.demand, 0) * stageScale * 86.4, 0);
+
+    const tanks = (baseClone.nodes || []).filter((n) => n.type === 'tank');
+    const tankState = tanks.map((t) => {
+      const maxLvl = Math.max(2, num(t.maxLevel, 5.0));
+      const minLvl = Math.max(0.3, num(t.minLevel, 0.8));
+      const dia = Math.max(4, num(t.diameter, 12));
+      const areaM2 = Math.PI * dia * dia * 0.25;
+      const capM3 = areaM2 * maxLvl;
+      const initLvl = Math.min(maxLvl, Math.max(minLvl, num(t.initialLevel, maxLvl * 0.7)));
+      return {
+        id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,
+        level: initLvl, minObs: initLvl, maxObs: initLvl,
+        overflowHrs: 0, shortageHrs: 0, historyPct: []
+      };
+    });
+    const tankInflowPerFillHrM3 = tanks.length ? (totalDailyM3 / tanks.length) / fillCount : 0;
+
+    const steps = [];
+    for (let h = 0; h < totalHours; h++) {
+      const h24 = h % 24;
+      const mult = pattern[h24] ?? 1.0;
+      const stepNet = JSON.parse(JSON.stringify(network));
+      // Apply current tank water levels
+      tankState.forEach((ts) => {
+        const tn = stepNet.nodes.find((n) => n.id === ts.id);
+        if (tn) tn.initialLevel = Number(ts.level.toFixed(2));
+      });
+      applyExtraAndFire(stepNet, mult * stageScale, extraLoads, h === 0 ? fireNodes : []);
+      const res = Solver.solveNetwork(stepNet);
+
+      const snapTanks = tankState.map((ts) => {
+        const nr = res.ok && res.nodeResults[ts.id];
+        const netOutLps = nr ? Math.max(0, -nr.demand) : (totalDailyM3 / 86.4) * mult / Math.max(1, tanks.length);
+        const outM3 = netOutLps * 3.6;
+        const inM3 = fillHrs[h24] ? tankInflowPerFillHrM3 : 0;
+        let nextLvl = ts.level + (inM3 - outM3) / Math.max(1, ts.areaM2);
+        if (nextLvl > ts.maxLvl) { ts.overflowHrs++; nextLvl = ts.maxLvl; }
+        if (nextLvl < ts.minLvl) { ts.shortageHrs++; nextLvl = ts.minLvl; }
+        ts.level = nextLvl;
+        if (nextLvl < ts.minObs) ts.minObs = nextLvl;
+        if (nextLvl > ts.maxObs) ts.maxObs = nextLvl;
+        const pct = Math.round((nextLvl / ts.maxLvl) * 100);
+        ts.historyPct.push(pct);
+        return { id: ts.id, label: ts.label, level: Number(nextLvl.toFixed(2)), pct, filling: fillHrs[h24] };
+      });
+
+      steps.push({ hour: h, hour24: h24, mult, res, tanks: snapTanks });
+    }
+
+    const worstStep = steps.reduce((w, s) => {
+      const p = s.res.ok ? s.res.summary.minPressure : 999;
+      return p < w.p ? { p, step: s } : w;
+    }, { p: Infinity, step: steps[0] }).step;
+
+    return {
+      ok: true,
+      mode: 'eps',
+      totalHours,
+      steps,
+      loadCases,
+      weakSpots: extractWeakSpots(network, worstStep.res),
+      tankSummary: tankState
+    };
+  }
+
+  function buildSimChartSVG(simData) {
+    if (!simData || !Array.isArray(simData.steps) || simData.steps.length < 2) return '';
+    const W = 440, H = 155, pL = 40, pR = 16, pT = 16, pB = 24;
+    const plotW = W - pL - pR, plotH = H - pT - pB;
+    const n = simData.steps.length;
+    const sx = (i) => pL + (i / Math.max(1, n - 1)) * plotW;
+
+    const minPs = simData.steps.map((s) => (s.res.ok ? s.res.summary.minPressure : 0));
+    const maxP = Math.max(30, ...minPs) * 1.1;
+    const syP = (v) => pT + plotH - (Math.max(0, v) / maxP) * plotH;
+    const pPts = minPs.map((p, i) => `${sx(i).toFixed(1)},${syP(p).toFixed(1)}`).join(' ');
+
+    const colors = ['#0284c7', '#16a34a', '#ea580c', '#9333ea'];
+    const tankLines = (simData.tankSummary || []).slice(0, 4).map((ts, ti) => {
+      const pts = ts.historyPct.map((pct, i) => `${sx(i).toFixed(1)},${(pT + plotH - (pct / 100) * plotH).toFixed(1)}`).join(' ');
+      return `<polyline points="${pts}" fill="none" stroke="${colors[ti % colors.length]}" stroke-width="2"/>`;
+    }).join('');
+
+    const cpheeoY = syP(17).toFixed(1);
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="background:#fff;border:1px solid #cbd5e1;border-radius:7px">
+      <line x1="${pL}" y1="${pT + plotH}" x2="${W - pR}" y2="${pT + plotH}" stroke="#334155"/>
+      <line x1="${pL}" y1="${cpheeoY}" x2="${W - pR}" y2="${cpheeoY}" stroke="#ef4444" stroke-dasharray="4,3" stroke-width="1"/>
+      <text x="${W - pR - 2}" y="${Number(cpheeoY) - 3}" text-anchor="end" font-size="8" fill="#dc2626">17m CPHEEO Min</text>
+      <polyline points="${pPts}" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-dasharray="3,2"/>
+      ${tankLines}
+      <text x="${pL}" y="${H - 6}" font-size="8.5" fill="#475569">0h</text>
+      <text x="${W - pR}" y="${H - 6}" text-anchor="end" font-size="8.5" fill="#475569">${n}h</text>
+      <text x="${pL + 4}" y="12" font-size="8.5" font-weight="700" fill="#0f172a">Min Pressure (Dashed) • OHT Level % (Solid)</text>
+    </svg>`;
+  }
+
+  return {
+    runSimulation,
+    buildSimChartSVG,
+    extractWeakSpots
+  };
+});

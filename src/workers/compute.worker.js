@@ -1,27 +1,21 @@
 /**
- * WaterLite v2 Background Compute Worker
- * Runs 50,000-node Hydraulic Solving (Steady / 24h EPS) and 45 MB+ DXF Parsing off the main UI thread!
+ * WaterLite v3.0 — Unified Background Compute Web Worker
+ * Offloads 50,000-node Water GGA & Gravity Sewer solves from the UI thread.
  */
 'use strict';
 
-importScripts('../../solver.js', '../../sewer_solver.js', '../../dxf_importer.js');
+importScripts('../engine/water/hydraulics.js', '../engine/sewer/hydraulics.js');
 
-self.onmessage = function (e) {
-  const { id, task, payload } = e.data || {};
+self.onmessage = function (ev) {
+  const { id, action, payload } = ev.data || {};
   try {
-    let result = null;
-    if (task === 'solveSteady') {
-      result = self.WaterLiteSolver.solveNetwork(payload.network);
-    } else if (task === 'solveEPS') {
-      result = self.WaterLiteSolver.solveEPS(payload.network);
-    } else if (task === 'solveSewer') {
-      result = self.WaterLiteSewer.solveSewerNetwork(payload.network);
-    } else if (task === 'parseDXF') {
-      result = self.WaterLiteDXF.parseDXF(payload.text);
-    } else if (task === 'buildDXF') {
-      result = self.WaterLiteDXF.buildNetworkFromDXF(payload.parsed, payload.options);
+    let result;
+    if (action === 'solve_water') {
+      result = self.WaterLiteSolver.solveNetwork(payload.network, payload.opts);
+    } else if (action === 'solve_sewer') {
+      result = self.WaterLiteSewerSolver.solveSewerNetwork(payload.network, payload.opts);
     } else {
-      throw new Error('Unknown worker task: ' + task);
+      throw new Error(`Unknown worker action: ${action}`);
     }
     self.postMessage({ id, ok: true, result });
   } catch (err) {

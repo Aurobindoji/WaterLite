@@ -1,7 +1,7 @@
 [package]
 name = "waterlite"
-version = "2.2.0"
-description = "WaterLite v2.2 — Fast, Secure, Offline-Ready Hydraulic & Gravity Sewer Network Studio"
+version = "3.0.0"
+description = "WaterLite v3.0 — Clean Modular Offline Water Supply & Gravity Sewer Studio"
 authors = ["WaterLite"]
 edition = "2021"
 

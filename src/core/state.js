@@ -1,0 +1,394 @@
+/**
+ * WaterLite v3.0 — Central Reactive Application State & Event Bus
+ * Clean single source of truth for Water (8-Tab) & Sewer (6-Tab) Workbench
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.State = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const STORAGE_KEYS = {
+    projects: 'wl3_projects_v1',
+    cityWards: 'wl3_city_wards_v1',
+    customSor: 'wl3_custom_sor_v1',
+    prefs: 'wl3_prefs_v1'
+  };
+
+  function safeStorageGet(key, fallback) {
+    try {
+      if (typeof localStorage === 'undefined') return fallback;
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function safeStorageSet(key, val) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(key, JSON.stringify(val));
+      }
+    } catch (_) {}
+  }
+
+  function createEventBus() {
+    const map = new Map();
+    return {
+      on(ev, fn) {
+        if (!map.has(ev)) map.set(ev, new Set());
+        map.get(ev).add(fn);
+        return () => map.get(ev) && map.get(ev).delete(fn);
+      },
+      emit(ev, payload) {
+        const set = map.get(ev);
+        if (!set) return;
+        set.forEach((fn) => {
+          try { fn(payload); } catch (e) { console.error('[WL Event]', ev, e); }
+        });
+      }
+    };
+  }
+
+  function defaultWards() {
+    return [
+      { no: 1, name: 'Ward 1 (Old Town)', character: 'core', pop: 24500, pctCovered: 100, households: 4900, areaHa: 38 },
+      { no: 2, name: 'Ward 2 (Civil Lines)', character: 'high', pop: 20500, pctCovered: 100, households: 4100, areaHa: 62 },
+      { no: 3, name: 'Ward 3 (Station Rd)', character: 'medium', pop: 17000, pctCovered: 100, households: 3400, areaHa: 85 },
+      { no: 4, name: 'Ward 4 (New Ext.)', character: 'low', pop: 14000, pctCovered: 100, households: 2800, areaHa: 265 }
+    ];
+  }
+
+  function defaultCensus() {
+    return [
+      { year: 1981, pop: 28000 },
+      { year: 1991, pop: 36500 },
+      { year: 2001, pop: 47200 },
+      { year: 2011, pop: 60500 },
+      { year: 2021, pop: 76000 }
+    ];
+  }
+
+  function defaultWaterCriteria() {
+    return {
+      lpcd: 135,
+      lossPct: 15,
+      floatingPct: 5,
+      peakFactor: 2.5,
+      personsPerConn: 6,
+      ohtFillHours: '5-12, 13-22',
+      useCustomStandbyTw: false,
+      standbyTwTable: [
+        { maxWorking: 2, standby: 1 },
+        { maxWorking: 5, standby: 2 },
+        { maxWorking: 10, standby: 3 }
+      ],
+      gapWarnM: 50,
+      targetZones: 0,
+      maxElevSpreadM: 20,
+      minPressureM: 17,
+      maxPressureM: 35,
+      minPipeMm: 110,
+      maxPipeMm: 600,
+      maxHdpeMm: 160,
+      maxHeadlossPerKm: 10,
+      maxStagingM: 25,
+      ohtMarginPct: 10,
+      enablePrvSuggest: true,
+      designForLoadCases: true
+    };
+  }
+
+  function defaultSewerCriteria() {
+    return {
+      catalog: 'UPJN_RCC_NP3_SRC',
+      joint: 'collar',
+      sewageLpcd: 108,
+      startDepthM: 0.7,
+      stpNodeId: '',
+      zoningMode: 'auto', // 'auto' (add PS if deep) | 'fixed' (only given outfalls)
+      maxDepthM: 7.5,
+      bendDrop30mm: true,
+      maxMhSpacingM: 30,
+      bendMhAngleDeg: 20,
+      maxTerrainZones: 8,
+      minVelBaseMs: 0.6,
+      minVelDesignMs: 0.8,
+      maxFillRatio: 0.8,
+      manningN: 0.013,
+      peakFactor: 2.5
+    };
+  }
+
+  function defaultDrawOffPattern() {
+    return [
+      0.45, 0.35, 0.35, 0.40, 0.65, 1.15,
+      1.65, 1.85, 1.55, 1.25, 1.05, 0.95,
+      0.90, 0.85, 0.80, 0.85, 1.00, 1.35,
+      1.65, 1.55, 1.20, 0.90, 0.70, 0.55
+    ];
+  }
+
+  function defaultSor() {
+    return {
+      pipeRates: {
+        90: 620, 110: 780, 140: 1080, 160: 1320, 200: 2450,
+        250: 3250, 300: 4100, 350: 5150, 400: 6300, 450: 7600, 500: 9100, 600: 11800
+      },
+      sewerRates: {
+        150: 1150, 200: 1480, 250: 1950, 300: 2550, 350: 3150,
+        400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900
+      },
+      ohtRatePerKl: 24500,
+      cwrRatePerKl: 16800,
+      twUnitRate: 2850000,
+      spsUnitRate: 4200000,
+      excavRateM3: 285,
+      roadRestorePerM: 640,
+      hscUnitRate: 4800,
+      gstPct: 18,
+      contingencyPct: 3
+    };
+  }
+
+  const savedPrefs = safeStorageGet(STORAGE_KEYS.prefs, {});
+  const bus = createEventBus();
+
+  const store = {
+    module: savedPrefs.module || 'water', // 'water' | 'sewer'
+    uiMode: savedPrefs.uiMode || 'advanced', // 'simple' | 'advanced'
+    theme: savedPrefs.theme || 'light', // 'light' | 'dark'
+    lang: savedPrefs.lang || 'hi', // 'hi' | 'en'
+    activeTab: 'project',
+    viewMode: 'design', // 'layout' | 'zones' | 'design'
+    tool: 'select',
+    selected: null,
+    multiSelected: new Set(),
+    hovered: null,
+
+    projectName: 'sample_town_water',
+    network: null, // { name, formula, gridMeters, nodes[], links[], roads[], boundaries[], wardsPoly[], spots[], barriers[], crossings[], zonePolys[], georef, settings }
+    results: null, // latest steady or active EPS hour hydraulic/sewer results
+    zoning: null,  // Water OZ/DMA plan OR Sewer multi-option zoning list
+    sewerSelectedOpt: null,
+    design: null,  // Water multi-stage design summary OR Sewer auto-design summary
+    sim: {
+      mode: 'eps', // 'ssa' | 'eps'
+      stage: 'ult', // 'base' | 'inter' | 'ult'
+      ssaLoad: 'peak', // 'avg' | 'peak' | 'night' | 'hour' | 'custom'
+      ssaHour: 7,
+      ssaFactor: 1.5,
+      epsHours: 24,
+      playing: false,
+      currentHour: 0,
+      pattern: defaultDrawOffPattern(),
+      extraLoads: [], // [{ nodeId, lps }]
+      fireNodes: [],  // [{ nodeId, lps }]
+      lastRun: null
+    },
+    population: {
+      baseYear: 2026,
+      areaHa: 450,
+      satDensity: 1880,
+      lpcd: 135,
+      floatingPct: 5,
+      selectedMethod: 'recommended',
+      allocMethod: 'pipeLength',
+      stageUse: 'ult',
+      wards: defaultWards(),
+      census: defaultCensus(),
+      lastForecast: null
+    },
+    waterCriteria: defaultWaterCriteria(),
+    sewerCriteria: defaultSewerCriteria(),
+    intze: {
+      seismicZone: 'III',
+      sbcKpa: 120,
+      soilType: 'II',
+      windSpeedMs: 47,
+      foundingDepthM: 2.7,
+      tankGrade: 'M30',
+      foundGrade: 'M25',
+      steelGrade: 'Fe500',
+      tankSbcOverrides: '',
+      designedTanks: {} // tankId -> IntzeDesignResult
+    },
+    sor: Object.assign(defaultSor(), safeStorageGet(STORAGE_KEYS.customSor, {})),
+    customSorLoaded: Boolean(safeStorageGet(STORAGE_KEYS.customSor, null)),
+    outputsLog: [], // [{ id, kind, title, detail, timestamp, generator }]
+
+    // Canvas viewport & visual settings
+    view: { x: 80, y: 80, zoom: 1.0 },
+    display: {
+      nodeColor: 'pressure',
+      pipeColor: 'velocity',
+      pipeWidthMult: 1.0,
+      bgMap: 'none',
+      customMapUrl: '',
+      mapOpacity: 0.72,
+      offlineOnly: false,
+      showArrows: true,
+      showLabels: true
+    },
+
+    // Undo / Redo & dirty flags
+    history: [],
+    future: [],
+    stepDone: {
+      project: false, network: false, population: false,
+      zoning: false, design: false, simulation: false, tank: false, outputs: false
+    },
+    problems: [],
+    pendingPts: [],
+    pendingFrom: null
+  };
+
+  function savePrefs() {
+    safeStorageSet(STORAGE_KEYS.prefs, {
+      module: store.module,
+      uiMode: store.uiMode,
+      theme: store.theme,
+      lang: store.lang
+    });
+  }
+
+  function snapshotNetwork() {
+    if (!store.network) return;
+    try {
+      store.history.push(JSON.stringify(store.network));
+      if (store.history.length > 40) store.history.shift();
+      store.future = [];
+    } catch (_) {}
+  }
+
+  function undo() {
+    if (!store.history.length) return false;
+    store.future.push(JSON.stringify(store.network));
+    store.network = JSON.parse(store.history.pop());
+    store.results = null;
+    bus.emit('network:changed', { reason: 'undo' });
+    return true;
+  }
+
+  function redo() {
+    if (!store.future.length) return false;
+    store.history.push(JSON.stringify(store.network));
+    store.network = JSON.parse(store.future.pop());
+    store.results = null;
+    bus.emit('network:changed', { reason: 'redo' });
+    return true;
+  }
+
+  function ensureNetworkArrays(net) {
+    if (!net) return net;
+    net.nodes = net.nodes || [];
+    net.links = net.links || [];
+    net.roads = net.roads || [];
+    net.boundaries = net.boundaries || [];
+    net.wardsPoly = net.wardsPoly || [];
+    net.spots = net.spots || [];
+    net.barriers = net.barriers || [];
+    net.crossings = net.crossings || [];
+    net.zonePolys = net.zonePolys || [];
+    net.settings = net.settings || { minPressure: 17, maxPressure: 35, maxVelocity: 3.0, minVelocity: 0.3 };
+    return net;
+  }
+
+  function listSavedProjects() {
+    return safeStorageGet(STORAGE_KEYS.projects, {});
+  }
+
+  function saveCurrentProject(name) {
+    const projName = (name || store.projectName || 'waterlite_project').trim();
+    store.projectName = projName;
+    const all = listSavedProjects();
+    all[projName] = {
+      savedAt: new Date().toISOString(),
+      module: store.module,
+      projectName: projName,
+      network: store.network,
+      population: {
+        baseYear: store.population.baseYear,
+        areaHa: store.population.areaHa,
+        satDensity: store.population.satDensity,
+        lpcd: store.population.lpcd,
+        floatingPct: store.population.floatingPct,
+        selectedMethod: store.population.selectedMethod,
+        allocMethod: store.population.allocMethod,
+        stageUse: store.population.stageUse,
+        wards: store.population.wards,
+        census: store.population.census
+      },
+      waterCriteria: store.waterCriteria,
+      sewerCriteria: store.sewerCriteria
+    };
+    safeStorageSet(STORAGE_KEYS.projects, all);
+    bus.emit('projects:changed', all);
+    return projName;
+  }
+
+  function loadSavedProject(name) {
+    const all = listSavedProjects();
+    const rec = all[name];
+    if (!rec || !rec.network) return false;
+    store.projectName = rec.projectName || name;
+    store.module = rec.module || store.module;
+    store.network = ensureNetworkArrays(JSON.parse(JSON.stringify(rec.network)));
+    if (rec.population) Object.assign(store.population, rec.population);
+    if (rec.waterCriteria) Object.assign(store.waterCriteria, rec.waterCriteria);
+    if (rec.sewerCriteria) Object.assign(store.sewerCriteria, rec.sewerCriteria);
+    store.results = null;
+    store.zoning = null;
+    store.design = null;
+    bus.emit('project:loaded', rec);
+    return true;
+  }
+
+  function saveCustomSor(sorObj) {
+    store.sor = Object.assign(defaultSor(), sorObj || {});
+    store.customSorLoaded = true;
+    safeStorageSet(STORAGE_KEYS.customSor, store.sor);
+    bus.emit('sor:changed', store.sor);
+  }
+
+  function resetSorDefaults() {
+    store.sor = defaultSor();
+    store.customSorLoaded = false;
+    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.customSor); } catch (_) {}
+    bus.emit('sor:changed', store.sor);
+  }
+
+  function registerOutput(entry) {
+    const idx = store.outputsLog.findIndex((o) => o.id === entry.id);
+    const rec = Object.assign({ timestamp: new Date().toLocaleTimeString() }, entry);
+    if (idx >= 0) store.outputsLog[idx] = rec;
+    else store.outputsLog.unshift(rec);
+    bus.emit('outputs:changed', store.outputsLog);
+  }
+
+  return {
+    store,
+    bus,
+    STORAGE_KEYS,
+    defaultWards,
+    defaultCensus,
+    defaultWaterCriteria,
+    defaultSewerCriteria,
+    defaultDrawOffPattern,
+    defaultSor,
+    savePrefs,
+    snapshotNetwork,
+    undo,
+    redo,
+    ensureNetworkArrays,
+    listSavedProjects,
+    saveCurrentProject,
+    loadSavedProject,
+    saveCustomSor,
+    resetSorDefaults,
+    registerOutput
+  };
+});

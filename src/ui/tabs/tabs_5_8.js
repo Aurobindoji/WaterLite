@@ -1,0 +1,489 @@
+/**
+ * WaterLite v3.0 — Left Workbench Sidebar Tabs 5 to 8
+ * Tab 5: Design (Water & Sewer) | Tab 6: Simulation (SSA/24-72h EPS) | Tab 7: Intze Tank (4 Live Sheets) | Tab 8: Outputs & SOR Manager
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.Tabs58 = api;
+})(typeof self !== 'undefined' ? self : this, function (root) {
+  'use strict';
+
+  const S = () => root.WL.State.store;
+  const esc = (s) => root.WL.Spatial.escHtml(s);
+  let simPlayTimer = null;
+  let activeIntzeTankId = null;
+  let activeIntzeSheet = 'ga';
+
+  // =========================================================================
+  // TAB 5: NETWORK DESIGN (Water Multi-Constraint Optimizer | Sewer Auto-Designer)
+  // =========================================================================
+  function renderTabDesign(host, ctxApi) {
+    const st = S();
+    const isHi = st.lang === 'hi';
+
+    if (st.module === 'sewer') {
+      const sd = st.design && st.design.earthworkBands ? st.design : null;
+      const optId = st.sewerSelectedOpt || 'CURRENT';
+      const stageRows = sd ? sd.stages.map((g) => `<tr><td>${esc(g.label)}</td><td>${g.year}</td><td>${g.peakLps} L/s</td><td>${g.minVelMs} m/s</td><td>${g.maxFillRatio}</td><td><span class="badge ${g.pass ? 'ok' : 'warn'}">${g.pass ? 'PASS' : 'CHECK'}</span></td></tr>`).join('') : '';
+      const ewRows = sd ? Object.entries(sd.earthworkBands).map(([k, v]) => `<tr><td>${k}</td><td><b>${v} m³</b></td></tr>`).join('') : '';
+
+      host.innerHTML = `
+        <div class="card">
+          <div class="card-head"><span>⚙️ ${isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन (CPHEEO 2013)' : 'Gravity Sewer Auto-Design (CPHEEO 2013)'}</span><span class="badge info">${esc(optId)}</span></div>
+          <div class="field-row">
+            <button id="t5RunSewerDes" class="btn-primary">▶ ${isHi ? `डिज़ाइन चलाएँ (${optId})` : `Design: ${optId}`}</button>
+            <button id="t5OpenFlex" class="btn-sm">☷ ${isHi ? 'मैनहोल/पाइप तालिका' : 'Conduit/MH Tables'}</button>
+          </div>
+          <div class="tool-grid">
+            <button id="t5SwPlanDxf" class="btn-sm">⬇ Plan DXF</button>
+            <button id="t5SwLsec" class="btn-sm">📈 L-Section DXF</button>
+            <button id="t5SwDpr" class="btn-sm">📑 Sewer DPR (.xlsx)</button>
+          </div>
+        </div>
+        ${sd ? `
+          <div class="kpi-grid">
+            <div class="kpi hi"><div class="kpi-l">Outfall</div><div class="kpi-v">${esc(sd.outfallLabel)}</div></div>
+            <div class="kpi ${sd.maxDepthM > 6 ? 'warn' : 'ok'}"><div class="kpi-l">Max Depth</div><div class="kpi-v">${sd.maxDepthM} m</div></div>
+            <div class="kpi"><div class="kpi-l">Flushing MHs</div><div class="kpi-v">${sd.flushingManholes.length}</div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span>📊 ${isHi ? 'चरण-वार हाइड्रॉलिक जाँच (Base / +15 / +30)' : 'Stage-Wise Verification (Base / +15 / +30)'}</span></div>
+            <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Stage</th><th>Yr</th><th>Peak Q</th><th>Min V</th><th>Max d/D</th><th>Check</th></tr></thead><tbody>${stageRows}</tbody></table></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><span>⛏️ ${isHi ? 'गहराई अनुसार खुदाई मात्रा (Trench Earthwork)' : 'Trench Earthwork by Depth Band'}</span></div>
+            <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Depth Band</th><th>Volume</th></tr></thead><tbody>${ewRows}</tbody></table></div>
+          </div>` : ''}`;
+
+      host.querySelector('#t5RunSewerDes').addEventListener('click', () => {
+        root.WL.State.snapshotNetwork();
+        const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
+        if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
+        st.design = res;
+        st.results = res.results;
+        st.stepDone.design = true;
+        ctxApi.setViewMode('design');
+        ctxApi.renderCanvasAndDrawer();
+        renderTabDesign(host, ctxApi);
+        root.WL.UI.toast(`Sewer Design OK: Max Depth ${res.maxDepthM}m`);
+      });
+      host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
+      host.querySelector('#t5SwPlanDxf').addEventListener('click', () => {
+        root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: true }), `${root.WL.UI.safeSlug(st.projectName)}-sewer-plan.dxf`, 'application/dxf');
+      });
+      host.querySelector('#t5SwLsec').addEventListener('click', () => root.WL.Modals.openLSectionModal());
+      host.querySelector('#t5SwDpr').addEventListener('click', () => ctxApi.downloadDpr());
+      return;
+    }
+
+    // Water Design Tab
+    const cr = st.waterCriteria;
+    const wd = st.design && st.design.checks ? st.design : null;
+    const chkHtml = wd ? wd.checks.map((c) => `<tr><td>${esc(c.label)}</td><td><b>${esc(c.val)}</b></td><td><span class="badge ${c.pass ? 'ok' : 'err'}">${c.pass ? '✔ PASS' : '✖ CHECK'}</span></td></tr>`).join('') : '';
+    const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${esc(g.label)}</td><td>${g.year}</td><td>${g.totalMld} MLD</td><td>${g.minPressureM}m</td><td>${g.maxVelocityMs}m/s</td><td><span class="badge ${g.pass ? 'ok' : 'warn'}">${g.pass ? 'OK' : 'WARN'}</span></td></tr>`).join('') : '';
+    const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
+
+    host.innerHTML = `
+      <div class="card">
+        <div class="card-head"><span>⚙️ ${isHi ? 'पेयजल नेटवर्क डिज़ाइन (CPHEEO Optimizer)' : 'Water Network Design (CPHEEO Optimizer)'}</span></div>
+        <div class="grid-2">
+          <label class="field"><span>Peak Factor</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
+          <label class="field"><span>Min Head (m)</span><input id="t5MinP" type="number" value="${cr.minPressureM}"/></label>
+        </div>
+        <label class="field-row" style="font-size:11px"><input id="t5PrvChk" type="checkbox" ${cr.enablePrvSuggest ? 'checked' : ''} style="width:auto"/> ${isHi ? 'PRV ऑटो-सुझाव (>31m अधिक दाब पर)' : 'Auto-suggest Bridge PRVs (>31m head)'}</label>
+        <details class="wl-details adv-only">
+          <summary>${isHi ? 'डिज़ाइन सीमाएँ (Design Constraints)' : 'Design Constraints (Advanced)'}</summary>
+          <div class="grid-3" style="margin-top:6px">
+            <label class="field"><span>Max P (m)</span><input id="t5MaxP" type="number" value="${cr.maxPressureM}"/></label>
+            <label class="field"><span>Min Ø (mm)</span><input id="t5MinD" type="number" value="${cr.minPipeMm}"/></label>
+            <label class="field"><span>Max Ø (mm)</span><input id="t5MaxD" type="number" value="${cr.maxPipeMm}"/></label>
+            <label class="field"><span>Max HDPE</span><input id="t5Hdpe" type="number" value="${cr.maxHdpeMm}"/></label>
+            <label class="field"><span>Max hl/km</span><input id="t5HlKm" type="number" value="${cr.maxHeadlossPerKm}"/></label>
+            <label class="field"><span>Max Stag.</span><input id="t5Stag" type="number" value="${cr.maxStagingM}"/></label>
+          </div>
+        </details>
+        <div class="field-row">
+          <button id="t5RunWaterDes" class="btn-primary">▶ ${isHi ? 'CPHEEO डिज़ाइन चलाएँ' : 'Run CPHEEO Design'}</button>
+          <button id="t5OpenFlex" class="btn-sm">☷ ${isHi ? 'पाइप/जंक्शन तालिका' : 'Pipe/Junction Tables'}</button>
+        </div>
+      </div>
+      ${wd ? `
+        <div class="kpi-grid">
+          <div class="kpi ${wd.allPass ? 'ok' : 'warn'}"><div class="kpi-l">Status</div><div class="kpi-v">${wd.allPass ? 'ALL PASS' : 'CHECK'}</div></div>
+          <div class="kpi"><div class="kpi-l">Upsized</div><div class="kpi-v">+${wd.upsized}</div></div>
+          <div class="kpi"><div class="kpi-l">Economised</div><div class="kpi-v">-${wd.downsized}</div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>✅ ${isHi ? 'CPHEEO जाँच सूची व राइज़िंग मेन सर्ज' : 'CPHEEO Checklist & Rising Main Surge'}</span></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><tbody>${chkHtml}</tbody></table></div>
+          <div class="callout">Rising Main (30-yr Eco): <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • Surge +${wd.risingMain.surgeHeadM}m (Max ${wd.risingMain.maxPressureHeadM}m)</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>📊 ${isHi ? 'चरण-वार जाँच (Base / +15 / +30)' : 'Stage-Wise Hydraulic Check'}</span></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Stage</th><th>Yr</th><th>MLD</th><th>Min P</th><th>Max V</th><th></th></tr></thead><tbody>${stgHtml}</tbody></table></div>
+        </div>
+        ${prvHtml ? `<div class="card"><div class="card-head"><span>🔧 ${isHi ? 'PRV सुझाव (अधिक दाब कम करें)' : 'PRV Bridge Suggestions'}</span></div><div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Pipe</th><th>Setting</th><th>Nodes</th><th></th></tr></thead><tbody>${prvHtml}</tbody></table></div></div>` : ''}` : ''}`;
+
+    const bind = (id, key) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { cr[key] = Number(el.value); }); };
+    bind('#t5Pf', 'peakFactor'); bind('#t5MinP', 'minPressureM'); bind('#t5MaxP', 'maxPressureM');
+    bind('#t5MinD', 'minPipeMm'); bind('#t5MaxD', 'maxPipeMm'); bind('#t5Hdpe', 'maxHdpeMm'); bind('#t5HlKm', 'maxHeadlossPerKm'); bind('#t5Stag', 'maxStagingM');
+    host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
+
+    host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, st.population.lastForecast);
+      if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
+      st.design = res;
+      st.results = res.results;
+      st.stepDone.design = true;
+      ctxApi.setViewMode('design');
+      ctxApi.renderCanvasAndDrawer();
+      renderTabDesign(host, ctxApi);
+      root.WL.UI.toast(`Design Done: +${res.upsized} upsized, -${res.downsized} economised`);
+    });
+    host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
+
+    host.querySelectorAll('[data-addprv]').forEach((btn) => btn.addEventListener('click', () => {
+      const sug = wd.prvSuggestions[Number(btn.getAttribute('data-addprv'))];
+      if (!sug) return;
+      const lk = st.network.links.find((l) => l.id === sug.linkId);
+      if (lk) {
+        root.WL.State.snapshotNetwork();
+        lk.type = 'valve'; lk.valveType = 'PRV'; lk.setting = sug.recommendedSettingM;
+        root.WL.UI.toast(`Converted ${lk.label} to PRV (${sug.recommendedSettingM}m) — re-running!`);
+        ctxApi.quickSolve();
+        renderTabDesign(host, ctxApi);
+      }
+    }));
+  }
+
+  // =========================================================================
+  // TAB 6: SIMULATION (SSA & 24/48/72h EPS, 24h Draw-off Pattern, Extra Loads, Fire, Playback)
+  // =========================================================================
+  function renderTabSimulation(host, ctxApi) {
+    const st = S();
+    const sim = st.sim;
+    const isHi = st.lang === 'hi';
+    const last = sim.lastRun;
+    const sumPat = sim.pattern.reduce((a, b) => a + b, 0);
+
+    const patInputs = sim.pattern.map((v, i) => `<label style="font-size:9.5px;display:flex;flex-direction:column">${String(i).padStart(2, '0')}h<input data-pat="${i}" type="number" step="0.05" value="${v}" style="padding:2px;font-size:10px"/></label>`).join('');
+    const lcRows = last ? last.loadCases.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.totalLps} L/s</td><td>${c.minP}m</td><td>${c.maxP}m</td><td>${c.maxV}m/s</td></tr>`).join('') : '';
+    const tankRows = last && last.tankSummary.length ? last.tankSummary.map((t) => `<tr><td><b>${esc(t.label)}</b></td><td>${t.minObs.toFixed(1)}–${t.maxObs.toFixed(1)}m</td><td>${t.shortageHrs}h</td><td>${t.overflowHrs}h</td></tr>`).join('') : '';
+    const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w) => `<tr class="clickable" data-zoomid="${w.id}"><td>${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${w.gl}m</td></tr>`).join('') : '';
+
+    host.innerHTML = `
+      <div class="card">
+        <div class="card-head"><span>⏱️ ${isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / 24-48-72h EPS)' : 'Hydraulic Simulation (SSA / 24-48-72h EPS)'}</span></div>
+        <div class="grid-3">
+          <label class="field"><span>Mode</span><select id="t6Mode"><option value="eps" ${sim.mode === 'eps' ? 'selected' : ''}>EPS (Time)</option><option value="ssa" ${sim.mode === 'ssa' ? 'selected' : ''}>SSA (Snapshot)</option></select></label>
+          <label class="field"><span>Stage</span><select id="t6Stage"><option value="ult" ${sim.stage === 'ult' ? 'selected' : ''}>+30 yr</option><option value="inter" ${sim.stage === 'inter' ? 'selected' : ''}>+15 yr</option><option value="base" ${sim.stage === 'base' ? 'selected' : ''}>Base</option></select></label>
+          ${sim.mode === 'eps'
+            ? `<label class="field"><span>Duration</span><select id="t6Hrs"><option value="24" ${sim.epsHours === 24 ? 'selected' : ''}>24 Hours</option><option value="48" ${sim.epsHours === 48 ? 'selected' : ''}>48 Hours</option><option value="72" ${sim.epsHours === 72 ? 'selected' : ''}>72 Hours</option></select></label>`
+            : `<label class="field"><span>Load</span><select id="t6SsaLoad"><option value="peak" ${sim.ssaLoad === 'peak' ? 'selected' : ''}>Peak</option><option value="avg" ${sim.ssaLoad === 'avg' ? 'selected' : ''}>Average (×1)</option><option value="night" ${sim.ssaLoad === 'night' ? 'selected' : ''}>Night</option><option value="custom" ${sim.ssaLoad === 'custom' ? 'selected' : ''}>Custom ×${sim.ssaFactor}</option></select></label>`}
+        </div>
+        <details class="wl-details adv-only">
+          <summary>24h Draw-off Pattern (Sum = ${sumPat.toFixed(2)} ${Math.abs(sumPat - 24) < 0.2 ? '✔' : '⚠'})</summary>
+          <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin-top:6px">${patInputs}</div>
+          <button id="t6ResetPat" class="btn-tiny" style="margin-top:5px">↻ Reset Default Pattern</button>
+        </details>
+        <div class="field-row">
+          <button id="t6PickExtra" class="btn-sm">+ Extra Load (${sim.extraLoads.length})</button>
+          <button id="t6PickFire" class="btn-sm">🔥 Fire Node (${sim.fireNodes.length})</button>
+          ${(sim.extraLoads.length || sim.fireNodes.length) ? `<button id="t6ClearLoads" class="btn-tiny">Clear</button>` : ''}
+        </div>
+        <button id="t6RunSim" class="btn-primary">▶ ${isHi ? 'सिमुलेशन चलाएँ' : 'Run Simulation'}</button>
+      </div>
+      ${last ? `
+        ${last.mode === 'eps' ? `<div class="card">
+          <div class="field-row">
+            <button id="t6PlayBtn" class="btn-sm">${sim.playing ? '⏸ Pause' : '▶ Play'}</button>
+            <input id="t6Slider" type="range" min="0" max="${last.steps.length - 1}" value="${sim.currentHour}" style="flex:1"/>
+            <span id="t6HrLbl" class="badge info">${String(sim.currentHour).padStart(2, '0')}:00</span>
+          </div>
+          ${root.WL.WaterSim.buildSimChartSVG(last)}
+          ${tankRows ? `<div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Level Range</th><th>Short</th><th>Over</th></tr></thead><tbody>${tankRows}</tbody></table></div>` : ''}
+        </div>` : ''}
+        <div class="card">
+          <div class="card-head"><span>📋 Design Load Cases</span></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Case</th><th>Flow</th><th>Min P</th><th>Max P</th><th>Max V</th></tr></thead><tbody>${lcRows}</tbody></table></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span>🔍 Weak Spots (Lowest Pressure — Click to Zoom)</span></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><tbody>${weakRows}</tbody></table></div>
+        </div>` : ''}`;
+
+    host.querySelector('#t6Mode').addEventListener('change', (e) => { sim.mode = e.target.value; renderTabSimulation(host, ctxApi); });
+    host.querySelector('#t6Stage').addEventListener('change', (e) => { sim.stage = e.target.value; });
+    const hrs = host.querySelector('#t6Hrs'); if (hrs) hrs.addEventListener('change', (e) => { sim.epsHours = Number(e.target.value); });
+    const sl = host.querySelector('#t6SsaLoad'); if (sl) sl.addEventListener('change', (e) => { sim.ssaLoad = e.target.value; });
+    host.querySelectorAll('[data-pat]').forEach((el) => el.addEventListener('change', () => { sim.pattern[Number(el.getAttribute('data-pat'))] = Number(el.value); }));
+    const rp = host.querySelector('#t6ResetPat'); if (rp) rp.addEventListener('click', () => { sim.pattern = root.WL.State.defaultDrawOffPattern(); renderTabSimulation(host, ctxApi); });
+    host.querySelector('#t6PickExtra').addEventListener('click', () => { st.tool = 'pickExtraLoad'; root.WL.UI.toast('Click any junction on the map to add +5 L/s load'); });
+    host.querySelector('#t6PickFire').addEventListener('click', () => { st.tool = 'pickFireNode'; root.WL.UI.toast('Click any junction on the map to add 15 L/s Fire demand'); });
+    const cl = host.querySelector('#t6ClearLoads'); if (cl) cl.addEventListener('click', () => { sim.extraLoads = []; sim.fireNodes = []; renderTabSimulation(host, ctxApi); });
+
+    host.querySelector('#t6RunSim').addEventListener('click', () => {
+      const pf = st.population.lastForecast;
+      const scale = sim.stage === 'base' ? (pf ? pf.designPopBase / pf.designPopUlt : 0.65) : sim.stage === 'inter' ? (pf ? pf.designPopInter / pf.designPopUlt : 0.82) : 1.0;
+      const res = root.WL.WaterSim.runSimulation(st.network, {
+        mode: sim.mode, stageScale: scale, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
+        epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
+        extraLoads: sim.extraLoads, fireNodes: sim.fireNodes
+      });
+      if (!res.ok) { root.WL.UI.toast(res.error || 'Simulation error'); return; }
+      sim.lastRun = res;
+      sim.currentHour = 0;
+      st.results = res.steps[0].res;
+      st.stepDone.simulation = true;
+      ctxApi.setViewMode('design');
+      ctxApi.renderCanvasAndDrawer();
+      renderTabSimulation(host, ctxApi);
+      root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))`);
+    });
+
+    const slider = host.querySelector('#t6Slider');
+    if (slider && last) {
+      const setHr = (h) => {
+        sim.currentHour = h;
+        st.results = last.steps[h].res;
+        const lbl = host.querySelector('#t6HrLbl');
+        if (lbl) lbl.textContent = `${String(h).padStart(2, '0')}:00`;
+        ctxApi.renderCanvasAndDrawer();
+      };
+      slider.addEventListener('input', (e) => setHr(Number(e.target.value)));
+      host.querySelector('#t6PlayBtn').addEventListener('click', () => {
+        sim.playing = !sim.playing;
+        if (simPlayTimer) { clearInterval(simPlayTimer); simPlayTimer = null; }
+        if (sim.playing) {
+          simPlayTimer = setInterval(() => {
+            const nxt = (sim.currentHour + 1) % last.steps.length;
+            slider.value = nxt;
+            setHr(nxt);
+          }, 420);
+        }
+        host.querySelector('#t6PlayBtn').textContent = sim.playing ? '⏸ Pause' : '▶ Play';
+      });
+    }
+
+    host.querySelectorAll('[data-zoomid]').forEach((tr) => tr.addEventListener('click', () => {
+      const nd = (st.network.nodes || []).find((n) => n.id === tr.getAttribute('data-zoomid'));
+      if (nd) root.WL.Canvas.zoomTo(nd.x, nd.y, 1.8);
+    }));
+  }
+
+  // =========================================================================
+  // TAB 7: INTZE TANK STRUCTURAL DESIGN + 4 LIVE IN-BROWSER DRAWING SHEETS
+  // =========================================================================
+  function renderTabTank(host, ctxApi) {
+    const st = S();
+    const iz = st.intze;
+    const isHi = st.lang === 'hi';
+
+    // Gather all tanks from network & zoning
+    const tankList = [];
+    ((st.network && st.network.nodes) || []).filter((n) => n.type === 'tank' || (n.type === 'reservoir' && n.ohtCapKl)).forEach((n) => {
+      tankList.push({ id: n.id, label: n.label, capKl: n.ohtCapKl || 500, stagingM: n.stagingM || 16 });
+    });
+    if (st.zoning && Array.isArray(st.zoning.zones)) {
+      st.zoning.zones.forEach((z) => {
+        if (!tankList.some((t) => t.label.includes(z.zoneId))) {
+          tankList.push({ id: `OHT_${z.zoneId}`, label: `Prop-OHT-${z.zoneId}`, capKl: z.ohtKl, stagingM: z.stagingM });
+        }
+      });
+    }
+    if (!tankList.length) tankList.push({ id: 'OHT_1', label: 'Prop-OHT-1', capKl: 500, stagingM: 16 });
+    if (!activeIntzeTankId) activeIntzeTankId = tankList[0].id;
+
+    const sbcMap = root.WL.Intze.parseSbcOverrides(iz.tankSbcOverrides);
+    const activeDes = iz.designedTanks[activeIntzeTankId];
+
+    const tankRows = tankList.map((tk) => {
+      const done = iz.designedTanks[tk.id];
+      return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
+        <td><b>${esc(tk.label)}</b></td>
+        <td>${tk.capKl} KL</td>
+        <td>${tk.stagingM} m</td>
+        <td>${done ? '<span class="badge ok">✔ Ready</span>' : '<span class="badge">Pending</span>'}</td>
+        <td><button class="btn-primary" style="padding:2px 7px;font-size:10.5px" data-designtk="${esc(tk.id)}">Design</button></td>
+      </tr>`;
+    }).join('');
+
+    host.innerHTML = `
+      <div class="card">
+        <div class="card-head"><span>🏗️ ${isHi ? 'Intze OHT स्ट्रक्चरल इनपुट (IS 3370 / 456 / 1893)' : 'Intze OHT Structural Inputs (IS 3370 / 456 / 1893)'}</span></div>
+        <div class="grid-3">
+          <label class="field"><span>Seismic</span><select id="t7Seis">${['II', 'III', 'IV', 'V'].map((z) => `<option ${iz.seismicZone === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field"><span>SBC (kN/m²)</span><input id="t7Sbc" type="number" value="${iz.sbcKpa}"/></label>
+          <label class="field"><span>Soil Type</span><select id="t7Soil">${['I', 'II', 'III'].map((z) => `<option ${iz.soilType === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>Wind Vb (m/s)</span><input id="t7Wind" type="number" value="${iz.windSpeedMs}"/></label>
+          <label class="field adv-only"><span>Found. (m)</span><input id="t7Found" type="number" step="0.1" value="${iz.foundingDepthM}"/></label>
+          <label class="field adv-only"><span>RCC Grade</span><select id="t7Grade">${['M30', 'M35', 'M40'].map((z) => `<option ${iz.tankGrade === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+        </div>
+        <label class="field adv-only"><span>Per-Tank SBC Overrides (e.g. Prop-OHT-1=100)</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
+        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Cap</th><th>Stag.</th><th>Status</th><th>Action</th></tr></thead><tbody>${tankRows}</tbody></table></div>
+      </div>
+      ${activeDes ? `
+        <div class="kpi-grid">
+          <div class="kpi hi"><div class="kpi-l">Container Dia</div><div class="kpi-v">Ø${activeDes.geometry.D} m</div><div class="kpi-s">SWD ${activeDes.geometry.swd}m</div></div>
+          <div class="kpi"><div class="kpi-l">Total RCC</div><div class="kpi-v">${activeDes.totals.totalConcM3} m³</div><div class="kpi-s">${activeDes.geometry.nCols} Cols Ø${activeDes.geometry.colDiaMm}</div></div>
+          <div class="kpi ok"><div class="kpi-l">Total Steel</div><div class="kpi-v">${activeDes.totals.totalSteelMT} MT</div><div class="kpi-s">${activeDes.inputs.steelGrade}</div></div>
+        </div>
+        ${activeDes.warnings.length ? `<div class="callout warn">${activeDes.warnings.map((w) => `⚠ ${esc(w)}`).join('<br/>')}</div>` : ''}
+        <div class="card">
+          <div class="card-head">
+            <span>📐 ${isHi ? 'लाइव 4-शीट इंजीनियरिंग ड्राइंग प्रीव्यू' : 'Live 4-Sheet Drawing Preview'}</span>
+          </div>
+          <div class="seg-pill">
+            <button class="${activeIntzeSheet === 'ga' ? 'active' : ''}" data-ish="ga">1. GA &amp; Raft</button>
+            <button class="${activeIntzeSheet === 'container' ? 'active' : ''}" data-ish="container">2. Container</button>
+            <button class="${activeIntzeSheet === 'stair' ? 'active' : ''}" data-ish="stair">3. Staircase</button>
+            <button class="${activeIntzeSheet === 'bbs' ? 'active' : ''}" data-ish="bbs">4. BBS</button>
+          </div>
+          <div>${root.WL.Intze.buildSheetSVG(activeDes, activeIntzeSheet)}</div>
+          <div class="tool-grid">
+            <button id="t7DlDxf" class="btn-primary">⬇ 4-Sheet AutoCAD DXF</button>
+            <button id="t7DlBbs" class="btn">📊 BBS Excel (.xlsx)</button>
+            <button id="t7DlCalc" class="btn">📄 A4 Calc Report (HTML/PDF)</button>
+          </div>
+        </div>` : ''}`;
+
+    host.querySelector('#t7Seis').addEventListener('change', (e) => { iz.seismicZone = e.target.value; });
+    host.querySelector('#t7Sbc').addEventListener('change', (e) => { iz.sbcKpa = Number(e.target.value); });
+    host.querySelector('#t7Soil').addEventListener('change', (e) => { iz.soilType = e.target.value; });
+    const w = host.querySelector('#t7Wind'); if (w) w.addEventListener('change', (e) => { iz.windSpeedMs = Number(e.target.value); });
+    const fd = host.querySelector('#t7Found'); if (fd) fd.addEventListener('change', (e) => { iz.foundingDepthM = Number(e.target.value); });
+    const gr = host.querySelector('#t7Grade'); if (gr) gr.addEventListener('change', (e) => { iz.tankGrade = e.target.value; });
+    const ov = host.querySelector('#t7SbcOv'); if (ov) ov.addEventListener('change', (e) => { iz.tankSbcOverrides = e.target.value; });
+
+    host.querySelectorAll('[data-designtk]').forEach((btn) => btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-designtk');
+      const tk = tankList.find((x) => x.id === id);
+      if (!tk) return;
+      activeIntzeTankId = id;
+      const customSbc = sbcMap[tk.label.toLowerCase()] || iz.sbcKpa;
+      const des = root.WL.Intze.designIntzeTank({
+        tankName: tk.label, capacityKl: tk.capKl, stagingM: tk.stagingM,
+        seismicZone: iz.seismicZone, sbcKpa: customSbc, soilType: iz.soilType,
+        windSpeedMs: iz.windSpeedMs, foundingDepthM: iz.foundingDepthM,
+        tankGrade: iz.tankGrade, foundGrade: iz.foundGrade, steelGrade: iz.steelGrade
+      });
+      iz.designedTanks[id] = des;
+      st.stepDone.tank = true;
+      root.WL.State.registerOutput({ id: `intze_${id}`, kind: 'INTZE', title: `Intze ${tk.label} (${tk.capKl} KL)`, detail: `${des.totals.totalConcM3}m³ RCC • ${des.totals.totalSteelMT} MT` });
+      renderTabTank(host, ctxApi);
+      ctxApi.renderStepTabs();
+      root.WL.UI.toast(`Designed Intze ${tk.label}: Ø${des.geometry.D}m, ${des.totals.totalConcM3} m³ RCC, ${des.totals.totalSteelMT} MT Steel`);
+    }));
+
+    host.querySelectorAll('[data-ish]').forEach((b) => b.addEventListener('click', () => {
+      activeIntzeSheet = b.getAttribute('data-ish');
+      renderTabTank(host, ctxApi);
+    }));
+
+    if (activeDes) {
+      host.querySelector('#t7DlDxf').addEventListener('click', () => {
+        root.WL.UI.downloadText(root.WL.Intze.exportIntze4SheetDXF(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-4sheet.dxf`, 'application/dxf');
+      });
+      host.querySelector('#t7DlBbs').addEventListener('click', () => {
+        root.WL.UI.downloadBytes(root.WL.Intze.buildIntzeBbsXlsx(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-bbs.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      });
+      host.querySelector('#t7DlCalc').addEventListener('click', () => {
+        root.WL.UI.downloadText(root.WL.Intze.buildCalcReportHtml(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-calc-report.html`, 'text/html');
+      });
+    }
+  }
+
+  // =========================================================================
+  // TAB 8: UNIFIED OUTPUTS HUB & EDITABLE UPJN SOR RATE MANAGER
+  // =========================================================================
+  function renderTabOutputs(host, ctxApi) {
+    const st = S();
+    const isHi = st.lang === 'hi';
+    const isSewer = st.module === 'sewer';
+    const sor = st.sor;
+
+    const previewDpr = isSewer
+      ? root.WL.SewerDpr.computeSewerDpr(st.network, st.design, null, sor, st.projectName)
+      : root.WL.WaterDpr.computeWaterDpr(st.network, st.population.lastForecast, st.zoning, sor, st.projectName);
+
+    host.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल DPR लागत' : 'Total DPR Cost'}</div><div class="kpi-v">₹${previewDpr.costs.grandTotalCrores} Cr</div><div class="kpi-s">₹${previewDpr.costs.grandTotalLakhs} Lakhs</div></div>
+        <div class="kpi"><div class="kpi-l">${isHi ? 'नेटवर्क लंबाई' : 'Network'}</div><div class="kpi-v">${previewDpr.totalPipeKm || previewDpr.totalLenKm} km</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><span>📦 ${isHi ? 'सभी DPR, CAD व GIS आउटपुट (1 क्लिक)' : 'Unified Outputs Hub (1-Click Export)'}</span></div>
+        <div class="tool-grid">
+          <button id="t8DprXlsx" class="btn-primary">📑 ${isSewer ? 'Sewer DPR (.xlsx)' : 'Water DPR (.xlsx — 8 Sheets)'}</button>
+          <button id="t8PlanDxf" class="btn">📐 Design Plan DXF</button>
+          <button id="t8LsecBtn" class="btn">📈 L-Section Viewer &amp; DXF</button>
+          <button id="t8KmlBtn" class="btn">🌍 11-Folder KML / KMZ…</button>
+          ${!isSewer ? `<button id="t8InpBtn" class="btn">💧 EPANET 2.2 (.INP)</button>` : ''}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <span>💰 ${isHi ? 'UPJN SOR दरें प्रबंधक (Editable Rates)' : 'UPJN SOR Rate Manager'}</span>
+          <span class="badge ${st.customSorLoaded ? 'warn' : 'ok'}">${st.customSorLoaded ? 'Custom SOR' : 'UPJN 2025-26'}</span>
+        </div>
+        <div class="grid-3">
+          <label class="field"><span>OHT ₹/KL</span><input id="sOht" type="number" value="${sor.ohtRatePerKl}"/></label>
+          <label class="field"><span>CWR ₹/KL</span><input id="sCwr" type="number" value="${sor.cwrRatePerKl}"/></label>
+          <label class="field"><span>Excav ₹/m³</span><input id="sExc" type="number" value="${sor.excavRateM3}"/></label>
+          <label class="field"><span>FHTC ₹/No</span><input id="sHsc" type="number" value="${sor.hscUnitRate}"/></label>
+          <label class="field"><span>GST %</span><input id="sGst" type="number" value="${sor.gstPct}"/></label>
+          <label class="field"><span>Road ₹/m</span><input id="sRd" type="number" value="${sor.roadRestorePerM}"/></label>
+        </div>
+        <div class="field-row">
+          <button id="t8ExpSor" class="btn-sm">⬇ Export Rate .xlsx</button>
+          <button id="t8ResetSor" class="btn-sm">↻ Reset Defaults</button>
+        </div>
+      </div>
+
+      ${st.outputsLog.length ? `<div class="card"><div class="card-head"><span>🗂️ Generated Session Files (${st.outputsLog.length})</span></div><div class="tbl-wrap"><table class="wl-tbl"><tbody>${st.outputsLog.map((o) => `<tr><td><span class="badge info">${esc(o.kind)}</span></td><td>${esc(o.title)}</td><td style="color:var(--text-dim)">${esc(o.detail || o.timestamp)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+
+    host.querySelector('#t8DprXlsx').addEventListener('click', () => ctxApi.downloadDpr());
+    host.querySelector('#t8PlanDxf').addEventListener('click', () => {
+      root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer }), `${root.WL.UI.safeSlug(st.projectName)}-design.dxf`, 'application/dxf');
+      root.WL.State.registerOutput({ id: 'design_dxf', kind: 'DXF', title: 'Network Design DXF', detail: `${(st.network.links || []).length} links` });
+      renderTabOutputs(host, ctxApi);
+    });
+    host.querySelector('#t8LsecBtn').addEventListener('click', () => root.WL.Modals.openLSectionModal());
+    host.querySelector('#t8KmlBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
+    const inp = host.querySelector('#t8InpBtn');
+    if (inp) inp.addEventListener('click', () => {
+      root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(st.network, st.sim.pattern), `${root.WL.UI.safeSlug(st.projectName)}.inp`, 'text/plain');
+      root.WL.State.registerOutput({ id: 'epanet_inp', kind: 'INP', title: 'EPANET 2.2 Network (.inp)', detail: `${(st.network.nodes || []).length} nodes` });
+      renderTabOutputs(host, ctxApi);
+    });
+
+    const bindSor = (id, key) => {
+      const el = host.querySelector(id);
+      if (el) el.addEventListener('change', () => {
+        sor[key] = Number(el.value);
+        root.WL.State.saveCustomSor(sor);
+        renderTabOutputs(host, ctxApi);
+      });
+    };
+    bindSor('#sOht', 'ohtRatePerKl'); bindSor('#sCwr', 'cwrRatePerKl'); bindSor('#sExc', 'excavRateM3');
+    bindSor('#sHsc', 'hscUnitRate'); bindSor('#sGst', 'gstPct'); bindSor('#sRd', 'roadRestorePerM');
+
+    host.querySelector('#t8ExpSor').addEventListener('click', () => {
+      const bytes = root.WL.WaterDpr.exportSorRatesXlsx(sor, previewDpr.usedDias || []);
+      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-sor-rates.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      root.WL.UI.toast('Exported SOR Rates .xlsx (Yellow = used in project)');
+    });
+    host.querySelector('#t8ResetSor').addEventListener('click', () => {
+      root.WL.State.resetSorDefaults();
+      renderTabOutputs(host, ctxApi);
+      root.WL.UI.toast('Restored UPJN 2025-26 default SOR rates');
+    });
+  }
+
+  return { renderTabDesign, renderTabSimulation, renderTabTank, renderTabOutputs };
+});

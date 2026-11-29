@@ -1,13 +1,13 @@
 {
   "name": "waterlite",
-  "version": "2.2.0",
-  "description": "WaterLite v2.2 — Fast, Secure, Offline-Ready Hydraulic & Gravity Sewer Network Studio (50k Worker Solver, Messy DXF Rescue Engine, EPANET INP Import/Export, Auto-Diameter Sizing, Manning's Sewer Mode, Offline Maps)",
+  "version": "3.0.0",
+  "description": "WaterLite v3.0 — Clean Modular Offline CPHEEO/UPJN Water Supply & Gravity Sewer Engineering Studio (8-Tab Water / 6-Tab Sewer Split Workbench, 50k Sparse Solver, 4-Sheet Intze OHT, Live DPR Excel)",
   "main": "electron-main.js",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node test_solver.js && node test_geo_export.js && node test_v21_features.js && node test_cpheeo_tools.js && node test_e2e.js && node test_dxf.js",
+    "test": "node tests/v3_suite.test.js",
     "prepare:web": "node scripts/prepare-web.js",
     "build:tauri": "tauri build",
     "build:win": "electron-builder --win nsis --x64",
