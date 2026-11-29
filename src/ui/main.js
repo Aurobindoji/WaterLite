@@ -46,12 +46,14 @@
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       el.textContent = root.WL.I18n.t(el.getAttribute('data-i18n'), lang);
     });
-    const hiBtn = document.getElementById('spLangHi');
-    const enBtn = document.getElementById('spLangEn');
+    const hiBtn = document.getElementById('splashLangHi');
+    const enBtn = document.getElementById('splashLangEn');
+    const track = document.getElementById('splashLangTrack');
     if (hiBtn && enBtn) {
-      hiBtn.className = lang === 'hi' ? 'btn-primary' : 'btn';
-      enBtn.className = lang === 'en' ? 'btn-primary' : 'btn';
+      hiBtn.classList.toggle('active', lang === 'hi');
+      enBtn.classList.toggle('active', lang === 'en');
     }
+    if (track) track.classList.toggle('en', lang === 'en');
     updateHeader();
     renderStepTabs();
     if (root.WL.Canvas) root.WL.Canvas.render();
@@ -211,7 +213,7 @@
     document.addEventListener('click', closeAll);
 
     const actions = {
-      home: () => document.getElementById('splashOverlay').classList.remove('hidden'),
+      home: () => { const hs = document.getElementById('homeSplash'); if (hs) hs.classList.remove('hidden'); },
       newProj: newEmptyProject,
       saveProj: () => { const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); },
       importDxf: () => root.WL.Modals.openDxfStudio(ctxApi),
@@ -340,7 +342,7 @@
     wireFileInputs();
 
     // Header controls
-    document.getElementById('brandHomeBtn').addEventListener('click', () => document.getElementById('splashOverlay').classList.remove('hidden'));
+    document.getElementById('brandHomeBtn').addEventListener('click', () => { const hs = document.getElementById('homeSplash'); if (hs) hs.classList.remove('hidden'); });
     document.getElementById('modWaterBtn').addEventListener('click', () => loadSample('water_gravity', 'water'));
     document.getElementById('modSewerBtn').addEventListener('click', () => loadSample('sewer_trunk', 'sewer'));
     document.getElementById('modeSimpleBtn').addEventListener('click', () => { S().uiMode = 'simple'; root.WL.State.savePrefs(); applyThemeAndMode(); });
@@ -369,17 +371,37 @@
     document.getElementById('wlModalClose').addEventListener('click', root.WL.UI.closeModal);
     document.getElementById('wlModal').addEventListener('click', (e) => { if (e.target.id === 'wlModal') root.WL.UI.closeModal(); });
 
-    // Splash controls
-    document.getElementById('spLangHi').addEventListener('click', () => { S().lang = 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
-    document.getElementById('spLangEn').addEventListener('click', () => { S().lang = 'en'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
-    document.getElementById('spStartWater').addEventListener('click', () => {
-      document.getElementById('splashOverlay').classList.add('hidden');
+    // v2.2 Clean Welcome Screen controls
+    const hiSp = document.getElementById('splashLangHi');
+    const enSp = document.getElementById('splashLangEn');
+    if (hiSp) hiSp.addEventListener('click', () => { S().lang = 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
+    if (enSp) enSp.addEventListener('click', () => { S().lang = 'en'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
+    const wSp = document.getElementById('splashWaterBtn');
+    const sSp = document.getElementById('splashSewerBtn');
+    if (wSp) wSp.addEventListener('click', () => {
+      document.getElementById('homeSplash').classList.add('hidden');
       loadSample('water_gravity', 'water');
     });
-    document.getElementById('spStartSewer').addEventListener('click', () => {
-      document.getElementById('splashOverlay').classList.add('hidden');
+    if (sSp) sSp.addEventListener('click', () => {
+      document.getElementById('homeSplash').classList.add('hidden');
       loadSample('sewer_trunk', 'sewer');
     });
+
+    // Compatibility Bridge for Full 2-Step v2.2 Smart DXF Studio (src/ui/modals/dxf_studio.js)
+    root.WaterLiteApp = {
+      t: (k) => root.WL.I18n.t(k, S().lang),
+      loadExternalNetwork: (extNet) => {
+        if (!extNet) return;
+        root.WL.State.snapshotNetwork();
+        S().network = root.WL.State.ensureNetworkArrays(extNet);
+        S().projectName = extNet.name || S().projectName;
+        S().zoning = null; S().design = null; S().selected = null;
+        fullRefresh(true);
+        root.WL.UI.toast(S().lang === 'hi'
+          ? `DXF लोड सफल: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप`
+          : `Loaded DXF: ${(extNet.nodes || []).length.toLocaleString()} nodes, ${(extNet.links || []).length.toLocaleString()} pipes`);
+      }
+    };
 
     // Reactive bus subscriptions
     root.WL.State.bus.on('network:changed', () => { quickSolve(); if (S().activeTab === 'network') renderActiveTab(); });

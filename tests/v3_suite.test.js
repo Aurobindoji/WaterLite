@@ -177,6 +177,11 @@ const scripts = Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).m
 scripts.forEach((sc) => {
   assert(fs.existsSync(path.join(__dirname, '..', sc)), `Missing script referenced in index.html: ${sc}`);
 });
-console.log(`  [PASS] Test 11: i18n 100% complete (${i18nKeys.length} HI/EN keys) & all ${scripts.length} modular scripts verified`);
+const dxfUi = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'modals', 'dxf_studio.js'), 'utf8');
+const dxfMissing = Array.from(dxfUi.matchAll(/document\.getElementById\(['"]([^'"]+)['"]\)/g))
+  .map((m) => m[1])
+  .filter((id) => id !== 'importDxfBtn' && !html.includes(`id="${id}"`));
+assert.strictEqual(dxfMissing.length, 0, `Missing DXF Studio DOM IDs in index.html: ${dxfMissing.join(', ')}`);
+console.log(`  [PASS] Test 11: i18n 100% complete (${i18nKeys.length} HI/EN keys), all ${scripts.length} modular scripts & all DXF Studio IDs verified`);
 
 console.log('\nAll 11 WaterLite v3.0 Modular Architecture & Engineering Tests PASSED!');

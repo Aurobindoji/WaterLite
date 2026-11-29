@@ -263,75 +263,115 @@
       ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
     });
 
-    // 5. Pipes / Conduits + Arrows + Labels
+    // 5. Pipes / Conduits + Arrows + Labels (Fast batched LOD for 10k-50k networks!)
     const res = st.results;
     const satHalo = st.display.bgMap === 'esri_sat' || st.display.bgMap === 'google_hybrid';
-    vis.links.forEach((l) => {
-      const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
-      if (!a || !b) return;
-      const lr = res && res.linkResults ? res.linkResults[l.id] : null;
-      const col = pipeColorFor(l, lr, st.viewMode, isSewer);
-      const isSel = st.selected && st.selected.kind === 'link' && st.selected.id === l.id;
-      const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]).map((p) => worldToScreen(p.x, p.y));
-
-      const drawPath = () => {
+    const denseNet = vis.links.length > 600;
+    if (denseNet) {
+      const byCol = new Map();
+      for (let i = 0; i < vis.links.length; i++) {
+        const l = vis.links[i];
+        const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+        if (!a || !b) continue;
+        const lr = res && res.linkResults ? res.linkResults[l.id] : null;
+        const col = pipeColorFor(l, lr, st.viewMode, isSewer);
+        let arr = byCol.get(col);
+        if (!arr) { arr = []; byCol.set(col, arr); }
+        arr.push(Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]);
+      }
+      byCol.forEach((list, col) => {
         ctx.beginPath();
-        pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
-      };
-      if (satHalo || isSel) {
-        drawPath();
-        ctx.strokeStyle = isSel ? '#facc15' : 'rgba(255,255,255,0.85)';
-        ctx.lineWidth = (isSel ? 7 : 5.5) * st.display.pipeWidthMult;
+        for (let i = 0; i < list.length; i++) {
+          const pts = list[i];
+          const p0 = worldToScreen(pts[0].x, pts[0].y);
+          ctx.moveTo(p0.x, p0.y);
+          for (let j = 1; j < pts.length; j++) {
+            const pj = worldToScreen(pts[j].x, pts[j].y);
+            ctx.lineTo(pj.x, pj.y);
+          }
+        }
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(1.2, 1.6 * st.display.pipeWidthMult);
         ctx.stroke();
-      }
-      drawPath();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = Math.max(2, (l.diameter >= 250 ? 4.2 : 2.8) * st.display.pipeWidthMult);
-      if (l.status === 'closed') ctx.setLineDash([5, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      });
+    } else {
+      vis.links.forEach((l) => {
+        const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+        if (!a || !b) return;
+        const lr = res && res.linkResults ? res.linkResults[l.id] : null;
+        const col = pipeColorFor(l, lr, st.viewMode, isSewer);
+        const isSel = st.selected && st.selected.kind === 'link' && st.selected.id === l.id;
+        const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]).map((p) => worldToScreen(p.x, p.y));
 
-      // Directional Flow Arrow
-      const p1 = pts[0], p2 = pts[pts.length - 1];
-      const mx = (p1.x + p2.x) * 0.5, my = (p1.y + p2.y) * 0.5;
-      if (st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && Math.hypot(p2.x - p1.x, p2.y - p1.y) > 22) {
-        const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) + (lr.flowLps < 0 ? Math.PI : 0);
-        ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
-        ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4); ctx.lineTo(-2, 0); ctx.lineTo(-4, 4); ctx.closePath();
-        ctx.fillStyle = isDark ? '#fff' : '#0f172a'; ctx.fill();
-        ctx.restore();
-      }
-      if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
-        ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
-        ctx.font = '10px Segoe UI';
-        const txt = `${l.label} Ø${l.diameter || 150}${lr && lr.velocity != null ? ` • ${lr.velocity.toFixed(1)}m/s` : ''}`;
-        ctx.fillText(txt, mx + 4, my - 4);
-      }
-    });
+        const drawPath = () => {
+          ctx.beginPath();
+          pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+        };
+        if (satHalo || isSel) {
+          drawPath();
+          ctx.strokeStyle = isSel ? '#facc15' : 'rgba(255,255,255,0.85)';
+          ctx.lineWidth = (isSel ? 7 : 5.5) * st.display.pipeWidthMult;
+          ctx.stroke();
+        }
+        drawPath();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(2, (l.diameter >= 250 ? 4.2 : 2.8) * st.display.pipeWidthMult);
+        if (l.status === 'closed') ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-    // 6. Nodes (Junctions/Manholes, OHT/Tanks, Reservoirs/STP)
+        // Directional Flow Arrow
+        const p1 = pts[0], p2 = pts[pts.length - 1];
+        const mx = (p1.x + p2.x) * 0.5, my = (p1.y + p2.y) * 0.5;
+        if (st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && Math.hypot(p2.x - p1.x, p2.y - p1.y) > 22) {
+          const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) + (lr.flowLps < 0 ? Math.PI : 0);
+          ctx.save(); ctx.translate(mx, my); ctx.rotate(ang);
+          ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4); ctx.lineTo(-2, 0); ctx.lineTo(-4, 4); ctx.closePath();
+          ctx.fillStyle = isDark ? '#fff' : '#0f172a'; ctx.fill();
+          ctx.restore();
+        }
+        if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
+          ctx.fillStyle = isDark ? '#e2e8f0' : '#0f172a';
+          ctx.font = '10px Segoe UI';
+          const txt = `${l.label} Ø${l.diameter || 150}${lr && lr.velocity != null ? ` • ${lr.velocity.toFixed(1)}m/s` : ''}`;
+          ctx.fillText(txt, mx + 4, my - 4);
+        }
+      });
+    }
+
+    // 6. Nodes (Smart LOD: shrink/hide dense junctions when zoomed out on 16k+ city DXFs; always show OHT/STP!)
+    const denseNodes = vis.nodes.length > 500;
+    const hideJunctionDots = vis.nodes.length > 1500 && st.view.zoom < 0.45;
     vis.nodes.forEach((n) => {
+      const isSel = (st.selected && st.selected.kind === 'node' && st.selected.id === n.id) || st.multiSelected.has(n.id);
+      if (n.type === 'junction' && hideJunctionDots && !isSel) return;
       const p = worldToScreen(n.x, n.y);
       const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
       const col = nodeColorFor(n, nr, st.viewMode, isSewer);
-      const isSel = (st.selected && st.selected.kind === 'node' && st.selected.id === n.id) || st.multiSelected.has(n.id);
 
-      ctx.beginPath();
       if (n.type === 'junction') {
-        ctx.arc(p.x, p.y, isSel ? 7 : 5, 0, Math.PI * 2);
-        ctx.fillStyle = col; ctx.fill();
-        ctx.strokeStyle = isSel ? '#facc15' : '#ffffff'; ctx.lineWidth = isSel ? 2.5 : 1.5; ctx.stroke();
+        if (denseNodes && !isSel) {
+          ctx.fillStyle = col;
+          ctx.fillRect(p.x - 1.4, p.y - 1.4, 2.8, 2.8);
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, isSel ? 7 : 5, 0, Math.PI * 2);
+          ctx.fillStyle = col; ctx.fill();
+          ctx.strokeStyle = isSel ? '#facc15' : '#ffffff'; ctx.lineWidth = isSel ? 2.5 : 1.5; ctx.stroke();
+        }
       } else if (n.type === 'tank') {
+        ctx.beginPath();
         ctx.rect(p.x - 8, p.y - 8, 16, 16);
         ctx.fillStyle = '#0284c7'; ctx.fill();
         ctx.strokeStyle = isSel ? '#facc15' : '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
       } else {
+        ctx.beginPath();
         ctx.moveTo(p.x - 9, p.y - 6); ctx.lineTo(p.x + 9, p.y - 6); ctx.lineTo(p.x + 6, p.y + 7); ctx.lineTo(p.x - 6, p.y + 7); ctx.closePath();
         ctx.fillStyle = isSewer ? '#9333ea' : '#0369a1'; ctx.fill();
         ctx.strokeStyle = isSel ? '#facc15' : '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
       }
 
-      if (st.display.showLabels && st.view.zoom >= 0.4 && vis.nodes.length < 400) {
+      if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.4 && vis.nodes.length < 400))) {
         ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
         ctx.font = n.type === 'junction' ? '10px Segoe UI' : 'bold 11px Segoe UI';
         const pTxt = !isSewer && nr && nr.pressure != null ? ` (${nr.pressure.toFixed(1)}m)` : (isSewer && n.il != null ? ` IL:${n.il.toFixed(1)}` : '');

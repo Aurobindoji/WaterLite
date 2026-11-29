@@ -263,22 +263,5 @@ table.wl-tbl input, table.wl-tbl select { padding: 2px 4px; font-size: 10.5px; }
 .modal-body { padding: 12px 14px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 10px; }
 .modal-foot { padding: 9px 14px; border-top: 1px solid var(--border-soft); display: flex; justify-content: flex-end; gap: 8px; }
 
-.splash-overlay {
-  position: fixed; inset: 0; z-index: 180; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  display: flex; align-items: center; justify-content: center; padding: 20px; color: #f8fafc;
-}
-.splash-box {
-  width: min(740px, 96vw); background: rgba(255,255,255,0.06); backdrop-filter: blur(12px);
-  border: 1px solid rgba(255,255,255,0.14); border-radius: 16px; padding: 26px; text-align: center;
-}
-.splash-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0; text-align: left; }
-.splash-card {
-  background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.18);
-  border-radius: 12px; padding: 16px; cursor: pointer; transition: 0.16s;
-}
-.splash-card:hover { border-color: #38bdf8; transform: translateY(-2px); background: rgba(56,189,248,0.16); }
-.splash-card h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
-.splash-card p { margin: 0; font-size: 11.5px; color: #cbd5e1; line-height: 1.45; }
-
 details.wl-details { border: 1px solid var(--border-soft); border-radius: 7px; padding: 6px 8px; background: var(--surface); }
 details.wl-details summary { cursor: pointer; font-weight: 700; font-size: 11.5px; color: var(--text); }

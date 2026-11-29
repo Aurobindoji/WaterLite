@@ -6,6 +6,7 @@
   <title>WaterLite v3.0 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/layout.css" />
+  <link rel="stylesheet" href="styles/dxf_splash.css" />
 </head>
 <body data-theme="light">
   <!-- Standard Windows Menu Bar -->
@@ -198,29 +199,241 @@
     </div>
   </div>
 
-  <!-- Clean Non-Blocking Splash Screen -->
-  <div id="splashOverlay" class="splash-overlay">
-    <div class="splash-box">
-      <div style="font-size:12px;letter-spacing:1.4px;color:#38bdf8;font-weight:700" data-i18n="spTagline">100% ऑफ़लाइन • 50,000-नोड स्पार्स इंजन • TAURI v2 (3 MB)</div>
-      <h1 style="margin:6px 0 4px;font-size:26px" data-i18n="spTitle">WaterLite v3.0 स्टूडियो</h1>
-      <p style="margin:0 0 14px;color:#cbd5e1;font-size:12.5px" data-i18n="spSub">संपूर्ण CPHEEO / UPJN पेयजल व ग्रैविटी सीवर इंजीनियरिंग वर्कबेंच</p>
-      <div style="display:flex;justify-content:center;gap:8px;margin-bottom:10px">
-        <button id="spLangHi" class="btn-primary">हिन्दी</button>
-        <button id="spLangEn" class="btn">English</button>
-      </div>
-      <div class="splash-cards">
-        <div id="spStartWater" class="splash-card">
-          <h3 data-i18n="spWaterTitle">💧 पेयजल आपूर्ति (8-चरण वर्कबेंच)</h3>
-          <p data-i18n="spWaterDesc">सड़क→लेआउट, DXF स्टूडियो, 6-विधि आबादी व वार्ड, OZ/DMA + OHT मास-बैलेंस + CWR, मल्टी-कंस्ट्रेंट डिज़ाइन + PRV + सर्ज, 24/48/72h EPS, 4-शीट Intze OHT व लाइव DPR Excel।</p>
+
+<!-- Home / Splash Screen (3s Seamless Animated Intro -> Language -> Water / Sewer) -->
+  <div id="homeSplash" class="splash-overlay splash-ready" role="dialog" aria-modal="true" aria-label="WaterLite Home">
+    <div class="splash-ripple r1"></div>
+    <div class="splash-ripple r2"></div>
+    <div class="splash-card">
+      <div class="splash-brand">
+        <div class="splash-logo-wrap">
+          <svg class="splash-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 2.4C12 2.4 5 10.2 5 14.7a7 7 0 0 0 14 0C19 10.2 12 2.4 12 2.4z" fill="#e0f2fe" stroke="#0284c7"/>
+            <path d="M9.3 15.4a2.7 2.7 0 0 0 2.7 2.4" stroke="#0284c7" stroke-linecap="round"/>
+          </svg>
         </div>
-        <div id="spStartSewer" class="splash-card">
-          <h3 data-i18n="spSewerTitle">🚰 ग्रैविटी सीवर (6-चरण वर्कबेंच)</h3>
-          <p data-i18n="spSewerDesc">मैनिंग ऑटो-डिज़ाइनर, 30m/मोड़ मैनहोल, 30mm ड्रॉप, ढलान वाटरशेड ज़ोनिंग व PS लागत तुलना, गहराई-वार खुदाई मात्रा, चरण-वार जाँच, L-Section DXF व सीवर DPR Excel।</p>
+        <div>
+          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.0</span></h1>
+          <p class="splash-subtitle splash-fade-text" data-i18n="splashSubtitle">हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो</p>
         </div>
       </div>
-      <div style="font-size:11px;color:#94a3b8" data-i18n="spFooter">होम स्क्रीन पर लौटने के लिए कभी भी WaterLite लोगो पर क्लिक करें • कोई पॉपअप अवरोध नहीं</div>
+
+      <div class="splash-reveal-body">
+        <!-- Step 1: Smooth Sliding Language Choice -->
+        <div class="splash-step-block splash-stagger-1">
+          <div class="splash-step-label splash-fade-text" data-i18n="splashStepLang">1. भाषा चुनें / Choose Language</div>
+          <div class="splash-lang-track" id="splashLangTrack">
+            <div class="splash-lang-slider" id="splashLangSlider"></div>
+            <button type="button" id="splashLangHi" class="splash-lang-btn active">हिन्दी (Hindi)</button>
+            <button type="button" id="splashLangEn" class="splash-lang-btn">English</button>
+          </div>
+        </div>
+
+        <!-- Step 2: Water Supply vs Gravity Sewer Choice -->
+        <div class="splash-step-block splash-stagger-2">
+          <div class="splash-step-label splash-fade-text" data-i18n="splashStepApp">2. मॉड्यूल चुनें (खोलने के लिए क्लिक करें)</div>
+          <div class="splash-mode-grid">
+            <button type="button" id="splashWaterBtn" class="splash-mode-card water">
+              <div class="splash-mode-icon water">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2.7C12 2.7 5.5 10.2 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 2.7 12 2.7z" fill="#bae6fd"/>
+                  <path d="M9.5 15.2a2.5 2.5 0 0 0 2.5 2.3" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="splash-mode-title splash-fade-text" data-i18n="splashWaterTitle">जल आपूर्ति (Water Supply)</div>
+              <div class="splash-mode-desc splash-fade-text" data-i18n="splashWaterDesc">प्रेशराइज़्ड पाइप नेटवर्क, Hazen-Williams / Darcy-Weisbach, 24h EPS, पंप, PRV/FCV, ऑटो-व्यास, DXF व EPANET .INP</div>
+              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenWater">Water ऐप खोलें →</div>
+            </button>
+
+            <button type="button" id="splashSewerBtn" class="splash-mode-card sewer">
+              <div class="splash-mode-icon sewer">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="6" cy="7" r="3" fill="#dcfce7"/>
+                  <circle cx="18" cy="17" r="3" fill="#dcfce7"/>
+                  <path d="M8.5 8.8L15.5 15.2" stroke-width="2.4" stroke-linecap="round"/>
+                  <path d="M4 19h16" stroke-dasharray="3 2" opacity="0.6"/>
+                </svg>
+              </div>
+              <div class="splash-mode-title splash-fade-text" data-i18n="splashSewerTitle">ग्रैविटी सीवर (Gravity Sewer)</div>
+              <div class="splash-mode-desc splash-fade-text" data-i18n="splashSewerDesc">Manning's समीकरण, मैनहोल GL/IL/Depth/Slope, भराव अनुपात (d/D), सेल्फ़-क्लींजिंग वेग व म्यूनिसिपल सीवर DXF</div>
+              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenSewer">Sewer ऐप खोलें →</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="splash-footer splash-stagger-3 splash-fade-text" data-i18n="splashFooter">100% ऑफ़लाइन • 50,000 नोड्स तक समर्थित • होम स्क्रीन पर लौटने के लिए कभी भी WaterLite लोगो पर क्लिक करें</div>
+      </div>
     </div>
   </div>
+
+
+  <div id="dxfModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="dxfModalCard" class="modal-card dxf-modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="dxfModalTitle">स्मार्ट DXF नेटवर्क इम्पोर्टर (Point + Connectivity Builder)</h3>
+        <div class="modal-header-actions">
+          <button id="maxDxfModalBtn" class="btn-icon" title="Maximize / Restore">⛶</button>
+          <button id="closeDxfModalBtn" class="btn-icon" title="Close">✕</button>
+        </div>
+      </div>
+
+      <!-- File Picker Strip -->
+      <div class="dxf-file-bar">
+        <input id="dxfFileInput" type="file" accept=".dxf" hidden />
+        <button id="dxfChooseFileBtn" class="btn-primary" data-i18n="dxfChooseFile">DXF फ़ाइल चुनें</button>
+        <div id="dxfFileMeta" class="dxf-file-meta" data-i18n="dxfDropPrompt">कोई भी AutoCAD .DXF फ़ाइल चुनें (45 MB+ तक समर्थित)</div>
+      </div>
+
+      <!-- Step 1: Layer & Topology Rules -->
+      <div id="dxfStep1" class="dxf-step hidden">
+        <div class="dxf-section-head">
+          <strong data-i18n="dxfStepLayers">1. लेयर्स व सेटिंग्स</strong>
+          <input id="dxfLayerSearch" type="text" class="dxf-search" placeholder="Filter layers..." />
+        </div>
+
+        <div id="dxfStep1Split" class="dxf-step1-split">
+          <div class="dxf-layer-table-wrap">
+            <table class="flex-table dxf-layer-table">
+              <thead>
+                <tr>
+                  <th>Layer</th>
+                  <th>Pipe</th>
+                  <th>Node</th>
+                  <th>Level</th>
+                  <th>Lines</th>
+                  <th>Blk/Pt</th>
+                  <th>Texts</th>
+                  <th>3D Z</th>
+                  <th>Sample Text / Blocks</th>
+                </tr>
+              </thead>
+              <tbody id="dxfLayerTbody"></tbody>
+            </table>
+          </div>
+
+          <div class="dxf-map-box" id="dxfLayerMapBox">
+            <canvas id="dxfLayerPreviewCanvas" width="340" height="225"></canvas>
+            <div class="dxf-map-badge" id="dxfLayerPreviewMeta" data-i18n="dxfLivePreview">लाइव लेयर प्रीव्यू (स्क्रॉल=ज़ूम, ड्रैग=पैन)</div>
+            <div class="dxf-map-toolbar">
+              <button type="button" id="dxfLZoomOut" title="Zoom Out">−</button>
+              <span id="dxfLZoomVal">100%</span>
+              <button type="button" id="dxfLZoomIn" title="Zoom In">+</button>
+              <button type="button" id="dxfLFit" data-i18n="fit">फ़िट</button>
+              <button type="button" id="dxfLExpand" title="Expand / Restore">⛶</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ACI Color Filter (for single-layer drawings like ZONE-4) -->
+        <div id="dxfColorBar" class="dxf-color-bar"></div>
+
+        <!-- 1-Click Standard vs Messy DXF Rescue Bar -->
+        <div class="dxf-rescue-bar">
+          <span class="dxf-rescue-lbl" data-i18n="dxfHealPreset">मरम्मत मोड:</span>
+          <button type="button" id="dxfPresetStdBtn" class="dxf-preset-btn active" data-i18n="dxfPresetStd">मानक CAD</button>
+          <button type="button" id="dxfPresetRescueBtn" class="dxf-preset-btn rescue" data-i18n="dxfPresetRescue">🚑 खराब / टूटा DXF रेस्क्यू (Auto-Heal)</button>
+          <span id="dxfRescueHint" class="dxf-rescue-hint"></span>
+        </div>
+
+        <!-- Compact Topology & Attribute Settings -->
+        <div class="dxf-options-grid">
+          <label><span data-i18n="dxfScale">स्केल</span>
+            <select id="dxfScaleSelect">
+              <option value="1">1.0 (Meters)</option>
+              <option value="0.001">0.001 (mm → m)</option>
+              <option value="0.01">0.01 (cm → m)</option>
+              <option value="0.3048">0.3048 (ft → m)</option>
+              <option value="0.0254">0.0254 (in → m)</option>
+            </select>
+          </label>
+          <label><span data-i18n="dxfSnapTol">स्नैप दूरी (m)</span>
+            <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="15" value="0.5" />
+          </label>
+          <label><span data-i18n="dxfGapBridge">गैप जोड़ें (m)</span>
+            <input id="dxfGapBridgeInput" type="number" step="0.5" min="0" max="25" value="0" />
+          </label>
+          <label><span data-i18n="dxfIslandBridge">द्वीप जोड़ें (m)</span>
+            <input id="dxfIslandBridgeInput" type="number" step="1" min="0" max="50" value="0" />
+          </label>
+          <label><span data-i18n="dxfLenMode">लंबाई स्रोत</span>
+            <select id="dxfLenModeSelect">
+              <option value="auto">Auto (Text/Geom)</option>
+              <option value="geom">Geometry Only</option>
+              <option value="text">Prefer Text</option>
+            </select>
+          </label>
+          <label><span data-i18n="dxfDefaultDia">डिफ़ॉल्ट व्यास (mm)</span>
+            <input id="dxfDefDiaInput" type="number" step="10" min="25" value="150" />
+          </label>
+          <label><span data-i18n="dxfDefaultDem">डिफ़ॉल्ट माँग (L/s)</span>
+            <input id="dxfDefDemInput" type="number" step="0.05" min="0" value="0.25" />
+          </label>
+        </div>
+
+        <div class="dxf-checks-row">
+          <label class="check-pill"><input id="dxfSplitTChk" type="checkbox" checked /><span data-i18n="dxfSplitT">T-जंक्शन ऑटो-स्प्लिट</span></label>
+          <label class="check-pill"><input id="dxfSplitXChk" type="checkbox" /><span data-i18n="dxfSplitX">X-क्रॉसिंग स्प्लिट</span></label>
+          <label class="check-pill"><input id="dxfClipOutChk" type="checkbox" checked /><span data-i18n="dxfClipOut">दूर लीजेंड हटाएं</span></label>
+          <label class="check-pill"><input id="dxfTrimDangleChk" type="checkbox" /><span data-i18n="dxfTrimDangle">छोटे डैंगल हटाएं</span></label>
+          <label class="check-pill"><input id="dxfExplodeBlocksChk" type="checkbox" /><span data-i18n="dxfExplodeBlocks">ब्लॉक एक्सप्लोड</span></label>
+          <label class="check-pill"><input id="dxfFilterBoxesChk" type="checkbox" /><span data-i18n="dxfFilterBoxes">बॉक्स/बिल्डिंग हटाएं</span></label>
+          <label class="check-pill"><input id="dxfMergeFragChk" type="checkbox" /><span data-i18n="dxfMergeFrag">टूटे टुकड़े जोड़ें</span></label>
+          <label class="check-pill"><input id="dxfScanAllTextChk" type="checkbox" checked /><span data-i18n="dxfScanAllText">सभी टेक्स्ट लेयर स्कैन</span></label>
+        </div>
+
+        <div class="modal-footer">
+          <button id="dxfCancelBtn1" class="btn-ghost" data-i18n="close">बंद करें</button>
+          <button id="dxfBuildBtn" class="btn-primary" data-i18n="dxfBuildBtn">नेटवर्क बनाएं व प्रीव्यू देखें →</button>
+        </div>
+      </div>
+
+      <!-- Step 2: QA Preview & Export -->
+      <div id="dxfStep2" class="dxf-step hidden">
+        <div id="dxfKpiStrip" class="dxf-kpi-strip"></div>
+
+        <div id="dxfStep2Split" class="dxf-preview-split">
+          <div class="dxf-mini-canvas-wrap">
+            <div class="dxf-map-box" id="dxfNetMapBox">
+              <canvas id="dxfPreviewCanvas" width="380" height="250"></canvas>
+              <div class="dxf-map-toolbar">
+                <button type="button" id="dxfPZoomOut" title="Zoom Out">−</button>
+                <span id="dxfPZoomVal">100%</span>
+                <button type="button" id="dxfPZoomIn" title="Zoom In">+</button>
+                <button type="button" id="dxfPFit" data-i18n="fit">फ़िट</button>
+                <button type="button" id="dxfPExpand" title="Expand / Restore">⛶</button>
+              </div>
+            </div>
+            <div class="dxf-comp-row">
+              <label class="inline-control">
+                <span data-i18n="dxfCompSelect">सब-नेटवर्क चुनें</span>
+                <select id="dxfCompSelect"></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="dxf-preview-right">
+            <div class="dxf-preview-tabs">
+              <button class="dxf-ptab active" data-ptab="qa" data-i18n="dxfTabQa">समीक्षा व अंतिम चुनाव</button>
+              <button class="dxf-ptab" data-ptab="links" data-i18n="dxfTabLinks">Network डेटा (From → To)</button>
+              <button class="dxf-ptab" data-ptab="points" data-i18n="dxfTabPoints">Point डेटा (Nodes)</button>
+            </div>
+            <div id="dxfPreviewTableBody" class="dxf-preview-table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer dxf-footer-between">
+          <button id="dxfBackBtn" class="btn-ghost" data-i18n="dxfBackBtn">← लेयर्स बदलें</button>
+          <div class="dxf-export-group">
+            <button id="dxfExportNodesBtn" class="btn-ghost" data-i18n="dxfExportNodes">Nodes CSV</button>
+            <button id="dxfExportNetBtn" class="btn-ghost" data-i18n="dxfExportNetwork">Network CSV</button>
+            <button id="dxfExportJsonBtn" class="btn-ghost" data-i18n="dxfExportJson">JSON सेव</button>
+            <button id="dxfLoadBtn" class="btn-primary" data-i18n="dxfFinalizeLoad">फ़ाइनल करें व WaterLite में लोड करें</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
 
   <!-- Cursor-Following Tool Hint & Toast -->
   <div id="cursorHint" class="cursor-hint hidden"></div>
@@ -265,6 +478,7 @@
   <script src="src/ui/tabs/tabs_1_4.js"></script>
   <script src="src/ui/tabs/tabs_5_8.js"></script>
   <script src="src/ui/drawer_tables.js"></script>
+  <script src="src/ui/modals/dxf_studio.js"></script>
   <script src="src/ui/modals.js"></script>
   <script src="src/ui/main.js"></script>
 </body>
