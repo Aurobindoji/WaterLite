@@ -334,7 +334,212 @@
   }
 
   // =========================================================================
-  // 2. CPHEEO ZONING (PRESSURE ZONES & OPERATIONAL ZONES)
+  // 2A. 2D GEOMETRY: BARRIER LINES, PIPE CROSSING GATES & ZONE POLYGONS
+  // =========================================================================
+  function pointToSegDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-12) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    const rX = bx - ax, rY = by - ay;
+    const sX = dx - cx, sY = dy - cy;
+    const denom = rX * sY - rY * sX;
+    const qpx = cx - ax, qpy = cy - ay;
+    if (Math.abs(denom) < 1e-9) return { hit: false };
+    const t = (qpx * sY - qpy * sX) / denom;
+    const u = (qpx * rY - qpy * rX) / denom;
+    if (t >= -1e-6 && t <= 1 + 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) {
+      const tc = Math.max(0, Math.min(1, t));
+      return { hit: true, x: ax + tc * rX, y: ay + tc * rY, t: tc, u: Math.max(0, Math.min(1, u)) };
+    }
+    return { hit: false };
+  }
+
+  function pointInPolygon(x, y, pts) {
+    if (!Array.isArray(pts) || pts.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const xi = pts[i].x, yi = pts[i].y;
+      const xj = pts[j].x, yj = pts[j].y;
+      const intersect = ((yi > y) !== (yj > y)) &&
+        (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function polygonCentroid(pts) {
+    if (!Array.isArray(pts) || pts.length === 0) return { x: 0, y: 0 };
+    if (pts.length < 3) {
+      let sx = 0, sy = 0;
+      for (let i = 0; i < pts.length; i++) { sx += pts[i].x; sy += pts[i].y; }
+      return { x: sx / pts.length, y: sy / pts.length };
+    }
+    let area2 = 0, cx = 0, cy = 0;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const cross = pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+      area2 += cross;
+      cx += (pts[j].x + pts[i].x) * cross;
+      cy += (pts[j].y + pts[i].y) * cross;
+    }
+    if (Math.abs(area2) < 1e-6) {
+      let sx = 0, sy = 0;
+      for (let i = 0; i < pts.length; i++) { sx += pts[i].x; sy += pts[i].y; }
+      return { x: sx / pts.length, y: sy / pts.length };
+    }
+    return { x: cx / (3 * area2), y: cy / (3 * area2) };
+  }
+
+  function getLinkWorldPoints(link, nodeById) {
+    const a = nodeById.get(link.from);
+    const b = nodeById.get(link.to);
+    if (!a || !b) return null;
+    if (Array.isArray(link.vertices) && link.vertices.length >= 2) {
+      const pts = link.vertices.slice();
+      pts[0] = { x: a.x, y: a.y };
+      pts[pts.length - 1] = { x: b.x, y: b.y };
+      return pts;
+    }
+    return [{ x: a.x, y: a.y }, { x: b.x, y: b.y }];
+  }
+
+  function crossingCoversHit(ix, iy, barrierPts, crossing, defaultTol) {
+    if (!crossing) return false;
+    const width = Math.max(num(crossing.width, 28), defaultTol || 18);
+    // 1. Check direct distance from hit point to the crossing corridor line
+    const dToGate = pointToSegDist(ix, iy, crossing.x1, crossing.y1, crossing.x2, crossing.y2);
+    if (dToGate <= width) {
+      // Also verify crossing gate actually intersects or lies close to this barrier
+      for (let j = 1; j < barrierPts.length; j++) {
+        const bHit = segmentsIntersect(
+          crossing.x1, crossing.y1, crossing.x2, crossing.y2,
+          barrierPts[j - 1].x, barrierPts[j - 1].y, barrierPts[j].x, barrierPts[j].y
+        );
+        if (bHit.hit && Math.hypot(ix - bHit.x, iy - bHit.y) <= width * 1.15) {
+          return true;
+        }
+      }
+      if (dToGate <= width * 0.75) return true;
+    }
+    return false;
+  }
+
+  function evaluateSegmentAgainstBarriers(pts, barriers, crossings, corridorTol) {
+    const blockedHits = [];
+    const allowedHits = [];
+    if (!Array.isArray(pts) || pts.length < 2 || !Array.isArray(barriers) || barriers.length === 0) {
+      return { blocked: false, crossedViaGate: false, blockedHits, allowedHits };
+    }
+    const cList = Array.isArray(crossings) ? crossings : [];
+    const tol = Math.max(10, num(corridorTol, 24));
+
+    for (let s = 1; s < pts.length; s++) {
+      const p0 = pts[s - 1];
+      const p1 = pts[s];
+      for (let bIdx = 0; bIdx < barriers.length; bIdx++) {
+        const bar = barriers[bIdx];
+        const bPts = bar && Array.isArray(bar.points) ? bar.points : [];
+        if (bPts.length < 2) continue;
+        for (let k = 1; k < bPts.length; k++) {
+          const hit = segmentsIntersect(p0.x, p0.y, p1.x, p1.y, bPts[k - 1].x, bPts[k - 1].y, bPts[k].x, bPts[k].y);
+          if (!hit.hit) continue;
+
+          // Check if an approved Crossing Gate allows the pipe to pass at this point
+          let matchedCrossing = null;
+          for (let cIdx = 0; cIdx < cList.length; cIdx++) {
+            if (crossingCoversHit(hit.x, hit.y, bPts, cList[cIdx], tol)) {
+              matchedCrossing = cList[cIdx];
+              break;
+            }
+          }
+          if (matchedCrossing) {
+            allowedHits.push({
+              x: hit.x,
+              y: hit.y,
+              barrierId: bar.id,
+              barrierLabel: bar.label || bar.id,
+              crossingId: matchedCrossing.id,
+              crossingLabel: matchedCrossing.label || matchedCrossing.id
+            });
+          } else {
+            blockedHits.push({
+              x: hit.x,
+              y: hit.y,
+              barrierId: bar.id,
+              barrierLabel: bar.label || bar.id
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      blocked: blockedHits.length > 0,
+      crossedViaGate: blockedHits.length === 0 && allowedHits.length > 0,
+      blockedHits,
+      allowedHits
+    };
+  }
+
+  function syncNetworkBarriers(network, opts) {
+    const out = { blockedLinks: [], allowedLinks: [], totalBlocked: 0, totalAllowed: 0 };
+    if (!network || !Array.isArray(network.links) || !Array.isArray(network.nodes)) return out;
+    const barriers = Array.isArray(network.barriers) ? network.barriers : [];
+    const crossings = Array.isArray(network.crossings) ? network.crossings : [];
+    const tol = opts && opts.corridorTol ? opts.corridorTol : 24;
+
+    const nodeById = new Map();
+    for (let i = 0; i < network.nodes.length; i++) nodeById.set(network.nodes[i].id, network.nodes[i]);
+
+    for (let i = 0; i < network.links.length; i++) {
+      const l = network.links[i];
+      const pts = getLinkWorldPoints(l, nodeById);
+      const ev = pts ? evaluateSegmentAgainstBarriers(pts, barriers, crossings, tol) : { blocked: false, crossedViaGate: false, blockedHits: [], allowedHits: [] };
+
+      if (ev.blocked) {
+        l.barrierBlocked = true;
+        l.barrierCrossedBy = null;
+        l.barrierHits = ev.blockedHits;
+        l.barrierAllowedHits = [];
+        if (l.status !== 'closed') {
+          l.status = 'closed';
+          l.closedByBarrier = true;
+        }
+        out.blockedLinks.push(l.id);
+      } else if (ev.crossedViaGate) {
+        l.barrierBlocked = false;
+        l.barrierCrossedBy = ev.allowedHits[0].crossingId;
+        l.barrierHits = [];
+        l.barrierAllowedHits = ev.allowedHits;
+        if (l.closedByBarrier) {
+          l.status = 'open';
+          l.closedByBarrier = false;
+        }
+        out.allowedLinks.push(l.id);
+      } else {
+        l.barrierBlocked = false;
+        l.barrierCrossedBy = null;
+        l.barrierHits = [];
+        l.barrierAllowedHits = [];
+        if (l.closedByBarrier) {
+          l.status = 'open';
+          l.closedByBarrier = false;
+        }
+      }
+    }
+
+    out.totalBlocked = out.blockedLinks.length;
+    out.totalAllowed = out.allowedLinks.length;
+    return out;
+  }
+
+  // =========================================================================
+  // 2. CPHEEO PRE-SOLVER AUTOMATIC ZONING (BARRIERS + POLYGONS + GL/SOURCE)
   // =========================================================================
   function computeZoningPlan(params, network, results) {
     const p = params || {};
@@ -345,69 +550,202 @@
 
     const nodes = (network && Array.isArray(network.nodes)) ? network.nodes : [];
     const links = (network && Array.isArray(network.links)) ? network.links : [];
+    const barriers = (network && Array.isArray(network.barriers)) ? network.barriers : [];
+    const crossings = (network && Array.isArray(network.crossings)) ? network.crossings : [];
+    const zonePolygons = (network && Array.isArray(network.zonePolygons)) ? network.zonePolygons : [];
     const metrics = summarizeNetworkMetrics(network, results);
 
-    const nodeZoneMap = new Map(); // nodeId -> zoneIndex (0-based)
-    const adj = new Map();
-    for (let i = 0; i < nodes.length; i++) adj.set(nodes[i].id, []);
+    const nodeById = new Map();
+    for (let i = 0; i < nodes.length; i++) nodeById.set(nodes[i].id, nodes[i]);
+
+    // Step 0: Evaluate every link against Barrier Lines & Crossing Gates (works BEFORE Design Solver!)
+    const blockedLinkIds = new Set();
+    const allowedLinkIds = new Set();
     for (let i = 0; i < links.length; i++) {
       const l = links[i];
-      if (l.status === 'closed') continue;
-      if (adj.has(l.from)) adj.get(l.from).push({ to: l.to, link: l });
-      if (adj.has(l.to)) adj.get(l.to).push({ to: l.from, link: l });
+      const pts = getLinkWorldPoints(l, nodeById);
+      const ev = pts ? evaluateSegmentAgainstBarriers(pts, barriers, crossings, 24) : { blocked: false, crossedViaGate: false };
+      if (ev.blocked) blockedLinkIds.add(l.id);
+      else if (ev.crossedViaGate) allowedLinkIds.add(l.id);
     }
 
-    const sources = nodes.filter((n) => n.type === 'reservoir' || n.type === 'tank');
+    const nodeZoneMap = new Map(); // nodeId -> zoneIndex (0-based)
+    const zoneMeta = new Map();    // zoneIndex -> { zoneId, name, color, manual, polygonId }
+    let nextZoneIdx = 0;
 
-    if (method === 'source' && sources.length > 1) {
-      // Multi-source BFS: assign each node to nearest hydraulic source (Operational Zone per ESR/Source)
-      const queue = [];
-      for (let i = 0; i < sources.length; i++) {
-        nodeZoneMap.set(sources[i].id, i);
-        queue.push(sources[i].id);
+    // Step 1: User-drawn Zone Polygons ("घेरा") — each polygon immediately becomes its own dedicated Zone!
+    for (let pi = 0; pi < zonePolygons.length; pi++) {
+      const poly = zonePolygons[pi];
+      if (!poly || !Array.isArray(poly.points) || poly.points.length < 3) continue;
+      const zIdx = nextZoneIdx++;
+      const zLabel = (poly.name && String(poly.name).trim()) || poly.label || `OZ-M${pi + 1}`;
+      zoneMeta.set(zIdx, {
+        zoneId: zLabel,
+        name: zLabel,
+        color: poly.color || getZoneColor(zIdx),
+        manual: true,
+        polygonId: poly.id
+      });
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (!nodeZoneMap.has(n.id) && pointInPolygon(n.x, n.y, poly.points)) {
+          nodeZoneMap.set(n.id, zIdx);
+        }
       }
+    }
+
+    // Step 2: Barrier-Aware Automatic Zoning for all remaining nodes (BEFORE Design Solver!)
+    const remainingNodes = nodes.filter((n) => !nodeZoneMap.has(n.id));
+    const remSet = new Set(remainingNodes.map((n) => n.id));
+    const adj = new Map();
+    for (let i = 0; i < remainingNodes.length; i++) adj.set(remainingNodes[i].id, []);
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      // Strictly stop automatic zoning at closed links OR ANY link crossing a Barrier Line
+      // (Crossing Gates permit hydraulic pipe flow for the Design Solver, while Zoning still respects the Barrier boundary!)
+      if (l.status === 'closed' || blockedLinkIds.has(l.id) || allowedLinkIds.has(l.id)) continue;
+      if (!remSet.has(l.from) || !remSet.has(l.to)) continue;
+      adj.get(l.from).push({ to: l.to, link: l });
+      adj.get(l.to).push({ to: l.from, link: l });
+    }
+
+    // Connected components split cleanly at Barrier Lines
+    const visited = new Set();
+    const components = [];
+    for (let i = 0; i < remainingNodes.length; i++) {
+      const start = remainingNodes[i];
+      if (visited.has(start.id)) continue;
+      const comp = [];
+      const q = [start.id];
+      visited.add(start.id);
       let head = 0;
-      while (head < queue.length) {
-        const cur = queue[head++];
-        const zIdx = nodeZoneMap.get(cur);
-        const nbrs = adj.get(cur) || [];
+      while (head < q.length) {
+        const cid = q[head++];
+        comp.push(nodeById.get(cid));
+        const nbrs = adj.get(cid) || [];
         for (let k = 0; k < nbrs.length; k++) {
-          const nxt = nbrs[k].to;
-          if (!nodeZoneMap.has(nxt)) {
-            nodeZoneMap.set(nxt, zIdx);
-            queue.push(nxt);
+          const nid = nbrs[k].to;
+          if (!visited.has(nid)) {
+            visited.add(nid);
+            q.push(nid);
           }
         }
       }
-      // Assign any disconnected nodes to extra zone
-      let extraIdx = sources.length;
-      for (let i = 0; i < nodes.length; i++) {
-        if (!nodeZoneMap.has(nodes[i].id)) nodeZoneMap.set(nodes[i].id, extraIdx);
-      }
-    } else {
-      // CPHEEO Sec 12.2.5 Elevation Band Pressure Zoning
-      const span = Math.max(0.01, metrics.glSpread);
-      const bandCount = Math.max(1, Math.min(12, Math.ceil(span / maxElevDiff)));
-      const bandStep = span / bandCount;
-      for (let i = 0; i < nodes.length; i++) {
-        const gl = num(nodes[i].elevation, metrics.minGl);
-        let zIdx = Math.floor((gl - metrics.minGl) / Math.max(bandStep, 0.01));
-        if (zIdx < 0) zIdx = 0;
-        if (zIdx >= bandCount) zIdx = bandCount - 1;
-        nodeZoneMap.set(nodes[i].id, zIdx);
+      components.push(comp);
+    }
+
+    // Sort components deterministically (left-to-right / top-to-bottom by centroid)
+    components.sort((a, b) => {
+      const ax = a.reduce((s, n) => s + n.x, 0) / Math.max(1, a.length);
+      const bx = b.reduce((s, n) => s + n.x, 0) / Math.max(1, b.length);
+      if (Math.abs(ax - bx) > 10) return ax - bx;
+      const ay = a.reduce((s, n) => s + n.y, 0) / Math.max(1, a.length);
+      const by = b.reduce((s, n) => s + n.y, 0) / Math.max(1, b.length);
+      return ay - by;
+    });
+
+    // If multiple components exist only because there are NO pipes at all yet, group by barrier side
+    // Otherwise each hydraulically barrier-separated component is zoned independently!
+    let autoZoneCounter = 1;
+    const allocAutoZone = () => {
+      const idx = nextZoneIdx++;
+      const label = `OZ-${autoZoneCounter++}`;
+      zoneMeta.set(idx, {
+        zoneId: label,
+        name: label,
+        color: getZoneColor(idx),
+        manual: false,
+        polygonId: null
+      });
+      return idx;
+    };
+
+    for (let ci = 0; ci < components.length; ci++) {
+      const comp = components[ci];
+      const compSources = comp.filter((n) => n.type === 'reservoir' || n.type === 'tank');
+
+      if (method === 'source' && compSources.length > 1) {
+        // Multi-source BFS inside this barrier-isolated component
+        const localMap = new Map();
+        const q = [];
+        for (let s = 0; s < compSources.length; s++) {
+          const zIdx = allocAutoZone();
+          localMap.set(compSources[s].id, zIdx);
+          nodeZoneMap.set(compSources[s].id, zIdx);
+          q.push(compSources[s].id);
+        }
+        let head = 0;
+        while (head < q.length) {
+          const cur = q[head++];
+          const zIdx = localMap.get(cur);
+          const nbrs = adj.get(cur) || [];
+          for (let k = 0; k < nbrs.length; k++) {
+            const nxt = nbrs[k].to;
+            if (!localMap.has(nxt)) {
+              localMap.set(nxt, zIdx);
+              nodeZoneMap.set(nxt, zIdx);
+              q.push(nxt);
+            }
+          }
+        }
+      } else {
+        // Elevation-band Pressure Zoning (CPHEEO Sec 12.2.5) within this barrier-isolated component
+        let cMinGl = Infinity, cMaxGl = -Infinity;
+        for (let i = 0; i < comp.length; i++) {
+          const gl = num(comp[i].elevation, 0);
+          if (gl < cMinGl) cMinGl = gl;
+          if (gl > cMaxGl) cMaxGl = gl;
+        }
+        const cSpan = Math.max(0.01, cMaxGl - cMinGl);
+        const bandCount = Math.max(1, Math.min(12, Math.ceil(cSpan / maxElevDiff)));
+        const bandStep = cSpan / bandCount;
+        const bandZoneIds = [];
+        for (let b = 0; b < bandCount; b++) bandZoneIds.push(allocAutoZone());
+
+        for (let i = 0; i < comp.length; i++) {
+          const gl = num(comp[i].elevation, cMinGl);
+          let bIdx = Math.floor((gl - cMinGl) / Math.max(bandStep, 0.01));
+          if (bIdx < 0) bIdx = 0;
+          if (bIdx >= bandCount) bIdx = bandCount - 1;
+          nodeZoneMap.set(comp[i].id, bandZoneIds[bIdx]);
+        }
       }
     }
 
     // Aggregate zone statistics & detect cross-connection boundary pipes
     const zoneBuckets = new Map();
+    // Ensure even empty manual polygons appear cleanly in the summary table
+    zoneMeta.forEach((meta, zIdx) => {
+      if (meta.manual) {
+        zoneBuckets.set(zIdx, {
+          index: zIdx,
+          zoneId: meta.zoneId,
+          color: meta.color,
+          manual: true,
+          polygonId: meta.polygonId,
+          nodes: [],
+          junctionCount: 0,
+          sourceCount: 0,
+          demandLps: 0,
+          pipeLenM: 0,
+          minGl: Infinity,
+          maxGl: -Infinity,
+          sumGl: 0
+        });
+      }
+    });
+
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const zIdx = nodeZoneMap.get(n.id) ?? 0;
+      const meta = zoneMeta.get(zIdx) || { zoneId: `OZ-${zIdx + 1}`, color: getZoneColor(zIdx), manual: false, polygonId: null };
       if (!zoneBuckets.has(zIdx)) {
         zoneBuckets.set(zIdx, {
           index: zIdx,
-          zoneId: `OZ-${zIdx + 1}`,
-          color: getZoneColor(zIdx),
+          zoneId: meta.zoneId,
+          color: meta.color,
+          manual: Boolean(meta.manual),
+          polygonId: meta.polygonId || null,
           nodes: [],
           junctionCount: 0,
           sourceCount: 0,
@@ -439,13 +777,17 @@
       const za = nodeZoneMap.get(l.from) ?? 0;
       const zb = nodeZoneMap.get(l.to) ?? 0;
       linkZoneMap.set(l.id, za);
-      if (za !== zb) {
+      const ma = zoneMeta.get(za) || { zoneId: `OZ-${za + 1}` };
+      const mb = zoneMeta.get(zb) || { zoneId: `OZ-${zb + 1}` };
+      if (za !== zb || blockedLinkIds.has(l.id)) {
         crossConnections.push({
           linkId: l.id,
           label: l.label,
-          fromZone: `OZ-${za + 1}`,
-          toZone: `OZ-${zb + 1}`,
-          diameter: num(l.diameter, 150)
+          fromZone: ma.zoneId,
+          toZone: mb.zoneId,
+          diameter: num(l.diameter, 150),
+          blockedByBarrier: blockedLinkIds.has(l.id),
+          crossedViaGate: allowedLinkIds.has(l.id)
         });
       } else if (zoneBuckets.has(za) && l.type === 'pipe') {
         zoneBuckets.get(za).pipeLenM += Math.max(0, num(l.length, 0));
@@ -470,6 +812,8 @@
           index: b.index,
           zoneId: b.zoneId,
           color: b.color,
+          manual: b.manual,
+          polygonId: b.polygonId,
           nodeCount: b.nodes.length,
           junctionCount: b.junctionCount,
           sourceCount: b.sourceCount,
@@ -492,8 +836,14 @@
       maxElevDiff,
       minResidualM,
       headlossM,
+      preSolverReady: true,
       networkGlSpread: metrics.glSpread,
       needsPressureZoning: metrics.glSpread > maxElevDiff,
+      barrierCount: barriers.length,
+      polygonCount: zonePolygons.length,
+      crossingCount: crossings.length,
+      blockedByBarrierCount: blockedLinkIds.size,
+      allowedCrossingsCount: allowedLinkIds.size,
       zones,
       crossConnections,
       nodeZoneMap,
@@ -972,6 +1322,13 @@
     CITY_PRESETS,
     ZONE_PALETTE,
     getZoneColor,
+    pointToSegDist,
+    segmentsIntersect,
+    pointInPolygon,
+    polygonCentroid,
+    getLinkWorldPoints,
+    evaluateSegmentAgainstBarriers,
+    syncNetworkBarriers,
     summarizeNetworkMetrics,
     computeDesignAndAudit,
     computeZoningPlan,

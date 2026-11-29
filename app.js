@@ -16,10 +16,15 @@
     epsData: null, // Full 24-hour solveEPS output
     network: null,
     results: null, // Current snapshot (steady or epsData.steps[epsHour])
-    tool: 'select', // select | junction | reservoir | tank | pipe | pump | valve | delete
+    tool: 'select', // select | junction | reservoir | tank | pipe | pump | valve | barrier | zonePoly | crossing | delete
     selected: null,
     hovered: null,
     pendingLinkFrom: null,
+    pendingBarrierPts: [],
+    pendingZonePts: [],
+    pendingCrossingStart: null,
+    crossingDragging: false,
+    lastZoningPlan: null,
     draggingNode: null,
     dragMoved: false,
     isPanning: false,
@@ -58,6 +63,7 @@
   const sampleSelect = document.getElementById('sampleSelect');
   const formulaSelect = document.getElementById('formulaSelect');
   const simModeSelect = document.getElementById('simModeSelect');
+  const autoZoneBtn = document.getElementById('autoZoneBtn');
   const runBtn = document.getElementById('runBtn');
   const statusPill = document.getElementById('statusPill');
   const langToggleBtn = document.getElementById('langToggleBtn');
@@ -490,7 +496,9 @@
       pipeColorMode.value = 'velocity';
     }
     state.selected = null;
-    state.pendingLinkFrom = null;
+    clearPendingDrawings();
+    ensureZoningLayers();
+    state.lastZoningPlan = null;
     state.history = [];
     state.future = [];
     markNetworkMutated(false);
@@ -583,8 +591,157 @@
     }
   }
 
+  function ensureZoningLayers() {
+    if (!state.network) return;
+    if (!Array.isArray(state.network.barriers)) state.network.barriers = [];
+    if (!Array.isArray(state.network.zonePolygons)) state.network.zonePolygons = [];
+    if (!Array.isArray(state.network.crossings)) state.network.crossings = [];
+  }
+
+  function clearPendingDrawings() {
+    state.pendingLinkFrom = null;
+    state.pendingBarrierPts = [];
+    state.pendingZonePts = [];
+    state.pendingCrossingStart = null;
+    state.crossingDragging = false;
+  }
+
+  function runAutoZoning(opts = {}) {
+    if (!state.network || !window.WaterLiteCpheeo) return null;
+    ensureZoningLayers();
+    const C = window.WaterLiteCpheeo;
+    const syncInfo = C.syncNetworkBarriers(state.network);
+    const plan = C.computeZoningPlan({
+      method: getElVal('cpZoneMethod', 'elevation'),
+      maxElevDiff: Number(getElVal('cpZoneMaxElev', 20)),
+      minResidualHead: Number(getElVal('cpZoneMinRes', 17)),
+      headlossAllowance: Number(getElVal('cpZoneHf', 5))
+    }, state.network, state.results);
+
+    const zByIdx = new Map(plan.zones.map((z) => [z.index, z]));
+    state.network.nodes.forEach((n) => {
+      const z = zByIdx.get(plan.nodeZoneMap.get(n.id) ?? 0);
+      if (z) { n.zoneId = z.zoneId; n.zoneColor = z.color; }
+    });
+    state.network.links.forEach((l) => {
+      const z = zByIdx.get(plan.linkZoneMap.get(l.id) ?? 0);
+      if (z) { l.zoneId = z.zoneId; l.zoneColor = z.color; }
+    });
+    state.lastZoningPlan = plan;
+
+    if (opts.switchView !== false) {
+      state.display.nodeColor = 'zone';
+      state.display.pipeColor = 'zone';
+      if (nodeColorMode) nodeColorMode.value = 'zone';
+      if (pipeColorMode) pipeColorMode.value = 'zone';
+    }
+
+    if (!opts.silent) {
+      const msg = state.lang === 'hi'
+        ? `🗺️ प्री-सॉल्वर ज़ोनिंग: ${plan.zones.length} ज़ोन | 🚧 ${syncInfo.totalBlocked} ब्लॉक | 🌉 ${syncInfo.totalAllowed} क्रॉसिंग`
+        : `🗺️ Pre-Solver Zoning: ${plan.zones.length} Zones | 🚧 ${syncInfo.totalBlocked} Blocked | 🌉 ${syncInfo.totalAllowed} Crossings`;
+      showHint(msg, false);
+    }
+
+    if (opts.render !== false) renderAll();
+    return plan;
+  }
+
+  function finishBarrierDrawing() {
+    if (!state.network || state.pendingBarrierPts.length < 2) {
+      state.pendingBarrierPts = [];
+      renderCanvas();
+      return null;
+    }
+    ensureZoningLayers();
+    pushHistory();
+    const ids = nextId('B', state.network.barriers);
+    const barrier = {
+      id: ids.id,
+      label: ids.label,
+      points: state.pendingBarrierPts.map((pt) => ({ x: pt.x, y: pt.y }))
+    };
+    state.network.barriers.push(barrier);
+    state.pendingBarrierPts = [];
+    state.selected = { kind: 'barrier', id: barrier.id };
+    invalidateResults();
+    runAutoZoning({ switchView: true, render: true });
+    return barrier;
+  }
+
+  function finishZonePolyDrawing() {
+    if (!state.network || state.pendingZonePts.length < 3) {
+      state.pendingZonePts = [];
+      renderCanvas();
+      return null;
+    }
+    ensureZoningLayers();
+    pushHistory();
+    const ids = nextId('ZM', state.network.zonePolygons);
+    const idx = state.network.zonePolygons.length;
+    const color = window.WaterLiteCpheeo ? window.WaterLiteCpheeo.getZoneColor(idx) : '#0284c7';
+    const poly = {
+      id: ids.id,
+      label: ids.label,
+      name: `Zone ${idx + 1}`,
+      color,
+      points: state.pendingZonePts.map((pt) => ({ x: pt.x, y: pt.y }))
+    };
+    state.network.zonePolygons.push(poly);
+    state.pendingZonePts = [];
+    state.selected = { kind: 'zonePoly', id: poly.id };
+    runAutoZoning({ switchView: true, render: true });
+    return poly;
+  }
+
+  function finishCrossingDrawing(endPt) {
+    if (!state.network || !state.pendingCrossingStart || !endPt) {
+      state.pendingCrossingStart = null;
+      state.crossingDragging = false;
+      renderCanvas();
+      return null;
+    }
+    const s = state.pendingCrossingStart;
+    if (Math.hypot(endPt.x - s.x, endPt.y - s.y) < 6) {
+      state.pendingCrossingStart = null;
+      state.crossingDragging = false;
+      renderCanvas();
+      return null;
+    }
+    ensureZoningLayers();
+    pushHistory();
+    const ids = nextId('CR', state.network.crossings);
+    const crossing = {
+      id: ids.id,
+      label: ids.label,
+      x1: s.x,
+      y1: s.y,
+      x2: endPt.x,
+      y2: endPt.y,
+      width: 28
+    };
+    state.network.crossings.push(crossing);
+    state.pendingCrossingStart = null;
+    state.crossingDragging = false;
+    state.selected = { kind: 'crossing', id: crossing.id };
+    const syncInfo = window.WaterLiteCpheeo ? window.WaterLiteCpheeo.syncNetworkBarriers(state.network) : { totalAllowed: 0 };
+    invalidateResults();
+    runAutoZoning({ switchView: false, silent: true, render: false });
+    const msg = state.lang === 'hi'
+      ? `🌉 क्रॉसिंग ${crossing.label} बना — अब पाइप यहाँ से बैरियर पार कर सकता है (${syncInfo.totalAllowed} पाइप खुले)`
+      : `🌉 Crossing ${crossing.label} placed — pipes can now pass across barrier here (${syncInfo.totalAllowed} open)`;
+    showHint(msg, false);
+    renderAll();
+    return crossing;
+  }
+
   function runSimulation() {
     if (!state.network) return;
+    ensureZoningLayers();
+    // Pre-Solver Order: 1) Enforce Barrier Cuts & Crossing Gates, 2) Automatic Zoning FIRST, 3) Design Solver AFTER!
+    if (window.WaterLiteCpheeo && (state.network.barriers.length > 0 || state.network.zonePolygons.length > 0 || state.network.crossings.length > 0)) {
+      runAutoZoning({ switchView: false, silent: true, render: false });
+    }
     if (state.network.nodes.length > 50000) {
       state.results = {
         ok: false,
@@ -650,18 +807,36 @@
   }
 
   function addLink(type, fromId, toId, recordHistory = true) {
-    if (fromId === toId) return;
+    if (fromId === toId) return null;
     const duplicate = state.network.links.find(
       (l) => (l.from === fromId && l.to === toId) || (l.from === toId && l.to === fromId)
     );
     if (duplicate) {
       showHint(t('hintDuplicate'));
-      return;
+      return null;
+    }
+
+    ensureZoningLayers();
+    const n1 = getNode(fromId);
+    const n2 = getNode(toId);
+    if (!n1 || !n2) return null;
+
+    // Enforce Barrier Line protection: block new pipe/link unless passing through an approved Crossing Gate!
+    let barrierEval = null;
+    if (window.WaterLiteCpheeo && state.network.barriers.length > 0) {
+      barrierEval = window.WaterLiteCpheeo.evaluateSegmentAgainstBarriers(
+        [{ x: n1.x, y: n1.y }, { x: n2.x, y: n2.y }],
+        state.network.barriers,
+        state.network.crossings,
+        24
+      );
+      if (barrierEval.blocked) {
+        showHint(t('hintBarrierBlocked'), false);
+        return null;
+      }
     }
 
     if (recordHistory) pushHistory();
-    const n1 = getNode(fromId);
-    const n2 = getNode(toId);
     const distPx = Math.hypot(n2.x - n1.x, n2.y - n1.y);
     const metersPerGrid = state.network.settings.gridMeters || 50;
     const autoLength = Math.max(10, Math.round(((distPx / GRID_PX) * metersPerGrid) / 5) * 5);
@@ -678,23 +853,44 @@
       link = { id: ids.id, type: 'pipe', label: ids.label, from: fromId, to: toId, length: autoLength, diameter: 150, material: 'DI', roughness: 130, roughnessDW: 0.1, status: 'open' };
     }
 
+    if (barrierEval && barrierEval.crossedViaGate) {
+      link.barrierCrossedBy = barrierEval.allowedHits[0].crossingId;
+      link.barrierAllowedHits = barrierEval.allowedHits;
+      showHint(t('hintBarrierCrossedOk'), false);
+    }
+
     state.network.links.push(link);
     state.selected = { kind: 'link', id: link.id };
     invalidateResults();
     renderAll();
+    return link;
   }
 
   function deleteElement(target) {
     if (!target) return;
+    ensureZoningLayers();
     pushHistory();
+    let zoningChanged = false;
     if (target.kind === 'node') {
       state.network.nodes = state.network.nodes.filter((n) => n.id !== target.id);
       state.network.links = state.network.links.filter((l) => l.from !== target.id && l.to !== target.id);
-    } else {
+    } else if (target.kind === 'link') {
       state.network.links = state.network.links.filter((l) => l.id !== target.id);
+    } else if (target.kind === 'barrier') {
+      state.network.barriers = state.network.barriers.filter((b) => b.id !== target.id);
+      zoningChanged = true;
+    } else if (target.kind === 'zonePoly') {
+      state.network.zonePolygons = state.network.zonePolygons.filter((z) => z.id !== target.id);
+      zoningChanged = true;
+    } else if (target.kind === 'crossing') {
+      state.network.crossings = state.network.crossings.filter((c) => c.id !== target.id);
+      zoningChanged = true;
     }
     if (state.selected && state.selected.id === target.id) state.selected = null;
     invalidateResults();
+    if (zoningChanged && window.WaterLiteCpheeo) {
+      runAutoZoning({ switchView: false, silent: true, render: false });
+    }
     renderAll();
   }
 
@@ -775,6 +971,48 @@
         if (pointToSegDist(wx, wy, pts[s - 1].x, pts[s - 1].y, pts[s].x, pts[s].y) <= linkThresh) {
           return { kind: 'link', id: l.id };
         }
+      }
+    }
+
+    // Check Pipe Crossing Gates (on top of Barriers)
+    const crossings = Array.isArray(state.network.crossings) ? state.network.crossings : [];
+    const crossThresh = 12 / state.view.zoom;
+    for (let i = crossings.length - 1; i >= 0; i--) {
+      const c = crossings[i];
+      if (pointToSegDist(wx, wy, c.x1, c.y1, c.x2, c.y2) <= crossThresh) {
+        return { kind: 'crossing', id: c.id };
+      }
+    }
+
+    // Check Barrier Lines
+    const barriers = Array.isArray(state.network.barriers) ? state.network.barriers : [];
+    const barThresh = 10 / state.view.zoom;
+    for (let i = barriers.length - 1; i >= 0; i--) {
+      const b = barriers[i];
+      const pts = b.points || [];
+      for (let s = 1; s < pts.length; s++) {
+        if (pointToSegDist(wx, wy, pts[s - 1].x, pts[s - 1].y, pts[s].x, pts[s].y) <= barThresh) {
+          return { kind: 'barrier', id: b.id };
+        }
+      }
+    }
+
+    // Check Manual Zone Polygons (border hit first, then interior hit for select/delete)
+    const zonePolys = Array.isArray(state.network.zonePolygons) ? state.network.zonePolygons : [];
+    const polyBorderThresh = 10 / state.view.zoom;
+    for (let i = zonePolys.length - 1; i >= 0; i--) {
+      const zp = zonePolys[i];
+      const pts = zp.points || [];
+      if (pts.length < 3) continue;
+      for (let s = 0; s < pts.length; s++) {
+        const p0 = pts[s];
+        const p1 = pts[(s + 1) % pts.length];
+        if (pointToSegDist(wx, wy, p0.x, p0.y, p1.x, p1.y) <= polyBorderThresh) {
+          return { kind: 'zonePoly', id: zp.id };
+        }
+      }
+      if ((state.tool === 'select' || state.tool === 'delete') && window.WaterLiteCpheeo && window.WaterLiteCpheeo.pointInPolygon(wx, wy, pts)) {
+        return { kind: 'zonePoly', id: zp.id };
       }
     }
     return null;
@@ -1120,21 +1358,42 @@
     ctx.translate(state.view.x, state.view.y);
     ctx.scale(state.view.zoom, state.view.zoom);
 
+    // 1. User-drawn Zone Polygons ("घेरा") rendered softly under the network
+    drawZonePolygons(invZ);
+
+    // 2. Live rubber-band preview when drawing Pipe/Pump/Valve (turns RED if blocked by Barrier, GREEN if via Crossing Gate!)
     if (state.pendingLinkFrom) {
       const startNode = getNode(state.pendingLinkFrom);
       if (startNode) {
+        let previewCol = state.tool === 'pump' ? '#d97706' : state.tool === 'valve' ? '#7c3aed' : '#0284c7';
+        let barEval = null;
+        if (window.WaterLiteCpheeo && Array.isArray(state.network.barriers) && state.network.barriers.length > 0) {
+          barEval = window.WaterLiteCpheeo.evaluateSegmentAgainstBarriers(
+            [{ x: startNode.x, y: startNode.y }, { x: state.mouseWorld.x, y: state.mouseWorld.y }],
+            state.network.barriers,
+            state.network.crossings || [],
+            24
+          );
+          if (barEval.blocked) previewCol = '#dc2626';
+          else if (barEval.crossedViaGate) previewCol = '#16a34a';
+        }
         ctx.save();
         ctx.beginPath();
         ctx.setLineDash([6 * invZ, 5 * invZ]);
-        ctx.strokeStyle = state.tool === 'pump' ? '#d97706' : state.tool === 'valve' ? '#7c3aed' : '#0284c7';
-        ctx.lineWidth = 2.5 * invZ;
+        ctx.strokeStyle = previewCol;
+        ctx.lineWidth = 2.8 * invZ;
         ctx.moveTo(startNode.x, startNode.y);
         ctx.lineTo(state.mouseWorld.x, state.mouseWorld.y);
         ctx.stroke();
         ctx.restore();
+
+        if (barEval && barEval.blocked && barEval.blockedHits.length > 0) {
+          barEval.blockedHits.forEach((h) => drawBarrierCutBadge(h.x, h.y, invZ));
+        }
       }
     }
 
+    // 3. Network Links & Nodes
     for (let i = 0; i < visLinks.length; i++) drawLink(visLinks[i]);
     // Skip drawing tiny dots if > 4,500 nodes visible simultaneously (zoomed all the way out on a mega-city)
     if (visNodes.length <= 4500) {
@@ -1147,7 +1406,263 @@
       }
     }
 
+    // 4. Barrier Lines & Approved Pipe Crossing Gates (rendered crisply above network)
+    drawBarrierLines(invZ);
+    drawCrossingGates(invZ);
+
+    // 5. Live Interactive Drawing Previews (Barrier Line, Zone Polygon, Crossing Corridor)
+    drawPendingZoningPreviews(invZ);
+
     ctx.restore();
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || '#0284c7').replace('#', '');
+    if (clean.length !== 6) return `rgba(2, 132, 199, ${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function drawBarrierCutBadge(x, y, invZ) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(invZ, invZ);
+    ctx.fillStyle = '#fef2f2';
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-4, -4); ctx.lineTo(4, 4);
+    ctx.moveTo(4, -4); ctx.lineTo(-4, 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawZonePolygons(invZ) {
+    const polys = Array.isArray(state.network.zonePolygons) ? state.network.zonePolygons : [];
+    if (polys.length === 0) return;
+    const planZones = state.lastZoningPlan && Array.isArray(state.lastZoningPlan.zones)
+      ? new Map(state.lastZoningPlan.zones.filter((z) => z.polygonId).map((z) => [z.polygonId, z]))
+      : null;
+
+    for (let i = 0; i < polys.length; i++) {
+      const zp = polys[i];
+      const pts = zp.points || [];
+      if (pts.length < 3) continue;
+      const isSelected = state.selected && state.selected.kind === 'zonePoly' && state.selected.id === zp.id;
+      const isHovered = state.hovered && state.hovered.kind === 'zonePoly' && state.hovered.id === zp.id;
+      const col = zp.color || '#0284c7';
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(col, isSelected ? 0.22 : isHovered ? 0.17 : 0.12);
+      ctx.fill();
+      ctx.setLineDash([8 * invZ, 5 * invZ]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = (isSelected ? 3.2 : 2.2) * invZ;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+
+      const c = window.WaterLiteCpheeo ? window.WaterLiteCpheeo.polygonCentroid(pts) : pts[0];
+      const zStats = planZones ? planZones.get(zp.id) : null;
+      const caption = zStats
+        ? `📐 ${zp.name || zp.label} (${zStats.junctionCount} nd • Δ${fmt(zStats.glSpread, 1)}m)`
+        : `📐 ${zp.name || zp.label}`;
+      drawPillLabel(c.x, c.y, caption, '#ffffff', col, true);
+    }
+  }
+
+  function drawBarrierLines(invZ) {
+    const barriers = Array.isArray(state.network.barriers) ? state.network.barriers : [];
+    if (barriers.length === 0) return;
+    for (let i = 0; i < barriers.length; i++) {
+      const bar = barriers[i];
+      const pts = bar.points || [];
+      if (pts.length < 2) continue;
+      const isSelected = state.selected && state.selected.kind === 'barrier' && state.selected.id === bar.id;
+      const isHovered = state.hovered && state.hovered.kind === 'barrier' && state.hovered.id === bar.id;
+
+      ctx.save();
+      // White/red hazard glow halo
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
+      ctx.strokeStyle = isSelected ? 'rgba(220, 38, 38, 0.35)' : isHovered ? 'rgba(220, 38, 38, 0.22)' : 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = (isSelected ? 12 : 8.5) * invZ;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      // Main red barrier rail
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = (isSelected ? 4.4 : 3.4) * invZ;
+      ctx.setLineDash([10 * invZ, 5 * invZ]);
+      ctx.stroke();
+
+      // Perpendicular railway/highway sleeper ticks along barrier
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 1.8 * invZ;
+      const tickSpacing = 18 * invZ;
+      const tickHalf = 5.5 * invZ;
+      for (let k = 1; k < pts.length; k++) {
+        const dx = pts[k].x - pts[k - 1].x;
+        const dy = pts[k].y - pts[k - 1].y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) continue;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const steps = Math.max(1, Math.floor(len / tickSpacing));
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          const tx = pts[k - 1].x + dx * t;
+          const ty = pts[k - 1].y + dy * t;
+          ctx.beginPath();
+          ctx.moveTo(tx - nx * tickHalf, ty - ny * tickHalf);
+          ctx.lineTo(tx + nx * tickHalf, ty + ny * tickHalf);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // Barrier label at midpoint
+      const mid = getPolylineMidAndAngle(pts);
+      drawPillLabel(mid.x, mid.y - 16 * invZ, `🚧 ${bar.label || bar.id}`, '#ffffff', '#dc2626', true);
+    }
+  }
+
+  function drawCrossingGates(invZ) {
+    const crossings = Array.isArray(state.network.crossings) ? state.network.crossings : [];
+    if (crossings.length === 0) return;
+    for (let i = 0; i < crossings.length; i++) {
+      const cr = crossings[i];
+      const isSelected = state.selected && state.selected.kind === 'crossing' && state.selected.id === cr.id;
+      const isHovered = state.hovered && state.hovered.kind === 'crossing' && state.hovered.id === cr.id;
+      const dx = cr.x2 - cr.x1;
+      const dy = cr.y2 - cr.y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-3) continue;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const halfSleeve = Math.max(7 * invZ, Math.min((cr.width || 28) * 0.25, 11 * invZ));
+
+      ctx.save();
+      // Green casing sleeve background
+      ctx.beginPath();
+      ctx.moveTo(cr.x1 + nx * halfSleeve, cr.y1 + ny * halfSleeve);
+      ctx.lineTo(cr.x2 + nx * halfSleeve, cr.y2 + ny * halfSleeve);
+      ctx.lineTo(cr.x2 - nx * halfSleeve, cr.y2 - ny * halfSleeve);
+      ctx.lineTo(cr.x1 - nx * halfSleeve, cr.y1 - ny * halfSleeve);
+      ctx.closePath();
+      ctx.fillStyle = isSelected ? 'rgba(22, 163, 74, 0.34)' : isHovered ? 'rgba(22, 163, 74, 0.26)' : 'rgba(220, 252, 231, 0.92)';
+      ctx.fill();
+
+      // Double green culvert rails
+      ctx.strokeStyle = isSelected ? '#14532d' : '#15803d';
+      ctx.lineWidth = (isSelected ? 3.2 : 2.3) * invZ;
+      ctx.beginPath();
+      ctx.moveTo(cr.x1 + nx * halfSleeve, cr.y1 + ny * halfSleeve);
+      ctx.lineTo(cr.x2 + nx * halfSleeve, cr.y2 + ny * halfSleeve);
+      ctx.moveTo(cr.x1 - nx * halfSleeve, cr.y1 - ny * halfSleeve);
+      ctx.lineTo(cr.x2 - nx * halfSleeve, cr.y2 - ny * halfSleeve);
+      ctx.stroke();
+
+      // Center open-pass guide line
+      ctx.setLineDash([4 * invZ, 3 * invZ]);
+      ctx.strokeStyle = '#16a34a';
+      ctx.lineWidth = 1.8 * invZ;
+      ctx.beginPath();
+      ctx.moveTo(cr.x1, cr.y1);
+      ctx.lineTo(cr.x2, cr.y2);
+      ctx.stroke();
+      ctx.restore();
+
+      const mx = (cr.x1 + cr.x2) / 2;
+      const my = (cr.y1 + cr.y2) / 2;
+      drawPillLabel(mx, my - 15 * invZ, `🌉 ${cr.label || cr.id}`, '#ffffff', '#15803d', true);
+    }
+  }
+
+  function drawPendingZoningPreviews(invZ) {
+    // 1. Live Barrier Line preview
+    if (state.tool === 'barrier' && state.pendingBarrierPts.length > 0) {
+      const pts = state.pendingBarrierPts;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.lineTo(state.mouseWorld.x, state.mouseWorld.y);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 3.2 * invZ;
+      ctx.setLineDash([8 * invZ, 5 * invZ]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = 0; i < pts.length; i++) {
+        ctx.beginPath();
+        ctx.arc(pts[i].x, pts[i].y, 4.5 * invZ, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 2 * invZ;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. Live Zone Polygon ("घेरा") preview
+    if (state.tool === 'zonePoly' && state.pendingZonePts.length > 0) {
+      const pts = state.pendingZonePts;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.lineTo(state.mouseWorld.x, state.mouseWorld.y);
+      if (pts.length >= 2) ctx.closePath();
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.14)';
+      ctx.fill();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.5 * invZ;
+      ctx.setLineDash([6 * invZ, 4 * invZ]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (let i = 0; i < pts.length; i++) {
+        ctx.beginPath();
+        ctx.arc(pts[i].x, pts[i].y, (i === 0 && pts.length >= 3 ? 6.5 : 4.2) * invZ, 0, Math.PI * 2);
+        ctx.fillStyle = i === 0 && pts.length >= 3 ? '#bae6fd' : '#fff';
+        ctx.fill();
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2 * invZ;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Live Pipe Crossing Gate preview
+    if (state.tool === 'crossing' && state.pendingCrossingStart) {
+      const s = state.pendingCrossingStart;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(state.mouseWorld.x, state.mouseWorld.y);
+      ctx.strokeStyle = '#16a34a';
+      ctx.lineWidth = 6 * invZ;
+      ctx.globalAlpha = 0.3;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.6 * invZ;
+      ctx.setLineDash([6 * invZ, 4 * invZ]);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawGrid(W, H) {
@@ -1375,7 +1890,11 @@
       }
     }
 
-    if (link.status === 'closed') {
+    if (link.barrierBlocked && Array.isArray(link.barrierHits) && link.barrierHits.length > 0) {
+      for (let h = 0; h < link.barrierHits.length; h++) {
+        drawBarrierCutBadge(link.barrierHits[h].x, link.barrierHits[h].y, invZ);
+      }
+    } else if (link.status === 'closed') {
       ctx.save();
       ctx.translate(mx, my);
       ctx.scale(invZ, invZ);
@@ -1775,11 +2294,107 @@
       const node = getNode(state.selected.id);
       if (!node) { state.selected = null; renderNetworkInspector(); return; }
       renderNodeInspector(node);
-    } else {
+    } else if (state.selected.kind === 'link') {
       const link = getLink(state.selected.id);
       if (!link) { state.selected = null; renderNetworkInspector(); return; }
       renderLinkInspector(link);
+    } else if (state.selected.kind === 'barrier') {
+      const bar = (state.network.barriers || []).find((b) => b.id === state.selected.id);
+      if (!bar) { state.selected = null; renderNetworkInspector(); return; }
+      renderBarrierInspector(bar);
+    } else if (state.selected.kind === 'zonePoly') {
+      const zp = (state.network.zonePolygons || []).find((z) => z.id === state.selected.id);
+      if (!zp) { state.selected = null; renderNetworkInspector(); return; }
+      renderZonePolyInspector(zp);
+    } else if (state.selected.kind === 'crossing') {
+      const cr = (state.network.crossings || []).find((c) => c.id === state.selected.id);
+      if (!cr) { state.selected = null; renderNetworkInspector(); return; }
+      renderCrossingInspector(cr);
+    } else {
+      state.selected = null;
+      renderNetworkInspector();
     }
+  }
+
+  function renderBarrierInspector(bar) {
+    const blockedCount = state.network.links.filter((l) => l.barrierBlocked && (l.barrierHits || []).some((h) => h.barrierId === bar.id)).length;
+    inspector.innerHTML = `
+      <div class="insp-header">
+        <span class="insp-title">🚧 ${escHtml(bar.label || bar.id)}</span>
+        <span class="insp-type">${t('typeBarrier')}</span>
+      </div>
+      <div class="insp-section">
+        <div class="insp-section-title">${t('properties')}</div>
+        <div class="field-row"><label>${t('label')}</label><input type="text" id="inspBarLabel" value="${escHtml(bar.label || bar.id)}" /></div>
+        <div class="results-card">
+          <div class="res-row"><span>${t('verticesCount')}</span><strong>${(bar.points || []).length}</strong></div>
+          <div class="res-row"><span>${t('blockedPipesCount')}</span><strong>${blockedCount}</strong></div>
+        </div>
+        <div style="font-size:11px;color:#64748b;line-height:1.45;margin-top:6px">${escHtml(t('hintBarrierInfo'))}</div>
+      </div>
+      <button class="btn-danger-outline" id="deleteSelBtn">${t('deleteBtn')} (${t('typeBarrier')})</button>
+    `;
+    const lblEl = inspector.querySelector('#inspBarLabel');
+    if (lblEl) lblEl.addEventListener('change', (e) => { pushHistory(); bar.label = e.target.value.trim() || bar.id; renderAll(); });
+    inspector.querySelector('#deleteSelBtn').addEventListener('click', () => deleteElement({ kind: 'barrier', id: bar.id }));
+  }
+
+  function renderZonePolyInspector(zp) {
+    const insideNodes = window.WaterLiteCpheeo
+      ? state.network.nodes.filter((n) => window.WaterLiteCpheeo.pointInPolygon(n.x, n.y, zp.points))
+      : [];
+    const juncs = insideNodes.filter((n) => n.type === 'junction');
+    const gls = insideNodes.map((n) => Number(n.elevation || 0));
+    const deltaGl = gls.length > 1 ? Math.max(...gls) - Math.min(...gls) : 0;
+    const demLps = juncs.reduce((s, n) => s + Math.max(0, Number(n.demand || 0)), 0);
+
+    inspector.innerHTML = `
+      <div class="insp-header">
+        <span class="insp-title">📐 ${escHtml(zp.name || zp.label || zp.id)}</span>
+        <span class="insp-type">${t('typeZonePoly')}</span>
+      </div>
+      <div class="insp-section">
+        <div class="insp-section-title">${t('properties')}</div>
+        <div class="field-row"><label>${t('zoneNameLbl')}</label><input type="text" id="inspZpName" value="${escHtml(zp.name || zp.label || zp.id)}" /></div>
+        <div class="field-row"><label>${t('zoneColorLbl')}</label><input type="color" id="inspZpColor" value="${escHtml(zp.color || '#0284c7')}" /></div>
+        <div class="results-card">
+          <div class="res-row"><span>${t('junctions')}</span><strong>${juncs.length} (${insideNodes.length} total)</strong></div>
+          <div class="res-row"><span>${t('demand')}</span><strong>${fmt(demLps, 2)} L/s (${fmt(demLps * 0.0864, 2)} MLD)</strong></div>
+          <div class="res-row"><span>ΔGL</span><strong>${fmt(deltaGl, 1)} m</strong></div>
+        </div>
+      </div>
+      <button class="btn-danger-outline" id="deleteSelBtn">${t('deleteBtn')} (${t('typeZonePoly')})</button>
+    `;
+    const nameEl = inspector.querySelector('#inspZpName');
+    const colEl = inspector.querySelector('#inspZpColor');
+    if (nameEl) nameEl.addEventListener('change', (e) => { pushHistory(); zp.name = e.target.value.trim() || zp.id; runAutoZoning({ switchView: true }); });
+    if (colEl) colEl.addEventListener('input', (e) => { zp.color = e.target.value; runAutoZoning({ switchView: true, silent: true }); });
+    inspector.querySelector('#deleteSelBtn').addEventListener('click', () => deleteElement({ kind: 'zonePoly', id: zp.id }));
+  }
+
+  function renderCrossingInspector(cr) {
+    const passedCount = state.network.links.filter((l) => l.barrierCrossedBy === cr.id).length;
+    inspector.innerHTML = `
+      <div class="insp-header">
+        <span class="insp-title">🌉 ${escHtml(cr.label || cr.id)}</span>
+        <span class="insp-type">${t('typeCrossing')}</span>
+      </div>
+      <div class="insp-section">
+        <div class="insp-section-title">${t('properties')}</div>
+        <div class="field-row"><label>${t('label')}</label><input type="text" id="inspCrLabel" value="${escHtml(cr.label || cr.id)}" /></div>
+        <div class="field-row"><label>${t('crossingWidthLbl')}</label><input type="number" id="inspCrWidth" min="12" max="120" step="4" value="${cr.width || 28}" /></div>
+        <div class="results-card">
+          <div class="res-row"><span>${t('crossedPipesCount')}</span><strong>${passedCount}</strong></div>
+        </div>
+        <div style="font-size:11px;color:#15803d;line-height:1.45;margin-top:6px">${escHtml(t('hintCrossingInfo'))}</div>
+      </div>
+      <button class="btn-danger-outline" id="deleteSelBtn">${t('deleteBtn')} (${t('typeCrossing')})</button>
+    `;
+    const lblEl = inspector.querySelector('#inspCrLabel');
+    const wEl = inspector.querySelector('#inspCrWidth');
+    if (lblEl) lblEl.addEventListener('change', (e) => { pushHistory(); cr.label = e.target.value.trim() || cr.id; renderAll(); });
+    if (wEl) wEl.addEventListener('change', (e) => { pushHistory(); cr.width = Math.max(12, Number(e.target.value) || 28); if (window.WaterLiteCpheeo) window.WaterLiteCpheeo.syncNetworkBarriers(state.network); invalidateResults(); renderAll(); });
+    inspector.querySelector('#deleteSelBtn').addEventListener('click', () => deleteElement({ kind: 'crossing', id: cr.id }));
   }
 
   function renderNetworkInspector() {
@@ -2349,7 +2964,7 @@
 
   function setTool(tool) {
     state.tool = tool;
-    state.pendingLinkFrom = null;
+    clearPendingDrawings();
     document.querySelectorAll('.tool-btn[data-tool]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tool === tool);
     });
@@ -2358,6 +2973,9 @@
     if (tool === 'pipe') showHint(t('hintPipe'), true);
     else if (tool === 'pump') showHint(t('hintPump'), true);
     else if (tool === 'valve') showHint(t('hintValve'), true);
+    else if (tool === 'barrier') showHint(t('hintBarrier'), true);
+    else if (tool === 'zonePoly') showHint(t('hintZonePoly'), true);
+    else if (tool === 'crossing') showHint(t('hintCrossing'), true);
     else if (tool === 'junction' || tool === 'reservoir' || tool === 'tank') showHint(t('hintPlaceNode'), true);
     else if (tool === 'delete') showHint(t('hintDelete'), true);
     else showHint('');
@@ -2367,17 +2985,38 @@
   // --- Canvas Mouse Events ---
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  canvas.addEventListener('dblclick', (e) => {
+    if (!state.network) return;
+    if (state.tool === 'barrier' && state.pendingBarrierPts.length >= 2) {
+      e.preventDefault();
+      finishBarrierDrawing();
+    } else if (state.tool === 'zonePoly' && state.pendingZonePts.length >= 3) {
+      e.preventDefault();
+      finishZonePolyDrawing();
+    }
+  });
+
   canvas.addEventListener('mousedown', (e) => {
     if (!state.network) return;
     const rect = canvas.getBoundingClientRect();
     const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
     state.mouseWorld = w;
 
-    // Right-click cancels active pipe/pump/valve chain cleanly (WaterGEMS style)
-    if (e.button === 2 && state.pendingLinkFrom) {
-      state.pendingLinkFrom = null;
-      setTool(state.tool);
-      return;
+    // Right-click finishes active Barrier Line / Zone Polygon, or cancels active Pipe/Crossing
+    if (e.button === 2) {
+      if (state.tool === 'barrier' && state.pendingBarrierPts.length >= 2) {
+        finishBarrierDrawing();
+        return;
+      }
+      if (state.tool === 'zonePoly' && state.pendingZonePts.length >= 3) {
+        finishZonePolyDrawing();
+        return;
+      }
+      if (state.pendingLinkFrom || state.pendingBarrierPts.length || state.pendingZonePts.length || state.pendingCrossingStart) {
+        clearPendingDrawings();
+        setTool(state.tool);
+        return;
+      }
     }
 
     if (e.button === 1 || e.button === 2) {
@@ -2387,6 +3026,51 @@
       return;
     }
     if (e.button !== 0) return;
+
+    // Interactive Barrier Line Tool (click vertices; double-click / Enter / Right-click to finish)
+    if (state.tool === 'barrier') {
+      const pt = { x: snap(w.x), y: snap(w.y) };
+      const last = state.pendingBarrierPts[state.pendingBarrierPts.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 2) {
+        state.pendingBarrierPts.push(pt);
+      }
+      showHint(`${t('hintBarrier')} (${state.pendingBarrierPts.length} pts)`, true);
+      renderCanvas();
+      return;
+    }
+
+    // Interactive Zone Polygon ("घेरा") Tool (click vertices; click near start or dblclick/Enter/Right-click to close)
+    if (state.tool === 'zonePoly') {
+      const pt = { x: snap(w.x), y: snap(w.y) };
+      if (state.pendingZonePts.length >= 3) {
+        const first = state.pendingZonePts[0];
+        if (Math.hypot(w.x - first.x, w.y - first.y) <= 15 / state.view.zoom) {
+          finishZonePolyDrawing();
+          return;
+        }
+      }
+      const last = state.pendingZonePts[state.pendingZonePts.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) > 2) {
+        state.pendingZonePts.push(pt);
+      }
+      showHint(`${t('hintZonePoly')} (${state.pendingZonePts.length} pts)`, true);
+      renderCanvas();
+      return;
+    }
+
+    // Interactive Pipe Crossing Tool (click-click OR drag across Barrier Line!)
+    if (state.tool === 'crossing') {
+      const pt = { x: snap(w.x), y: snap(w.y) };
+      if (!state.pendingCrossingStart) {
+        state.pendingCrossingStart = pt;
+        state.crossingDragging = true;
+        showHint(t('hintCrossingEnd'), true);
+        renderCanvas();
+      } else {
+        finishCrossingDrawing(pt);
+      }
+      return;
+    }
 
     const hit = hitTest(w.x, w.y);
 
@@ -2432,11 +3116,28 @@
             setTool(state.tool);
             return;
           }
-          addLink(state.tool, state.pendingLinkFrom, endNode.id);
+          const created = addLink(state.tool, state.pendingLinkFrom, endNode.id);
+          if (!created) return; // Blocked by Barrier Line — let user adjust or draw Crossing Gate!
           // Connecting to an existing node finishes the chain cleanly
           state.pendingLinkFrom = null;
           setTool(state.tool);
         } else {
+          // Check Barrier Line BEFORE auto-creating the new Junction so no stray node is left if blocked!
+          const startNode = getNode(state.pendingLinkFrom);
+          ensureZoningLayers();
+          if (startNode && window.WaterLiteCpheeo && state.network.barriers.length > 0) {
+            const ev = window.WaterLiteCpheeo.evaluateSegmentAgainstBarriers(
+              [{ x: startNode.x, y: startNode.y }, { x: snap(w.x), y: snap(w.y) }],
+              state.network.barriers,
+              state.network.crossings,
+              24
+            );
+            if (ev.blocked) {
+              showHint(t('hintBarrierBlocked'), false);
+              renderCanvas();
+              return;
+            }
+          }
           // Clicking empty canvas auto-places a Junction and connects the link!
           pushHistory();
           endNode = addNode('junction', w.x, w.y, false);
@@ -2483,17 +3184,32 @@
       updateGeoStatusBadge(w.x, w.y);
       const hit = hitTest(w.x, w.y);
       const changed = (!hit && state.hovered) || (hit && !state.hovered) || (hit && state.hovered && (hit.id !== state.hovered.id || hit.kind !== state.hovered.kind));
-      if (changed || state.pendingLinkFrom) { state.hovered = hit; renderCanvas(); }
+      const hasPending = Boolean(state.pendingLinkFrom || state.pendingBarrierPts.length || state.pendingZonePts.length || state.pendingCrossingStart);
+      if (changed || hasPending) { state.hovered = hit; renderCanvas(); }
     }
   });
 
-  window.addEventListener('mouseup', () => {
+  window.addEventListener('mouseup', (e) => {
     if (state.isPanning) {
       state.isPanning = false;
       canvas.style.cursor = state.tool === 'select' ? 'default' : 'crosshair';
     }
+    if (state.crossingDragging && state.pendingCrossingStart && state.tool === 'crossing') {
+      state.crossingDragging = false;
+      const rect = canvasWrap.getBoundingClientRect();
+      const w = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      const dragPx = Math.hypot(w.x - state.pendingCrossingStart.x, w.y - state.pendingCrossingStart.y) * state.view.zoom;
+      if (dragPx >= 14) {
+        finishCrossingDrawing({ x: snap(w.x), y: snap(w.y) });
+      }
+    }
     if (state.draggingNode) {
-      if (state.dragMoved) markNetworkMutated(true);
+      if (state.dragMoved) {
+        if (window.WaterLiteCpheeo && state.network && (state.network.barriers || []).length > 0) {
+          window.WaterLiteCpheeo.syncNetworkBarriers(state.network);
+        }
+        markNetworkMutated(true);
+      }
       state.draggingNode = null;
       state.dragMoved = false;
     }
@@ -3133,6 +3849,7 @@
     btn.addEventListener('click', () => setTool(btn.dataset.tool));
   });
 
+  if (autoZoneBtn) autoZoneBtn.addEventListener('click', () => runAutoZoning({ switchView: true }));
   runBtn.addEventListener('click', runSimulation);
   statusPill.addEventListener('click', () => openDrawer('alerts'));
   langToggleBtn.addEventListener('click', toggleLanguage);
@@ -3509,7 +4226,7 @@
       lastCpheeoCalc.zoning = res;
       const rowsHtml = res.zones.map((z) => `
         <tr>
-          <td><span class="cpheeo-dot" style="background:${z.color}"></span><b>${escHtml(z.zoneId)}</b></td>
+          <td><span class="cpheeo-dot" style="background:${z.color}"></span><b>${escHtml(z.zoneId)}</b>${z.manual ? ' <span class="cpheeo-badge ok">📐</span>' : ''}</td>
           <td>${z.junctionCount} (${z.sourceCount} src)</td>
           <td>${fmt(z.demandMld, 2)} MLD (${fmt(z.demandLps, 1)} L/s)</td>
           <td>${fmt(z.minGl, 1)} – ${fmt(z.maxGl, 1)} m (Δ${fmt(z.glSpread, 1)}m)</td>
@@ -3521,8 +4238,9 @@
       if (box) {
         box.innerHTML = `
           <div class="cpheeo-kpi-grid">
-            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रस्तावित ज़ोन (OZ)' : 'Proposed Zones (OZ)'}</div><div class="cpheeo-kpi-val">${res.zones.length}</div><div class="cpheeo-kpi-sub">${res.method === 'elevation' ? 'Pressure / GL Band' : 'Source Voronoi'}</div></div>
+            <div class="cpheeo-kpi highlight"><div class="cpheeo-kpi-lbl">${isHi ? 'प्रस्तावित ज़ोन (प्री-सॉल्वर)' : 'Pre-Solver Zones (OZ)'}</div><div class="cpheeo-kpi-val">${res.zones.length}</div><div class="cpheeo-kpi-sub">${res.polygonCount || 0} 📐 Polygon • ${res.method === 'elevation' ? 'GL Band' : 'Source Voronoi'}</div></div>
             <div class="cpheeo-kpi ${res.needsPressureZoning ? 'warn' : 'ok'}"><div class="cpheeo-kpi-lbl">${isHi ? 'नेटवर्क ΔGL अंतर' : 'Network GL Spread'}</div><div class="cpheeo-kpi-val">${fmt(res.networkGlSpread, 1)} m</div><div class="cpheeo-kpi-sub">${isHi ? 'सीमा (Sec 12.2.5)' : 'Limit'}: ${res.maxElevDiff} m</div></div>
+            <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? '🚧 बैरियर / 🌉 क्रॉसिंग' : '🚧 Barriers / 🌉 Crossings'}</div><div class="cpheeo-kpi-val">${res.barrierCount || 0} / ${res.crossingCount || 0}</div><div class="cpheeo-kpi-sub">${res.blockedByBarrierCount || 0} ${isHi ? 'पाइप ब्लॉक' : 'blocked'} • ${res.allowedCrossingsCount || 0} ${isHi ? 'क्रॉसिंग खुली' : 'crossed'}</div></div>
             <div class="cpheeo-kpi"><div class="cpheeo-kpi-lbl">${isHi ? 'क्रॉस-कनेक्शन पाइप' : 'Cross-Connection Pipes'}</div><div class="cpheeo-kpi-val">${res.crossConnections.length}</div><div class="cpheeo-kpi-sub">${isHi ? 'हटाएँ या PRV/वाल्व लगाएँ' : 'Isolate / PRV control'}</div></div>
           </div>
           <div class="cpheeo-table-wrap">
@@ -3693,21 +4411,8 @@
       runSimulation();
     } else if (activeCpheeoTab === 'zoning') {
       pushHistory();
-      const zByIdx = new Map(data.zones.map((z) => [z.index, z]));
-      state.network.nodes.forEach((n) => {
-        const z = zByIdx.get(data.nodeZoneMap.get(n.id) ?? 0);
-        if (z) { n.zoneId = z.zoneId; n.zoneColor = z.color; }
-      });
-      state.network.links.forEach((l) => {
-        const z = zByIdx.get(data.linkZoneMap.get(l.id) ?? 0);
-        if (z) { l.zoneId = z.zoneId; l.zoneColor = z.color; }
-      });
-      state.display.nodeColor = 'zone';
-      state.display.pipeColor = 'zone';
-      nodeColorMode.value = 'zone';
-      pipeColorMode.value = 'zone';
       closeCpheeoModal();
-      renderAll();
+      runAutoZoning({ switchView: true, render: true });
     } else if (activeCpheeoTab === 'dma') {
       pushHistory();
       const dByIdx = new Map(data.dmas.map((d) => [d.index, d]));
@@ -3934,6 +4639,10 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     if (e.key === 'F5' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); runSimulation(); return; }
+    if (e.key === 'Enter') {
+      if (state.tool === 'barrier' && state.pendingBarrierPts.length >= 2) { e.preventDefault(); finishBarrierDrawing(); return; }
+      if (state.tool === 'zonePoly' && state.pendingZonePts.length >= 3) { e.preventDefault(); finishZonePolyDrawing(); return; }
+    }
     if (e.key === 'Escape') {
       if (!patternModal.classList.contains('hidden')) { closePatternModal(); return; }
       if (!geoModal.classList.contains('hidden')) { closeGeoModal(); return; }
@@ -3941,7 +4650,7 @@
       if (!renameModal.classList.contains('hidden')) { closeRenameModal(); return; }
       if (!autoSizeModal.classList.contains('hidden')) { closeAutoSizeModal(); return; }
       if (cpheeoToolsModal && !cpheeoToolsModal.classList.contains('hidden')) { closeCpheeoModal(); return; }
-      state.pendingLinkFrom = null;
+      clearPendingDrawings();
       setTool('select');
       return;
     }
@@ -3949,7 +4658,7 @@
       if (state.selected) { e.preventDefault(); deleteElement(state.selected); }
       return;
     }
-    const keyMap = { v: 'select', j: 'junction', r: 'reservoir', t: 'tank', p: 'pipe', u: 'pump', l: 'valve', x: 'delete' };
+    const keyMap = { v: 'select', j: 'junction', r: 'reservoir', t: 'tank', p: 'pipe', u: 'pump', l: 'valve', b: 'barrier', z: 'zonePoly', c: 'crossing', x: 'delete' };
     if (keyMap[e.key.toLowerCase()]) setTool(keyMap[e.key.toLowerCase()]);
   });
 
@@ -3968,7 +4677,9 @@
       nodeColorMode.value = 'glSource';
     }
     state.selected = null;
-    state.pendingLinkFrom = null;
+    clearPendingDrawings();
+    ensureZoningLayers();
+    state.lastZoningPlan = null;
     state.history = [];
     state.future = [];
     markNetworkMutated(true);

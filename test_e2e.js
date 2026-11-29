@@ -107,7 +107,7 @@ function makeEl(id, tag = 'div') {
   return el;
 }
 
-const toolBtns = ['select', 'junction', 'reservoir', 'tank', 'pipe', 'pump', 'valve', 'delete'].map((tool) => {
+const toolBtns = ['select', 'junction', 'reservoir', 'tank', 'pipe', 'pump', 'valve', 'barrier', 'zonePoly', 'crossing', 'delete'].map((tool) => {
   const b = makeEl('tool_' + tool, 'button');
   b.dataset.tool = tool;
   return b;
@@ -383,6 +383,35 @@ elements.undoBtn.dispatch('click');
   fn({ key: 'F5', target: { tagName: 'BODY' }, preventDefault() {} });
 });
 
+// Pre-Solver Auto-Zone, Barrier Line (blocks pipe), Crossing Gate (allows pipe), Zone Polygon ("घेरा")
+elements.sampleSelect.value = 'gravityLoop';
+elements.sampleSelect.dispatch('change');
+elements.autoZoneBtn.dispatch('click');
+assert.strictEqual(elements.nodeColorMode.value, 'zone', 'Auto-Zone button switches canvas to Zone mode');
+
+// Draw Barrier Line (B) across canvas & finish with dblclick
+toolBtns.find((b) => b.dataset.tool === 'barrier').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 300, clientY: 60 });
+c.dispatch('mousedown', { button: 0, clientX: 300, clientY: 420 });
+c.dispatch('dblclick', { button: 0, clientX: 300, clientY: 420, preventDefault() {} });
+
+// Draw Crossing Gate (C) across the Barrier Line
+toolBtns.find((b) => b.dataset.tool === 'crossing').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 260, clientY: 220 });
+c.dispatch('mousedown', { button: 0, clientX: 340, clientY: 220 });
+
+// Draw Zone Polygon (Z) & close with dblclick
+toolBtns.find((b) => b.dataset.tool === 'zonePoly').dispatch('click');
+c.dispatch('mousedown', { button: 0, clientX: 80, clientY: 80 });
+c.dispatch('mousedown', { button: 0, clientX: 240, clientY: 80 });
+c.dispatch('mousedown', { button: 0, clientX: 240, clientY: 360 });
+c.dispatch('mousedown', { button: 0, clientX: 80, clientY: 360 });
+c.dispatch('dblclick', { button: 0, clientX: 80, clientY: 360, preventDefault() {} });
+
+// Run Design Solver AFTER Zoning & Barriers
+elements.runBtn.dispatch('click');
+assert(!elements.statusPill.classList.contains('error'), `Pre-Solver Zoning + Barrier + Crossing + Solve failed: ${elements.statusPill.textContent}`);
+
 assert.strictEqual(alerts.length, 0, `Unexpected alerts: ${alerts.join('; ')}`);
-console.log('  [PASS] 7. Drawing (Reservoir, Tank, Pipe chain, Pump, Valve), Compute, Undo/Redo, Delete, HI/EN, Zoom/Fit & Shortcuts');
+console.log('  [PASS] 7. Drawing (Reservoir, Tank, Pipe chain, Pump, Valve, Barrier, Zone Polygon, Crossing), Auto-Zone, Compute, Undo/Redo, Delete, HI/EN, Zoom/Fit & Shortcuts');
 console.log('\nAll 7 E2E functional audit suites passed!');

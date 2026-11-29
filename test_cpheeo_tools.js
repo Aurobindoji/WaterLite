@@ -134,4 +134,71 @@ assert(tw.risingVelMs <= 1.8, `Rising main velocity must stay <= 1.8 m/s, got ${
 assert(tw.tdhM > 45 && tw.kwPerPump > 15, 'Submersible pump TDH & kW valid');
 console.log(`  [PASS] Test 6: CPHEEO Tubewell & Rising Main (${tw.workingWells}W+${tw.standbyWells}S, Ø${tw.risingDiaMm}mm V=${tw.risingVelMs.toFixed(2)}m/s, TDH=${tw.tdhM.toFixed(1)}m, ${tw.kwPerPump.toFixed(1)} kW, CWR=${tw.recommendedCwrKl} KL)`);
 
-console.log('\nAll 6 CPHEEO Engineering Tools tests passed!');
+// Test 7: Pre-Solver Barrier Line — blocks crossing pipes & splits Automatic Zoning BEFORE Solver
+const barNet = {
+  nodes: [
+    { id: 'R1', type: 'reservoir', label: 'R1', x: 50, y: 150, elevation: 100, head: 130, demand: 0 },
+    { id: 'J1', type: 'junction', label: 'J1', x: 120, y: 150, elevation: 100, demand: 5 },
+    { id: 'J2', type: 'junction', label: 'J2', x: 280, y: 150, elevation: 100, demand: 5 },
+    { id: 'J3', type: 'junction', label: 'J3', x: 360, y: 150, elevation: 100, demand: 5 }
+  ],
+  links: [
+    { id: 'P1', type: 'pipe', label: 'P1', from: 'R1', to: 'J1', length: 200, diameter: 200, roughness: 130, status: 'open' },
+    { id: 'P2', type: 'pipe', label: 'P2', from: 'J1', to: 'J2', length: 200, diameter: 200, roughness: 130, status: 'open' },
+    { id: 'P3', type: 'pipe', label: 'P3', from: 'J2', to: 'J3', length: 200, diameter: 200, roughness: 130, status: 'open' }
+  ],
+  barriers: [
+    { id: 'B1', label: 'Railway', points: [{ x: 200, y: 50 }, { x: 200, y: 250 }] }
+  ],
+  crossings: [],
+  zonePolygons: [],
+  settings: { formula: 'HW', minPressure: 15, maxVelocity: 2.5 }
+};
+// Zoning BEFORE Solver (results = null!)
+const preZone = C.computeZoningPlan({ method: 'elevation', maxElevDiff: 20 }, barNet, null);
+assert.strictEqual(preZone.zones.length, 2, `Barrier line must split flat network into 2 zones BEFORE solver, got ${preZone.zones.length}`);
+assert.strictEqual(preZone.blockedByBarrierCount, 1, 'Pipe P2 crossing barrier must be detected as blocked');
+assert(preZone.nodeZoneMap.get('J1') !== preZone.nodeZoneMap.get('J2'), 'Nodes on opposite sides of Barrier Line must be in different zones');
+// Sync barriers -> P2 closed -> Design Solver AFTER zoning respects blocked barrier!
+const syncBlocked = C.syncNetworkBarriers(barNet);
+assert.strictEqual(syncBlocked.totalBlocked, 1);
+assert.strictEqual(barNet.links[1].status, 'closed', 'Pipe P2 must be auto-closed by Barrier Line');
+assert.strictEqual(barNet.links[1].closedByBarrier, true);
+const postSolveBlocked = Solver.solveNetwork(barNet);
+assert(postSolveBlocked.ok, 'Solver runs cleanly after barrier cut');
+assert.strictEqual(postSolveBlocked.nodeResults.J2.connected, false, 'Nodes behind uncrossed barrier must not receive flow');
+console.log(`  [PASS] Test 7: Pre-Solver Barrier Line (${preZone.zones.length} auto zones BEFORE solver, ${syncBlocked.totalBlocked} pipe blocked)`);
+
+// Test 8: Pipe Crossing Gate over Barrier Line — allows pipe to pass & reopens blocked pipe!
+barNet.crossings.push({ id: 'CR1', label: 'CR-1', x1: 175, y1: 150, x2: 225, y2: 150, width: 28 });
+const evalCrossed = C.evaluateSegmentAgainstBarriers([{ x: 120, y: 150 }, { x: 280, y: 150 }], barNet.barriers, barNet.crossings, 24);
+assert.strictEqual(evalCrossed.blocked, false, 'Pipe passing through Crossing Gate must NOT be blocked');
+assert.strictEqual(evalCrossed.crossedViaGate, true, 'Pipe must be recognized as crossing via Crossing Gate');
+const evalOutsideGate = C.evaluateSegmentAgainstBarriers([{ x: 120, y: 80 }, { x: 280, y: 80 }], barNet.barriers, barNet.crossings, 24);
+assert.strictEqual(evalOutsideGate.blocked, true, 'Pipe crossing barrier away from Crossing Gate must remain BLOCKED');
+const syncCrossed = C.syncNetworkBarriers(barNet);
+assert.strictEqual(syncCrossed.totalBlocked, 0);
+assert.strictEqual(syncCrossed.totalAllowed, 1);
+assert.strictEqual(barNet.links[1].status, 'open', 'Previously barrier-blocked pipe must auto-reopen when Crossing Gate is drawn over it');
+// Zoning STILL keeps the two sides of the Barrier Line as separate zones, while Solver passes water through CR-1!
+const zoneWithGate = C.computeZoningPlan({ method: 'elevation', maxElevDiff: 20 }, barNet, null);
+assert.strictEqual(zoneWithGate.zones.length, 2, 'Barrier Line still defines the Zoning boundary even with a feeder Crossing Gate');
+const postSolveOpen = Solver.solveNetwork(barNet);
+assert(postSolveOpen.ok && postSolveOpen.nodeResults.J2.connected && postSolveOpen.nodeResults.J3.connected, 'Solver supplies J2 & J3 through Crossing Gate CR-1');
+console.log(`  [PASS] Test 8: Pipe Crossing Gate over Barrier (CR-1 reopened P2, J3 P=${postSolveOpen.nodeResults.J3.pressure.toFixed(1)}m, Zoning still respects Barrier)`);
+
+// Test 9: Manual Zone Polygon ("घेरा") turns enclosed area into a dedicated Zone!
+barNet.zonePolygons.push({
+  id: 'ZM1', label: 'ZM-1', name: 'VIP Ward', color: '#9333ea',
+  points: [{ x: 250, y: 100 }, { x: 400, y: 100 }, { x: 400, y: 200 }, { x: 250, y: 200 }]
+});
+assert.strictEqual(C.pointInPolygon(280, 150, barNet.zonePolygons[0].points), true, 'J2 inside polygon');
+assert.strictEqual(C.pointInPolygon(120, 150, barNet.zonePolygons[0].points), false, 'J1 outside polygon');
+const polyZone = C.computeZoningPlan({ method: 'elevation', maxElevDiff: 20 }, barNet, null);
+const vipZone = polyZone.zones.find((z) => z.zoneId === 'VIP Ward');
+assert(vipZone && vipZone.manual === true, 'Manual Zone Polygon must create dedicated Zone "VIP Ward"');
+assert.strictEqual(vipZone.junctionCount, 2, 'VIP Ward polygon must capture both J2 & J3');
+assert.strictEqual(polyZone.zones.length, 2, 'Nodes outside polygon remain auto-zoned cleanly');
+console.log(`  [PASS] Test 9: Manual Zone Polygon ("${vipZone.zoneId}" = ${vipZone.junctionCount} junctions, total ${polyZone.zones.length} zones)`);
+
+console.log('\nAll 9 CPHEEO Engineering Tools tests passed!');
