@@ -25,6 +25,8 @@
     pendingCrossingStart: null,
     crossingDragging: false,
     lastZoningPlan: null,
+    viewMode: 'design', // 'layout' | 'zoning' | 'design'
+    autoJoinPreview: null,
     draggingNode: null,
     dragMoved: false,
     isPanning: false,
@@ -109,6 +111,11 @@
   const autoSizeModal = document.getElementById('autoSizeModal');
   const cpheeoToolsBtn = document.getElementById('cpheeoToolsBtn');
   const cpheeoToolsModal = document.getElementById('cpheeoToolsModal');
+  const autoJoinBtn = document.getElementById('autoJoinBtn');
+  const autoJoinModal = document.getElementById('autoJoinModal');
+  const viewLayoutBtn = document.getElementById('viewLayoutBtn');
+  const viewZoningBtn = document.getElementById('viewZoningBtn');
+  const viewDesignBtn = document.getElementById('viewDesignBtn');
   const homeSplash = document.getElementById('homeSplash');
   const splashLangTrack = document.getElementById('splashLangTrack');
   const splashLangHi = document.getElementById('splashLangHi');
@@ -598,6 +605,40 @@
     if (!Array.isArray(state.network.crossings)) state.network.crossings = [];
   }
 
+  function syncViewModeButtons() {
+    if (viewLayoutBtn) viewLayoutBtn.classList.toggle('active', state.viewMode === 'layout');
+    if (viewZoningBtn) viewZoningBtn.classList.toggle('active', state.viewMode === 'zoning');
+    if (viewDesignBtn) viewDesignBtn.classList.toggle('active', state.viewMode === 'design');
+  }
+
+  function setViewMode(mode, opts = {}) {
+    const next = (mode === 'layout' || mode === 'zoning') ? mode : 'design';
+    state.viewMode = next;
+    syncViewModeButtons();
+
+    if (next === 'layout') {
+      state.display.nodeColor = 'none';
+      state.display.pipeColor = 'none';
+      if (nodeColorMode) nodeColorMode.value = 'none';
+      if (pipeColorMode) pipeColorMode.value = 'none';
+      if (!opts.silent) showHint(t('hintViewLayout'), false);
+      renderAll();
+    } else if (next === 'zoning') {
+      runAutoZoning({ switchView: true, silent: Boolean(opts.silent), render: true });
+    } else {
+      state.display.nodeColor = 'pressure';
+      state.display.pipeColor = 'velocity';
+      if (nodeColorMode) nodeColorMode.value = 'pressure';
+      if (pipeColorMode) pipeColorMode.value = 'velocity';
+      if (opts.autoSolve !== false && state.network && state.network.nodes.length > 0 && (!state.results || !state.results.ok)) {
+        runSimulation();
+      } else {
+        if (!opts.silent) showHint(t('hintViewDesign'), false);
+        renderAll();
+      }
+    }
+  }
+
   function clearPendingDrawings() {
     state.pendingLinkFrom = null;
     state.pendingBarrierPts = [];
@@ -630,6 +671,8 @@
     state.lastZoningPlan = plan;
 
     if (opts.switchView !== false) {
+      state.viewMode = 'zoning';
+      syncViewModeButtons();
       state.display.nodeColor = 'zone';
       state.display.pipeColor = 'zone';
       if (nodeColorMode) nodeColorMode.value = 'zone';
@@ -1410,9 +1453,42 @@
     drawBarrierLines(invZ);
     drawCrossingGates(invZ);
 
-    // 5. Live Interactive Drawing Previews (Barrier Line, Zone Polygon, Crossing Corridor)
+    // 5. Live Interactive Drawing Previews (Barrier Line, Zone Polygon, Crossing Corridor) + Auto-Join Preview
     drawPendingZoningPreviews(invZ);
+    drawAutoJoinPreview(invZ);
 
+    ctx.restore();
+  }
+
+  function drawAutoJoinPreview(invZ) {
+    if (!state.autoJoinPreview || !Array.isArray(state.autoJoinPreview.joins) || state.autoJoinPreview.joins.length === 0) return;
+    const joins = state.autoJoinPreview.joins;
+    ctx.save();
+    for (let i = 0; i < joins.length; i++) {
+      const j = joins[i];
+      ctx.beginPath();
+      ctx.setLineDash([7 * invZ, 4 * invZ]);
+      ctx.strokeStyle = '#0d9488';
+      ctx.lineWidth = 3.2 * invZ;
+      ctx.moveTo(j.x1, j.y1);
+      ctx.lineTo(j.x2, j.y2);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(j.x2, j.y2, 4.8 * invZ, 0, Math.PI * 2);
+      ctx.fillStyle = j.type === 't-snap' ? '#14b8a6' : '#0f766e';
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6 * invZ;
+      ctx.stroke();
+
+      if (joins.length <= 40) {
+        const mx = (j.x1 + j.x2) / 2;
+        const my = (j.y1 + j.y2) / 2;
+        drawPillLabel(mx, my - 11 * invZ, `+${Math.round(j.distMeters)}m`, '#ffffff', '#0f766e', true);
+      }
+    }
     ctx.restore();
   }
 
@@ -1444,8 +1520,10 @@
   }
 
   function drawZonePolygons(invZ) {
+    if (state.viewMode === 'layout') return;
     const polys = Array.isArray(state.network.zonePolygons) ? state.network.zonePolygons : [];
     if (polys.length === 0) return;
+    const isDesignView = state.viewMode === 'design';
     const planZones = state.lastZoningPlan && Array.isArray(state.lastZoningPlan.zones)
       ? new Map(state.lastZoningPlan.zones.filter((z) => z.polygonId).map((z) => [z.polygonId, z]))
       : null;
@@ -1463,21 +1541,24 @@
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
       ctx.closePath();
-      ctx.fillStyle = hexToRgba(col, isSelected ? 0.22 : isHovered ? 0.17 : 0.12);
+      const baseAlpha = isDesignView ? 0.04 : 0.13;
+      ctx.fillStyle = hexToRgba(col, isSelected ? 0.22 : isHovered ? 0.17 : baseAlpha);
       ctx.fill();
       ctx.setLineDash([8 * invZ, 5 * invZ]);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = (isSelected ? 3.2 : 2.2) * invZ;
+      ctx.strokeStyle = isDesignView ? hexToRgba(col, 0.55) : col;
+      ctx.lineWidth = (isSelected ? 3.2 : isDesignView ? 1.5 : 2.2) * invZ;
       ctx.lineJoin = 'round';
       ctx.stroke();
       ctx.restore();
 
-      const c = window.WaterLiteCpheeo ? window.WaterLiteCpheeo.polygonCentroid(pts) : pts[0];
-      const zStats = planZones ? planZones.get(zp.id) : null;
-      const caption = zStats
-        ? `📐 ${zp.name || zp.label} (${zStats.junctionCount} nd • Δ${fmt(zStats.glSpread, 1)}m)`
-        : `📐 ${zp.name || zp.label}`;
-      drawPillLabel(c.x, c.y, caption, '#ffffff', col, true);
+      if (!isDesignView || isSelected) {
+        const c = window.WaterLiteCpheeo ? window.WaterLiteCpheeo.polygonCentroid(pts) : pts[0];
+        const zStats = planZones ? planZones.get(zp.id) : null;
+        const caption = zStats
+          ? `📐 ${zp.name || zp.label} (${zStats.junctionCount} nd • Δ${fmt(zStats.glSpread, 1)}m)`
+          : `📐 ${zp.name || zp.label}`;
+        drawPillLabel(c.x, c.y, caption, '#ffffff', col, true);
+      }
     }
   }
 
@@ -1875,7 +1956,7 @@
       ctx.lineTo(5, -10);
       ctx.stroke();
       ctx.restore();
-    } else if (state.display.showArrows && _renderVisLinks <= 1500 && screenLen >= 14 && res && res.active && Math.abs(res.flowLps) > 1e-4) {
+    } else if (state.viewMode === 'design' && state.display.showArrows && _renderVisLinks <= 1500 && screenLen >= 14 && res && res.active && Math.abs(res.flowLps) > 1e-4) {
       // Sharp barbed directional flow arrowheads ONLY on connected pipes with actual computed flow
       // (Isolated / disconnected pipes show dashed gray style with NO flow arrow so they are unmistakable!)
       const forward = res.flowLps >= 0;
@@ -1931,7 +2012,9 @@
         const aboveText = (res && res.isSewer && res.slopeRatio)
           ? `${link.label} • Ø${link.diameter}mm ${effMat} (${res.slopeRatio})`
           : `${link.label} • Ø${link.diameter}mm ${effMat}`;
-        const belowText = res && res.active && res.isSewer
+        const belowText = state.viewMode !== 'design'
+          ? `L=${fmt(link.length, 1)}m`
+          : res && res.active && res.isSewer
           ? `Q=${fmt(Math.abs(res.flowLps), 1)} L/s • d/D=${fmt(res.depthRatio, 2)} • V=${fmt(res.velocity, 2)}`
           : res && res.active
           ? `L=${fmt(link.length, 1)}m • ${fmt(Math.abs(res.flowLps), 1)} L/s`
@@ -2078,7 +2161,11 @@
     const showNodeLbl = state.display.showLabels && (_renderVisNodes <= 65 || isSelected || isHovered || node.type !== 'junction');
     if (showNodeLbl) {
       let label = node.label;
-      if (res && res.connected) {
+      if (state.viewMode === 'layout') {
+        label = `${node.label} (GL ${fmt(node.elevation ?? 0, 1)})`;
+      } else if (state.viewMode === 'zoning') {
+        label = node.zoneId ? `${node.label} [${node.zoneId}]` : `${node.label} (GL ${fmt(node.elevation ?? 0, 1)})`;
+      } else if (res && res.connected) {
         if (res.isSewer) {
           label = `${node.label} (IL ${fmt(res.il, 1)}m)`;
         } else if (node.type === 'junction') {
@@ -3849,8 +3936,23 @@
     btn.addEventListener('click', () => setTool(btn.dataset.tool));
   });
 
-  if (autoZoneBtn) autoZoneBtn.addEventListener('click', () => runAutoZoning({ switchView: true }));
-  runBtn.addEventListener('click', runSimulation);
+  if (autoZoneBtn) autoZoneBtn.addEventListener('click', () => setViewMode('zoning'));
+  if (viewLayoutBtn) viewLayoutBtn.addEventListener('click', () => setViewMode('layout'));
+  if (viewZoningBtn) viewZoningBtn.addEventListener('click', () => setViewMode('zoning'));
+  if (viewDesignBtn) viewDesignBtn.addEventListener('click', () => setViewMode('design'));
+  runBtn.addEventListener('click', () => {
+    state.viewMode = 'design';
+    syncViewModeButtons();
+    if (state.display.nodeColor === 'none' || state.display.nodeColor === 'zone') {
+      state.display.nodeColor = 'pressure';
+      if (nodeColorMode) nodeColorMode.value = 'pressure';
+    }
+    if (state.display.pipeColor === 'none' || state.display.pipeColor === 'zone') {
+      state.display.pipeColor = 'velocity';
+      if (pipeColorMode) pipeColorMode.value = 'velocity';
+    }
+    runSimulation();
+  });
   statusPill.addEventListener('click', () => openDrawer('alerts'));
   langToggleBtn.addEventListener('click', toggleLanguage);
   splashLangHi.addEventListener('click', () => { stopSplashLangDemo(); setLanguage('hi', true); });
@@ -4590,6 +4692,131 @@
     }
   });
 
+  // =========================================================================
+  // Auto-Join Nearby Pipes Modal Controller (Default 50 m — Customizable)
+  // =========================================================================
+  function getAutoJoinOpts() {
+    return {
+      maxDistMeters: Math.max(1, Number(getElVal('autoJoinDist', 50)) || 50),
+      mode: getElVal('autoJoinMode', 'allEnds'),
+      allowTSnap: Boolean(document.getElementById('autoJoinTSnapChk') ? document.getElementById('autoJoinTSnapChk').checked : true),
+      respectBarriers: Boolean(document.getElementById('autoJoinRespectBarriersChk') ? document.getElementById('autoJoinRespectBarriersChk').checked : true)
+    };
+  }
+
+  function syncAutoJoinChips(distVal) {
+    if (!autoJoinModal || !autoJoinModal.querySelectorAll) return;
+    autoJoinModal.querySelectorAll('.autojoin-chip').forEach((chip) => {
+      chip.classList.toggle('active', Number(chip.dataset.dist) === Number(distVal));
+    });
+  }
+
+  function refreshAutoJoinPreview() {
+    if (!state.network || !window.WaterLiteCpheeo) return;
+    ensureZoningLayers();
+    const opts = getAutoJoinOpts();
+    syncAutoJoinChips(opts.maxDistMeters);
+    const prev = window.WaterLiteCpheeo.previewAutoJoinPipes(state.network, opts);
+    state.autoJoinPreview = prev;
+
+    const box = document.getElementById('autoJoinPreviewBox');
+    const applyBtn = document.getElementById('applyAutoJoinBtn');
+    const isHi = state.lang === 'hi';
+
+    if (applyBtn) applyBtn.disabled = prev.joins.length === 0;
+    if (box) {
+      if (prev.joins.length === 0) {
+        const barNote = prev.skippedByBarrier > 0
+          ? ` (${prev.skippedByBarrier} ${isHi ? 'बैरियर लाइन से रोके गए' : 'blocked by Barrier Line'})`
+          : '';
+        box.innerHTML = `<div class="alert-item ok">✓ ${isHi ? `${opts.maxDistMeters} m के भीतर कोई खुला गैप नहीं मिला` : `No open pipe gaps found within ${opts.maxDistMeters} m`}${barNote}</div>`;
+      } else {
+        const rows = prev.joins.slice(0, 60).map((j) => `
+          <tr>
+            <td>${escHtml(j.fromLabel)} → ${escHtml(j.toLabel)}</td>
+            <td><b>${fmt(j.distMeters, 1)} m</b></td>
+            <td>Ø${j.diameter} ${escHtml(j.material)}</td>
+            <td>${j.type === 't-snap' ? '<span class="cpheeo-badge ok">T-Split</span>' : '<span class="cpheeo-badge ok">Direct</span>'}</td>
+          </tr>`).join('');
+        const more = prev.joins.length > 60 ? `<div style="color:#64748b;margin-top:4px">... +${prev.joins.length - 60} more</div>` : '';
+        box.innerHTML = `
+          <div style="margin-bottom:6px;font-weight:700;color:#0f766e">
+            ${isHi
+              ? `🔗 ${prev.joins.length} पाइप जुड़ेंगे (कुल ${fmt(prev.totalLengthM, 1)} m) • T-स्नैप: ${prev.tSnapCount}${prev.skippedByBarrier > 0 ? ` • 🚧 ${prev.skippedByBarrier} बैरियर से सुरक्षित` : ''}`
+              : `🔗 ${prev.joins.length} connections (${fmt(prev.totalLengthM, 1)} m total) • T-Snaps: ${prev.tSnapCount}${prev.skippedByBarrier > 0 ? ` • 🚧 ${prev.skippedByBarrier} blocked by Barrier` : ''}`
+            }
+          </div>
+          <table class="cpheeo-table">
+            <thead><tr><th>Connection</th><th>Dist</th><th>Pipe</th><th>Type</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>${more}`;
+      }
+    }
+    renderCanvas();
+  }
+
+  function openAutoJoinModal() {
+    if (!autoJoinModal || !state.network) return;
+    autoJoinModal.classList.remove('hidden');
+    refreshAutoJoinPreview();
+  }
+
+  function closeAutoJoinModal() {
+    state.autoJoinPreview = null;
+    if (autoJoinModal) autoJoinModal.classList.add('hidden');
+    renderCanvas();
+  }
+
+  function applyAutoJoinModal() {
+    if (!state.network || !window.WaterLiteCpheeo) return;
+    if (!state.autoJoinPreview) refreshAutoJoinPreview();
+    const prev = state.autoJoinPreview;
+    if (!prev || prev.joins.length === 0) {
+      closeAutoJoinModal();
+      return;
+    }
+    pushHistory();
+    const res = window.WaterLiteCpheeo.applyAutoJoinPipes(state.network, prev);
+    state.autoJoinPreview = null;
+    if (autoJoinModal) autoJoinModal.classList.add('hidden');
+    markNetworkMutated(true);
+    invalidateResults();
+    if (state.viewMode === 'zoning') {
+      runAutoZoning({ switchView: true, silent: true, render: false });
+    }
+    const msg = state.lang === 'hi'
+      ? `🔗 ${res.addedPipes} पाइप स्वतः जुड़े (कुल ${res.totalLengthM} m${res.addedTJunctions ? `, ${res.addedTJunctions} T-जंक्शन` : ''})`
+      : `🔗 Auto-joined ${res.addedPipes} pipes (${res.totalLengthM} m${res.addedTJunctions ? `, ${res.addedTJunctions} T-junctions` : ''})`;
+    showHint(msg, false);
+    renderAll();
+  }
+
+  if (autoJoinBtn) autoJoinBtn.addEventListener('click', openAutoJoinModal);
+  const closeAutoJoinModalBtnEl = document.getElementById('closeAutoJoinModalBtn');
+  if (closeAutoJoinModalBtnEl) closeAutoJoinModalBtnEl.addEventListener('click', closeAutoJoinModal);
+  const cancelAutoJoinBtnEl = document.getElementById('cancelAutoJoinBtn');
+  if (cancelAutoJoinBtnEl) cancelAutoJoinBtnEl.addEventListener('click', closeAutoJoinModal);
+  const applyAutoJoinBtnEl = document.getElementById('applyAutoJoinBtn');
+  if (applyAutoJoinBtnEl) applyAutoJoinBtnEl.addEventListener('click', applyAutoJoinModal);
+  if (autoJoinModal) {
+    autoJoinModal.addEventListener('click', (e) => { if (e.target === autoJoinModal) closeAutoJoinModal(); });
+    if (autoJoinModal.querySelectorAll) {
+      autoJoinModal.querySelectorAll('.autojoin-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          setElVal('autoJoinDist', chip.dataset.dist);
+          refreshAutoJoinPreview();
+        });
+      });
+    }
+  }
+  ['autoJoinDist', 'autoJoinMode', 'autoJoinTSnapChk', 'autoJoinRespectBarriersChk'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('input', refreshAutoJoinPreview);
+      el.addEventListener('change', refreshAutoJoinPreview);
+    }
+  });
+
   document.getElementById('saveBtn').addEventListener('click', saveJson);
   document.getElementById('exportDxfBtn').addEventListener('click', exportDxfFile);
   document.getElementById('exportKmlBtn').addEventListener('click', exportKmlFile);
@@ -4650,6 +4877,7 @@
       if (!renameModal.classList.contains('hidden')) { closeRenameModal(); return; }
       if (!autoSizeModal.classList.contains('hidden')) { closeAutoSizeModal(); return; }
       if (cpheeoToolsModal && !cpheeoToolsModal.classList.contains('hidden')) { closeCpheeoModal(); return; }
+      if (autoJoinModal && !autoJoinModal.classList.contains('hidden')) { closeAutoJoinModal(); return; }
       clearPendingDrawings();
       setTool('select');
       return;
@@ -4658,6 +4886,10 @@
       if (state.selected) { e.preventDefault(); deleteElement(state.selected); }
       return;
     }
+    if (e.key === '1') { setViewMode('layout'); return; }
+    if (e.key === '2') { setViewMode('zoning'); return; }
+    if (e.key === '3') { setViewMode('design'); return; }
+    if (e.key.toLowerCase() === 'a') { openAutoJoinModal(); return; }
     const keyMap = { v: 'select', j: 'junction', r: 'reservoir', t: 'tank', p: 'pipe', u: 'pump', l: 'valve', b: 'barrier', z: 'zonePoly', c: 'crossing', x: 'delete' };
     if (keyMap[e.key.toLowerCase()]) setTool(keyMap[e.key.toLowerCase()]);
   });

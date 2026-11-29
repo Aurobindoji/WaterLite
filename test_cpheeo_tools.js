@@ -201,4 +201,48 @@ assert.strictEqual(vipZone.junctionCount, 2, 'VIP Ward polygon must capture both
 assert.strictEqual(polyZone.zones.length, 2, 'Nodes outside polygon remain auto-zoned cleanly');
 console.log(`  [PASS] Test 9: Manual Zone Polygon ("${vipZone.zoneId}" = ${vipZone.junctionCount} junctions, total ${polyZone.zones.length} zones)`);
 
-console.log('\nAll 9 CPHEEO Engineering Tools tests passed!');
+// Test 10 & 11: Auto-Join Nearby Pipes (50 m default + custom distance + T-Snap + Barrier protection)
+const joinNet = {
+  nodes: [
+    { id: 'R1', type: 'reservoir', label: 'R1', x: 0, y: 100, elevation: 100, head: 130, demand: 0 },
+    { id: 'J1', type: 'junction', label: 'J1', x: 100, y: 100, elevation: 100, demand: 2 },
+    // Island 2: 30m away from J1 (within 50m -> should auto-join!)
+    { id: 'J2', type: 'junction', label: 'J2', x: 130, y: 100, elevation: 100, demand: 2 },
+    { id: 'J3', type: 'junction', label: 'J3', x: 230, y: 100, elevation: 96, demand: 2 },
+    // Open stub 20m below midpoint of P2 (x=180, y=100) -> should T-Snap onto P2!
+    { id: 'J4', type: 'junction', label: 'J4', x: 180, y: 120, elevation: 98, demand: 2 },
+    // Far island 70m away from J3 -> skipped at 50m, joined at 100m!
+    { id: 'J5', type: 'junction', label: 'J5', x: 300, y: 100, elevation: 95, demand: 2 },
+    // Node 25m across a Barrier Line above J1 -> must be skipped by Barrier!
+    { id: 'J6', type: 'junction', label: 'J6', x: 100, y: 75, elevation: 100, demand: 2 }
+  ],
+  links: [
+    { id: 'P1', type: 'pipe', label: 'P1', from: 'R1', to: 'J1', length: 100, diameter: 200, material: 'DI', roughness: 130, status: 'open' },
+    { id: 'P2', type: 'pipe', label: 'P2', from: 'J2', to: 'J3', length: 100, diameter: 150, material: 'DI', roughness: 130, status: 'open' }
+  ],
+  barriers: [
+    { id: 'B1', label: 'B-1', points: [{ x: 60, y: 88 }, { x: 145, y: 88 }] }
+  ],
+  crossings: [],
+  zonePolygons: [],
+  geo: { enabled: true, mode: 'utm', metersPerCanvasPx: 1.0 },
+  settings: { formula: 'HW', gridMeters: 40, minPressure: 15, maxVelocity: 2.5 }
+};
+
+const prev50 = C.previewAutoJoinPipes(joinNet, { maxDistMeters: 50, mode: 'allEnds', allowTSnap: true, respectBarriers: true });
+assert.strictEqual(prev50.nodeToNodeCount, 1, `At 50m, only J1-J2 (30m) direct join expected, got ${prev50.nodeToNodeCount}`);
+assert.strictEqual(prev50.tSnapCount, 1, `At 50m, J4 (20m) T-snap onto P2 expected, got ${prev50.tSnapCount}`);
+assert(prev50.skippedByBarrier >= 1, 'J1-J6 (25m) across Barrier Line must be skipped');
+console.log(`  [PASS] Test 10: Auto-Join 50m Preview (${prev50.nodeToNodeCount} direct + ${prev50.tSnapCount} T-snap, ${prev50.skippedByBarrier} blocked by Barrier)`);
+
+const prev100 = C.previewAutoJoinPipes(joinNet, { maxDistMeters: 100, mode: 'allEnds', allowTSnap: true, respectBarriers: true });
+assert.strictEqual(prev100.nodeToNodeCount, 2, `At 100m, both J1-J2 (30m) and J3-J5 (70m) must join, got ${prev100.nodeToNodeCount}`);
+const applied = C.applyAutoJoinPipes(joinNet, prev100);
+assert.strictEqual(applied.addedPipes, 3, '3 connecting pipes added (2 direct + 1 T-snap)');
+assert.strictEqual(applied.addedTJunctions, 1, '1 T-junction node created on P2');
+const solvedJoined = Solver.solveNetwork(joinNet);
+assert(solvedJoined.ok && solvedJoined.nodeResults.J4.connected && solvedJoined.nodeResults.J5.connected, 'Solver supplies J4 & J5 after Auto-Join');
+assert.strictEqual(solvedJoined.nodeResults.J6.connected, false, 'J6 behind Barrier Line remains unconnected');
+console.log(`  [PASS] Test 11: Auto-Join 100m Applied & Solved (+${applied.addedPipes} pipes, +${applied.addedTJunctions} T-node, J5 P=${solvedJoined.nodeResults.J5.pressure.toFixed(1)}m)`);
+
+console.log('\nAll 11 CPHEEO Engineering Tools tests passed!');

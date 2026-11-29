@@ -412,6 +412,30 @@ c.dispatch('dblclick', { button: 0, clientX: 80, clientY: 360, preventDefault() 
 elements.runBtn.dispatch('click');
 assert(!elements.statusPill.classList.contains('error'), `Pre-Solver Zoning + Barrier + Crossing + Solve failed: ${elements.statusPill.textContent}`);
 
+// 3 View Mode Buttons: Layout, Zoning, Design
+elements.viewLayoutBtn.dispatch('click');
+assert.strictEqual(elements.nodeColorMode.value, 'none', 'Layout view sets plain nodes');
+assert.strictEqual(elements.pipeColorMode.value, 'none', 'Layout view sets plain pipes');
+assert(elements.viewLayoutBtn.classList.contains('active'), 'Layout button marked active');
+
+elements.viewZoningBtn.dispatch('click');
+assert.strictEqual(elements.nodeColorMode.value, 'zone', 'Zoning view sets zone node colors');
+assert.strictEqual(elements.pipeColorMode.value, 'zone', 'Zoning view sets zone pipe colors');
+assert(elements.viewZoningBtn.classList.contains('active'), 'Zoning button marked active');
+
+elements.viewDesignBtn.dispatch('click');
+assert.strictEqual(elements.nodeColorMode.value, 'pressure', 'Design view sets pressure node colors');
+assert.strictEqual(elements.pipeColorMode.value, 'velocity', 'Design view sets velocity pipe colors');
+assert(elements.viewDesignBtn.classList.contains('active'), 'Design button marked active');
+
+// Auto-Join Nearby Pipes Modal (default 50m -> customizable)
+elements.autoJoinBtn.dispatch('click');
+assert(!elements.autoJoinModal.classList.contains('hidden'), 'Auto-Join modal opens');
+elements.autoJoinDist.value = '100';
+elements.autoJoinDist.dispatch('input');
+elements.applyAutoJoinBtn.dispatch('click');
+assert(elements.autoJoinModal.classList.contains('hidden'), 'Auto-Join modal closes after Apply');
+
 assert.strictEqual(alerts.length, 0, `Unexpected alerts: ${alerts.join('; ')}`);
-console.log('  [PASS] 7. Drawing (Reservoir, Tank, Pipe chain, Pump, Valve, Barrier, Zone Polygon, Crossing), Auto-Zone, Compute, Undo/Redo, Delete, HI/EN, Zoom/Fit & Shortcuts');
+console.log('  [PASS] 7. Drawing (Reservoir, Tank, Pipe, Pump, Valve, Barrier, Zone Polygon, Crossing), Auto-Join, Layout/Zoning/Design Views, Compute, Undo/Redo & Shortcuts');
 console.log('\nAll 7 E2E functional audit suites passed!');

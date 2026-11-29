@@ -1318,6 +1318,477 @@
     };
   }
 
+  // =========================================================================
+  // 7. AUTO-JOIN NEARBY PIPES (CUSTOMIZABLE DISTANCE — DEFAULT 50 m)
+  // =========================================================================
+  function getMetersPerCanvasUnit(network) {
+    if (network && network.geo && Number.isFinite(network.geo.metersPerCanvasPx) && network.geo.metersPerCanvasPx > 0) {
+      return network.geo.metersPerCanvasPx;
+    }
+    const gridMeters = (network && network.settings && Number(network.settings.gridMeters)) || 50;
+    return gridMeters / 40;
+  }
+
+  function projectPointToSeg(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-12) return { x: x1, y: y1, t: 0, dist: Math.hypot(px - x1, py - y1) };
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    const sx = x1 + t * dx;
+    const sy = y1 + t * dy;
+    return { x: sx, y: sy, t, dist: Math.hypot(px - sx, py - sy) };
+  }
+
+  function makePairKey(a, b) {
+    return a < b ? `${a}|${b}` : `${b}|${a}`;
+  }
+
+  function previewAutoJoinPipes(network, opts) {
+    const o = opts || {};
+    const maxDistMeters = Math.max(1, num(o.maxDistMeters, 50));
+    const mode = o.mode === 'islands' ? 'islands' : 'allEnds';
+    const allowTSnap = o.allowTSnap !== false;
+    const respectBarriers = o.respectBarriers !== false;
+
+    const nodes = (network && Array.isArray(network.nodes)) ? network.nodes : [];
+    const links = (network && Array.isArray(network.links)) ? network.links : [];
+    const barriers = (network && Array.isArray(network.barriers)) ? network.barriers : [];
+    const crossings = (network && Array.isArray(network.crossings)) ? network.crossings : [];
+
+    const mPerPx = getMetersPerCanvasUnit(network);
+    const maxDistPx = maxDistMeters / Math.max(mPerPx, 1e-6);
+
+    if (nodes.length < 2) {
+      return {
+        maxDistMeters, mode, allowTSnap, respectBarriers, mPerPx,
+        joins: [], skippedByBarrier: 0, totalLengthM: 0, nodeToNodeCount: 0, tSnapCount: 0
+      };
+    }
+
+    const nodeById = new Map();
+    const deg = new Map();
+    const adj = new Map();
+    const parent = new Map();
+    const incidentPipe = new Map();
+
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      nodeById.set(n.id, n);
+      deg.set(n.id, 0);
+      adj.set(n.id, new Set());
+      parent.set(n.id, n.id);
+    }
+
+    const find = (id) => {
+      let r = id;
+      while (parent.get(r) !== r) r = parent.get(r);
+      let c = id;
+      while (parent.get(c) !== r) {
+        const nxt = parent.get(c);
+        parent.set(c, r);
+        c = nxt;
+      }
+      return r;
+    };
+    const union = (a, b) => {
+      const ra = find(a), rb = find(b);
+      if (ra !== rb) parent.set(ra, rb);
+    };
+
+    const existingPairs = new Set();
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (!nodeById.has(l.from) || !nodeById.has(l.to)) continue;
+      existingPairs.add(makePairKey(l.from, l.to));
+      deg.set(l.from, (deg.get(l.from) || 0) + 1);
+      deg.set(l.to, (deg.get(l.to) || 0) + 1);
+      adj.get(l.from).add(l.to);
+      adj.get(l.to).add(l.from);
+      if (l.status !== 'closed' && !l.barrierBlocked) union(l.from, l.to);
+      if (l.type === 'pipe') {
+        if (!incidentPipe.has(l.from)) incidentPipe.set(l.from, l);
+        if (!incidentPipe.has(l.to)) incidentPipe.set(l.to, l);
+      }
+    }
+
+    const inheritSpec = (idA, idB) => {
+      const p = incidentPipe.get(idA) || incidentPipe.get(idB);
+      return {
+        diameter: p ? num(p.diameter, 150) : 150,
+        material: (p && p.material) ? p.material : 'DI',
+        roughness: p ? num(p.roughness, 130) : 130,
+        roughnessDW: p ? num(p.roughnessDW, 0.1) : 0.1
+      };
+    };
+
+    // O(N) Spatial Hash Grid for nodes
+    const cellSize = Math.max(1, maxDistPx);
+    const grid = new Map();
+    const cellKey = (cx, cy) => `${cx},${cy}`;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const cx = Math.floor(n.x / cellSize);
+      const cy = Math.floor(n.y / cellSize);
+      const k = cellKey(cx, cy);
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(n);
+    }
+
+    // Phase 1 & 2 Unified: Gather BOTH Node-to-Node AND T-Snap candidates, then greedily apply SHORTEST first!
+    // (So a 20m perpendicular T-snap onto a pipe ALWAYS beats a 54m diagonal to a far junction!)
+    const candidates = [];
+    const seenCand = new Set();
+    let skippedByBarrier = 0;
+
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i];
+      const dA = deg.get(a.id) || 0;
+      const cx = Math.floor(a.x / cellSize);
+      const cy = Math.floor(a.y / cellSize);
+
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          const bucket = grid.get(cellKey(cx + ox, cy + oy));
+          if (!bucket) continue;
+          for (let j = 0; j < bucket.length; j++) {
+            const b = bucket[j];
+            if (a.id === b.id) continue;
+            const pk = makePairKey(a.id, b.id);
+            if (existingPairs.has(pk) || seenCand.has(pk)) continue;
+            seenCand.add(pk);
+
+            const dPx = Math.hypot(b.x - a.x, b.y - a.y);
+            if (dPx > maxDistPx || dPx < 1e-3) continue;
+
+            const dB = deg.get(b.id) || 0;
+            const diffComp = find(a.id) !== find(b.id);
+            if (mode === 'islands' && !diffComp) continue;
+            if (mode === 'allEnds' && !diffComp && dA > 1 && dB > 1) continue;
+
+            // Avoid creating a short-circuit chord across a 2-hop bend on the same branch
+            if (!diffComp) {
+              let sharesNeighbor = false;
+              const adjA = adj.get(a.id);
+              const adjB = adj.get(b.id);
+              if (adjA && adjB) {
+                for (const nb of adjA) {
+                  if (adjB.has(nb)) { sharesNeighbor = true; break; }
+                }
+              }
+              if (sharesNeighbor) continue;
+            }
+
+            if (respectBarriers && barriers.length > 0) {
+              const ev = evaluateSegmentAgainstBarriers([{ x: a.x, y: a.y }, { x: b.x, y: b.y }], barriers, crossings, 24);
+              if (ev.blocked) {
+                skippedByBarrier++;
+                continue;
+              }
+            }
+
+            candidates.push({ kind: 'node-to-node', a, b, dPx, distMeters: dPx * mPerPx });
+          }
+        }
+      }
+    }
+
+    if (allowTSnap) {
+      const pipeLinks = links.filter((l) => l.type === 'pipe' && l.status !== 'closed' && !l.barrierBlocked);
+      const pipeGrid = new Map();
+      for (let i = 0; i < pipeLinks.length; i++) {
+        const l = pipeLinks[i];
+        const a = nodeById.get(l.from), b = nodeById.get(l.to);
+        if (!a || !b) continue;
+        const minCx = Math.floor(Math.min(a.x, b.x) / cellSize);
+        const maxCx = Math.floor(Math.max(a.x, b.x) / cellSize);
+        const minCy = Math.floor(Math.min(a.y, b.y) / cellSize);
+        const maxCy = Math.floor(Math.max(a.y, b.y) / cellSize);
+        if ((maxCx - minCx + 1) * (maxCy - minCy + 1) > 400) continue;
+        for (let cx = minCx; cx <= maxCx; cx++) {
+          for (let cy = minCy; cy <= maxCy; cy++) {
+            const k = cellKey(cx, cy);
+            if (!pipeGrid.has(k)) pipeGrid.set(k, []);
+            pipeGrid.get(k).push({ link: l, a, b });
+          }
+        }
+      }
+
+      for (let i = 0; i < nodes.length; i++) {
+        const nd = nodes[i];
+        if ((deg.get(nd.id) || 0) > 1) continue;
+        const cx = Math.floor(nd.x / cellSize);
+        const cy = Math.floor(nd.y / cellSize);
+        const testedLinks = new Set();
+
+        for (let ox = -1; ox <= 1; ox++) {
+          for (let oy = -1; oy <= 1; oy++) {
+            const bucket = pipeGrid.get(cellKey(cx + ox, cy + oy));
+            if (!bucket) continue;
+            for (let j = 0; j < bucket.length; j++) {
+              const item = bucket[j];
+              const l = item.link;
+              if (testedLinks.has(l.id)) continue;
+              testedLinks.add(l.id);
+              if (l.from === nd.id || l.to === nd.id) continue;
+              if (mode === 'islands' && find(nd.id) === find(l.from)) continue;
+
+              const proj = projectPointToSeg(nd.x, nd.y, item.a.x, item.a.y, item.b.x, item.b.y);
+              if (proj.t <= 0.06 || proj.t >= 0.94) continue;
+              if (proj.dist > maxDistPx || proj.dist < 1e-3) continue;
+
+              if (respectBarriers && barriers.length > 0) {
+                const ev = evaluateSegmentAgainstBarriers([{ x: nd.x, y: nd.y }, { x: proj.x, y: proj.y }], barriers, crossings, 24);
+                if (ev.blocked) {
+                  skippedByBarrier++;
+                  continue;
+                }
+              }
+
+              const snapElev = num(item.a.elevation, 100) + proj.t * (num(item.b.elevation, 100) - num(item.a.elevation, 100));
+              candidates.push({
+                kind: 't-snap',
+                a: nd,
+                link: l,
+                proj,
+                snapElev,
+                dPx: proj.dist,
+                distMeters: proj.dist * mPerPx
+              });
+            }
+          }
+        }
+      }
+    }
+
+    // Strict shortest-distance Kruskal order (perpendicular T-snap at 20m beats diagonal node at 54m!)
+    candidates.sort((u, v) => u.dPx - v.dPx);
+
+    const joins = [];
+    const connectedOnce = new Set();
+
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (c.kind === 't-snap') {
+        const dA = deg.get(c.a.id) || 0;
+        const diffNow = find(c.a.id) !== find(c.link.from);
+        if (mode === 'islands' && !diffNow) continue;
+        if (!diffNow && (dA > 1 || connectedOnce.has(c.a.id))) continue;
+        if (connectedOnce.has(c.a.id) && dA >= 1 && !diffNow) continue;
+
+        const spec = inheritSpec(c.a.id, c.link.from);
+        joins.push({
+          type: 't-snap',
+          fromId: c.a.id,
+          fromLabel: c.a.label || c.a.id,
+          toId: null,
+          toLabel: `${c.link.label || c.link.id} (T-Split)`,
+          targetLinkId: c.link.id,
+          targetLinkLabel: c.link.label || c.link.id,
+          t: c.proj.t,
+          x1: c.a.x,
+          y1: c.a.y,
+          x2: c.proj.x,
+          y2: c.proj.y,
+          snapX: c.proj.x,
+          snapY: c.proj.y,
+          snapElev: Number(c.snapElev.toFixed(2)),
+          distMeters: c.distMeters,
+          diameter: num(c.link.diameter, spec.diameter),
+          material: c.link.material || spec.material,
+          roughness: num(c.link.roughness, spec.roughness),
+          roughnessDW: num(c.link.roughnessDW, spec.roughnessDW)
+        });
+        union(c.a.id, c.link.from);
+        deg.set(c.a.id, dA + 1);
+        connectedOnce.add(c.a.id);
+      } else {
+        const diffNow = find(c.a.id) !== find(c.b.id);
+        const dA = deg.get(c.a.id) || 0;
+        const dB = deg.get(c.b.id) || 0;
+        const pk = makePairKey(c.a.id, c.b.id);
+        if (existingPairs.has(pk)) continue;
+        if (mode === 'islands' && !diffNow) continue;
+        if (!diffNow && dA > 1 && dB > 1) continue;
+        if (!diffNow && (connectedOnce.has(c.a.id) || connectedOnce.has(c.b.id))) continue;
+
+        const spec = inheritSpec(c.a.id, c.b.id);
+        joins.push({
+          type: 'node-to-node',
+          fromId: c.a.id,
+          fromLabel: c.a.label || c.a.id,
+          toId: c.b.id,
+          toLabel: c.b.label || c.b.id,
+          x1: c.a.x,
+          y1: c.a.y,
+          x2: c.b.x,
+          y2: c.b.y,
+          distMeters: c.distMeters,
+          diameter: spec.diameter,
+          material: spec.material,
+          roughness: spec.roughness,
+          roughnessDW: spec.roughnessDW
+        });
+        union(c.a.id, c.b.id);
+        deg.set(c.a.id, dA + 1);
+        deg.set(c.b.id, dB + 1);
+        existingPairs.add(pk);
+        connectedOnce.add(c.a.id);
+        connectedOnce.add(c.b.id);
+      }
+    }
+
+    const totalLengthM = joins.reduce((s, j) => s + j.distMeters, 0);
+    const nodeToNodeCount = joins.filter((j) => j.type === 'node-to-node').length;
+    const tSnapCount = joins.filter((j) => j.type === 't-snap').length;
+
+    return {
+      maxDistMeters,
+      mode,
+      allowTSnap,
+      respectBarriers,
+      mPerPx,
+      joins,
+      skippedByBarrier,
+      totalLengthM,
+      nodeToNodeCount,
+      tSnapCount
+    };
+  }
+
+  function nextUniqueId(prefix, list) {
+    const used = new Set(list.map((it) => it.id));
+    let n = list.length + 1;
+    while (used.has(`${prefix}${n}`)) n++;
+    return { id: `${prefix}${n}`, label: `${prefix}-${n}` };
+  }
+
+  function applyAutoJoinPipes(network, preview) {
+    if (!network || !preview || !Array.isArray(preview.joins) || preview.joins.length === 0) {
+      return { addedPipes: 0, addedTJunctions: 0, totalLengthM: 0 };
+    }
+    let addedPipes = 0;
+    let addedTJunctions = 0;
+    let totalLengthM = 0;
+
+    // 1. Apply all node-to-node joins
+    const tSnapsByLink = new Map();
+    for (let i = 0; i < preview.joins.length; i++) {
+      const j = preview.joins[i];
+      if (j.type === 't-snap') {
+        if (!tSnapsByLink.has(j.targetLinkId)) tSnapsByLink.set(j.targetLinkId, []);
+        tSnapsByLink.get(j.targetLinkId).push(j);
+        continue;
+      }
+      const ids = nextUniqueId('P', network.links);
+      const lenM = Math.max(1, Math.round(j.distMeters));
+      network.links.push({
+        id: ids.id,
+        type: 'pipe',
+        label: ids.label,
+        from: j.fromId,
+        to: j.toId,
+        length: lenM,
+        diameter: j.diameter,
+        material: j.material,
+        roughness: j.roughness,
+        roughnessDW: j.roughnessDW,
+        status: 'open',
+        autoJoined: true
+      });
+      addedPipes++;
+      totalLengthM += lenM;
+    }
+
+    // 2. Apply all T-Snap splits (sorted by t along each target pipe!)
+    tSnapsByLink.forEach((snaps, linkId) => {
+      const idx = network.links.findIndex((l) => l.id === linkId);
+      if (idx < 0) return;
+      const orig = network.links[idx];
+      const origLen = Math.max(2, num(orig.length, 100));
+      snaps.sort((u, v) => u.t - v.t);
+
+      // Remove original link and rebuild split chain
+      network.links.splice(idx, 1);
+      let prevNodeId = orig.from;
+      let prevT = 0;
+
+      for (let k = 0; k < snaps.length; k++) {
+        const sp = snaps[k];
+        const tIds = nextUniqueId('JT', network.nodes);
+        const tNode = {
+          id: tIds.id,
+          type: 'junction',
+          label: tIds.label,
+          x: Math.round(sp.snapX * 10) / 10,
+          y: Math.round(sp.snapY * 10) / 10,
+          elevation: sp.snapElev,
+          demand: 0
+        };
+        network.nodes.push(tNode);
+        addedTJunctions++;
+
+        // Segment of original pipe up to T-node
+        const segIds = nextUniqueId('P', network.links);
+        network.links.push({
+          id: segIds.id,
+          type: 'pipe',
+          label: k === 0 ? orig.label : segIds.label,
+          from: prevNodeId,
+          to: tNode.id,
+          length: Math.max(1, Math.round(origLen * Math.max(0.02, sp.t - prevT))),
+          diameter: orig.diameter,
+          material: orig.material || 'DI',
+          roughness: num(orig.roughness, 130),
+          roughnessDW: num(orig.roughnessDW, 0.1),
+          status: orig.status || 'open'
+        });
+
+        // Connecting branch pipe from endpoint to T-node
+        const connIds = nextUniqueId('P', network.links);
+        const connLen = Math.max(1, Math.round(sp.distMeters));
+        network.links.push({
+          id: connIds.id,
+          type: 'pipe',
+          label: connIds.label,
+          from: sp.fromId,
+          to: tNode.id,
+          length: connLen,
+          diameter: sp.diameter,
+          material: sp.material,
+          roughness: sp.roughness,
+          roughnessDW: sp.roughnessDW,
+          status: 'open',
+          autoJoined: true
+        });
+        addedPipes++;
+        totalLengthM += connLen;
+
+        prevNodeId = tNode.id;
+        prevT = sp.t;
+      }
+
+      // Final tail segment of original pipe to orig.to
+      const tailIds = nextUniqueId('P', network.links);
+      network.links.push({
+        id: tailIds.id,
+        type: 'pipe',
+        label: tailIds.label,
+        from: prevNodeId,
+        to: orig.to,
+        length: Math.max(1, Math.round(origLen * Math.max(0.02, 1 - prevT))),
+        diameter: orig.diameter,
+        material: orig.material || 'DI',
+        roughness: num(orig.roughness, 130),
+        roughnessDW: num(orig.roughnessDW, 0.1),
+        status: orig.status || 'open'
+      });
+    });
+
+    syncNetworkBarriers(network);
+    return { addedPipes, addedTJunctions, totalLengthM };
+  }
+
   return {
     CITY_PRESETS,
     ZONE_PALETTE,
@@ -1329,6 +1800,9 @@
     getLinkWorldPoints,
     evaluateSegmentAgainstBarriers,
     syncNetworkBarriers,
+    getMetersPerCanvasUnit,
+    previewAutoJoinPipes,
+    applyAutoJoinPipes,
     summarizeNetworkMetrics,
     computeDesignAndAudit,
     computeZoningPlan,

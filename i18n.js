@@ -483,7 +483,23 @@ window.WaterLiteI18n = {
     zoneNameLbl: 'ज़ोन का नाम',
     zoneColorLbl: 'ज़ोन का रंग',
     crossingWidthLbl: 'क्रॉसिंग चौड़ाई (px)',
-    crossedPipesCount: 'पार किए गए पाइप'
+    crossedPipesCount: 'पार किए गए पाइप',
+    toolAutoJoin: 'जोड़ें',
+    viewLayout: 'लेआउट',
+    viewZoning: 'ज़ोनिंग',
+    viewDesign: 'डिज़ाइन',
+    hintViewLayout: '📐 लेआउट व्यू — स्वच्छ पाइप ज्यामिति, लंबाई व व्यास (ऑटो-जॉइन व ड्राइंग हेतु)',
+    hintViewDesign: '⚙️ डिज़ाइन व्यू — हाइड्रोलिक दाब (m), वेग (m/s) और प्रवाह तीर',
+    autoJoinTitle: '🔗 निकटतम पाइप स्वतः जोड़ें (Auto-Join)',
+    autoJoinMaxDist: 'अधिकतम जोड़ दूरी (मीटर)',
+    autoJoinModeLbl: 'जोड़ने का प्रकार',
+    autoJoinModeAll: 'सभी खुले सिरे व गैप जोड़ें',
+    autoJoinModeIslands: 'केवल टूटे अलग हिस्से जोड़ें',
+    autoJoinQuickDist: 'त्वरित विकल्प:',
+    autoJoinTSnap: 'पाइप बॉडी पर T-जंक्शन स्नैप करें',
+    autoJoinRespectBarriers: 'बैरियर लाइन का सम्मान करें (पार न करें)',
+    autoJoinApplyBtn: 'पाइप जोड़ें',
+    cancel: 'रद्द करें'
   },
 
   en: {
@@ -955,6 +971,22 @@ window.WaterLiteI18n = {
     zoneNameLbl: 'Zone Name',
     zoneColorLbl: 'Zone Color',
     crossingWidthLbl: 'Corridor Width (px)',
-    crossedPipesCount: 'Pipes Crossing Here'
+    crossedPipesCount: 'Pipes Crossing Here',
+    toolAutoJoin: 'Auto-Join',
+    viewLayout: 'Layout',
+    viewZoning: 'Zoning',
+    viewDesign: 'Design',
+    hintViewLayout: '📐 Layout View — Clean pipe geometry, lengths & diameters (for drafting & Auto-Join)',
+    hintViewDesign: '⚙️ Design View — Hydraulic pressures (m), velocities (m/s) & flow arrows',
+    autoJoinTitle: '🔗 Auto-Join Nearby Pipes',
+    autoJoinMaxDist: 'Max Join Distance (meters)',
+    autoJoinModeLbl: 'Join Mode',
+    autoJoinModeAll: 'Join All Open Ends & Gaps',
+    autoJoinModeIslands: 'Bridge Disconnected Islands Only',
+    autoJoinQuickDist: 'Quick presets:',
+    autoJoinTSnap: 'Snap T-Junction onto nearby pipe body',
+    autoJoinRespectBarriers: 'Respect Barrier Lines (never cross)',
+    autoJoinApplyBtn: 'Join Pipes',
+    cancel: 'Cancel'
   }
 };

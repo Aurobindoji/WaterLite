@@ -254,6 +254,16 @@
         <span data-i18n="toolCrossing">क्रॉसिंग</span>
       </button>
 
+      <button id="autoJoinBtn" class="tool-btn autojoin" title="Auto-Join Nearby Pipes (default 50 m — customizable) (A)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2.1">
+          <circle cx="5" cy="12" r="2.8" fill="#ccfbf1"/>
+          <circle cx="19" cy="12" r="2.8" fill="#ccfbf1"/>
+          <line x1="8" y1="12" x2="16" y2="12" stroke-dasharray="2.5 2"/>
+          <path d="M12 6v3M12 15v3" stroke-linecap="round"/>
+        </svg>
+        <span data-i18n="toolAutoJoin">जोड़ें</span>
+      </button>
+
       <div class="rail-sep"></div>
 
       <button class="tool-btn danger" data-tool="delete" title="Delete (X)">
@@ -286,6 +296,12 @@
 
         <!-- Floating Map Display Strip -->
         <div class="map-controls">
+          <div id="viewModeBar" class="view-mode-group" role="group" aria-label="Workspace Views">
+            <button type="button" id="viewLayoutBtn" class="view-mode-btn" data-view="layout" data-i18n="viewLayout" title="Layout View — Clean pipe network geometry (1)">लेआउट</button>
+            <button type="button" id="viewZoningBtn" class="view-mode-btn" data-view="zoning" data-i18n="viewZoning" title="Zoning View — Zones, Barrier Lines &amp; Crossings (2)">ज़ोनिंग</button>
+            <button type="button" id="viewDesignBtn" class="view-mode-btn active" data-view="design" data-i18n="viewDesign" title="Design View — Hydraulic Pressures, Velocities &amp; Flow Arrows (3)">डिज़ाइन</button>
+          </div>
+          <span class="mc-sep"></span>
           <label>
             <span data-i18n="nodes">नोड्स</span>
             <select id="nodeColorMode">
@@ -1059,6 +1075,57 @@
           <button id="closeCpheeoBtn" class="btn-ghost" data-i18n="close">बंद करें</button>
           <button id="cpheeoApplyBtn" class="btn-primary" data-i18n="cpApplyAction">नेटवर्क पर लागू करें</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auto-Join Nearby Pipes Modal (Default 50 m — Customizable) -->
+  <div id="autoJoinModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card autojoin-modal-card">
+      <div class="modal-header">
+        <strong data-i18n="autoJoinTitle">🔗 निकटतम पाइप स्वतः जोड़ें (Auto-Join)</strong>
+        <button id="closeAutoJoinModalBtn" class="icon-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="geo-grid-2">
+          <label>
+            <span data-i18n="autoJoinMaxDist">अधिकतम जोड़ दूरी (मीटर)</span>
+            <input id="autoJoinDist" type="number" min="1" max="5000" step="5" value="50" />
+          </label>
+          <label>
+            <span data-i18n="autoJoinModeLbl">जोड़ने का प्रकार</span>
+            <select id="autoJoinMode">
+              <option value="allEnds" data-i18n="autoJoinModeAll">सभी खुले सिरे व गैप जोड़ें</option>
+              <option value="islands" data-i18n="autoJoinModeIslands">केवल टूटे अलग हिस्से जोड़ें</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="autojoin-presets">
+          <span class="autojoin-preset-lbl" data-i18n="autoJoinQuickDist">त्वरित विकल्प:</span>
+          <button type="button" class="autojoin-chip" data-dist="10">10 m</button>
+          <button type="button" class="autojoin-chip" data-dist="25">25 m</button>
+          <button type="button" class="autojoin-chip active" data-dist="50">50 m</button>
+          <button type="button" class="autojoin-chip" data-dist="100">100 m</button>
+          <button type="button" class="autojoin-chip" data-dist="200">200 m</button>
+        </div>
+
+        <div class="autojoin-checks">
+          <label class="check-pill">
+            <input type="checkbox" id="autoJoinTSnapChk" checked />
+            <span data-i18n="autoJoinTSnap">पाइप बॉडी पर T-जंक्शन स्नैप करें</span>
+          </label>
+          <label class="check-pill">
+            <input type="checkbox" id="autoJoinRespectBarriersChk" checked />
+            <span data-i18n="autoJoinRespectBarriers">बैरियर लाइन का सम्मान करें (पार न करें)</span>
+          </label>
+        </div>
+
+        <div id="autoJoinPreviewBox" class="autojoin-preview-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="cancelAutoJoinBtn" class="btn-ghost" data-i18n="cancel">रद्द करें</button>
+        <button id="applyAutoJoinBtn" class="btn-primary" data-i18n="autoJoinApplyBtn">पाइप जोड़ें</button>
       </div>
     </div>
   </div>
