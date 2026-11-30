@@ -195,7 +195,12 @@
 
     // 5. Pipes / Conduits + Arrows + Labels (Smart Batched LOD for 10k-50k networks!)
     const res = st.results;
-    const satHalo = st.display.bgMap === 'esri_sat' || st.display.bgMap === 'gmap_sat' || st.display.bgMap === 'gmap_hybrid';
+    const bgId = st.display.bgMap || 'none';
+    const satHalo = bgId === 'esri_sat' || bgId === 'gmap_sat' || bgId === 'gmap_hybrid';
+    const lightBasemap = bgId === 'osm' || bgId === 'carto' || bgId === 'opentopo' || bgId === 'gmap_road';
+    const useLightText = satHalo || (!lightBasemap && isDark);
+    const labelTextCol = useLightText ? '#f8fafc' : '#0f172a';
+    const labelHaloCol = useLightText ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.88)';
     const denseNet = vis.links.length > 600;
     const multiLinks = st.multiSelectedLinks || new Set();
 
@@ -294,9 +299,13 @@
           c.restore();
         }
         if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
-          c.fillStyle = isDark || satHalo ? '#f8fafc' : '#0f172a';
-          c.font = '10px Segoe UI';
+          c.font = '600 10px Segoe UI';
           const txt = `${l.label} Ø${l.diameter || 150}${lr && lr.velocity != null ? ` • ${lr.velocity.toFixed(1)}m/s` : ''}`;
+          if (bgId !== 'none') {
+            c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
+            c.strokeText(txt, mx + 4, my - 4);
+          }
+          c.fillStyle = labelTextCol;
           c.fillText(txt, mx + 4, my - 4);
         }
       }
@@ -336,10 +345,15 @@
       }
 
       if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.4 && vis.nodes.length < 400))) {
-        c.fillStyle = isDark || satHalo ? '#f8fafc' : '#0f172a';
-        c.font = n.type === 'junction' ? '10px Segoe UI' : 'bold 11px Segoe UI';
+        c.font = n.type === 'junction' ? '600 10px Segoe UI' : 'bold 11px Segoe UI';
         const pTxt = !isSewer && nr && nr.pressure != null ? ` (${nr.pressure.toFixed(1)}m)` : (isSewer && n.il != null ? ` IL:${n.il.toFixed(1)}` : '');
-        c.fillText(`${n.label}${pTxt}`, p.x + 8, p.y - 6);
+        const lblTxt = `${n.label}${pTxt}`;
+        if (bgId !== 'none') {
+          c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
+          c.strokeText(lblTxt, p.x + 8, p.y - 6);
+        }
+        c.fillStyle = labelTextCol;
+        c.fillText(lblTxt, p.x + 8, p.y - 6);
       }
     }
 

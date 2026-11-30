@@ -401,6 +401,7 @@
 
     updateLegend();
     updateSelectionBar();
+    updateCoordsReadout();
     ensureAntsLoop();
   }
 

@@ -255,18 +255,21 @@
       // Automatically step zoom down if viewport would require too many tiles (never goes blank!)
       let tA, tB, tx0, tx1, ty0, ty1;
       while (true) {
+        const nPow = Math.pow(2, z);
         tA = Geo.mercatorToTileXY(minMx, maxMy, z);
         tB = Geo.mercatorToTileXY(maxMx, minMy, z);
-        tx0 = Math.min(tA.x, tB.x);
-        tx1 = Math.max(tA.x, tB.x);
-        ty0 = Math.min(tA.y, tB.y);
-        ty1 = Math.max(tA.y, tB.y);
-        if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 64 || z <= 2) break;
+        tx0 = Math.max(0, Math.min(tA.x, tB.x) - 1);
+        tx1 = Math.min(nPow - 1, Math.max(tA.x, tB.x) + 1);
+        ty0 = Math.max(0, Math.min(tA.y, tB.y) - 1);
+        ty1 = Math.min(nPow - 1, Math.max(tA.y, tB.y) + 1);
+        if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) <= 81 || z <= 2) break;
         z--;
       }
 
       targetCtx.save();
-      targetCtx.globalAlpha = st.display.mapOpacity ?? 0.85;
+      // ALWAYS draw tiles at full alpha = 1.0 so tiny sub-pixel overlaps NEVER create bright/dark seams!
+      targetCtx.globalAlpha = 1.0;
+      targetCtx.imageSmoothingEnabled = true;
       let drawnCount = 0;
       for (let tx = tx0; tx <= tx1; tx++) {
         for (let ty = ty0; ty <= ty1; ty++) {
@@ -280,23 +283,54 @@
           if (entry && entry.img && entry.img.complete && entry.img.naturalWidth > 0) {
             entry.ts = Date.now();
             const tb = Geo.tileBoundsMercator(tx, ty, z);
+            // Project 3 corners (TL, TR, BL) so UTM grid convergence (~0.85° in India)
+            // & 2-point georef rotations render as an exact seamless mosaic with ZERO gaps or grid lines!
             const cTL = Geo.mercatorToCanvas(tb.minX, tb.maxY, geo);
-            const cBR = Geo.mercatorToCanvas(tb.maxX, tb.minY, geo);
-            if (!cTL || !cBR) continue;
+            const cTR = Geo.mercatorToCanvas(tb.maxX, tb.maxY, geo);
+            const cBL = Geo.mercatorToCanvas(tb.minX, tb.minY, geo);
+            if (!cTL || !cTR || !cBL) continue;
             const pTL = worldToScreen(cTL.x, cTL.y);
-            const pBR = worldToScreen(cBR.x, cBR.y);
-            const rx = Math.min(pTL.x, pBR.x);
-            const ry = Math.min(pTL.y, pBR.y);
-            const rw = Math.abs(pBR.x - pTL.x) + 0.8;
-            const rh = Math.abs(pBR.y - pTL.y) + 0.8;
-            if (rw > 0.5 && rh > 0.5) {
-              targetCtx.drawImage(entry.img, rx, ry, rw, rh);
-              drawnCount++;
-            }
+            const pTR = worldToScreen(cTR.x, cTR.y);
+            const pBL = worldToScreen(cBL.x, cBL.y);
+
+            const iw = entry.img.naturalWidth || 256;
+            const ih = entry.img.naturalHeight || 256;
+            const ux = pTR.x - pTL.x, uy = pTR.y - pTL.y;
+            const vx = pBL.x - pTL.x, vy = pBL.y - pTL.y;
+            const lenU = Math.hypot(ux, uy), lenV = Math.hypot(vx, vy);
+            if (lenU < 0.5 || lenV < 0.5) continue;
+
+            // 0.6 screen-px bleed in tile-local space prevents anti-aliased hairline cracks between rotated tiles
+            const bleedU = (0.6 / lenU) * iw;
+            const bleedV = (0.6 / lenV) * ih;
+
+            targetCtx.save();
+            targetCtx.transform(ux / iw, uy / iw, vx / ih, vy / ih, pTL.x, pTL.y);
+            targetCtx.drawImage(
+              entry.img,
+              -bleedU * 0.5,
+              -bleedV * 0.5,
+              iw + bleedU,
+              ih + bleedV
+            );
+            targetCtx.restore();
+            drawnCount++;
           }
         }
       }
       targetCtx.restore();
+
+      // Apply uniform opacity dimming ONCE over the entire stitched map (never per-tile!)
+      const op = st.display.mapOpacity ?? 0.88;
+      if (drawnCount > 0 && op < 0.99) {
+        targetCtx.save();
+        targetCtx.fillStyle = st.theme === 'dark'
+          ? `rgba(15, 23, 42, ${(1 - op).toFixed(2)})`
+          : `rgba(248, 250, 252, ${(1 - op).toFixed(2)})`;
+        targetCtx.fillRect(0, 0, w, h);
+        targetCtx.restore();
+      }
+
       lastTileStatus = `${bm ? bm.name : bg} • Z${z}${drawnCount ? ` (${drawnCount} tiles)` : (activeTileLoads ? ' loading…' : '')}`;
     } catch (err) {
       // Never allow basemap errors to break CAD rendering or zoom!

@@ -1188,12 +1188,18 @@
 /* v3.0 Instant Splash Reveal, Fixed Width, Theme Toggle & Full Light/Dark Support for Welcome + DXF Studio */
 #homeSplash.splash-ready .splash-reveal-body { opacity: 1 !important; max-height: 900px !important; transform: none !important; }
 .splash-card { width: 680px; max-width: 95vw; }
+.splash-brand { padding-right: 108px; }
 .splash-theme-btn {
-  position: absolute; top: 18px; right: 20px;
-  border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a;
-  border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+  position: absolute; top: 20px; right: 22px; z-index: 20;
+  border: 1.5px solid #cbd5e1; background: #f8fafc; color: #0f172a;
+  border-radius: 9px; padding: 7px 13px; min-height: 32px;
+  font-size: 12px; font-weight: 700; line-height: 1;
+  display: inline-flex; align-items: center; gap: 5px;
+  cursor: pointer; pointer-events: auto;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
 }
-.splash-theme-btn:hover { border-color: #0284c7; background: #e0f2fe; }
+.splash-theme-btn:hover { border-color: #0284c7; background: #e0f2fe; transform: translateY(-1px); }
+.splash-theme-btn:active { transform: translateY(0); }
 
 body[data-theme="dark"] .splash-overlay {
   background: radial-gradient(circle at 22% 18%, #0f172a 0%, #0b1120 55%, #020617 100%);
@@ -1214,7 +1220,8 @@ body[data-theme="dark"] .splash-lang-btn.active { color: #ffffff !important; }
 body[data-theme="dark"] .splash-mode-card { background: #1e293b; border-color: #334155; }
 body[data-theme="dark"] .splash-mode-card.water:hover { background: rgba(2, 132, 199, 0.18); border-color: #38bdf8; }
 body[data-theme="dark"] .splash-mode-card.sewer:hover { background: rgba(22, 163, 74, 0.18); border-color: #4ade80; }
-body[data-theme="dark"] .splash-theme-btn { background: #1e293b; border-color: #334155; color: #f1f5f9; }
+body[data-theme="dark"] .splash-theme-btn { background: #1e293b; border-color: #475569; color: #f8fafc; }
+body[data-theme="dark"] .splash-theme-btn:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.22); color: #ffffff; }
 
 /* DXF Studio Header, Footer Alignment & Crisp Light/Dark Theme Contrast */
 #dxfModal {
