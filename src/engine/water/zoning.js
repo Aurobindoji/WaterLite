@@ -5,11 +5,12 @@
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
   const Layout = (root.WL && root.WL.Layout) || (typeof require === 'function' ? require('../common/layout.js') : null);
-  const api = factory(Spatial, Layout);
+  const ZoneGeom = (root.WL && root.WL.ZoneGeom) || (typeof require === 'function' ? require('../common/zone_geom.js') : null);
+  const api = factory(Spatial, Layout, ZoneGeom);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.WaterZoning = api;
-})(typeof self !== 'undefined' ? self : this, function (Spatial, Layout) {
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, Layout, ZoneGeom) {
   'use strict';
 
   const MLD_TO_LPS = 1000 / 86.4;
@@ -167,8 +168,10 @@
       seeds.push(best);
     }
 
-    // Fast Binary Min-Heap Multi-source Dijkstra (O((V+E) log V) — scales cleanly to 50,000 nodes!)
+    // Fast Binary Min-Heap Multi-source Dijkstra + Spanning-Tree Parent Tracking (for PravaahForge Tree DMAs!)
     const dist = new Map();
+    const treeParent = new Map(); // nodeId -> { parentId, linkId }
+    const zoneRootNode = new Map(); // zId -> rootNodeId
     const heap = [];
     const heapPush = (item) => {
       heap.push(item);
@@ -204,6 +207,7 @@
       const zId = `OZ-${polyZoneCount + idx + 1}`;
       dist.set(s.id, 0);
       nodeZone.set(s.id, zId);
+      zoneRootNode.set(zId, s.id);
       seedInfo.set(zId, { sourceNode: s.type !== 'junction' ? s : null, isExistingSource: s.type !== 'junction' });
       heapPush({ id: s.id, d: 0, zId });
     });
@@ -219,6 +223,7 @@
         if (nd < (dist.get(e.to) ?? Infinity)) {
           dist.set(e.to, nd);
           nodeZone.set(e.to, cur.zId);
+          treeParent.set(e.to, { parentId: cur.id, linkId: e.link.id });
           heapPush({ id: e.to, d: nd, zId: cur.zId });
         }
       }
@@ -238,18 +243,19 @@
       }
     });
 
-    // Compute adaptive hull padding based on network span
-    let spanMinX = Infinity, spanMaxX = -Infinity, spanMinY = Infinity, spanMaxY = -Infinity;
-    for (let i = 0; i < junctions.length; i++) {
-      const j = junctions[i];
-      if (j.x < spanMinX) spanMinX = j.x; if (j.x > spanMaxX) spanMaxX = j.x;
-      if (j.y < spanMinY) spanMinY = j.y; if (j.y > spanMaxY) spanMaxY = j.y;
-    }
-    const netSpan = Math.max(80, Math.hypot(spanMaxX - spanMinX, spanMaxY - spanMinY));
-    const ozPad = Math.max(12, Math.min(45, netSpan * 0.018));
-    const dmaPad = Math.max(8, ozPad * 0.62);
+    // Build spanning-tree children adjacency within each OZ (for PravaahForge Subtree DMA cutting!)
+    const treeKids = new Map();
+    const treeLinkIds = new Set();
+    treeParent.forEach((pr, childId) => {
+      if (nodeZone.get(childId) === nodeZone.get(pr.parentId)) {
+        let arr = treeKids.get(pr.parentId);
+        if (!arr) { arr = []; treeKids.set(pr.parentId, arr); }
+        arr.push(childId);
+        treeLinkIds.add(pr.linkId);
+      }
+    });
 
-    // 4. Build Zone Summaries + 1–4 DMAs per OZ (<=3,000 HSC) + Boundary Hulls + Bilingual Why Rationale
+    // 4. Build Zone Summaries + PravaahForge Spanning-Tree Subtree DMAs (<=3,000 HSC) + Suggested OHTs + Rationale
     const byZone = new Map();
     junctions.forEach((j) => {
       const z = nodeZone.get(j.id) || 'OZ-1';
@@ -260,6 +266,7 @@
     const zones = [];
     const suggestedOhts = [];
     const nodeDma = new Map();
+    const dmaToOz = {};
     let zIdx = 0;
 
     byZone.forEach((jList, zId) => {
@@ -293,37 +300,115 @@
       const standbyTw = computeStandbyTubewells(workingTw, o);
       const cwrKl = workingTw > 3 ? Math.ceil((zMld * 1000 * 0.25) / 25) * 25 : 0;
 
-      // OZ Boundary Hull & Area (include zone's source node if present)
-      const zoneSources = sources.filter((s) => nodeZone.get(s.id) === zId);
-      const hullPts = zoneSources.length ? jList.concat(zoneSources) : jList;
-      const hull = Spatial.computePaddedHull(hullPts, ozPad);
-      const labelPt = Spatial.polygonCentroid(hull);
-      const areaHa = Number(Math.max(0.1, Spatial.polygonArea(hull) / 10000).toFixed(2));
-      const densityPpha = Math.round(zPop / Math.max(0.1, areaHa));
-
-      // Sub-partition into 1..4 DMAs (<=3,000 HSC each) with individual DMA hulls & rationale!
+      // PravaahForge Rule: Sub-partition OZ spanning tree into 1..4 balanced Subtree DMAs (<=3,000 HSC each!)
       const dmaCount = Math.max(1, Math.min(4, Math.ceil(hsc / 3000)));
-      const sortedX = jList.slice().sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y));
       const dmas = [];
-      for (let d = 0; d < dmaCount; d++) {
-        const s0 = Math.floor((d / dmaCount) * sortedX.length);
-        const s1 = Math.floor(((d + 1) / dmaCount) * sortedX.length);
-        const slice = sortedX.slice(s0, Math.max(s0 + 1, s1));
+      const zRoot = zoneRootNode.get(zId) || jList[0].id;
+      const zoneSources = sources.filter((s) => nodeZone.get(s.id) === zId);
+
+      // Compute spanning-tree subtree cuts (mirrors PravaahForge engine/zoning.py:282-338)
+      const cutSet = new Set();
+      const collectRegion = (rootId) => {
+        const order = [];
+        const stack = [rootId];
+        while (stack.length) {
+          const u = stack.pop();
+          order.push(u);
+          const ks = treeKids.get(u);
+          if (ks) {
+            for (let i = 0; i < ks.length; i++) {
+              if (!cutSet.has(ks[i])) stack.push(ks[i]);
+            }
+          }
+        }
+        return order;
+      };
+      const nodeWeight = (id) => {
+        const nd = nodeMap.get(id);
+        return nd && nd.type === 'junction' ? Math.max(0.01, num(nd.demand, 0.1)) : 0;
+      };
+      const splitTree = (rootId, kParts) => {
+        if (kParts <= 1) return;
+        const reg = collectRegion(rootId);
+        if (reg.length <= 2) return;
+        const subW = new Map();
+        for (let i = reg.length - 1; i >= 0; i--) {
+          const u = reg[i];
+          let w = nodeWeight(u);
+          const ks = treeKids.get(u);
+          if (ks) for (let c = 0; c < ks.length; c++) if (!cutSet.has(ks[c])) w += (subW.get(ks[c]) || 0);
+          subW.set(u, w);
+        }
+        const totalW = subW.get(rootId) || 1;
+        const k1 = Math.floor(kParts / 2);
+        const target = (totalW * k1) / kParts;
+        let bestU = null, bestDiff = Infinity;
+        for (let i = 1; i < reg.length; i++) {
+          const u = reg[i];
+          const w = subW.get(u) || 0;
+          if (w <= 0) continue;
+          const diff = Math.abs(w - target);
+          if (diff < bestDiff) { bestDiff = diff; bestU = u; }
+        }
+        if (!bestU) return;
+        cutSet.add(bestU);
+        splitTree(bestU, k1);
+        splitTree(rootId, kParts - k1);
+      };
+
+      if (dmaCount > 1) splitTree(zRoot, dmaCount);
+      const dmaRoots = [zRoot].concat(Array.from(cutSet));
+      const dmaMembersByIdx = dmaRoots.map((rId) => collectRegion(rId));
+
+      // Any zone junction not reachable on the spanning tree (disconnected piece) joins its nearest DMA root
+      const assignedInZone = new Set();
+      dmaMembersByIdx.forEach((arr, dIdx) => {
+        const dmaId = `${zId}-DMA${dIdx + 1}`;
+        dmaToOz[dmaId] = zId;
+        arr.forEach((id) => { nodeDma.set(id, dmaId); assignedInZone.add(id); });
+      });
+      const dmaRootNodes = dmaRoots.map((id) => nodeMap.get(id)).filter(Boolean);
+      jList.forEach((j) => {
+        if (!assignedInZone.has(j.id)) {
+          let bIdx = 0, bD = Infinity;
+          for (let d = 0; d < dmaRootNodes.length; d++) {
+            const dd = Spatial.dist2D(j.x, j.y, dmaRootNodes[d].x, dmaRootNodes[d].y);
+            if (dd < bD) { bD = dd; bIdx = d; }
+          }
+          const dmaId = `${zId}-DMA${bIdx + 1}`;
+          dmaToOz[dmaId] = zId;
+          nodeDma.set(j.id, dmaId);
+          dmaMembersByIdx[bIdx].push(j.id);
+        }
+      });
+      zoneSources.forEach((src) => {
+        if (!nodeDma.has(src.id)) {
+          const dmaId = `${zId}-DMA1`;
+          dmaToOz[dmaId] = zId;
+          nodeDma.set(src.id, dmaId);
+        }
+      });
+
+      const actualDmaCount = dmaRoots.length;
+      for (let d = 0; d < actualDmaCount; d++) {
         const dmaId = `${zId}-DMA${d + 1}`;
-        slice.forEach((j) => nodeDma.set(j.id, dmaId));
-        const dHsc = Math.max(1, Math.round(hsc / dmaCount));
-        const dPop = Math.round(zPop / dmaCount);
-        const dHull = Spatial.computePaddedHull(slice, dmaPad);
-        const dCenter = Spatial.polygonCentroid(dHull);
-        const dWhyHi = dmaCount > 1
-          ? `${zId} में कुल ${hsc.toLocaleString()} HSC (> 3,000 CPHEEO सीमा) होने से NRW व दाब नियंत्रण हेतु ${dmaCount} DMA में बाँटा गया — यह हिस्सा: ${dHsc.toLocaleString()} HSC, आबादी ${dPop.toLocaleString()}`
+        const memIds = dmaMembersByIdx[d];
+        const jCount = memIds.filter((id) => { const nd = nodeMap.get(id); return nd && nd.type === 'junction'; }).length;
+        const share = jList.length ? (jCount / jList.length) : (1 / actualDmaCount);
+        const dHsc = Math.max(1, Math.round(hsc * share));
+        const dPop = Math.round(zPop * share);
+        const inletPr = d > 0 ? treeParent.get(dmaRoots[d]) : null;
+        const dWhyHi = actualDmaCount > 1
+          ? `${zId} में कुल ${hsc.toLocaleString()} HSC (> 3,000 CPHEEO सीमा) होने से स्पैनिंग-ट्री सबट्री द्वारा ${actualDmaCount} DMA में बाँटा गया — यह हिस्सा: ${dHsc.toLocaleString()} HSC, आबादी ${dPop.toLocaleString()}`
           : `${zId} में ${hsc.toLocaleString()} HSC (≤ 3,000 CPHEEO सीमा) — 1 एकीकृत DMA पर्याप्त (इनलेट बल्क मीटर + FCV)`;
-        const dWhyEn = dmaCount > 1
-          ? `Split ${zId} (${hsc.toLocaleString()} HSC > 3,000 CPHEEO limit) into ${dmaCount} DMAs for NRW & pressure control — this DMA: ${dHsc.toLocaleString()} HSC, pop ${dPop.toLocaleString()}`
+        const dWhyEn = actualDmaCount > 1
+          ? `Partitioned ${zId} (${hsc.toLocaleString()} HSC > 3,000 CPHEEO limit) into ${actualDmaCount} spanning-tree DMAs — this DMA: ${dHsc.toLocaleString()} HSC, pop ${dPop.toLocaleString()}`
           : `${zId} has ${hsc.toLocaleString()} HSC (≤ 3,000 CPHEEO limit) — 1 unified DMA suffices (inlet bulk meter + FCV)`;
         dmas.push({
-          dmaId, zoneId: zId, color, junctions: slice.length, hsc: dHsc, pop: dPop,
-          hull: dHull, labelPt: dCenter, whyHi: dWhyHi, whyEn: dWhyEn
+          dmaId, zoneId: zId, color, junctions: jCount, hsc: dHsc, pop: dPop,
+          inletPipeId: inletPr ? inletPr.linkId : null,
+          rings: [], hull: [], labelPt: { x: cx, y: cy }, areaHa: 0,
+          whyHi: dWhyHi, whyEn: dWhyEn
         });
       }
 
@@ -396,13 +481,13 @@
 
       zones.push({
         zoneId: zId, color, junctions: jList.length, pop: zPop, hsc,
-        areaHa, densityPpha,
+        areaHa: 0, densityPpha: 0,
         demandMld: Number(zMld.toFixed(2)), demandLps: Number(zLps.toFixed(2)),
         minGl: Number(minGl.toFixed(2)), maxGl: Number(maxGl.toFixed(2)), glSpread: zSpread,
         siteGl, cmdLsl, stagingM,
         ohtKl, cwrKl, workingTw, standbyTw, totalTw: workingTw + standbyTw,
         dmas, hasExistingSrc, warnings,
-        hull, labelPt,
+        rings: [], hull: [], labelPt: { x: cx, y: cy },
         why: {
           hi: whyHiParts.join(' • '),
           en: whyEnParts.join(' • '),
@@ -411,14 +496,40 @@
       });
     });
 
-    // Cross-zone & cross-DMA boundary pipes (closed sluice valves ⊗)
+    // 5. Build PravaahForge-Style Guaranteed ZERO-OVERLAP Planar Regions (DMA fine + Parent OZ union!)
+    const nodeDmaObj = Object.fromEntries(nodeDma);
+    if (ZoneGeom && ZoneGeom.buildNonOverlappingRegions) {
+      const reg = ZoneGeom.buildNonOverlappingRegions(network, nodeDmaObj, dmaToOz);
+      zones.forEach((z) => {
+        const pz = reg.parent[z.zoneId];
+        if (pz && pz.rings && pz.rings.length) {
+          z.rings = pz.rings;
+          z.hull = pz.hull;
+          z.areaHa = pz.areaHa;
+          z.labelPt = pz.labelPt;
+          z.densityPpha = Math.round(z.pop / Math.max(0.1, z.areaHa));
+        }
+        z.dmas.forEach((d) => {
+          const fd = reg.fine[d.dmaId];
+          if (fd && fd.rings && fd.rings.length) {
+            d.rings = fd.rings;
+            d.hull = fd.hull;
+            d.areaHa = fd.areaHa;
+            d.labelPt = fd.labelPt;
+          }
+        });
+      });
+    }
+
+    // 6. Cross-zone & cross-DMA boundary pipes (PravaahForge rule: ONLY non-tree cross pipes get closed valves ⊗!)
     const boundaryPipes = [];
     const boundaryValves = [];
     links.forEach((l) => {
+      if (l.status === 'closed') return;
       const z1 = nodeZone.get(l.from), z2 = nodeZone.get(l.to);
       const d1 = nodeDma.get(l.from), d2 = nodeDma.get(l.to);
       const diffOz = z1 && z2 && z1 !== z2;
-      const diffDma = !diffOz && d1 && d2 && d1 !== d2;
+      const diffDma = !diffOz && d1 && d2 && d1 !== d2 && !treeLinkIds.has(l.id);
       if (diffOz || diffDma) {
         if (diffOz) boundaryPipes.push(l.id);
         const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
@@ -447,7 +558,7 @@
       zones,
       suggestedOhts,
       nodeZone: Object.fromEntries(nodeZone),
-      nodeDma: Object.fromEntries(nodeDma),
+      nodeDma: nodeDmaObj,
       boundaryPipes,
       boundaryValves,
       barrierBlocked,

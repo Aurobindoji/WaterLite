@@ -5,11 +5,12 @@
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
-  const api = factory(Spatial);
+  const ZoneGeom = (root.WL && root.WL.ZoneGeom) || (typeof require === 'function' ? require('../common/zone_geom.js') : null);
+  const api = factory(Spatial, ZoneGeom);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.SewerZoning = api;
-})(typeof self !== 'undefined' ? self : this, function (Spatial) {
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, ZoneGeom) {
   'use strict';
 
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
@@ -75,9 +76,26 @@
         minGl: Number(num(lowMh.elevation, 100).toFixed(2)),
         maxGl: Number(num(highMh.elevation, 100).toFixed(2)),
         areaHa,
+        rings: hull.length >= 3 ? [hull] : [],
         hull,
         labelPt,
         why: { hi: whyHi, en: whyEn, tags: [needsPs ? 'Depth-Trigger SPS' : 'Gravity Basin'] }
+      });
+    }
+
+    // Upgrade Sewer sub-zone boundaries to PravaahForge non-overlapping planar rings!
+    if (ZoneGeom && ZoneGeom.buildNonOverlappingRegions) {
+      const fineSz = {};
+      Object.keys(nodeZone).forEach((id) => { fineSz[id] = nodeZone[id].zoneId; });
+      const reg = ZoneGeom.buildNonOverlappingRegions(network, fineSz, null);
+      subzones.forEach((sz) => {
+        const r = reg.fine[sz.zoneId];
+        if (r && r.rings && r.rings.length) {
+          sz.rings = r.rings;
+          sz.hull = r.hull;
+          sz.areaHa = r.areaHa;
+          sz.labelPt = r.labelPt;
+        }
       });
     }
 

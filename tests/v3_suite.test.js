@@ -258,4 +258,37 @@ const tipEn = ZoneOverlay.buildTooltipHtml(zHit, 'en');
 assert(tipHi.includes('यह ज़ोन क्यों बना') && tipEn.includes('Why this zone:'), 'Bilingual PravaahForge-style Zone rationale tooltips generated');
 console.log(`  [PASS] Test 13: Basemap geoToCanvas Round-Trip, Zoom (${Viewport.MIN_ZOOM}..${Viewport.MAX_ZOOM}x), OZ/DMA Hulls & Bilingual Hover Tooltips`);
 
-console.log('\nAll 13 WaterLite v3.1 Modular Architecture, GIS/CAD & Engineering Tests PASSED!');
+// Test 14: PravaahForge Zero-Overlap Planar OZ & DMA Partition on 16,490-Node / 12-OZ Municipal Network
+const tZ16 = Date.now();
+const wz16k = WaterZoning.runWaterZoning(stressNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 280000, targetZones: 12 }));
+const z16Ms = Date.now() - tZ16;
+assert(wz16k.ok && wz16k.zoneCount === 12, `Expected 12 OZs on 16.5k network, got ${wz16k.zoneCount}`);
+assert(wz16k.zones.every((z) => Array.isArray(z.rings) && z.rings.length >= 1), 'Every 16k OZ has non-overlapping boundary ring(s)');
+// Sample 1,600 interior points across the 16k-node bounding box and prove ZERO OZ-to-OZ overlap!
+const inRings = (x, y, rings) => {
+  let inside = false;
+  for (let r = 0; r < (rings || []).length; r++) {
+    if (rings[r].length >= 3 && Spatial.pointInPolygon(x, y, rings[r])) inside = !inside;
+  }
+  return inside;
+};
+let ozOverlaps = 0, dmaOverlaps = 0, coveredPts = 0;
+const allDmas16k = wz16k.zones.flatMap((z) => z.dmas);
+for (let gx = 0; gx < 40; gx++) {
+  for (let gy = 0; gy < 40; gy++) {
+    const px = 60 + gx * 105;
+    const py = 60 + gy * 105;
+    let ozHits = 0, dmaHits = 0;
+    for (let z = 0; z < wz16k.zones.length; z++) if (inRings(px, py, wz16k.zones[z].rings)) ozHits++;
+    for (let d = 0; d < allDmas16k.length; d++) if (inRings(px, py, allDmas16k[d].rings)) dmaHits++;
+    if (ozHits > 0) coveredPts++;
+    if (ozHits > 1) ozOverlaps++;
+    if (dmaHits > 1) dmaOverlaps++;
+  }
+}
+assert(coveredPts > 800, `Expected wide coverage across city, got ${coveredPts}/1600 points`);
+assert.strictEqual(ozOverlaps, 0, `OZ boundaries MUST NOT overlap (found ${ozOverlaps} overlapping sample points)`);
+assert.strictEqual(dmaOverlaps, 0, `DMA boundaries MUST NOT overlap (found ${dmaOverlaps} overlapping sample points)`);
+console.log(`  [PASS] Test 14: 16,490-Node / 12-OZ (${wz16k.dmaCount} Tree DMAs) PravaahForge Non-Overlapping Partition in ${z16Ms}ms — 0 OZ overlaps, 0 DMA overlaps (${coveredPts} pts verified)`);
+
+console.log('\nAll 14 WaterLite v3.1 Modular Architecture, PravaahForge Zero-Overlap Zoning & GIS/CAD Tests PASSED!');

@@ -48,8 +48,14 @@
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
+  function getRings(obj) {
+    if (obj && Array.isArray(obj.rings) && obj.rings.length) return obj.rings;
+    if (obj && Array.isArray(obj.hull) && obj.hull.length >= 3) return [obj.hull];
+    return [];
+  }
+
   /**
-   * Draw OZ & DMA (or Sewer Sub-zone) boundary polygons, labels & closed boundary valves ⊗
+   * Draw OZ & DMA (or Sewer Sub-zone) non-overlapping multi-ring boundary polygons, labels & clean valve LOD ⊗
    */
   function drawZoneBoundaries(c, worldToScreen, st) {
     const model = getActiveZoningModel(st);
@@ -62,54 +68,67 @@
     const hovered = st.hoveredZone;
     const isDark = st.theme === 'dark';
 
-    // 1. Operational Zone (or Sewer Sub-zone) outer boundary polygons
+    // 1. Operational Zone (or Sewer Sub-zone) non-overlapping boundary rings
     for (let i = 0; i < model.zones.length; i++) {
       const z = model.zones[i];
-      const hull = z.hull;
-      if (!Array.isArray(hull) || hull.length < 3) continue;
+      const rings = getRings(z);
+      if (!rings.length) continue;
       const isHov = hovered && hovered.zoneId === z.zoneId;
 
       c.save();
       c.beginPath();
-      for (let k = 0; k < hull.length; k++) {
-        const p = worldToScreen(hull[k].x, hull[k].y);
-        if (k === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+      for (let r = 0; r < rings.length; r++) {
+        const ring = rings[r];
+        if (!Array.isArray(ring) || ring.length < 3) continue;
+        for (let k = 0; k < ring.length; k++) {
+          const p = worldToScreen(ring[k].x, ring[k].y);
+          if (k === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+        }
+        c.closePath();
       }
-      c.closePath();
 
-      const fillAlpha = isZonesView ? (isHov ? 0.19 : 0.09) : (isHov ? 0.10 : 0.03);
+      const fillAlpha = isZonesView ? (isHov ? 0.18 : 0.08) : (isHov ? 0.09 : 0.025);
       c.fillStyle = hexToRgba(z.color, fillAlpha);
-      c.fill();
+      c.fill('evenodd');
 
       c.strokeStyle = z.color || '#0284c7';
-      c.lineWidth = isZonesView ? (isHov ? 4.2 : 3.0) : 1.6;
+      c.lineWidth = isZonesView ? (isHov ? 4.0 : 2.8) : 1.5;
+      c.lineJoin = 'round';
       if (!isZonesView) c.setLineDash([8, 6]);
       c.stroke();
       c.setLineDash([]);
       c.restore();
 
-      // 2. DMA Sub-Boundary Polygons inside each Water OZ (dashed inner boundaries!)
+      // 2. DMA Sub-Boundary Rings inside each Water OZ (dashed inner boundaries sharing exact outer edge!)
       if (isZonesView && Array.isArray(z.dmas) && z.dmas.length > 0) {
         for (let d = 0; d < z.dmas.length; d++) {
           const dma = z.dmas[d];
-          if (!Array.isArray(dma.hull) || dma.hull.length < 3) continue;
+          const dRings = getRings(dma);
+          if (!dRings.length) continue;
           const isDmaHov = hovered && hovered.dmaId === dma.dmaId;
           c.save();
           c.beginPath();
-          for (let k = 0; k < dma.hull.length; k++) {
-            const p = worldToScreen(dma.hull[k].x, dma.hull[k].y);
-            if (k === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+          for (let r = 0; r < dRings.length; r++) {
+            const ring = dRings[r];
+            if (!Array.isArray(ring) || ring.length < 3) continue;
+            for (let k = 0; k < ring.length; k++) {
+              const p = worldToScreen(ring[k].x, ring[k].y);
+              if (k === 0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y);
+            }
+            c.closePath();
           }
-          c.closePath();
           if (isDmaHov) {
-            c.fillStyle = hexToRgba(z.color, 0.16);
-            c.fill();
+            c.fillStyle = hexToRgba(z.color, 0.15);
+            c.fill('evenodd');
           }
-          c.strokeStyle = z.color || '#0284c7';
-          c.lineWidth = isDmaHov ? 2.6 : 1.6;
-          c.setLineDash([5, 4]);
-          c.stroke();
-          c.setLineDash([]);
+          if (z.dmas.length > 1 || isDmaHov) {
+            c.strokeStyle = z.color || '#0284c7';
+            c.lineWidth = isDmaHov ? 2.4 : 1.4;
+            c.lineJoin = 'round';
+            c.setLineDash([5, 4]);
+            c.stroke();
+            c.setLineDash([]);
+          }
 
           // DMA Sub-Label Pill (when an OZ has multiple DMAs or hovered)
           if (dma.labelPt && (z.dmas.length > 1 || isDmaHov)) {
@@ -133,26 +152,36 @@
       }
     }
 
-    // 3. Closed OZ / DMA Boundary Valve Markers (⊗) in Zones view
+    // 3. Closed OZ / DMA Boundary Valve Markers (⊗) with Smart Screen-Space Decluttering!
     if (isZonesView && model.boundaryValves.length) {
       const valves = model.boundaryValves;
-      const maxDraw = Math.min(valves.length, 300);
+      const zoom = st.view.zoom || 1;
+      const rad = zoom < 0.25 ? 3.8 : zoom < 0.6 ? 5.0 : 6.4;
+      const minGapPx = zoom < 0.35 ? 16 : 12;
+      const placedCells = new Set();
+
       c.save();
-      c.font = 'bold 11px Segoe UI';
+      c.font = `bold ${Math.round(rad * 1.65)}px Segoe UI`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      for (let i = 0; i < maxDraw; i++) {
+      for (let i = 0; i < valves.length; i++) {
         const v = valves[i];
         const p = worldToScreen(v.x, v.y);
+        const ck = `${Math.floor(p.x / minGapPx)},${Math.floor(p.y / minGapPx)}`;
+        if (placedCells.has(ck)) continue;
+        placedCells.add(ck);
+
         c.beginPath();
-        c.arc(p.x, p.y, 7, 0, Math.PI * 2);
+        c.arc(p.x, p.y, rad, 0, Math.PI * 2);
         c.fillStyle = v.kind === 'OZ' ? '#dc2626' : '#d97706';
         c.fill();
         c.strokeStyle = '#ffffff';
-        c.lineWidth = 1.4;
+        c.lineWidth = 1.1;
         c.stroke();
-        c.fillStyle = '#ffffff';
-        c.fillText('×', p.x, p.y + 0.5);
+        if (rad >= 4.5) {
+          c.fillStyle = '#ffffff';
+          c.fillText('×', p.x, p.y + 0.5);
+        }
       }
       c.restore();
     }
@@ -209,24 +238,33 @@
       }
     }
 
-    // 2. Check DMA hulls first (for most specific sub-zone + parent OZ info!)
+    // 2. Check DMA rings first with even-odd parity (handles enclaves/holes cleanly!)
+    const hitAnyRing = (obj) => {
+      const rs = getRings(obj);
+      let inside = false;
+      for (let r = 0; r < rs.length; r++) {
+        if (rs[r].length >= 3 && Sp().pointInPolygon(wx, wy, rs[r])) inside = !inside;
+      }
+      return inside;
+    };
+
     if (model.kind === 'water' && st.viewMode === 'zones') {
       for (let i = 0; i < model.zones.length; i++) {
         const z = model.zones[i];
         const dmas = z.dmas || [];
         for (let d = 0; d < dmas.length; d++) {
           const dma = dmas[d];
-          if (Array.isArray(dma.hull) && dma.hull.length >= 3 && Sp().pointInPolygon(wx, wy, dma.hull)) {
+          if (hitAnyRing(dma)) {
             return { kind: 'water_zone', zone: z, dma, zoneId: z.zoneId, dmaId: dma.dmaId };
           }
         }
       }
     }
 
-    // 3. Check OZ / Sewer Sub-zone outer hulls
+    // 3. Check OZ / Sewer Sub-zone outer rings
     for (let i = 0; i < model.zones.length; i++) {
       const z = model.zones[i];
-      if (Array.isArray(z.hull) && z.hull.length >= 3 && Sp().pointInPolygon(wx, wy, z.hull)) {
+      if (hitAnyRing(z)) {
         return { kind: model.kind === 'sewer' ? 'sewer_zone' : 'water_zone', zone: z, dma: null, zoneId: z.zoneId, dmaId: null };
       }
     }
