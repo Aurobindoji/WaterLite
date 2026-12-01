@@ -90,15 +90,15 @@
     host.innerHTML = `
       <div class="card">
         <div class="card-head"><span>⚙️ ${isHi ? 'पेयजल नेटवर्क डिज़ाइन (CPHEEO Optimizer)' : 'Water Network Design (CPHEEO Optimizer)'}</span></div>
-        <div class="grid-2">
+        <div class="grid-3">
           <label class="field"><span>Peak Factor</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
-          <label class="field"><span>Min Head (m)</span><input id="t5MinP" type="number" value="${cr.minPressureM}"/></label>
+          <label class="field"><span>${isHi ? 'न्यूनतम दाब (m)' : 'Min Head (m)'}</span><input id="t5MinP" type="number" step="0.5" min="5" max="60" value="${cr.minPressureM}"/></label>
+          <label class="field"><span>${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
         </div>
         <label class="field-row" style="font-size:11px"><input id="t5PrvChk" type="checkbox" ${cr.enablePrvSuggest ? 'checked' : ''} style="width:auto"/> ${isHi ? `PRV ऑटो-सुझाव (>${cr.maxPressureM}m अधिक दाब पर)` : `Auto-suggest Bridge PRVs (>${cr.maxPressureM}m head)`}</label>
         <details class="wl-details adv-only">
-          <summary>${isHi ? 'डिज़ाइन सीमाएँ (Design Constraints)' : 'Design Constraints (Advanced)'}</summary>
+          <summary>${isHi ? 'अन्य डिज़ाइन सीमाएँ (Design Constraints)' : 'More Design Constraints (Advanced)'}</summary>
           <div class="grid-3" style="margin-top:6px">
-            <label class="field"><span>Max P (m)</span><input id="t5MaxP" type="number" value="${cr.maxPressureM}"/></label>
             <label class="field"><span>Min Ø (mm)</span><input id="t5MinD" type="number" value="${cr.minPipeMm}"/></label>
             <label class="field"><span>Max Ø (mm)</span><input id="t5MaxD" type="number" value="${cr.maxPipeMm}"/></label>
             <label class="field"><span>Max HDPE</span><input id="t5Hdpe" type="number" value="${cr.maxHdpeMm}"/></label>
@@ -128,9 +128,21 @@
         </div>
         ${prvHtml ? `<div class="card"><div class="card-head"><span>🔧 ${isHi ? 'PRV सुझाव (अधिक दाब कम करें)' : 'PRV Bridge Suggestions'}</span></div><div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Pipe</th><th>Setting</th><th>Nodes</th><th></th></tr></thead><tbody>${prvHtml}</tbody></table></div></div>` : ''}` : ''}`;
 
-    const bind = (id, key) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { cr[key] = Number(el.value); }); };
-    bind('#t5Pf', 'peakFactor'); bind('#t5MinP', 'minPressureM'); bind('#t5MaxP', 'maxPressureM');
-    bind('#t5MinD', 'minPipeMm'); bind('#t5MaxD', 'maxPipeMm'); bind('#t5Hdpe', 'maxHdpeMm'); bind('#t5HlKm', 'maxHeadlossPerKm'); bind('#t5Stag', 'maxStagingM');
+    const bind = (id, key, refresh) => {
+      const el = host.querySelector(id);
+      if (el) el.addEventListener('change', () => {
+        cr[key] = Number(el.value);
+        if (refresh) {
+          ctxApi.renderCanvasAndDrawer();
+          renderTabDesign(host, ctxApi);
+        }
+      });
+    };
+    bind('#t5Pf', 'peakFactor', false);
+    bind('#t5MinP', 'minPressureM', true);
+    bind('#t5MaxP', 'maxPressureM', true);
+    bind('#t5MinD', 'minPipeMm', false); bind('#t5MaxD', 'maxPipeMm', false);
+    bind('#t5Hdpe', 'maxHdpeMm', false); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Stag', 'maxStagingM', false);
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
 
     host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
