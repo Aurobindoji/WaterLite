@@ -137,6 +137,9 @@
             <label class="field"><span>Label</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
             <label class="field"><span>GL (m)</span><input id="selNGl" type="number" step="0.1" value="${nd.elevation ?? 100}" /></label>
             <label class="field"><span>${isSewer ? 'IL (m)' : 'Demand (L/s)'}</span><input id="selNVal" type="number" step="0.1" value="${isSewer ? (nd.il ?? (nd.elevation - 1)) : (nd.demand ?? 0)}" /></label>
+          </div>
+          <div class="field-row" style="margin-top:4px">
+            <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'नोड हटाएँ (Del)' : 'Delete Node (Del)'}</button>
           </div>`;
         }
       } else if (st.selected.kind === 'link') {
@@ -146,6 +149,9 @@
             <label class="field"><span>Label</span><input id="selLLabel" type="text" value="${esc(lk.label)}" /></label>
             <label class="field"><span>Dia (mm)</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? 150}" /></label>
             <label class="field"><span>Length (m)</span><input id="selLLen" type="number" step="1" value="${lk.length ?? 50}" /></label>
+          </div>
+          <div class="field-row" style="margin-top:4px">
+            <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'पाइप हटाएँ (Del)' : 'Delete Pipe (Del)'}</button>
           </div>`;
         }
       } else if (st.selected.kind === 'spot') {
@@ -305,6 +311,13 @@
       }
     }
 
+    const selElDel = host.querySelector('#selElDel');
+    if (selElDel) selElDel.addEventListener('click', () => {
+      if (root.WL.Canvas && root.WL.Canvas.deleteSelectedElement) root.WL.Canvas.deleteSelectedElement();
+    });
+
+    const skipLayoutSolve = () => ({ skipSolve: st.viewMode === 'layout' || !st.results });
+
     host.querySelector('#t2BuildLayoutBtn').addEventListener('click', () => {
       const res = root.WL.Layout.buildLayoutFromRoads(net, {
         isSewer,
@@ -318,7 +331,7 @@
       net.links = res.links;
       st.stepDone.network = true;
       root.WL.UI.toast(`Layout built: ${res.nodeCount} nodes, ${res.linkCount} pipes (${res.totalKm} km)`);
-      ctxApi.fullRefresh(true);
+      ctxApi.fullRefresh(true, skipLayoutSolve());
     });
 
     host.querySelector('#t2AjBtn').addEventListener('click', () => {
@@ -327,7 +340,7 @@
         root.WL.State.snapshotNetwork();
         const r = root.WL.Layout.autoJoinPipes(net, { maxDistM: d, respectBarriers: true, allowTSnap: true });
         root.WL.UI.toast(`Auto-Join (${d}m): +${r.joins.length} pipes (${r.skippedByBarrier} barrier-blocked)`);
-        ctxApi.fullRefresh(false);
+        ctxApi.fullRefresh(false, skipLayoutSolve());
       });
     });
 
@@ -336,7 +349,7 @@
         root.WL.State.snapshotNetwork();
         const r = root.WL.Layout.autoRepair(net, 5);
         root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`);
-        ctxApi.fullRefresh(false);
+        ctxApi.fullRefresh(false, skipLayoutSolve());
       });
     });
 
@@ -344,7 +357,7 @@
       root.WL.State.snapshotNetwork();
       const r = root.WL.Layout.autoRenumberFromSources(net, isSewer);
       root.WL.UI.toast(`Renumbered ${r.renumberedNodes} nodes & ${r.renumberedLinks} pipes from sources`);
-      ctxApi.fullRefresh(false);
+      ctxApi.fullRefresh(false, skipLayoutSolve());
     });
 
     host.querySelector('#t2ShiftBtn').addEventListener('click', () => {

@@ -608,7 +608,7 @@
     root.WL.State.bus.on('network:changed', (payload) => {
       const reason = payload && payload.reason;
       const nodeCount = (S().network && S().network.nodes && S().network.nodes.length) || 0;
-      if (NON_HYDRAULIC_REASONS.has(reason)) {
+      if (NON_HYDRAULIC_REASONS.has(reason) || S().viewMode === 'layout' || !S().results) {
         renderCanvasAndDrawer();
       } else if (nodeCount > LARGE_NET_THRESHOLD) {
         const pill = document.getElementById('hudStatusPill');
@@ -628,9 +628,13 @@
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (root.WL.State.undo()) fullRefresh(false); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); if (root.WL.State.redo()) fullRefresh(false); }
-      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (root.WL.State.undo()) fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        if (root.WL.State.redo()) fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); }
       else if (e.key === '1') setViewMode('layout');
       else if (e.key === '2') setViewMode('zones');
       else if (e.key === '3') setViewMode('design');
@@ -640,14 +644,9 @@
         if ((st.multiSelected && st.multiSelected.size) || (st.multiSelectedLinks && st.multiSelectedLinks.size)) {
           e.preventDefault();
           root.WL.Canvas.deleteMultiSelection();
-        } else if (st.selected && st.network && (st.selected.kind === 'barrier' || st.selected.kind === 'crossing' || st.selected.kind === 'spot')) {
+        } else if (st.selected && root.WL.Canvas.deleteSelectedElement) {
           e.preventDefault();
-          root.WL.State.snapshotNetwork();
-          const k = st.selected.kind === 'barrier' ? 'barriers' : st.selected.kind === 'crossing' ? 'crossings' : 'spots';
-          st.network[k] = (st.network[k] || []).filter((it) => it.id !== st.selected.id);
-          st.selected = null;
-          root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
-          root.WL.UI.toast(st.lang === 'hi' ? 'चुना गया तत्व हटाया गया (Undo: Ctrl+Z)' : 'Deleted selected item (Undo: Ctrl+Z)');
+          root.WL.Canvas.deleteSelectedElement();
         }
       }
       else if (e.key === 'Escape') {

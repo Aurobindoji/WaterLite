@@ -299,6 +299,99 @@
     render();
   }
 
+  function deleteNodeSmart(net, nodeObj) {
+    if (!net || !nodeObj) return false;
+    const st = S();
+    const isHi = st.lang === 'hi';
+    const nid = nodeObj.id;
+    const nodeMap = new Map((net.nodes || []).map((n) => [n.id, n]));
+    const conn = (net.links || []).filter((l) => l.from === nid || l.to === nid);
+
+    root.WL.State.snapshotNetwork();
+
+    // Smart CAD/Hydraulic Delete: if a degree-2 intermediate junction sits between 2 pipes (A — N — B),
+    // heal/stitch the 2 pipes into ONE continuous pipe (A —— B) preserving exact curve vertices & total length!
+    if (nodeObj.type === 'junction' && conn.length === 2 && conn[0].type === 'pipe' && conn[1].type === 'pipe') {
+      const l1 = conn[0], l2 = conn[1];
+      const o1Id = l1.from === nid ? l1.to : l1.from;
+      const o2Id = l2.from === nid ? l2.to : l2.from;
+      const alreadyLinked = (net.links || []).some((l) => l.id !== l1.id && l.id !== l2.id &&
+        ((l.from === o1Id && l.to === o2Id) || (l.from === o2Id && l.to === o1Id)));
+      if (o1Id !== o2Id && !alreadyLinked) {
+        const o1 = nodeMap.get(o1Id), o2 = nodeMap.get(o2Id);
+        const orientPts = (lk, startNode, endNode) => {
+          const raw = Array.isArray(lk.vertices) && lk.vertices.length >= 2
+            ? lk.vertices.map((p) => ({ x: p.x, y: p.y }))
+            : (startNode && endNode ? [{ x: startNode.x, y: startNode.y }, { x: endNode.x, y: endNode.y }] : []);
+          if (raw.length >= 2 && startNode && endNode) {
+            const d0 = Math.hypot(raw[0].x - startNode.x, raw[0].y - startNode.y);
+            const dn = Math.hypot(raw[raw.length - 1].x - startNode.x, raw[raw.length - 1].y - startNode.y);
+            if (dn < d0) raw.reverse();
+          }
+          return raw;
+        };
+        const v1 = orientPts(l1, o1, nodeObj);
+        const v2 = orientPts(l2, nodeObj, o2);
+        const mergedVerts = v1.length && v2.length ? v1.concat(v2.slice(1)) : undefined;
+        l1.from = o1Id;
+        l1.to = o2Id;
+        l1.length = Number((Sp().num(l1.length, 0) + Sp().num(l2.length, 0)).toFixed(1));
+        l1.diameter = Math.max(Sp().num(l1.diameter, 110), Sp().num(l2.diameter, 110));
+        if (mergedVerts && mergedVerts.length >= 2) l1.vertices = mergedVerts;
+        net.nodes = net.nodes.filter((n) => n.id !== nid);
+        net.links = net.links.filter((l) => l.id !== l2.id);
+        if (st.selected && st.selected.kind === 'node' && st.selected.id === nid) st.selected = null;
+        root.WL.UI.toast(isHi
+          ? `${nodeObj.label} हटाया गया — जुड़े 2 पाइप जुड़कर 1 पाइप (${l1.label}) बन गए (Undo: Ctrl+Z)`
+          : `Removed ${nodeObj.label} — stitched 2 pipes into ${l1.label} (Undo: Ctrl+Z)`);
+        root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+        return true;
+      }
+    }
+
+    // Isolated (0 pipes), dead-end (1 pipe), source, or T/X junction (3+ pipes): remove node & incident links cleanly
+    net.nodes = (net.nodes || []).filter((n) => n.id !== nid);
+    net.links = (net.links || []).filter((l) => l.from !== nid && l.to !== nid);
+    if (st.selected && st.selected.kind === 'node' && st.selected.id === nid) st.selected = null;
+    root.WL.UI.toast(conn.length
+      ? (isHi ? `${nodeObj.label} व जुड़े ${conn.length} पाइप हटाए गए (केवल पाइप हटाने हेतु पाइप पर क्लिक करें • Undo: Ctrl+Z)`
+              : `Deleted ${nodeObj.label} & ${conn.length} connected pipe(s) (click a pipe directly to delete only the pipe • Ctrl+Z)`)
+      : (isHi ? `${nodeObj.label} हटाया गया (Undo: Ctrl+Z)` : `Deleted ${nodeObj.label} (Undo: Ctrl+Z)`));
+    root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+    return true;
+  }
+
+  function deleteSelectedElement() {
+    const st = S();
+    const net = st.network;
+    if (!net || !st.selected) return false;
+    const isHi = st.lang === 'hi';
+    const { kind, id } = st.selected;
+    if (kind === 'node') {
+      const nd = (net.nodes || []).find((n) => n.id === id);
+      if (nd) return deleteNodeSmart(net, nd);
+    } else if (kind === 'link') {
+      const lk = (net.links || []).find((l) => l.id === id);
+      if (lk) {
+        root.WL.State.snapshotNetwork();
+        net.links = (net.links || []).filter((l) => l.id !== id);
+        st.selected = null;
+        root.WL.UI.toast(isHi ? `पाइप ${lk.label} हटाया गया (नोड सुरक्षित • Undo: Ctrl+Z)` : `Deleted pipe ${lk.label} (nodes kept • Undo: Ctrl+Z)`);
+        root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+        return true;
+      }
+    } else if (kind === 'spot' || kind === 'barrier' || kind === 'crossing') {
+      root.WL.State.snapshotNetwork();
+      const k = kind === 'barrier' ? 'barriers' : kind === 'crossing' ? 'crossings' : 'spots';
+      net[k] = (net[k] || []).filter((it) => it.id !== id);
+      st.selected = null;
+      root.WL.UI.toast(isHi ? 'चुना गया तत्व हटाया गया (Undo: Ctrl+Z)' : 'Deleted selected item (Undo: Ctrl+Z)');
+      root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+      return true;
+    }
+    return false;
+  }
+
   function deleteMultiSelection() {
     const st = S();
     const net = st.network;
@@ -678,13 +771,12 @@
         root.WL.UI.toast(st.lang === 'hi' ? 'बैरियर लाइन हटाई गई' : `Deleted ${hitBarrier.name || 'Barrier'}`);
         root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
       } else if (hitN) {
-        root.WL.State.snapshotNetwork();
-        net.nodes = net.nodes.filter((n) => n.id !== hitN.id);
-        net.links = net.links.filter((l) => l.from !== hitN.id && l.to !== hitN.id);
-        root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+        deleteNodeSmart(net, hitN);
       } else if (hitL) {
         root.WL.State.snapshotNetwork();
         net.links = net.links.filter((l) => l.id !== hitL.id);
+        if (st.selected && st.selected.kind === 'link' && st.selected.id === hitL.id) st.selected = null;
+        root.WL.UI.toast(st.lang === 'hi' ? `पाइप ${hitL.label} हटाया गया (नोड सुरक्षित • Undo: Ctrl+Z)` : `Deleted pipe ${hitL.label} (nodes kept • Undo: Ctrl+Z)`);
         root.WL.State.bus.emit('network:changed', { reason: 'delete' });
       }
     } else if (st.tool === 'pickExtraLoad' && hitN && hitN.type === 'junction') {
@@ -944,6 +1036,7 @@
     zoomBy,
     finishPendingShape,
     clearMultiSelection,
-    deleteMultiSelection
+    deleteMultiSelection,
+    deleteSelectedElement
   };
 });

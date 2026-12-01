@@ -237,8 +237,12 @@
     const useLightText = satHalo || (!lightBasemap && isDark);
     const labelTextCol = useLightText ? '#f8fafc' : '#0f172a';
     const labelHaloCol = useLightText ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.88)';
-    const denseNet = vis.links.length > 600;
+    // Zoom-driven LOD (NEVER flickers on/off while panning/dragging!)
+    const zoom = st.view.zoom || 1;
+    const isLayoutView = st.viewMode === 'layout';
+    const denseNet = zoom < 0.28 && vis.links.length > 300;
     const multiLinks = st.multiSelectedLinks || new Set();
+    const linkLblCells = new Set();
 
     if (denseNet) {
       const byCol = new Map();
@@ -354,7 +358,7 @@
             gone += sl;
           }
         }
-        if (st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && totScrLen > 22) {
+        if (!isLayoutView && st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && totScrLen > 22) {
           const ang = Math.atan2(segDy, segDx) + (lr.flowLps < 0 ? Math.PI : 0);
           c.save(); c.translate(mx, my); c.rotate(ang);
           c.beginPath(); c.moveTo(6.5, 0); c.lineTo(-4.5, -4.2); c.lineTo(-2.2, 0); c.lineTo(-4.5, 4.2); c.closePath();
@@ -365,34 +369,39 @@
           c.fill();
           c.restore();
         }
-        if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
-          c.font = '600 10px Segoe UI';
-          let vStr = '';
-          if (lr && lr.velocity != null) {
-            const vAbs = Math.abs(lr.velocity);
-            const vFmt = vAbs >= 0.005 ? vAbs.toFixed(2) : (vAbs >= 0.0005 ? vAbs.toFixed(3) : '0.00');
-            vStr = ` • ${vFmt}m/s`;
+        if (st.display.showLabels && zoom >= 0.45 && (totScrLen > 30 || isSel)) {
+          const lck = `${Math.floor(mx / 88)},${Math.floor(my / 20)}`;
+          if (isSel || !linkLblCells.has(lck)) {
+            linkLblCells.add(lck);
+            c.font = '600 10px Segoe UI';
+            let vStr = '';
+            if (!isLayoutView && lr && lr.velocity != null) {
+              const vAbs = Math.abs(lr.velocity);
+              const vFmt = vAbs >= 0.005 ? vAbs.toFixed(2) : (vAbs >= 0.0005 ? vAbs.toFixed(3) : '0.00');
+              vStr = ` • ${vFmt}m/s`;
+            }
+            const txt = `${l.label} Ø${l.diameter || 150}${vStr}`;
+            if (bgId !== 'none') {
+              c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
+              c.strokeText(txt, mx + 6, my - 6);
+            }
+            c.fillStyle = labelTextCol;
+            c.fillText(txt, mx + 6, my - 6);
           }
-          const txt = `${l.label} Ø${l.diameter || 150}${vStr}`;
-          if (bgId !== 'none') {
-            c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
-            c.strokeText(txt, mx + 6, my - 6);
-          }
-          c.fillStyle = labelTextCol;
-          c.fillText(txt, mx + 6, my - 6);
         }
       }
     }
 
-    // 6. Nodes (Smart LOD: shrink/hide dense junctions when zoomed out; ALWAYS show OHT/STP & selected!)
-    const denseNodes = vis.nodes.length > 500;
-    const hideJunctionDots = vis.nodes.length > 1500 && st.view.zoom < 0.45;
+    // 6. Nodes (Zoom-driven LOD — zero pan flicker! ALWAYS show OHT/STP & selected!)
+    const denseNodes = zoom < 0.30 && vis.nodes.length > 250;
+    const hideJunctionDots = zoom < 0.16 && vis.nodes.length > 1500;
+    const nodeLblCells = new Set();
     for (let i = 0; i < vis.nodes.length; i++) {
       const n = vis.nodes[i];
       const isSel = (st.selected && st.selected.kind === 'node' && st.selected.id === n.id) || st.multiSelected.has(n.id);
       if (n.type === 'junction' && hideJunctionDots && !isSel) continue;
       const p = w2s(n.x, n.y);
-      const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
+      const nr = (!isLayoutView && res && res.nodeResults) ? res.nodeResults[n.id] : null;
       const col = nodeColorFor(n, nr, st.viewMode, isSewer);
 
       if (n.type === 'junction') {
@@ -401,7 +410,7 @@
           c.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
         } else {
           c.beginPath();
-          c.arc(p.x, p.y, isSel ? 6.5 : 4.8, 0, Math.PI * 2);
+          c.arc(p.x, p.y, isSel ? 6.5 : 4.5, 0, Math.PI * 2);
           c.fillStyle = isSel ? '#facc15' : col; c.fill();
           c.strokeStyle = isSel ? '#0f172a' : '#ffffff'; c.lineWidth = isSel ? 2.2 : 1.5; c.stroke();
         }
@@ -418,7 +427,10 @@
         c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       }
 
-      if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.35 && vis.nodes.length < 500))) {
+      if (st.display.showLabels && ((n.type !== 'junction') || isSel || zoom >= 0.42)) {
+        const nck = `${Math.floor(p.x / 76)},${Math.floor(p.y / 18)}`;
+        if (n.type === 'junction' && !isSel && nodeLblCells.has(nck)) continue;
+        if (n.type === 'junction') nodeLblCells.add(nck);
         c.font = n.type === 'junction' ? '600 10px Segoe UI' : 'bold 11px Segoe UI';
         const hasGl = Number.isFinite(Number(n.elevation));
         const glTxt = hasGl ? ` GL:${Number(n.elevation).toFixed(1)}m` : '';
@@ -427,13 +439,13 @@
           if (isSewer) {
             const ilTxt = n.il != null ? ` IL:${Number(n.il).toFixed(1)}m` : '';
             suffix = `${glTxt}${ilTxt}`;
-          } else if (st.viewMode !== 'layout' && nr && nr.pressure != null) {
+          } else if (!isLayoutView && nr && nr.pressure != null) {
             suffix = `${glTxt} • P:${nr.pressure.toFixed(1)}m`;
           } else {
             suffix = glTxt;
           }
         } else {
-          if (!isSewer && nr && nr.pressure != null && st.viewMode !== 'layout') {
+          if (!isSewer && nr && nr.pressure != null && !isLayoutView) {
             suffix = ` (${nr.pressure.toFixed(1)}m)`;
           } else if (isSewer && n.il != null) {
             suffix = ` IL:${Number(n.il).toFixed(1)}m`;

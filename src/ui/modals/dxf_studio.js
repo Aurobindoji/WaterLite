@@ -1112,7 +1112,7 @@
         highlightEstimatedGl: cfg.highlightEstimatedGl
       });
     };
-    if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नेटवर्क लोड व सॉल्व हो रहा है…', runLoad);
+    if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नया DXF नेटवर्क लोड हो रहा है…', runLoad);
     else runLoad();
   });
 
