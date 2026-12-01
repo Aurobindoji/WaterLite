@@ -626,6 +626,11 @@
       : 0;
     const barCnt = (st.network && st.network.barriers && st.network.barriers.length) || 0;
     const crsCnt = (st.network && st.network.crossings && st.network.crossings.length) || 0;
+    const elevInfo = root.WL.Contours ? root.WL.Contours.analyzeElevationBands(st.network, cr.maxElevSpreadM || 5) : { ok: false };
+    const isElevMode = cr.zoningMode === 'elevation';
+    const bandPillsHtml = (elevInfo.ok && elevInfo.bands.length)
+      ? elevInfo.bands.map((b) => `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:10px;font-size:10px;border:1px solid ${b.color};color:${b.color};background:rgba(15,23,42,0.06)">● ${esc(isHi ? b.nameHi : b.nameEn)} ${b.minGl}–${b.maxGl}m (${b.pct}%)</span>`).join(' ')
+      : '';
     const plan = st.zoning && st.zoning.zones ? st.zoning : null;
     const zRows = plan ? plan.zones.map((z) => {
       const tip = z.why ? (isHi ? z.why.hi : z.why.en) : '';
@@ -643,16 +648,34 @@
     }).join('') : '';
 
     host.innerHTML = `
+      ${elevInfo.ok ? `<div class="card">
+        <div class="card-head">
+          <span>⛰️ ${isHi ? 'ज़मीन की ऊँचाई (GL) व कंटूर विश्लेषण' : 'Terrain GL & Contour Analysis'}</span>
+          <span class="badge ${elevInfo.undulating ? 'warn' : 'ok'}">ΔGL ${elevInfo.spreadM}m (${elevInfo.minGl}–${elevInfo.maxGl}m)</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px">${bandPillsHtml}</div>
+        <div class="field-row" style="flex-wrap:wrap">
+          <button id="t4ToggleContours" class="btn-sm${st.display.showContours ? ' active' : ''}">⛰️ ${st.display.showContours ? (isHi ? 'कंटूर छिपाएँ' : 'Hide Contours') : (isHi ? 'नक्शे पर कंटूर दिखाएँ' : 'Show Contours on Map')}</button>
+          ${elevInfo.undulating ? `<span style="font-size:10.5px;color:var(--warn-txt,#f59e0b)">⚠ ${isHi ? `ΔGL > ${cr.maxElevSpreadM}m — कंटूर ज़ोनिंग अनुशंसित` : `ΔGL > ${cr.maxElevSpreadM}m — Contour Zoning recommended`}</span>` : ''}
+        </div>
+      </div>` : ''}
       <div class="card">
         <div class="card-head">
           <span>🗺️ ${isHi ? 'पेयजल ज़ोनिंग (OZ / DMA — CPHEEO Table 2.7)' : 'Water Zoning (OZ / DMA — CPHEEO Table 2.7)'}</span>
           ${activePop ? `<span class="badge info">${isHi ? 'आबादी' : 'Pop'}: ${activePop.toLocaleString()}</span>` : ''}
         </div>
+        <div class="field" style="margin-bottom:5px">
+          <span>${isHi ? 'ज़ोनिंग विधि (Zoning Strategy)' : 'Zoning Strategy'}</span>
+          <div class="seg-pill" style="width:100%">
+            <button type="button" id="t4ModeStd" class="${!isElevMode ? 'active' : ''}" style="flex:1">${isHi ? 'मानक (≤50k + OHT)' : 'Standard (≤50k + OHT)'}</button>
+            <button type="button" id="t4ModeElev" class="${isElevMode ? 'active' : ''}" style="flex:1">⛰️ ${isHi ? 'कंटूर / GL बैंड' : 'Contour / GL Bands'}</button>
+          </div>
+        </div>
         <div class="grid-3">
           <label class="field"><span>Persons/HSC</span><input id="t4Pph" type="number" value="${cr.personsPerConn}"/></label>
           <label class="field"><span>Fill Hours</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
           <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="80" value="${cr.targetZones}"/></label>
-          <label class="field adv-only"><span>ΔGL Warn (m)</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
+          <label class="field${isElevMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : 'ΔGL Warn (m)'}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
           <label class="field adv-only"><span>Gap Warn (m)</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
         </div>
         <div class="field-row" style="margin-top:4px;flex-wrap:wrap">
@@ -661,7 +684,7 @@
           ${barCnt ? `<button id="t4ClearBarriers" class="btn-tiny btn-danger">× ${isHi ? 'बैरियर हटाएँ' : 'Clear Barriers'}</button>` : ''}
         </div>
         <div class="field-row" style="margin-top:4px">
-          <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)'}</button>
+          <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isElevMode ? (isHi ? 'कंटूर / GL ज़ोनिंग चलाएँ' : 'Run Contour / GL Zoning') : (isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)')}</button>
           <button id="t4ExpZoneDxf" class="btn-sm">⬇ Zoning DXF</button>
         </div>
       </div>
@@ -675,10 +698,32 @@
         ${plan.suggestedOhts.length ? `<div class="field-row"><button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT नक्शे पर लगाएँ` : `Place ${plan.suggestedOhts.length} Suggested OHTs on Map`}</button></div>` : ''}
       </div>` : ''}`;
 
+    const togCnt = host.querySelector('#t4ToggleContours');
+    if (togCnt) togCnt.addEventListener('click', () => {
+      st.display.showContours = !st.display.showContours;
+      const chk = document.getElementById('chkContours');
+      if (chk) chk.checked = st.display.showContours;
+      if (root.WL.Canvas) root.WL.Canvas.render();
+      renderTabZoning(host, ctxApi);
+    });
+    host.querySelector('#t4ModeStd').addEventListener('click', () => {
+      cr.zoningMode = 'standard';
+      renderTabZoning(host, ctxApi);
+    });
+    host.querySelector('#t4ModeElev').addEventListener('click', () => {
+      cr.zoningMode = 'elevation';
+      if (!st.display.showContours) {
+        st.display.showContours = true;
+        const chk = document.getElementById('chkContours');
+        if (chk) chk.checked = true;
+        if (root.WL.Canvas) root.WL.Canvas.render();
+      }
+      renderTabZoning(host, ctxApi);
+    });
     host.querySelector('#t4Pph').addEventListener('change', (e) => { cr.personsPerConn = Number(e.target.value); });
     host.querySelector('#t4Fill').addEventListener('change', (e) => { cr.ohtFillHours = e.target.value; });
     host.querySelector('#t4Targ').addEventListener('change', (e) => { cr.targetZones = Number(e.target.value); });
-    const mg = host.querySelector('#t4MaxGl'); if (mg) mg.addEventListener('change', (e) => { cr.maxElevSpreadM = Number(e.target.value); });
+    const mg = host.querySelector('#t4MaxGl'); if (mg) mg.addEventListener('change', (e) => { cr.maxElevSpreadM = Number(e.target.value); renderTabZoning(host, ctxApi); });
     const gp = host.querySelector('#t4GapM'); if (gp) gp.addEventListener('change', (e) => { cr.gapWarnM = Number(e.target.value); });
     host.querySelector('#t4DrawBarrier').addEventListener('click', () => {
       st.tool = st.tool === 'barrier' ? 'select' : 'barrier';

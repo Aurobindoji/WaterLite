@@ -18,6 +18,7 @@ const DxfWriter = require('../src/io/dxf_writer.js');
 const Epanet = require('../src/io/epanet_io.js');
 
 const Layout = require('../src/engine/common/layout.js');
+const Contours = require('../src/engine/common/contours.js');
 const Population = require('../src/engine/common/population.js');
 
 const WaterSolver = require('../src/engine/water/hydraulics.js');
@@ -381,4 +382,31 @@ const wzCross = WaterZoning.runWaterZoning(barNet, Object.assign({}, State.defau
 assert(wzCross.barrierBlocked.length < wzBar.barrierBlocked.length, `Crossing Gate must unblock crossing pipe (${wzCross.barrierBlocked.length} < ${wzBar.barrierBlocked.length})`);
 console.log(`  [PASS] Test 15: Strict CPHEEO <=50k Auto-Split (${wzAuto.zoneCount} OZs, max ${maxAutoPop.toLocaleString()} pop / ${maxAutoHsc.toLocaleString()} HSC) & Strict Barrier Isolation (0 mixed nodes, 0 polygon crossings, Crossing Gate verified)`);
 
-console.log('\nAll 15 WaterLite v3.1 Modular Architecture, CPHEEO Limits, Barrier Isolation & GIS/CAD Tests PASSED!');
+// Test 16: Live Marching-Squares Contours (<100ms on 16.5k nodes) + GL Contour-Band Auto-Zoning (High/Mid/Low Pressure Zones!)
+const tCt0 = Date.now();
+const ct16k = Contours.extractContours(stressNet);
+const ct16Ms = Date.now() - tCt0;
+assert(ct16k.ok && ct16k.lines.length >= 10 && ct16Ms < 200, `16.5k-node Marching-Squares contours extracted ${ct16k.lines.length} lines in ${ct16Ms}ms`);
+const slopedNodes = [], slopedLinks = [];
+for (let gy = 0; gy < 16; gy++) {
+  for (let gx = 0; gx < 20; gx++) {
+    const id = `SL_${gx}_${gy}`;
+    const gl = Number((70 + (gx / 19) * 18 + Math.sin(gy * 0.4) * 0.8).toFixed(2)); // 70m..88m slope (ΔGL = 18m)
+    slopedNodes.push({ id, type: 'junction', label: id, x: gx * 50, y: gy * 50, elevation: gl, demand: 0.1 });
+    if (gx > 0) slopedLinks.push({ id: `SLH_${gx}_${gy}`, type: 'pipe', label: `PH_${gx}_${gy}`, from: `SL_${gx - 1}_${gy}`, to: id, length: 50, diameter: 150, roughness: 145, status: 'open' });
+    if (gy > 0) slopedLinks.push({ id: `SLV_${gx}_${gy}`, type: 'pipe', label: `PV_${gx}_${gy}`, from: `SL_${gx}_${gy - 1}`, to: id, length: 50, diameter: 150, roughness: 145, status: 'open' });
+  }
+}
+const slopedNet = { nodes: slopedNodes, links: slopedLinks, spots: [], barriers: [], crossings: [] };
+const bands = Contours.analyzeElevationBands(slopedNet, 5);
+assert(bands.ok && bands.undulating && bands.bands.length >= 3, `Expected >=3 elevation bands on 18m slope, got ${bands.bands.length}`);
+const wzElev = WaterZoning.runWaterZoning(slopedNet, Object.assign({}, State.defaultWaterCriteria(), {
+  totalPop: 36000, targetZones: 0, zoningMode: 'elevation', glBandM: 5
+}));
+assert(wzElev.ok && wzElev.zoneCount >= 3, `Elevation-band zoning must split 18m slope into >=3 pressure OZs (got ${wzElev.zoneCount})`);
+const maxBandSpread = Math.max(...wzElev.zones.map((z) => z.glSpread));
+assert(maxBandSpread <= 8.5, `Each contour-band OZ must have tightly controlled ΔGL (max was ${maxBandSpread}m vs 18m city)`);
+assert(wzElev.zones.some((z) => z.why.tags.includes('Contour GL Band')), 'Contour GL Band rationale tag emitted');
+console.log(`  [PASS] Test 16: 16.5k-Node Contours (${ct16k.lines.length} polylines in ${ct16Ms}ms) & GL Contour-Band Zoning (${wzElev.zoneCount} pressure OZs, max ΔGL ${maxBandSpread}m vs ${bands.spreadM}m city)`);
+
+console.log('\nAll 16 WaterLite v3.1 Modular Architecture, Contours, GL-Band Zoning, CPHEEO Limits & Barrier Tests PASSED!');

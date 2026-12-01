@@ -154,6 +154,7 @@
           <button id="hudOfflineBtn" class="btn-tiny adv-only">📡 Offline</button>
           <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkArrows" type="checkbox" checked /> <span data-i18n="hudArrows">तीर</span></label>
           <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkLabels" type="checkbox" checked /> <span data-i18n="hudLabels">लेबल</span></label>
+          <label style="display:flex;align-items:center;gap:3px;font-size:11px" title="Elevation Contours & GL Bands"><input id="chkContours" type="checkbox" /> <span data-i18n="hudContours">⛰️ कंटूर</span></label>
         </div>
         <div class="canvas-hud-group">
           <span id="hudStatusPill" class="badge info">Ready</span>
@@ -474,6 +475,7 @@
 
   <script src="src/engine/common/layout.js"></script>
   <script src="src/engine/common/zone_geom.js"></script>
+  <script src="src/engine/common/contours.js"></script>
   <script src="src/engine/common/population.js"></script>
 
   <script src="src/engine/water/hydraulics.js"></script>

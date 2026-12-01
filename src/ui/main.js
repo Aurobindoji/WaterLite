@@ -542,6 +542,12 @@
     document.getElementById('hudOfflineBtn').addEventListener('click', () => root.WL.Modals.openOfflineMapModal());
     document.getElementById('chkArrows').addEventListener('change', (e) => { S().display.showArrows = e.target.checked; root.WL.Canvas.render(); });
     document.getElementById('chkLabels').addEventListener('change', (e) => { S().display.showLabels = e.target.checked; root.WL.Canvas.render(); });
+    const chkCnt = document.getElementById('chkContours');
+    if (chkCnt) chkCnt.addEventListener('change', (e) => {
+      S().display.showContours = e.target.checked;
+      root.WL.Canvas.render();
+      if (S().activeTab === 'zoning') renderActiveTab();
+    });
     document.getElementById('hudZoomIn').addEventListener('click', () => root.WL.Canvas.zoomBy(1.35));
     document.getElementById('hudZoomOut').addEventListener('click', () => root.WL.Canvas.zoomBy(1 / 1.35));
     document.getElementById('hudFitBtn').addEventListener('click', () => root.WL.Canvas.fitView());

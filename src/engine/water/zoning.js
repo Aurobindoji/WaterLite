@@ -281,7 +281,59 @@
       }
     });
 
-    // 3b. Decompose remaining nodes into STRICT Barrier-Isolated Hydraulic Pieces!
+    // 3b. Decompose remaining nodes into STRICT Barrier-Isolated (and optionally GL Contour-Band!) Hydraulic Pieces!
+    const useElevBands = o.zoningMode === 'elevation';
+    const bandWidthM = Math.max(2, num(o.glBandM, maxElevSpread));
+    const nodeBand = new Map();
+    let elevBandMeta = null;
+
+    if (useElevBands && junctions.length >= 4) {
+      const sortedGls = junctions.map((j) => num(j.elevation, 100)).sort((a, b) => a - b);
+      const p01 = sortedGls[Math.floor(sortedGls.length * 0.01)];
+      const p99 = sortedGls[Math.min(sortedGls.length - 1, Math.floor(sortedGls.length * 0.99))];
+      const robustSpan = p99 - p01;
+      if (robustSpan > bandWidthM * 0.9) {
+        const nBands = Math.max(2, Math.min(8, Math.ceil(robustSpan / bandWidthM)));
+        const effW = robustSpan / nBands;
+        elevBandMeta = { nBands, p01, p99, effW };
+        for (let i = 0; i < junctions.length; i++) {
+          const g = num(junctions[i].elevation, 100);
+          const b = Math.max(0, Math.min(nBands - 1, Math.floor((g - p01) / Math.max(0.1, effW))));
+          nodeBand.set(junctions[i].id, b);
+        }
+        // Assign sources to their connected neighbor's band (or closest band)
+        sources.forEach((s) => {
+          const es = adj.get(s.id) || [];
+          let b = 0;
+          for (let i = 0; i < es.length; i++) {
+            if (nodeBand.has(es[i].to)) { b = nodeBand.get(es[i].to); break; }
+          }
+          nodeBand.set(s.id, b);
+        });
+        // 2 passes of majority-neighbor smoothing over barrier-filtered adj to eliminate noisy single-node DXF GL speckles
+        for (let pass = 0; pass < 2; pass++) {
+          const nextBand = new Map(nodeBand);
+          for (let i = 0; i < junctions.length; i++) {
+            const id = junctions[i].id;
+            const es = adj.get(id);
+            if (!es || es.length < 2) continue;
+            const curB = nodeBand.get(id);
+            const cnt = new Map();
+            let bestB = curB, bestC = 0;
+            for (let k = 0; k < es.length; k++) {
+              const nb = nodeBand.get(es[k].to);
+              if (nb == null) continue;
+              const c = (cnt.get(nb) || 0) + 1;
+              cnt.set(nb, c);
+              if (c > bestC) { bestC = c; bestB = nb; }
+            }
+            if (bestB !== curB && (cnt.get(curB) || 0) === 0 && bestC >= 2) nextBand.set(id, bestB);
+          }
+          nextBand.forEach((v, k) => nodeBand.set(k, v));
+        }
+      }
+    }
+
     const unassignedNodes = nodes.filter((n) => !nodeZone.has(n.id));
     const unassignedSet = new Set(unassignedNodes.map((n) => n.id));
     const visited = new Set();
@@ -289,6 +341,7 @@
     for (let i = 0; i < unassignedNodes.length; i++) {
       const start = unassignedNodes[i];
       if (visited.has(start.id)) continue;
+      const startBand = elevBandMeta ? nodeBand.get(start.id) : -1;
       const compNodes = [];
       const compJuncs = [];
       const compSrcs = [];
@@ -307,6 +360,7 @@
           for (let e = 0; e < edges.length; e++) {
             const vid = edges[e].to;
             if (unassignedSet.has(vid) && !visited.has(vid)) {
+              if (elevBandMeta && nodeBand.get(vid) !== startBand) continue;
               visited.add(vid);
               stack.push(vid);
             }
@@ -314,14 +368,13 @@
         }
       }
       if (compJuncs.length > 0) {
-        // Store up to 12 spatially spread anchor samples for fast barrier-side checks
         const samples = [];
         const step = Math.max(1, Math.floor(compJuncs.length / 12));
         for (let s = 0; s < compJuncs.length; s += step) samples.push(compJuncs[s]);
         rawComps.push({
           nodes: compNodes, junctions: compJuncs, sources: compSrcs,
           pop: compPop, anchor: compJuncs[0], samples,
-          isolatedCount: 0, barrierSeparated: false
+          isolatedCount: 0, barrierSeparated: false, elevBand: startBand
         });
       }
     }
@@ -329,19 +382,18 @@
     // Sort largest first; merge tiny disconnected DXF slivers ONLY into a SAME-BARRIER-SIDE major piece!
     rawComps.sort((a, b) => b.junctions.length - a.junctions.length);
     const pieces = [];
-    const findNearestSameSidePiece = (comp) => {
-      let bestP = null, bestD = Infinity;
+    const findNearestSameSidePiece = (comp, preferSameBand) => {
+      let bestP = null, bestScore = Infinity;
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i];
-        // Find closest sample in p to comp.anchor
         let nearPt = p.anchor, minD = Infinity;
         for (let k = 0; k < p.samples.length; k++) {
           const d = Spatial.dist2D(comp.anchor.x, comp.anchor.y, p.samples[k].x, p.samples[k].y);
           if (d < minD) { minD = d; nearPt = p.samples[k]; }
         }
-        if (minD < bestD && !segCrossesBarrier(comp.anchor.x, comp.anchor.y, nearPt.x, nearPt.y)) {
-          bestD = minD; bestP = p;
-        }
+        if (segCrossesBarrier(comp.anchor.x, comp.anchor.y, nearPt.x, nearPt.y)) continue;
+        const bandPenalty = (preferSameBand && elevBandMeta && p.elevBand !== comp.elevBand) ? 1e6 : 0;
+        if (minD + bandPenalty < bestScore) { bestScore = minD + bandPenalty; bestP = p; }
       }
       return bestP;
     };
@@ -352,10 +404,9 @@
         pieces.push(c);
         continue;
       }
-      const sameSide = findNearestSameSidePiece(c);
-      const isTinySliver = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < 30;
+      const sameSide = findNearestSameSidePiece(c, true);
+      const isTinySliver = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < (elevBandMeta ? 25 : 30);
       if (sameSide && isTinySliver) {
-        // Safe to merge DXF gap island into same-side hydraulic piece (NEVER crosses a barrier!)
         for (let k = 0; k < c.nodes.length; k++) sameSide.nodes.push(c.nodes[k]);
         for (let k = 0; k < c.junctions.length; k++) sameSide.junctions.push(c.junctions[k]);
         sameSide.pop += c.pop;
@@ -366,16 +417,16 @@
       }
     }
     if (pieces.length > 1 && hasBarriers) {
-      // Mark pieces that touch any barrier-blocked edge
       pieces.forEach((p) => {
         if (!p.barrierSeparated && p.nodes.some((n) => barrierBorderNodes.has(n.id))) p.barrierSeparated = true;
       });
     }
 
-    // 3c. Partition each barrier-isolated piece independently & strictly enforce CPHEEO <=50k pop / <=10k HSC!
+    // 3c. Partition each barrier/contour-isolated piece independently & strictly enforce CPHEEO <=50k pop / <=10k HSC!
     const zoneRootNode = new Map();
     const isolatedByZone = new Map();
     const barrierSplitZones = new Set();
+    const elevBandByZone = new Map();
     const pieceKTargets = new Array(pieces.length).fill(1);
     if (userForcedK > 0) {
       const availK = Math.max(pieces.length, userForcedK - manualZoneSet.size);
@@ -414,6 +465,7 @@
         const zId = allocOzId();
         zoneRootNode.set(zId, s.id);
         if (piece.barrierSeparated) barrierSplitZones.add(zId);
+        if (elevBandMeta && piece.elevBand >= 0) elevBandByZone.set(zId, piece.elevBand);
         return { node: s, zId };
       });
 
@@ -489,6 +541,7 @@
 
           const newZId = allocOzId();
           if (piece.barrierSeparated) barrierSplitZones.add(newZId);
+          if (elevBandMeta && piece.elevBand >= 0) elevBandByZone.set(newZId, piece.elevBand);
           const subRes = runMultiDijkstra([
             { node: seedA, zId: worstZ },
             { node: seedB, zId: newZId }
@@ -762,6 +815,14 @@
         whyHiParts.push(`बैरियर रेखा (${barrierBlocked.length} अवरुद्ध पाइप) द्वारा हाइड्रॉलिक रूप से पृथक ज़ोन`);
         whyEnParts.push(`Hydraulically isolated by barrier line (${barrierBlocked.length} blocked pipe(s))`);
         whyTags.push('Barrier Split');
+      }
+      if (elevBandMeta && elevBandByZone.has(zId)) {
+        const bIdx = elevBandByZone.get(zId);
+        const bLo = (elevBandMeta.p01 + bIdx * elevBandMeta.effW).toFixed(1);
+        const bHi = (elevBandMeta.p01 + (bIdx + 1) * elevBandMeta.effW).toFixed(1);
+        whyHiParts.push(`⛰️ कंटूर / GL बैंड (${bLo}–${bHi} m) के अनुसार पृथक प्रेशर ज़ोन`);
+        whyEnParts.push(`⛰️ Separated by Contour / GL Band (${bLo}–${bHi} m)`);
+        whyTags.push('Contour GL Band');
       }
       const isoCnt = isolatedByZone.get(zId) || 0;
       if (isoCnt > 0) {

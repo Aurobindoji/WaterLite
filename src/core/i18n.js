@@ -86,6 +86,7 @@
       // HUD & Drawer
       hudArrows: 'तीर',
       hudLabels: 'लेबल',
+      hudContours: '⛰️ कंटूर',
       hudFit: '⤢ फ़िट',
       hudSolve: '▶ सॉल्व',
       drNodes: 'नोड्स',
@@ -277,6 +278,7 @@
       // HUD & Drawer
       hudArrows: 'Arrows',
       hudLabels: 'Labels',
+      hudContours: '⛰️ Contours',
       hudFit: '⤢ Fit',
       hudSolve: '▶ Solve',
       drNodes: 'Nodes',

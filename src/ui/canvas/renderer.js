@@ -17,6 +17,97 @@
   function Sp() { return root.WL.Spatial; }
   function Vp() { return root.WL.Viewport; }
   function Zo() { return root.WL.ZoneOverlay; }
+  function Ct() { return root.WL.Contours; }
+
+  let contourCache = { netRef: null, version: -1, data: null };
+  function getCachedContours(net, st) {
+    if (!net || !Ct()) return null;
+    const ver = st.networkVersion || 0;
+    if (contourCache.netRef === net && contourCache.version === ver) return contourCache.data;
+    const data = Ct().extractContours(net);
+    contourCache = { netRef: net, version: ver, data };
+    return data;
+  }
+
+  function drawContourLayer(c, w2s, net, st, isDark) {
+    if (!st.display || !st.display.showContours) return;
+    const ct = getCachedContours(net, st);
+    if (!ct || !ct.ok) return;
+    const span = Math.max(0.1, ct.maxGl - ct.minGl);
+    const surf = ct.surface;
+
+    // 1. Subtle hypsometric terrain elevation wash (cool blue lowlands -> green midlands -> amber/red highlands)
+    if (surf && surf.grid && surf.mask) {
+      const { grid, mask, W, H, originX, originY, cs } = surf;
+      c.save();
+      for (let gy = 0; gy < H; gy++) {
+        const row = gy * W;
+        const wy0 = originY + gy * cs;
+        const wy1 = wy0 + cs;
+        for (let gx = 0; gx < W; gx++) {
+          const idx = row + gx;
+          if (!mask[idx]) continue;
+          const t = (grid[idx] - ct.minGl) / span;
+          const p0 = w2s(originX + gx * cs, wy0);
+          const p1 = w2s(originX + (gx + 1) * cs, wy1);
+          const rx = Math.min(p0.x, p1.x);
+          const ry = Math.min(p0.y, p1.y);
+          const rw = Math.abs(p1.x - p0.x) + 0.6;
+          const rh = Math.abs(p1.y - p0.y) + 0.6;
+          c.fillStyle = Ct().elevationColor(t, isDark ? 0.16 : 0.14);
+          c.fillRect(rx, ry, rw, rh);
+        }
+      }
+      c.restore();
+    }
+
+    // 2. Smooth Marching-Squares contour polylines + crisp elevation labels (76m, 78m, 80m...)
+    const lblCells = new Set();
+    c.save();
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    for (let i = 0; i < ct.lines.length; i++) {
+      const ln = ct.lines[i];
+      const pts = ln.points;
+      if (!pts || pts.length < 3) continue;
+      const t = (ln.level - ct.minGl) / span;
+      c.beginPath();
+      for (let k = 0; k < pts.length; k++) {
+        const s = w2s(pts[k].x, pts[k].y);
+        if (k === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+      }
+      c.strokeStyle = Ct().elevationColor(t, ln.isMajor ? 0.92 : 0.58);
+      c.lineWidth = ln.isMajor ? 2.0 : 1.0;
+      if (!ln.isMajor) c.setLineDash([4, 3]);
+      c.stroke();
+      c.setLineDash([]);
+
+      // Draw crisp elevation tag on major contours (or long minor contours when zoomed in)
+      if (ln.labelPt && (ln.isMajor || (st.view.zoom >= 0.8 && ln.lengthM > 120))) {
+        const lp = w2s(ln.labelPt.x, ln.labelPt.y);
+        const ck = `${Math.floor(lp.x / 72)},${Math.floor(lp.y / 28)}`;
+        if (!lblCells.has(ck)) {
+          lblCells.add(ck);
+          const txt = `${Number(ln.level).toFixed(ct.intervalM < 1 ? 1 : 0)}m`;
+          c.font = ln.isMajor ? 'bold 10.5px Consolas, monospace' : '600 9.5px Consolas, monospace';
+          const tw = c.measureText(txt).width + 8;
+          c.fillStyle = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.90)';
+          c.strokeStyle = Ct().elevationColor(t, 0.9);
+          c.lineWidth = 1;
+          c.beginPath();
+          if (c.roundRect) c.roundRect(lp.x - tw / 2, lp.y - 7.5, tw, 15, 4);
+          else c.rect(lp.x - tw / 2, lp.y - 7.5, tw, 15);
+          c.fill();
+          c.stroke();
+          c.fillStyle = Ct().elevationColor(t, 1);
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText(txt, lp.x, lp.y + 0.5);
+        }
+      }
+    }
+    c.restore();
+  }
 
   function pipeColorFor(l, lr, viewMode, isSewer) {
     if (l.status === 'closed') return '#94a3b8';
@@ -126,6 +217,9 @@
     const padW = 40 / Math.max(0.002, st.view.zoom || 1);
     const vis = spatialIdx.queryViewport(tl.x - padW, tl.y - padW, br.x + padW, br.y + padW);
     const nodeMap = spatialIdx.nodeMap;
+
+    // 0.5 Live Elevation Contours & Hypsometric GL Tint (when ⛰️ Contours toggle is ON)
+    drawContourLayer(c, w2s, net, st, isDark);
 
     // 1. Project Boundaries, Ward Polygons & Manual Zone Loops
     const drawPoly = (poly, stroke, fill, label) => {

@@ -91,6 +91,7 @@
       ],
       gapWarnM: 50,
       targetZones: 0,
+      zoningMode: 'standard', // 'standard' | 'elevation' (GL Contour Bands)
       maxElevSpreadM: 5,
       minPressureM: 17,
       maxPressureM: 35,
@@ -237,7 +238,8 @@
       mapOpacity: 0.72,
       offlineOnly: false,
       showArrows: true,
-      showLabels: true
+      showLabels: true,
+      showContours: false
     },
 
     // Undo / Redo & dirty flags
