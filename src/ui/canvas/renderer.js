@@ -237,10 +237,10 @@
     const useLightText = satHalo || (!lightBasemap && isDark);
     const labelTextCol = useLightText ? '#f8fafc' : '#0f172a';
     const labelHaloCol = useLightText ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.88)';
-    // Zoom-driven LOD (NEVER flickers on/off while panning/dragging!)
+    // Pure Zoom-Driven Progressive LOD (ZERO pan flicker, clean at low zoom, full detail when zoomed in!)
     const zoom = st.view.zoom || 1;
     const isLayoutView = st.viewMode === 'layout';
-    const denseNet = zoom < 0.28 && vis.links.length > 300;
+    const denseNet = zoom < 0.65 && vis.links.length > 200;
     const multiLinks = st.multiSelectedLinks || new Set();
     const linkLblCells = new Set();
 
@@ -358,7 +358,7 @@
             gone += sl;
           }
         }
-        if (!isLayoutView && st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && totScrLen > 22) {
+        if (!isLayoutView && st.display.showArrows && zoom >= 0.75 && lr && Math.abs(lr.flowLps || 0) > 1e-3 && totScrLen > 28) {
           const ang = Math.atan2(segDy, segDx) + (lr.flowLps < 0 ? Math.PI : 0);
           c.save(); c.translate(mx, my); c.rotate(ang);
           c.beginPath(); c.moveTo(6.5, 0); c.lineTo(-4.5, -4.2); c.lineTo(-2.2, 0); c.lineTo(-4.5, 4.2); c.closePath();
@@ -369,8 +369,8 @@
           c.fill();
           c.restore();
         }
-        if (st.display.showLabels && zoom >= 0.45 && (totScrLen > 30 || isSel)) {
-          const lck = `${Math.floor(mx / 88)},${Math.floor(my / 20)}`;
+        if (st.display.showLabels && ((zoom >= 1.5 && totScrLen > 52) || isSel)) {
+          const lck = `${Math.floor(mx / 120)},${Math.floor(my / 22)}`;
           if (isSel || !linkLblCells.has(lck)) {
             linkLblCells.add(lck);
             c.font = '600 10px Segoe UI';
@@ -392,9 +392,12 @@
       }
     }
 
-    // 6. Nodes (Zoom-driven LOD — zero pan flicker! ALWAYS show OHT/STP & selected!)
-    const denseNodes = zoom < 0.30 && vis.nodes.length > 250;
-    const hideJunctionDots = zoom < 0.16 && vis.nodes.length > 1500;
+    // 6. Nodes (Clean Progressive Zoom-Driven LOD — zero congestion at low zoom, full detail when zoomed in!)
+    const isSmallNet = (net.nodes || []).length <= 120;
+    const hideJunctionDots = !isSmallNet && zoom < 0.45;
+    const tinyJunctionDots = !isSmallNet && zoom < 1.15;
+    const nodeRad = zoom >= 2.0 ? 4.5 : (zoom >= 1.4 ? 3.2 : 2.5);
+    const showJunctionLabels = isSmallNet ? zoom >= 0.65 : zoom >= 1.6;
     const nodeLblCells = new Set();
     for (let i = 0; i < vis.nodes.length; i++) {
       const n = vis.nodes[i];
@@ -405,14 +408,16 @@
       const col = nodeColorFor(n, nr, st.viewMode, isSewer);
 
       if (n.type === 'junction') {
-        if (denseNodes && !isSel) {
+        if (tinyJunctionDots && !isSel) {
+          c.beginPath();
+          c.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
           c.fillStyle = col;
-          c.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+          c.fill();
         } else {
           c.beginPath();
-          c.arc(p.x, p.y, isSel ? 6.5 : 4.5, 0, Math.PI * 2);
+          c.arc(p.x, p.y, isSel ? 6.2 : nodeRad, 0, Math.PI * 2);
           c.fillStyle = isSel ? '#facc15' : col; c.fill();
-          c.strokeStyle = isSel ? '#0f172a' : '#ffffff'; c.lineWidth = isSel ? 2.2 : 1.5; c.stroke();
+          c.strokeStyle = isSel ? '#0f172a' : '#ffffff'; c.lineWidth = isSel ? 2.2 : 1.1; c.stroke();
         }
       } else if (n.type === 'tank') {
         const isProp = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
@@ -427,8 +432,8 @@
         c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       }
 
-      if (st.display.showLabels && ((n.type !== 'junction') || isSel || zoom >= 0.42)) {
-        const nck = `${Math.floor(p.x / 76)},${Math.floor(p.y / 18)}`;
+      if (st.display.showLabels && ((n.type !== 'junction') || isSel || showJunctionLabels)) {
+        const nck = `${Math.floor(p.x / 115)},${Math.floor(p.y / 22)}`;
         if (n.type === 'junction' && !isSel && nodeLblCells.has(nck)) continue;
         if (n.type === 'junction') nodeLblCells.add(nck);
         c.font = n.type === 'junction' ? '600 10px Segoe UI' : 'bold 11px Segoe UI';

@@ -309,41 +309,86 @@
 
     root.WL.State.snapshotNetwork();
 
-    // Smart CAD/Hydraulic Delete: if a degree-2 intermediate junction sits between 2 pipes (A — N — B),
-    // heal/stitch the 2 pipes into ONE continuous pipe (A —— B) preserving exact curve vertices & total length!
-    if (nodeObj.type === 'junction' && conn.length === 2 && conn[0].type === 'pipe' && conn[1].type === 'pipe') {
-      const l1 = conn[0], l2 = conn[1];
+    // Smart CAD/Hydraulic Delete:
+    // - Degree-2 junction (A — N — B): stitch the 2 pipes into 1 continuous pipe (A —— B) with ZERO pipe loss!
+    // - Degree-3+ T-junction (e.g. straight main A — N — B + side branch C): stitch the most collinear pair
+    //   (angle >= 120°) into 1 continuous main pipe (A —— B) so the main road stays intact, and remove only
+    //   the remaining branch(es) that cannot float without a node!
+    const tryStitchPair = (l1, l2) => {
+      if (!l1 || !l2 || l1.type !== 'pipe' || l2.type !== 'pipe') return false;
       const o1Id = l1.from === nid ? l1.to : l1.from;
       const o2Id = l2.from === nid ? l2.to : l2.from;
       const alreadyLinked = (net.links || []).some((l) => l.id !== l1.id && l.id !== l2.id &&
         ((l.from === o1Id && l.to === o2Id) || (l.from === o2Id && l.to === o1Id)));
-      if (o1Id !== o2Id && !alreadyLinked) {
-        const o1 = nodeMap.get(o1Id), o2 = nodeMap.get(o2Id);
-        const orientPts = (lk, startNode, endNode) => {
-          const raw = Array.isArray(lk.vertices) && lk.vertices.length >= 2
-            ? lk.vertices.map((p) => ({ x: p.x, y: p.y }))
-            : (startNode && endNode ? [{ x: startNode.x, y: startNode.y }, { x: endNode.x, y: endNode.y }] : []);
-          if (raw.length >= 2 && startNode && endNode) {
-            const d0 = Math.hypot(raw[0].x - startNode.x, raw[0].y - startNode.y);
-            const dn = Math.hypot(raw[raw.length - 1].x - startNode.x, raw[raw.length - 1].y - startNode.y);
-            if (dn < d0) raw.reverse();
-          }
-          return raw;
-        };
-        const v1 = orientPts(l1, o1, nodeObj);
-        const v2 = orientPts(l2, nodeObj, o2);
-        const mergedVerts = v1.length && v2.length ? v1.concat(v2.slice(1)) : undefined;
-        l1.from = o1Id;
-        l1.to = o2Id;
-        l1.length = Number((Sp().num(l1.length, 0) + Sp().num(l2.length, 0)).toFixed(1));
-        l1.diameter = Math.max(Sp().num(l1.diameter, 110), Sp().num(l2.diameter, 110));
-        if (mergedVerts && mergedVerts.length >= 2) l1.vertices = mergedVerts;
+      if (o1Id === o2Id || alreadyLinked) return false;
+      const o1 = nodeMap.get(o1Id), o2 = nodeMap.get(o2Id);
+      const orientPts = (lk, startNode, endNode) => {
+        const raw = Array.isArray(lk.vertices) && lk.vertices.length >= 2
+          ? lk.vertices.map((p) => ({ x: p.x, y: p.y }))
+          : (startNode && endNode ? [{ x: startNode.x, y: startNode.y }, { x: endNode.x, y: endNode.y }] : []);
+        if (raw.length >= 2 && startNode && endNode) {
+          const d0 = Math.hypot(raw[0].x - startNode.x, raw[0].y - startNode.y);
+          const dn = Math.hypot(raw[raw.length - 1].x - startNode.x, raw[raw.length - 1].y - startNode.y);
+          if (dn < d0) raw.reverse();
+        }
+        return raw;
+      };
+      const v1 = orientPts(l1, o1, nodeObj);
+      const v2 = orientPts(l2, nodeObj, o2);
+      const mergedVerts = v1.length && v2.length ? v1.concat(v2.slice(1)) : undefined;
+      l1.from = o1Id;
+      l1.to = o2Id;
+      l1.length = Number((Sp().num(l1.length, 0) + Sp().num(l2.length, 0)).toFixed(1));
+      l1.diameter = Math.max(Sp().num(l1.diameter, 110), Sp().num(l2.diameter, 110));
+      if (mergedVerts && mergedVerts.length >= 2) l1.vertices = mergedVerts;
+      return true;
+    };
+
+    if (nodeObj.type === 'junction' && conn.length === 2 && tryStitchPair(conn[0], conn[1])) {
+      net.nodes = net.nodes.filter((n) => n.id !== nid);
+      net.links = net.links.filter((l) => l.id !== conn[1].id);
+      if (st.selected && st.selected.kind === 'node' && st.selected.id === nid) st.selected = null;
+      root.WL.UI.toast(isHi
+        ? `${nodeObj.label} हटाया गया — जुड़े 2 पाइप जुड़कर 1 पाइप (${conn[0].label}) बन गए (Undo: Ctrl+Z)`
+        : `Removed ${nodeObj.label} — stitched 2 pipes into ${conn[0].label} (Undo: Ctrl+Z)`);
+      root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+      return true;
+    }
+
+    if (nodeObj.type === 'junction' && conn.length >= 3) {
+      const pipeConn = conn.filter((l) => l.type === 'pipe');
+      const dirOf = (lk) => {
+        const oId = lk.from === nid ? lk.to : lk.from;
+        const oNd = nodeMap.get(oId);
+        let tx = oNd ? oNd.x : nodeObj.x, ty = oNd ? oNd.y : nodeObj.y;
+        if (Array.isArray(lk.vertices) && lk.vertices.length >= 2) {
+          const v0 = lk.vertices[0], vn = lk.vertices[lk.vertices.length - 1];
+          const nearStart = Math.hypot(v0.x - nodeObj.x, v0.y - nodeObj.y) <= Math.hypot(vn.x - nodeObj.x, vn.y - nodeObj.y);
+          const adjPt = nearStart ? lk.vertices[1] : lk.vertices[lk.vertices.length - 2];
+          if (adjPt) { tx = adjPt.x; ty = adjPt.y; }
+        }
+        const dx = tx - nodeObj.x, dy = ty - nodeObj.y;
+        const len = Math.hypot(dx, dy) || 1;
+        return { x: dx / len, y: dy / len };
+      };
+      // Find the straightest through-pair (minimum dot product <= -0.5 => angle >= 120°)
+      let bestA = null, bestB = null, minDot = -0.5;
+      const dirs = pipeConn.map(dirOf);
+      for (let i = 0; i < pipeConn.length; i++) {
+        for (let j = i + 1; j < pipeConn.length; j++) {
+          const dot = dirs[i].x * dirs[j].x + dirs[i].y * dirs[j].y;
+          if (dot < minDot) { minDot = dot; bestA = pipeConn[i]; bestB = pipeConn[j]; }
+        }
+      }
+      if (bestA && bestB && tryStitchPair(bestA, bestB)) {
+        const dropIds = new Set(conn.filter((l) => l.id !== bestA.id).map((l) => l.id));
+        const branchDropped = dropIds.size - 1;
         net.nodes = net.nodes.filter((n) => n.id !== nid);
-        net.links = net.links.filter((l) => l.id !== l2.id);
+        net.links = net.links.filter((l) => !dropIds.has(l.id));
         if (st.selected && st.selected.kind === 'node' && st.selected.id === nid) st.selected = null;
         root.WL.UI.toast(isHi
-          ? `${nodeObj.label} हटाया गया — जुड़े 2 पाइप जुड़कर 1 पाइप (${l1.label}) बन गए (Undo: Ctrl+Z)`
-          : `Removed ${nodeObj.label} — stitched 2 pipes into ${l1.label} (Undo: Ctrl+Z)`);
+          ? `T-जंक्शन ${nodeObj.label} हटाया गया — मुख्य पाइप (${bestA.label}) जुड़ा रहा, ${branchDropped} शाखा पाइप हटा (Undo: Ctrl+Z)`
+          : `Removed T-junction ${nodeObj.label} — kept main pipe (${bestA.label}), dropped ${branchDropped} branch(es) (Undo: Ctrl+Z)`);
         root.WL.State.bus.emit('network:changed', { reason: 'delete' });
         return true;
       }
