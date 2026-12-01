@@ -708,6 +708,12 @@
     });
     host.querySelector('#t4ModeStd').addEventListener('click', () => {
       cr.zoningMode = 'standard';
+      if (st.display.showContours) {
+        st.display.showContours = false;
+        const chk = document.getElementById('chkContours');
+        if (chk) chk.checked = false;
+        if (root.WL.Canvas) root.WL.Canvas.render();
+      }
       renderTabZoning(host, ctxApi);
     });
     host.querySelector('#t4ModeElev').addEventListener('click', () => {

@@ -372,48 +372,75 @@
         const step = Math.max(1, Math.floor(compJuncs.length / 12));
         for (let s = 0; s < compJuncs.length; s += step) samples.push(compJuncs[s]);
         rawComps.push({
-          nodes: compNodes, junctions: compJuncs, sources: compSrcs,
+          nodes: compNodes, junctions: compJuncs, majorJunctions: compJuncs.slice(), sources: compSrcs,
           pop: compPop, anchor: compJuncs[0], samples,
           isolatedCount: 0, barrierSeparated: false, elevBand: startBand
         });
       }
     }
 
-    // Sort largest first; merge tiny disconnected DXF slivers ONLY into a SAME-BARRIER-SIDE major piece!
+    // Sort largest first; merge CAD-disconnected components that share the SAME barrier side (and SAME elevation band in contour mode)!
     rawComps.sort((a, b) => b.junctions.length - a.junctions.length);
     const pieces = [];
-    const findNearestSameSidePiece = (comp, preferSameBand) => {
+    const findNearestSameSidePiece = (comp, sameBandOnly) => {
       let bestP = null, bestScore = Infinity;
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i];
+        if (sameBandOnly && elevBandMeta && p.elevBand !== comp.elevBand) continue;
         let nearPt = p.anchor, minD = Infinity;
         for (let k = 0; k < p.samples.length; k++) {
           const d = Spatial.dist2D(comp.anchor.x, comp.anchor.y, p.samples[k].x, p.samples[k].y);
           if (d < minD) { minD = d; nearPt = p.samples[k]; }
         }
         if (segCrossesBarrier(comp.anchor.x, comp.anchor.y, nearPt.x, nearPt.y)) continue;
-        const bandPenalty = (preferSameBand && elevBandMeta && p.elevBand !== comp.elevBand) ? 1e6 : 0;
+        const bandPenalty = elevBandMeta ? Math.abs((p.elevBand || 0) - (comp.elevBand || 0)) * 1e4 : 0;
         if (minD + bandPenalty < bestScore) { bestScore = minD + bandPenalty; bestP = p; }
       }
       return bestP;
     };
+    const mergeIntoPiece = (targetP, c) => {
+      for (let k = 0; k < c.nodes.length; k++) targetP.nodes.push(c.nodes[k]);
+      for (let k = 0; k < c.junctions.length; k++) targetP.junctions.push(c.junctions[k]);
+      for (let k = 0; k < c.sources.length; k++) targetP.sources.push(c.sources[k]);
+      targetP.pop += c.pop;
+      targetP.isolatedCount += c.junctions.length;
+      if (targetP.samples.length < 24) targetP.samples.push(c.anchor);
+      if (c.junctions.length >= Math.max(25, Math.floor(targetP.junctions.length * 0.03))) {
+        for (let k = 0; k < c.junctions.length; k++) targetP.majorJunctions.push(c.junctions[k]);
+      }
+    };
 
+    const minorElevPocketMax = Math.max(30, Math.floor(junctions.length * 0.02));
     for (let i = 0; i < rawComps.length; i++) {
       const c = rawComps[i];
       if (!pieces.length) {
         pieces.push(c);
         continue;
       }
-      const sameSide = findNearestSameSidePiece(c, true);
-      const isTinySliver = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < (elevBandMeta ? 25 : 30);
-      if (sameSide && isTinySliver) {
-        for (let k = 0; k < c.nodes.length; k++) sameSide.nodes.push(c.nodes[k]);
-        for (let k = 0; k < c.junctions.length; k++) sameSide.junctions.push(c.junctions[k]);
-        sameSide.pop += c.pop;
-        sameSide.isolatedCount += c.junctions.length;
+      if (!elevBandMeta) {
+        // Standard mode: merge ALL same-barrier-side CAD fragments into one hydraulic region (so CAD gaps never explode OZ count!)
+        const sameSide = findNearestSameSidePiece(c, false);
+        if (sameSide) {
+          mergeIntoPiece(sameSide, c);
+        } else {
+          if (hasBarriers) c.barrierSeparated = true;
+          pieces.push(c);
+        }
       } else {
-        if (!sameSide && hasBarriers) c.barrierSeparated = true;
-        pieces.push(c);
+        // Contour / GL Band mode: first merge CAD fragments in the SAME elevation band & barrier side
+        const sameBandSide = findNearestSameSidePiece(c, true);
+        if (sameBandSide) {
+          mergeIntoPiece(sameBandSide, c);
+        } else {
+          const nearestSide = findNearestSameSidePiece(c, false);
+          const isTinyElevPocket = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < minorElevPocketMax;
+          if (nearestSide && isTinyElevPocket) {
+            mergeIntoPiece(nearestSide, c);
+          } else {
+            if (!nearestSide && hasBarriers) c.barrierSeparated = true;
+            pieces.push(c);
+          }
+        }
       }
     }
     if (pieces.length > 1 && hasBarriers) {
@@ -460,7 +487,8 @@
       const piece = pieces[pi];
       const allowed = new Set(piece.nodes.map((n) => n.id));
       const kP = Math.min(piece.junctions.length, pieceKTargets[pi]);
-      const seeds = pickFarthestSeeds(piece.junctions, piece.sources, kP);
+      const seedPool = (piece.majorJunctions && piece.majorJunctions.length >= kP) ? piece.majorJunctions : piece.junctions;
+      const seeds = pickFarthestSeeds(seedPool, piece.sources, kP);
       const seedEntries = seeds.map((s) => {
         const zId = allocOzId();
         zoneRootNode.set(zId, s.id);

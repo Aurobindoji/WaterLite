@@ -409,4 +409,32 @@ assert(maxBandSpread <= 8.5, `Each contour-band OZ must have tightly controlled 
 assert(wzElev.zones.some((z) => z.why.tags.includes('Contour GL Band')), 'Contour GL Band rationale tag emitted');
 console.log(`  [PASS] Test 16: 16.5k-Node Contours (${ct16k.lines.length} polylines in ${ct16Ms}ms) & GL Contour-Band Zoning (${wzElev.zoneCount} pressure OZs, max ΔGL ${maxBandSpread}m vs ${bands.spreadM}m city)`);
 
-console.log('\nAll 16 WaterLite v3.1 Modular Architecture, Contours, GL-Band Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+// Test 17: Messy CAD-Disconnected DXF (20 separate 40-node street islands, 0 barriers) must NOT explode OZ count in Standard OR Contour mode!
+const messyNodes = [], messyLinks = [];
+for (let isl = 0; isl < 20; isl++) {
+  const ox = (isl % 5) * 400;
+  const oy = Math.floor(isl / 5) * 400;
+  for (let gy = 0; gy < 5; gy++) {
+    for (let gx = 0; gx < 8; gx++) {
+      const id = `M_${isl}_${gx}_${gy}`;
+      const x = ox + gx * 40;
+      const y = oy + gy * 40;
+      const gl = Number((70 + (x / 2000) * 18).toFixed(2));
+      messyNodes.push({ id, type: 'junction', label: id, x, y, elevation: gl, demand: 0.1 });
+      if (gx > 0) messyLinks.push({ id: `MH_${isl}_${gx}_${gy}`, type: 'pipe', label: `MH_${isl}_${gx}_${gy}`, from: `M_${isl}_${gx - 1}_${gy}`, to: id, length: 40, diameter: 150, roughness: 145, status: 'open' });
+      if (gy > 0) messyLinks.push({ id: `MV_${isl}_${gx}_${gy}`, type: 'pipe', label: `MV_${isl}_${gx}_${gy}`, from: `M_${isl}_${gx}_${gy - 1}`, to: id, length: 40, diameter: 150, roughness: 145, status: 'open' });
+    }
+  }
+}
+const messyNet = { nodes: messyNodes, links: messyLinks, spots: [], barriers: [], crossings: [] };
+const wzMessyStd = WaterZoning.runWaterZoning(messyNet, Object.assign({}, State.defaultWaterCriteria(), {
+  totalPop: 136375, targetZones: 5, zoningMode: 'standard'
+}));
+assert.strictEqual(wzMessyStd.zoneCount, 5, `Standard zoning with Target OZ=5 on 20-island CAD DXF MUST produce exactly 5 OZs (got ${wzMessyStd.zoneCount})`);
+const wzMessyElev = WaterZoning.runWaterZoning(messyNet, Object.assign({}, State.defaultWaterCriteria(), {
+  totalPop: 136375, targetZones: 0, zoningMode: 'elevation', glBandM: 5
+}));
+assert(wzMessyElev.zoneCount >= 3 && wzMessyElev.zoneCount <= 6, `Contour zoning on 20-island 18m-slope CAD DXF must produce 3–6 clean band OZs, not 20+ fragments (got ${wzMessyElev.zoneCount})`);
+console.log(`  [PASS] Test 17: Messy 20-Island CAD DXF Zoning (Standard Target=5 -> ${wzMessyStd.zoneCount} OZs; Contour GL-Band -> ${wzMessyElev.zoneCount} clean band OZs)`);
+
+console.log('\nAll 17 WaterLite v3.1 Modular Architecture, Contours, GL-Band Zoning, CPHEEO Limits & Barrier Tests PASSED!');

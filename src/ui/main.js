@@ -302,6 +302,9 @@
     st.intze.designedTanks = {};
     st.outputsLog = [];
     st.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
+    st.display.showContours = false;
+    const chkCt = document.getElementById('chkContours');
+    if (chkCt) chkCt.checked = false;
     resetSelectionState(st);
     const tip = document.getElementById('zoneHoverTooltip');
     if (tip) tip.classList.add('hidden');
