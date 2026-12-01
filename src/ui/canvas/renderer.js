@@ -138,9 +138,12 @@
     if (viewMode === 'layout') return '#475569';
     if (viewMode === 'zones') return n.zoneColor || '#0284c7';
     if (!isSewer && nr && nr.connected) {
+      const cr = S().waterCriteria || {};
+      const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 19;
+      const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
       if (nr.pressure < 0) return '#dc2626';
-      if (nr.pressure < 17) return '#f59e0b';
-      if (nr.pressure > 35) return '#9333ea';
+      if (nr.pressure < minP) return '#f59e0b';
+      if (nr.pressure > maxP) return '#9333ea';
       return '#16a34a';
     }
     return '#16a34a';

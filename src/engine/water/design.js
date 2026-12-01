@@ -26,8 +26,8 @@
    */
   function suggestBridgePRVs(network, solveRes, opts) {
     if (!network || !solveRes || !solveRes.ok) return [];
-    const maxP = num(opts && opts.maxPressureM, 31);
-    const minP = num(opts && opts.minPressureM, 17);
+    const maxP = num(opts && opts.maxPressureM, 28);
+    const minP = num(opts && opts.minPressureM, 19);
     const bridges = Spatial.findGraphBridges(network.nodes, network.links);
     const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
     const adj = new Map(network.nodes.map((n) => [n.id, []]));
@@ -140,8 +140,8 @@
     if (!network || !Solver) return { ok: false, error: 'Solver or network missing.' };
     const cr = criteria || {};
     const pfMult = Math.max(1.0, num(cr.peakFactor, 2.5));
-    const minP = num(cr.minPressureM, 17);
-    const maxP = num(cr.maxPressureM, 35);
+    const minP = num(cr.minPressureM, 19);
+    const maxP = num(cr.maxPressureM, 28);
     const maxV = num(cr.maxVelocityMs, 3.0);
     const maxHlPerKm = num(cr.maxHeadlossPerKm, 10);
     const minDia = num(cr.minPipeMm, 110);
@@ -352,7 +352,7 @@
     ];
 
     // Greedy PRV suggestions if enabled
-    const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, res, { maxPressureM: Math.min(31, maxP), minPressureM: minP }) : [];
+    const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, res, { maxPressureM: maxP, minPressureM: minP }) : [];
 
     // Rising Main + Surge calculation for daily average pumping flow (16 hr pumping)
     const srcCnt = Math.max(1, (network.nodes || []).filter((n) => n.type !== 'junction').length);

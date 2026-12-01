@@ -87,7 +87,7 @@
     const maxElevSpread = Math.max(1, num(o.maxElevSpreadM, 5)); // CPHEEO Table 2.7 S.No. 18 (p. 180): 5m warning
     const maxOzPop = Math.min(50000, 10000 * pph);               // CPHEEO Table 2.7 S.No. 20 (p. 180): <=50k pop & <=10k HSC
     const minDmaPop = 500 * pph;                                 // CPHEEO Table 2.7 S.No. 21 (p. 181): 500–3,000 HSC/DMA
-    const minRes = num(o.minPressureM, 17);
+    const minRes = num(o.minPressureM, 19);
     const fillHours = o.ohtFillHours || '5-12, 13-22';
     const gapWarnM = num(o.gapWarnM, 50);
     const storageShare = computeMassBalanceShare(fillHours, o.pattern24);

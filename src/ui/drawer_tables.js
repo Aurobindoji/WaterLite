@@ -48,15 +48,19 @@
         if (q && !String(n.label).toLowerCase().includes(q) && !String(n.zone || '').toLowerCase().includes(q)) return false;
         if (onlyFail && res && res.nodeResults && res.nodeResults[n.id]) {
           const p = res.nodeResults[n.id].pressure;
-          if (!isSewer && p != null && p >= 17 && p <= 35) return false;
+          const minP = Number(st.waterCriteria && st.waterCriteria.minPressureM) || 19;
+          const maxP = Number(st.waterCriteria && st.waterCriteria.maxPressureM) || 28;
+          if (!isSewer && p != null && p >= minP && p <= maxP) return false;
         }
         return true;
       }).slice(0, 300);
 
+      const minPThr = Number(st.waterCriteria && st.waterCriteria.minPressureM) || 19;
+      const maxPThr = Number(st.waterCriteria && st.waterCriteria.maxPressureM) || 28;
       body.innerHTML = `<table class="wl-tbl"><thead><tr><th>Label</th><th>Type</th><th>Zone</th><th>GL (m)</th><th>${isSewer ? 'IL (m)' : 'Demand (L/s)'}</th><th>${isSewer ? 'Depth (m)' : 'Pressure (m)'}</th></tr></thead><tbody>${list.map((n) => {
         const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
         const pVal = !isSewer && nr && nr.pressure != null ? nr.pressure.toFixed(2) : (isSewer && n.il != null ? (n.elevation - n.il).toFixed(2) : '—');
-        const bad = !isSewer && nr && nr.pressure != null && (nr.pressure < 17 || nr.pressure > 35);
+        const bad = !isSewer && nr && nr.pressure != null && (nr.pressure < minPThr || nr.pressure > maxPThr);
         return `<tr class="clickable" data-nid="${n.id}">
           <td><b>${esc(n.label)}</b></td><td>${n.type}</td><td>${esc(n.zone || '—')}</td>
           <td><input data-nf="elevation" type="number" step="0.1" value="${n.elevation ?? 100}" style="width:68px"/></td>

@@ -253,7 +253,10 @@
     } else if (st.module === 'sewer') {
       html = `<strong>${isHi ? 'सीवर भराव (d/D)' : 'Sewer Fill (d/D)'}</strong><div>🟢 ≤0.65 • 🟠 0.65–0.85 • 🔴 >0.85</div>`;
     } else {
-      html = `<strong>${isHi ? 'दाब / वेग (CPHEEO)' : 'Pressure / Velocity'}</strong><div>🟢 ≥17m OK • 🟠 &lt;17m • 🔴 &lt;0m / &gt;3m/s • 🟣 &gt;35m</div>`;
+      const cr = st.waterCriteria || {};
+      const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 19;
+      const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
+      html = `<strong>${isHi ? 'दाब / वेग (CPHEEO)' : 'Pressure / Velocity'}</strong><div>🟢 ≥${minP}m OK • 🟠 &lt;${minP}m • 🔴 &lt;0m / &gt;3m/s • 🟣 &gt;${maxP}m</div>`;
     }
     if (html !== lastLegendHtml) {
       legendEl.innerHTML = html;

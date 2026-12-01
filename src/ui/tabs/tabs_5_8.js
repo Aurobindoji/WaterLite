@@ -94,7 +94,7 @@
           <label class="field"><span>Peak Factor</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
           <label class="field"><span>Min Head (m)</span><input id="t5MinP" type="number" value="${cr.minPressureM}"/></label>
         </div>
-        <label class="field-row" style="font-size:11px"><input id="t5PrvChk" type="checkbox" ${cr.enablePrvSuggest ? 'checked' : ''} style="width:auto"/> ${isHi ? 'PRV ऑटो-सुझाव (>31m अधिक दाब पर)' : 'Auto-suggest Bridge PRVs (>31m head)'}</label>
+        <label class="field-row" style="font-size:11px"><input id="t5PrvChk" type="checkbox" ${cr.enablePrvSuggest ? 'checked' : ''} style="width:auto"/> ${isHi ? `PRV ऑटो-सुझाव (>${cr.maxPressureM}m अधिक दाब पर)` : `Auto-suggest Bridge PRVs (>${cr.maxPressureM}m head)`}</label>
         <details class="wl-details adv-only">
           <summary>${isHi ? 'डिज़ाइन सीमाएँ (Design Constraints)' : 'Design Constraints (Advanced)'}</summary>
           <div class="grid-3" style="margin-top:6px">

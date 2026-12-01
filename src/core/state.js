@@ -93,8 +93,8 @@
       targetZones: 0,
       zoningMode: 'standard', // 'standard' | 'elevation' (GL Contour Bands)
       maxElevSpreadM: 5,
-      minPressureM: 17,
-      maxPressureM: 35,
+      minPressureM: 19,
+      maxPressureM: 28,
       minPipeMm: 110,
       maxPipeMm: 600,
       maxHdpeMm: 160,

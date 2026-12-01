@@ -415,8 +415,8 @@
       en: 'Water: Multi-source OZ (≤50k pop / ≤10k conn), 1–4 DMAs, OHT mass-balance, UPJN >3 new TW → 25% CWR rule & suggested OHTs. Sewer: Terrain steepest-descent watershed options comparing PS count, max depth, and Capex+O&M cost.'
     },
     design: {
-      hi: 'पेयजल: न्यूनतम दाब ≥17m, अधिकतम वेग ≤3 m/s, हेड-लॉस सीमा, इकोनॉमाइज़र, PRV ऑटो-सुझाव (>31m), राइज़िंग मेन सर्ज जाँच (DI K-7→K-9) और Base/+15/+30 वर्ष जाँच। सीवर: 30m/मोड़ मैनहोल, 30mm ड्रॉप, क्राउन मैच, इकोनॉमाइज़र व गहराई-स्लाइस खुदाई।',
-      en: 'Water: Multi-constraint CPHEEO sizer (≥17m head, ≤3 m/s, headloss limit) + economiser + greedy bridge PRV suggester (>31m) + rising-main Joukowsky surge (DI K-7→K-9) + Base/+15/+30 checks. Sewer: Auto-orient, 30m/bend MHs, 30mm drops, economiser & trench earthwork bands.'
+      hi: 'पेयजल: न्यूनतम दाब ≥19m, अधिकतम दाब ≤28m, अधिकतम वेग ≤3 m/s, हेड-लॉस सीमा, इकोनॉमाइज़र, PRV ऑटो-सुझाव (>28m), राइज़िंग मेन सर्ज जाँच (DI K-7→K-9) और Base/+15/+30 वर्ष जाँच। सीवर: 30m/मोड़ मैनहोल, 30mm ड्रॉप, क्राउन मैच, इकोनॉमाइज़र व गहराई-स्लाइस खुदाई।',
+      en: 'Water: Multi-constraint optimizer (≥19m min head, ≤28m max head, ≤3 m/s, headloss limit) + economiser + greedy bridge PRV suggester (>28m) + rising-main Joukowsky surge (DI K-7→K-9) + Base/+15/+30 checks. Sewer: Auto-orient, 30m/bend MHs, 30mm drops, economiser & trench earthwork bands.'
     },
     simulation: {
       hi: 'बिना डिज़ाइन बदले SSA (औसत / पीक / रात / घंटा / कस्टम) या 24/48/72 घंटे का EPS चलाएँ। OHT भरने के घंटे, 24h ड्रॉ-ऑफ़ पैटर्न, अतिरिक्त जंक्शन लोड व टार्गेटेड फ़ायर फ़्लो जाँचें।',
