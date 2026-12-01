@@ -15,7 +15,11 @@
 
   const MLD_TO_LPS = 1000 / 86.4;
   const num = Spatial.num;
-  const ZONE_PALETTE = ['#0284c7', '#16a34a', '#ea580c', '#9333ea', '#0d9488', '#dc2626', '#ca8a04', '#4f46e5', '#db2777', '#059669', '#2563eb', '#b45309'];
+  const ZONE_PALETTE = [
+    '#0284c7', '#16a34a', '#ea580c', '#9333ea', '#0d9488', '#dc2626',
+    '#ca8a04', '#4f46e5', '#db2777', '#059669', '#2563eb', '#b45309',
+    '#0891b2', '#65a30d', '#e11d48', '#7c3aed', '#0f766e', '#c2410c'
+  ];
 
   // Parse filling windows like "5-12, 13-22" into 24-hour boolean array
   function parseFillingWindows(str) {
@@ -66,7 +70,8 @@
   }
 
   /**
-   * Full CPHEEO Operational Zoning (OZ) + 1–4 DMA Partitioning + Suggested OHTs & CWR
+   * Full CPHEEO Table 2.7 Operational Zoning (OZ) + 1–4 Spanning-Tree DMA Partitioning
+   * + Strict Barrier Separation + Strict <=50,000 Pop / <=10,000 HSC Auto-Splitting + OHT/CWR Sizing
    */
   function runWaterZoning(network, opts) {
     const o = opts || {};
@@ -76,24 +81,53 @@
     const sources = nodes.filter((n) => n.type !== 'junction');
     if (!junctions.length) return { ok: false, error: 'No junctions in network.' };
 
-    const lpcd = num(o.lpcd, 135);
+    const lpcd = Math.max(40, num(o.lpcd, 135));
+    const lossPct = Math.max(0, num(o.lossPct, 15));
     const pph = Math.max(3, num(o.personsPerConn, 6));
-    const maxElevSpread = Math.max(5, num(o.maxElevSpreadM, 20));
+    const maxElevSpread = Math.max(1, num(o.maxElevSpreadM, 5)); // CPHEEO Table 2.7 S.No. 18 (p. 180): 5m warning
+    const maxOzPop = Math.min(50000, 10000 * pph);               // CPHEEO Table 2.7 S.No. 20 (p. 180): <=50k pop & <=10k HSC
+    const minDmaPop = 500 * pph;                                 // CPHEEO Table 2.7 S.No. 21 (p. 181): 500–3,000 HSC/DMA
     const minRes = num(o.minPressureM, 17);
     const fillHours = o.ohtFillHours || '5-12, 13-22';
     const gapWarnM = num(o.gapWarnM, 50);
     const storageShare = computeMassBalanceShare(fillHours, o.pattern24);
 
-    // 1. Barrier-filtered adjacency
+    const barriers = Array.isArray(network.barriers) ? network.barriers : [];
+    const crossings = Array.isArray(network.crossings) ? network.crossings : [];
+    const hasBarriers = barriers.length > 0;
+
+    const segCrossesBarrier = (ax, ay, bx, by) => {
+      if (!hasBarriers) return false;
+      if (Layout && Layout.crossesBarrier) return Layout.crossesBarrier(barriers, crossings, ax, ay, bx, by);
+      for (let i = 0; i < barriers.length; i++) {
+        if (Spatial.polylineCrossesSeg(barriers[i].points, ax, ay, bx, by)) return true;
+      }
+      return false;
+    };
+    const linkCrossesBarrier = (l, a, b) => {
+      if (!hasBarriers) return false;
+      const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
+      for (let i = 1; i < pts.length; i++) {
+        if (segCrossesBarrier(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y)) return true;
+      }
+      return false;
+    };
+
+    // 1. Barrier-filtered adjacency (checks full polyline vertices of every pipe!)
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
     const adj = new Map(nodes.map((n) => [n.id, []]));
     const barrierBlocked = [];
+    const barrierBlockedSet = new Set();
+    const barrierBorderNodes = new Set();
     links.forEach((l) => {
       if (l.status === 'closed') return;
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
       if (!a || !b) return;
-      if (Layout && Layout.crossesBarrier(network.barriers, network.crossings, a.x, a.y, b.x, b.y)) {
+      if (linkCrossesBarrier(l, a, b)) {
         barrierBlocked.push(l.id);
+        barrierBlockedSet.add(l.id);
+        barrierBorderNodes.add(a.id);
+        barrierBorderNodes.add(b.id);
         return;
       }
       const w = Math.max(1, num(l.length, 50));
@@ -101,10 +135,38 @@
       adj.get(b.id).push({ to: a.id, link: l, w });
     });
 
-    // 2. Determine target zone count (Respect manual Zone Loops + Elev spread + CPHEEO 50k/10k limits + targetZones)
-    const totalLps = junctions.reduce((s, j) => s + Math.max(0, num(j.demand, 0)), 0);
-    const totalMld = totalLps / MLD_TO_LPS;
-    const totalPop = num(o.totalPop, Math.round((totalMld * 1e6) / Math.max(50, lpcd)));
+    // 2. Real Population & Consistent Nodal Demand Weights (NEVER inflated by dummy DXF 0.25 L/s defaults!)
+    let rawTotalLps = 0;
+    for (let i = 0; i < junctions.length; i++) rawTotalLps += Math.max(0, num(junctions[i].demand, 0));
+    const rawTotalMld = rawTotalLps / MLD_TO_LPS;
+    const explicitPop = Number.isFinite(Number(o.totalPop)) && Number(o.totalPop) > 0 ? Math.round(Number(o.totalPop)) : 0;
+    const totalPop = explicitPop || Math.max(1, Math.round((rawTotalMld * 1e6) / lpcd));
+
+    let effTotalMld;
+    if (Number.isFinite(Number(o.totalDemandMld)) && Number(o.totalDemandMld) > 0) {
+      effTotalMld = Number(o.totalDemandMld);
+    } else if (explicitPop > 0) {
+      const expectedMld = (totalPop * lpcd * (1 + lossPct / 100)) / 1e6;
+      // Preserve allocated nodal demands if consistent with totalPop; otherwise derive cleanly from totalPop & LPCD!
+      effTotalMld = (rawTotalMld > 0 && rawTotalMld >= expectedMld * 0.45 && rawTotalMld <= expectedMld * 2.5)
+        ? rawTotalMld
+        : expectedMld;
+    } else {
+      effTotalMld = rawTotalMld;
+    }
+
+    const useRawWeights = rawTotalLps > 1e-6;
+    const totalWeight = useRawWeights ? rawTotalLps : junctions.length;
+    const nodePop = new Map();
+    const nodeMld = new Map();
+    for (let i = 0; i < junctions.length; i++) {
+      const j = junctions[i];
+      const w = useRawWeights ? Math.max(0, num(j.demand, 0)) : 1;
+      const share = totalWeight > 0 ? (w / totalWeight) : (1 / junctions.length);
+      nodePop.set(j.id, totalPop * share);
+      nodeMld.set(j.id, effTotalMld * share);
+    }
+
     let minAllGl = Infinity, maxAllGl = -Infinity;
     for (let i = 0; i < junctions.length; i++) {
       const g = num(junctions[i].elevation, 100);
@@ -112,26 +174,100 @@
       if (g > maxAllGl) maxAllGl = g;
     }
     const glSpread = Number(((maxAllGl - minAllGl) || 0).toFixed(2));
-    const totalPipeKm = links.reduce((s, l) => s + num(l.length, 0), 0) / 1000;
-
     const byPop = Math.ceil(Math.max(1, totalPop) / 50000);
     const byConn = Math.ceil(Math.max(1, totalPop / pph) / 10000);
-    const byElev = Math.ceil(Math.max(1, glSpread) / maxElevSpread);
-    const byLen = Math.ceil(Math.max(1, totalPipeKm) / 35);
     const userForcedK = Math.round(num(o.targetZones, 0));
-    let kTarget = userForcedK;
-    if (kTarget <= 0) {
-      kTarget = Math.max(1, Math.min(12, Math.max(sources.length || 1, byPop, byConn, byElev, byLen)));
-    }
 
-    // 3. Pick Zone Seeds: first manual Zone Loop polygons, then existing sources, then farthest-point spatial seeds
+    // Binary Min-Heap helper for fast O(E log V) multi-source Dijkstra
+    const runMultiDijkstra = (seedEntries, allowedSet) => {
+      const dist = new Map();
+      const owner = new Map();
+      const parent = new Map();
+      const heap = [];
+      const push = (item) => {
+        heap.push(item);
+        let i = heap.length - 1;
+        while (i > 0) {
+          const p = (i - 1) >> 1;
+          if (heap[p].d <= heap[i].d) break;
+          const tmp = heap[p]; heap[p] = heap[i]; heap[i] = tmp;
+          i = p;
+        }
+      };
+      const pop = () => {
+        const top = heap[0];
+        const last = heap.pop();
+        if (heap.length) {
+          heap[0] = last;
+          let i = 0;
+          const n = heap.length;
+          while (true) {
+            let s = i;
+            const l = (i << 1) + 1, r = l + 1;
+            if (l < n && heap[l].d < heap[s].d) s = l;
+            if (r < n && heap[r].d < heap[s].d) s = r;
+            if (s === i) break;
+            const tmp = heap[i]; heap[i] = heap[s]; heap[s] = tmp;
+            i = s;
+          }
+        }
+        return top;
+      };
+      seedEntries.forEach((se) => {
+        dist.set(se.node.id, 0);
+        owner.set(se.node.id, se.zId);
+        push({ id: se.node.id, d: 0, zId: se.zId });
+      });
+      while (heap.length) {
+        const cur = pop();
+        if (cur.d > (dist.get(cur.id) ?? Infinity)) continue;
+        const edges = adj.get(cur.id);
+        if (!edges) continue;
+        for (let i = 0; i < edges.length; i++) {
+          const e = edges[i];
+          if (allowedSet && !allowedSet.has(e.to)) continue;
+          const nd = cur.d + e.w;
+          if (nd < (dist.get(e.to) ?? Infinity)) {
+            dist.set(e.to, nd);
+            owner.set(e.to, cur.zId);
+            parent.set(e.to, { parentId: cur.id, linkId: e.link.id });
+            push({ id: e.to, d: nd, zId: cur.zId });
+          }
+        }
+      }
+      return { dist, owner, parent };
+    };
+
+    const pickFarthestSeeds = (candJunctions, existingSources, targetCount) => {
+      const picked = [];
+      for (let i = 0; i < existingSources.length && picked.length < targetCount; i++) picked.push(existingSources[i]);
+      if (!picked.length && candJunctions.length) picked.push(candJunctions[0]);
+      while (picked.length < targetCount && candJunctions.length > picked.length) {
+        let best = null, bestMinD = -1;
+        const stride = Math.max(1, Math.floor(candJunctions.length / 1500));
+        for (let i = 0; i < candJunctions.length; i += stride) {
+          const u = candJunctions[i];
+          let minD = Infinity;
+          for (let s = 0; s < picked.length; s++) {
+            const d = Spatial.dist2D(u.x, u.y, picked[s].x, picked[s].y);
+            if (d < minD) minD = d;
+          }
+          if (minD > bestMinD) { bestMinD = minD; best = u; }
+        }
+        if (!best || bestMinD <= 1e-6) break;
+        picked.push(best);
+      }
+      return picked;
+    };
+
+    // 3a. Manual Zone Loop polygons first
     const nodeZone = new Map();
     const manualZoneSet = new Set();
     const zonePolys = network.zonePolys || [];
-    let polyZoneCount = 0;
+    let nextOzNum = 0;
     zonePolys.forEach((zp) => {
       if (!Array.isArray(zp.points) || zp.points.length < 3) return;
-      const zName = zp.name || `OZ-${++polyZoneCount}`;
+      const zName = zp.name || `OZ-${++nextOzNum}`;
       let any = false;
       junctions.forEach((j) => {
         if (!nodeZone.has(j.id) && Spatial.pointInPolygon(j.x, j.y, zp.points)) {
@@ -141,121 +277,260 @@
       });
       if (any) {
         manualZoneSet.add(zName);
-        if (!zp.name) polyZoneCount = Math.max(polyZoneCount, 1);
+        if (zp.name) nextOzNum = Math.max(nextOzNum, manualZoneSet.size);
       }
     });
 
-    const unassigned = junctions.filter((j) => !nodeZone.has(j.id));
-    const autoK = Math.max(1, kTarget - polyZoneCount);
-    const seeds = [];
-    const seedInfo = new Map(); // zId -> { sourceNode, isExistingSource }
-    sources.forEach((s) => { if (seeds.length < autoK) seeds.push(s); });
-    if (!seeds.length && unassigned.length) seeds.push(unassigned[0]);
-    while (seeds.length < autoK && unassigned.length > seeds.length) {
-      let best = null, bestMinD = -1;
-      // Sub-sample stride on massive 16k+ networks to keep farthest-point seeding < 10ms
-      const stride = Math.max(1, Math.floor(unassigned.length / 1500));
-      for (let i = 0; i < unassigned.length; i += stride) {
-        const u = unassigned[i];
-        let minD = Infinity;
-        for (let s = 0; s < seeds.length; s++) {
-          const d = Spatial.dist2D(u.x, u.y, seeds[s].x, seeds[s].y);
-          if (d < minD) minD = d;
-        }
-        if (minD > bestMinD) { bestMinD = minD; best = u; }
-      }
-      if (!best) break;
-      seeds.push(best);
-    }
-
-    // Fast Binary Min-Heap Multi-source Dijkstra + Spanning-Tree Parent Tracking (for PravaahForge Tree DMAs!)
-    const dist = new Map();
-    const treeParent = new Map(); // nodeId -> { parentId, linkId }
-    const zoneRootNode = new Map(); // zId -> rootNodeId
-    const heap = [];
-    const heapPush = (item) => {
-      heap.push(item);
-      let i = heap.length - 1;
-      while (i > 0) {
-        const p = (i - 1) >> 1;
-        if (heap[p].d <= heap[i].d) break;
-        const tmp = heap[p]; heap[p] = heap[i]; heap[i] = tmp;
-        i = p;
-      }
-    };
-    const heapPop = () => {
-      const top = heap[0];
-      const last = heap.pop();
-      if (heap.length) {
-        heap[0] = last;
-        let i = 0;
-        const n = heap.length;
-        while (true) {
-          let s = i;
-          const l = (i << 1) + 1, r = l + 1;
-          if (l < n && heap[l].d < heap[s].d) s = l;
-          if (r < n && heap[r].d < heap[s].d) s = r;
-          if (s === i) break;
-          const tmp = heap[i]; heap[i] = heap[s]; heap[s] = tmp;
-          i = s;
+    // 3b. Decompose remaining nodes into STRICT Barrier-Isolated Hydraulic Pieces!
+    const unassignedNodes = nodes.filter((n) => !nodeZone.has(n.id));
+    const unassignedSet = new Set(unassignedNodes.map((n) => n.id));
+    const visited = new Set();
+    const rawComps = [];
+    for (let i = 0; i < unassignedNodes.length; i++) {
+      const start = unassignedNodes[i];
+      if (visited.has(start.id)) continue;
+      const compNodes = [];
+      const compJuncs = [];
+      const compSrcs = [];
+      let compPop = 0;
+      const stack = [start.id];
+      visited.add(start.id);
+      while (stack.length) {
+        const uid = stack.pop();
+        const un = nodeMap.get(uid);
+        if (!un) continue;
+        compNodes.push(un);
+        if (un.type === 'junction') { compJuncs.push(un); compPop += (nodePop.get(uid) || 0); }
+        else compSrcs.push(un);
+        const edges = adj.get(uid);
+        if (edges) {
+          for (let e = 0; e < edges.length; e++) {
+            const vid = edges[e].to;
+            if (unassignedSet.has(vid) && !visited.has(vid)) {
+              visited.add(vid);
+              stack.push(vid);
+            }
+          }
         }
       }
-      return top;
-    };
-
-    seeds.forEach((s, idx) => {
-      const zId = `OZ-${polyZoneCount + idx + 1}`;
-      dist.set(s.id, 0);
-      nodeZone.set(s.id, zId);
-      zoneRootNode.set(zId, s.id);
-      seedInfo.set(zId, { sourceNode: s.type !== 'junction' ? s : null, isExistingSource: s.type !== 'junction' });
-      heapPush({ id: s.id, d: 0, zId });
-    });
-    while (heap.length) {
-      const cur = heapPop();
-      if (cur.d > (dist.get(cur.id) ?? Infinity)) continue;
-      const edges = adj.get(cur.id);
-      if (!edges) continue;
-      for (let i = 0; i < edges.length; i++) {
-        const e = edges[i];
-        if (nodeZone.has(e.to) && !dist.has(e.to)) continue; // inside manual polygon
-        const nd = cur.d + e.w;
-        if (nd < (dist.get(e.to) ?? Infinity)) {
-          dist.set(e.to, nd);
-          nodeZone.set(e.to, cur.zId);
-          treeParent.set(e.to, { parentId: cur.id, linkId: e.link.id });
-          heapPush({ id: e.to, d: nd, zId: cur.zId });
-        }
-      }
-    }
-    // Track disconnected-fallback nodes for rationale reporting
-    const isolatedByZone = new Map();
-    junctions.forEach((j) => {
-      if (!nodeZone.has(j.id) && seeds.length) {
-        let bIdx = 0, bD = Infinity;
-        seeds.forEach((s, i) => {
-          const d = Spatial.dist2D(j.x, j.y, s.x, s.y);
-          if (d < bD) { bD = d; bIdx = i; }
+      if (compJuncs.length > 0) {
+        // Store up to 12 spatially spread anchor samples for fast barrier-side checks
+        const samples = [];
+        const step = Math.max(1, Math.floor(compJuncs.length / 12));
+        for (let s = 0; s < compJuncs.length; s += step) samples.push(compJuncs[s]);
+        rawComps.push({
+          nodes: compNodes, junctions: compJuncs, sources: compSrcs,
+          pop: compPop, anchor: compJuncs[0], samples,
+          isolatedCount: 0, barrierSeparated: false
         });
-        const zId = `OZ-${polyZoneCount + bIdx + 1}`;
-        nodeZone.set(j.id, zId);
-        isolatedByZone.set(zId, (isolatedByZone.get(zId) || 0) + 1);
       }
-    });
+    }
 
-    // Build spanning-tree children adjacency within each OZ (for PravaahForge Subtree DMA cutting!)
-    const treeKids = new Map();
-    const treeLinkIds = new Set();
-    treeParent.forEach((pr, childId) => {
-      if (nodeZone.get(childId) === nodeZone.get(pr.parentId)) {
-        let arr = treeKids.get(pr.parentId);
-        if (!arr) { arr = []; treeKids.set(pr.parentId, arr); }
-        arr.push(childId);
-        treeLinkIds.add(pr.linkId);
+    // Sort largest first; merge tiny disconnected DXF slivers ONLY into a SAME-BARRIER-SIDE major piece!
+    rawComps.sort((a, b) => b.junctions.length - a.junctions.length);
+    const pieces = [];
+    const findNearestSameSidePiece = (comp) => {
+      let bestP = null, bestD = Infinity;
+      for (let i = 0; i < pieces.length; i++) {
+        const p = pieces[i];
+        // Find closest sample in p to comp.anchor
+        let nearPt = p.anchor, minD = Infinity;
+        for (let k = 0; k < p.samples.length; k++) {
+          const d = Spatial.dist2D(comp.anchor.x, comp.anchor.y, p.samples[k].x, p.samples[k].y);
+          if (d < minD) { minD = d; nearPt = p.samples[k]; }
+        }
+        if (minD < bestD && !segCrossesBarrier(comp.anchor.x, comp.anchor.y, nearPt.x, nearPt.y)) {
+          bestD = minD; bestP = p;
+        }
       }
-    });
+      return bestP;
+    };
 
-    // 4. Build Zone Summaries + PravaahForge Spanning-Tree Subtree DMAs (<=3,000 HSC) + Suggested OHTs + Rationale
+    for (let i = 0; i < rawComps.length; i++) {
+      const c = rawComps[i];
+      if (!pieces.length) {
+        pieces.push(c);
+        continue;
+      }
+      const sameSide = findNearestSameSidePiece(c);
+      const isTinySliver = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < 30;
+      if (sameSide && isTinySliver) {
+        // Safe to merge DXF gap island into same-side hydraulic piece (NEVER crosses a barrier!)
+        for (let k = 0; k < c.nodes.length; k++) sameSide.nodes.push(c.nodes[k]);
+        for (let k = 0; k < c.junctions.length; k++) sameSide.junctions.push(c.junctions[k]);
+        sameSide.pop += c.pop;
+        sameSide.isolatedCount += c.junctions.length;
+      } else {
+        if (!sameSide && hasBarriers) c.barrierSeparated = true;
+        pieces.push(c);
+      }
+    }
+    if (pieces.length > 1 && hasBarriers) {
+      // Mark pieces that touch any barrier-blocked edge
+      pieces.forEach((p) => {
+        if (!p.barrierSeparated && p.nodes.some((n) => barrierBorderNodes.has(n.id))) p.barrierSeparated = true;
+      });
+    }
+
+    // 3c. Partition each barrier-isolated piece independently & strictly enforce CPHEEO <=50k pop / <=10k HSC!
+    const zoneRootNode = new Map();
+    const isolatedByZone = new Map();
+    const barrierSplitZones = new Set();
+    const pieceKTargets = new Array(pieces.length).fill(1);
+    if (userForcedK > 0) {
+      const availK = Math.max(pieces.length, userForcedK - manualZoneSet.size);
+      let rem = availK - pieces.length;
+      const totPiecePop = pieces.reduce((s, p) => s + Math.max(1, p.pop), 0) || 1;
+      for (let i = 0; i < pieces.length && rem > 0; i++) {
+        const extra = Math.min(rem, Math.floor((availK - pieces.length) * (pieces[i].pop / totPiecePop)));
+        pieceKTargets[i] += extra;
+        rem -= extra;
+      }
+      while (rem > 0) {
+        let bestIdx = 0, bestLoad = -1;
+        for (let i = 0; i < pieces.length; i++) {
+          const ld = pieces[i].pop / pieceKTargets[i];
+          if (ld > bestLoad) { bestLoad = ld; bestIdx = i; }
+        }
+        pieceKTargets[bestIdx]++;
+        rem--;
+      }
+    } else {
+      for (let i = 0; i < pieces.length; i++) {
+        const p = pieces[i];
+        const byPopP = Math.ceil(Math.max(1, p.pop) / (0.95 * maxOzPop));
+        pieceKTargets[i] = Math.max(1, Math.min(80, Math.max(p.sources.length || 1, byPopP)));
+      }
+    }
+
+    const allocOzId = () => `OZ-${++nextOzNum}`;
+
+    for (let pi = 0; pi < pieces.length; pi++) {
+      const piece = pieces[pi];
+      const allowed = new Set(piece.nodes.map((n) => n.id));
+      const kP = Math.min(piece.junctions.length, pieceKTargets[pi]);
+      const seeds = pickFarthestSeeds(piece.junctions, piece.sources, kP);
+      const seedEntries = seeds.map((s) => {
+        const zId = allocOzId();
+        zoneRootNode.set(zId, s.id);
+        if (piece.barrierSeparated) barrierSplitZones.add(zId);
+        return { node: s, zId };
+      });
+
+      const dRes = runMultiDijkstra(seedEntries, allowed);
+      dRes.owner.forEach((zId, nId) => nodeZone.set(nId, zId));
+
+      // Attach any unreached same-piece island nodes to their nearest seed WITHIN THIS SAME PIECE (never across barrier!)
+      for (let k = 0; k < piece.nodes.length; k++) {
+        const nd = piece.nodes[k];
+        if (!nodeZone.has(nd.id)) {
+          let bestSe = seedEntries[0], bestD = Infinity;
+          for (let s = 0; s < seedEntries.length; s++) {
+            const se = seedEntries[s];
+            const d = Spatial.dist2D(nd.x, nd.y, se.node.x, se.node.y);
+            if (d < bestD && !segCrossesBarrier(nd.x, nd.y, se.node.x, se.node.y)) {
+              bestD = d; bestSe = se;
+            }
+          }
+          if (bestSe) {
+            nodeZone.set(nd.id, bestSe.zId);
+            if (nd.type === 'junction') isolatedByZone.set(bestSe.zId, (isolatedByZone.get(bestSe.zId) || 0) + 1);
+          }
+        }
+      }
+
+      // Strict CPHEEO Table 2.7 Auto-Split Pass: Guarantee EVERY auto-zone has pop <= 50,000 AND HSC <= 10,000!
+      if (userForcedK <= 0) {
+        let splitsDone = 0;
+        const maxSplits = 60;
+        while (splitsDone < maxSplits) {
+          const pieceZoneJuncs = new Map();
+          const pieceZonePop = new Map();
+          for (let k = 0; k < piece.junctions.length; k++) {
+            const j = piece.junctions[k];
+            const zId = nodeZone.get(j.id);
+            if (!zId) continue;
+            let arr = pieceZoneJuncs.get(zId);
+            if (!arr) { arr = []; pieceZoneJuncs.set(zId, arr); }
+            arr.push(j);
+            pieceZonePop.set(zId, (pieceZonePop.get(zId) || 0) + (nodePop.get(j.id) || 0));
+          }
+          // Find the most oversized zone in this piece
+          let worstZ = null, worstPop = maxOzPop;
+          pieceZonePop.forEach((pVal, zId) => {
+            const arr = pieceZoneJuncs.get(zId);
+            if (pVal > worstPop + 0.5 && arr && arr.length >= 2) {
+              worstPop = pVal; worstZ = zId;
+            }
+          });
+          if (!worstZ) break;
+
+          const zJuncs = pieceZoneJuncs.get(worstZ);
+          const zSrcs = piece.sources.filter((s) => nodeZone.get(s.id) === worstZ);
+          const subAllowed = new Set(zJuncs.map((j) => j.id));
+          zSrcs.forEach((s) => subAllowed.add(s.id));
+
+          // Pick 2 maximally distant seeds inside worstZ (keeping an existing source as seed 1 if present)
+          let seedA = zSrcs[0] || zJuncs[0];
+          let seedB = zJuncs[0], maxAB = -1;
+          for (let i = 0; i < zJuncs.length; i++) {
+            const d = Spatial.dist2D(seedA.x, seedA.y, zJuncs[i].x, zJuncs[i].y);
+            if (d > maxAB) { maxAB = d; seedB = zJuncs[i]; }
+          }
+          if (!zSrcs.length) {
+            // Re-pick seedA farthest from seedB for symmetric diameter endpoints!
+            let maxBA = -1;
+            for (let i = 0; i < zJuncs.length; i++) {
+              const d = Spatial.dist2D(seedB.x, seedB.y, zJuncs[i].x, zJuncs[i].y);
+              if (d > maxBA) { maxBA = d; seedA = zJuncs[i]; }
+            }
+          }
+          if (seedA.id === seedB.id) break;
+
+          const newZId = allocOzId();
+          if (piece.barrierSeparated) barrierSplitZones.add(newZId);
+          const subRes = runMultiDijkstra([
+            { node: seedA, zId: worstZ },
+            { node: seedB, zId: newZId }
+          ], subAllowed);
+
+          // Check split produced two non-empty halves (fallback to principal-axis spatial bisection if disconnected)
+          let cntA = 0, cntB = 0;
+          zJuncs.forEach((j) => {
+            const oz = subRes.owner.get(j.id);
+            if (oz === worstZ) cntA++;
+            else if (oz === newZId) cntB++;
+          });
+
+          if (cntA >= 1 && cntB >= 1) {
+            subAllowed.forEach((id) => {
+              const oz = subRes.owner.get(id);
+              if (oz) {
+                nodeZone.set(id, oz);
+              } else {
+                const nd = nodeMap.get(id);
+                const dA = Spatial.dist2D(nd.x, nd.y, seedA.x, seedA.y);
+                const dB = Spatial.dist2D(nd.x, nd.y, seedB.x, seedB.y);
+                nodeZone.set(id, dA <= dB ? worstZ : newZId);
+              }
+            });
+          } else {
+            // Spatial median cut along seedA -> seedB axis
+            const dx = seedB.x - seedA.x, dy = seedB.y - seedA.y;
+            const proj = zJuncs.map((j) => ({ j, v: (j.x - seedA.x) * dx + (j.y - seedA.y) * dy })).sort((a, b) => a.v - b.v);
+            const half = Math.floor(proj.length / 2);
+            for (let i = 0; i < proj.length; i++) nodeZone.set(proj[i].j.id, i < half ? worstZ : newZId);
+            seedA = proj[Math.floor(half / 2)].j;
+            seedB = proj[Math.min(proj.length - 1, half + Math.floor((proj.length - half) / 2))].j;
+          }
+          zoneRootNode.set(worstZ, seedA.id);
+          zoneRootNode.set(newZId, seedB.id);
+          splitsDone++;
+        }
+      }
+    }
+
+    // 3d. Build clean per-OZ spanning trees strictly within each final OZ (mirrors PravaahForge make_zones!)
     const byZone = new Map();
     junctions.forEach((j) => {
       const z = nodeZone.get(j.id) || 'OZ-1';
@@ -263,6 +538,32 @@
       byZone.get(z).push(j);
     });
 
+    const treeParent = new Map();
+    const treeKids = new Map();
+    const treeLinkIds = new Set();
+    byZone.forEach((jList, zId) => {
+      const zSources = sources.filter((s) => nodeZone.get(s.id) === zId);
+      let rootId = zoneRootNode.get(zId);
+      if (!rootId || nodeZone.get(rootId) !== zId) {
+        rootId = (zSources[0] || jList[0]).id;
+        zoneRootNode.set(zId, rootId);
+      }
+      const allowedZ = new Set(jList.map((j) => j.id));
+      zSources.forEach((s) => allowedZ.add(s.id));
+      const rootNode = nodeMap.get(rootId);
+      if (rootNode) {
+        const sp = runMultiDijkstra([{ node: rootNode, zId }], allowedZ);
+        sp.parent.forEach((pr, childId) => {
+          treeParent.set(childId, pr);
+          let arr = treeKids.get(pr.parentId);
+          if (!arr) { arr = []; treeKids.set(pr.parentId, arr); }
+          arr.push(childId);
+          treeLinkIds.add(pr.linkId);
+        });
+      }
+    });
+
+    // 4. Build Zone Summaries + PravaahForge Spanning-Tree Subtree DMAs (<=3,000 HSC) + Suggested OHTs + Rationale
     const zones = [];
     const suggestedOhts = [];
     const nodeDma = new Map();
@@ -272,9 +573,13 @@
     byZone.forEach((jList, zId) => {
       const color = ZONE_PALETTE[zIdx % ZONE_PALETTE.length];
       zIdx++;
-      const zLps = jList.reduce((s, j) => s + Math.max(0, num(j.demand, 0)), 0);
-      const zMld = zLps / MLD_TO_LPS;
-      const zPop = totalLps > 0 ? Math.round(totalPop * (zLps / totalLps)) : Math.round(totalPop / byZone.size);
+      let zPopRaw = 0, zMld = 0;
+      for (let i = 0; i < jList.length; i++) {
+        zPopRaw += (nodePop.get(jList[i].id) || 0);
+        zMld += (nodeMld.get(jList[i].id) || 0);
+      }
+      const zPop = Math.round(zPopRaw);
+      const zLps = zMld * MLD_TO_LPS;
       const hsc = Math.max(1, Math.round(zPop / pph));
       let minGl = Infinity, maxGl = -Infinity, sumGl = 0, sumX = 0, sumY = 0;
       for (let i = 0; i < jList.length; i++) {
@@ -287,7 +592,7 @@
       const cx = sumX / jList.length;
       const cy = sumY / jList.length;
 
-      // OHT sizing: max(33%, massBalance) + 1/3 Fire reserve (CPHEEO Table 2.7)
+      // OHT sizing: max(33%, massBalance) + 1/3 Fire reserve (CPHEEO Table 2.7 S.No. 12–13)
       const fireKld = zPop >= 50000 ? 100 * Math.sqrt(zPop / 1000) : (zPop >= 20000 ? 50 * Math.sqrt(zPop / 1000) : 0);
       const balKl = zMld * 1000 * storageShare;
       const ohtKl = Math.max(50, Math.ceil((balKl + fireKld / 3) / 25) * 25);
@@ -325,7 +630,7 @@
       };
       const nodeWeight = (id) => {
         const nd = nodeMap.get(id);
-        return nd && nd.type === 'junction' ? Math.max(0.01, num(nd.demand, 0.1)) : 0;
+        return nd && nd.type === 'junction' ? Math.max(0.01, nodePop.get(id) || 1) : 0;
       };
       const splitTree = (rootId, kParts) => {
         if (kParts <= 1) return;
@@ -360,7 +665,7 @@
       const dmaRoots = [zRoot].concat(Array.from(cutSet));
       const dmaMembersByIdx = dmaRoots.map((rId) => collectRegion(rId));
 
-      // Any zone junction not reachable on the spanning tree (disconnected piece) joins its nearest DMA root
+      // Any zone junction not reachable on the spanning tree joins its nearest same-barrier-side DMA root
       const assignedInZone = new Set();
       dmaMembersByIdx.forEach((arr, dIdx) => {
         const dmaId = `${zId}-DMA${dIdx + 1}`;
@@ -373,7 +678,9 @@
           let bIdx = 0, bD = Infinity;
           for (let d = 0; d < dmaRootNodes.length; d++) {
             const dd = Spatial.dist2D(j.x, j.y, dmaRootNodes[d].x, dmaRootNodes[d].y);
-            if (dd < bD) { bD = dd; bIdx = d; }
+            if (dd < bD && !segCrossesBarrier(j.x, j.y, dmaRootNodes[d].x, dmaRootNodes[d].y)) {
+              bD = dd; bIdx = d;
+            }
           }
           const dmaId = `${zId}-DMA${bIdx + 1}`;
           dmaToOz[dmaId] = zId;
@@ -393,10 +700,16 @@
       for (let d = 0; d < actualDmaCount; d++) {
         const dmaId = `${zId}-DMA${d + 1}`;
         const memIds = dmaMembersByIdx[d];
-        const jCount = memIds.filter((id) => { const nd = nodeMap.get(id); return nd && nd.type === 'junction'; }).length;
-        const share = jList.length ? (jCount / jList.length) : (1 / actualDmaCount);
-        const dHsc = Math.max(1, Math.round(hsc * share));
-        const dPop = Math.round(zPop * share);
+        let jCount = 0, dPopRaw = 0;
+        for (let k = 0; k < memIds.length; k++) {
+          const nd = nodeMap.get(memIds[k]);
+          if (nd && nd.type === 'junction') {
+            jCount++;
+            dPopRaw += (nodePop.get(memIds[k]) || 0);
+          }
+        }
+        const dPop = Math.round(dPopRaw);
+        const dHsc = Math.max(1, Math.round(dPop / pph));
         const inletPr = d > 0 ? treeParent.get(dmaRoots[d]) : null;
         const dWhyHi = actualDmaCount > 1
           ? `${zId} में कुल ${hsc.toLocaleString()} HSC (> 3,000 CPHEEO सीमा) होने से स्पैनिंग-ट्री सबट्री द्वारा ${actualDmaCount} DMA में बाँटा गया — यह हिस्सा: ${dHsc.toLocaleString()} HSC, आबादी ${dPop.toLocaleString()}`
@@ -427,7 +740,7 @@
         });
       }
 
-      // Build rich PravaahForge-style Bilingual "Why This Zone" Rationale!
+      // Build rich PravaahForge-style Bilingual "Why This Zone" Rationale (100% CPHEEO Table 2.7 authentic!)
       const whyHiParts = [];
       const whyEnParts = [];
       const whyTags = [];
@@ -445,9 +758,9 @@
         whyEnParts.push(`No existing OHT in this sector — new OZ served by proposed Prop-OHT-${zIdx} (${ohtKl} KL @ ${stagingM}m)`);
         whyTags.push('Proposed OHT');
       }
-      if (barrierBlocked.length > 0) {
-        whyHiParts.push(`बैरियर रेखा (${barrierBlocked.length} कटे पाइप) के कारण हाइड्रॉलिक रूप से अलग हिस्सा`);
-        whyEnParts.push(`Hydraulically separated by barrier line (${barrierBlocked.length} blocked pipe(s))`);
+      if (barrierSplitZones.has(zId) || jList.some((j) => barrierBorderNodes.has(j.id))) {
+        whyHiParts.push(`बैरियर रेखा (${barrierBlocked.length} अवरुद्ध पाइप) द्वारा हाइड्रॉलिक रूप से पृथक ज़ोन`);
+        whyEnParts.push(`Hydraulically isolated by barrier line (${barrierBlocked.length} blocked pipe(s))`);
         whyTags.push('Barrier Split');
       }
       const isoCnt = isolatedByZone.get(zId) || 0;
@@ -461,23 +774,21 @@
         whyEnParts.push(`Partitioned to user-requested target (${userForcedK} OZ)`);
       } else if (byZone.size > 1) {
         const triggersHi = [], triggersEn = [];
-        if (byPop > 1) { triggersHi.push(`आबादी ${totalPop.toLocaleString()} > 50,000 CPHEEO सीमा`); triggersEn.push(`Pop ${totalPop.toLocaleString()} > 50,000 CPHEEO limit`); whyTags.push('>50k Pop'); }
-        if (byConn > 1) { triggersHi.push(`कनेक्शन > 10,000 HSC सीमा`); triggersEn.push(`Connections > 10,000 HSC limit`); whyTags.push('>10k HSC'); }
-        if (byElev > 1) { triggersHi.push(`ऊँचाई अंतर ΔGL ${glSpread}m > ${maxElevSpread}m सीमा`); triggersEn.push(`Elevation spread ΔGL ${glSpread}m > ${maxElevSpread}m`); whyTags.push('ΔGL Split'); }
-        if (byLen > 1) { triggersHi.push(`पाइप लंबाई ${totalPipeKm.toFixed(1)} km > 35 km/OZ`); triggersEn.push(`Pipe length ${totalPipeKm.toFixed(1)} km > 35 km/OZ`); whyTags.push('>35km Net'); }
+        if (byPop > 1) { triggersHi.push(`कुल आबादी ${totalPop.toLocaleString()} > 50,000 सीमा (S.No. 20)`); triggersEn.push(`Total pop ${totalPop.toLocaleString()} > 50,000 limit (S.No. 20)`); whyTags.push('>50k Pop'); }
+        if (byConn > 1) { triggersHi.push(`कनेक्शन > 10,000 HSC सीमा (S.No. 20)`); triggersEn.push(`Connections > 10,000 HSC limit (S.No. 20)`); whyTags.push('>10k HSC'); }
         if (triggersHi.length) {
           whyHiParts.push(`CPHEEO Table 2.7 विभाजन कारण: ${triggersHi.join(', ')}`);
           whyEnParts.push(`CPHEEO Table 2.7 split trigger: ${triggersEn.join(', ')}`);
         }
       } else {
-        whyHiParts.push(`कुल आबादी ${zPop.toLocaleString()} (≤ 50,000) व ΔGL ${zSpread}m — 1 OZ पर्याप्त`);
-        whyEnParts.push(`Total pop ${zPop.toLocaleString()} (≤ 50,000) & ΔGL ${zSpread}m — 1 OZ suffices`);
+        whyHiParts.push(`कुल आबादी ${zPop.toLocaleString()} (≤ 50,000) व ${hsc.toLocaleString()} HSC (≤ 10,000) — 1 OZ पर्याप्त`);
+        whyEnParts.push(`Total pop ${zPop.toLocaleString()} (≤ 50,000) & ${hsc.toLocaleString()} HSC (≤ 10,000) — 1 OZ suffices`);
       }
 
       const warnings = [];
-      if (zPop > 50000) warnings.push(`Pop ${zPop.toLocaleString()} > 50,000 CPHEEO limit`);
-      if (hsc > 10000) warnings.push(`HSC ${hsc.toLocaleString()} > 10,000 CPHEEO limit`);
-      if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (use PRV/split)`);
+      if (zPop > 50000) warnings.push(`Pop ${zPop.toLocaleString()} > 50,000 (CPHEEO Table 2.7 S.No. 20)`);
+      if (hsc > 10000) warnings.push(`HSC ${hsc.toLocaleString()} > 10,000 (CPHEEO Table 2.7 S.No. 20)`);
+      if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (CPHEEO Table 2.7 S.No. 18 — p. 180)`);
 
       zones.push({
         zoneId: zId, color, junctions: jList.length, pop: zPop, hsc,
@@ -496,7 +807,7 @@
       });
     });
 
-    // 5. Build PravaahForge-Style Guaranteed ZERO-OVERLAP Planar Regions (DMA fine + Parent OZ union!)
+    // 5. Build PravaahForge-Style Guaranteed ZERO-OVERLAP & Barrier-Respecting Planar Regions (DMA fine + Parent OZ union!)
     const nodeDmaObj = Object.fromEntries(nodeDma);
     if (ZoneGeom && ZoneGeom.buildNonOverlappingRegions) {
       const reg = ZoneGeom.buildNonOverlappingRegions(network, nodeDmaObj, dmaToOz);
@@ -521,7 +832,7 @@
       });
     }
 
-    // 6. Cross-zone & cross-DMA boundary pipes (PravaahForge rule: ONLY non-tree cross pipes get closed valves ⊗!)
+    // 6. Cross-zone & cross-DMA boundary pipes (PravaahForge rule: ONLY non-tree, non-barrier cross pipes get closed valves ⊗!)
     const boundaryPipes = [];
     const boundaryValves = [];
     links.forEach((l) => {
@@ -532,6 +843,7 @@
       const diffDma = !diffOz && d1 && d2 && d1 !== d2 && !treeLinkIds.has(l.id);
       if (diffOz || diffDma) {
         if (diffOz) boundaryPipes.push(l.id);
+        if (barrierBlockedSet.has(l.id)) return; // Barrier line itself marks separation cleanly
         const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
         if (a && b) {
           boundaryValves.push({
@@ -554,6 +866,7 @@
       zoneCount: zones.length,
       dmaCount: zones.reduce((s, z) => s + z.dmas.length, 0),
       totalPop,
+      totalDemandMld: Number(effTotalMld.toFixed(2)),
       storageSharePct: Math.round(storageShare * 100),
       zones,
       suggestedOhts,

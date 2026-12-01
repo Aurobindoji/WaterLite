@@ -91,7 +91,7 @@
       ],
       gapWarnM: 50,
       targetZones: 0,
-      maxElevSpreadM: 20,
+      maxElevSpreadM: 5,
       minPressureM: 17,
       maxPressureM: 35,
       minPipeMm: 110,

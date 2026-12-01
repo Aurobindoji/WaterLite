@@ -291,4 +291,74 @@ assert.strictEqual(ozOverlaps, 0, `OZ boundaries MUST NOT overlap (found ${ozOve
 assert.strictEqual(dmaOverlaps, 0, `DMA boundaries MUST NOT overlap (found ${dmaOverlaps} overlapping sample points)`);
 console.log(`  [PASS] Test 14: 16,490-Node / 12-OZ (${wz16k.dmaCount} Tree DMAs) PravaahForge Non-Overlapping Partition in ${z16Ms}ms — 0 OZ overlaps, 0 DMA overlaps (${coveredPts} pts verified)`);
 
-console.log('\nAll 14 WaterLite v3.1 Modular Architecture, PravaahForge Zero-Overlap Zoning & GIS/CAD Tests PASSED!');
+// Test 15: Strict CPHEEO <=50k Pop / <=10k HSC Auto-Zoning (>12 OZs, Immune to Dummy DXF 0.25 L/s) + Strict Barrier Line Isolation (Nodes & Polygons!)
+assert.strictEqual(State.defaultWaterCriteria().maxElevSpreadM, 5, 'CPHEEO Table 2.7 S.No. 18 default ΔGL warning is 5m');
+// 15a: High-population auto-zoning (720,000 pop -> must exceed old 12-OZ cap and keep EVERY OZ <=50,000 pop & <=10,000 HSC!)
+const dummyDxfNet = {
+  nodes: stressNet.nodes.map((n) => Object.assign({}, n, { demand: n.type === 'junction' ? 0.25 : 0 })),
+  links: stressNet.links,
+  spots: [], barriers: [], crossings: []
+};
+const wzAuto = WaterZoning.runWaterZoning(dummyDxfNet, Object.assign({}, State.defaultWaterCriteria(), {
+  totalPop: 720000, targetZones: 0
+}));
+assert(wzAuto.ok && wzAuto.zoneCount >= 15, `Expected >=15 OZs for 720k pop (no 12-OZ cap!), got ${wzAuto.zoneCount}`);
+const maxAutoPop = Math.max(...wzAuto.zones.map((z) => z.pop));
+const maxAutoHsc = Math.max(...wzAuto.zones.map((z) => z.hsc));
+assert(maxAutoPop <= 50000, `Every auto-zoned OZ MUST obey <=50,000 CPHEEO limit (max was ${maxAutoPop})`);
+assert(maxAutoHsc <= 10000, `Every auto-zoned OZ MUST obey <=10,000 HSC CPHEEO limit (max was ${maxAutoHsc})`);
+assert(wzAuto.totalDemandMld < 150, `Demand (${wzAuto.totalDemandMld} MLD) must reflect 720k pop, NOT dummy 0.25 L/s × 16k = 351 MLD!`);
+assert(wzAuto.zones.every((z) => !z.why.hi.includes('35 km/OZ') && !z.why.en.includes('35 km/OZ')), 'Non-CPHEEO 35 km/OZ rationale removed');
+
+// 15b: Strict Barrier Line separation (20x12 grid cut down the middle by vertical barrier at x = 475)
+const bNodes = [], bLinks = [];
+for (let gy = 0; gy < 12; gy++) {
+  for (let gx = 0; gx < 20; gx++) {
+    const id = `BN_${gx}_${gy}`;
+    bNodes.push({ id, type: (gx === 2 && gy === 6) ? 'tank' : 'junction', label: id, x: gx * 50, y: gy * 50, elevation: 80, demand: (gx === 2 && gy === 6) ? 0 : 0.1 });
+    if (gx > 0) bLinks.push({ id: `BLH_${gx}_${gy}`, type: 'pipe', label: `PH_${gx}_${gy}`, from: `BN_${gx - 1}_${gy}`, to: id, length: 50, diameter: 150, roughness: 145, status: 'open' });
+    if (gy > 0) bLinks.push({ id: `BLV_${gx}_${gy}`, type: 'pipe', label: `PV_${gx}_${gy}`, from: `BN_${gx}_${gy - 1}`, to: id, length: 50, diameter: 150, roughness: 145, status: 'open' });
+  }
+}
+const barrierX = 475;
+const barrierSeg = [{ x: barrierX, y: -50 }, { x: barrierX, y: 650 }];
+const barNet = {
+  nodes: bNodes, links: bLinks, spots: [], crossings: [],
+  barriers: [{ id: 'BR1', name: 'Canal Barrier', points: barrierSeg }]
+};
+const wzBar = WaterZoning.runWaterZoning(barNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 32000, targetZones: 0 }));
+assert(wzBar.ok && wzBar.zoneCount >= 2, `Barrier MUST split single-zone town into >=2 OZs (got ${wzBar.zoneCount})`);
+assert.strictEqual(wzBar.barrierBlocked.length, 12, `Expected 12 barrier-blocked pipes across x=${barrierX}, got ${wzBar.barrierBlocked.length}`);
+// Verify ZERO OZs mix West (<475) and East (>475) nodes!
+const ozSides = new Map();
+bNodes.filter((n) => n.type === 'junction').forEach((n) => {
+  const z = wzBar.nodeZone[n.id];
+  const side = n.x < barrierX ? 'W' : 'E';
+  if (!ozSides.has(z)) ozSides.set(z, new Set());
+  ozSides.get(z).add(side);
+});
+ozSides.forEach((sides, zId) => {
+  assert.strictEqual(sides.size, 1, `OZ ${zId} MUST NOT contain nodes on both sides of barrier!`);
+});
+// Verify ZERO OZ or DMA polygon edges cross the barrier line!
+let polyEdgeCrossings = 0;
+const checkRingsAgainstBarrier = (rings) => {
+  (rings || []).forEach((poly) => {
+    for (let i = 0; i < poly.length; i++) {
+      const p0 = poly[i], p1 = poly[(i + 1) % poly.length];
+      if (Spatial.polylineCrossesSeg(barrierSeg, p0.x, p0.y, p1.x, p1.y)) polyEdgeCrossings++;
+    }
+  });
+};
+wzBar.zones.forEach((z) => {
+  checkRingsAgainstBarrier(z.rings);
+  z.dmas.forEach((d) => checkRingsAgainstBarrier(d.rings));
+});
+assert.strictEqual(polyEdgeCrossings, 0, `ZERO OZ/DMA polygon edges may cross barrier line (found ${polyEdgeCrossings})`);
+// Verify Crossing Gate re-allows flow across the barrier!
+barNet.crossings = [{ id: 'CR1', name: 'Bridge Crossing', points: [{ x: 450, y: 300 }, { x: 500, y: 300 }], tolM: 25 }];
+const wzCross = WaterZoning.runWaterZoning(barNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 32000, targetZones: 0 }));
+assert(wzCross.barrierBlocked.length < wzBar.barrierBlocked.length, `Crossing Gate must unblock crossing pipe (${wzCross.barrierBlocked.length} < ${wzBar.barrierBlocked.length})`);
+console.log(`  [PASS] Test 15: Strict CPHEEO <=50k Auto-Split (${wzAuto.zoneCount} OZs, max ${maxAutoPop.toLocaleString()} pop / ${maxAutoHsc.toLocaleString()} HSC) & Strict Barrier Isolation (0 mixed nodes, 0 polygon crossings, Crossing Gate verified)`);
+
+console.log('\nAll 15 WaterLite v3.1 Modular Architecture, CPHEEO Limits, Barrier Isolation & GIS/CAD Tests PASSED!');

@@ -160,6 +160,16 @@
             <button id="selSpDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'स्पॉट हटाएँ' : 'Delete Spot'}</button>
           </div>`;
         }
+      } else if (st.selected.kind === 'barrier' || st.selected.kind === 'crossing') {
+        const isBar = st.selected.kind === 'barrier';
+        const arr = isBar ? (net.barriers || []) : (net.crossings || []);
+        const obj = arr.find((x) => x.id === st.selected.id);
+        if (obj) {
+          selHtml = `<div class="grid-2">
+            <label class="field"><span>${isBar ? '🚧 Barrier Name' : '🌉 Crossing Name'}</span><input id="selOvName" type="text" value="${esc(obj.name || obj.id)}" /></label>
+            <div class="field" style="justify-content:flex-end"><button id="selOvDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'हटाएँ (Del)' : 'Delete (Del)'}</button></div>
+          </div>`;
+        }
       }
     }
 
@@ -272,6 +282,25 @@
           st.selected = null;
           root.WL.State.bus.emit('network:changed', { reason: 'edit_spot' });
           root.WL.UI.toast(isHi ? 'स्पॉट GL हटाया गया' : 'Spot GL deleted');
+        });
+      }
+    } else if (st.selected && (st.selected.kind === 'barrier' || st.selected.kind === 'crossing')) {
+      const isBar = st.selected.kind === 'barrier';
+      const listKey = isBar ? 'barriers' : 'crossings';
+      const obj = (net[listKey] || []).find((x) => x.id === st.selected.id);
+      if (obj) {
+        const nmEl = host.querySelector('#selOvName');
+        if (nmEl) nmEl.addEventListener('change', () => {
+          obj.name = nmEl.value;
+          root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+        });
+        const delBtn = host.querySelector('#selOvDel');
+        if (delBtn) delBtn.addEventListener('click', () => {
+          root.WL.State.snapshotNetwork();
+          net[listKey] = (net[listKey] || []).filter((x) => x.id !== obj.id);
+          st.selected = null;
+          root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+          root.WL.UI.toast(isBar ? (isHi ? 'बैरियर लाइन हटाई गई' : 'Barrier deleted') : (isHi ? 'क्रॉसिंग गेट हटाया गया' : 'Crossing deleted'));
         });
       }
     }
@@ -550,6 +579,40 @@
 
     // Water Zoning (OZ / DMA / OHT / CWR / Suggested OHTs)
     const cr = st.waterCriteria;
+    const P = root.WL.Population;
+    const pop = st.population;
+    // Always ensure a real CPHEEO population forecast exists (NEVER fall back to dummy DXF 0.25 L/s × 16k nodes!)
+    const ensurePopForecast = () => {
+      if (pop.lastForecast) return pop.lastForecast;
+      if (!P) return null;
+      const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
+      const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
+      const pf = P.computeForecast({
+        censusSeries: pop.census,
+        projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+        selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
+        baseYear: pop.baseYear,
+        areaHa: effArea,
+        maxDensityPpha: pop.satDensity,
+        lpcd: pop.lpcd,
+        sewageLpcd: st.sewerCriteria.sewageLpcd,
+        floatingPct: pop.floatingPct,
+        lossPct: cr.lossPct,
+        peakFactor: cr.peakFactor,
+        isSewer: false
+      });
+      pop.lastForecast = pf;
+      return pf;
+    };
+    const pfActive = ensurePopForecast();
+    const activePop = pfActive
+      ? (pop.stageUse === 'base' ? pfActive.designPopBase : pop.stageUse === 'inter' ? pfActive.designPopInter : pfActive.designPopUlt)
+      : 0;
+    const activeMld = pfActive
+      ? (pop.stageUse === 'base' ? pfActive.baseMld : pop.stageUse === 'inter' ? pfActive.interMld : pfActive.ultMld)
+      : 0;
+    const barCnt = (st.network && st.network.barriers && st.network.barriers.length) || 0;
+    const crsCnt = (st.network && st.network.crossings && st.network.crossings.length) || 0;
     const plan = st.zoning && st.zoning.zones ? st.zoning : null;
     const zRows = plan ? plan.zones.map((z) => {
       const tip = z.why ? (isHi ? z.why.hi : z.why.en) : '';
@@ -568,15 +631,23 @@
 
     host.innerHTML = `
       <div class="card">
-        <div class="card-head"><span>🗺️ ${isHi ? 'पेयजल ज़ोनिंग (OZ / DMA — CPHEEO Table 2.7)' : 'Water Zoning (OZ / DMA — CPHEEO Table 2.7)'}</span></div>
+        <div class="card-head">
+          <span>🗺️ ${isHi ? 'पेयजल ज़ोनिंग (OZ / DMA — CPHEEO Table 2.7)' : 'Water Zoning (OZ / DMA — CPHEEO Table 2.7)'}</span>
+          ${activePop ? `<span class="badge info">${isHi ? 'आबादी' : 'Pop'}: ${activePop.toLocaleString()}</span>` : ''}
+        </div>
         <div class="grid-3">
           <label class="field"><span>Persons/HSC</span><input id="t4Pph" type="number" value="${cr.personsPerConn}"/></label>
           <label class="field"><span>Fill Hours</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
-          <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="12" value="${cr.targetZones}"/></label>
-          <label class="field adv-only"><span>Max ΔGL (m)</span><input id="t4MaxGl" type="number" value="${cr.maxElevSpreadM}"/></label>
+          <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="80" value="${cr.targetZones}"/></label>
+          <label class="field adv-only"><span>ΔGL Warn (m)</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
           <label class="field adv-only"><span>Gap Warn (m)</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
         </div>
-        <div class="field-row">
+        <div class="field-row" style="margin-top:4px;flex-wrap:wrap">
+          <button id="t4DrawBarrier" class="btn-sm${st.tool === 'barrier' ? ' active' : ''}">🚧 ${isHi ? 'बैरियर खींचें' : 'Draw Barrier'}${barCnt ? ` (${barCnt})` : ''}</button>
+          <button id="t4DrawCrossing" class="btn-sm${st.tool === 'crossing' ? ' active' : ''}">🌉 ${isHi ? 'क्रॉसिंग' : 'Crossing'}${crsCnt ? ` (${crsCnt})` : ''}</button>
+          ${barCnt ? `<button id="t4ClearBarriers" class="btn-tiny btn-danger">× ${isHi ? 'बैरियर हटाएँ' : 'Clear Barriers'}</button>` : ''}
+        </div>
+        <div class="field-row" style="margin-top:4px">
           <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)'}</button>
           <button id="t4ExpZoneDxf" class="btn-sm">⬇ Zoning DXF</button>
         </div>
@@ -584,8 +655,8 @@
       ${plan ? `<div class="card">
         <div class="kpi-grid">
           <div class="kpi hi"><div class="kpi-l">Zones / DMAs</div><div class="kpi-v">${plan.zoneCount} OZ / ${plan.dmaCount} DMA</div></div>
-          <div class="kpi"><div class="kpi-l">Mass-Bal Share</div><div class="kpi-v">${plan.storageSharePct}%</div></div>
-          <div class="kpi ${plan.nearGaps.length ? 'warn' : 'ok'}"><div class="kpi-l">Part Gaps</div><div class="kpi-v">${plan.nearGaps.length}</div></div>
+          <div class="kpi"><div class="kpi-l">${isHi ? 'कुल आबादी' : 'Total Pop'}</div><div class="kpi-v">${(plan.totalPop || 0).toLocaleString()}</div><div class="kpi-s">${plan.totalDemandMld || activeMld.toFixed(1)} MLD</div></div>
+          <div class="kpi ${plan.barrierBlocked && plan.barrierBlocked.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'बैरियर / गैप' : 'Barrier / Gaps'}</div><div class="kpi-v">${(plan.barrierBlocked || []).length} / ${plan.nearGaps.length}</div></div>
         </div>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OZ</th><th>Pop</th><th>MLD</th><th>OHT</th><th>CWR</th><th>TW</th><th>DMAs</th></tr></thead><tbody>${zRows}</tbody></table></div>
         ${plan.suggestedOhts.length ? `<div class="field-row"><button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT नक्शे पर लगाएँ` : `Place ${plan.suggestedOhts.length} Suggested OHTs on Map`}</button></div>` : ''}
@@ -596,18 +667,51 @@
     host.querySelector('#t4Targ').addEventListener('change', (e) => { cr.targetZones = Number(e.target.value); });
     const mg = host.querySelector('#t4MaxGl'); if (mg) mg.addEventListener('change', (e) => { cr.maxElevSpreadM = Number(e.target.value); });
     const gp = host.querySelector('#t4GapM'); if (gp) gp.addEventListener('change', (e) => { cr.gapWarnM = Number(e.target.value); });
+    host.querySelector('#t4DrawBarrier').addEventListener('click', () => {
+      st.tool = st.tool === 'barrier' ? 'select' : 'barrier';
+      st.pendingPts = []; st.pendingFrom = null;
+      if (root.WL.Canvas) root.WL.Canvas.render();
+      renderTabZoning(host, ctxApi);
+      if (st.tool === 'barrier') root.WL.UI.toast(isHi ? '🚧 नक्शे पर क्लिक कर बैरियर लाइन खींचें (समाप्त: Right-click / Double-click)' : '🚧 Click points on map to draw Barrier Line (Right-click / Double-click to finish)');
+    });
+    host.querySelector('#t4DrawCrossing').addEventListener('click', () => {
+      st.tool = st.tool === 'crossing' ? 'select' : 'crossing';
+      st.pendingPts = []; st.pendingFrom = null;
+      if (root.WL.Canvas) root.WL.Canvas.render();
+      renderTabZoning(host, ctxApi);
+      if (st.tool === 'crossing') root.WL.UI.toast(isHi ? '🌉 बैरियर के आर-पार 2 बिंदुओं पर क्रॉसिंग गेट खींचें' : '🌉 Click 2 points across a barrier to add a Crossing Gate');
+    });
+    const clrBar = host.querySelector('#t4ClearBarriers');
+    if (clrBar) clrBar.addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      st.network.barriers = [];
+      st.network.crossings = [];
+      root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+      root.WL.UI.toast(isHi ? 'सभी बैरियर हटाए गए' : 'All barriers cleared');
+    });
 
     host.querySelector('#t4RunWaterZone').addEventListener('click', () => {
       root.WL.UI.withBusy(isHi ? 'OZ / DMA ज़ोनिंग गणना चल रही है…' : 'Running OZ / DMA Zoning…', () => {
-        const totalPop = st.population.lastForecast ? st.population.lastForecast.designPopUlt : undefined;
-        const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, { totalPop, pattern24: st.sim.pattern }));
+        const pf = ensurePopForecast();
+        const totalPop = pf
+          ? (pop.stageUse === 'base' ? pf.designPopBase : pop.stageUse === 'inter' ? pf.designPopInter : pf.designPopUlt)
+          : undefined;
+        const totalDemandMld = pf
+          ? (pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld)
+          : undefined;
+        const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, {
+          totalPop,
+          totalDemandMld,
+          lpcd: pop.lpcd || cr.lpcd,
+          pattern24: st.sim.pattern
+        }));
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
         st.zoning = res;
         root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
         st.stepDone.zoning = true;
         ctxApi.setViewMode('zones');
         renderTabZoning(host, ctxApi);
-        root.WL.UI.toast(`Zoning complete: ${res.zoneCount} OZ, ${res.dmaCount} DMAs`);
+        root.WL.UI.toast(`Zoning complete: ${res.zoneCount} OZ, ${res.dmaCount} DMAs${res.barrierBlocked && res.barrierBlocked.length ? ` (${res.barrierBlocked.length} barrier-split pipes)` : ''}`);
       });
     });
     host.querySelector('#t4ExpZoneDxf').addEventListener('click', () => {

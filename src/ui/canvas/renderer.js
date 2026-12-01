@@ -171,19 +171,55 @@
     (net.barriers || []).forEach((brObj) => {
       const pts = brObj.points || [];
       if (pts.length < 2) return;
-      c.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        const s = w2s(pts[i].x, pts[i].y);
-        if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
-      }
-      c.strokeStyle = '#dc2626'; c.lineWidth = 4; c.setLineDash([8, 4]); c.stroke(); c.setLineDash([]);
+      const isSel = st.selected && st.selected.kind === 'barrier' && st.selected.id === brObj.id;
+      const traceBar = () => {
+        c.beginPath();
+        for (let i = 0; i < pts.length; i++) {
+          const s = w2s(pts[i].x, pts[i].y);
+          if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+        }
+      };
+      c.save();
+      traceBar();
+      c.strokeStyle = isSel ? '#facc15' : 'rgba(255, 255, 255, 0.85)';
+      c.lineWidth = isSel ? 8.5 : 6.5;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.stroke();
+      traceBar();
+      c.strokeStyle = '#dc2626';
+      c.lineWidth = 4;
+      c.setLineDash([9, 5]);
+      c.stroke();
+      c.setLineDash([]);
+      // Midpoint barrier badge
+      const midIdx = Math.floor(pts.length / 2);
+      const pA = pts[Math.max(0, midIdx - 1)], pB = pts[midIdx];
+      const ms = w2s((pA.x + pB.x) * 0.5, (pA.y + pB.y) * 0.5);
+      const bLbl = `🚧 ${brObj.name || 'Barrier'}`;
+      c.font = 'bold 10px Segoe UI';
+      const bw = c.measureText(bLbl).width + 10;
+      c.fillStyle = isSel ? '#facc15' : '#dc2626';
+      c.fillRect(ms.x - bw / 2, ms.y - 18, bw, 16);
+      c.fillStyle = isSel ? '#0f172a' : '#ffffff';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(bLbl, ms.x, ms.y - 10);
+      c.restore();
     });
     (net.crossings || []).forEach((cr) => {
       const pts = cr.points || [];
       if (pts.length < 2) return;
+      const isSel = st.selected && st.selected.kind === 'crossing' && st.selected.id === cr.id;
       const p1 = w2s(pts[0].x, pts[0].y), p2 = w2s(pts[1].x, pts[1].y);
+      c.save();
+      if (isSel) {
+        c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
+        c.strokeStyle = '#facc15'; c.lineWidth = 9; c.lineCap = 'round'; c.stroke();
+      }
       c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
-      c.strokeStyle = '#7c3aed'; c.lineWidth = 5; c.stroke();
+      c.strokeStyle = '#7c3aed'; c.lineWidth = 5; c.lineCap = 'round'; c.stroke();
+      c.restore();
     });
     const nearGaps = (st.zoning && st.zoning.nearGaps) || [];
     for (let i = 0; i < nearGaps.length; i++) {

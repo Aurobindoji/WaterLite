@@ -573,7 +573,7 @@
       } else {
         quickSolve();
       }
-      if (S().activeTab === 'network') renderActiveTab();
+      if (S().activeTab === 'network' || S().activeTab === 'zoning') renderActiveTab();
     });
     root.WL.State.bus.on('selection:changed', () => { if (S().activeTab === 'network') renderActiveTab(); });
     root.WL.State.bus.on('ui:refreshTab', () => renderActiveTab());
@@ -593,6 +593,14 @@
         if ((st.multiSelected && st.multiSelected.size) || (st.multiSelectedLinks && st.multiSelectedLinks.size)) {
           e.preventDefault();
           root.WL.Canvas.deleteMultiSelection();
+        } else if (st.selected && st.network && (st.selected.kind === 'barrier' || st.selected.kind === 'crossing' || st.selected.kind === 'spot')) {
+          e.preventDefault();
+          root.WL.State.snapshotNetwork();
+          const k = st.selected.kind === 'barrier' ? 'barriers' : st.selected.kind === 'crossing' ? 'crossings' : 'spots';
+          st.network[k] = (st.network[k] || []).filter((it) => it.id !== st.selected.id);
+          st.selected = null;
+          root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+          root.WL.UI.toast(st.lang === 'hi' ? 'चुना गया तत्व हटाया गया (Undo: Ctrl+Z)' : 'Deleted selected item (Undo: Ctrl+Z)');
         }
       }
       else if (e.key === 'Escape') {

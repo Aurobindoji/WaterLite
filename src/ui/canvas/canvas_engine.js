@@ -172,6 +172,30 @@
     return best;
   }
 
+  function hitTestPolylineList(list, wx, wy, tolWorld) {
+    if (!Array.isArray(list) || !list.length) return null;
+    let best = null, bestD = tolWorld;
+    for (let i = 0; i < list.length; i++) {
+      const pts = list[i].points || [];
+      for (let j = 0; j < pts.length - 1; j++) {
+        const pr = Sp().projectPointToSeg(wx, wy, pts[j].x, pts[j].y, pts[j + 1].x, pts[j + 1].y);
+        if (pr.dist <= bestD) { bestD = pr.dist; best = list[i]; }
+      }
+    }
+    return best;
+  }
+
+  function dedupeConsecutivePts(pts, minGap = 0.5) {
+    const out = [];
+    for (let i = 0; i < (pts || []).length; i++) {
+      const p = pts[i];
+      if (!out.length || Math.hypot(p.x - out[out.length - 1].x, p.y - out[out.length - 1].y) >= minGap) {
+        out.push(p);
+      }
+    }
+    return out;
+  }
+
   function estimateLocalGL(net, wx, wy, fallback = 100) {
     if (!net) return fallback;
     ensureSpatialIndex(net);
@@ -421,8 +445,9 @@
       return;
     }
 
-    const pts = st.pendingPts || [];
-    if (!pts.length || !net) return;
+    const rawPts = st.pendingPts || [];
+    if (!rawPts.length || !net) return;
+    const pts = dedupeConsecutivePts(rawPts, 0.5);
 
     if (st.tool === 'lasso') {
       // Photoshop-style Lasso SELECT (NEVER auto-deletes on double-click!)
@@ -459,11 +484,13 @@
     } else if (st.tool === 'barrier' && pts.length >= 2) {
       root.WL.State.snapshotNetwork();
       net.barriers.push({ id: `BR_${Date.now()}`, name: `Barrier ${net.barriers.length + 1}`, points: pts.slice() });
-      root.WL.UI.toast('Barrier line added');
+      root.WL.UI.toast(st.lang === 'hi'
+        ? `🚧 बैरियर लाइन जोड़ी गई (${pts.length} बिंदु) — ज़ोन विभाजन हेतु "ज़ोनिंग चलाएँ" दबाएँ`
+        : `🚧 Barrier line added (${pts.length} pts) — click "Run Zoning" to split zones along it`);
     } else if (st.tool === 'crossing' && pts.length >= 2) {
       root.WL.State.snapshotNetwork();
       net.crossings.push({ id: `CR_${Date.now()}`, name: `Crossing ${net.crossings.length + 1}`, points: pts.slice(0, 2), tolM: 25 });
-      root.WL.UI.toast('Crossing gate added');
+      root.WL.UI.toast(st.lang === 'hi' ? '🌉 क्रॉसिंग गेट जोड़ा गया' : '🌉 Crossing gate added');
     } else if (st.tool === 'boundary' && pts.length >= 3) {
       root.WL.State.snapshotNetwork();
       net.boundaries.push({ id: `BND_${Date.now()}`, name: 'Project Boundary', points: pts.slice() });
@@ -513,6 +540,8 @@
     const z = Math.max(Vp().MIN_ZOOM, st.view.zoom || 1);
     const tol = 14 / z;
     const hitSpot = hitTestSpot(net, wx, wy, tol);
+    const hitBarrier = hitTestPolylineList(net.barriers, wx, wy, tol * 1.15);
+    const hitCrossing = hitTestPolylineList(net.crossings, wx, wy, tol * 1.15);
     const hitN = spatialIdx.hitTestNode(wx, wy, tol);
     const hitL = (!hitN && !hitSpot) ? spatialIdx.hitTestLink(wx, wy, tol) : null;
     const isSewer = st.module === 'sewer';
@@ -522,6 +551,10 @@
         st.selected = { kind: 'spot', id: hitSpot.id };
       } else if (hitN) {
         st.selected = { kind: 'node', id: hitN.id };
+      } else if (hitCrossing) {
+        st.selected = { kind: 'crossing', id: hitCrossing.id };
+      } else if (hitBarrier) {
+        st.selected = { kind: 'barrier', id: hitBarrier.id };
       } else if (hitL) {
         st.selected = { kind: 'link', id: hitL.id };
       } else {
@@ -632,6 +665,18 @@
         if (st.selected && st.selected.kind === 'spot' && st.selected.id === hitSpot.id) st.selected = null;
         root.WL.UI.toast(`Deleted Spot GL ${hitSpot.gl} m`);
         root.WL.State.bus.emit('network:changed', { reason: 'edit_spot' });
+      } else if (hitCrossing) {
+        root.WL.State.snapshotNetwork();
+        net.crossings = (net.crossings || []).filter((c) => c.id !== hitCrossing.id);
+        if (st.selected && st.selected.kind === 'crossing' && st.selected.id === hitCrossing.id) st.selected = null;
+        root.WL.UI.toast(st.lang === 'hi' ? 'क्रॉसिंग गेट हटाया गया' : `Deleted ${hitCrossing.name || 'Crossing'}`);
+        root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+      } else if (hitBarrier) {
+        root.WL.State.snapshotNetwork();
+        net.barriers = (net.barriers || []).filter((b) => b.id !== hitBarrier.id);
+        if (st.selected && st.selected.kind === 'barrier' && st.selected.id === hitBarrier.id) st.selected = null;
+        root.WL.UI.toast(st.lang === 'hi' ? 'बैरियर लाइन हटाई गई' : `Deleted ${hitBarrier.name || 'Barrier'}`);
+        root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
       } else if (hitN) {
         root.WL.State.snapshotNetwork();
         net.nodes = net.nodes.filter((n) => n.id !== hitN.id);

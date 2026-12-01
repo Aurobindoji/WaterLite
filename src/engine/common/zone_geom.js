@@ -13,11 +13,12 @@
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
-  const api = factory(Spatial);
+  const Layout = (root.WL && root.WL.Layout) || (typeof require === 'function' ? require('./layout.js') : null);
+  const api = factory(Spatial, Layout);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.ZoneGeom = api;
-})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial) {
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, Layout) {
   'use strict';
 
   function num(v, fallback = 0) {
@@ -25,10 +26,36 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
-  // Douglas-Peucker open chain simplification (keeps endpoints fixed so shared boundaries match!)
-  function simplifyChain(pts, tol) {
+  function segCrossesBarrier(barriers, crossings, ax, ay, bx, by) {
+    if (!barriers || !barriers.length) return false;
+    if (Layout && Layout.crossesBarrier) return Layout.crossesBarrier(barriers, crossings, ax, ay, bx, by);
+    if (!Spatial || !Spatial.polylineCrossesSeg) return false;
+    for (let i = 0; i < barriers.length; i++) {
+      if (Spatial.polylineCrossesSeg(barriers[i].points, ax, ay, bx, by)) return true;
+    }
+    return false;
+  }
+
+  // Earliest intersection parameter t in [0,1] along segment (ax,ay)->(bx,by) against active barrier segments
+  function firstBarrierHitT(barriers, crossings, ax, ay, bx, by) {
+    if (!barriers || !barriers.length || !Spatial || !Spatial.segIntersect) return -1;
+    if (!segCrossesBarrier(barriers, crossings, ax, ay, bx, by)) return -1;
+    let bestT = 2;
+    for (let i = 0; i < barriers.length; i++) {
+      const pts = barriers[i].points || [];
+      for (let j = 0; j < pts.length - 1; j++) {
+        const hit = Spatial.segIntersect(ax, ay, bx, by, pts[j].x, pts[j].y, pts[j + 1].x, pts[j + 1].y);
+        if (hit && hit.t < bestT) bestT = hit.t;
+      }
+    }
+    return bestT <= 1 ? bestT : -1;
+  }
+
+  // Douglas-Peucker open chain simplification (keeps endpoints fixed & NEVER simplifies across a barrier!)
+  function simplifyChain(pts, tol, barriers, crossings) {
     const n = pts.length;
     if (n <= 2) return pts.slice();
+    const hasBarriers = Array.isArray(barriers) && barriers.length > 0;
     const keep = new Uint8Array(n);
     keep[0] = 1;
     keep[n - 1] = 1;
@@ -53,9 +80,16 @@
         const d2 = ddx * ddx + ddy * ddy;
         if (d2 > maxD2) { maxD2 = d2; bestK = k; }
       }
-      if (maxD2 > tol2 && bestK > i && bestK < j) {
+      const chordBlocked = hasBarriers && segCrossesBarrier(barriers, crossings, ax, ay, pts[j].x, pts[j].y);
+      if ((maxD2 > tol2 || chordBlocked) && bestK > i && bestK < j) {
         keep[bestK] = 1;
         stack.push([i, bestK], [bestK, j]);
+      } else if (chordBlocked) {
+        const mid = (i + j) >> 1;
+        if (mid > i && mid < j) {
+          keep[mid] = 1;
+          stack.push([i, mid], [mid, j]);
+        }
       }
     }
     const out = [];
@@ -65,7 +99,7 @@
 
   // Canonical shared-chain straightener (mirrors PravaahForge _Straight):
   // Straightens every shared boundary stretch ONCE so adjacent zones share identical vertices!
-  function createSharedStraightener(tol) {
+  function createSharedStraightener(tol, barriers, crossings) {
     const cache = new Map();
     const keyPt = (p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
 
@@ -78,7 +112,7 @@
       const cKey = norm.map(keyPt).join(';');
       let out = cache.get(cKey);
       if (!out) {
-        out = simplifyChain(norm, tol);
+        out = simplifyChain(norm, tol, barriers, crossings);
         cache.set(cKey, out);
       }
       return rev ? out.slice().reverse() : out.slice();
@@ -258,6 +292,48 @@
     const fineToIdx = new Map();
     fineNames.forEach((nm, i) => fineToIdx.set(nm, i + 1));
 
+    const barriers = Array.isArray(network && network.barriers) ? network.barriers : [];
+    const crossings = Array.isArray(network && network.crossings) ? network.crossings : [];
+    const hasBarriers = barriers.length > 0;
+
+    // Precompute O(1) barrier-blocked cell edges (blockRight[idx] = edge to gx+1, blockDown[idx] = edge to gy+1)
+    let blockRight = null;
+    let blockDown = null;
+    if (hasBarriers) {
+      blockRight = new Uint8Array(totalCells);
+      blockDown = new Uint8Array(totalCells);
+      for (let bi = 0; bi < barriers.length; bi++) {
+        const bpts = barriers[bi].points || [];
+        for (let bj = 0; bj < bpts.length - 1; bj++) {
+          const p0 = bpts[bj], p1 = bpts[bj + 1];
+          const x0 = Math.max(0, Math.floor((Math.min(p0.x, p1.x) - originX) / cs) - 2);
+          const x1 = Math.min(W - 2, Math.ceil((Math.max(p0.x, p1.x) - originX) / cs) + 2);
+          const y0 = Math.max(0, Math.floor((Math.min(p0.y, p1.y) - originY) / cs) - 2);
+          const y1 = Math.min(H - 2, Math.ceil((Math.max(p0.y, p1.y) - originY) / cs) + 2);
+          for (let gy = y0; gy <= y1; gy++) {
+            const cy = originY + (gy + 0.5) * cs;
+            for (let gx = x0; gx <= x1; gx++) {
+              const cx = originX + (gx + 0.5) * cs;
+              const idx = gy * W + gx;
+              if (!blockRight[idx] && segCrossesBarrier(barriers, crossings, cx, cy, cx + cs, cy)) {
+                blockRight[idx] = 1;
+              }
+              if (!blockDown[idx] && segCrossesBarrier(barriers, crossings, cx, cy, cx, cy + cs)) {
+                blockDown[idx] = 1;
+              }
+            }
+          }
+        }
+      }
+    }
+    const canStep = (idx, d) => {
+      if (!hasBarriers) return true;
+      if (d === 0) return !blockRight[idx];
+      if (d === 1) return !blockRight[idx - 1];
+      if (d === 2) return !blockDown[idx];
+      return !blockDown[idx - W];
+    };
+
     const owner = new Int32Array(totalCells); // 0 = empty, 1..K = fineZone index
     const distArr = new Int16Array(totalCells);
     distArr.fill(32767);
@@ -265,9 +341,32 @@
     let qHead = 0, qTail = 0;
 
     const seedCell = (wx, wy, fIdx) => {
-      const gx = Math.floor((wx - originX) / cs);
-      const gy = Math.floor((wy - originY) / cs);
+      let gx = Math.floor((wx - originX) / cs);
+      let gy = Math.floor((wy - originY) / cs);
       if (gx < 1 || gx >= W - 1 || gy < 1 || gy >= H - 1) return;
+      // Ensure the seeded cell's center is strictly on the SAME side of every barrier as (wx, wy)!
+      if (hasBarriers) {
+        const cx0 = originX + (gx + 0.5) * cs;
+        const cy0 = originY + (gy + 0.5) * cs;
+        if (segCrossesBarrier(barriers, crossings, wx, wy, cx0, cy0)) {
+          let bestGx = -1, bestGy = -1, bestD2 = Infinity;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (!dx && !dy) continue;
+              const nx = gx + dx, ny = gy + dy;
+              if (nx < 1 || nx >= W - 1 || ny < 1 || ny >= H - 1) continue;
+              const ncx = originX + (nx + 0.5) * cs;
+              const ncy = originY + (ny + 0.5) * cs;
+              if (!segCrossesBarrier(barriers, crossings, wx, wy, ncx, ncy)) {
+                const d2 = (ncx - wx) ** 2 + (ncy - wy) ** 2;
+                if (d2 < bestD2) { bestD2 = d2; bestGx = nx; bestGy = ny; }
+              }
+            }
+          }
+          if (bestGx < 0) return;
+          gx = bestGx; gy = bestGy;
+        }
+      }
       const idx = gy * W + gx;
       if (owner[idx] === 0) {
         owner[idx] = fIdx;
@@ -284,16 +383,25 @@
       seedCell(n.x, n.y, fineToIdx.get(fz));
     }
 
-    // 2. Seed sampled points along every pipe (first half = from-node's DMA, second half = to-node's DMA — PravaahForge rule!)
+    // 2. Seed sampled points along every non-barrier-crossing pipe (first half = from-node's DMA, second half = to-node's DMA!)
     for (let i = 0; i < links.length; i++) {
       const l = links[i];
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
       if (!a || !b) continue;
       const fa = fineMap[a.id], fb = fineMap[b.id];
       if (!fa && !fb) continue;
+      const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
+      if (hasBarriers) {
+        let pipeBlocked = false;
+        for (let j = 1; j < pts.length; j++) {
+          if (segCrossesBarrier(barriers, crossings, pts[j - 1].x, pts[j - 1].y, pts[j].x, pts[j].y)) {
+            pipeBlocked = true; break;
+          }
+        }
+        if (pipeBlocked) continue;
+      }
       const fIdxA = fa ? fineToIdx.get(fa) : fineToIdx.get(fb);
       const fIdxB = fb ? fineToIdx.get(fb) : fIdxA;
-      const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
       let totLen = 0;
       for (let j = 1; j < pts.length; j++) totLen += Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
       const halfLen = totLen * 0.5;
@@ -313,7 +421,7 @@
       }
     }
 
-    // 3. Multi-source Voronoi BFS expansion up to maxExpandSteps (creates clean strips without overlapping!)
+    // 3. Multi-source Voronoi BFS expansion up to maxExpandSteps (NEVER crosses a barrier wall!)
     const dirs = [1, -1, W, -W];
     while (qHead < qTail) {
       const idx = queue[qHead++];
@@ -323,6 +431,7 @@
       const gx = idx % W;
       const gy = (idx - gx) / W;
       for (let d = 0; d < 4; d++) {
+        if (!canStep(idx, d)) continue;
         const nIdx = idx + dirs[d];
         const nx = gx + (d === 0 ? 1 : d === 1 ? -1 : 0);
         const ny = gy + (d === 2 ? 1 : d === 3 ? -1 : 0);
@@ -335,7 +444,7 @@
       }
     }
 
-    // 4. Fill small enclosed empty urban blocks (holes completely surrounded by zones — mirrors PravaahForge _enclosed!)
+    // 4. Fill small enclosed empty urban blocks (NEVER fills across a barrier wall!)
     const exterior = new Uint8Array(totalCells);
     const extQ = new Int32Array(totalCells);
     let eH = 0, eT = 0;
@@ -363,15 +472,17 @@
         }
       }
     }
-    // Multi-source fill of enclosed interior hole cells from adjacent zone owners
+    // Multi-source fill of enclosed interior hole cells from adjacent zone owners (respecting barrier walls!)
     const holeQ = new Int32Array(totalCells);
     let hH = 0, hT = 0;
     for (let idx = 0; idx < totalCells; idx++) {
       if (owner[idx] !== 0) {
         const gx = idx % W, gy = (idx - gx) / W;
         if (gx > 0 && gx < W - 1 && gy > 0 && gy < H - 1) {
-          if ((!owner[idx + 1] && !exterior[idx + 1]) || (!owner[idx - 1] && !exterior[idx - 1]) ||
-              (!owner[idx + W] && !exterior[idx + W]) || (!owner[idx - W] && !exterior[idx - W])) {
+          if ((canStep(idx, 0) && !owner[idx + 1] && !exterior[idx + 1]) ||
+              (canStep(idx, 1) && !owner[idx - 1] && !exterior[idx - 1]) ||
+              (canStep(idx, 2) && !owner[idx + W] && !exterior[idx + W]) ||
+              (canStep(idx, 3) && !owner[idx - W] && !exterior[idx - W])) {
             holeQ[hT++] = idx;
           }
         }
@@ -381,6 +492,7 @@
       const idx = holeQ[hH++];
       const curO = owner[idx];
       for (let d = 0; d < 4; d++) {
+        if (!canStep(idx, d)) continue;
         const nIdx = idx + dirs[d];
         if (nIdx >= 0 && nIdx < totalCells && owner[nIdx] === 0 && !exterior[nIdx]) {
           owner[nIdx] = curO;
@@ -497,16 +609,52 @@
       }
     });
 
-    // Shared straightener (same tolerance used for BOTH DMAs & parent OZs so shared lines stay identical!)
-    const straightener = createSharedStraightener(cs * 1.25);
+    // Shared straightener (tol = 0.48*cs: > 0.354*cs so all 45° grid staircases straighten cleanly,
+    // yet < 0.5*cs so opposite edges of a 1-cell corridor can NEVER cross or overlap!)
+    const straightener = createSharedStraightener(cs * 0.48, barriers, crossings);
 
-    const finalize = (names, edgesArr, areaArr, sxArr, syArr, membersMap) => {
+    // Clamp any boundary vertex protruding across a barrier back onto its zone's side of the barrier!
+    const clampRingsToBarriers = (rings, regionIdx, isParentRegion) => {
+      if (!hasBarriers) return rings;
+      const pTarget = isParentRegion ? regionIdx : (parentMap ? fineToParentIdx[regionIdx] : 0);
+      return rings.map((poly) => poly.map((pt) => {
+        const vx = Math.round((pt.x - originX) / cs);
+        const vy = Math.round((pt.y - originY) / cs);
+        let ax = 0, ay = 0, cnt = 0;
+        for (let dy = -1; dy <= 0; dy++) {
+          for (let dx = -1; dx <= 0; dx++) {
+            const gx = vx + dx, gy = vy + dy;
+            if (gx < 0 || gx >= W || gy < 0 || gy >= H) continue;
+            const f = owner[gy * W + gx];
+            if (f === 0) continue;
+            const match = pTarget > 0 ? (fineToParentIdx[f] === pTarget) : (f === regionIdx);
+            if (match) {
+              ax += originX + (gx + 0.5) * cs;
+              ay += originY + (gy + 0.5) * cs;
+              cnt++;
+            }
+          }
+        }
+        if (!cnt) return pt;
+        ax /= cnt; ay /= cnt;
+        const hitT = firstBarrierHitT(barriers, crossings, ax, ay, pt.x, pt.y);
+        if (hitT < 0) return pt;
+        const frac = Math.max(0, Math.min(hitT * 0.82, hitT - 0.05));
+        return {
+          x: Number((ax + (pt.x - ax) * frac).toFixed(2)),
+          y: Number((ay + (pt.y - ay) * frac).toFixed(2))
+        };
+      }));
+    };
+
+    const finalize = (names, edgesArr, areaArr, sxArr, syArr, membersMap, isParentRegion) => {
       const result = {};
       for (let i = 0; i < names.length; i++) {
         const nm = names[i];
         const idx = i + 1;
         const rawRings = traceRings(edgesArr[idx], vertexCoords);
-        const rings = straightenRings(rawRings, knotCoords, straightener);
+        const straight = straightenRings(rawRings, knotCoords, straightener);
+        const rings = clampRingsToBarriers(straight, idx, isParentRegion);
         const areaM2 = areaArr[idx] || 0;
         const gx = areaM2 > 0 ? sxArr[idx] / areaM2 : 0;
         const gy = areaM2 > 0 ? syArr[idx] / areaM2 : 0;
@@ -531,9 +679,9 @@
       return result;
     };
 
-    const fineOut = finalize(fineNames, fineEdges, fineArea, fineSx, fineSy, fineMembers);
+    const fineOut = finalize(fineNames, fineEdges, fineArea, fineSx, fineSy, fineMembers, false);
     const parentOut = parentMap
-      ? finalize(parentNames, parentEdges, parentArea, parentSx, parentSy, parentMembers)
+      ? finalize(parentNames, parentEdges, parentArea, parentSx, parentSy, parentMembers, true)
       : {};
 
     return { fine: fineOut, parent: parentOut };
