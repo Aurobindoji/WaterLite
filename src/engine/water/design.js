@@ -133,11 +133,13 @@
   }
 
   /**
-   * CPHEEO Multi-Constraint Iterative Pipe Sizer + Economiser + Multi-Stage Check (Base / +15 / +30)
+   * CPHEEO Multi-Constraint Iterative Pipe Sizer (with Peak Factor!) + Batch Economiser
+   * + OHT Staging Check (up to Max Staging) + Multi-Stage Check (Base / +15 / +30)
    */
   function runWaterDesign(network, criteria, popForecast) {
     if (!network || !Solver) return { ok: false, error: 'Solver or network missing.' };
     const cr = criteria || {};
+    const pfMult = Math.max(1.0, num(cr.peakFactor, 2.5));
     const minP = num(cr.minPressureM, 17);
     const maxP = num(cr.maxPressureM, 35);
     const maxV = num(cr.maxVelocityMs, 3.0);
@@ -145,14 +147,27 @@
     const minDia = num(cr.minPipeMm, 110);
     const maxDia = num(cr.maxPipeMm, 600);
     const maxHdpe = num(cr.maxHdpeMm, 160);
+    const maxStagingM = Math.max(12, num(cr.maxStagingM, 25));
     const catalog = DEFAULT_CATALOG.filter((d) => d >= minDia && d <= maxDia);
     if (!catalog.length) catalog.push(110, 160, 200, 300);
 
     const nextUp = (d) => catalog.find((x) => x > d) || null;
     const nextDown = (d) => catalog.slice().reverse().find((x) => x < d) || null;
 
+    // Helper: solve at a given demand multiplier without mutating base nodal demands!
+    const junctions = (network.nodes || []).filter((n) => n.type === 'junction');
+    const baseDemands = junctions.map((j) => num(j.demand, 0));
+    const solveAtFactor = (factor) => {
+      for (let i = 0; i < junctions.length; i++) junctions[i].demand = baseDemands[i] * factor;
+      try {
+        return Solver.solveNetwork(network);
+      } finally {
+        for (let i = 0; i < junctions.length; i++) junctions[i].demand = baseDemands[i];
+      }
+    };
+
     const pipes = (network.links || []).filter((l) => l.type === 'pipe' && l.status !== 'closed' && !l.fixed);
-    let upsized = 0, downsized = 0;
+    let upsized = 0, downsized = 0, stagingAdjusted = 0;
 
     // Enforce minimum catalog size & material
     pipes.forEach((p) => {
@@ -163,9 +178,10 @@
       }
     });
 
-    // Pass 1: Upsize velocity > maxV, headloss > maxHlPerKm, or steepest-headloss pipes when minP < target
-    let res = Solver.solveNetwork(network);
-    for (let iter = 0; iter < 14; iter++) {
+    // Pass 1: Peak-hour upsizing (velocity > maxV, headloss > maxHlPerKm, or steepest-headloss pipes when minP < target)
+    let res = solveAtFactor(pfMult);
+    const maxSteepBatch = pipes.length > 500 ? 12 : 3;
+    for (let iter = 0; iter < 18; iter++) {
       if (!res.ok) break;
       let changed = false;
 
@@ -185,13 +201,13 @@
         }
       });
 
-      // Min pressure check -> upsize top 3 steepest headloss pipes
+      // Min pressure check -> upsize top steepest headloss pipes
       if (res.summary && res.summary.minPressure < minP) {
         const steep = pipes
           .map((p) => ({ p, lr: res.linkResults[p.id] }))
           .filter((x) => x.lr && x.lr.active && nextUp(x.p.diameter))
           .sort((a, b) => Math.abs(b.lr.headloss) - Math.abs(a.lr.headloss))
-          .slice(0, 3);
+          .slice(0, maxSteepBatch);
         steep.forEach(({ p }) => {
           const up = nextUp(p.diameter);
           if (up) {
@@ -204,47 +220,124 @@
       }
 
       if (!changed) break;
-      res = Solver.solveNetwork(network);
+      res = solveAtFactor(pfMult);
     }
 
-    // Pass 2: Economiser — safely downsize slowest pipes while preserving minP & maxV
-    const slowPipes = pipes
-      .map((p) => ({ p, v: res.linkResults[p.id] ? res.linkResults[p.id].velocity : 99 }))
-      .filter((x) => x.v < 0.45 && nextDown(x.p.diameter))
-      .sort((a, b) => a.v - b.v)
-      .slice(0, 12);
-
-    for (let i = 0; i < slowPipes.length; i++) {
-      const p = slowPipes[i].p;
-      const oldD = p.diameter, oldMat = p.material, oldR = p.roughness;
-      const dn = nextDown(oldD);
-      if (!dn) continue;
-      p.diameter = dn;
-      Object.assign(p, pipeMaterialForDia(dn, maxHdpe));
-      const trial = Solver.solveNetwork(network);
-      const hlPerKm = trial.linkResults[p.id] ? (Math.abs(trial.linkResults[p.id].headloss) / Math.max(1, num(p.length, 50))) * 1000 : 0;
-      if (trial.ok && trial.summary.minPressure >= minP && trial.summary.maxVelocity <= maxV && hlPerKm <= maxHlPerKm) {
-        res = trial;
-        downsized++;
-      } else {
-        p.diameter = oldD; p.material = oldMat; p.roughness = oldR;
+    // Pass 1b: If minPressure is still below target after max pipe sizing, safely step up tank staging up to maxStagingM
+    if (res.ok && res.summary && res.summary.minPressure < minP) {
+      const deficit = minP - res.summary.minPressure;
+      const headRoom = Math.max(0, maxP - res.summary.maxPressure);
+      const tanks = (network.nodes || []).filter((n) => n.type === 'tank' && num(n.stagingM, 18) < maxStagingM);
+      if (tanks.length && deficit > 0.05 && headRoom >= 1) {
+        const step = Math.min(headRoom, Math.ceil((deficit + 0.5) / 2) * 2);
+        const saved = tanks.map((t) => ({ t, elev: t.elevation, stg: t.stagingM }));
+        let anyRaised = false;
+        tanks.forEach((t) => {
+          const curStg = num(t.stagingM, 18);
+          const add = Math.min(step, maxStagingM - curStg);
+          if (add > 0.25) {
+            t.stagingM = Number((curStg + add).toFixed(1));
+            t.elevation = Number((num(t.elevation, 100) + add).toFixed(1));
+            anyRaised = true;
+          }
+        });
+        if (anyRaised) {
+          const trial = solveAtFactor(pfMult);
+          if (trial.ok && trial.summary.minPressure > res.summary.minPressure && trial.summary.maxPressure <= maxP + 0.5) {
+            res = trial;
+            stagingAdjusted = tanks.length;
+          } else {
+            saved.forEach(({ t, elev, stg }) => { t.elevation = elev; t.stagingM = stg; });
+          }
+        }
       }
     }
 
-    // Multi-Stage Checks: Base (0 yr), Intermediate (+15 yr), Ultimate (+30 yr)
+    // Pass 2: Fast Full-Network Batch Economiser — safely downsizes oversized street/tail pipes down to minDia (110mm HDPE)!
+    if (res.ok) {
+      const tryBatchDownsize = (maxVelThreshold, maxPredVel) => {
+        const cands = [];
+        for (let i = 0; i < pipes.length; i++) {
+          const p = pipes[i];
+          const dn = nextDown(p.diameter);
+          if (!dn) continue;
+          const lr = res.linkResults[p.id];
+          if (!lr || !lr.active) continue;
+          const v = num(lr.velocity, 99);
+          const hlPerKm = (Math.abs(lr.headloss) / Math.max(1, num(p.length, 50))) * 1000;
+          const predV = v * Math.pow(p.diameter / dn, 2);
+          if (v < maxVelThreshold && predV <= maxPredVel && hlPerKm < maxHlPerKm * 0.4) {
+            cands.push({ p, dn, oldD: p.diameter, oldMat: p.material, oldR: p.roughness });
+          }
+        }
+        if (!cands.length) return 0;
+        for (let i = 0; i < cands.length; i++) {
+          const c = cands[i];
+          c.p.diameter = c.dn;
+          Object.assign(c.p, pipeMaterialForDia(c.dn, maxHdpe));
+        }
+        const trial = solveAtFactor(pfMult);
+        if (trial.ok && trial.summary.minPressure >= minP && trial.summary.maxVelocity <= maxV) {
+          res = trial;
+          downsized += cands.length;
+          return cands.length;
+        }
+        // Revert batch if any constraint slipped
+        for (let i = 0; i < cands.length; i++) {
+          const c = cands[i];
+          c.p.diameter = c.oldD; c.p.material = c.oldMat; c.p.roughness = c.oldR;
+        }
+        return 0;
+      };
+
+      // Up to 6 fast batch passes (covers Ø600 -> Ø110 in O(6) solves even on 16,000 pipes!)
+      for (let b = 0; b < 6; b++) {
+        let moved = tryBatchDownsize(0.45, Math.min(maxV * 0.72, 1.5));
+        if (!moved) moved = tryBatchDownsize(0.20, Math.min(maxV * 0.55, 1.0));
+        if (!moved) break;
+      }
+
+      // Fine single-pipe polish on remaining slowest pipes (skip on massive >4k networks if batch already succeeded)
+      const polishLimit = pipes.length > 4000 ? 0 : 12;
+      if (polishLimit > 0) {
+        const slowPipes = pipes
+          .map((p) => ({ p, v: res.linkResults[p.id] ? res.linkResults[p.id].velocity : 99 }))
+          .filter((x) => x.v < 0.45 && nextDown(x.p.diameter))
+          .sort((a, b) => a.v - b.v)
+          .slice(0, polishLimit);
+        for (let i = 0; i < slowPipes.length; i++) {
+          const p = slowPipes[i].p;
+          const oldD = p.diameter, oldMat = p.material, oldR = p.roughness;
+          const dn = nextDown(oldD);
+          if (!dn) continue;
+          p.diameter = dn;
+          Object.assign(p, pipeMaterialForDia(dn, maxHdpe));
+          const trial = solveAtFactor(pfMult);
+          const hlPerKm = trial.linkResults[p.id] ? (Math.abs(trial.linkResults[p.id].headloss) / Math.max(1, num(p.length, 50))) * 1000 : 0;
+          if (trial.ok && trial.summary.minPressure >= minP && trial.summary.maxVelocity <= maxV && hlPerKm <= maxHlPerKm) {
+            res = trial;
+            downsized++;
+          } else {
+            p.diameter = oldD; p.material = oldMat; p.roughness = oldR;
+          }
+        }
+      }
+    }
+
+    // Multi-Stage Checks: Base (0 yr), Intermediate (+15 yr), Ultimate (+30 yr) — all checked at Peak Factor!
     const ultPop = popForecast ? popForecast.designPopUlt : 100000;
     const baseRatio = popForecast && ultPop > 0 ? (popForecast.designPopBase / ultPop) : 0.65;
     const interRatio = popForecast && ultPop > 0 ? (popForecast.designPopInter / ultPop) : 0.82;
     const baseYr = popForecast ? popForecast.baseYear : 2026;
+    const avgBaseLps = baseDemands.reduce((s, d) => s + Math.max(0, d), 0);
 
     const evalStage = (label, year, ratio) => {
-      const clone = JSON.parse(JSON.stringify(network));
-      clone.nodes.forEach((n) => { if (n.type === 'junction') n.demand = num(n.demand, 0) * ratio; });
-      const sr = Solver.solveNetwork(clone);
+      const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult);
       return {
         label, year, ratio: Number(ratio.toFixed(2)),
         ok: sr.ok,
-        totalMld: sr.ok ? Number(((sr.summary.totalDemandLps ?? sr.summary.totalDemand ?? 0) * 0.0864).toFixed(2)) : 0,
+        totalMld: Number((avgBaseLps * ratio * 0.0864).toFixed(2)),
+        peakMld: Number((avgBaseLps * ratio * pfMult * 0.0864).toFixed(2)),
         minPressureM: sr.ok ? Number(sr.summary.minPressure.toFixed(2)) : 0,
         maxPressureM: sr.ok ? Number(sr.summary.maxPressure.toFixed(2)) : 0,
         maxVelocityMs: sr.ok ? Number(sr.summary.maxVelocity.toFixed(2)) : 0,
@@ -261,23 +354,26 @@
     // Greedy PRV suggestions if enabled
     const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, res, { maxPressureM: Math.min(31, maxP), minPressureM: minP }) : [];
 
-    // Rising Main + Surge calculation for total network flow
-    const totalLps = res.ok ? num(res.summary.totalDemandLps ?? res.summary.totalDemand, 25) : 25;
-    const risingMain = designRisingMainAndSurge(Math.max(10, totalLps / Math.max(1, (network.nodes.filter((n) => n.type !== 'junction').length))), 650, 28);
+    // Rising Main + Surge calculation for daily average pumping flow (16 hr pumping)
+    const srcCnt = Math.max(1, (network.nodes || []).filter((n) => n.type !== 'junction').length);
+    const pumpLpsPerOht = Math.max(10, (avgBaseLps * (24 / 16)) / srcCnt);
+    const risingMain = designRisingMainAndSurge(pumpLpsPerOht, 650, 28);
 
     // Checklist
     const checks = [
-      { key: 'minP', label: `Residual Head ≥ ${minP} m`, val: `${res.ok ? res.summary.minPressure.toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
+      { key: 'minP', label: `Residual Head ≥ ${minP} m (${pfMult}× Peak)`, val: `${res.ok ? res.summary.minPressure.toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
       { key: 'maxP', label: `Max Pressure ≤ ${maxP} m`, val: `${res.ok ? res.summary.maxPressure.toFixed(2) : '-'} m`, pass: res.ok && res.summary.maxPressure <= maxP },
-      { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
+      { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
       { key: 'surge', label: `Rising Main Surge (${risingMain.recommendedClass})`, val: `Ø${risingMain.diameterMm}mm • ${risingMain.maxPressureHeadM}m`, pass: true }
     ];
 
     return {
       ok: res.ok,
       results: res,
+      peakFactor: pfMult,
       upsized,
       downsized,
+      stagingAdjusted,
       stages,
       checks,
       allPass: checks.every((c) => c.pass),

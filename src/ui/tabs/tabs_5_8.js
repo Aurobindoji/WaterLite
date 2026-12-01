@@ -136,15 +136,51 @@
     host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
       root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', () => {
         root.WL.State.snapshotNetwork();
-        const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, st.population.lastForecast);
+        // Auto-compute & apply real Tab 3 Population loads if user hasn't applied them yet (prevents dummy 0.25 L/s × 6k = 145 MLD!)
+        const P = root.WL.Population;
+        const pop = st.population;
+        let pf = pop.lastForecast;
+        if (!pf && P) {
+          const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
+          const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
+          pf = P.computeForecast({
+            censusSeries: pop.census,
+            projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+            selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
+            baseYear: pop.baseYear,
+            areaHa: effArea,
+            maxDensityPpha: pop.satDensity,
+            lpcd: pop.lpcd,
+            sewageLpcd: st.sewerCriteria.sewageLpcd,
+            floatingPct: pop.floatingPct,
+            lossPct: cr.lossPct,
+            peakFactor: cr.peakFactor,
+            isSewer: false
+          });
+          pop.lastForecast = pf;
+        }
+        let autoLoaded = false;
+        if (pf && P && !st.stepDone.population && st.network && (st.network.nodes || []).length > 25) {
+          const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
+          const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
+          P.applyNodalDemands(st.network, alloc);
+          st.stepDone.population = true;
+          autoLoaded = true;
+        }
+        const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, pf);
         if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
         st.design = res;
-        st.results = res.results;
         st.stepDone.design = true;
+        if (ctxApi.applySolveResult) ctxApi.applySolveResult(res.results, st);
+        else { st.results = res.results; ctxApi.renderCanvasAndDrawer(); }
         ctxApi.setViewMode('design');
-        ctxApi.renderCanvasAndDrawer();
+        ctxApi.renderStepTabs();
         renderTabDesign(host, ctxApi);
-        root.WL.UI.toast(`Design Done: +${res.upsized} upsized, -${res.downsized} economised`);
+        root.WL.UI.toast(
+          `Design (${res.peakFactor}× Peak): +${res.upsized} upsized, -${res.downsized} economised` +
+          (res.stagingAdjusted ? `, OHT staging adjusted` : '') +
+          (autoLoaded ? ' • Pop loads auto-applied' : '')
+        );
       });
     });
     host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));

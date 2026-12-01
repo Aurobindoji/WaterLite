@@ -331,19 +331,18 @@
     const st = S();
     if (st.module === 'sewer') {
       st.design = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
-      st.results = st.design.results;
+      applySolveResult(st.design.results, st);
     } else {
       st.design = root.WL.WaterDesign.runWaterDesign(st.network, st.waterCriteria, st.population.lastForecast);
-      st.results = st.design.results;
+      applySolveResult(st.design.results, st);
     }
-    renderCanvasAndDrawer();
     renderActiveTab();
     root.WL.UI.toast('Re-ran design with your FlexTable edits!');
   }
 
   const ctxApi = {
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
-    quickSolve, renderCanvasAndDrawer, fullRefresh, loadSample,
+    quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
     newEmptyProject, downloadDpr, rerunDesignFromEdits,
     openDrawer: (t) => root.WL.Drawer.open(t)
   };

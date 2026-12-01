@@ -367,7 +367,13 @@
         }
         if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
           c.font = '600 10px Segoe UI';
-          const txt = `${l.label} Ø${l.diameter || 150}${lr && lr.velocity != null ? ` • ${lr.velocity.toFixed(1)}m/s` : ''}`;
+          let vStr = '';
+          if (lr && lr.velocity != null) {
+            const vAbs = Math.abs(lr.velocity);
+            const vFmt = vAbs >= 0.005 ? vAbs.toFixed(2) : (vAbs >= 0.0005 ? vAbs.toFixed(3) : '0.00');
+            vStr = ` • ${vFmt}m/s`;
+          }
+          const txt = `${l.label} Ø${l.diameter || 150}${vStr}`;
           if (bgId !== 'none') {
             c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
             c.strokeText(txt, mx + 6, my - 6);

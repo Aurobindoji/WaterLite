@@ -88,13 +88,28 @@ assert(wz.zones.every((z) => z.ohtKl >= 50 && z.workingTw >= 1), 'OHT KL & Tubew
 WaterZoning.applyZoningToNetwork(wNet, wz, true);
 console.log(`  [PASS] Test 4: Water OZ/DMA Zoning (${wz.zoneCount} OZ, ${wz.dmaCount} DMAs, Mass-Bal ${wz.storageSharePct}%, ${wz.suggestedOhts.length} suggested OHT)`);
 
-// Test 5: Water Multi-Constraint Optimizer + Economiser + PRV Auto-Suggester + Rising Main Surge + Multi-Stage
+// Test 5: Water Multi-Constraint Optimizer (with Peak Factor!) + Batch Economiser + PRV Auto-Suggester + Rising Main Surge + Multi-Stage
+const baseDemBeforeDes = wNet.nodes.filter((n) => n.type === 'junction').reduce((s, n) => s + n.demand, 0);
 const wd = WaterDesign.runWaterDesign(wNet, State.defaultWaterCriteria(), pf);
-assert(wd.ok && wd.stages.length === 3, 'Water design + 3 stage checks completed');
+const baseDemAfterDes = wNet.nodes.filter((n) => n.type === 'junction').reduce((s, n) => s + n.demand, 0);
+assert(Math.abs(baseDemAfterDes - baseDemBeforeDes) < 1e-6, 'WaterDesign MUST NOT permanently mutate base nodal demands');
+assert(wd.ok && wd.stages.length === 3 && wd.peakFactor === 2.5, 'Water design (2.5× Peak) + 3 stage checks completed');
 assert(wd.risingMain.diameterMm >= 100 && wd.risingMain.surgeHeadM > 20, 'Rising main & Joukowsky surge computed');
+// Verify Batch Economiser downsizes >50 oversized Ø200mm tail pipes in one fast design pass (not stuck at 12!)
+const ecoNodes = [{ id: 'ET0', type: 'tank', label: 'OHT-E', x: 0, y: 0, elevation: 120, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0, stagingM: 20 }];
+const ecoLinks = [];
+for (let i = 1; i <= 60; i++) {
+  ecoNodes.push({ id: `EJ${i}`, type: 'junction', label: `J-${i}`, x: (i % 10) * 40 + 40, y: Math.floor(i / 10) * 40, elevation: 95, demand: 0.05 });
+  ecoLinks.push({ id: `EP${i}`, type: 'pipe', label: `P-${i}`, from: i === 1 ? 'ET0' : `EJ${i - 1}`, to: `EJ${i}`, length: 40, diameter: 200, roughness: 140, material: 'DI K-7', status: 'open' });
+}
+const ecoNet = { nodes: ecoNodes, links: ecoLinks, barriers: [], crossings: [] };
+const ecoWd = WaterDesign.runWaterDesign(ecoNet, State.defaultWaterCriteria(), pf);
+assert(ecoWd.ok && ecoWd.downsized > 50, `Batch Economiser must downsize >50 oversized Ø200mm pipes (got -${ecoWd.downsized})`);
+const minTailDia = ecoLinks[ecoLinks.length - 1].diameter;
+assert.strictEqual(minTailDia, 110, `Tail pipe must economise down to Ø110mm HDPE (got Ø${minTailDia}mm)`);
 const prvList = WaterDesign.suggestBridgePRVs(Samples.getSample('water_gravity'), WaterSolver.solveNetwork(Samples.getSample('water_gravity')), { maxPressureM: 31, minPressureM: 17 });
 assert(Array.isArray(prvList) && prvList.length >= 1, `Greedy Bridge PRV suggester detected ${prvList.length} over-pressure bridge(s)`);
-console.log(`  [PASS] Test 5: Water Optimizer (+${wd.upsized}/-${wd.downsized}), ${prvList.length} PRV suggestion(s), Surge Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}`);
+console.log(`  [PASS] Test 5: Water Optimizer (${wd.peakFactor}× Peak, +${wd.upsized}/-${wd.downsized}, Batch Eco -${ecoWd.downsized} -> Ø${minTailDia}mm), ${prvList.length} PRV suggestion(s), Surge Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}`);
 
 // Test 6: Dedicated Simulation Suite (SSA + 48h EPS + Extra Loads + Fire + Live SVG)
 const pumpedNet = Samples.getSample('water_pumped');
