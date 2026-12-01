@@ -418,16 +418,36 @@
         c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       }
 
-      if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.4 && vis.nodes.length < 400))) {
+      if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.35 && vis.nodes.length < 500))) {
         c.font = n.type === 'junction' ? '600 10px Segoe UI' : 'bold 11px Segoe UI';
-        const pTxt = !isSewer && nr && nr.pressure != null ? ` (${nr.pressure.toFixed(1)}m)` : (isSewer && n.il != null ? ` IL:${n.il.toFixed(1)}` : '');
+        const hasGl = Number.isFinite(Number(n.elevation));
+        const glTxt = hasGl ? ` GL:${Number(n.elevation).toFixed(1)}m` : '';
+        let suffix = '';
+        if (n.type === 'junction') {
+          if (isSewer) {
+            const ilTxt = n.il != null ? ` IL:${Number(n.il).toFixed(1)}m` : '';
+            suffix = `${glTxt}${ilTxt}`;
+          } else if (st.viewMode !== 'layout' && nr && nr.pressure != null) {
+            suffix = `${glTxt} • P:${nr.pressure.toFixed(1)}m`;
+          } else {
+            suffix = glTxt;
+          }
+        } else {
+          if (!isSewer && nr && nr.pressure != null && st.viewMode !== 'layout') {
+            suffix = ` (${nr.pressure.toFixed(1)}m)`;
+          } else if (isSewer && n.il != null) {
+            suffix = ` IL:${Number(n.il).toFixed(1)}m`;
+          } else if (hasGl) {
+            suffix = ` (GL ${Number(n.elevation).toFixed(1)}m)`;
+          }
+        }
         let baseLbl = n.label;
         if (!isSewer && n.type !== 'junction') {
           const isProp = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
           const cleanNm = String(n.label || n.id).replace(/^Proposed\s+/i, '').replace(/^Prop-/i, '').replace(/^Existing\s+/i, '');
           baseLbl = isProp ? `Proposed ${cleanNm}` : `Existing ${cleanNm}`;
         }
-        const lblTxt = `${baseLbl}${pTxt}`;
+        const lblTxt = `${baseLbl}${suffix}`;
         const lx = n.type === 'junction' ? p.x + 8 : p.x + 12;
         const ly = n.type === 'junction' ? p.y - 6 : p.y + 4;
         if (bgId !== 'none' || n.type !== 'junction') {

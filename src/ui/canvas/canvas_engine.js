@@ -768,9 +768,16 @@
           return;
         }
         if (hitN) {
-          dragNode = hitN;
           S().selected = { kind: 'node', id: hitN.id };
           root.WL.State.bus.emit('selection:changed', S().selected);
+          // Prevent accidental ripping of surveyed DXF/CAD junctions! Only drag a node when holding Alt.
+          if (e.altKey) {
+            root.WL.State.snapshotNetwork();
+            dragNode = hitN;
+          } else {
+            isPanning = true;
+            panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y };
+          }
           render();
           return;
         }
@@ -833,8 +840,29 @@
       }
 
       if (dragNode) {
-        dragNode.x = Number(w.x.toFixed(1));
-        dragNode.y = Number(w.y.toFixed(1));
+        const oldX = dragNode.x, oldY = dragNode.y;
+        const nx = Number(w.x.toFixed(1));
+        const ny = Number(w.y.toFixed(1));
+        dragNode.x = nx;
+        dragNode.y = ny;
+        // Keep connected polyline pipe vertices attached to dragNode so pipes NEVER detach!
+        const links = (S().network && S().network.links) || [];
+        for (let i = 0; i < links.length; i++) {
+          const l = links[i];
+          if (l.from !== dragNode.id && l.to !== dragNode.id) continue;
+          if (Array.isArray(l.vertices) && l.vertices.length >= 2) {
+            const v0 = l.vertices[0], vn = l.vertices[l.vertices.length - 1];
+            const d0 = Math.hypot(v0.x - oldX, v0.y - oldY);
+            const dn = Math.hypot(vn.x - oldX, vn.y - oldY);
+            if (d0 <= dn) { v0.x = nx; v0.y = ny; } else { vn.x = nx; vn.y = ny; }
+            let len = 0;
+            for (let k = 1; k < l.vertices.length; k++) len += Math.hypot(l.vertices[k].x - l.vertices[k - 1].x, l.vertices[k].y - l.vertices[k - 1].y);
+            l.length = Math.max(1, Number(len.toFixed(1)));
+          } else {
+            const other = spatialIdx.nodeMap.get(l.from === dragNode.id ? l.to : l.from);
+            if (other) l.length = Math.max(1, Number(Math.hypot(other.x - nx, other.y - ny).toFixed(1)));
+          }
+        }
         scheduleRender(true);
         return;
       }

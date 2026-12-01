@@ -287,14 +287,34 @@
     st.pendingFrom = null;
   }
 
+  function resetProjectAnalysisState(st) {
+    solveSeq++; // Invalidate any in-flight async Web Worker solve from previous project!
+    st.results = null;
+    st.zoning = null;
+    st.sewerSelectedOpt = null;
+    st.design = null;
+    st.sim.lastRun = null;
+    st.sim.playing = false;
+    st.sim.currentHour = 0;
+    st.sim.extraLoads = [];
+    st.sim.fireNodes = [];
+    st.population.lastForecast = null;
+    st.intze.designedTanks = {};
+    st.outputsLog = [];
+    st.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
+    resetSelectionState(st);
+    const tip = document.getElementById('zoneHoverTooltip');
+    if (tip) tip.classList.add('hidden');
+  }
+
   function loadSample(sampleKey, mod) {
     const st = S();
     st.module = mod || st.module;
     st.network = root.WL.State.ensureNetworkArrays(root.WL.Samples.getSample(sampleKey));
     st.projectName = st.network.name;
-    st.zoning = null; st.design = null; st.sim.lastRun = null;
-    resetSelectionState(st);
-    st.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
+    resetProjectAnalysisState(st);
+    updateHeader();
+    renderStepTabs();
     fullRefresh(true);
     root.WL.UI.toast(`Loaded sample: ${st.network.name}`);
   }
@@ -303,9 +323,13 @@
     const st = S();
     st.network = root.WL.State.ensureNetworkArrays({ name: 'new_project', formula: st.module === 'sewer' ? 'MANNING' : 'HW', gridMeters: 50, nodes: [], links: [] });
     st.projectName = 'new_project';
-    st.results = null; st.zoning = null; st.design = null;
-    resetSelectionState(st);
-    fullRefresh(true);
+    resetProjectAnalysisState(st);
+    setViewMode('layout');
+    updateHeader();
+    renderStepTabs();
+    fullRefresh(true, { skipSolve: true });
+    const pill = document.getElementById('hudStatusPill');
+    if (pill) { pill.className = 'badge info'; pill.textContent = st.lang === 'hi' ? 'नया प्रोजेक्ट' : 'New Project'; }
     root.WL.UI.toast('Created new empty project');
   }
 
@@ -431,6 +455,10 @@
         S().module = 'water';
         S().network = root.WL.State.ensureNetworkArrays(res.network);
         S().projectName = f.name.replace(/\.inp$/i, '');
+        resetProjectAnalysisState(S());
+        S().stepDone.network = true;
+        updateHeader();
+        renderStepTabs();
         fullRefresh(true);
         root.WL.UI.toast(`Imported EPANET .INP (${S().network.nodes.length} nodes)`);
       };
@@ -469,6 +497,10 @@
         try {
           S().network = root.WL.State.ensureNetworkArrays(JSON.parse(String(r.result || '{}')));
           S().projectName = S().network.name || f.name.replace(/\.json$/i, '');
+          resetProjectAnalysisState(S());
+          S().stepDone.network = true;
+          updateHeader();
+          renderStepTabs();
           fullRefresh(true);
           root.WL.UI.toast(`Opened JSON: ${S().projectName}`);
         } catch (err) { root.WL.UI.toast('Invalid JSON file'); }
@@ -550,14 +582,25 @@
       loadExternalNetwork: (extNet) => {
         if (!extNet) return;
         root.WL.State.snapshotNetwork();
-        S().network = root.WL.State.ensureNetworkArrays(extNet);
-        S().projectName = extNet.name || S().projectName;
-        S().results = null; S().zoning = null; S().design = null;
-        resetSelectionState(S());
-        fullRefresh(true);
-        root.WL.UI.toast(S().lang === 'hi'
-          ? `DXF लोड सफल: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप`
-          : `Loaded DXF: ${(extNet.nodes || []).length.toLocaleString()} nodes, ${(extNet.links || []).length.toLocaleString()} pipes`);
+        const st = S();
+        st.network = root.WL.State.ensureNetworkArrays(extNet);
+        st.projectName = extNet.name || st.projectName;
+        resetProjectAnalysisState(st);
+        st.stepDone.network = true;
+        setViewMode('layout');
+        updateHeader();
+        renderStepTabs();
+        fullRefresh(true, { skipSolve: true });
+        const pill = document.getElementById('hudStatusPill');
+        if (pill) {
+          pill.className = 'badge info';
+          pill.textContent = st.lang === 'hi'
+            ? `DXF लोड (${(extNet.nodes || []).length.toLocaleString()} N) — आबादी/ज़ोनिंग चलाएँ`
+            : `DXF Loaded (${(extNet.nodes || []).length.toLocaleString()} N) — Run Pop/Design`;
+        }
+        root.WL.UI.toast(st.lang === 'hi'
+          ? `नया DXF लोड: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप (लेआउट व्यू • पुराने डिज़ाइन डेटा साफ़)`
+          : `Loaded DXF: ${(extNet.nodes || []).length.toLocaleString()} nodes, ${(extNet.links || []).length.toLocaleString()} pipes (Layout view • prior design cleared)`);
       }
     };
 
