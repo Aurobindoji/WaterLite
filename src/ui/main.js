@@ -203,6 +203,11 @@
 
   function setViewMode(mode) {
     S().viewMode = mode;
+    if (mode !== 'zones') {
+      S().hoveredZone = null;
+      const tip = document.getElementById('zoneHoverTooltip');
+      if (tip) tip.classList.add('hidden');
+    }
     document.getElementById('viewLayoutBtn').classList.toggle('active', mode === 'layout');
     document.getElementById('viewZonesBtn').classList.toggle('active', mode === 'zones');
     document.getElementById('viewDesignBtn').classList.toggle('active', mode === 'design');

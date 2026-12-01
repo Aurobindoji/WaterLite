@@ -306,7 +306,11 @@
         const lr = res && res.linkResults ? res.linkResults[l.id] : null;
         const col = pipeColorFor(l, lr, st.viewMode, isSewer);
         const isSel = (st.selected && st.selected.kind === 'link' && st.selected.id === l.id) || multiLinks.has(l.id);
-        const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]).map((p) => w2s(p.x, p.y));
+        const rawPts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
+        const dStartA = Math.hypot(rawPts[0].x - a.x, rawPts[0].y - a.y);
+        const dStartB = Math.hypot(rawPts[0].x - b.x, rawPts[0].y - b.y);
+        const orderedPts = dStartB < dStartA ? rawPts.slice().reverse() : rawPts;
+        const pts = orderedPts.map((p) => w2s(p.x, p.y));
 
         const drawPath = () => {
           c.beginPath();
@@ -325,13 +329,40 @@
         c.stroke();
         c.setLineDash([]);
 
-        const p1 = pts[0], p2 = pts[pts.length - 1];
-        const mx = (p1.x + p2.x) * 0.5, my = (p1.y + p2.y) * 0.5;
-        if (st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && Math.hypot(p2.x - p1.x, p2.y - p1.y) > 22) {
-          const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x) + (lr.flowLps < 0 ? Math.PI : 0);
+        // Compute true arc-length midpoint & local tangent ON the polyline (so arrows & labels sit directly on curved/bent pipes!)
+        let totScrLen = 0;
+        for (let j = 1; j < pts.length; j++) totScrLen += Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
+        let mx = (pts[0].x + pts[pts.length - 1].x) * 0.5;
+        let my = (pts[0].y + pts[pts.length - 1].y) * 0.5;
+        let segDx = pts[pts.length - 1].x - pts[0].x;
+        let segDy = pts[pts.length - 1].y - pts[0].y;
+        if (totScrLen > 1e-3) {
+          const halfScr = totScrLen * 0.5;
+          let gone = 0;
+          for (let j = 1; j < pts.length; j++) {
+            const dx = pts[j].x - pts[j - 1].x;
+            const dy = pts[j].y - pts[j - 1].y;
+            const sl = Math.hypot(dx, dy);
+            if (gone + sl >= halfScr && sl > 1e-6) {
+              const frac = (halfScr - gone) / sl;
+              mx = pts[j - 1].x + dx * frac;
+              my = pts[j - 1].y + dy * frac;
+              segDx = dx;
+              segDy = dy;
+              break;
+            }
+            gone += sl;
+          }
+        }
+        if (st.display.showArrows && lr && Math.abs(lr.flowLps || 0) > 1e-3 && totScrLen > 22) {
+          const ang = Math.atan2(segDy, segDx) + (lr.flowLps < 0 ? Math.PI : 0);
           c.save(); c.translate(mx, my); c.rotate(ang);
-          c.beginPath(); c.moveTo(6, 0); c.lineTo(-4, -4); c.lineTo(-2, 0); c.lineTo(-4, 4); c.closePath();
-          c.fillStyle = isDark || satHalo ? '#fff' : '#0f172a'; c.fill();
+          c.beginPath(); c.moveTo(6.5, 0); c.lineTo(-4.5, -4.2); c.lineTo(-2.2, 0); c.lineTo(-4.5, 4.2); c.closePath();
+          c.fillStyle = isDark || satHalo ? '#fff' : '#0f172a';
+          c.strokeStyle = isDark || satHalo ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.85)';
+          c.lineWidth = 1;
+          c.stroke();
+          c.fill();
           c.restore();
         }
         if (st.display.showLabels && st.view.zoom >= 0.45 && vis.links.length < 400) {
@@ -339,10 +370,10 @@
           const txt = `${l.label} Ø${l.diameter || 150}${lr && lr.velocity != null ? ` • ${lr.velocity.toFixed(1)}m/s` : ''}`;
           if (bgId !== 'none') {
             c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
-            c.strokeText(txt, mx + 4, my - 4);
+            c.strokeText(txt, mx + 6, my - 6);
           }
           c.fillStyle = labelTextCol;
-          c.fillText(txt, mx + 4, my - 4);
+          c.fillText(txt, mx + 6, my - 6);
         }
       }
     }

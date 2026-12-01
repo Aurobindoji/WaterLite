@@ -225,7 +225,8 @@
   function hitTestZoneHover(wx, wy, zoom, st) {
     const model = getActiveZoningModel(st);
     if (!model) return null;
-    if (st.viewMode !== 'zones' && st.viewMode !== 'design') return null;
+    // Zone rationale tooltip ("यह ज़ोन क्यों बना") MUST appear ONLY in Zoning view (never in Design / Layout!)
+    if (st.viewMode !== 'zones') return null;
 
     // 1. Check boundary valves first (tight 12px screen radius)
     if (st.viewMode === 'zones' && model.boundaryValves.length) {
