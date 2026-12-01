@@ -186,12 +186,18 @@
       c.restore();
     }
 
-    // 4. Crisp Floating OZ / Sewer Zone Name + Capacity Badges at Centroids
+    // 4. Crisp Floating OZ / Sewer Zone Name + Capacity Badges at Centroids (auto-offset above any nearby OHT icon!)
     if (isZonesView) {
+      const srcScreenPts = ((st.network && st.network.nodes) || [])
+        .filter((n) => n.type !== 'junction')
+        .map((n) => worldToScreen(n.x, n.y));
       for (let i = 0; i < model.zones.length; i++) {
         const z = model.zones[i];
         if (!z.labelPt) continue;
         const p = worldToScreen(z.labelPt.x, z.labelPt.y);
+        const nearSrc = srcScreenPts.some((sp) => Math.abs(sp.x - p.x) < 75 && Math.abs(sp.y - p.y) < 26);
+        const bx = p.x;
+        const by = nearSrc ? p.y - 26 : p.y;
         const isHov = hovered && hovered.zoneId === z.zoneId;
         const txt = model.kind === 'water'
           ? `${z.zoneId} • ${z.ohtKl} KL (${z.dmas.length} DMA)`
@@ -205,15 +211,15 @@
         c.strokeStyle = z.color;
         c.lineWidth = isHov ? 2.2 : 1.5;
         c.beginPath();
-        if (c.roundRect) c.roundRect(p.x - tw / 2, p.y - th / 2, tw, th, 6);
-        else c.rect(p.x - tw / 2, p.y - th / 2, tw, th);
+        if (c.roundRect) c.roundRect(bx - tw / 2, by - th / 2, tw, th, 6);
+        else c.rect(bx - tw / 2, by - th / 2, tw, th);
         c.fill();
         c.stroke();
 
         c.fillStyle = isHov ? '#ffffff' : (isDark ? '#f8fafc' : z.color);
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText(txt, p.x, p.y + 0.5);
+        c.fillText(txt, bx, by + 0.5);
         c.restore();
       }
     }

@@ -406,27 +406,36 @@
           c.strokeStyle = isSel ? '#0f172a' : '#ffffff'; c.lineWidth = isSel ? 2.2 : 1.5; c.stroke();
         }
       } else if (n.type === 'tank') {
+        const isProp = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
         c.beginPath();
         c.rect(p.x - 8, p.y - 8, 16, 16);
-        c.fillStyle = '#0284c7'; c.fill();
+        c.fillStyle = isProp ? '#0284c7' : '#059669'; c.fill();
         c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       } else {
         c.beginPath();
         c.moveTo(p.x - 9, p.y - 6); c.lineTo(p.x + 9, p.y - 6); c.lineTo(p.x + 6, p.y + 7); c.lineTo(p.x - 6, p.y + 7); c.closePath();
-        c.fillStyle = isSewer ? '#9333ea' : '#0369a1'; c.fill();
+        c.fillStyle = isSewer ? '#9333ea' : '#059669'; c.fill();
         c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       }
 
       if (st.display.showLabels && ((n.type !== 'junction') || (st.view.zoom >= 0.4 && vis.nodes.length < 400))) {
         c.font = n.type === 'junction' ? '600 10px Segoe UI' : 'bold 11px Segoe UI';
         const pTxt = !isSewer && nr && nr.pressure != null ? ` (${nr.pressure.toFixed(1)}m)` : (isSewer && n.il != null ? ` IL:${n.il.toFixed(1)}` : '');
-        const lblTxt = `${n.label}${pTxt}`;
-        if (bgId !== 'none') {
+        let baseLbl = n.label;
+        if (!isSewer && n.type !== 'junction') {
+          const isProp = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
+          const cleanNm = String(n.label || n.id).replace(/^Proposed\s+/i, '').replace(/^Prop-/i, '').replace(/^Existing\s+/i, '');
+          baseLbl = isProp ? `Proposed ${cleanNm}` : `Existing ${cleanNm}`;
+        }
+        const lblTxt = `${baseLbl}${pTxt}`;
+        const lx = n.type === 'junction' ? p.x + 8 : p.x + 12;
+        const ly = n.type === 'junction' ? p.y - 6 : p.y + 4;
+        if (bgId !== 'none' || n.type !== 'junction') {
           c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
-          c.strokeText(lblTxt, p.x + 8, p.y - 6);
+          c.strokeText(lblTxt, lx, ly);
         }
         c.fillStyle = labelTextCol;
-        c.fillText(lblTxt, p.x + 8, p.y - 6);
+        c.fillText(lblTxt, lx, ly);
       }
     }
 

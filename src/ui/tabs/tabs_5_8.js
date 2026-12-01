@@ -324,21 +324,27 @@
     const iz = st.intze;
     const isHi = st.lang === 'hi';
 
-    // Gather all unique OHTs from network (placed tanks) & zoning (only unplaced proposed OHTs — zero duplicates!)
+    // Gather ALL unique sources/OHTs (both Existing & Proposed) matching the map 1-to-1 (zero duplicates!)
     const tankList = [];
     const placedSourceZones = new Set();
+    const zoneById = new Map(((st.zoning && st.zoning.zones) || []).map((z) => [z.zoneId, z]));
     const netNodes = (st.network && st.network.nodes) || [];
     netNodes.forEach((n) => {
-      if (n.type !== 'junction' && n.zone) placedSourceZones.add(n.zone);
-      if (n.type === 'tank' || (n.type === 'reservoir' && n.ohtCapKl)) {
-        tankList.push({
-          id: n.id,
-          label: n.label,
-          zone: n.zone || '',
-          capKl: n.ohtCapKl || 500,
-          stagingM: n.stagingM || 16
-        });
-      }
+      if (n.type !== 'tank' && n.type !== 'reservoir') return;
+      if (n.zone) placedSourceZones.add(n.zone);
+      const zMatch = n.zone ? zoneById.get(n.zone) : null;
+      const isProposed = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
+      const cleanLbl = String(n.label || n.id).replace(/^Proposed\s+/i, '').replace(/^Prop-/i, '');
+      const capKl = n.ohtCapKl || (zMatch ? zMatch.ohtKl : 500);
+      const stagingM = n.stagingM || (zMatch ? zMatch.stagingM : 16);
+      tankList.push({
+        id: n.id,
+        label: isProposed ? `Proposed ${cleanLbl}` : cleanLbl,
+        kind: isProposed ? 'Proposed' : 'Existing',
+        zone: n.zone || '',
+        capKl,
+        stagingM
+      });
     });
     if (st.zoning && Array.isArray(st.zoning.zones)) {
       st.zoning.zones.forEach((z) => {
@@ -347,7 +353,8 @@
         if (!already) {
           tankList.push({
             id: `OHT_${z.zoneId}`,
-            label: `Prop-OHT-${z.zoneId}`,
+            label: `Proposed OHT (${z.zoneId})`,
+            kind: 'Proposed',
             zone: z.zoneId,
             capKl: z.ohtKl,
             stagingM: z.stagingM
@@ -355,16 +362,22 @@
         }
       });
     }
-    if (!tankList.length) tankList.push({ id: 'OHT_1', label: 'Prop-OHT-1', zone: 'OZ-1', capKl: 500, stagingM: 16 });
+    if (!tankList.length) tankList.push({ id: 'OHT_1', label: 'Proposed OHT-1', kind: 'Proposed', zone: 'OZ-1', capKl: 500, stagingM: 16 });
+    tankList.sort((a, b) => String(a.zone || 'ZZ').localeCompare(String(b.zone || 'ZZ'), undefined, { numeric: true }));
     if (!activeIntzeTankId || !tankList.some((t) => t.id === activeIntzeTankId)) activeIntzeTankId = tankList[0].id;
 
+    const exCnt = tankList.filter((t) => t.kind === 'Existing').length;
+    const prCnt = tankList.length - exCnt;
     const sbcMap = root.WL.Intze.parseSbcOverrides(iz.tankSbcOverrides);
     const activeDes = iz.designedTanks[activeIntzeTankId];
 
     const tankRows = tankList.map((tk) => {
       const done = iz.designedTanks[tk.id];
+      const kindBadge = tk.kind === 'Existing'
+        ? '<span class="badge ok">Existing</span>'
+        : '<span class="badge warn">Proposed</span>';
       return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
-        <td><b>${esc(tk.label)}</b>${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
+        <td><b>${esc(tk.label)}</b> ${kindBadge}${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
         <td>${tk.capKl} KL</td>
         <td>${tk.stagingM} m</td>
         <td>${done ? '<span class="badge ok">✔ Ready</span>' : '<span class="badge">Pending</span>'}</td>
@@ -376,7 +389,7 @@
       <div class="card">
         <div class="card-head">
           <span>🏗️ ${isHi ? 'Intze OHT स्ट्रक्चरल इनपुट (IS 3370 / 456 / 1893)' : 'Intze OHT Structural Inputs (IS 3370 / 456 / 1893)'}</span>
-          <span class="badge info">${tankList.length} OHT</span>
+          <span class="badge info">${tankList.length} OHT (${exCnt} Existing • ${prCnt} Proposed)</span>
         </div>
         <div class="grid-3">
           <label class="field"><span>Seismic</span><select id="t7Seis">${['II', 'III', 'IV', 'V'].map((z) => `<option ${iz.seismicZone === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>

@@ -575,7 +575,7 @@
       const localGl = estimateLocalGL(net, wx, wy, 100);
       net.nodes.push({
         id: `SRC_${Date.now()}`, type: isSewer ? 'reservoir' : 'tank',
-        label: isSewer ? `STP-${idx}` : `Prop-OHT-${idx}`,
+        label: isSewer ? `STP-${idx}` : `OHT-${idx}`,
         x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)),
         elevation: isSewer ? Number((localGl - 4).toFixed(2)) : Number((localGl + 16).toFixed(2)),
         head: isSewer ? Number((localGl - 6).toFixed(2)) : Number((localGl + 20).toFixed(2)),

@@ -730,7 +730,7 @@
       if (!hasExistingSrc) {
         suggestedOhts.push({
           id: `PROP_OHT_${zIdx}`,
-          label: `Prop-OHT-${zIdx}`,
+          label: `Proposed OHT-${zIdx}`,
           zoneId: zId,
           x: Number(cx.toFixed(1)),
           y: Number(cy.toFixed(1)),
