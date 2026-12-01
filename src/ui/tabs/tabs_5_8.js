@@ -324,20 +324,39 @@
     const iz = st.intze;
     const isHi = st.lang === 'hi';
 
-    // Gather all tanks from network & zoning
+    // Gather all unique OHTs from network (placed tanks) & zoning (only unplaced proposed OHTs — zero duplicates!)
     const tankList = [];
-    ((st.network && st.network.nodes) || []).filter((n) => n.type === 'tank' || (n.type === 'reservoir' && n.ohtCapKl)).forEach((n) => {
-      tankList.push({ id: n.id, label: n.label, capKl: n.ohtCapKl || 500, stagingM: n.stagingM || 16 });
+    const placedSourceZones = new Set();
+    const netNodes = (st.network && st.network.nodes) || [];
+    netNodes.forEach((n) => {
+      if (n.type !== 'junction' && n.zone) placedSourceZones.add(n.zone);
+      if (n.type === 'tank' || (n.type === 'reservoir' && n.ohtCapKl)) {
+        tankList.push({
+          id: n.id,
+          label: n.label,
+          zone: n.zone || '',
+          capKl: n.ohtCapKl || 500,
+          stagingM: n.stagingM || 16
+        });
+      }
     });
     if (st.zoning && Array.isArray(st.zoning.zones)) {
       st.zoning.zones.forEach((z) => {
-        if (!tankList.some((t) => t.label.includes(z.zoneId))) {
-          tankList.push({ id: `OHT_${z.zoneId}`, label: `Prop-OHT-${z.zoneId}`, capKl: z.ohtKl, stagingM: z.stagingM });
+        if (z.hasExistingSrc || placedSourceZones.has(z.zoneId)) return;
+        const already = tankList.some((t) => t.zone === z.zoneId || t.label.includes(z.zoneId));
+        if (!already) {
+          tankList.push({
+            id: `OHT_${z.zoneId}`,
+            label: `Prop-OHT-${z.zoneId}`,
+            zone: z.zoneId,
+            capKl: z.ohtKl,
+            stagingM: z.stagingM
+          });
         }
       });
     }
-    if (!tankList.length) tankList.push({ id: 'OHT_1', label: 'Prop-OHT-1', capKl: 500, stagingM: 16 });
-    if (!activeIntzeTankId) activeIntzeTankId = tankList[0].id;
+    if (!tankList.length) tankList.push({ id: 'OHT_1', label: 'Prop-OHT-1', zone: 'OZ-1', capKl: 500, stagingM: 16 });
+    if (!activeIntzeTankId || !tankList.some((t) => t.id === activeIntzeTankId)) activeIntzeTankId = tankList[0].id;
 
     const sbcMap = root.WL.Intze.parseSbcOverrides(iz.tankSbcOverrides);
     const activeDes = iz.designedTanks[activeIntzeTankId];
@@ -345,7 +364,7 @@
     const tankRows = tankList.map((tk) => {
       const done = iz.designedTanks[tk.id];
       return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
-        <td><b>${esc(tk.label)}</b></td>
+        <td><b>${esc(tk.label)}</b>${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
         <td>${tk.capKl} KL</td>
         <td>${tk.stagingM} m</td>
         <td>${done ? '<span class="badge ok">✔ Ready</span>' : '<span class="badge">Pending</span>'}</td>
@@ -355,7 +374,10 @@
 
     host.innerHTML = `
       <div class="card">
-        <div class="card-head"><span>🏗️ ${isHi ? 'Intze OHT स्ट्रक्चरल इनपुट (IS 3370 / 456 / 1893)' : 'Intze OHT Structural Inputs (IS 3370 / 456 / 1893)'}</span></div>
+        <div class="card-head">
+          <span>🏗️ ${isHi ? 'Intze OHT स्ट्रक्चरल इनपुट (IS 3370 / 456 / 1893)' : 'Intze OHT Structural Inputs (IS 3370 / 456 / 1893)'}</span>
+          <span class="badge info">${tankList.length} OHT</span>
+        </div>
         <div class="grid-3">
           <label class="field"><span>Seismic</span><select id="t7Seis">${['II', 'III', 'IV', 'V'].map((z) => `<option ${iz.seismicZone === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
           <label class="field"><span>SBC (kN/m²)</span><input id="t7Sbc" type="number" value="${iz.sbcKpa}"/></label>
