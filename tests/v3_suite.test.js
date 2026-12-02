@@ -538,18 +538,32 @@ const conv19b = DxfParser.toWaterLiteNetwork(built19b, { autoAssignSource: true 
 const autoSrc19b = conv19b.network.nodes.find((n) => n.isAutoSource);
 assert(autoSrc19b && autoSrc19b.type === 'reservoir' && Number.isFinite(autoSrc19b.groundGl), 'Auto-source placed in main component with groundGl & isAutoSource');
 
-// 19C: Single-Layer (Layer 0) Topographic Decimal RL Cluster Recovery + Legend G.L=100.00 Rejection
+// 19C: Single-Layer (Layer 0) Topographic Decimal RL Cluster Recovery + Legend G.L=100.00 Rejection + Universal CAD Symbol Filter (HD-110, PDF thin ribbons, exploded symbol cluster)
 let ents19c = '';
 for (let i = 0; i < 12; i++) {
   ents19c += dxfLine('0', i * 25, 0, 0, (i + 1) * 25, 0, 0);
   ents19c += dxfText('0', i * 25, 1.5, (79.5 + i * 0.12).toFixed(3));
+  ents19c += dxfText('0', i * 25 + 12.5, -0.5, 'HD-110');
+}
+// Add a closed PDF thin-stroke ribbon (0.06m wide x 10m long) & a floating 5-node dense exploded tree/handpump symbol (10 edges in 3m box)
+ents19c += `0\nLWPOLYLINE\n8\n0\n70\n1\n10\n10\n20\n8\n10\n20\n20\n8\n10\n20\n20\n8.06\n10\n10\n20\n8.06\n`;
+const symPts = [[100, 40], [103, 40], [103, 43], [100, 43], [101.5, 41.5]];
+for (let a = 0; a < symPts.length; a++) {
+  for (let b = a + 1; b < symPts.length; b++) {
+    ents19c += dxfLine('0', symPts[a][0], symPts[a][1], 0, symPts[b][0], symPts[b][1], 0);
+  }
 }
 ents19c += dxfText('0', 0, 0.2, 'G.L=100.00'); // Stray legend placeholder!
-const built19c = DxfParser.buildNetworkFromDXF(DxfParser.parseDXF(makeMiniDxf(ents19c)), { snapTol: 0.5 });
+const built19c = DxfParser.buildNetworkFromDXF(DxfParser.parseDXF(makeMiniDxf(ents19c)), {
+  snapTol: 0.5, filterClosedBoxes: true, bridgeComponentsDist: 15.0
+});
 assert(built19c.ok && built19c.stats.candSpotRecovered >= 12, `Layer-0 bare decimal RLs must be recovered (got ${built19c.stats.candSpotRecovered})`);
+assert(built19c.audit.symbolsFiltered >= 5, `PDF thin ribbon + exploded dense symbol cluster must be filtered (got ${built19c.audit.symbolsFiltered})`);
+assert.strictEqual(built19c.components.length, 1, `Exploded symbol cluster pruned BEFORE bridging -> 1 clean network component (got ${built19c.components.length})`);
+assert(built19c.links.filter((l) => l.diameter === 110 && l.material === 'HDPE').length >= 10, 'HD-110 material-first diameter matched');
 const gls19c = built19c.nodes.map((n) => n.gl);
 assert(Math.min(...gls19c) >= 79 && Math.max(...gls19c) <= 82, `Stray legend G.L=100.00 must be rejected, all GLs in 79..82m (got ${Math.min(...gls19c)}..${Math.max(...gls19c)})`);
-console.log(`  [PASS] Test 19: Messy DXF Hardening (0 false cul-de-sac loops, +1 T-snap bridge, ELSR detected, ${built19a.stats.glOutliersRejected} outliers rejected, IL-only flagged, ${built19c.stats.candSpotRecovered} Layer-0 RLs recovered)`);
+console.log(`  [PASS] Test 19: Messy DXF Hardening (0 false cul-de-sac loops, +1 T-snap bridge, ELSR detected, ${built19a.stats.glOutliersRejected} outliers rejected, IL-only flagged, ${built19c.stats.candSpotRecovered} Layer-0 RLs, ${built19c.audit.symbolsFiltered} symbols pruned, HD-110 matched)`);
 
 // Test 20: Tab 2 Spot-Level CSV (X,Y,GL) Import & World-Coordinate Alignment onto IL-Only DXF Network
 const csvRows = ['Point,Easting,Northing,RL'];

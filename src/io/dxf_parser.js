@@ -992,9 +992,9 @@
     m = /^l(?:en|ength)?\s*[-=:]\s*(\d[\d,]*(?:\.\d+)?)\s*(?:m|mtr|mtrs)?$/i.exec(s);
     if (m) return { kind: 'length', value: parseFloat(m[1].replace(/,/g, '')) };
 
-    // 6. Combined Diameter + Material (110HD, 200DI, 160HDPE, 90PVC, 150CI, 250GI, 300MS, 600RCC, 110UPVC, 150 MM HDPE, NP3 300, 6" DI)
+    // 6. Combined Diameter + Material (110HD, HD-110, 200DI, DI-200, 160HDPE, 90PVC, 150CI, 250GI, 300MS, 600RCC, 110UPVC, 150 MM HDPE, NP3 300, 6" DI)
     m = /^(?:d|dia|dn|ø)?\s*[-=:\s]?\s*(\d{2,4}(?:\.\d+)?)\s*(?:mm)?\s*[-_\s]?(hdpe|hd|upvc|pvc|di|ci|gi|ms|rcc|ac|sw|k7|k9|np2|np3|np4)\b/i.exec(s)
-      || /^(hdpe|upvc|pvc|di|ci|gi|ms|rcc|np2|np3|np4)\s*[-=:\s]?\s*(?:dia|dn|ø)?\s*(\d{2,4}(?:\.\d+)?)\s*(?:mm)?$/i.exec(s);
+      || /^(hdpe|hd|upvc|pvc|di|ci|gi|ms|rcc|np2|np3|np4)\s*[-=:\s]?\s*(?:dia|dn|ø)?\s*(\d{2,4}(?:\.\d+)?)\s*(?:mm)?$/i.exec(s);
     if (m) {
       const matFirst = Number.isNaN(Number(m[1]));
       const dia = parseFloat(matFirst ? m[2] : m[1]);
@@ -1134,7 +1134,7 @@
       const gLen = polylineLength(clean);
       if (gLen < 0.05) return;
       if (ln.fromSpline) splinesParsed++;
-      rawPolys.push({ layer: ln.layer, color: ln.color, isClosed: Boolean(ln.isClosed), pts: clean });
+      rawPolys.push({ layer: ln.layer, color: ln.color, isClosed: Boolean(ln.isClosed), fromSpline: Boolean(ln.fromSpline), pts: clean });
     }
 
     const srcLines = parsed.raw.lines;
@@ -1241,7 +1241,8 @@
       };
     }
 
-    // 1B. Optional Closed Building Box / Sheet Frame / Micro-Hatch Clutter Filter (for messy single-layer CAD drawings!)
+    // 1B. Universal CAD Symbol, PDF Thick-Stroke Ribbon, Micro-Spline & Building Box Clutter Filter (for messy single-layer / PDF-imported CAD!)
+    let symbolsFiltered = 0;
     if (filterClosedBoxes && rawPolys.length >= 2) {
       let gMinX = Infinity, gMaxX = -Infinity, gMinY = Infinity, gMaxY = -Infinity;
       for (let i = 0; i < rawPolys.length; i++) {
@@ -1250,31 +1251,47 @@
         if (p0.y < gMinY) gMinY = p0.y; if (p0.y > gMaxY) gMaxY = p0.y;
       }
       const globalSpan = Math.hypot(gMaxX - gMinX, gMaxY - gMinY);
+      const isSingleLayer = Boolean(parsed.meta && parsed.meta.isMessySingleLayer);
+      const microLenThresh = (isSingleLayer ? 1.15 : 0.25) * unitScale;
+      const microSplineThresh = 3.0 * unitScale;
+      const ribbonWidthThresh = 0.45 * unitScale;
       const kept = [];
       for (let i = 0; i < rawPolys.length; i++) {
         const poly = rawPolys[i];
         const pts = poly.pts;
         const perim = polylineLength(pts);
-        // Drop sub-0.25m hatch/stipple/tick micro-lines on messy single-layer CAD drawings
-        if (pts.length === 2 && perim < 0.25) {
+        // Rule 1: Exploded circular/curved CAD symbol micro-splines (junction dots, valves, trees)
+        if (poly.fromSpline && perim < microSplineThresh) {
           boxesFiltered++;
+          symbolsFiltered++;
           continue;
         }
-        const isLoop = poly.isClosed || (pts.length >= 4 && dist2D(pts[0], pts[pts.length - 1]) <= Math.max(snapTol, 0.25));
-        if (isLoop && pts.length >= 4 && pts.length <= 16) {
-          // Compute bounding box of closed polygon
+        // Rule 2: Micro-ticks / hatch dashes / exploded arrowhead & valve strokes
+        if (perim < microLenThresh && (isSingleLayer || pts.length === 2)) {
+          boxesFiltered++;
+          symbolsFiltered++;
+          continue;
+        }
+        // Rule 3: Closed PDF thin-stroke ribbons (road edges/walls stroked as 0.04-0.3m closed rectangles), compact house/icon/label boxes & sheet frames
+        const isLoop = poly.isClosed || (pts.length >= 4 && dist2D(pts[0], pts[pts.length - 1]) <= Math.max(snapTol, 0.25 * unitScale));
+        if (isLoop && pts.length >= 3) {
           let bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
+          let area = 0;
           for (let j = 0; j < pts.length; j++) {
             if (pts[j].x < bx0) bx0 = pts[j].x; if (pts[j].x > bx1) bx1 = pts[j].x;
             if (pts[j].y < by0) by0 = pts[j].y; if (pts[j].y > by1) by1 = pts[j].y;
+            if (j < pts.length - 1) area += pts[j].x * pts[j + 1].y - pts[j + 1].x * pts[j].y;
           }
+          area = Math.abs(area) * 0.5;
           const bw = bx1 - bx0, bh = by1 - by0;
           const diag = Math.hypot(bw, bh);
-          // Drop compact closed house/plot/symbol footprints (perim < 75m & diag < 28m) OR huge outer title sheet borders (> 82% of entire drawing!)
-          const isSmallHouseBox = perim < 75 && diag < 28 && bw > 0.2 && bh > 0.2;
-          const isGiantBorderFrame = globalSpan > 100 && diag > globalSpan * 0.82 && pts.length <= 5;
-          if (isSmallHouseBox || isGiantBorderFrame) {
+          const ribbonW = perim > 1e-4 ? area / (perim * 0.5) : 0;
+          const isThinRibbon = ribbonW < ribbonWidthThresh && perim >= 0.3 * unitScale;
+          const isSmallHouseOrIcon = pts.length <= 24 && perim < 85 * unitScale && diag < 32 * unitScale;
+          const isGiantBorderFrame = globalSpan > 100 && diag > globalSpan * 0.82 && pts.length <= 6;
+          if (isThinRibbon || isSmallHouseOrIcon || isGiantBorderFrame || isSingleLayer) {
             boxesFiltered++;
+            symbolsFiltered++;
             continue;
           }
         }
@@ -1771,6 +1788,66 @@
           }
         }
         if (removedThisPass === 0) break;
+      }
+    }
+
+    // 5B-2. Graph-Topology Exploded CAD Symbol Cluster Pruner (runs BEFORE island bridging so pipes never bridge onto trees/poles/handpumps!)
+    if (filterClosedBoxes && links.length >= 10) {
+      const symAdj = new Map();
+      const symNodeMap = new Map();
+      nodes.forEach((n) => symNodeMap.set(n.id, n));
+      links.forEach((l) => {
+        if (!symAdj.has(l.from)) symAdj.set(l.from, []);
+        if (!symAdj.has(l.to)) symAdj.set(l.to, []);
+        symAdj.get(l.from).push({ to: l.to, link: l });
+        symAdj.get(l.to).push({ to: l.from, link: l });
+      });
+      const symVis = new Set();
+      const dropSymLinks = new Set();
+      const maxSymDiag = 15 * unitScale;
+      const maxSymAvgLen = 3.5 * unitScale;
+      symAdj.forEach((_, startId) => {
+        if (symVis.has(startId)) return;
+        const cNodes = [];
+        const cLinks = new Set();
+        const q = [startId];
+        let head = 0;
+        symVis.add(startId);
+        while (head < q.length) {
+          const u = q[head++];
+          const nd = symNodeMap.get(u);
+          if (nd) cNodes.push(nd);
+          const edges = symAdj.get(u) || [];
+          for (let e = 0; e < edges.length; e++) {
+            cLinks.add(edges[e].link);
+            if (!symVis.has(edges[e].to)) { symVis.add(edges[e].to); q.push(edges[e].to); }
+          }
+        }
+        if (cNodes.length <= 28 && cLinks.size > 0) {
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, sumL = 0;
+          for (let i = 0; i < cNodes.length; i++) {
+            const cn = cNodes[i];
+            if (cn.x < x0) x0 = cn.x; if (cn.x > x1) x1 = cn.x;
+            if (cn.y < y0) y0 = cn.y; if (cn.y > y1) y1 = cn.y;
+          }
+          cLinks.forEach((lk) => { sumL += lk.geomLength; });
+          const diag = Math.hypot(x1 - x0, y1 - y0);
+          const avgL = sumL / cLinks.size;
+          const density = cLinks.size / Math.max(cNodes.length, 1);
+          // Compact exploded icon/tree/valve/handpump/staircase cluster (tiny footprint + tiny strokes or high spiderweb density)
+          if (diag <= maxSymDiag && (avgL <= maxSymAvgLen || density >= 1.45)) {
+            cLinks.forEach((lk) => dropSymLinks.add(lk));
+          }
+        }
+      });
+      if (dropSymLinks.size > 0 && dropSymLinks.size < links.length) {
+        for (let i = links.length - 1; i >= 0; i--) {
+          if (dropSymLinks.has(links[i])) {
+            links.splice(i, 1);
+            symbolsFiltered++;
+            boxesFiltered++;
+          }
+        }
       }
     }
 
@@ -2517,8 +2594,33 @@
       smartDefaultGl = Number(sz[Math.floor(sz.length / 2)].toFixed(2));
     }
 
+    // Detect consistent non-1:1 PDF/Paper drawing scale from matched pipe length texts (e.g., 1:3.85 PDFIMPORT!)
+    let detectedScale = null;
+    const scaleRatios = [];
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      if (l.textLength !== null && l.textLength >= 3 && l.geomLength >= 1.5) {
+        const r = l.textLength / l.geomLength;
+        if (r > 0.05 && r < 50) scaleRatios.push(r);
+      }
+    }
+    if (scaleRatios.length >= 15) {
+      scaleRatios.sort((a, b) => a - b);
+      const rP25 = scaleRatios[Math.floor(scaleRatios.length * 0.25)];
+      const rMed = scaleRatios[Math.floor(scaleRatios.length * 0.50)];
+      const rP75 = scaleRatios[Math.floor(scaleRatios.length * 0.75)];
+      if (rP75 / Math.max(rP25, 1e-4) <= 1.35 && (rMed >= 1.6 || rMed <= 0.6)) {
+        detectedScale = {
+          factor: Number((unitScale * rMed).toFixed(3)),
+          ratio: Number(rMed.toFixed(2)),
+          samples: scaleRatios.length
+        };
+      }
+    }
+
     // Snapshot raw Link observations & finalize lengths
     let diaMatched = 0, lenTextMatched = 0, totalLengthM = 0, slopeMatched = 0, materialMatched = 0;
+    const expLenRatio = detectedScale ? detectedScale.ratio : 1.0;
     links.forEach((l, idx) => {
       if (!l.label) l.label = `P-${idx + 1}`;
       l._rawDia = l.diameter;
@@ -2530,7 +2632,7 @@
       if (lengthMode === 'text' && l.textLength !== null) {
         l.length = l.textLength;
       } else if (lengthMode === 'auto' && l.textLength !== null) {
-        const ratio = l.textLength / Math.max(l.geomLength, 0.1);
+        const ratio = l.textLength / Math.max(l.geomLength * expLenRatio, 0.1);
         l.length = ratio >= 0.3 && ratio <= 3.0 ? l.textLength : Number(l.geomLength.toFixed(2));
       } else {
         l.length = Number(l.geomLength.toFixed(2));
@@ -2687,6 +2789,8 @@
         splinesParsed,
         blocksExploded,
         boxesFiltered,
+        symbolsFiltered,
+        detectedScale,
         gapsBridged,
         islandsBridged,
         fragmentsMerged,
@@ -2975,6 +3079,8 @@
       isIlOnly: extracted.stats.isIlOnly,
       glOutliersRejected: meta.glOutliersRejected || 0,
       candSpotRecovered: meta.candSpotRecovered || 0,
+      symbolsFiltered: meta.symbolsFiltered || 0,
+      detectedScale: meta.detectedScale || null,
       nearGapSummary: meta.nearGapSummary || { count: 0, minM: 0, maxM: 0, suggestedBridgeM: 0 },
       found: {
         nodes: nodes.length,

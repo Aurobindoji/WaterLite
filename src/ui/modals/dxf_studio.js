@@ -791,9 +791,18 @@
         <button type="button" id="dxfQuickRescueBtn" class="dxf-preset-btn rescue" style="flex:1">🚑 ${isHi ? 'पूरा रेस्क्यू मोड' : 'Full Rescue'}</button>
       </div>` : '';
 
+    const scaleBanner = ext.audit.detectedScale ? `
+      <div class="dxf-il-warn" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <span>📐 ${isHi
+          ? `ड्राइंग 1:1 स्केल पर नहीं है (<b>×${ext.audit.detectedScale.ratio}</b> — संभवतः PDF-कन्वर्टेड DXF; ${ext.audit.detectedScale.samples} पाइप लेबल्स से जाँचा गया)`
+          : `Non-1:1 CAD scale detected (<b>×${ext.audit.detectedScale.ratio}</b> — likely PDF-imported DXF; verified from ${ext.audit.detectedScale.samples} pipe labels)`}</span>
+        <button type="button" id="dxfApplyScaleBtn" class="dxf-preset-btn active">${isHi ? `सही स्केल लागू करें (×${ext.audit.detectedScale.factor})` : `Apply True Scale (×${ext.audit.detectedScale.factor})`}</button>
+      </div>` : '';
+
     previewTableBody.innerHTML = `
       <div class="dxf-audit-wrap">
         ${ilOnlyBanner}
+        ${scaleBanner}
         <div class="dxf-audit-grid">
           <div class="dxf-audit-box found">
             <div class="dxf-audit-box-title">✓ ${t('dxfFoundTitle')}</div>
@@ -945,6 +954,22 @@
     bind('fixPipeCustomPrefix', (e) => reapply({ pipeCustomPrefix: e.target.value || 'P-' }));
     bind('fixRenameStart', (e) => reapply({ renameStartNum: Math.max(1, parseInt(e.target.value, 10) || 1) }));
     bind('fixPipeMaterial', (e) => reapply({ defaultMaterialMode: e.target.value || 'auto' }));
+
+    const applyScaleBtn = previewTableBody.querySelector('#dxfApplyScaleBtn');
+    if (applyScaleBtn && ext.audit && ext.audit.detectedScale) {
+      applyScaleBtn.addEventListener('click', () => {
+        const fac = ext.audit.detectedScale.factor;
+        let opt = Array.from(scaleSelect.options).find((o) => Math.abs(parseFloat(o.value) - fac) < 1e-3);
+        if (!opt) {
+          opt = document.createElement('option');
+          opt.value = String(fac);
+          opt.textContent = `${fac} (Auto-Detected PDF Scale)`;
+          scaleSelect.appendChild(opt);
+        }
+        scaleSelect.value = opt.value;
+        runBuild();
+      });
+    }
 
     const safeBridgeBtn = previewTableBody.querySelector('#dxfSafeBridgeBtn');
     if (safeBridgeBtn) {
