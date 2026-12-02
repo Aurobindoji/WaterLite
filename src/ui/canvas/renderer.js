@@ -547,7 +547,9 @@
             suffix = glTxt;
           }
         } else {
-          if (!isSewer && nr && nr.pressure != null && !isLayoutView) {
+          if (!isSewer && n.type === 'tank' && Number.isFinite(Number(n.stagingM))) {
+            suffix = ` (Stg ${Number(n.stagingM).toFixed(0)}m)`;
+          } else if (!isSewer && nr && nr.pressure != null && !isLayoutView) {
             suffix = ` (${nr.pressure.toFixed(1)}m)`;
           } else if (isSewer && n.il != null) {
             suffix = ` IL:${Number(n.il).toFixed(1)}m`;

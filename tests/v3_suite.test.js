@@ -437,4 +437,33 @@ const wzMessyElev = WaterZoning.runWaterZoning(messyNet, Object.assign({}, State
 assert(wzMessyElev.zoneCount >= 3 && wzMessyElev.zoneCount <= 6, `Contour zoning on 20-island 18m-slope CAD DXF must produce 3–6 clean band OZs, not 20+ fragments (got ${wzMessyElev.zoneCount})`);
 console.log(`  [PASS] Test 17: Messy 20-Island CAD DXF Zoning (Standard Target=5 -> ${wzMessyStd.zoneCount} OZs; Contour GL-Band -> ${wzMessyElev.zoneCount} clean band OZs)`);
 
-console.log('\nAll 17 WaterLite v3.1 Modular Architecture, Contours, GL-Band Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+// Test 18: PRV-Free Contour-Band Zoning + Twin-Outlet OHTs + Cross-OZ Valve Isolation + Per-OHT Staging Design (19–28m, <=3 m/s, 0 PRVs!)
+const prvFreeNodes = [], prvFreeLinks = [];
+for (let gy = 0; gy < 12; gy++) {
+  for (let gx = 0; gx < 20; gx++) {
+    const id = `PF_${gx}_${gy}`;
+    const gl = Number((70 + (gx / 19) * 18).toFixed(2)); // 70m lowlands -> 88m highlands (ΔGL = 18m!)
+    prvFreeNodes.push({ id, type: 'junction', label: id, x: gx * 60, y: gy * 60, elevation: gl, demand: 0.08 });
+    if (gx > 0) prvFreeLinks.push({ id: `PFH_${gx}_${gy}`, type: 'pipe', label: `PFH_${gx}_${gy}`, from: `PF_${gx - 1}_${gy}`, to: id, length: 60, diameter: 150, roughness: 145, status: 'open' });
+    if (gy > 0) prvFreeLinks.push({ id: `PFV_${gx}_${gy}`, type: 'pipe', label: `PFV_${gx}_${gy}`, from: `PF_${gx}_${gy - 1}`, to: id, length: 60, diameter: 150, roughness: 145, status: 'open' });
+  }
+}
+const prvFreeNet = { nodes: prvFreeNodes, links: prvFreeLinks, spots: [], barriers: [], crossings: [] };
+const wzPf = WaterZoning.runWaterZoning(prvFreeNet, Object.assign({}, State.defaultWaterCriteria(), {
+  totalPop: 36000, targetZones: 0, zoningMode: 'elevation', glBandM: 5, minPressureM: 19, maxPressureM: 28
+}));
+assert(wzPf.ok && wzPf.zoneCount >= 3, `Expected >=3 contour OZs on 18m slope (got ${wzPf.zoneCount})`);
+WaterZoning.applyZoningToNetwork(prvFreeNet, wzPf, true);
+const closedOzCount = prvFreeNet.links.filter((l) => l._autoOzValve && l.status === 'closed').length;
+assert(closedOzCount >= 12, `Cross-OZ boundary valves MUST close automatically when OHTs are placed (got ${closedOzCount})`);
+const dPf = WaterDesign.runWaterDesign(prvFreeNet, Object.assign({}, State.defaultWaterCriteria(), {
+  minPressureM: 19, maxPressureM: 28, peakFactor: 2.5, enablePrvSuggest: false
+}), null);
+assert(dPf.ok && dPf.prvSuggestions.length === 0, 'Zero PRV mode must emit 0 PRV suggestions');
+assert(dPf.results.summary.minPressure >= 19.0, `PRV-free contour design must achieve Min P >= 19m (got ${dPf.results.summary.minPressure.toFixed(2)}m)`);
+assert(dPf.results.summary.maxPressure <= 28.0, `PRV-free contour design must achieve Max P <= 28m (got ${dPf.results.summary.maxPressure.toFixed(2)}m)`);
+assert(dPf.results.summary.maxVelocity <= 3.0, `PRV-free contour design must achieve Max V <= 3.0 m/s (got ${dPf.results.summary.maxVelocity.toFixed(2)} m/s)`);
+assert.strictEqual(dPf.allPass, true, 'PRV-free 18m-slope network MUST achieve ALL PASS without a single PRV!');
+console.log(`  [PASS] Test 18: PRV-Free 18m-Slope Design (${wzPf.zoneCount} Contour OZs, ${closedOzCount} isolated OZ valves, MinP=${dPf.results.summary.minPressure.toFixed(2)}m, MaxP=${dPf.results.summary.maxPressure.toFixed(2)}m, MaxV=${dPf.results.summary.maxVelocity.toFixed(2)}m/s, 0 PRVs — ALL PASS!)`);
+
+console.log('\nAll 18 WaterLite v3.1 Modular Architecture, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');

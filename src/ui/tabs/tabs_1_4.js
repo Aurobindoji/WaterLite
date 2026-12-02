@@ -787,8 +787,11 @@
     if (po) po.addEventListener('click', () => {
       root.WL.State.snapshotNetwork();
       root.WL.WaterZoning.applyZoningToNetwork(st.network, plan, true);
+      const isoCnt = (st.network.links || []).filter((l) => l._autoOzValve && l.status === 'closed').length;
       ctxApi.fullRefresh(false);
-      root.WL.UI.toast(`Placed ${plan.suggestedOhts.length} suggested OHTs on map!`);
+      root.WL.UI.toast(isHi
+        ? `${plan.suggestedOhts.length} प्रस्तावित OHT लगाए गए${isoCnt ? ` व ${isoCnt} ज़ोन-सीमा वॉल्व बंद कर प्रेशर ज़ोन पृथक किए गए!` : '!'}`
+        : `Placed ${plan.suggestedOhts.length} suggested OHTs${isoCnt ? ` & isolated zones (${isoCnt} OZ boundary valves closed)` : ''}!`);
     });
     host.querySelectorAll('[data-zmx]').forEach((tr) => tr.addEventListener('click', () => {
       const zx = Number(tr.getAttribute('data-zmx')), zy = Number(tr.getAttribute('data-zmy'));

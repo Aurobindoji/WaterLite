@@ -180,76 +180,138 @@
 
     // Pass 1: Peak-hour upsizing (velocity > maxV, headloss > maxHlPerKm, or steepest-headloss pipes when minP < target)
     let res = solveAtFactor(pfMult);
-    const maxSteepBatch = pipes.length > 500 ? 12 : 3;
-    for (let iter = 0; iter < 18; iter++) {
-      if (!res.ok) break;
-      let changed = false;
+    const maxSteepBatch = pipes.length > 500 ? 24 : 4;
+    const runUpsizePass = (maxIters) => {
+      for (let iter = 0; iter < maxIters; iter++) {
+        if (!res.ok) break;
+        let changed = false;
 
-      // Velocity & unit headloss check
-      pipes.forEach((p) => {
-        const lr = res.linkResults[p.id];
-        if (!lr || !lr.active) return;
-        const hlPerKm = (Math.abs(lr.headloss) / Math.max(1, num(p.length, 50))) * 1000;
-        if (lr.velocity > maxV || hlPerKm > maxHlPerKm) {
-          const up = nextUp(p.diameter);
-          if (up) {
-            p.diameter = up;
-            Object.assign(p, pipeMaterialForDia(up, maxHdpe));
-            upsized++;
-            changed = true;
+        // Velocity & unit headloss check (strictly eliminates > maxV & > maxHlPerKm)
+        pipes.forEach((p) => {
+          const lr = res.linkResults[p.id];
+          if (!lr || !lr.active) return;
+          const hlPerKm = (Math.abs(lr.headloss) / Math.max(1, num(p.length, 50))) * 1000;
+          if (lr.velocity > maxV || hlPerKm > maxHlPerKm) {
+            const up = nextUp(p.diameter);
+            if (up) {
+              p.diameter = up;
+              Object.assign(p, pipeMaterialForDia(up, maxHdpe));
+              upsized++;
+              changed = true;
+            }
           }
+        });
+
+        // Min pressure check -> upsize top steepest headloss pipes
+        if (res.summary && res.summary.minPressure < minP) {
+          const steep = pipes
+            .map((p) => ({ p, lr: res.linkResults[p.id] }))
+            .filter((x) => x.lr && x.lr.active && nextUp(x.p.diameter))
+            .sort((a, b) => Math.abs(b.lr.headloss) - Math.abs(a.lr.headloss))
+            .slice(0, maxSteepBatch);
+          steep.forEach(({ p }) => {
+            const up = nextUp(p.diameter);
+            if (up) {
+              p.diameter = up;
+              Object.assign(p, pipeMaterialForDia(up, maxHdpe));
+              upsized++;
+              changed = true;
+            }
+          });
+        }
+
+        if (!changed) break;
+        res = solveAtFactor(pfMult);
+      }
+    };
+    runUpsizePass(32);
+
+    // Pass 1b: PRV-Free Per-OHT Independent Staging Auto-Tuner!
+    // Tunes EACH hydraulically isolated OHT's staging up (for < minP) OR down (for > maxP) independently without PRVs!
+    if (res.ok && res.nodeResults) {
+      const nodeMap = new Map((network.nodes || []).map((n) => [n.id, n]));
+      const openAdj = new Map();
+      (network.links || []).forEach((l) => {
+        if (l.status === 'closed') return;
+        if (!openAdj.has(l.from)) openAdj.set(l.from, []);
+        if (!openAdj.has(l.to)) openAdj.set(l.to, []);
+        openAdj.get(l.from).push(l.to);
+        openAdj.get(l.to).push(l.from);
+      });
+      const visited = new Set();
+      const hydroComps = [];
+      (network.nodes || []).forEach((n) => {
+        if (visited.has(n.id)) return;
+        const compTanks = [], compRes = [], compJuncs = [];
+        const stack = [n.id];
+        visited.add(n.id);
+        while (stack.length) {
+          const u = stack.pop();
+          const un = nodeMap.get(u);
+          if (!un) continue;
+          if (un.type === 'tank') compTanks.push(un);
+          else if (un.type === 'reservoir') compRes.push(un);
+          else if (un.type === 'junction') compJuncs.push(un);
+          const nb = openAdj.get(u);
+          if (nb) {
+            for (let i = 0; i < nb.length; i++) {
+              if (!visited.has(nb[i])) { visited.add(nb[i]); stack.push(nb[i]); }
+            }
+          }
+        }
+        if (compTanks.length && !compRes.length && compJuncs.length) {
+          hydroComps.push({ tanks: compTanks, juncs: compJuncs });
         }
       });
 
-      // Min pressure check -> upsize top steepest headloss pipes
-      if (res.summary && res.summary.minPressure < minP) {
-        const steep = pipes
-          .map((p) => ({ p, lr: res.linkResults[p.id] }))
-          .filter((x) => x.lr && x.lr.active && nextUp(x.p.diameter))
-          .sort((a, b) => Math.abs(b.lr.headloss) - Math.abs(a.lr.headloss))
-          .slice(0, maxSteepBatch);
-        steep.forEach(({ p }) => {
-          const up = nextUp(p.diameter);
-          if (up) {
-            p.diameter = up;
-            Object.assign(p, pipeMaterialForDia(up, maxHdpe));
-            upsized++;
-            changed = true;
+      const minStagingM = 10;
+      for (let tPass = 0; tPass < 2 && hydroComps.length; tPass++) {
+        const saved = [];
+        let anyTuned = false;
+        hydroComps.forEach((comp) => {
+          let cMin = Infinity, cMax = -Infinity;
+          for (let i = 0; i < comp.juncs.length; i++) {
+            const nr = res.nodeResults[comp.juncs[i].id];
+            if (!nr || !nr.connected) continue;
+            if (nr.pressure < cMin) cMin = nr.pressure;
+            if (nr.pressure > cMax) cMax = nr.pressure;
           }
+          if (!Number.isFinite(cMin) || !Number.isFinite(cMax)) return;
+          let delta = 0;
+          if (cMax > maxP + 0.05 && cMin > minP + 0.25) {
+            // Lower OHT staging to eliminate > maxP over-pressure WITHOUT PRVs!
+            delta = -Math.min(cMax - maxP + 0.15, cMin - minP - 0.2);
+          } else if (cMin < minP - 0.05 && cMax < maxP - 0.25) {
+            // Raise OHT staging to meet >= minP residual head!
+            delta = Math.min(minP - cMin + 0.25, maxP - cMax - 0.15);
+          }
+          if (Math.abs(delta) < 0.2) return;
+          const roundedDelta = Math.round(delta * 2) / 2; // clean 0.5m increments
+          if (Math.abs(roundedDelta) < 0.25) return;
+          comp.tanks.forEach((t) => {
+            const curStg = num(t.stagingM, 18);
+            const nextStg = Math.max(minStagingM, Math.min(maxStagingM, Number((curStg + roundedDelta).toFixed(1))));
+            const actDelta = Number((nextStg - curStg).toFixed(1));
+            if (Math.abs(actDelta) >= 0.25) {
+              saved.push({ t, elev: t.elevation, stg: t.stagingM });
+              t.stagingM = nextStg;
+              t.elevation = Number((num(t.elevation, 100) + actDelta).toFixed(1));
+              anyTuned = true;
+            }
+          });
         });
-      }
-
-      if (!changed) break;
-      res = solveAtFactor(pfMult);
-    }
-
-    // Pass 1b: If minPressure is still below target after max pipe sizing, safely step up tank staging up to maxStagingM
-    if (res.ok && res.summary && res.summary.minPressure < minP) {
-      const deficit = minP - res.summary.minPressure;
-      const headRoom = Math.max(0, maxP - res.summary.maxPressure);
-      const tanks = (network.nodes || []).filter((n) => n.type === 'tank' && num(n.stagingM, 18) < maxStagingM);
-      if (tanks.length && deficit > 0.05 && headRoom >= 1) {
-        const step = Math.min(headRoom, Math.ceil((deficit + 0.5) / 2) * 2);
-        const saved = tanks.map((t) => ({ t, elev: t.elevation, stg: t.stagingM }));
-        let anyRaised = false;
-        tanks.forEach((t) => {
-          const curStg = num(t.stagingM, 18);
-          const add = Math.min(step, maxStagingM - curStg);
-          if (add > 0.25) {
-            t.stagingM = Number((curStg + add).toFixed(1));
-            t.elevation = Number((num(t.elevation, 100) + add).toFixed(1));
-            anyRaised = true;
-          }
-        });
-        if (anyRaised) {
-          const trial = solveAtFactor(pfMult);
-          if (trial.ok && trial.summary.minPressure > res.summary.minPressure && trial.summary.maxPressure <= maxP + 0.5) {
-            res = trial;
-            stagingAdjusted = tanks.length;
-          } else {
-            saved.forEach(({ t, elev, stg }) => { t.elevation = elev; t.stagingM = stg; });
-          }
+        if (!anyTuned) break;
+        const trial = solveAtFactor(pfMult);
+        if (trial.ok) {
+          res = trial;
+          stagingAdjusted += saved.length;
+        } else {
+          saved.forEach(({ t, elev, stg }) => { t.elevation = elev; t.stagingM = stg; });
+          break;
         }
+      }
+      if (res.ok && res.summary && (res.summary.minPressure < minP || res.summary.maxVelocity > maxV)) {
+        runUpsizePass(8);
       }
     }
 

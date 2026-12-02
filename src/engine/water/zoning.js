@@ -677,9 +677,15 @@
       const fireKld = zPop >= 50000 ? 100 * Math.sqrt(zPop / 1000) : (zPop >= 20000 ? 50 * Math.sqrt(zPop / 1000) : 0);
       const balKl = zMld * 1000 * storageShare;
       const ohtKl = Math.max(50, Math.ceil((balKl + fireKld / 3) / 25) * 25);
-      const cmdLsl = Number((maxGl + minRes + 5).toFixed(1));
+      const maxRes = Math.max(minRes + 4, num(o.maxPressureM, 28));
+      const maxStg = Math.max(12, num(o.maxStagingM, 25));
+      const initWaterLvl = 3.5;
+      const needHgl = maxGl + minRes + 2.5;
+      const capHgl = minGl + maxRes - 0.5;
+      const targetHgl = capHgl >= needHgl ? (needHgl + capHgl) * 0.5 : Math.max(maxGl + minRes + 1.0, capHgl);
+      const cmdLsl = Number((targetHgl - initWaterLvl).toFixed(1));
       const siteGl = Number((sumGl / jList.length).toFixed(1));
-      const stagingM = Math.max(12, Math.min(26, Math.ceil((cmdLsl - siteGl) / 2) * 2));
+      const stagingM = Math.max(12, Math.min(maxStg, Math.round(cmdLsl - siteGl)));
 
       // Tubewells needed @ 1500 LPM * 16 hr = 1.44 MLD/TW + UPJN CWR rule (>3 new TWs -> 25% CWR)
       const workingTw = Math.max(1, Math.ceil(zMld / 1.44));
@@ -816,6 +822,7 @@
           x: Number(cx.toFixed(1)),
           y: Number(cy.toFixed(1)),
           elevation: siteGl,
+          demandLps: Number(zLps.toFixed(2)),
           ohtCapKl: ohtKl,
           stagingM
         });
@@ -971,6 +978,15 @@
   function applyZoningToNetwork(network, plan, placeSuggestedOhts = false) {
     if (!network || !plan || !plan.ok) return;
     const zColor = new Map(plan.zones.map((z) => [z.zoneId, z.color]));
+
+    // 1. Reopen any previously auto-closed OZ boundary isolation valves before applying fresh zoning
+    (network.links || []).forEach((l) => {
+      if (l._autoOzValve) {
+        l.status = 'open';
+        delete l._autoOzValve;
+      }
+    });
+
     (network.nodes || []).forEach((n) => {
       if (plan.nodeZone[n.id]) {
         n.zone = plan.nodeZone[n.id];
@@ -982,34 +998,139 @@
       const z1 = plan.nodeZone[l.from];
       if (z1) { l.zone = z1; l.zoneColor = zColor.get(z1); }
     });
+
+    // 2. Place Proposed OHTs (replacing stale suggested OHTs if re-placed) with flow-sized twin feeder outlets!
     if (placeSuggestedOhts && Array.isArray(plan.suggestedOhts)) {
+      const staleIds = new Set(network.nodes.filter((n) => n.isSuggested).map((n) => n.id));
+      if (staleIds.size) {
+        network.nodes = network.nodes.filter((n) => !staleIds.has(n.id));
+        network.links = network.links.filter((l) => !staleIds.has(l.from) && !staleIds.has(l.to));
+      }
       const junctions = network.nodes.filter((n) => n.type === 'junction');
+      const feederDias = [250, 300, 350, 400, 450, 500, 600];
       plan.suggestedOhts.forEach((so) => {
         if (network.nodes.some((n) => n.label === so.label)) return;
         const tankNode = {
           id: so.id, type: 'tank', label: so.label,
           x: so.x, y: so.y,
           elevation: Number((so.elevation + so.stagingM).toFixed(1)),
+          groundGl: Number(so.elevation.toFixed(1)),
           initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0,
           diameter: Number(Math.sqrt((so.ohtCapKl / 4.5) * 4 / Math.PI).toFixed(2)),
           demand: 0, zone: so.zoneId, zoneColor: zColor.get(so.zoneId),
           ohtCapKl: so.ohtCapKl, stagingM: so.stagingM, isSuggested: true
         };
         network.nodes.push(tankNode);
-        let near = null, bestD = Infinity;
-        junctions.forEach((j) => {
-          if (j.zone !== so.zoneId) return;
-          const d = Spatial.dist2D(j.x, j.y, so.x, so.y);
-          if (d < bestD) { bestD = d; near = j; }
-        });
-        if (near) {
+
+        // Pick up to 2 well-spaced nearby junctions in this OZ for twin OHT feeder outlets (cuts exit velocity & headloss in half!)
+        const zCands = [];
+        for (let i = 0; i < junctions.length; i++) {
+          const j = junctions[i];
+          if (j.zone !== so.zoneId) continue;
+          zCands.push({ j, d: Spatial.dist2D(j.x, j.y, so.x, so.y) });
+        }
+        zCands.sort((a, b) => a.d - b.d);
+        const feedTargets = [];
+        if (zCands.length) {
+          feedTargets.push(zCands[0]);
+          const maxTwinDist = Math.max(180, zCands[0].d * 2.5);
+          for (let k = 1; k < Math.min(zCands.length, 60); k++) {
+            if (zCands[k].d > maxTwinDist) break;
+            if (Spatial.dist2D(zCands[k].j.x, zCands[k].j.y, zCands[0].j.x, zCands[0].j.y) >= 25) {
+              feedTargets.push(zCands[k]);
+              break;
+            }
+          }
+        }
+        const qPeakM3s = (Math.max(5, num(so.demandLps, 20)) * 2.5) / 1000;
+        const perBranchQ = qPeakM3s / Math.max(1, feedTargets.length);
+        const reqDmm = Math.sqrt((4 * perBranchQ) / (Math.PI * 1.4)) * 1000; // target <= 1.4 m/s outlet velocity
+        const feedDia = feederDias.find((d) => d >= reqDmm) || 500;
+        feedTargets.forEach((ft, idx) => {
           network.links.push({
-            id: `CON_${so.id}`, type: 'pipe', label: `OHT-Feed-${so.zoneId}`,
-            from: tankNode.id, to: near.id, length: Math.max(15, Math.round(bestD)),
-            diameter: 250, roughness: 140, material: 'DI K-9', status: 'open', zone: so.zoneId, zoneColor: zColor.get(so.zoneId)
+            id: idx === 0 ? `CON_${so.id}` : `CON_${so.id}_${idx + 1}`,
+            type: 'pipe',
+            label: idx === 0 ? `OHT-Feed-${so.zoneId}` : `OHT-Feed-${so.zoneId}-${idx + 1}`,
+            from: tankNode.id, to: ft.j.id, length: Math.max(15, Math.round(ft.d)),
+            diameter: feedDia, roughness: 140, material: 'DI K-9', status: 'open',
+            zone: so.zoneId, zoneColor: zColor.get(so.zoneId)
           });
+        });
+      });
+    }
+
+    // 3. Safe Hydraulic Isolation of Sourced OZs: close cross-OZ boundary valves so high-GL OHTs never flood low-GL OZs!
+    const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
+    const sourcedZones = new Set();
+    const sources = [];
+    network.nodes.forEach((n) => {
+      if (n.type !== 'junction') {
+        sources.push(n);
+        const z = n.zone || plan.nodeZone[n.id];
+        if (z) sourcedZones.add(z);
+      }
+    });
+
+    if (sourcedZones.size >= 2) {
+      const computeReachable = () => {
+        const adj = new Map();
+        for (let i = 0; i < network.links.length; i++) {
+          const l = network.links[i];
+          if (l.status === 'closed') continue;
+          if (!adj.has(l.from)) adj.set(l.from, []);
+          if (!adj.has(l.to)) adj.set(l.to, []);
+          adj.get(l.from).push(l.to);
+          adj.get(l.to).push(l.from);
+        }
+        const vis = new Set();
+        const stack = [];
+        sources.forEach((s) => { vis.add(s.id); stack.push(s.id); });
+        while (stack.length) {
+          const u = stack.pop();
+          const nb = adj.get(u);
+          if (!nb) continue;
+          for (let i = 0; i < nb.length; i++) {
+            if (!vis.has(nb[i])) { vis.add(nb[i]); stack.push(nb[i]); }
+          }
+        }
+        return vis;
+      };
+
+      const preReach = computeReachable();
+      const closedValves = [];
+      network.links.forEach((l) => {
+        if (l.status === 'closed') return;
+        const n1 = nodeMap.get(l.from), n2 = nodeMap.get(l.to);
+        if (!n1 || !n2) return;
+        const z1 = n1.zone || plan.nodeZone[n1.id];
+        const z2 = n2.zone || plan.nodeZone[n2.id];
+        if (z1 && z2 && z1 !== z2 && sourcedZones.has(z1) && sourcedZones.has(z2)) {
+          l.status = 'closed';
+          l._autoOzValve = true;
+          closedValves.push(l);
         }
       });
+
+      // Connectivity safeguard: if closing any OZ valve stranded a CAD sub-island, reopen ONLY the minimal valve(s) needed!
+      if (closedValves.length) {
+        let postReach = computeReachable();
+        for (let guard = 0; guard < 12; guard++) {
+          let reopened = false;
+          for (let i = 0; i < closedValves.length; i++) {
+            const l = closedValves[i];
+            if (l.status !== 'closed') continue;
+            const r1 = postReach.has(l.from), r2 = postReach.has(l.to);
+            if (r1 !== r2 && ((preReach.has(l.from) && !r1) || (preReach.has(l.to) && !r2))) {
+              l.status = 'open';
+              delete l._autoOzValve;
+              reopened = true;
+              break;
+            }
+          }
+          if (!reopened) break;
+          postReach = computeReachable();
+        }
+      }
     }
   }
 
