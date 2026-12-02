@@ -125,7 +125,9 @@
       return d <= 200 ? '#0284c7' : d <= 300 ? '#16a34a' : d <= 450 ? '#d97706' : '#dc2626';
     }
     if (lr && lr.active) {
-      if (lr.velocity > 3.0) return '#dc2626';
+      const cr = S().waterCriteria || {};
+      const maxV = Number.isFinite(Number(cr.maxVelocityMs)) ? Number(cr.maxVelocityMs) : 3.0;
+      if (lr.velocity > maxV) return '#dc2626';
       if (lr.velocity < 0.3) return '#f59e0b';
       return '#16a34a';
     }

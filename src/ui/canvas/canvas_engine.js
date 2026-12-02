@@ -256,7 +256,12 @@
       const cr = st.waterCriteria || {};
       const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 19;
       const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
-      html = `<strong>${isHi ? 'दाब / वेग (CPHEEO)' : 'Pressure / Velocity'}</strong><div>🟢 ≥${minP}m OK • 🟠 &lt;${minP}m • 🔴 &lt;0m / &gt;3m/s • 🟣 &gt;${maxP}m</div>`;
+      const maxV = Number.isFinite(Number(cr.maxVelocityMs)) ? Number(cr.maxVelocityMs) : 3;
+      const dot = (col) => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};vertical-align:middle;margin:0 2px"></span>`;
+      const ln = (col) => `<span style="display:inline-block;width:12px;height:3px;border-radius:2px;background:${col};vertical-align:middle;margin:0 2px"></span>`;
+      html = `<strong>${isHi ? 'दाब व वेग (CPHEEO)' : 'Pressure & Velocity (CPHEEO)'}</strong>` +
+        `<div><b>${isHi ? 'जंक्शन (दाब):' : 'Junctions (P):'}</b> ${dot('#16a34a')}${minP}–${maxP}m • ${dot('#f59e0b')}&lt;${minP}m • ${dot('#dc2626')}&lt;0m • ${dot('#9333ea')}&gt;${maxP}m</div>` +
+        `<div><b>${isHi ? 'पाइप (वेग):' : 'Pipes (V):'}</b> ${ln('#16a34a')}0.3–${maxV}m/s • ${ln('#f59e0b')}&lt;0.3m/s • ${ln('#dc2626')}&gt;${maxV}m/s • ${ln('#94a3b8')}${isHi ? 'बंद' : 'Closed'}</div>`;
     }
     if (html !== lastLegendHtml) {
       legendEl.innerHTML = html;
