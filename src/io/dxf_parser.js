@@ -2512,26 +2512,7 @@
       });
     }
 
-    if (cfg.usePipeInterp) {
-      runPipePathInterpolation(true);
-    }
-
-    // 3. IDW Spot-Level Interpolation
-    if (cfg.useIdw) {
-      nodes.forEach((nd) => {
-        if (nd.gl === null && nd._rawIdw !== null) {
-          nd.gl = nd._rawIdw;
-          nd.glSource = 'idw';
-        }
-      });
-    }
-
-    // 4. Second Pipe-Path pass (bridges any remaining connected nodes where >=1 neighbor now has GL)
-    if (cfg.usePipeInterp) {
-      runPipePathInterpolation(false);
-    }
-
-    // 5. IL / IL+Depth Fallback
+    // 2. Real per-node CAD IL / IL+Depth levels FIRST (must precede pipe interpolation so 1-2 stray GL texts never wipe out thousands of measured IL nodes, and missing T-junctions interpolate cleanly from measured IL neighbors!)
     if (cfg.useIlFallback) {
       nodes.forEach((nd) => {
         if (nd.gl !== null) return;
@@ -2543,6 +2524,26 @@
           nd.glSource = 'il-only';
         }
       });
+    }
+
+    // 3. Pipe-path harmonic interpolation for remaining unknown nodes (>=2 seeds per component)
+    if (cfg.usePipeInterp) {
+      runPipePathInterpolation(true);
+    }
+
+    // 4. IDW Spot-Level Interpolation
+    if (cfg.useIdw) {
+      nodes.forEach((nd) => {
+        if (nd.gl === null && nd._rawIdw !== null) {
+          nd.gl = nd._rawIdw;
+          nd.glSource = 'idw';
+        }
+      });
+    }
+
+    // 5. Second Pipe-Path pass (bridges any remaining connected nodes where >=1 neighbor now has GL)
+    if (cfg.usePipeInterp) {
+      runPipePathInterpolation(false);
     }
 
     // 6. Default GL Fill (or keep explicitly missing)

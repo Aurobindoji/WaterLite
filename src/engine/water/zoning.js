@@ -310,19 +310,31 @@
           }
           nodeBand.set(s.id, b);
         });
-        // 2 passes of majority-neighbor smoothing over barrier-filtered adj to eliminate noisy single-node DXF GL speckles
-        for (let pass = 0; pass < 2; pass++) {
+        // 4 passes of majority-neighbor smoothing over barrier-filtered adj (only within <=3m GL difference so steep drops stay in their true pressure band!)
+        const smoothMaxDiffM = Math.min(3.0, bandWidthM * 0.6);
+        for (let pass = 0; pass < 4; pass++) {
           const nextBand = new Map(nodeBand);
           for (let i = 0; i < junctions.length; i++) {
-            const id = junctions[i].id;
+            const jn = junctions[i];
+            const id = jn.id;
+            const myGl = num(jn.elevation, 100);
             const es = adj.get(id);
-            if (!es || es.length < 2) continue;
+            if (!es || !es.length) continue;
             const curB = nodeBand.get(id);
+            if (es.length === 1) {
+              const nbNode = nodeMap.get(es[0].to);
+              const nb = nodeBand.get(es[0].to);
+              if (nb != null && nb !== curB && nbNode && Math.abs(myGl - num(nbNode.elevation, myGl)) <= smoothMaxDiffM) {
+                nextBand.set(id, nb);
+              }
+              continue;
+            }
             const cnt = new Map();
             let bestB = curB, bestC = 0;
             for (let k = 0; k < es.length; k++) {
+              const nbNode = nodeMap.get(es[k].to);
               const nb = nodeBand.get(es[k].to);
-              if (nb == null) continue;
+              if (nb == null || !nbNode || Math.abs(myGl - num(nbNode.elevation, myGl)) > smoothMaxDiffM) continue;
               const c = (cnt.get(nb) || 0) + 1;
               cnt.set(nb, c);
               if (c > bestC) { bestC = c; bestB = nb; }
@@ -371,9 +383,16 @@
         const samples = [];
         const step = Math.max(1, Math.floor(compJuncs.length / 12));
         for (let s = 0; s < compJuncs.length; s += step) samples.push(compJuncs[s]);
+        let cMinGl = Infinity, cMaxGl = -Infinity;
+        for (let s = 0; s < compJuncs.length; s++) {
+          const g = num(compJuncs[s].elevation, 100);
+          if (g < cMinGl) cMinGl = g;
+          if (g > cMaxGl) cMaxGl = g;
+        }
         rawComps.push({
           nodes: compNodes, junctions: compJuncs, majorJunctions: compJuncs.slice(), sources: compSrcs,
           pop: compPop, anchor: compJuncs[0], samples,
+          minGl: cMinGl, maxGl: cMaxGl,
           isolatedCount: 0, barrierSeparated: false, elevBand: startBand
         });
       }
@@ -404,13 +423,15 @@
       for (let k = 0; k < c.sources.length; k++) targetP.sources.push(c.sources[k]);
       targetP.pop += c.pop;
       targetP.isolatedCount += c.junctions.length;
+      if (c.minGl < targetP.minGl) targetP.minGl = c.minGl;
+      if (c.maxGl > targetP.maxGl) targetP.maxGl = c.maxGl;
       if (targetP.samples.length < 24) targetP.samples.push(c.anchor);
       if (c.junctions.length >= Math.max(25, Math.floor(targetP.junctions.length * 0.03))) {
         for (let k = 0; k < c.junctions.length; k++) targetP.majorJunctions.push(c.junctions[k]);
       }
     };
 
-    const minorElevPocketMax = Math.max(30, Math.floor(junctions.length * 0.02));
+    const minorElevPocketMax = 25;
     for (let i = 0; i < rawComps.length; i++) {
       const c = rawComps[i];
       if (!pieces.length) {
@@ -433,7 +454,11 @@
           mergeIntoPiece(sameBandSide, c);
         } else {
           const nearestSide = findNearestSameSidePiece(c, false);
-          const isTinyElevPocket = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < minorElevPocketMax;
+          const mergedSpread = nearestSide
+            ? (Math.max(nearestSide.maxGl, c.maxGl) - Math.min(nearestSide.minGl, c.minGl))
+            : Infinity;
+          // NEVER merge a lower/higher elevation valley into another band if it would violate ΔGL pressure control!
+          const isTinyElevPocket = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < minorElevPocketMax && mergedSpread <= bandWidthM + 2.0;
           if (nearestSide && isTinyElevPocket) {
             mergeIntoPiece(nearestSide, c);
           } else {
@@ -1111,24 +1136,87 @@
         }
       });
 
-      // Connectivity safeguard: if closing any OZ valve stranded a CAD sub-island, reopen ONLY the minimal valve(s) needed!
+      // Exact O(E α(V)) Union-Find connectivity safeguard: guarantees 100% of previously-reachable junctions stay watered
+      // (essential on tree-like DXF networks!), choosing the best HGL-matching boundary valve whenever a sub-branch must reconnect!
       if (closedValves.length) {
-        let postReach = computeReachable();
-        for (let guard = 0; guard < 12; guard++) {
-          let reopened = false;
+        const ufParent = new Map();
+        const find = (x) => {
+          let r = x;
+          while (ufParent.get(r) !== r) r = ufParent.get(r);
+          while (ufParent.get(x) !== r) { const nx = ufParent.get(x); ufParent.set(x, r); x = nx; }
+          return r;
+        };
+        const compHasSrc = new Map();
+        const compSrcHgl = new Map();
+        const compGlSum = new Map();
+        const compGlCnt = new Map();
+        const compNeedsWater = new Map();
+
+        network.nodes.forEach((n) => {
+          ufParent.set(n.id, n.id);
+          const isSrc = n.type !== 'junction';
+          compHasSrc.set(n.id, isSrc);
+          if (isSrc) {
+            const hgl = n.type === 'reservoir'
+              ? num(n.head, num(n.elevation, 100) + 20)
+              : num(n.elevation, 100) + num(n.initialLevel, 3.5);
+            compSrcHgl.set(n.id, hgl);
+          } else {
+            compGlSum.set(n.id, num(n.elevation, 100));
+            compGlCnt.set(n.id, 1);
+            compNeedsWater.set(n.id, preReach.has(n.id));
+          }
+        });
+
+        const unite = (a, b) => {
+          const ra = find(a), rb = find(b);
+          if (ra === rb) return;
+          ufParent.set(rb, ra);
+          const srcA = compHasSrc.get(ra), srcB = compHasSrc.get(rb);
+          if (srcA || srcB) {
+            compHasSrc.set(ra, true);
+            if (!srcA && srcB) compSrcHgl.set(ra, compSrcHgl.get(rb));
+          }
+          compGlSum.set(ra, (compGlSum.get(ra) || 0) + (compGlSum.get(rb) || 0));
+          compGlCnt.set(ra, (compGlCnt.get(ra) || 0) + (compGlCnt.get(rb) || 0));
+          compNeedsWater.set(ra, Boolean(compNeedsWater.get(ra) || compNeedsWater.get(rb)));
+        };
+
+        network.links.forEach((l) => {
+          if (l.status !== 'closed' && ufParent.has(l.from) && ufParent.has(l.to)) unite(l.from, l.to);
+        });
+
+        // Iteratively reconnect every unsourced sub-branch using the valve whose source HGL best matches the branch's GL (+23.5m ideal!)
+        // (Guarantees 100% of previously-reachable junctions stay watered even on pure tree-like DXF networks — never spawns extra OHTs!)
+        let progress = true;
+        while (progress) {
+          progress = false;
+          const bestValveForComp = new Map();
           for (let i = 0; i < closedValves.length; i++) {
             const l = closedValves[i];
             if (l.status !== 'closed') continue;
-            const r1 = postReach.has(l.from), r2 = postReach.has(l.to);
-            if (r1 !== r2 && ((preReach.has(l.from) && !r1) || (preReach.has(l.to) && !r2))) {
-              l.status = 'open';
-              delete l._autoOzValve;
-              reopened = true;
-              break;
-            }
+            const r1 = find(l.from), r2 = find(l.to);
+            if (r1 === r2) continue;
+            const s1 = compHasSrc.get(r1), s2 = compHasSrc.get(r2);
+            if (s1 === s2) continue;
+            const srcR = s1 ? r1 : r2;
+            const dryR = s1 ? r2 : r1;
+            const dryAvgGl = (compGlSum.get(dryR) || 0) / Math.max(1, compGlCnt.get(dryR) || 1);
+            const srcHgl = compSrcHgl.get(srcR) || (dryAvgGl + 23.5);
+            const score = Math.abs((srcHgl - dryAvgGl) - 23.5);
+            const prev = bestValveForComp.get(dryR);
+            if (!prev || score < prev.score) bestValveForComp.set(dryR, { link: l, score });
           }
-          if (!reopened) break;
-          postReach = computeReachable();
+          bestValveForComp.forEach(({ link }, dryR) => {
+            if (compHasSrc.get(find(dryR))) return;
+            const r1 = find(link.from), r2 = find(link.to);
+            if (r1 !== r2 && compHasSrc.get(r1) !== compHasSrc.get(r2)) {
+              link.status = 'open';
+              delete link._autoOzValve;
+              unite(link.from, link.to);
+              progress = true;
+            }
+          });
         }
       }
     }
