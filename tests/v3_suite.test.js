@@ -474,4 +474,91 @@ assert.strictEqual(prvFreeNet.nodes.filter((n) => n.isSuggested).length, 0, 'Re-
 assert.strictEqual(prvFreeNet.links.filter((l) => l._autoOzValve).length, 0, 'Re-zoning MUST reopen all previous auto-closed OZ boundary valves');
 console.log(`  [PASS] Test 18: PRV-Free 18m-Slope Design (${wzPf.zoneCount} Contour OZs, ${closedOzCount} isolated OZ valves, MinP=${dPf.results.summary.minPressure.toFixed(2)}m, MaxP=${dPf.results.summary.maxPressure.toFixed(2)}m, MaxV=${dPf.results.summary.maxVelocity.toFixed(2)}m/s, 0 PRVs — ALL PASS & Re-Zoning Cleanup verified!)`);
 
-console.log('\nAll 18 WaterLite v3.1 Modular Architecture, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+// Test 19: Phase 1 Messy DXF Hardening (Outlier 3D-Z/Spike Rejection, ELSR Layer Source, D-110 & P-1634(2), Topology-Safe Bridging, IL-Only Detection, Layer-0 RL Recovery)
+function makeMiniDxf(entitiesStr) {
+  return `0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${entitiesStr}0\nENDSEC\n0\nEOF\n`;
+}
+const dxfLine = (layer, x1, y1, z1, x2, y2, z2) =>
+  `0\nLINE\n8\n${layer}\n10\n${x1}\n20\n${y1}\n30\n${z1}\n11\n${x2}\n21\n${y2}\n31\n${z2}\n`;
+const dxfText = (layer, x, y, txt) =>
+  `0\nTEXT\n8\n${layer}\n10\n${x}\n20\n${y}\n30\n0\n40\n1.5\n1\n${txt}\n`;
+const dxfInsert = (layer, blk, x, y, z) =>
+  `0\nINSERT\n8\n${layer}\n2\n${blk}\n10\n${x}\n20\n${y}\n30\n${z}\n`;
+
+// 19A: Component A (main street + cul-de-sac 3m from parallel lane) + Component B (6m gap to Component A pipe interior) + bogus 3D-Z 0.003m + spike 423.9m + ELSR block @ z=273m
+let ents19a = '';
+for (let i = 0; i < 6; i++) {
+  const x0 = i * 40, x1 = (i + 1) * 40;
+  ents19a += dxfLine('PIPE', x0, 0, i === 2 ? 0.003 : 0, x1, 0, i === 2 ? 0.003 : 0);
+  ents19a += dxfText('NODE', x0, 0.4, `GL-${(78.0 + i * 0.2).toFixed(2)} m`);
+  ents19a += dxfText('PIPE', (x0 + x1) / 2, 0.5, i === 0 ? 'P-1634(2)' : `P-${i + 1}`);
+  ents19a += dxfText('PIPE', (x0 + x1) / 2, -0.8, 'D-110');
+}
+// Parallel lane at y=20 connected at x=0, plus a cul-de-sac branch dropping from y=20 to y=3 (3m from y=0 inside SAME component!)
+ents19a += dxfLine('PIPE', 0, 0, 0, 0, 20, 0);
+ents19a += dxfLine('PIPE', 0, 20, 0, 120, 20, 0);
+ents19a += dxfLine('PIPE', 120, 20, 0, 120, 3, 0);
+ents19a += dxfText('NODE', 120, 20.4, 'GL-78.60 m');
+ents19a += dxfText('NODE', 120, 3.4, 'GL-78.40 m');
+// Disconnected Component B: starts at (180, -6) -> (180, -46) (6m gap to Component A's segment (160,0)-(200,0)!)
+ents19a += dxfLine('PIPE', 180, -6, 0, 180, -46, 0);
+ents19a += dxfText('NODE', 180, -46, 'GL-77.80 m');
+// Add 10 normal Level spot levels + 1 extreme spike (423.9) + anonymous ELSR INSERT at bogus z=273m near (0,0)
+for (let i = 0; i < 10; i++) ents19a += dxfText('Level', i * 25, 10, (78.1 + i * 0.05).toFixed(2));
+ents19a += dxfText('Level', 180, -6, '423.908');
+ents19a += dxfInsert('ELSR', 'A$C6065051E', 2, -3, 273.04);
+
+const parsed19a = DxfParser.parseDXF(makeMiniDxf(ents19a));
+const built19a = DxfParser.buildNetworkFromDXF(parsed19a, {
+  snapTol: 0.5, bridgeGapTol: 4.0, bridgeComponentsDist: 10.0, splitTJunctions: true, scanAllTextLayers: true
+});
+assert(built19a.ok, '19A messy DXF build succeeded');
+assert.strictEqual(built19a.components.length, 1, `Component-only T-snap bridge must unite Component A & B into 1 component (got ${built19a.components.length})`);
+assert.strictEqual(built19a.stats.gapsBridged, 0, `Cul-de-sac 3m from parallel street in SAME component must NOT be falsely bridged (got ${built19a.stats.gapsBridged})`);
+assert(built19a.stats.islandsBridged === 1, `Exactly 1 surgical cross-component T-snap bridge expected (got ${built19a.stats.islandsBridged})`);
+assert(built19a.stats.sourcesCount >= 1, 'ELSR layer anonymous INSERT block must be detected as Tank source');
+assert(built19a.stats.glOutliersRejected >= 2, `Bogus 3D-Z (0.003m) and spike (423.9m) must be rejected (got ${built19a.stats.glOutliersRejected})`);
+const gls19a = built19a.nodes.map((n) => n.gl);
+assert(Math.min(...gls19a) >= 77 && Math.max(...gls19a) <= 81, `All sanitized GLs must lie in 77..81m (got ${Math.min(...gls19a)}..${Math.max(...gls19a)})`);
+assert(built19a.links.some((l) => l.label === 'P-1634(2)'), 'Bentley split pipe label P-1634(2) matched');
+assert(built19a.links.filter((l) => l.diameter === 110).length >= 5, 'D-110 diameter without mm suffix matched');
+
+// 19B: IL-Only Sewer DXF Detection + Main-Component Auto-Source
+let ents19b = '';
+for (let i = 0; i < 10; i++) {
+  ents19b += dxfLine('PIPE0', i * 30, 0, 0, (i + 1) * 30, 0, 0);
+  ents19b += dxfText('MH-', i * 30, 0.5, `MH-${i + 1}`);
+  ents19b += dxfText('MH-', i * 30, -0.8, `IL-${(74.0 + i * 0.15).toFixed(2)} m`);
+}
+ents19b += dxfText('MH-', 300, 0.5, 'MH-11');
+ents19b += dxfText('MH-', 300, -0.8, 'IL-75.50 m');
+const built19b = DxfParser.buildNetworkFromDXF(DxfParser.parseDXF(makeMiniDxf(ents19b)), { snapTol: 0.5 });
+assert(built19b.ok && built19b.audit.isIlOnly === true, 'IL-only sewer DXF must set audit.isIlOnly = true');
+const conv19b = DxfParser.toWaterLiteNetwork(built19b, { autoAssignSource: true });
+const autoSrc19b = conv19b.network.nodes.find((n) => n.isAutoSource);
+assert(autoSrc19b && autoSrc19b.type === 'reservoir' && Number.isFinite(autoSrc19b.groundGl), 'Auto-source placed in main component with groundGl & isAutoSource');
+
+// 19C: Single-Layer (Layer 0) Topographic Decimal RL Cluster Recovery + Legend G.L=100.00 Rejection
+let ents19c = '';
+for (let i = 0; i < 12; i++) {
+  ents19c += dxfLine('0', i * 25, 0, 0, (i + 1) * 25, 0, 0);
+  ents19c += dxfText('0', i * 25, 1.5, (79.5 + i * 0.12).toFixed(3));
+}
+ents19c += dxfText('0', 0, 0.2, 'G.L=100.00'); // Stray legend placeholder!
+const built19c = DxfParser.buildNetworkFromDXF(DxfParser.parseDXF(makeMiniDxf(ents19c)), { snapTol: 0.5 });
+assert(built19c.ok && built19c.stats.candSpotRecovered >= 12, `Layer-0 bare decimal RLs must be recovered (got ${built19c.stats.candSpotRecovered})`);
+const gls19c = built19c.nodes.map((n) => n.gl);
+assert(Math.min(...gls19c) >= 79 && Math.max(...gls19c) <= 82, `Stray legend G.L=100.00 must be rejected, all GLs in 79..82m (got ${Math.min(...gls19c)}..${Math.max(...gls19c)})`);
+console.log(`  [PASS] Test 19: Messy DXF Hardening (0 false cul-de-sac loops, +1 T-snap bridge, ELSR detected, ${built19a.stats.glOutliersRejected} outliers rejected, IL-only flagged, ${built19c.stats.candSpotRecovered} Layer-0 RLs recovered)`);
+
+// Test 20: Tab 2 Spot-Level CSV (X,Y,GL) Import & World-Coordinate Alignment onto IL-Only DXF Network
+const csvRows = ['Point,Easting,Northing,RL'];
+for (let i = 0; i <= 10; i++) csvRows.push(`PT${i + 1},${i * 30},0,${(78.5 + i * 0.2).toFixed(2)}`);
+const csvRes = Layout.importSpotLevelsCSV(conv19b.network, csvRows.join('\n'), { applyToNodes: true });
+assert(csvRes.ok && csvRes.coordMode === 'dxf-world', `Spot CSV must auto-align to dxf-world coordinates (got ${csvRes.coordMode})`);
+assert.strictEqual(csvRes.updatedNodes, conv19b.network.nodes.length, 'Every node in IL-only DXF updated from Spot-Level CSV');
+assert(conv19b.network.nodes.every((n) => n.glSource === 'spot-csv' && n.elevation >= 78.4 && n.elevation <= 80.6), 'All nodes upgraded from IL (~74m) to real road GL (78.5..80.5m)');
+assert(Math.abs(autoSrc19b.head - (autoSrc19b.groundGl + 22)) < 0.05, 'Auto-source Reservoir head adjusted cleanly with new road GL');
+console.log(`  [PASS] Test 20: Spot-Level CSV GL Import (${csvRes.importedSpots} spots -> ${csvRes.updatedNodes} nodes aligned via ${csvRes.coordMode}, GL ${csvRes.minGl}–${csvRes.maxGl} m)`);
+
+console.log('\nAll 20 WaterLite v3.1 Modular Architecture, DXF Hardening, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');

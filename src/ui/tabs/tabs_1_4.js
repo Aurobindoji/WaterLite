@@ -236,6 +236,7 @@
           <input id="t2AjDist" type="number" min="1" max="500" value="50" style="width:65px" />
           <button id="t2AjBtn" class="btn-sm">🔗 Auto-Join</button>
           <button id="t2RepairBtn" class="btn-sm">🔧 Auto-Repair</button>
+          <button id="t2SpotCsvBtn" class="btn-sm" title="Import X,Y,GL Spot-Level CSV to update node elevations">📍 GL CSV</button>
           <button id="t2RenumBtn" class="btn-sm">🔢 Renumber</button>
           <button id="t2ShiftBtn" class="btn-sm adv-only">✥ Shift All</button>
         </div>
@@ -351,6 +352,12 @@
         root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`);
         ctxApi.fullRefresh(false, skipLayoutSolve());
       });
+    });
+
+    const spotCsvBtn = host.querySelector('#t2SpotCsvBtn');
+    if (spotCsvBtn) spotCsvBtn.addEventListener('click', () => {
+      const inp = document.getElementById('fileSpotCsvOpen');
+      if (inp) inp.click();
     });
 
     host.querySelector('#t2RenumBtn').addEventListener('click', () => {

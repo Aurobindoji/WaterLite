@@ -665,11 +665,15 @@
     const health = s.healthScore ?? 0;
     const healthCol = health >= 80 ? '#16a34a' : health >= 55 ? '#d97706' : '#dc2626';
 
+    const glLabel = s.isIlOnly
+      ? `<strong style="color:#d97706">IL Only (${glPct}%)</strong>`
+      : `<strong>${glPct}%</strong>`;
+
     kpiStrip.innerHTML = `
       <div class="dxf-kpi"><span>Health Score</span><strong style="color:${healthCol}">${health}%</strong></div>
       <div class="dxf-kpi"><span>Nodes / Pipes</span><strong>${s.nodeCount.toLocaleString()} / ${s.linkCount.toLocaleString()}</strong></div>
       <div class="dxf-kpi"><span>Total Length</span><strong>${(s.totalLengthM / 1000).toFixed(2)} km</strong></div>
-      <div class="dxf-kpi"><span>Resolved GL</span><strong>${glPct}%</strong></div>
+      <div class="dxf-kpi"><span>${s.isIlOnly ? 'Elevation (IL)' : 'Resolved GL'}</span>${glLabel}</div>
       <div class="dxf-kpi"><span>Dia / IL</span><strong>${diaPct}% / ${s.ilCount}</strong></div>
       <div class="dxf-kpi"><span>Healed (Gap/Isl/Mrg)</span><strong>${(s.gapsBridged || 0)}/${(s.islandsBridged || 0)}/${(s.fragmentsMerged || 0)}</strong></div>
     `;
@@ -751,7 +755,8 @@
       `<b>${f.nodes.toLocaleString()}</b> Nodes, <b>${f.links.toLocaleString()}</b> Pipes (${f.lengthKm} km)`,
       f.directGl > 0 ? (isHi ? `GL/EL टेक्स्ट: <b>${f.directGl.toLocaleString()}</b> नोड्स` : `Direct GL/EL Text: <b>${f.directGl.toLocaleString()}</b> nodes`) : null,
       f.zElev > 0 ? (isHi ? `3D Z-Elevation: <b>${f.zElev.toLocaleString()}</b> नोड्स` : `3D Z-Elevation: <b>${f.zElev.toLocaleString()}</b> nodes`) : null,
-      f.spotLevels > 0 ? (isHi ? `Spot Levels (IDW): <b>${f.spotLevels.toLocaleString()}</b> पॉइंट्स` : `Spot Levels (IDW): <b>${f.spotLevels.toLocaleString()}</b> points`) : null,
+      f.spotLevels > 0 ? (isHi ? `Spot Levels (IDW): <b>${f.spotLevels.toLocaleString()}</b> पॉइंट्स${f.candSpotRecovered > 0 ? ` (${f.candSpotRecovered} Layer-0 RL)` : ''}` : `Spot Levels (IDW): <b>${f.spotLevels.toLocaleString()}</b> points${f.candSpotRecovered > 0 ? ` (${f.candSpotRecovered} Layer-0 RL)` : ''}`) : null,
+      f.glOutliersRejected > 0 ? (isHi ? `आउटलायर / गलत 3D-Z हटाए: <b>${f.glOutliersRejected.toLocaleString()}</b>` : `Sanitized bogus 3D-Z / GL outliers: <b>${f.glOutliersRejected.toLocaleString()}</b>`) : null,
       f.il > 0 ? (isHi ? `Invert Level (IL): <b>${f.il.toLocaleString()}</b> नोड्स` : `Invert Level (IL): <b>${f.il.toLocaleString()}</b> nodes`) : null,
       f.dia > 0 ? `Pipe Diameter: <b>${f.dia.toLocaleString()}</b>${f.layerDia > 0 ? ` (${f.layerDia} layer-name)` : ''}${f.material > 0 ? ', ' + f.material + ' Mat' : ''}` : null,
       f.sources > 0 ? `Sources (OHT/Res): <b>${f.sources}</b>` : null,
@@ -761,18 +766,34 @@
         : null
     ].filter(Boolean);
 
+    const gapInfo = ext.audit.nearGapSummary || { count: 0, minM: 0, maxM: 0, suggestedBridgeM: 0 };
     const missingItems = [
       m.directGl > 0
         ? (isHi ? `<b>${m.directGl.toLocaleString()}</b> नोड्स पर सीधा GL नहीं था` : `<b>${m.directGl.toLocaleString()}</b> nodes lacked direct GL`)
         : (isHi ? 'सभी नोड्स पर सीधा GL मौजूद है' : 'All nodes have direct GL'),
       m.dia > 0 ? (isHi ? `<b>${m.dia.toLocaleString()}</b> पाइप्स पर Dia टेक्स्ट नहीं मिला` : `<b>${m.dia.toLocaleString()}</b> pipes lacked Dia text`) : null,
       m.sourcesMissing ? (isHi ? 'कोई Reservoir / OHT ब्लॉक नहीं मिला' : 'No Reservoir / OHT block found') : null,
-      m.disconnectedComps > 0 ? (isHi ? `<b>${m.disconnectedComps + 1}</b> अलग-अलग सब-नेटवर्क (Disconnected)` : `<b>${m.disconnectedComps + 1}</b> disconnected sub-networks`) : null,
+      m.disconnectedComps > 0 ? (isHi ? `<b>${m.disconnectedComps + 1}</b> अलग-अलग सब-नेटवर्क${gapInfo.count > 0 ? ` (${gapInfo.count} गैप: ${gapInfo.minM}–${gapInfo.maxM}m)` : ''}` : `<b>${m.disconnectedComps + 1}</b> disconnected sub-networks${gapInfo.count > 0 ? ` (${gapInfo.count} gaps: ${gapInfo.minM}–${gapInfo.maxM}m)` : ''}`) : null,
       isHi ? 'Base Demand (L/s) CAD में नहीं होता (डिफ़ॉल्ट लागू)' : 'Base Demand (L/s) not in CAD (default applied)'
     ].filter(Boolean);
 
+    const ilOnlyBanner = ext.audit.isIlOnly ? `
+      <div class="dxf-il-warn">
+        <strong>⚠️ ${isHi ? 'केवल Invert Level (IL) मिला — सड़क का Ground Level (GL) नहीं!' : 'Invert Level (IL) Only — No Road Ground Levels (GL) Found!'}</strong>
+        <div>${isHi
+          ? `इस ड्राइंग में <b>${s.glFromIl.toLocaleString()}</b> नोड्स पर सीवर IL है और केवल <b>${s.glFromDirectText}</b> पर GL। ग्रैविटी सीवर हेतु यह सही है; <b>पेयजल (Water) मोड</b> में सटीक प्रेशर हेतु लोड के बाद Tab ② से <b>📍 GL CSV</b> इम्पोर्ट करें।`
+          : `This drawing has <b>${s.glFromIl.toLocaleString()}</b> sewer IL nodes and only <b>${s.glFromDirectText}</b> GL nodes. Suitable for Gravity Sewer; for accurate <b>Water Supply</b> pressures, import a Spot-Level CSV (<b>📍 GL CSV</b>) in Tab ② after loading.`}</div>
+      </div>` : '';
+
+    const bridgeButtons = m.disconnectedComps > 0 ? `
+      <div class="dxf-heal-actions">
+        ${gapInfo.count > 0 ? `<button type="button" id="dxfSafeBridgeBtn" class="dxf-preset-btn active" style="flex:1">🔗 ${isHi ? `केवल टूटे गैप जोड़ें (${gapInfo.suggestedBridgeM}m)` : `Connect Gaps Only (${gapInfo.suggestedBridgeM}m)`}</button>` : ''}
+        <button type="button" id="dxfQuickRescueBtn" class="dxf-preset-btn rescue" style="flex:1">🚑 ${isHi ? 'पूरा रेस्क्यू मोड' : 'Full Rescue'}</button>
+      </div>` : '';
+
     previewTableBody.innerHTML = `
       <div class="dxf-audit-wrap">
+        ${ilOnlyBanner}
         <div class="dxf-audit-grid">
           <div class="dxf-audit-box found">
             <div class="dxf-audit-box-title">✓ ${t('dxfFoundTitle')}</div>
@@ -781,7 +802,7 @@
           <div class="dxf-audit-box missing">
             <div class="dxf-audit-box-title">⚠ ${t('dxfMissingTitle')}</div>
             <ul>${missingItems.map((x) => `<li>${x}</li>`).join('')}</ul>
-            ${m.disconnectedComps > 0 ? `<button type="button" id="dxfQuickRescueBtn" class="dxf-preset-btn rescue" style="margin-top:6px;width:100%">🚑 ${t('dxfQuickRescue')}</button>` : ''}
+            ${bridgeButtons}
           </div>
         </div>
 
@@ -924,6 +945,15 @@
     bind('fixPipeCustomPrefix', (e) => reapply({ pipeCustomPrefix: e.target.value || 'P-' }));
     bind('fixRenameStart', (e) => reapply({ renameStartNum: Math.max(1, parseInt(e.target.value, 10) || 1) }));
     bind('fixPipeMaterial', (e) => reapply({ defaultMaterialMode: e.target.value || 'auto' }));
+
+    const safeBridgeBtn = previewTableBody.querySelector('#dxfSafeBridgeBtn');
+    if (safeBridgeBtn) {
+      safeBridgeBtn.addEventListener('click', () => {
+        const sug = (ext.audit && ext.audit.nearGapSummary && ext.audit.nearGapSummary.suggestedBridgeM) || 15;
+        islandBridgeInput.value = String(sug);
+        runBuild();
+      });
+    }
 
     const quickRescueBtn = previewTableBody.querySelector('#dxfQuickRescueBtn');
     if (quickRescueBtn) {

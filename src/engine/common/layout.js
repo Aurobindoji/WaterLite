@@ -611,6 +611,197 @@
     (network.spots || []).forEach((s) => { s.x += dx; s.y += dy; });
   }
 
+  /**
+   * Import Survey / DEM Spot-Level CSV (X,Y,GL / Easting,Northing,RL / Point,E,N,Z / Lat,Lon,Elev)
+   * Auto-aligns to DXF worldX/worldY or canvas coordinates, populates network.spots, and updates all node GLs via O(N) spatial-grid IDW.
+   */
+  function importSpotLevelsCSV(network, csvText, opts) {
+    const o = opts || {};
+    const applyToNodes = o.applyToNodes !== false;
+    const rawLines = String(csvText || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+    if (!rawLines.length) return { ok: false, error: 'CSV file is empty.' };
+
+    const splitCols = (line) => (line.includes(',') ? line.split(',') : line.includes(';') ? line.split(';') : line.includes('\t') ? line.split('\t') : line.split(/\s+/)).map((s) => s.trim().replace(/^["']|["']$/g, ''));
+
+    // Detect header column mapping
+    const firstCols = splitCols(rawLines[0]);
+    const hasHeader = firstCols.some((c) => /[a-zA-Z]/.test(c));
+    let idxX = -1, idxY = -1, idxZ = -1, isLatLon = false;
+    if (hasHeader) {
+      firstCols.forEach((c, idx) => {
+        const k = c.toLowerCase();
+        if (idxX < 0 && /^(x|e|easting|east|lon|lng|longitude)$/.test(k)) { idxX = idx; if (/^(lon|lng|longitude)$/.test(k)) isLatLon = true; }
+        else if (idxY < 0 && /^(y|n|northing|north|lat|latitude)$/.test(k)) { idxY = idx; if (/^(lat|latitude)$/.test(k)) isLatLon = true; }
+        else if (idxZ < 0 && /^(z|gl|rl|el|elev|elevation|level|height|ground_?level|spot_?gl|gl_?m)$/.test(k)) idxZ = idx;
+      });
+    }
+
+    const startRow = hasHeader ? 1 : 0;
+    const rawPts = [];
+    for (let i = startRow; i < rawLines.length; i++) {
+      const cols = splitCols(rawLines[i]);
+      if (cols.length < 3) continue;
+      let vx, vy, vz;
+      if (idxX >= 0 && idxY >= 0 && idxZ >= 0) {
+        vx = parseFloat(cols[idxX]); vy = parseFloat(cols[idxY]); vz = parseFloat(cols[idxZ]);
+      } else if (cols.length >= 4 && (Number.isNaN(parseFloat(cols[0])) || (Number.isFinite(parseFloat(cols[1])) && Number.isFinite(parseFloat(cols[2])) && Number.isFinite(parseFloat(cols[3]))))) {
+        // PointID, Easting/X, Northing/Y, GL/Z
+        vx = parseFloat(cols[1]); vy = parseFloat(cols[2]); vz = parseFloat(cols[3]);
+      } else {
+        vx = parseFloat(cols[0]); vy = parseFloat(cols[1]); vz = parseFloat(cols[2]);
+      }
+      if (Number.isFinite(vx) && Number.isFinite(vy) && Number.isFinite(vz)) {
+        rawPts.push({ x: vx, y: vy, gl: vz });
+      }
+    }
+    if (!rawPts.length) return { ok: false, error: 'No valid (X, Y, GL) numeric rows found in CSV.' };
+
+    // Elevation IQR outlier filter (keeps real slopes, drops typo spikes)
+    let pts = rawPts;
+    if (rawPts.length >= 10) {
+      const zs = rawPts.map((p) => p.gl).sort((a, b) => a - b);
+      const q1 = zs[Math.floor(zs.length * 0.25)], q3 = zs[Math.floor(zs.length * 0.75)];
+      const spread = Math.max(q3 - q1, 10);
+      const lo = q1 - 4 * spread, hi = q3 + 4 * spread;
+      const clean = rawPts.filter((p) => p.gl >= lo && p.gl <= hi);
+      if (clean.length >= 3) pts = clean;
+    }
+
+    // Auto-align coordinate system: worldX/worldY (DXF) -> canvas, or geo lat/lon -> canvas, or direct canvas
+    const nodes = (network && network.nodes) || [];
+    let coordMode = 'canvas';
+    let mapPt = (p) => ({ x: p.x, y: p.y, gl: p.gl });
+
+    const wNodes = nodes.filter((n) => Number.isFinite(Number(n.worldX)) && Number.isFinite(Number(n.worldY)));
+    if (!isLatLon && wNodes.length >= 2) {
+      let wMinX = Infinity, wMaxX = -Infinity, wMinY = Infinity, wMaxY = -Infinity;
+      let nRefA = wNodes[0], nRefB = wNodes[1], bestSpan = 0;
+      for (let i = 0; i < wNodes.length; i++) {
+        const n = wNodes[i];
+        if (n.worldX < wMinX) wMinX = n.worldX; if (n.worldX > wMaxX) wMaxX = n.worldX;
+        if (n.worldY < wMinY) wMinY = n.worldY; if (n.worldY > wMaxY) wMaxY = n.worldY;
+        const d = Math.abs(n.worldX - nRefA.worldX) + Math.abs(n.worldY - nRefA.worldY);
+        if (d > bestSpan) { bestSpan = d; nRefB = n; }
+      }
+      const pMedX = pts[Math.floor(pts.length / 2)].x;
+      const pMedY = pts[Math.floor(pts.length / 2)].y;
+      const padX = Math.max(wMaxX - wMinX, 500) * 0.75;
+      const padY = Math.max(wMaxY - wMinY, 500) * 0.75;
+      const matchesWorld = pMedX >= wMinX - padX && pMedX <= wMaxX + padX && pMedY >= wMinY - padY && pMedY <= wMaxY + padY;
+      if (matchesWorld) {
+        const dWx = nRefB.worldX - nRefA.worldX, dWy = nRefB.worldY - nRefA.worldY;
+        const scale = Math.abs(dWx) > Math.abs(dWy)
+          ? (nRefB.x - nRefA.x) / (dWx || 1)
+          : -(nRefB.y - nRefA.y) / (dWy || 1);
+        if (Number.isFinite(scale) && Math.abs(scale) > 1e-9) {
+          coordMode = 'dxf-world';
+          const sx = Math.abs(scale);
+          mapPt = (p) => ({
+            x: Number((nRefA.x + (p.x - nRefA.worldX) * sx).toFixed(2)),
+            y: Number((nRefA.y - (p.y - nRefA.worldY) * sx).toFixed(2)),
+            gl: Number(p.gl.toFixed(3))
+          });
+        }
+      }
+    }
+
+    const gScope = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : null);
+    if (coordMode === 'canvas' && isLatLon && gScope && gScope.WL && gScope.WL.Geo && (network.georef || network.geo)) {
+      const geoObj = network.georef || network.geo;
+      coordMode = 'latlon';
+      mapPt = (p) => {
+        const cp = gScope.WL.Geo.geoToCanvas(p.y, p.x, geoObj);
+        return cp ? { x: Number(cp.x.toFixed(2)), y: Number(cp.y.toFixed(2)), gl: Number(p.gl.toFixed(3)) } : { x: p.x, y: p.y, gl: Number(p.gl.toFixed(3)) };
+      };
+    }
+
+    const mapped = pts.map((p, idx) => Object.assign({ id: `SP_CSV_${Date.now()}_${idx}` }, mapPt(p)));
+    network.spots = Array.isArray(network.spots) ? network.spots.concat(mapped) : mapped.slice();
+
+    let updatedNodes = 0;
+    if (applyToNodes && nodes.length > 0 && mapped.length > 0) {
+      // Build O(N) spatial grid on mapped spots for fast IDW even on 50k-node networks
+      let sMinX = Infinity, sMaxX = -Infinity, sMinY = Infinity, sMaxY = -Infinity;
+      for (let i = 0; i < mapped.length; i++) {
+        if (mapped[i].x < sMinX) sMinX = mapped[i].x; if (mapped[i].x > sMaxX) sMaxX = mapped[i].x;
+        if (mapped[i].y < sMinY) sMinY = mapped[i].y; if (mapped[i].y > sMaxY) sMaxY = mapped[i].y;
+      }
+      const span = Math.max(sMaxX - sMinX, sMaxY - sMinY, 100);
+      const cell = Math.max(20, span / Math.max(8, Math.min(80, Math.sqrt(mapped.length))));
+      const grid = new Map();
+      for (let i = 0; i < mapped.length; i++) {
+        const sp = mapped[i];
+        const k = `${Math.floor(sp.x / cell)},${Math.floor(sp.y / cell)}`;
+        let arr = grid.get(k);
+        if (!arr) { arr = []; grid.set(k, arr); }
+        arr.push(sp);
+      }
+
+      const idwFromList = (nx, ny, list) => {
+        let wSum = 0, vSum = 0;
+        const near = [];
+        for (let i = 0; i < list.length; i++) {
+          const sp = list[i];
+          const d2 = (sp.x - nx) * (sp.x - nx) + (sp.y - ny) * (sp.y - ny);
+          if (d2 < 1e-6) return sp.gl;
+          near.push({ d2, gl: sp.gl });
+        }
+        near.sort((a, b) => a.d2 - b.d2);
+        const topK = near.slice(0, 6);
+        for (let i = 0; i < topK.length; i++) {
+          const w = 1 / topK[i].d2;
+          wSum += w;
+          vSum += w * topK[i].gl;
+        }
+        return wSum > 0 ? Number((vSum / wSum).toFixed(2)) : null;
+      };
+
+      for (let i = 0; i < nodes.length; i++) {
+        const nd = nodes[i];
+        const cx = Math.floor(nd.x / cell), cy = Math.floor(nd.y / cell);
+        let cands = [];
+        for (let ring = 1; ring <= 4 && cands.length < 4; ring++) {
+          cands = [];
+          for (let dx = -ring; dx <= ring; dx++) {
+            for (let dy = -ring; dy <= ring; dy++) {
+              const bucket = grid.get(`${cx + dx},${cy + dy}`);
+              if (bucket) for (let b = 0; b < bucket.length; b++) cands.push(bucket[b]);
+            }
+          }
+        }
+        const gl = cands.length > 0 ? idwFromList(nd.x, nd.y, cands) : (mapped.length <= 400 ? idwFromList(nd.x, nd.y, mapped) : null);
+        if (gl !== null && Number.isFinite(gl)) {
+          const prevGl = Number.isFinite(Number(nd.groundGl)) ? Number(nd.groundGl) : num(nd.elevation, gl);
+          if (nd.type === 'reservoir') {
+            const headOffset = Number.isFinite(Number(nd.head)) ? Math.max(5, Number(nd.head) - prevGl) : 22;
+            nd.groundGl = gl;
+            nd.elevation = gl;
+            nd.head = Number((gl + headOffset).toFixed(2));
+          } else if (nd.type === 'tank') {
+            const stg = Number.isFinite(Number(nd.stagingM)) ? Number(nd.stagingM) : 15;
+            nd.groundGl = gl;
+            nd.stagingM = stg;
+            nd.elevation = Number((gl + stg).toFixed(2));
+          } else {
+            nd.elevation = gl;
+          }
+          nd.glSource = 'spot-csv';
+          updatedNodes++;
+        }
+      }
+    }
+
+    const gls = mapped.map((p) => p.gl);
+    return {
+      ok: true,
+      importedSpots: mapped.length,
+      updatedNodes,
+      coordMode,
+      minGl: Number(Math.min(...gls).toFixed(2)),
+      maxGl: Number(Math.max(...gls).toFixed(2))
+    };
+  }
+
   return {
     crossesBarrier,
     buildLayoutFromRoads,
@@ -620,6 +811,7 @@
     autoRenumberFromSources,
     mergeNodes,
     splitPipe,
-    shiftNetwork
+    shiftNetwork,
+    importSpotLevelsCSV
   };
 });

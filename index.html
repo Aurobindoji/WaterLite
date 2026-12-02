@@ -343,8 +343,8 @@
           <span id="dxfRescueHint" class="dxf-rescue-hint"></span>
         </div>
 
-        <!-- Compact Topology & Attribute Settings -->
-        <div class="dxf-options-grid">
+        <!-- Essential 3 Controls Only (Minimal UI Principle) -->
+        <div class="dxf-options-grid dxf-options-core">
           <label><span data-i18n="dxfScale">स्केल</span>
             <select id="dxfScaleSelect">
               <option value="1">1.0 (Meters)</option>
@@ -354,40 +354,46 @@
               <option value="0.0254">0.0254 (in → m)</option>
             </select>
           </label>
-          <label><span data-i18n="dxfSnapTol">स्नैप दूरी (m)</span>
-            <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="15" value="0.5" />
-          </label>
-          <label><span data-i18n="dxfGapBridge">गैप जोड़ें (m)</span>
-            <input id="dxfGapBridgeInput" type="number" step="0.5" min="0" max="25" value="0" />
-          </label>
-          <label><span data-i18n="dxfIslandBridge">द्वीप जोड़ें (m)</span>
+          <label><span data-i18n="dxfIslandBridge">द्वीप / गैप जोड़ें (m)</span>
             <input id="dxfIslandBridgeInput" type="number" step="1" min="0" max="50" value="0" />
-          </label>
-          <label><span data-i18n="dxfLenMode">लंबाई स्रोत</span>
-            <select id="dxfLenModeSelect">
-              <option value="auto">Auto (Text/Geom)</option>
-              <option value="geom">Geometry Only</option>
-              <option value="text">Prefer Text</option>
-            </select>
           </label>
           <label><span data-i18n="dxfDefaultDia">डिफ़ॉल्ट व्यास (mm)</span>
             <input id="dxfDefDiaInput" type="number" step="10" min="25" value="150" />
           </label>
-          <label><span data-i18n="dxfDefaultDem">डिफ़ॉल्ट माँग (L/s)</span>
-            <input id="dxfDefDemInput" type="number" step="0.05" min="0" value="0.25" />
-          </label>
         </div>
 
-        <div class="dxf-checks-row">
-          <label class="check-pill"><input id="dxfSplitTChk" type="checkbox" checked /><span data-i18n="dxfSplitT">T-जंक्शन ऑटो-स्प्लिट</span></label>
-          <label class="check-pill"><input id="dxfSplitXChk" type="checkbox" /><span data-i18n="dxfSplitX">X-क्रॉसिंग स्प्लिट</span></label>
-          <label class="check-pill"><input id="dxfClipOutChk" type="checkbox" checked /><span data-i18n="dxfClipOut">दूर लीजेंड हटाएं</span></label>
-          <label class="check-pill"><input id="dxfTrimDangleChk" type="checkbox" /><span data-i18n="dxfTrimDangle">छोटे डैंगल हटाएं</span></label>
-          <label class="check-pill"><input id="dxfExplodeBlocksChk" type="checkbox" /><span data-i18n="dxfExplodeBlocks">ब्लॉक एक्सप्लोड</span></label>
-          <label class="check-pill"><input id="dxfFilterBoxesChk" type="checkbox" /><span data-i18n="dxfFilterBoxes">बॉक्स/बिल्डिंग हटाएं</span></label>
-          <label class="check-pill"><input id="dxfMergeFragChk" type="checkbox" /><span data-i18n="dxfMergeFrag">टूटे टुकड़े जोड़ें</span></label>
-          <label class="check-pill"><input id="dxfScanAllTextChk" type="checkbox" checked /><span data-i18n="dxfScanAllText">सभी टेक्स्ट लेयर स्कैन</span></label>
-        </div>
+        <!-- Collapsible Expert CAD Settings (Auto-configured by Standard / Rescue Presets) -->
+        <details id="dxfAdvDetails" class="dxf-adv-details">
+          <summary data-i18n="dxfAdvSettings">⚙️ उन्नत CAD सेटिंग्स (वैकल्पिक)</summary>
+          <div class="dxf-options-grid dxf-options-adv">
+            <label><span data-i18n="dxfSnapTol">स्नैप दूरी (m)</span>
+              <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="15" value="0.5" />
+            </label>
+            <label><span data-i18n="dxfGapBridge">गैप जोड़ें (m)</span>
+              <input id="dxfGapBridgeInput" type="number" step="0.5" min="0" max="25" value="0" />
+            </label>
+            <label><span data-i18n="dxfLenMode">लंबाई स्रोत</span>
+              <select id="dxfLenModeSelect">
+                <option value="auto">Auto (Text/Geom)</option>
+                <option value="geom">Geometry Only</option>
+                <option value="text">Prefer Text</option>
+              </select>
+            </label>
+            <label><span data-i18n="dxfDefaultDem">डिफ़ॉल्ट माँग (L/s)</span>
+              <input id="dxfDefDemInput" type="number" step="0.05" min="0" value="0.25" />
+            </label>
+          </div>
+          <div class="dxf-checks-row">
+            <label class="check-pill"><input id="dxfSplitTChk" type="checkbox" checked /><span data-i18n="dxfSplitT">T-जंक्शन ऑटो-स्प्लिट</span></label>
+            <label class="check-pill"><input id="dxfSplitXChk" type="checkbox" /><span data-i18n="dxfSplitX">X-क्रॉसिंग स्प्लिट</span></label>
+            <label class="check-pill"><input id="dxfClipOutChk" type="checkbox" checked /><span data-i18n="dxfClipOut">दूर लीजेंड हटाएं</span></label>
+            <label class="check-pill"><input id="dxfTrimDangleChk" type="checkbox" /><span data-i18n="dxfTrimDangle">छोटे डैंगल हटाएं</span></label>
+            <label class="check-pill"><input id="dxfExplodeBlocksChk" type="checkbox" /><span data-i18n="dxfExplodeBlocks">ब्लॉक एक्सप्लोड</span></label>
+            <label class="check-pill"><input id="dxfFilterBoxesChk" type="checkbox" /><span data-i18n="dxfFilterBoxes">बॉक्स/बिल्डिंग हटाएं</span></label>
+            <label class="check-pill"><input id="dxfMergeFragChk" type="checkbox" /><span data-i18n="dxfMergeFrag">टूटे टुकड़े जोड़ें</span></label>
+            <label class="check-pill"><input id="dxfScanAllTextChk" type="checkbox" checked /><span data-i18n="dxfScanAllText">सभी टेक्स्ट लेयर स्कैन</span></label>
+          </div>
+        </details>
 
         <div class="modal-footer">
           <button id="dxfCancelBtn1" class="btn-ghost" data-i18n="close">बंद करें</button>
@@ -458,6 +464,7 @@
   <input id="fileInpOpen" type="file" accept=".inp" hidden />
   <input id="fileKmlOpen" type="file" accept=".kml,.kmz" hidden />
   <input id="fileJsonOpen" type="file" accept=".json" hidden />
+  <input id="fileSpotCsvOpen" type="file" accept=".csv,.txt" hidden />
 
   <!-- Modular WaterLite v3.0 Scripts (Zero-Build Dual Runtime: Offline file:// + Tauri v2) -->
   <script src="src/core/spatial.js"></script>

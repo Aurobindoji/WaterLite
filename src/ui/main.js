@@ -511,6 +511,29 @@
       r.readAsText(f);
       ev.target.value = '';
     });
+
+    const spotCsvInp = document.getElementById('fileSpotCsvOpen');
+    if (spotCsvInp) {
+      spotCsvInp.addEventListener('change', (ev) => {
+        const f = ev.target.files && ev.target.files[0]; if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          const st = S();
+          const isHi = st.lang === 'hi';
+          root.WL.UI.withBusy(isHi ? 'स्पॉट-लेवल CSV से GL अपडेट हो रहा है…' : 'Updating node GLs from Spot-Level CSV…', () => {
+            root.WL.State.snapshotNetwork();
+            const res = root.WL.Layout.importSpotLevelsCSV(st.network, String(r.result || ''), { applyToNodes: true });
+            if (!res.ok) { root.WL.UI.toast(res.error || 'CSV import failed'); return; }
+            root.WL.UI.toast(isHi
+              ? `GL CSV लागू: ${res.importedSpots.toLocaleString()} स्पॉट्स → ${res.updatedNodes.toLocaleString()} नोड्स अपडेट (${res.minGl}–${res.maxGl} m)`
+              : `GL CSV applied: ${res.importedSpots.toLocaleString()} spots → ${res.updatedNodes.toLocaleString()} nodes updated (${res.minGl}–${res.maxGl} m)`);
+            fullRefresh(false, { skipSolve: st.viewMode === 'layout' || !st.results });
+          });
+        };
+        r.readAsText(f);
+        ev.target.value = '';
+      });
+    }
   }
 
   function bootstrap() {

@@ -971,9 +971,12 @@
     if (/^(mh|jn|j|n|m|nd|node)[-\s_]\d+([-\s_]\d+)*$/i.test(s)) {
       return { kind: 'nodeLabel', value: s.toUpperCase(), nodeType: 'junction' };
     }
+    if (/(node|mh|outfall)/i.test(lowLayer) && /^o[-\s_]\d+$/i.test(s)) {
+      return { kind: 'nodeLabel', value: s.toUpperCase(), nodeType: 'junction' };
+    }
 
-    // 2. Pipe Label (P-101, CO-9560, PIPE-12)
-    if (/^(p|co|pipe|ln)[-\s_]\d+([-\s_]\d+)*$/i.test(s)) {
+    // 2. Pipe Label (P-101, CO-9560, PIPE-12, Bentley split P-1634(2), CO-1119(1))
+    if (/^(p|co|pipe|ln)[-\s_]\d+([-\s_]\d+)*(\(\d+\))*$/i.test(s)) {
       return { kind: 'pipeLabel', value: s.toUpperCase() };
     }
 
@@ -1011,13 +1014,15 @@
       }
     }
 
-    // 7. Explicit Diameter in mm (D-200.0 mm, 200.0 mm, 1,400.0 mm, Ø150, DN200, DIA=150, 150 Ø)
+    // 7. Explicit Diameter in mm (D-200.0 mm, 200.0 mm, 1,400.0 mm, Ø150, DN200, DIA=150, D-110, D-200, 150 Ø)
     m = /^(?:d|dia|dn|ø)\s*[-=:\s]?\s*(\d[\d,]*(?:\.\d+)?)\s*mm$/i.exec(s)
       || /^(\d[\d,]*(?:\.\d+)?)\s*(?:mm|ø)$/i.exec(s)
-      || /^(?:dn|ø|dia)\s*[-=:\s]?\s*(\d{2,4}(?:\.\d+)?)$/i.exec(s);
+      || /^(?:dn|ø|dia)\s*[-=:\s]?\s*(\d{2,4}(?:\.\d+)?)$/i.exec(s)
+      || /^d\s*[-=:]\s*(\d{2,4})$/i.exec(s);
     if (m) {
       const dia = parseFloat(m[1].replace(/,/g, ''));
-      if (dia >= 15 && dia <= 3500) return { kind: 'dia', value: dia, material: '', roughness: null };
+      const minDia = /^d\s*[-=:]/i.test(s) && !/mm/i.test(s) ? 25 : 15;
+      if (dia >= minDia && dia <= 3500) return { kind: 'dia', value: dia, material: '', roughness: null };
     }
 
     // 8. Slope (250 1/S, 1,000 1/S, 250.00 H:V, 1:250, 0.4%)
@@ -1052,6 +1057,12 @@
         if (val >= -50 && val <= 5000 && Math.abs(val) > 0.01) {
           return { kind: 'spotLevel', value: val };
         }
+      }
+    } else if (/^\d+\.\d{1,4}$/.test(s)) {
+      // Bare decimal RL candidate on single-layer / Layer 0 CAD (e.g., '79.37', '81.325') — promoted only if >=10 form a tight topographic cluster!
+      const val = parseFloat(s);
+      if (val >= 5 && val <= 4500) {
+        return { kind: 'candSpotLevel', value: val };
       }
     }
 
@@ -1230,7 +1241,7 @@
       };
     }
 
-    // 1B. Optional Closed Building Box / Sheet Frame Clutter Filter (for messy single-layer CAD drawings!)
+    // 1B. Optional Closed Building Box / Sheet Frame / Micro-Hatch Clutter Filter (for messy single-layer CAD drawings!)
     if (filterClosedBoxes && rawPolys.length >= 2) {
       let gMinX = Infinity, gMaxX = -Infinity, gMinY = Infinity, gMaxY = -Infinity;
       for (let i = 0; i < rawPolys.length; i++) {
@@ -1243,9 +1254,14 @@
       for (let i = 0; i < rawPolys.length; i++) {
         const poly = rawPolys[i];
         const pts = poly.pts;
+        const perim = polylineLength(pts);
+        // Drop sub-0.25m hatch/stipple/tick micro-lines on messy single-layer CAD drawings
+        if (pts.length === 2 && perim < 0.25) {
+          boxesFiltered++;
+          continue;
+        }
         const isLoop = poly.isClosed || (pts.length >= 4 && dist2D(pts[0], pts[pts.length - 1]) <= Math.max(snapTol, 0.25));
-        if (isLoop && pts.length >= 4 && pts.length <= 6) {
-          const perim = polylineLength(pts);
+        if (isLoop && pts.length >= 4 && pts.length <= 16) {
           // Compute bounding box of closed polygon
           let bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
           for (let j = 0; j < pts.length; j++) {
@@ -1254,8 +1270,8 @@
           }
           const bw = bx1 - bx0, bh = by1 - by0;
           const diag = Math.hypot(bw, bh);
-          // Drop tiny closed 4-corner house/plot/symbol boxes (perim < 65m & compact) OR huge outer title sheet borders (> 82% of entire drawing!)
-          const isSmallHouseBox = perim < 65 && diag < 25 && bw > 0.2 && bh > 0.2;
+          // Drop compact closed house/plot/symbol footprints (perim < 75m & diag < 28m) OR huge outer title sheet borders (> 82% of entire drawing!)
+          const isSmallHouseBox = perim < 75 && diag < 28 && bw > 0.2 && bh > 0.2;
           const isGiantBorderFrame = globalSpan > 100 && diag > globalSpan * 0.82 && pts.length <= 5;
           if (isSmallHouseBox || isGiantBorderFrame) {
             boxesFiltered++;
@@ -1469,13 +1485,17 @@
       }
     }
 
-    // 4B. Smart Dead-End Undershoot Extension / Gap Bridging (snaps broken CAD gaps up to bridgeGapTol!)
+    // 4B. Topology-Safe Dead-End Undershoot Extension / Gap Bridging
+    //     Bridges broken gaps between DIFFERENT components up to bridgeGapTol, AND tiny collinear road undershoots (<= 1.5m),
+    //     while NEVER blindly short-circuiting legitimate cul-de-sac dead-ends into parallel alleys in the same component!
     let gapsBridged = 0;
     if (bridgeGapTol > snapTol && rawPolys.length >= 2 && rawPolys.length <= 50000) {
-      // Count endpoint valence using snapTol grid to identify true dead-end tips (degree = 1)
+      // Count endpoint valence & build polyline Union-Find components using snapTol grid
       const tipGrid = new SpatialGrid(Math.max(snapTol * 2, 1));
       const allTips = [];
+      const ufParent = new Int32Array(rawPolys.length);
       for (let i = 0; i < rawPolys.length; i++) {
+        ufParent[i] = i;
         const pts = rawPolys[i].pts;
         const t0 = { polyIdx: i, end: 0, x: pts[0].x, y: pts[0].y, z: pts[0].z };
         const last = pts[pts.length - 1];
@@ -1483,6 +1503,26 @@
         allTips.push(t0, t1);
         tipGrid.insert(t0.x, t0.y, t0);
         tipGrid.insert(t1.x, t1.y, t1);
+      }
+      const ufFind = (a) => {
+        let r = a;
+        while (ufParent[r] !== r) r = ufParent[r];
+        let c = a;
+        while (c !== r) { const nx = ufParent[c]; ufParent[c] = r; c = nx; }
+        return r;
+      };
+      const ufUnion = (a, b) => {
+        const ra = ufFind(a), rb = ufFind(b);
+        if (ra === rb) return false;
+        ufParent[rb] = ra;
+        return true;
+      };
+      for (let k = 0; k < allTips.length; k++) {
+        const tip = allTips[k];
+        const nearSame = tipGrid.queryRadius(tip.x, tip.y, snapTol);
+        for (let c = 0; c < nearSame.length; c++) {
+          if (nearSame[c].item.polyIdx !== tip.polyIdx) ufUnion(tip.polyIdx, nearSame[c].item.polyIdx);
+        }
       }
 
       // Build segment spatial index for projecting dead-end tips onto nearby pipe interiors
@@ -1497,6 +1537,7 @@
         }
       }
 
+      const maxSameCompUndershoot = Math.min(bridgeGapTol, 1.5);
       const targetPipeSplits = new Map();
       const tipExtensions = []; // defer unshift/push until AFTER targetPipeSplits so segment indices stay exact!
       for (let k = 0; k < allTips.length; k++) {
@@ -1509,12 +1550,29 @@
         }
         if (connected) continue;
 
+        const poly = rawPolys[tip.polyIdx];
+        const adjPt = tip.end === 0 ? poly.pts[1] : poly.pts[poly.pts.length - 2];
+        const tdx = tip.x - adjPt.x, tdy = tip.y - adjPt.y;
+        const tLen = Math.hypot(tdx, tdy) || 1;
+        const dirX = tdx / tLen, dirY = tdy / tLen;
+        const tipComp = ufFind(tip.polyIdx);
+
+        const isAllowedTarget = (targetPolyIdx, tx, ty, dist) => {
+          if (ufFind(targetPolyIdx) !== tipComp) return true; // Bridges two DIFFERENT disconnected components!
+          if (dist > maxSameCompUndershoot) return false;
+          // Inside the same component, allow ONLY collinear road-continuation undershoots (dot >= 0.65 => within ~49° forward cone)
+          const vx = tx - tip.x, vy = ty - tip.y;
+          const vLen = Math.hypot(vx, vy) || 1;
+          return ((vx / vLen) * dirX + (vy / vLen) * dirY) >= 0.65;
+        };
+
         // 1) Prefer snapping directly to another endpoint within bridgeGapTol
         const nearTips = tipGrid.queryRadius(tip.x, tip.y, bridgeGapTol);
         let bestTip = null, bestTipD = Infinity;
         for (let c = 0; c < nearTips.length; c++) {
           const cand = nearTips[c].item;
           if (cand.polyIdx === tip.polyIdx) continue;
+          if (!isAllowedTarget(cand.polyIdx, cand.x, cand.y, nearTips[c].dist)) continue;
           if (nearTips[c].dist < bestTipD) { bestTipD = nearTips[c].dist; bestTip = cand; }
         }
 
@@ -1525,18 +1583,18 @@
           const sg = nearSegs[c].item;
           if (sg.polyIdx === tip.polyIdx) continue;
           const proj = pointOnSegment(tip.x, tip.y, sg.a.x, sg.a.y, sg.b.x, sg.b.y);
-          if (proj.dist <= bridgeGapTol && proj.dist < bestProjD) {
+          if (proj.dist <= bridgeGapTol && proj.dist < bestProjD && isAllowedTarget(sg.polyIdx, proj.x, proj.y, proj.dist)) {
             bestProjD = proj.dist;
             bestProj = { sg, proj };
           }
         }
 
-        const poly = rawPolys[tip.polyIdx];
         const otherEnd = tip.end === 0 ? poly.pts[poly.pts.length - 1] : poly.pts[0];
 
         if (bestTip && (!bestProj || bestTipD <= bestProjD + 0.3)) {
           if (dist2D(bestTip, otherEnd) > snapTol) {
             tipExtensions.push({ poly, end: tip.end, pt: { x: bestTip.x, y: bestTip.y, z: bestTip.z } });
+            ufUnion(tip.polyIdx, bestTip.polyIdx);
             gapsBridged++;
           }
         } else if (bestProj) {
@@ -1549,6 +1607,7 @@
               if (!targetPipeSplits.has(bestProj.sg.polyIdx)) targetPipeSplits.set(bestProj.sg.polyIdx, []);
               targetPipeSplits.get(bestProj.sg.polyIdx).push({ segIdx: bestProj.sg.segIdx, t: bestProj.proj.t, x: px, y: py, z: pz });
             }
+            ufUnion(tip.polyIdx, bestProj.sg.polyIdx);
             gapsBridged++;
           }
         }
@@ -1715,10 +1774,10 @@
       }
     }
 
-    // 5C. Optional Nearby Disconnected Island Auto-Bridging (unites nearby broken sub-networks via MST bridges!)
+    // 5C. Component-Only MST Gap & Island Auto-Bridging (Node-to-Node + T-Snap onto other-component pipe interiors!)
+    //     Strictly connects DIFFERENT components in shortest-first Kruskal order — zero spurious loops or long chords!
     let islandsBridged = 0;
     if (bridgeComponentsDist > 0 && links.length > 0 && nodes.length <= 50000) {
-      // Find connected components via Union-Find
       const parent = new Map();
       nodes.forEach((n) => parent.set(n.id, n.id));
       const find = (x) => {
@@ -1743,47 +1802,161 @@
       const bGrid = new SpatialGrid(Math.max(bridgeComponentsDist, 5));
       actNodes.forEach((n) => bGrid.insert(n.x, n.y, n));
 
-      // Iteratively gather & bridge closest inter-component pairs within bridgeComponentsDist (up to 3 passes for chains)
+      // Iteratively gather & bridge closest inter-component pairs (both node-to-node & T-snap onto pipe interior)
       for (let pass = 0; pass < 3; pass++) {
+        // Index link segments for cross-component T-snap (catches dead-ends stopping short of a long main road!)
+        const segCell = Math.max(bridgeComponentsDist, 8);
+        const lSegGrid = new SpatialGrid(segCell);
+        for (let li = 0; li < links.length; li++) {
+          const lk = links[li];
+          const pts = lk.pts;
+          for (let s = 0; s < pts.length - 1; s++) {
+            const a = pts[s], b = pts[s + 1];
+            const sl = dist2D(a, b);
+            const steps = Math.max(1, Math.min(20, Math.ceil(sl / segCell)));
+            for (let k = 0; k <= steps; k++) {
+              const f = k / steps;
+              lSegGrid.insert(a.x + f * (b.x - a.x), a.y + f * (b.y - a.y), { linkIdx: li, segIdx: s, a, b });
+            }
+          }
+        }
+
         const candBridges = [];
         for (let i = 0; i < actNodes.length; i++) {
           const u = actNodes[i];
           const ru = find(u.id);
+          // 1) Nearest node in another component
           const hits = bGrid.queryRadius(u.x, u.y, bridgeComponentsDist);
-          let bestV = null, bestD = Infinity;
+          let bestNodeCand = null, bestNodeD = Infinity;
           for (let h = 0; h < hits.length; h++) {
             const v = hits[h].item;
-            if (v.id === u.id) continue;
-            if (find(v.id) === ru) continue;
-            if (hits[h].dist < bestD) { bestD = hits[h].dist; bestV = v; }
+            if (v.id === u.id || find(v.id) === ru) continue;
+            if (hits[h].dist < bestNodeD) { bestNodeD = hits[h].dist; bestNodeCand = v; }
           }
-          if (bestV && bestD > 1e-4) {
-            candBridges.push({ u, v: bestV, dist: bestD });
+          if (bestNodeCand && bestNodeD > 1e-4) {
+            candBridges.push({ kind: 'node', u, v: bestNodeCand, dist: bestNodeD });
+          }
+
+          // 2) Nearest pipe interior in another component (T-snap)
+          const sHits = lSegGrid.queryRadius(u.x, u.y, bridgeComponentsDist * 1.35);
+          let bestTCand = null, bestTD = bestNodeD - 0.25; // Only beat node-to-node if genuinely closer!
+          for (let h = 0; h < sHits.length; h++) {
+            const sg = sHits[h].item;
+            const lk = links[sg.linkIdx];
+            if (!lk || find(lk.from) === ru) continue;
+            const proj = pointOnSegment(u.x, u.y, sg.a.x, sg.a.y, sg.b.x, sg.b.y);
+            const sl = dist2D(sg.a, sg.b);
+            if (proj.dist <= bridgeComponentsDist && proj.dist < bestTD && proj.t * sl > 0.5 && (1 - proj.t) * sl > 0.5) {
+              bestTD = proj.dist;
+              bestTCand = { linkIdx: sg.linkIdx, segIdx: sg.segIdx, x: proj.x, y: proj.y, z: (sg.a.z || 0) + proj.t * ((sg.b.z || 0) - (sg.a.z || 0)) };
+            }
+          }
+          if (bestTCand && bestTD > 1e-4) {
+            candBridges.push({ kind: 'tsnap', u, target: bestTCand, dist: bestTD });
           }
         }
+
         if (candBridges.length === 0) break;
         candBridges.sort((a, b) => a.dist - b.dist);
+        const splitLinkSet = new Set();
         let bridgedPass = 0;
         for (let i = 0; i < candBridges.length; i++) {
           const cb = candBridges[i];
-          if (union(cb.u.id, cb.v.id)) {
-            const pts = [{ x: cb.u.x, y: cb.u.y, z: cb.u.z || 0 }, { x: cb.v.x, y: cb.v.y, z: cb.v.z || 0 }];
+          if (cb.kind === 'node') {
+            if (union(cb.u.id, cb.v.id)) {
+              const pts = [{ x: cb.u.x, y: cb.u.y, z: cb.u.z || 0 }, { x: cb.v.x, y: cb.v.y, z: cb.v.z || 0 }];
+              links.push({
+                id: `P${links.length + 1}`,
+                label: '',
+                type: 'pipe',
+                from: cb.u.id,
+                to: cb.v.id,
+                layer: 'WL_BRIDGED',
+                color: 256,
+                pts,
+                mid: polylineMidpoint(pts),
+                geomLength: cb.dist,
+                textLength: null,
+                length: cb.dist,
+                diameter: null,
+                material: '',
+                roughness: defaultRoughness,
+                slope: '',
+                status: 'open',
+                _bridged: true
+              });
+              islandsBridged++;
+              bridgedPass++;
+            }
+          } else if (cb.kind === 'tsnap') {
+            const lk = links[cb.target.linkIdx];
+            if (!lk || splitLinkSet.has(lk.id)) continue;
+            if (find(cb.u.id) === find(lk.from)) continue;
+            // Create new T-junction on lk, split lk into 2, and bridge u -> tNode
+            const tId = `N${nodes.length + 1}`;
+            const tNode = {
+              id: tId, label: '', type: 'junction',
+              x: cb.target.x, y: cb.target.y,
+              z: Math.abs(cb.target.z) > 1e-4 ? cb.target.z : null,
+              hasZ: Math.abs(cb.target.z) > 1e-4,
+              gl: null, il: null, depth: null, glSource: 'none', degree: 0, demand: defaultDemand
+            };
+            nodes.push(tNode);
+            actNodes.push(tNode);
+            parent.set(tId, find(lk.from));
+            bGrid.insert(tNode.x, tNode.y, tNode);
+            union(cb.u.id, tId);
+            splitLinkSet.add(lk.id);
+
+            const tPt = { x: tNode.x, y: tNode.y, z: cb.target.z || 0 };
+            const pts1 = lk.pts.slice(0, cb.target.segIdx + 1).concat([tPt]);
+            const pts2 = [tPt].concat(lk.pts.slice(cb.target.segIdx + 1));
+            const len1 = Math.max(0.5, polylineLength(pts1));
+            const len2 = Math.max(0.5, polylineLength(pts2));
+            const origTo = lk.to;
+            lk.to = tId;
+            lk.pts = pts1;
+            lk.geomLength = len1;
+            lk.length = len1;
+            lk.mid = polylineMidpoint(pts1);
+
+            links.push({
+              id: `P${links.length + 1}`,
+              label: lk.label ? `${lk.label}b` : '',
+              type: 'pipe',
+              from: tId,
+              to: origTo,
+              layer: lk.layer,
+              color: lk.color,
+              pts: pts2,
+              mid: polylineMidpoint(pts2),
+              geomLength: len2,
+              textLength: null,
+              length: len2,
+              diameter: lk.diameter,
+              material: lk.material,
+              roughness: lk.roughness,
+              slope: lk.slope,
+              status: 'open'
+            });
+
+            const bPts = [{ x: cb.u.x, y: cb.u.y, z: cb.u.z || 0 }, tPt];
             links.push({
               id: `P${links.length + 1}`,
               label: '',
               type: 'pipe',
               from: cb.u.id,
-              to: cb.v.id,
+              to: tId,
               layer: 'WL_BRIDGED',
               color: 256,
-              pts,
-              mid: polylineMidpoint(pts),
+              pts: bPts,
+              mid: polylineMidpoint(bPts),
               geomLength: cb.dist,
               textLength: null,
               length: cb.dist,
-              diameter: null,
-              material: '',
-              roughness: defaultRoughness,
+              diameter: lk.diameter,
+              material: lk.material,
+              roughness: lk.roughness || defaultRoughness,
               slope: '',
               status: 'open',
               _bridged: true
@@ -1857,19 +2030,25 @@
         continue;
       }
 
-      // Collect 3D survey points for IDW elevation interpolation
-      if (Math.abs(sz) > 1e-4 && (levelLayers.has(pt.layer) || nodeLayers.has(pt.layer) || pipeLayers.has(pt.layer))) {
+      // Collect 3D survey POINT entities (NOT arbitrary INSERT CAD symbols whose Z can be random like 44m/273m!) for IDW elevation interpolation
+      if (pt.kind === 'POINT' && Math.abs(sz) > 1e-4 && (levelLayers.has(pt.layer) || nodeLayers.has(pt.layer) || pipeLayers.has(pt.layer))) {
         spotPoints.push({ x: sx, y: sy, z: sz });
       }
 
-      // Match node blocks (RESERVOIR / TANK / MH / TRIANGLE) to nearest network node
-      if (nodeLayers.has(pt.layer) || /(reservoir|oht|elsr|tank|two_concentric|filled_circle|triangle)/i.test(blkLow)) {
-        const hit = finalNodeGrid.nearest(sx, sy, Math.max(snapTol * 3, 2.5));
+      // Match node blocks (RESERVOIR / OHT / ELSR / TANK / MH / TRIANGLE) to nearest network node
+      const layerLow = (pt.layer || '').toLowerCase();
+      const isResBlk = /reservoir/i.test(blkLow) || (pt.kind === 'INSERT' && /^(reservoir|wtp|cwr|sump|ips|headwork|source)/i.test(layerLow));
+      const isTankBlk = /(oht|elsr|esr|ohsr|tank)/i.test(blkLow) || (pt.kind === 'INSERT' && /^(oht|elsr|esr|ohsr|tank)/i.test(layerLow));
+      const isSrcSymbol = isResBlk || isTankBlk;
+
+      if (isSrcSymbol || nodeLayers.has(pt.layer) || /(two_concentric|filled_circle|triangle)/i.test(blkLow)) {
+        const searchR = isSrcSymbol ? Math.max(snapTol * 4, 15) : Math.max(snapTol * 3, 2.5);
+        const hit = finalNodeGrid.nearest(sx, sy, searchR);
         if (hit) {
           const nd = hit.item;
-          if (/reservoir/i.test(blkLow)) nd.type = 'reservoir';
-          else if (/(oht|elsr|tank)/i.test(blkLow)) nd.type = 'tank';
-          if (Math.abs(sz) > 1e-4 && !nd.hasZ) {
+          if (isResBlk) nd.type = 'reservoir';
+          else if (isTankBlk) nd.type = 'tank';
+          if (!isSrcSymbol && pt.kind !== 'INSERT' && Math.abs(sz) > 1e-4 && !nd.hasZ) {
             nd.z = sz;
             nd.hasZ = true;
           }
@@ -1894,6 +2073,7 @@
     const nodeAttrs = [];
     const pipeAnchors = [];
     const pipeAttrs = [];
+    const candSpotPoints = [];
 
     for (let i = 0; i < srcTexts.length; i++) {
       const tx = srcTexts[i];
@@ -1914,6 +2094,8 @@
 
         if (parsedTok.kind === 'spotLevel') {
           spotPoints.push({ x: sx, y: sy, z: parsedTok.value });
+        } else if (parsedTok.kind === 'candSpotLevel') {
+          candSpotPoints.push({ x: sx, y: sy, z: parsedTok.value });
         } else if (parsedTok.kind === 'nodeLabel') {
           nodeAnchors.push({ x: sx, y: sy, layer: tx.layer, rot, label: parsedTok.value, nodeType: parsedTok.nodeType });
         } else if (parsedTok.kind === 'gl' || parsedTok.kind === 'il' || parsedTok.kind === 'depth') {
@@ -2174,7 +2356,77 @@
       }
     }
 
-    // 8. Precompute raw IDW spot-level estimates and preserve raw CAD observations for interactive Finalize
+    // 8. Promote tight single-layer decimal RL clusters & run Outlier-Proof Elevation Sanitizer
+    let candSpotRecovered = 0;
+    if (candSpotPoints.length >= 10) {
+      const cVals = candSpotPoints.map((p) => p.z).sort((a, b) => a - b);
+      const cQ1 = cVals[Math.floor(cVals.length * 0.25)];
+      const cQ3 = cVals[Math.floor(cVals.length * 0.75)];
+      const cIqr = cQ3 - cQ1;
+      // Topographic RL cluster check: tight spread (IQR <= 25m) and realistic elevation range
+      if (cIqr <= 25 && cQ1 >= 5) {
+        const cSpread = Math.max(cIqr, 6.0);
+        const cLo = cQ1 - 2.5 * cSpread;
+        const cHi = cQ3 + 2.5 * cSpread;
+        for (let i = 0; i < candSpotPoints.length; i++) {
+          const cp = candSpotPoints[i];
+          if (cp.z >= cLo && cp.z <= cHi) {
+            spotPoints.push(cp);
+            candSpotRecovered++;
+          }
+        }
+      }
+    }
+
+    // Outlier-Proof Elevation Sanitizer:
+    // Rejects CAD near-zero 3D-Z drift (e.g. 0.003m, 0.007m, -0.52m when town GL is ~75m) and extreme spikes/sinkholes (e.g. 423.9m or stray title-block G.L=100.00)
+    let glOutliersRejected = 0;
+    const refPool = [];
+    for (let i = 0; i < activeNodes.length; i++) {
+      if (activeNodes[i].gl !== null && Number.isFinite(activeNodes[i].gl)) refPool.push(activeNodes[i].gl);
+    }
+    for (let i = 0; i < spotPoints.length; i++) {
+      if (Number.isFinite(spotPoints[i].z) && Math.abs(spotPoints[i].z) >= 1.0) refPool.push(spotPoints[i].z);
+    }
+    if (refPool.length < 10) {
+      for (let i = 0; i < activeNodes.length; i++) {
+        const n = activeNodes[i];
+        if (n.hasZ && n.z !== null && Math.abs(n.z) >= 1.0) refPool.push(n.z);
+      }
+    }
+    let hasElevFence = false;
+    let elevLo = -Infinity, elevHi = Infinity, glTxtLo = -Infinity, glTxtHi = Infinity, elevMed = 0, rejectNearZeroZ = false;
+    if (refPool.length >= 10) {
+      refPool.sort((a, b) => a - b);
+      const q1 = refPool[Math.floor(refPool.length * 0.25)];
+      const med = refPool[Math.floor(refPool.length * 0.50)];
+      const q3 = refPool[Math.floor(refPool.length * 0.75)];
+      const iqr = Math.max(0, q3 - q1);
+      const spread = Math.max(iqr, 8.0);
+      elevLo = q1 - 3.0 * spread;
+      elevHi = q3 + 3.0 * spread;
+      const txtSpread = Math.max(iqr, 10.0);
+      glTxtLo = q1 - 4.0 * txtSpread;
+      glTxtHi = q3 + 4.0 * txtSpread;
+      elevMed = med;
+      rejectNearZeroZ = Math.abs(med) > 5.0;
+      hasElevFence = true;
+    }
+
+    const cleanSpotPoints = [];
+    for (let i = 0; i < spotPoints.length; i++) {
+      const sp = spotPoints[i];
+      if (!Number.isFinite(sp.z)) continue;
+      if (hasElevFence && ((rejectNearZeroZ && Math.abs(sp.z) < 1.0) || sp.z < elevLo || sp.z > elevHi)) {
+        glOutliersRejected++;
+        continue;
+      }
+      cleanSpotPoints.push(sp);
+    }
+    spotPoints.length = 0;
+    for (let i = 0; i < cleanSpotPoints.length; i++) spotPoints.push(cleanSpotPoints[i]);
+
+    // Precompute raw IDW spot-level estimates and preserve raw CAD observations for interactive Finalize
     const spotGrid = spotPoints.length > 0 ? new SpatialGrid(25) : null;
     if (spotGrid) {
       for (let i = 0; i < spotPoints.length; i++) {
@@ -2188,16 +2440,35 @@
     let labelAutoCount = 0;
     const knownGlValues = [];
 
+    const rawTextGlCountPre = activeNodes.reduce((acc, n) => acc + (n.gl !== null ? 1 : 0), 0);
+
     activeNodes.forEach((nd, idx) => {
       if (!nd.label) {
         nd.label = nd.type === 'reservoir' ? `R-${idx + 1}` : nd.type === 'tank' ? `T-${idx + 1}` : `J-${idx + 1}`;
         labelAutoCount++;
       }
 
+      // Sanitize raw GL & raw 3D Z against outlier fence (also catches stray title-block example 'G.L=100.00' when spot levels define real terrain!)
+      let rawGlVal = nd.gl;
+      if (rawGlVal !== null && hasElevFence) {
+        const isLegendPlaceholder = rawTextGlCountPre < 5 && spotPoints.length >= 10 && Math.abs(rawGlVal - elevMed) > 12;
+        if (isLegendPlaceholder || (rawTextGlCountPre >= 20 && ((rejectNearZeroZ && Math.abs(rawGlVal) < 1.0) || rawGlVal < glTxtLo || rawGlVal > glTxtHi))) {
+          rawGlVal = null;
+          glOutliersRejected++;
+        }
+      }
+      let rawZVal = nd.hasZ && nd.z !== null ? Number(nd.z.toFixed(3)) : null;
+      if (rawZVal !== null && hasElevFence) {
+        if ((rejectNearZeroZ && Math.abs(rawZVal) < 1.0) || rawZVal < elevLo || rawZVal > elevHi) {
+          rawZVal = null;
+          glOutliersRejected++;
+        }
+      }
+
       // Snapshot raw CAD observations before any interpolation/fallback
-      nd._rawGl = nd.gl;
-      nd._rawGlSrc = nd.gl !== null ? nd.glSource : null;
-      nd._rawZ = nd.hasZ && nd.z !== null ? Number(nd.z.toFixed(3)) : null;
+      nd._rawGl = rawGlVal;
+      nd._rawGlSrc = rawGlVal !== null ? nd.glSource : null;
+      nd._rawZ = rawZVal;
       nd._rawIl = nd.il;
       nd._rawDepth = nd.depth;
       nd._rawType = nd.type;
@@ -2236,9 +2507,9 @@
       delete nd._labelDist; delete nd._glDist; delete nd._ilDist; delete nd._depthDist;
     });
 
-    // Smart default elevation = median of known elevations in this drawing (fallback to options.defaultElevation)
+    // Smart default elevation = median of known elevations in this drawing (prefer spotPoints if direct GLs are < 5)
     let smartDefaultGl = defaultElevation;
-    if (knownGlValues.length > 0) {
+    if (knownGlValues.length >= 5 || (knownGlValues.length > 0 && spotPoints.length < 5)) {
       knownGlValues.sort((a, b) => a - b);
       smartDefaultGl = Number(knownGlValues[Math.floor(knownGlValues.length / 2)].toFixed(2));
     } else if (spotPoints.length > 0) {
@@ -2319,6 +2590,35 @@
     activeNodes.forEach((n) => { n.component = nodeCompMap.get(n.id) || 1; });
     links.forEach((l) => { l.component = nodeCompMap.get(l.from) || 1; });
 
+    // O(N) inter-component gap audit (up to 50m) so Step 2 can recommend exact 1-click safe gap bridging!
+    const nearGapSummary = { count: 0, minM: 0, maxM: 0, suggestedBridgeM: 0 };
+    if (components.length > 1 && activeNodes.length <= 50000) {
+      const gapMaxM = 50;
+      const gGrid = new SpatialGrid(gapMaxM);
+      for (let i = 0; i < activeNodes.length; i++) gGrid.insert(activeNodes[i].x, activeNodes[i].y, activeNodes[i]);
+      const pairBest = new Map();
+      for (let i = 0; i < activeNodes.length; i++) {
+        const u = activeNodes[i];
+        const cu = u.component;
+        const hits = gGrid.queryRadius(u.x, u.y, gapMaxM);
+        for (let h = 0; h < hits.length; h++) {
+          const v = hits[h].item;
+          if (v.component <= cu) continue;
+          const pk = `${cu}|${v.component}`;
+          const prev = pairBest.get(pk);
+          if (prev === undefined || hits[h].dist < prev) pairBest.set(pk, hits[h].dist);
+        }
+      }
+      if (pairBest.size > 0) {
+        const dists = Array.from(pairBest.values()).sort((a, b) => a - b);
+        const p90 = dists[Math.min(dists.length - 1, Math.floor(dists.length * 0.9))];
+        nearGapSummary.count = dists.length;
+        nearGapSummary.minM = Number(dists[0].toFixed(1));
+        nearGapSummary.maxM = Number(dists[dists.length - 1].toFixed(1));
+        nearGapSummary.suggestedBridgeM = Math.min(50, Math.max(5, Math.ceil(p90 + 2)));
+      }
+    }
+
     // Compute world bounding box
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     activeNodes.forEach((n) => {
@@ -2391,6 +2691,9 @@
         islandsBridged,
         fragmentsMerged,
         layerDiaMatched,
+        glOutliersRejected,
+        candSpotRecovered,
+        nearGapSummary,
         smartDefaultGl,
         defaultDia
       },
@@ -2637,6 +2940,8 @@
       islandsBridged: meta.islandsBridged || 0,
       fragmentsMerged: meta.fragmentsMerged || 0,
       layerDiaMatched: meta.layerDiaMatched || 0,
+      glOutliersRejected: meta.glOutliersRejected || 0,
+      candSpotRecovered: meta.candSpotRecovered || 0,
       glFromText: glFromText + glFromIl,
       glFromDirectText: glFromText,
       glFromZ,
@@ -2646,6 +2951,7 @@
       glFromDefault,
       glMissing,
       ilCount: meta.ilRawCount,
+      isIlOnly: glFromIl > 0 && (glFromText + glFromZ + glFromIdw) < nodes.length * 0.15,
       diaMatched: meta.diaMatched,
       materialMatched: meta.materialMatched,
       slopeMatched: meta.slopeMatched,
@@ -2666,6 +2972,10 @@
     // Build structured 3-part Audit Report: Found / Missing / Recommended Fixes
     extracted.audit = {
       healthScore: extracted.stats.healthScore,
+      isIlOnly: extracted.stats.isIlOnly,
+      glOutliersRejected: meta.glOutliersRejected || 0,
+      candSpotRecovered: meta.candSpotRecovered || 0,
+      nearGapSummary: meta.nearGapSummary || { count: 0, minM: 0, maxM: 0, suggestedBridgeM: 0 },
       found: {
         nodes: nodes.length,
         links: links.length,
@@ -2673,6 +2983,8 @@
         directGl: meta.directGlCount,
         zElev: meta.directZCount,
         spotLevels: meta.spotPointsCount,
+        candSpotRecovered: meta.candSpotRecovered || 0,
+        glOutliersRejected: meta.glOutliersRejected || 0,
         il: meta.ilRawCount,
         dia: meta.diaMatched,
         layerDia: meta.layerDiaMatched || 0,
@@ -2702,6 +3014,12 @@
     };
 
     const qaWarnings = [];
+    if (extracted.stats.isIlOnly) {
+      qaWarnings.push(`IL-only sewer drawing detected (${glFromIl} IL nodes, ${glFromText} GL nodes) — for Water Supply mode, import road Spot-Level CSV in Tab ②.`);
+    }
+    if ((meta.glOutliersRejected || 0) > 0) {
+      qaWarnings.push(`Sanitized ${meta.glOutliersRejected} bogus near-zero 3D-Z / extreme elevation outlier(s).`);
+    }
     if (extracted.components.length > 1) {
       qaWarnings.push(`${extracted.components.length} disconnected sub-networks (largest: #1 with ${extracted.components[0].nodeCount} nodes, ${extracted.components[0].linkCount} pipes).`);
     }
@@ -2777,15 +3095,22 @@
     const hasSource = selNodes.some((n) => n.type === 'reservoir' || n.type === 'tank');
     let highestNodeId = null;
     if (!hasSource && autoAssignSource && selNodes.length > 0) {
+      // Pick highest-elevation node INSIDE the largest connected component (#1), preferring street junctions (degree >= 2)
+      const mainPool = compFilter > 0 ? selNodes : selNodes.filter((n) => n.component === 1);
+      const pool = mainPool.length > 0 ? mainPool : selNodes;
+      const junctionPool = pool.filter((n) => (n.degree || 0) >= 2);
+      const candPool = junctionPool.length > 0 ? junctionPool : pool;
       let maxGl = -Infinity;
-      selNodes.forEach((n) => {
-        if ((n.gl ?? 0) > maxGl) { maxGl = n.gl ?? 0; highestNodeId = n.id; }
+      candPool.forEach((n) => {
+        if ((n.gl ?? -Infinity) > maxGl) { maxGl = n.gl ?? -Infinity; highestNodeId = n.id; }
       });
+      if (!highestNodeId) highestNodeId = pool[0].id;
     }
 
     const wlNodes = selNodes.map((n) => {
       let type = n.type;
-      if (n.id === highestNodeId) type = 'reservoir';
+      const isAutoSrc = n.id === highestNodeId;
+      if (isAutoSrc) type = 'reservoir';
       const fallbackElev = Number(extracted.finalizeChoices?.defaultGlValue ?? 100);
       const effGl = n.gl !== null ? n.gl : fallbackElev;
       const base = {
@@ -2802,9 +3127,13 @@
         glSource: n.glSource
       };
       if (type === 'reservoir') {
+        base.groundGl = Number(effGl.toFixed(2));
         base.head = Number((effGl + 22).toFixed(2));
+        if (isAutoSrc) base.isAutoSource = true;
       } else if (type === 'tank') {
         // Overhead tank staging height (+15m above GL)
+        base.groundGl = Number(effGl.toFixed(2));
+        base.stagingM = 15;
         base.elevation = Number((effGl + 15).toFixed(2));
         base.initialLevel = 6;
         base.minLevel = 1;

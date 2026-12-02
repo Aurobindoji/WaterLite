@@ -1343,3 +1343,19 @@ body[data-theme="dark"] #dxfModal .dxf-layer-hidden-tag {
   display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-muted);
 }
 #dxfModal .inline-control select { flex: 1; }
+#dxfModal .dxf-options-grid.dxf-options-core { grid-template-columns: repeat(3, 1fr); }
+#dxfModal .dxf-options-grid.dxf-options-adv { grid-template-columns: repeat(4, 1fr); margin-top: 6px; border: none; padding: 0; background: transparent; }
+#dxfModal .dxf-adv-details {
+  border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px;
+  background: var(--surface-2); font-size: 11.5px; color: var(--text-muted);
+}
+#dxfModal .dxf-adv-details summary { cursor: pointer; font-weight: 600; color: var(--text); user-select: none; }
+#dxfModal .dxf-adv-details .dxf-checks-row { margin-top: 6px; border: none; padding: 4px 0 2px; background: transparent; }
+#dxfModal .dxf-il-warn {
+  background: #fff7ed; border: 1px solid #fb923c; color: #9a3412;
+  border-radius: 7px; padding: 8px 10px; font-size: 11.5px; line-height: 1.45;
+}
+body[data-theme="dark"] #dxfModal .dxf-il-warn {
+  background: rgba(234, 88, 12, 0.18); border-color: #f97316; color: #fed7aa;
+}
+#dxfModal .dxf-heal-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
