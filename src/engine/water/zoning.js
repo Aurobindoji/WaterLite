@@ -75,8 +75,12 @@
    */
   function runWaterZoning(network, opts) {
     const o = opts || {};
-    const nodes = (network && network.nodes) || [];
-    const links = (network && network.links) || [];
+    const allNodes = (network && network.nodes) || [];
+    const allLinks = (network && network.links) || [];
+    // Ignore stale Proposed (isSuggested) OHTs & their feeder connectors from any previous zoning run!
+    const staleSuggestedIds = new Set(allNodes.filter((n) => n.isSuggested).map((n) => n.id));
+    const nodes = staleSuggestedIds.size ? allNodes.filter((n) => !staleSuggestedIds.has(n.id)) : allNodes;
+    const links = staleSuggestedIds.size ? allLinks.filter((l) => !staleSuggestedIds.has(l.from) && !staleSuggestedIds.has(l.to)) : allLinks;
     const junctions = nodes.filter((n) => n.type === 'junction');
     const sources = nodes.filter((n) => n.type !== 'junction');
     if (!junctions.length) return { ok: false, error: 'No junctions in network.' };
@@ -1004,7 +1008,13 @@
     if (!network || !plan || !plan.ok) return;
     const zColor = new Map(plan.zones.map((z) => [z.zoneId, z.color]));
 
-    // 1. Reopen any previously auto-closed OZ boundary isolation valves before applying fresh zoning
+    // 1. Always remove any stale Proposed (isSuggested) OHTs & their feeder links from previous zoning runs,
+    //    and reopen any previously auto-closed OZ boundary isolation valves before applying fresh zoning!
+    const staleIds = new Set((network.nodes || []).filter((n) => n.isSuggested).map((n) => n.id));
+    if (staleIds.size) {
+      network.nodes = network.nodes.filter((n) => !staleIds.has(n.id));
+      network.links = (network.links || []).filter((l) => !staleIds.has(l.from) && !staleIds.has(l.to));
+    }
     (network.links || []).forEach((l) => {
       if (l._autoOzValve) {
         l.status = 'open';
@@ -1024,13 +1034,8 @@
       if (z1) { l.zone = z1; l.zoneColor = zColor.get(z1); }
     });
 
-    // 2. Place Proposed OHTs (replacing stale suggested OHTs if re-placed) with flow-sized twin feeder outlets!
+    // 2. Place Proposed OHTs with flow-sized twin feeder outlets!
     if (placeSuggestedOhts && Array.isArray(plan.suggestedOhts)) {
-      const staleIds = new Set(network.nodes.filter((n) => n.isSuggested).map((n) => n.id));
-      if (staleIds.size) {
-        network.nodes = network.nodes.filter((n) => !staleIds.has(n.id));
-        network.links = network.links.filter((l) => !staleIds.has(l.from) && !staleIds.has(l.to));
-      }
       const junctions = network.nodes.filter((n) => n.type === 'junction');
       const feederDias = [250, 300, 350, 400, 450, 500, 600];
       plan.suggestedOhts.forEach((so) => {

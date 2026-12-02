@@ -464,6 +464,14 @@ assert(dPf.results.summary.minPressure >= 19.0, `PRV-free contour design must ac
 assert(dPf.results.summary.maxPressure <= 28.0, `PRV-free contour design must achieve Max P <= 28m (got ${dPf.results.summary.maxPressure.toFixed(2)}m)`);
 assert(dPf.results.summary.maxVelocity <= 3.0, `PRV-free contour design must achieve Max V <= 3.0 m/s (got ${dPf.results.summary.maxVelocity.toFixed(2)} m/s)`);
 assert.strictEqual(dPf.allPass, true, 'PRV-free 18m-slope network MUST achieve ALL PASS without a single PRV!');
-console.log(`  [PASS] Test 18: PRV-Free 18m-Slope Design (${wzPf.zoneCount} Contour OZs, ${closedOzCount} isolated OZ valves, MinP=${dPf.results.summary.minPressure.toFixed(2)}m, MaxP=${dPf.results.summary.maxPressure.toFixed(2)}m, MaxV=${dPf.results.summary.maxVelocity.toFixed(2)}m/s, 0 PRVs — ALL PASS!)`);
+// Re-running Zoning with targetZones=1 MUST cleanly remove all previous Proposed (isSuggested) OHTs & reopen cross-OZ valves!
+const wzRe1 = WaterZoning.runWaterZoning(prvFreeNet, Object.assign({}, State.defaultWaterCriteria(), {
+  totalPop: 36000, targetZones: 1, zoningMode: 'standard'
+}));
+assert.strictEqual(wzRe1.zoneCount, 1, `Re-zoning with Target OZ=1 must yield 1 OZ (got ${wzRe1.zoneCount})`);
+WaterZoning.applyZoningToNetwork(prvFreeNet, wzRe1, false);
+assert.strictEqual(prvFreeNet.nodes.filter((n) => n.isSuggested).length, 0, 'Re-zoning MUST clear all stale Proposed OHTs from previous run');
+assert.strictEqual(prvFreeNet.links.filter((l) => l._autoOzValve).length, 0, 'Re-zoning MUST reopen all previous auto-closed OZ boundary valves');
+console.log(`  [PASS] Test 18: PRV-Free 18m-Slope Design (${wzPf.zoneCount} Contour OZs, ${closedOzCount} isolated OZ valves, MinP=${dPf.results.summary.minPressure.toFixed(2)}m, MaxP=${dPf.results.summary.maxPressure.toFixed(2)}m, MaxV=${dPf.results.summary.maxVelocity.toFixed(2)}m/s, 0 PRVs — ALL PASS & Re-Zoning Cleanup verified!)`);
 
 console.log('\nAll 18 WaterLite v3.1 Modular Architecture, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');

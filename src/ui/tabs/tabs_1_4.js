@@ -770,8 +770,20 @@
           pattern24: st.sim.pattern
         }));
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
+        const hadSuggested = (st.network.nodes || []).some((n) => n.isSuggested);
+        const hadAutoValves = (st.network.links || []).some((l) => l._autoOzValve);
         st.zoning = res;
         root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+        if (hadSuggested || hadAutoValves) {
+          st.design = null;
+          const liveIds = new Set((st.network.nodes || []).map((n) => n.id));
+          if (st.intze && st.intze.designedTanks) {
+            Object.keys(st.intze.designedTanks).forEach((k) => { if (!liveIds.has(k)) delete st.intze.designedTanks[k]; });
+          }
+          root.WL.State.bumpNetworkVersion();
+          if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
+          ctxApi.quickSolve();
+        }
         st.stepDone.zoning = true;
         ctxApi.setViewMode('zones');
         renderTabZoning(host, ctxApi);
