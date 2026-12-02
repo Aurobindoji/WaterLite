@@ -317,6 +317,43 @@
 
     root.WL.State.snapshotNetwork();
 
+    // Smart Source Demotion:
+    // If a Reservoir or Tank sits ON an actual street intersection (>= 2 regular road pipes, e.g. an auto-promoted DXF manhole),
+    // pressing Delete converts it cleanly back to a normal Junction so ALL street pipes stay 100% intact!
+    // (Standalone / Proposed OHTs with only OHT-Feed pipes or <= 1 pipe are deleted directly with their feeder.)
+    if (nodeObj.type !== 'junction' && !nodeObj.isSuggested) {
+      const roadPipes = conn.filter((l) => !/^CON_/.test(l.id || '') && !/^OHT-Feed-/i.test(l.label || ''));
+      if (roadPipes.length >= 2) {
+        const cleanLbl = String(nodeObj.label || nodeObj.id).replace(/^Existing\s+/i, '');
+        const groundElev = Number.isFinite(Number(nodeObj.groundGl))
+          ? Number(nodeObj.groundGl)
+          : (nodeObj.type === 'tank' && Number.isFinite(Number(nodeObj.stagingM))
+              ? Number((Sp().num(nodeObj.elevation, 100) - Number(nodeObj.stagingM)).toFixed(2))
+              : Sp().num(nodeObj.elevation, 100));
+        nodeObj.type = 'junction';
+        nodeObj.label = cleanLbl;
+        nodeObj.elevation = groundElev;
+        delete nodeObj.head;
+        delete nodeObj.initialLevel;
+        delete nodeObj.minLevel;
+        delete nodeObj.maxLevel;
+        delete nodeObj.diameter;
+        delete nodeObj.ohtCapKl;
+        delete nodeObj.stagingM;
+        delete nodeObj.groundGl;
+        nodeObj.demand = Sp().num(nodeObj.demand, 0);
+        if (roadPipes.length < conn.length) {
+          const dropFeed = new Set(conn.filter((l) => !roadPipes.includes(l)).map((l) => l.id));
+          net.links = (net.links || []).filter((l) => !dropFeed.has(l.id));
+        }
+        root.WL.UI.toast(isHi
+          ? `स्रोत हटाया गया — ${cleanLbl} अब सामान्य जंक्शन है (सभी ${roadPipes.length} पाइप सुरक्षित • जंक्शन हटाने हेतु पुनः Delete दबाएँ)`
+          : `Source removed — ${cleanLbl} converted to regular junction (all ${roadPipes.length} pipes preserved • press Delete again to remove junction)`);
+        root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+        return true;
+      }
+    }
+
     // Smart CAD/Hydraulic Delete:
     // - Degree-2 junction (A — N — B): stitch the 2 pipes into 1 continuous pipe (A —— B) with ZERO pipe loss!
     // - Degree-3+ T-junction (e.g. straight main A — N — B + side branch C): stitch the most collinear pair
