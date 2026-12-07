@@ -627,12 +627,17 @@
         if (pill) {
           pill.className = 'badge info';
           pill.textContent = st.lang === 'hi'
-            ? `DXF लोड (${(extNet.nodes || []).length.toLocaleString()} N) — आबादी/ज़ोनिंग चलाएँ`
-            : `DXF Loaded (${(extNet.nodes || []).length.toLocaleString()} N) — Run Pop/Design`;
+            ? `नेटवर्क लोड (${(extNet.nodes || []).length.toLocaleString()} N) — आबादी/ज़ोनिंग चलाएँ`
+            : `Network Loaded (${(extNet.nodes || []).length.toLocaleString()} N) — Run Pop/Design`;
         }
         root.WL.UI.toast(st.lang === 'hi'
-          ? `नया DXF लोड: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप (लेआउट व्यू • पुराने डिज़ाइन डेटा साफ़)`
-          : `Loaded DXF: ${(extNet.nodes || []).length.toLocaleString()} nodes, ${(extNet.links || []).length.toLocaleString()} pipes (Layout view • prior design cleared)`);
+          ? `नया नेटवर्क लोड: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप (लेआउट व्यू • पुराने डिज़ाइन डेटा साफ़)`
+          : `Loaded Network: ${(extNet.nodes || []).length.toLocaleString()} nodes, ${(extNet.links || []).length.toLocaleString()} pipes (Layout view • prior design cleared)`);
+      },
+      switchTab: (tabId) => {
+        S().activeTab = tabId;
+        renderStepTabs();
+        renderActiveTab();
       }
     };
 

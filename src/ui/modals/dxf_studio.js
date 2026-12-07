@@ -12,11 +12,17 @@
   const dxfState = {
     fileName: '',
     fileSizeMb: 0,
+    isPdf: false,
+    pdfBuffer: null,
+    pdfPageIndex: 0,
     parsed: null,
     extracted: null,
     selectedColors: new Set(),
     compIndex: 0,
-    previewTab: 'qa'
+    previewTab: 'qa',
+    calibMode: false,
+    calibPt1: null,
+    calibHover: null
   };
 
   // DOM References
@@ -28,6 +34,12 @@
   const cancelBtn1 = document.getElementById('dxfCancelBtn1');
   const fileInput = document.getElementById('dxfFileInput');
   const chooseFileBtn = document.getElementById('dxfChooseFileBtn');
+  const pdfPageWrap = document.getElementById('dxfPdfPageWrap');
+  const pdfPageSelect = document.getElementById('dxfPdfPageSelect');
+  const scannedBanner = document.getElementById('dxfScannedBanner');
+  const scannedMsg = document.getElementById('dxfScannedMsg');
+  const loadUnderlayBtn = document.getElementById('dxfLoadUnderlayBtn');
+  const lCalibBtn = document.getElementById('dxfLCalibBtn');
   const fileMeta = document.getElementById('dxfFileMeta');
   const step1 = document.getElementById('dxfStep1');
   const step2 = document.getElementById('dxfStep2');
@@ -153,6 +165,17 @@
       };
     };
 
+    map.screenToWorld = function (sx, sy) {
+      const b = map.bounds;
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const s = Math.max(map.baseScale * map.zoom, 1e-9);
+      return {
+        x: cx + (sx - map.W / 2 - map.panX) / s,
+        y: cy - (sy - map.H / 2 - map.panY) / s
+      };
+    };
+
     map.screenToWorldBounds = function () {
       const b = map.bounds;
       const cx = (b.minX + b.maxX) / 2;
@@ -197,6 +220,7 @@
 
     canvas.addEventListener('mousedown', (e) => {
       if (e.button !== 0 && e.button !== 1) return;
+      if (opts.onCanvasClick && opts.onCanvasClick(e, map) === true) return;
       map.dragging = true;
       map.dragStartX = e.clientX;
       map.dragStartY = e.clientY;
@@ -224,6 +248,27 @@
     return map;
   }
 
+  function setCustomScaleValue(factor, label) {
+    const valStr = String(Number(factor.toFixed(5)));
+    let opt = Array.from(scaleSelect.options).find((o) => Math.abs(parseFloat(o.value) - factor) < 1e-4);
+    if (!opt) {
+      opt = document.createElement('option');
+      opt.value = valStr;
+      opt.textContent = label || `${valStr} (Calibrated)`;
+      scaleSelect.appendChild(opt);
+    }
+    scaleSelect.value = opt.value;
+  }
+
+  function exitCalibMode() {
+    dxfState.calibMode = false;
+    dxfState.calibPt1 = null;
+    dxfState.calibHover = null;
+    if (lCalibBtn) lCalibBtn.classList.remove('active');
+    if (layerMap && layerMap.canvas) layerMap.canvas.classList.remove('dxf-calib-cursor');
+    if (dxfState.parsed) layerMap.draw();
+  }
+
   // --- Step 1 Live Layer Preview Renderer ---
   const layerMap = createInteractiveMap({
     canvasId: 'dxfLayerPreviewCanvas',
@@ -233,8 +278,51 @@
     fitId: 'dxfLFit',
     expandId: 'dxfLExpand',
     splitEl: step1Split,
-    renderFn: drawStep1LayerPreview
+    renderFn: drawStep1LayerPreview,
+    onCanvasClick: (e, map) => {
+      if (!dxfState.calibMode || e.button !== 0) return false;
+      const rect = map.canvas.getBoundingClientRect();
+      const wp = map.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      const isHi = document.documentElement.lang === 'hi';
+      if (!dxfState.calibPt1) {
+        dxfState.calibPt1 = wp;
+        layerPreviewMeta.textContent = isHi
+          ? '📏 बिंदु 1 सेट — अब बिंदु 2 पर क्लिक करें (ज्ञात दूरी का दूसरा छोर)'
+          : '📏 Point 1 set — now click Point 2 (end of known distance)';
+        map.draw();
+        return true;
+      }
+      const rawDist = Math.hypot(wp.x - dxfState.calibPt1.x, wp.y - dxfState.calibPt1.y);
+      if (rawDist < 1e-4) return true;
+      const curScale = parseFloat(scaleSelect.value) || 1.0;
+      const curM = (rawDist * curScale).toFixed(2);
+      const ans = prompt(
+        isHi
+          ? `इन दोनों बिंदुओं के बीच की वास्तविक दूरी (मीटर में) दर्ज करें:\n(वर्तमान माप: ${curM} m)`
+          : `Enter true real-world distance between these 2 points (in meters):\n(Current measurement: ${curM} m)`,
+        curM
+      );
+      exitCalibMode();
+      const trueM = parseFloat(ans);
+      if (Number.isFinite(trueM) && trueM > 0) {
+        const newFactor = trueM / rawDist;
+        setCustomScaleValue(newFactor, `${Number(newFactor.toFixed(4))} (2-Pt Calibrated)`);
+        layerPreviewMeta.textContent = isHi
+          ? `✅ 2-Point स्केल सेट: ×${Number(newFactor.toFixed(4))} (${trueM} m सत्यापित)`
+          : `✅ 2-Point Scale set: ×${Number(newFactor.toFixed(4))} (${trueM} m calibrated)`;
+      }
+      return true;
+    }
   });
+
+  if (layerMap && layerMap.canvas) {
+    layerMap.canvas.addEventListener('mousemove', (e) => {
+      if (!dxfState.calibMode || !dxfState.calibPt1) return;
+      const rect = layerMap.canvas.getBoundingClientRect();
+      dxfState.calibHover = layerMap.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      layerMap.draw();
+    });
+  }
 
   let cachedLayerLines = [];
   let cachedLayerPoints = [];
@@ -358,6 +446,31 @@
         const sp = map.worldToScreen(p.x, p.y);
         ctx.fillRect(sp.x - r / 2, sp.y - r / 2, r, r);
       }
+    }
+
+    // 2-Point Scale Calibration live rubber-band overlay
+    if (dxfState.calibMode && dxfState.calibPt1) {
+      const s1 = map.worldToScreen(dxfState.calibPt1.x, dxfState.calibPt1.y);
+      ctx.save();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath(); ctx.arc(s1.x, s1.y, 5, 0, Math.PI * 2); ctx.fill();
+      if (dxfState.calibHover) {
+        const s2 = map.worldToScreen(dxfState.calibHover.x, dxfState.calibHover.y);
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(s2.x, s2.y, 4, 0, Math.PI * 2); ctx.fill();
+        const curDist = Math.hypot(dxfState.calibHover.x - dxfState.calibPt1.x, dxfState.calibHover.y - dxfState.calibPt1.y) * (parseFloat(scaleSelect.value) || 1);
+        const lbl = `${curDist.toFixed(1)} m`;
+        ctx.font = 'bold 11px Segoe UI';
+        const tw = ctx.measureText(lbl).width + 8;
+        const mx = (s1.x + s2.x) * 0.5, my = (s1.y + s2.y) * 0.5;
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(mx - tw / 2, my - 16, tw, 15);
+        ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.fillText(lbl, mx, my - 5);
+      }
+      ctx.restore();
     }
   }
 
@@ -1031,13 +1144,100 @@
     }
   }
 
+  function applyParsedDrawing(parsed, ms) {
+    dxfState.parsed = parsed;
+    dxfState.extracted = null;
+    dxfState.selectedColors.clear();
+    exitCalibMode();
+
+    scaleSelect.value = String(parsed.suggestedScale || 1);
+    const meta = parsed.meta || {};
+    const isHi = document.documentElement.lang === 'hi';
+
+    // Multi-page PDF selector (visible ONLY when PDF has > 1 page)
+    if (meta.isPdf && meta.pageCount > 1 && pdfPageWrap && pdfPageSelect) {
+      pdfPageSelect.innerHTML = Array.from({ length: meta.pageCount }, (_, i) =>
+        `<option value="${i}" ${i === meta.pageIndex ? 'selected' : ''}>Page ${i + 1} / ${meta.pageCount}</option>`
+      ).join('');
+      pdfPageWrap.classList.remove('hidden');
+    } else if (pdfPageWrap) {
+      pdfPageWrap.classList.add('hidden');
+    }
+
+    // Scanned / Image-Only PDF banner (visible ONLY when scanned PDF detected)
+    if (meta.isPdf && meta.isScanned && scannedBanner && scannedMsg) {
+      scannedMsg.innerHTML = isHi
+        ? `<strong>🖼️ स्कैन्ड / इमेज PDF पहचानी गई!</strong> इसमें वेक्टर पाइप लाइनें नहीं हैं (${meta.imageCount} इमेज मिली)। इसे सीधे कैनवास पर <b>Calibrated Underlay</b> की तरह लोड करके ऊपर रोड/पाइप ट्रेस करें।`
+        : `<strong>🖼️ Scanned / Image-Only PDF detected!</strong> No vector pipe lines found (${meta.imageCount} image(s)). Load it as a <b>Calibrated Canvas Underlay</b> to trace roads/pipes directly.`;
+      scannedBanner.classList.remove('hidden');
+      if (loadUnderlayBtn) loadUnderlayBtn.disabled = !meta.underlayImage;
+    } else if (scannedBanner) {
+      scannedBanner.classList.add('hidden');
+    }
+
+    const pdfScaleTag = meta.isPdf && meta.pdfScaleInfo
+      ? (meta.pdfScaleInfo.calibrated
+        ? `PDF Scale 1:1 (/VP ×${meta.pdfScaleInfo.factor})`
+        : (isHi ? '⚠️ PDF अनस्केल्ड (📏 2-Point स्केल उपयोग करें)' : '⚠️ Unscaled PDF (use 📏 2-Point Scale)'))
+      : null;
+    const extraMeta = [
+      pdfScaleTag,
+      meta.splineCount > 0 ? `${meta.splineCount} splines` : null,
+      meta.blockLinesTotal > 0 ? `${meta.blockLinesTotal.toLocaleString()} block-lines` : null
+    ].filter(Boolean).join(' • ');
+    fileMeta.textContent = `${dxfState.fileName} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${parsed.layers.length} layers • ${parsed.raw.lines.length.toLocaleString()} lines • ${parsed.raw.texts.length.toLocaleString()} texts${extraMeta ? ' • ' + extraMeta : ''} (${ms} ms)`;
+
+    // Suggest Messy Rescue automatically if single-layer messy CAD or block-trapped CAD detected!
+    if (meta.isMessySingleLayer || (meta.blockLinesTotal > 20 && parsed.raw.lines.length < 20)) {
+      applyHealPreset('rescue');
+    } else {
+      applyHealPreset('std');
+    }
+
+    step2.classList.add('hidden');
+    step1.classList.remove('hidden');
+    step1Split.classList.remove('expanded');
+    renderLayerTable();
+    refreshLayerPreviewData(true);
+  }
+
+  async function parseActivePdfPage(pageIndex) {
+    if (!dxfState.pdfBuffer || !window.WaterLitePDF) return;
+    dxfState.pdfPageIndex = pageIndex;
+    if (window.WL && window.WL.UI) window.WL.UI.showBusy(`${dxfState.fileName} (पेज ${pageIndex + 1}) पढ़ा जा रहा है…`, 'PDF वेक्टर लेयर्स, स्केल व टेक्स्ट निकाले जा रहे हैं');
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 24)));
+    try {
+      const t0 = performance.now();
+      const parsed = await window.WaterLitePDF.parsePDF(dxfState.pdfBuffer, { pageIndex });
+      applyParsedDrawing(parsed, Math.round(performance.now() - t0));
+    } catch (err) {
+      fileMeta.textContent = 'Error parsing PDF: ' + err.message;
+    } finally {
+      if (window.WL && window.WL.UI) window.WL.UI.hideBusy();
+    }
+  }
+
   function handleDxfFile(file) {
     if (!file) return;
     dxfState.fileName = file.name;
     dxfState.fileSizeMb = file.size / (1024 * 1024);
+    dxfState.isPdf = /\.pdf$/i.test(file.name);
+    dxfState.pdfBuffer = null;
+    dxfState.pdfPageIndex = 0;
+    if (scannedBanner) scannedBanner.classList.add('hidden');
+    if (pdfPageWrap) pdfPageWrap.classList.add('hidden');
     fileMeta.textContent = `Parsing ${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB)...`;
 
     const reader = new FileReader();
+    if (dxfState.isPdf) {
+      reader.onload = async () => {
+        dxfState.pdfBuffer = new Uint8Array(reader.result);
+        await parseActivePdfPage(0);
+      };
+      reader.readAsArrayBuffer(file);
+      return;
+    }
+
     reader.onload = async () => {
       if (window.WL && window.WL.UI) window.WL.UI.showBusy(`${file.name} पढ़ा जा रहा है…`, `${dxfState.fileSizeMb.toFixed(2)} MB DXF लेयर्स व टेक्स्ट पार्स हो रहे हैं`);
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 24)));
@@ -1046,31 +1246,7 @@
         const parsed = window.WaterLiteCompute
           ? await window.WaterLiteCompute.parseDxfAsync(reader.result)
           : window.WaterLiteDXF.parseDXF(reader.result);
-        const ms = Math.round(performance.now() - t0);
-        dxfState.parsed = parsed;
-        dxfState.extracted = null;
-        dxfState.selectedColors.clear();
-
-        scaleSelect.value = String(parsed.suggestedScale || 1);
-        const meta = parsed.meta || {};
-        const extraMeta = [
-          meta.splineCount > 0 ? `${meta.splineCount} splines` : null,
-          meta.blockLinesTotal > 0 ? `${meta.blockLinesTotal.toLocaleString()} block-lines` : null
-        ].filter(Boolean).join(' • ');
-        fileMeta.textContent = `${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${parsed.layers.length} layers • ${parsed.raw.lines.length.toLocaleString()} lines • ${parsed.raw.texts.length.toLocaleString()} texts${extraMeta ? ' • ' + extraMeta : ''} (${ms} ms)`;
-
-        // Suggest Messy DXF Rescue automatically if single-layer messy CAD or block-trapped CAD detected!
-        if (meta.isMessySingleLayer || (meta.blockLinesTotal > 20 && parsed.raw.lines.length < 20)) {
-          applyHealPreset('rescue');
-        } else {
-          applyHealPreset('std');
-        }
-
-        step2.classList.add('hidden');
-        step1.classList.remove('hidden');
-        step1Split.classList.remove('expanded');
-        renderLayerTable();
-        refreshLayerPreviewData(true);
+        applyParsedDrawing(parsed, Math.round(performance.now() - t0));
       } catch (err) {
         fileMeta.textContent = 'Error parsing DXF: ' + err.message;
       } finally {
@@ -1078,6 +1254,72 @@
       }
     };
     reader.readAsText(file, 'ISO-8859-1');
+  }
+
+  if (pdfPageSelect) {
+    pdfPageSelect.addEventListener('change', () => {
+      parseActivePdfPage(parseInt(pdfPageSelect.value, 10) || 0);
+    });
+  }
+
+  if (lCalibBtn) {
+    lCalibBtn.addEventListener('click', () => {
+      if (!dxfState.parsed) return;
+      if (dxfState.calibMode) { exitCalibMode(); return; }
+      dxfState.calibMode = true;
+      dxfState.calibPt1 = null;
+      dxfState.calibHover = null;
+      lCalibBtn.classList.add('active');
+      layerMap.canvas.classList.add('dxf-calib-cursor');
+      const isHi = document.documentElement.lang === 'hi';
+      layerPreviewMeta.textContent = isHi
+        ? '📏 2-Point स्केल चालू: प्रीव्यू में ज्ञात दूरी के पहले बिंदु पर क्लिक करें'
+        : '📏 2-Point Scale ON: Click first point of a known distance on preview';
+    });
+  }
+
+  if (loadUnderlayBtn) {
+    loadUnderlayBtn.addEventListener('click', () => {
+      const ul = dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.underlayImage;
+      if (!ul || !ul.dataUrl || !window.WL || !window.WL.State) return;
+      const isHi = document.documentElement.lang === 'hi';
+      const rawW = Math.max(10, Math.round(ul.maxX - ul.minX));
+      const ans = prompt(
+        isHi
+          ? 'इस स्कैन्ड नक्शे की अनुमानित कुल चौड़ाई (मीटर में) दर्ज करें (बाद में Tab ② से कभी भी बदल सकते हैं):'
+          : 'Enter approximate real-world width of this scanned map in meters (adjustable anytime in Tab ②):',
+        String(rawW > 50 ? rawW : 500)
+      );
+      const targetW = parseFloat(ans) || 500;
+      const aspect = (ul.pixelHeight || 1) / Math.max(1, ul.pixelWidth || 1);
+      const targetH = targetW * aspect;
+      const img = new Image();
+      img.onload = () => {
+        const st = window.WL.State.store;
+        st.underlay = {
+          name: dxfState.fileName,
+          dataUrl: ul.dataUrl,
+          img,
+          minX: 0,
+          maxX: targetW,
+          minY: 0,
+          maxY: targetH,
+          opacity: 0.65,
+          visible: true
+        };
+        st.tool = 'road';
+        closeModal();
+        if (window.WL.Canvas) {
+          st.view.zoom = Math.min(800 / targetW, 500 / targetH);
+          st.view.x = 60;
+          st.view.y = 60;
+          window.WL.Canvas.render();
+        }
+        if (window.WL.UI) window.WL.UI.toast(isHi ? '🖼️ स्कैन्ड PDF Underlay लोड हो गया — अब रोड/पाइप ट्रेस करें!' : '🖼️ Scanned PDF Underlay loaded — trace roads/pipes now!');
+        if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
+      };
+      img.src = ul.dataUrl;
+    });
   }
 
   // --- Wire Events ---
@@ -1119,14 +1361,14 @@
   document.getElementById('dxfExportNodesBtn').addEventListener('click', () => {
     if (!dxfState.extracted) return;
     const csv = window.WaterLiteDXF.exportNodesCSV(dxfState.extracted, dxfState.compIndex);
-    const base = dxfState.fileName.replace(/\.dxf$/i, '') || 'dxf-network';
+    const base = dxfState.fileName.replace(/\.(dxf|pdf)$/i, '') || 'cad-network';
     downloadFile(csv, `${base}-nodes.csv`, 'text/csv');
   });
 
   document.getElementById('dxfExportNetBtn').addEventListener('click', () => {
     if (!dxfState.extracted) return;
     const csv = window.WaterLiteDXF.exportNetworkCSV(dxfState.extracted, dxfState.compIndex);
-    const base = dxfState.fileName.replace(/\.dxf$/i, '') || 'dxf-network';
+    const base = dxfState.fileName.replace(/\.(dxf|pdf)$/i, '') || 'cad-network';
     downloadFile(csv, `${base}-network.csv`, 'text/csv');
   });
 
@@ -1145,7 +1387,7 @@
         slope: l.slope, layer: l.layer, component: l.component, vertices: l.pts
       }))
     };
-    const base = dxfState.fileName.replace(/\.dxf$/i, '') || 'dxf-network';
+    const base = dxfState.fileName.replace(/\.(dxf|pdf)$/i, '') || 'cad-network';
     downloadFile(JSON.stringify(payload, null, 2), `${base}-topology.json`, 'application/json');
   });
 
@@ -1154,7 +1396,7 @@
     const runLoad = () => {
       const cfg = dxfState.extracted.finalizeChoices;
       const conv = window.WaterLiteDXF.toWaterLiteNetwork(dxfState.extracted, {
-        name: dxfState.fileName.replace(/\.dxf$/i, ''),
+        name: dxfState.fileName.replace(/\.(dxf|pdf)$/i, ''),
         componentIndex: dxfState.compIndex,
         maxNodes: 50000,
         autoAssignSource: cfg.autoAssignSource

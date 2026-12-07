@@ -216,6 +216,21 @@
       Vp().drawBasemap(c, w, h);
     }
 
+    // 0.25 Calibrated PDF / Image Underlay (for Scanned PDF tracing)
+    if (st.underlay && st.underlay.visible !== false && st.underlay.img && st.underlay.img.complete && st.underlay.img.naturalWidth > 0) {
+      const u = st.underlay;
+      const pTL = w2s(u.minX, u.maxY);
+      const pBR = w2s(u.maxX, u.minY);
+      const uw = pBR.x - pTL.x;
+      const uh = pBR.y - pTL.y;
+      if (Math.abs(uw) > 2 && Math.abs(uh) > 2) {
+        c.save();
+        c.globalAlpha = u.opacity != null ? u.opacity : 0.65;
+        c.drawImage(u.img, Math.min(pTL.x, pBR.x), Math.min(pTL.y, pBR.y), Math.abs(uw), Math.abs(uh));
+        c.restore();
+      }
+    }
+
     if (!net) return;
     const tl = Vp().screenToWorld(0, 0);
     const br = Vp().screenToWorld(w, h);

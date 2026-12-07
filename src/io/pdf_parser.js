@@ -1,0 +1,1757 @@
+/**
+ * WaterLite v3.1 — Zero-Dependency Foolproof PDF-to-Hydraulic-Network Engine
+ * Dual Runtime: Browser / Tauri v2 WebView2 (native DecompressionStream) + Node.js (zlib)
+ *
+ * Capabilities:
+ *  - Full PDF 1.4–1.7 Parser: Classic objects + PDF 1.5+ /ObjStm compressed object streams
+ *  - Filter Chains: FlateDecode (with PNG predictors 10..15), ASCII85Decode, ASCIIHexDecode, RunLengthDecode
+ *  - Multi-Page Page Tree walker with inherited /MediaBox, /Rotate (0/90/180/270), /Resources
+ *  - AutoCAD OCG Layer preservation (/OC /tag BDC ... EMC), including AutoCAD 2013 backslash-escaped names
+ *  - Multi-Viewport /VP /Measure Auto-Scale (automatically picks Model Space viewport over Paper Space frame)
+ *  - Complete Text Extraction: Type0/TrueType ToUnicode CMap, WinAnsi/Standard literal text (Tm/Td/TD/T*),
+ *    3 Tr invisible searchable SHX text, and AutoCAD SHX Text Annotations (/Annots)
+ *  - Vector Geometry: LINE/POLYLINE (m/l/h/re), Cubic Beziers (c/v/y), Form XObjects (/Do),
+ *    Clip-path filtering (W n), Small-Circle Node detection, and AutoCAD Wide-Polyline Ribbon recovery
+ *  - Scanned / Image-Only PDF Detection + Embedded Image Extraction (JPEG/PNG Data URL) for 1-Click Canvas Underlay
+ *  - Emits exact WaterLiteDXF.parseDXF() schema so the entire DXF Studio topology & QA pipeline runs natively!
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WaterLitePDF = api;
+  root.WL = root.WL || {};
+  root.WL.PdfParser = api;
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (root) {
+  'use strict';
+
+  // Standard ACI RGB palette for mapping PDF RGB stroke colors -> closest AutoCAD ACI code
+  const ACI_RGB = [
+    [1, 239, 68, 68],
+    [2, 234, 179, 8],
+    [3, 34, 197, 94],
+    [4, 6, 182, 212],
+    [5, 59, 130, 246],
+    [6, 217, 70, 239],
+    [7, 30, 41, 59],
+    [8, 100, 116, 139],
+    [9, 148, 163, 184],
+    [30, 249, 115, 22],
+    [40, 245, 158, 11],
+    [82, 22, 163, 74],
+    [128, 13, 148, 136],
+    [142, 2, 132, 199],
+    [178, 99, 102, 241],
+    [230, 236, 72, 153]
+  ];
+
+  function rgbToAci(r, g, b) {
+    const R = Math.round(Math.max(0, Math.min(1, r)) * 255);
+    const G = Math.round(Math.max(0, Math.min(1, g)) * 255);
+    const B = Math.round(Math.max(0, Math.min(1, b)) * 255);
+    // Treat white/near-white as ACI 7 (CAD white/black foreground)
+    if (R > 240 && G > 240 && B > 240) return 7;
+    let bestAci = 7;
+    let bestD = Infinity;
+    for (let i = 0; i < ACI_RGB.length; i++) {
+      const dr = R - ACI_RGB[i][1];
+      const dg = G - ACI_RGB[i][2];
+      const db = B - ACI_RGB[i][3];
+      const d = dr * dr + dg * dg + db * db;
+      if (d < bestD) { bestD = d; bestAci = ACI_RGB[i][0]; }
+    }
+    return bestAci;
+  }
+
+  function bytesToLatin1(bytes, start, end) {
+    const s = start || 0;
+    const e = end == null ? bytes.length : end;
+    const CHUNK = 32768;
+    const parts = [];
+    for (let i = s; i < e; i += CHUNK) {
+      const sub = bytes.subarray(i, Math.min(e, i + CHUNK));
+      parts.push(String.fromCharCode.apply(null, sub));
+    }
+    return parts.join('');
+  }
+
+  function bytesToBase64(bytes) {
+    if (typeof Buffer !== 'undefined') {
+      return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+    }
+    let bin = '';
+    const CHUNK = 32768;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(bytes.length, i + CHUNK)));
+    }
+    return btoa(bin);
+  }
+
+  // --- Dual-Runtime Decompression (Node zlib OR Browser native DecompressionStream) ---
+  async function inflateBytes(raw) {
+    if (typeof process !== 'undefined' && process.versions && process.versions.node) {
+      const zlib = require('zlib');
+      try {
+        return new Uint8Array(zlib.inflateSync(raw));
+      } catch (_) {
+        try {
+          return new Uint8Array(zlib.inflateRawSync(raw));
+        } catch (__) {
+          // Strip trailing garbage bytes if stream /Length slightly overran
+          for (let trim = 1; trim <= 4 && raw.length - trim > 2; trim++) {
+            try { return new Uint8Array(zlib.inflateSync(raw.subarray(0, raw.length - trim))); } catch (___) {}
+          }
+          throw _;
+        }
+      }
+    }
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('Browser does not support DecompressionStream (required for compressed PDF streams).');
+    }
+    const runDS = async (algo, input) => {
+      const ds = new DecompressionStream(algo);
+      const writer = ds.writable.getWriter();
+      writer.write(input).catch(() => {});
+      writer.close().catch(() => {});
+      const reader = ds.readable.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.length;
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        out.set(chunks[i], off);
+        off += chunks[i].length;
+      }
+      return out;
+    };
+    try {
+      return await runDS('deflate', raw);
+    } catch (_) {
+      return await runDS('deflate-raw', raw);
+    }
+  }
+
+  function decodeASCII85(bytes) {
+    const out = [];
+    let tuple = 0;
+    let count = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      const c = bytes[i];
+      if (c === 126) break; // '~>'
+      if (c <= 32) continue;
+      if (c === 122 && count === 0) { // 'z' -> 4 zero bytes
+        out.push(0, 0, 0, 0);
+        continue;
+      }
+      if (c < 33 || c > 117) continue;
+      tuple = tuple * 85 + (c - 33);
+      count++;
+      if (count === 5) {
+        out.push((tuple >>> 24) & 255, (tuple >>> 16) & 255, (tuple >>> 8) & 255, tuple & 255);
+        tuple = 0;
+        count = 0;
+      }
+    }
+    if (count > 1) {
+      for (let k = count; k < 5; k++) tuple = tuple * 85 + 84;
+      for (let k = 0; k < count - 1; k++) out.push((tuple >>> (24 - k * 8)) & 255);
+    }
+    return new Uint8Array(out);
+  }
+
+  function decodeASCIIHex(bytes) {
+    const out = [];
+    let hi = -1;
+    for (let i = 0; i < bytes.length; i++) {
+      const c = bytes[i];
+      if (c === 62) break; // '>'
+      let v = -1;
+      if (c >= 48 && c <= 57) v = c - 48;
+      else if (c >= 65 && c <= 70) v = c - 55;
+      else if (c >= 97 && c <= 102) v = c - 87;
+      if (v < 0) continue;
+      if (hi < 0) hi = v;
+      else { out.push((hi << 4) | v); hi = -1; }
+    }
+    if (hi >= 0) out.push(hi << 4);
+    return new Uint8Array(out);
+  }
+
+  function decodeRunLength(bytes) {
+    const out = [];
+    let i = 0;
+    while (i < bytes.length) {
+      const n = bytes[i++];
+      if (n === 128) break;
+      if (n < 128) {
+        for (let k = 0; k <= n && i < bytes.length; k++) out.push(bytes[i++]);
+      } else {
+        const val = bytes[i++];
+        for (let k = 0; k < 257 - n; k++) out.push(val);
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  function applyPngPredictor(data, columns, colors, bpc) {
+    const bpp = Math.max(1, Math.ceil((colors * bpc) / 8));
+    const rowBytes = Math.ceil((columns * colors * bpc) / 8);
+    const stride = rowBytes + 1;
+    const rows = Math.floor(data.length / stride);
+    const out = new Uint8Array(rows * rowBytes);
+    for (let r = 0; r < rows; r++) {
+      const filter = data[r * stride];
+      const srcOff = r * stride + 1;
+      const dstOff = r * rowBytes;
+      const prevOff = (r - 1) * rowBytes;
+      for (let i = 0; i < rowBytes; i++) {
+        const raw = data[srcOff + i];
+        const a = i >= bpp ? out[dstOff + i - bpp] : 0;
+        const b = r > 0 ? out[prevOff + i] : 0;
+        const c = (r > 0 && i >= bpp) ? out[prevOff + i - bpp] : 0;
+        let val = raw;
+        if (filter === 1) val = (raw + a) & 255;
+        else if (filter === 2) val = (raw + b) & 255;
+        else if (filter === 3) val = (raw + ((a + b) >> 1)) & 255;
+        else if (filter === 4) {
+          const p = a + b - c;
+          const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+          const pr = (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+          val = (raw + pr) & 255;
+        }
+        out[dstOff + i] = val;
+      }
+    }
+    return out;
+  }
+
+  async function decodeStream(rawBytes, dict) {
+    let filters = dict && dict.Filter;
+    if (!filters) return rawBytes;
+    if (!Array.isArray(filters)) filters = [filters];
+    let parms = dict && dict.DecodeParms;
+    if (parms && !Array.isArray(parms)) parms = [parms];
+
+    let cur = rawBytes;
+    for (let i = 0; i < filters.length; i++) {
+      const f = typeof filters[i] === 'string' ? filters[i].replace(/^\//, '') : '';
+      const p = parms && parms[i];
+      if (f === 'FlateDecode' || f === 'Fl') {
+        cur = await inflateBytes(cur);
+        if (p && p.Predictor && p.Predictor >= 10) {
+          cur = applyPngPredictor(cur, p.Columns || 1, p.Colors || 1, p.BitsPerComponent || 8);
+        }
+      } else if (f === 'ASCII85Decode' || f === 'A85') {
+        cur = decodeASCII85(cur);
+      } else if (f === 'ASCIIHexDecode' || f === 'AHx') {
+        cur = decodeASCIIHex(cur);
+      } else if (f === 'RunLengthDecode' || f === 'RL') {
+        cur = decodeRunLength(cur);
+      } else if (f === 'DCTDecode' || f === 'JPXDecode' || f === 'CCITTFaxDecode') {
+        // Image-native compression: return as-is for image handling
+        return cur;
+      }
+    }
+    return cur;
+  }
+
+  // --- PDF Value / Object Lexer & Parser ---
+  function isWS(ch) { return ch === 0 || ch === 9 || ch === 10 || ch === 12 || ch === 13 || ch === 32; }
+  function isDelim(ch) {
+    return ch === 40 || ch === 41 || ch === 60 || ch === 62 || ch === 91 || ch === 93 || ch === 123 || ch === 125 || ch === 47 || ch === 37;
+  }
+
+  function decodePdfName(raw) {
+    return raw.replace(/#([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  }
+
+  function decodePdfStringBytes(str) {
+    // Handle UTF-16BE BOM (<FEFF...>)
+    if (str.length >= 2 && str.charCodeAt(0) === 0xFE && str.charCodeAt(1) === 0xFF) {
+      let out = '';
+      for (let i = 2; i + 1 < str.length; i += 2) {
+        out += String.fromCharCode((str.charCodeAt(i) << 8) | str.charCodeAt(i + 1));
+      }
+      return out;
+    }
+    return str;
+  }
+
+  class PdfReader {
+    constructor(src, pos = 0) {
+      this.src = src;
+      this.pos = pos;
+      this.len = src.length;
+    }
+
+    skipWS() {
+      const s = this.src;
+      while (this.pos < this.len) {
+        const c = s.charCodeAt(this.pos);
+        if (isWS(c)) { this.pos++; continue; }
+        if (c === 37) { // '%' comment
+          while (this.pos < this.len && s.charCodeAt(this.pos) !== 10 && s.charCodeAt(this.pos) !== 13) this.pos++;
+          continue;
+        }
+        break;
+      }
+    }
+
+    readLiteralString() {
+      const s = this.src;
+      this.pos++; // skip '('
+      let depth = 1;
+      let out = '';
+      while (this.pos < this.len && depth > 0) {
+        const c = s[this.pos++];
+        if (c === '\\') {
+          if (this.pos >= this.len) break;
+          const nx = s[this.pos++];
+          if (nx === 'n') out += '\n';
+          else if (nx === 'r') out += '\r';
+          else if (nx === 't') out += '\t';
+          else if (nx === 'b') out += '\b';
+          else if (nx === 'f') out += '\f';
+          else if (nx === '\r') { if (s[this.pos] === '\n') this.pos++; }
+          else if (nx === '\n') { /* line continuation */ }
+          else if (nx >= '0' && nx <= '7') {
+            let oct = nx;
+            if (this.pos < this.len && s[this.pos] >= '0' && s[this.pos] <= '7') oct += s[this.pos++];
+            if (this.pos < this.len && s[this.pos] >= '0' && s[this.pos] <= '7') oct += s[this.pos++];
+            out += String.fromCharCode(parseInt(oct, 8) & 255);
+          } else {
+            // Includes '\ ', '\/', '\(', '\)', '\\' (AutoCAD 2013 escapes spaces & slashes!)
+            out += nx;
+          }
+        } else if (c === '(') {
+          depth++;
+          out += c;
+        } else if (c === ')') {
+          depth--;
+          if (depth > 0) out += c;
+        } else {
+          out += c;
+        }
+      }
+      return out;
+    }
+
+    readHexString() {
+      const s = this.src;
+      this.pos++; // skip '<'
+      let hex = '';
+      while (this.pos < this.len) {
+        const c = s[this.pos++];
+        if (c === '>') break;
+        if (/[0-9A-Fa-f]/.test(c)) hex += c;
+      }
+      if (hex.length % 2 === 1) hex += '0';
+      let out = '';
+      for (let i = 0; i < hex.length; i += 2) {
+        out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+      }
+      return { __hex: true, raw: out, hex };
+    }
+
+    readName() {
+      const s = this.src;
+      this.pos++; // skip '/'
+      const start = this.pos;
+      while (this.pos < this.len) {
+        const c = s.charCodeAt(this.pos);
+        if (isWS(c) || isDelim(c)) break;
+        this.pos++;
+      }
+      return '/' + decodePdfName(s.slice(start, this.pos));
+    }
+
+    readArray() {
+      this.pos++; // skip '['
+      const arr = [];
+      while (this.pos < this.len) {
+        this.skipWS();
+        if (this.pos >= this.len || this.src[this.pos] === ']') { this.pos++; break; }
+        const val = this.readValue();
+        if (val === undefined) break;
+        arr.push(val);
+      }
+      return arr;
+    }
+
+    readDict() {
+      this.pos += 2; // skip '<<'
+      const dict = {};
+      while (this.pos < this.len) {
+        this.skipWS();
+        if (this.pos >= this.len) break;
+        if (this.src[this.pos] === '>' && this.src[this.pos + 1] === '>') { this.pos += 2; break; }
+        const key = this.readValue();
+        if (key === undefined) break;
+        const kName = typeof key === 'string' && key.startsWith('/') ? key.slice(1) : String(key);
+        const val = this.readValue();
+        dict[kName] = val;
+      }
+      return dict;
+    }
+
+    readValue() {
+      this.skipWS();
+      if (this.pos >= this.len) return undefined;
+      const s = this.src;
+      const c = s[this.pos];
+      if (c === '(') return this.readLiteralString();
+      if (c === '<') {
+        if (s[this.pos + 1] === '<') return this.readDict();
+        return this.readHexString();
+      }
+      if (c === '[') return this.readArray();
+      if (c === '/') return this.readName();
+      if (c === '>' && s[this.pos + 1] === '>') return undefined;
+      if (c === ']') return undefined;
+
+      // Token (number, keyword, or indirect reference 'N G R')
+      const start = this.pos;
+      while (this.pos < this.len) {
+        const cc = s.charCodeAt(this.pos);
+        if (isWS(cc) || isDelim(cc)) break;
+        this.pos++;
+      }
+      const tok = s.slice(start, this.pos);
+      if (!tok) return undefined;
+      if (tok === 'true') return true;
+      if (tok === 'false') return false;
+      if (tok === 'null') return null;
+
+      if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(tok)) {
+        const num = Number(tok);
+        // Lookahead for Indirect Reference: 'N G R'
+        if (Number.isInteger(num) && num >= 0) {
+          const saved = this.pos;
+          this.skipWS();
+          const gStart = this.pos;
+          while (this.pos < this.len && s[this.pos] >= '0' && s[this.pos] <= '9') this.pos++;
+          if (this.pos > gStart) {
+            const gen = parseInt(s.slice(gStart, this.pos), 10);
+            this.skipWS();
+            if (s[this.pos] === 'R' && (this.pos + 1 >= this.len || isWS(s.charCodeAt(this.pos + 1)) || isDelim(s.charCodeAt(this.pos + 1)))) {
+              this.pos++;
+              return { __ref: true, id: num, gen };
+            }
+          }
+          this.pos = saved;
+        }
+        return num;
+      }
+      return tok;
+    }
+  }
+
+  // --- PDF Document Loader (Classic Objects + PDF 1.5+ /ObjStm) ---
+  async function loadPdfDocument(inputBytes) {
+    const bytes = inputBytes instanceof Uint8Array
+      ? inputBytes
+      : (inputBytes instanceof ArrayBuffer ? new Uint8Array(inputBytes) : new Uint8Array(inputBytes));
+
+    if (bytes.length < 16) throw new Error('Invalid PDF file (too small).');
+    const head = bytesToLatin1(bytes, 0, Math.min(1024, bytes.length));
+    if (!head.includes('%PDF-')) throw new Error('Not a valid PDF file (missing %PDF- header).');
+
+    const latin1 = bytesToLatin1(bytes, 0, bytes.length);
+
+    // Quick encryption check in trailer/xref area
+    const tailStr = latin1.slice(Math.max(0, latin1.length - 65536));
+    if (/\/Encrypt\s+(\d+\s+\d+\s+R|<<)/.test(tailStr)) {
+      throw new Error('यह PDF पासवर्ड-सुरक्षित (Encrypted) है। कृपया पहले अनलॉक की हुई PDF चुनें। / This PDF is password-protected.');
+    }
+
+    const objects = new Map(); // objId -> { val, streamStart, streamEnd, rawBytes }
+    const objRe = /(?:^|[\r\n\s])(\d+)\s+(\d+)\s+obj(?=[\s\r\n<\[/(])/g;
+    let m;
+    while ((m = objRe.exec(latin1)) !== null) {
+      const objId = parseInt(m[1], 10);
+      const bodyStart = m.index + m[0].length;
+      const reader = new PdfReader(latin1, bodyStart);
+      const val = reader.readValue();
+      reader.skipWS();
+      let streamStart = -1;
+      let streamEnd = -1;
+      if (latin1.startsWith('stream', reader.pos)) {
+        let ds = reader.pos + 6;
+        if (bytes[ds] === 13 && bytes[ds + 1] === 10) ds += 2;
+        else if (bytes[ds] === 10 || bytes[ds] === 13) ds += 1;
+        // Prefer declared integer /Length when valid, otherwise search 'endstream'
+        let endPos = -1;
+        if (val && typeof val.Length === 'number' && val.Length >= 0 && ds + val.Length <= bytes.length) {
+          const check = latin1.slice(ds + val.Length, ds + val.Length + 24);
+          if (/^\s*endstream/.test(check)) endPos = ds + val.Length;
+        }
+        if (endPos < 0) {
+          endPos = latin1.indexOf('endstream', ds);
+          if (endPos > ds && bytes[endPos - 1] === 10) endPos--;
+          if (endPos > ds && bytes[endPos - 1] === 13) endPos--;
+        }
+        if (endPos >= ds) {
+          streamStart = ds;
+          streamEnd = endPos;
+          objRe.lastIndex = Math.max(objRe.lastIndex, endPos + 9);
+        }
+      }
+      objects.set(objId, { id: objId, val, streamStart, streamEnd });
+    }
+
+    // Unpack PDF 1.5+ compressed Object Streams (/Type /ObjStm)
+    const objStmEntries = [];
+    objects.forEach((entry) => {
+      if (entry.val && entry.val.Type === '/ObjStm' && entry.streamStart >= 0) {
+        objStmEntries.push(entry);
+      }
+    });
+    for (let i = 0; i < objStmEntries.length; i++) {
+      const entry = objStmEntries[i];
+      try {
+        const dec = await decodeStream(bytes.subarray(entry.streamStart, entry.streamEnd), entry.val);
+        const txt = bytesToLatin1(dec, 0, dec.length);
+        const first = Number(entry.val.First) || 0;
+        const count = Number(entry.val.N) || 0;
+        const headerTokens = txt.slice(0, first).trim().split(/\s+/);
+        for (let k = 0; k < count && k * 2 + 1 < headerTokens.length; k++) {
+          const subId = parseInt(headerTokens[k * 2], 10);
+          const relOff = parseInt(headerTokens[k * 2 + 1], 10);
+          if (!Number.isFinite(subId) || !Number.isFinite(relOff)) continue;
+          const r = new PdfReader(txt, first + relOff);
+          const subVal = r.readValue();
+          if (!objects.has(subId)) {
+            objects.set(subId, { id: subId, val: subVal, streamStart: -1, streamEnd: -1 });
+          }
+        }
+      } catch (_) { /* ignore malformed ObjStm */ }
+    }
+
+    // Resolve indirect ref helper
+    function resolve(v, depth = 0) {
+      if (!v || depth > 12) return v;
+      if (v.__ref) {
+        const entry = objects.get(v.id);
+        return entry ? resolve(entry.val, depth + 1) : null;
+      }
+      return v;
+    }
+
+    function getEntry(v) {
+      if (!v) return null;
+      if (v.__ref) return objects.get(v.id) || null;
+      return null;
+    }
+
+    async function getStreamBytes(v) {
+      const entry = v && v.__ref ? objects.get(v.id) : v;
+      if (!entry || entry.streamStart < 0) return null;
+      if (entry._decoded) return entry._decoded;
+      const raw = bytes.subarray(entry.streamStart, entry.streamEnd);
+      const dict = entry.val || {};
+      // Resolve indirect Filter/DecodeParms if needed
+      const resDict = {
+        Filter: resolve(dict.Filter),
+        DecodeParms: resolve(dict.DecodeParms)
+      };
+      if (Array.isArray(resDict.Filter)) resDict.Filter = resDict.Filter.map((x) => resolve(x));
+      if (Array.isArray(resDict.DecodeParms)) resDict.DecodeParms = resDict.DecodeParms.map((x) => resolve(x));
+      entry._decoded = await decodeStream(raw, resDict);
+      return entry._decoded;
+    }
+
+    // Locate Catalog (/Type /Catalog) & collect Pages in order
+    let catalog = null;
+    objects.forEach((entry) => {
+      if (entry.val && entry.val.Type === '/Catalog') catalog = entry.val;
+    });
+    const pages = [];
+    function walkPages(nodeRef, inherited) {
+      const node = resolve(nodeRef);
+      if (!node || typeof node !== 'object') return;
+      const nextInh = {
+        MediaBox: resolve(node.MediaBox) || inherited.MediaBox,
+        CropBox: resolve(node.CropBox) || inherited.CropBox,
+        Rotate: node.Rotate != null ? Number(resolve(node.Rotate)) : inherited.Rotate,
+        Resources: resolve(node.Resources) || inherited.Resources
+      };
+      if (node.Type === '/Pages' && Array.isArray(resolve(node.Kids))) {
+        const kids = resolve(node.Kids);
+        for (let i = 0; i < kids.length; i++) walkPages(kids[i], nextInh);
+      } else if (node.Type === '/Page') {
+        pages.push({
+          index: pages.length,
+          dict: node,
+          mediaBox: nextInh.CropBox || nextInh.MediaBox || [0, 0, 612, 792],
+          rotate: ((nextInh.Rotate || 0) % 360 + 360) % 360,
+          resources: nextInh.Resources || {}
+        });
+      }
+    }
+    if (catalog && catalog.Pages) {
+      walkPages(catalog.Pages, { MediaBox: [0, 0, 612, 792], CropBox: null, Rotate: 0, Resources: {} });
+    }
+    // Fallback if Catalog walk missed pages
+    if (pages.length === 0) {
+      objects.forEach((entry) => {
+        if (entry.val && entry.val.Type === '/Page') {
+          pages.push({
+            index: pages.length,
+            dict: entry.val,
+            mediaBox: resolve(entry.val.CropBox) || resolve(entry.val.MediaBox) || [0, 0, 612, 792],
+            rotate: ((Number(resolve(entry.val.Rotate)) || 0) % 360 + 360) % 360,
+            resources: resolve(entry.val.Resources) || {}
+          });
+        }
+      });
+    }
+
+    // Collect global OCG layer names (objId -> cleanName) + default OFF OCGs
+    const ocgNames = new Map();
+    const offOcgIds = new Set();
+    objects.forEach((entry) => {
+      if (entry.val && entry.val.Type === '/OCG') {
+        const rawNm = resolve(entry.val.Name);
+        const nm = rawNm && rawNm.__hex ? decodePdfStringBytes(rawNm.raw) : decodePdfStringBytes(String(rawNm || `Layer_${entry.id}`));
+        ocgNames.set(entry.id, nm.trim() || `Layer_${entry.id}`);
+      }
+    });
+    if (catalog && catalog.OCProperties) {
+      const ocp = resolve(catalog.OCProperties);
+      const d = ocp && resolve(ocp.D);
+      const offArr = d && resolve(d.OFF);
+      if (Array.isArray(offArr)) {
+        offArr.forEach((ref) => { if (ref && ref.__ref) offOcgIds.add(ref.id); });
+      }
+    }
+
+    return { bytes, objects, pages, ocgNames, offOcgIds, resolve, getEntry, getStreamBytes };
+  }
+
+  // --- ToUnicode CMap & Font Text Decoder ---
+  function parseToUnicodeCMap(cmapText) {
+    const map = new Map();
+    let codeLen = 2;
+    const csM = cmapText.match(/begincodespacerange[\s\S]*?<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/);
+    if (csM) codeLen = Math.max(1, Math.floor(csM[1].length / 2));
+
+    const hexToUnicode = (hex) => {
+      let out = '';
+      for (let i = 0; i + 3 < hex.length; i += 4) {
+        out += String.fromCharCode(parseInt(hex.slice(i, i + 4), 16));
+      }
+      if (!out && hex.length === 2) out = String.fromCharCode(parseInt(hex, 16));
+      return out;
+    };
+
+    // beginbfchar ... endbfchar
+    const bfCharRe = /beginbfchar([\s\S]*?)endbfchar/g;
+    let m;
+    while ((m = bfCharRe.exec(cmapText)) !== null) {
+      const pairRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+      let pm;
+      while ((pm = pairRe.exec(m[1])) !== null) {
+        map.set(parseInt(pm[1], 16), hexToUnicode(pm[2]));
+      }
+    }
+
+    // beginbfrange ... endbfrange
+    const bfRangeRe = /beginbfrange([\s\S]*?)endbfrange/g;
+    while ((m = bfRangeRe.exec(cmapText)) !== null) {
+      const body = m[1];
+      // Array form: <start> <end> [<u1> <u2> ...]
+      const arrRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]+)\]/g;
+      let am;
+      while ((am = arrRe.exec(body)) !== null) {
+        const s = parseInt(am[1], 16), e = parseInt(am[2], 16);
+        const targets = am[3].match(/<([0-9A-Fa-f]+)>/g) || [];
+        for (let k = 0; k <= e - s && k < targets.length; k++) {
+          map.set(s + k, hexToUnicode(targets[k].slice(1, -1)));
+        }
+      }
+      // Range form: <start> <end> <destStart>
+      const rngRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
+      let rm;
+      while ((rm = rngRe.exec(body)) !== null) {
+        const s = parseInt(rm[1], 16), e = parseInt(rm[2], 16);
+        const base = parseInt(rm[3], 16);
+        const limit = Math.min(e - s, 512);
+        for (let k = 0; k <= limit; k++) {
+          map.set(s + k, String.fromCharCode(base + k));
+        }
+      }
+    }
+    return { map, codeLen };
+  }
+
+  async function buildFontDecoders(doc, fontDictObj) {
+    const decoders = new Map();
+    if (!fontDictObj || typeof fontDictObj !== 'object') return decoders;
+    const keys = Object.keys(fontDictObj);
+    for (let i = 0; i < keys.length; i++) {
+      const fKey = keys[i];
+      const fDict = doc.resolve(fontDictObj[fKey]);
+      if (!fDict || typeof fDict !== 'object') continue;
+      const isType0 = fDict.Subtype === '/Type0' || fDict.Encoding === '/Identity-H' || fDict.Encoding === '/Identity-V';
+      let cmap = null;
+      if (fDict.ToUnicode) {
+        try {
+          const tuBytes = await doc.getStreamBytes(fDict.ToUnicode);
+          if (tuBytes) cmap = parseToUnicodeCMap(bytesToLatin1(tuBytes, 0, tuBytes.length));
+        } catch (_) {}
+      }
+      // Simple font /Differences table if present
+      const diffMap = new Map();
+      const enc = doc.resolve(fDict.Encoding);
+      if (enc && typeof enc === 'object' && Array.isArray(doc.resolve(enc.Differences))) {
+        const diffs = doc.resolve(enc.Differences);
+        let code = 0;
+        for (let d = 0; d < diffs.length; d++) {
+          const item = diffs[d];
+          if (typeof item === 'number') code = item;
+          else if (typeof item === 'string') {
+            const g = item.replace(/^\//, '');
+            if (g.length === 1) diffMap.set(code, g);
+            else if (g === 'space') diffMap.set(code, ' ');
+            else if (g === 'period') diffMap.set(code, '.');
+            else if (g === 'hyphen' || g === 'minus') diffMap.set(code, '-');
+            else if (g === 'slash') diffMap.set(code, '/');
+            else if (g === 'equal') diffMap.set(code, '=');
+            else if (g === 'colon') diffMap.set(code, ':');
+            else if (g === 'comma') diffMap.set(code, ',');
+            else if (g === 'parenleft') diffMap.set(code, '(');
+            else if (g === 'parenright') diffMap.set(code, ')');
+            else if (g === 'oslash' || g === 'Oslash' || g === 'diameter') diffMap.set(code, 'Ø');
+            code++;
+          }
+        }
+      }
+
+      decoders.set(fKey, (rawTok) => {
+        const isHex = Boolean(rawTok && rawTok.__hex);
+        const raw = isHex ? rawTok.raw : String(rawTok || '');
+        if (!raw) return '';
+        if (cmap && cmap.map.size > 0) {
+          const step = (isType0 || cmap.codeLen === 2) && raw.length >= 2 && raw.length % 2 === 0 ? 2 : 1;
+          let out = '';
+          for (let k = 0; k < raw.length; k += step) {
+            const code = step === 2
+              ? ((raw.charCodeAt(k) << 8) | raw.charCodeAt(k + 1))
+              : raw.charCodeAt(k);
+            if (cmap.map.has(code)) out += cmap.map.get(code);
+            else if (code >= 32 && code < 127) out += String.fromCharCode(code);
+          }
+          if (out) return out;
+        }
+        // Fallback: UTF-16BE BOM or WinAnsi/Latin-1 direct
+        if (raw.length >= 2 && raw.charCodeAt(0) === 0xFE && raw.charCodeAt(1) === 0xFF) {
+          return decodePdfStringBytes(raw);
+        }
+        if (diffMap.size > 0) {
+          let out = '';
+          for (let k = 0; k < raw.length; k++) {
+            const c = raw.charCodeAt(k);
+            out += diffMap.has(c) ? diffMap.get(c) : raw[k];
+          }
+          return out;
+        }
+        return raw;
+      });
+    }
+    return decoders;
+  }
+
+  // --- 2D Affine Matrix Math [a, b, c, d, e, f] ---
+  function mulMat(m1, m2) {
+    // PDF convention: row vector [x y 1] * m2 * m1
+    return [
+      m2[0] * m1[0] + m2[1] * m1[2],
+      m2[0] * m1[1] + m2[1] * m1[3],
+      m2[2] * m1[0] + m2[3] * m1[2],
+      m2[2] * m1[1] + m2[3] * m1[3],
+      m2[4] * m1[0] + m2[5] * m1[2] + m1[4],
+      m2[4] * m1[1] + m2[5] * m1[3] + m1[5]
+    ];
+  }
+
+  function applyMat(m, x, y) {
+    return {
+      x: m[0] * x + m[2] * y + m[4],
+      y: m[1] * x + m[3] * y + m[5]
+    };
+  }
+
+  function tessellateCubic(p0, p1, p2, p3, steps = 4) {
+    const out = [];
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      const mt2 = mt * mt, t2 = t * t;
+      const a = mt2 * mt, b = 3 * mt2 * t, c = 3 * mt * t2, d = t2 * t;
+      out.push({
+        x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+        y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
+        z: 0
+      });
+    }
+    return out;
+  }
+
+  // --- Extract /VP Viewports (AutoCAD Real-World Scale Metadata) ---
+  function extractViewports(doc, pageDict) {
+    const vpArr = doc.resolve(pageDict.VP);
+    if (!Array.isArray(vpArr) || vpArr.length === 0) return [];
+    const out = [];
+    for (let i = 0; i < vpArr.length; i++) {
+      const vp = doc.resolve(vpArr[i]);
+      if (!vp || typeof vp !== 'object') continue;
+      const bbox = doc.resolve(vp.BBox);
+      const meas = doc.resolve(vp.Measure);
+      if (!Array.isArray(bbox) || bbox.length < 4 || !meas) continue;
+      const xArr = doc.resolve(meas.X);
+      const x0 = Array.isArray(xArr) ? doc.resolve(xArr[0]) : doc.resolve(xArr);
+      const factor = x0 && Number(x0.C);
+      if (!Number.isFinite(factor) || factor <= 0) continue;
+      const unitRaw = x0 && x0.U ? String(x0.U).trim().toLowerCase() : '';
+      let unitMult = 1.0;
+      if (unitRaw === 'mm' || unitRaw === 'millimeters') unitMult = 0.001;
+      else if (unitRaw === 'cm' || unitRaw === 'centimeters') unitMult = 0.01;
+      else if (unitRaw === 'ft' || unitRaw === 'feet' || unitRaw === "'") unitMult = 0.3048;
+      else if (unitRaw === 'in' || unitRaw === 'inches' || unitRaw === '"') unitMult = 0.0254;
+      else if (unitRaw === 'km') unitMult = 1000;
+      const minX = Math.min(bbox[0], bbox[2]), maxX = Math.max(bbox[0], bbox[2]);
+      const minY = Math.min(bbox[1], bbox[3]), maxY = Math.max(bbox[1], bbox[3]);
+      out.push({
+        minX, minY, maxX, maxY,
+        area: Math.max(1, (maxX - minX) * (maxY - minY)),
+        factor: factor * unitMult,
+        rawFactor: factor,
+        unit: unitRaw || 'm'
+      });
+    }
+    return out;
+  }
+
+  // --- Content Stream Token Scanner ---
+  function tokenizeContentStream(src) {
+    const tokens = [];
+    let pos = 0;
+    const len = src.length;
+    while (pos < len) {
+      const c = src.charCodeAt(pos);
+      if (isWS(c)) { pos++; continue; }
+      if (c === 37) {
+        while (pos < len && src.charCodeAt(pos) !== 10 && src.charCodeAt(pos) !== 13) pos++;
+        continue;
+      }
+      if (c === 40) { // '(' literal string
+        const r = new PdfReader(src, pos);
+        tokens.push({ t: 'str', v: r.readLiteralString() });
+        pos = r.pos;
+        continue;
+      }
+      if (c === 60) { // '<' hex string or '<<' dict
+        if (src.charCodeAt(pos + 1) === 60) {
+          const r = new PdfReader(src, pos);
+          tokens.push({ t: 'dict', v: r.readDict() });
+          pos = r.pos;
+        } else {
+          const r = new PdfReader(src, pos);
+          tokens.push({ t: 'str', v: r.readHexString() });
+          pos = r.pos;
+        }
+        continue;
+      }
+      if (c === 91) { // '[' array
+        const r = new PdfReader(src, pos);
+        tokens.push({ t: 'arr', v: r.readArray() });
+        pos = r.pos;
+        continue;
+      }
+      if (c === 47) { // '/' name
+        const start = pos++;
+        while (pos < len) {
+          const cc = src.charCodeAt(pos);
+          if (isWS(cc) || isDelim(cc)) break;
+          pos++;
+        }
+        tokens.push({ t: 'name', v: '/' + decodePdfName(src.slice(start + 1, pos)) });
+        continue;
+      }
+      // Number or Operator
+      const start = pos;
+      while (pos < len) {
+        const cc = src.charCodeAt(pos);
+        if (isWS(cc) || isDelim(cc)) break;
+        pos++;
+      }
+      const word = src.slice(start, pos);
+      if (!word) { pos++; continue; }
+      const first = word.charCodeAt(0);
+      if ((first >= 48 && first <= 57) || first === 45 || first === 43 || first === 46) {
+        const n = Number(word);
+        if (Number.isFinite(n)) { tokens.push({ t: 'num', v: n }); continue; }
+      }
+      tokens.push({ t: 'op', v: word });
+    }
+    return tokens;
+  }
+
+  // --- AutoCAD Wide-Polyline Ribbon Collapse (converts paired thin triangles -> centerline) ---
+  function tryExtractRibbonCenterline(subpaths) {
+    // AutoCAD plots wide PLINE segments as pairs of skinny triangles sharing a diagonal
+    if (!subpaths || subpaths.length === 0) return null;
+    const out = [];
+    for (let i = 0; i < subpaths.length; i++) {
+      const sp = subpaths[i];
+      if (!sp.closed || sp.pts.length < 3 || sp.pts.length > 5) continue;
+      // Find longest edge (the ribbon axis) and perpendicular width
+      let bestLen = 0, a = sp.pts[0], b = sp.pts[1];
+      for (let u = 0; u < sp.pts.length; u++) {
+        for (let v = u + 1; v < sp.pts.length; v++) {
+          const d = Math.hypot(sp.pts[v].x - sp.pts[u].x, sp.pts[v].y - sp.pts[u].y);
+          if (d > bestLen) { bestLen = d; a = sp.pts[u]; b = sp.pts[v]; }
+        }
+      }
+      if (bestLen < 0.25) continue;
+      const dx = (b.x - a.x) / bestLen, dy = (b.y - a.y) / bestLen;
+      let maxPerp = 0;
+      for (let u = 0; u < sp.pts.length; u++) {
+        const px = sp.pts[u].x - a.x, py = sp.pts[u].y - a.y;
+        const perp = Math.abs(px * (-dy) + py * dx);
+        if (perp > maxPerp) maxPerp = perp;
+      }
+      // Thin ribbon: length >= 4x width and width <= 6 PDF pts (thick line, NOT a building/hatch polygon!)
+      if (maxPerp > 1e-4 && maxPerp <= 6.0 && bestLen / maxPerp >= 4.0) {
+        out.push([{ x: a.x, y: a.y, z: 0 }, { x: b.x, y: b.y, z: 0 }]);
+      }
+    }
+    return out.length > 0 ? out : null;
+  }
+
+  // --- Extract Embedded Image for Scanned PDF Underlay (JPEG direct OR Raw RGB/Gray PNG) ---
+  async function extractImageDataUrl(doc, imgEntry) {
+    if (!imgEntry || !imgEntry.val || imgEntry.streamStart < 0) return null;
+    const dict = imgEntry.val;
+    const w = Number(doc.resolve(dict.Width)) || 0;
+    const h = Number(doc.resolve(dict.Height)) || 0;
+    if (w < 64 || h < 64) return null;
+    let filters = doc.resolve(dict.Filter);
+    if (filters && !Array.isArray(filters)) filters = [filters];
+    const fNames = (filters || []).map((f) => String(doc.resolve(f) || '').replace(/^\//, ''));
+    const raw = doc.bytes.subarray(imgEntry.streamStart, imgEntry.streamEnd);
+
+    // Case 1: Native JPEG (/DCTDecode or [/FlateDecode /DCTDecode])
+    if (fNames.includes('DCTDecode')) {
+      let jpgBytes = raw;
+      if (fNames[0] === 'FlateDecode') {
+        try { jpgBytes = await inflateBytes(raw); } catch (_) { return null; }
+      } else if (fNames[0] === 'ASCII85Decode') {
+        jpgBytes = decodeASCII85(raw);
+      }
+      return { width: w, height: h, dataUrl: 'data:image/jpeg;base64,' + bytesToBase64(jpgBytes) };
+    }
+
+    // Case 2: Uncompressed or FlateDecode RGB / Grayscale image (Browser canvas -> PNG dataUrl)
+    if (typeof document !== 'undefined' && (fNames.length === 0 || (fNames.length === 1 && fNames[0] === 'FlateDecode'))) {
+      try {
+        const pix = await doc.getStreamBytes(imgEntry);
+        if (!pix) return null;
+        const cs = doc.resolve(dict.ColorSpace);
+        const csName = typeof cs === 'string' ? cs : (Array.isArray(cs) ? String(doc.resolve(cs[0])) : '');
+        const bpc = Number(doc.resolve(dict.BitsPerComponent)) || 8;
+        if (bpc !== 8) return null;
+        const comps = csName === '/DeviceRGB' ? 3 : (csName === '/DeviceGray' ? 1 : 0);
+        if (!comps || pix.length < w * h * comps) return null;
+        const cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d');
+        const imgData = ctx.createImageData(w, h);
+        const dst = imgData.data;
+        if (comps === 3) {
+          for (let i = 0, j = 0; i < w * h; i++, j += 3) {
+            dst[i * 4] = pix[j];
+            dst[i * 4 + 1] = pix[j + 1];
+            dst[i * 4 + 2] = pix[j + 2];
+            dst[i * 4 + 3] = 255;
+          }
+        } else {
+          for (let i = 0; i < w * h; i++) {
+            const g = pix[i];
+            dst[i * 4] = g; dst[i * 4 + 1] = g; dst[i * 4 + 2] = g; dst[i * 4 + 3] = 255;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        return { width: w, height: h, dataUrl: cv.toDataURL('image/png') };
+      } catch (_) { return null; }
+    }
+    return null;
+  }
+
+  /**
+   * Quick Page Inventory (for multi-page PDF picker)
+   */
+  async function inspectPdf(inputBytes) {
+    const doc = await loadPdfDocument(inputBytes);
+    return {
+      ok: true,
+      pageCount: doc.pages.length,
+      pages: doc.pages.map((p, idx) => {
+        const mb = p.mediaBox;
+        const w = Math.abs((mb[2] || 612) - (mb[0] || 0));
+        const h = Math.abs((mb[3] || 792) - (mb[1] || 0));
+        const vps = extractViewports(doc, p.dict);
+        return {
+          index: idx,
+          widthPt: Math.round(w),
+          heightPt: Math.round(h),
+          rotate: p.rotate,
+          hasViewportScale: vps.length > 0
+        };
+      }),
+      ocgCount: doc.ocgNames.size
+    };
+  }
+
+  /**
+   * Main PDF Parser — converts a PDF page into the exact WaterLiteDXF.parseDXF() schema!
+   */
+  async function parsePDF(inputBytes, opts = {}) {
+    const doc = await loadPdfDocument(inputBytes);
+    if (doc.pages.length === 0) throw new Error('No pages found in PDF.');
+    const pageIndex = Math.max(0, Math.min(doc.pages.length - 1, Number(opts.pageIndex) || 0));
+    const page = doc.pages[pageIndex];
+    const mediaBox = page.mediaBox;
+    const viewports = extractViewports(doc, page.dict);
+
+    const lines = [];
+    const points = [];
+    const texts = [];
+    const placedImages = [];
+    const ribbonSeen = new Set();
+
+    // Shared graphics state across all content streams of this page!
+    const createState = () => ({
+      ctm: [1, 0, 0, 1, 0, 0],
+      strokeRgb: [0, 0, 0],
+      fillRgb: [0, 0, 0],
+      lineWidth: 1,
+      fontKey: '',
+      fontSize: 10,
+      textLeading: 0,
+      textRenderMode: 0,
+      ocStack: []
+    });
+    const cloneState = (s) => ({
+      ctm: s.ctm.slice(),
+      strokeRgb: s.strokeRgb.slice(),
+      fillRgb: s.fillRgb.slice(),
+      lineWidth: s.lineWidth,
+      fontKey: s.fontKey,
+      fontSize: s.fontSize,
+      textLeading: s.textLeading,
+      textRenderMode: s.textRenderMode,
+      ocStack: s.ocStack.slice()
+    });
+
+    const layerOffMap = new Map();
+
+    async function runStreamBlock(streamText, resources, gs, gsStack, depth) {
+      if (depth > 6 || !streamText) return;
+      const res = doc.resolve(resources) || {};
+      const props = doc.resolve(res.Properties) || {};
+      const xobjs = doc.resolve(res.XObject) || {};
+      const fontDict = doc.resolve(res.Font) || {};
+      const fontDecoders = await buildFontDecoders(doc, fontDict);
+
+      // Map /Properties /tag -> OCG layer name
+      const tagToLayer = new Map();
+      Object.keys(props).forEach((tag) => {
+        const ref = props[tag];
+        if (ref && ref.__ref && doc.ocgNames.has(ref.id)) {
+          const nm = doc.ocgNames.get(ref.id);
+          tagToLayer.set(tag, nm);
+          if (doc.offOcgIds.has(ref.id)) layerOffMap.set(nm, true);
+        } else {
+          const obj = doc.resolve(ref);
+          if (obj && obj.Type === '/OCG' && obj.Name) {
+            const nm = obj.Name.__hex ? decodePdfStringBytes(obj.Name.raw) : decodePdfStringBytes(String(obj.Name));
+            tagToLayer.set(tag, nm.trim());
+          }
+        }
+      });
+
+      const tokens = tokenizeContentStream(streamText);
+      const args = [];
+      let subpaths = [];
+      let curSub = null;
+      let curPt = null;
+      let inText = false;
+      let textMat = [1, 0, 0, 1, 0, 0];
+      let textLineMat = [1, 0, 0, 1, 0, 0];
+      let curLayer = () => (gs.ocStack.length > 0 ? gs.ocStack[gs.ocStack.length - 1] : '0');
+
+      const flushPath = (doStroke, doFill) => {
+        if (subpaths.length === 0) return;
+        const layer = curLayer();
+        const rgb = doStroke ? gs.strokeRgb : gs.fillRgb;
+        const aci = rgbToAci(rgb[0], rgb[1], rgb[2]);
+
+        if (doStroke) {
+          for (let i = 0; i < subpaths.length; i++) {
+            const sp = subpaths[i];
+            const pts = sp.pts;
+            if (pts.length < 2) continue;
+
+            // Compute bbox & length
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, len = 0;
+            for (let j = 0; j < pts.length; j++) {
+              if (pts[j].x < minX) minX = pts[j].x; if (pts[j].x > maxX) maxX = pts[j].x;
+              if (pts[j].y < minY) minY = pts[j].y; if (pts[j].y > maxY) maxY = pts[j].y;
+              if (j > 0) len += Math.hypot(pts[j].x - pts[j - 1].x, pts[j].y - pts[j - 1].y);
+            }
+            if (len < 1e-4) continue;
+
+            // Detect small closed circle markers (4-curve Bezier circles, even without 'h' -> junction/ELSR/valve points!)
+            const bw = maxX - minX, bh = maxY - minY;
+            const firstPt = pts[0], lastPt = pts[pts.length - 1];
+            const isClosedLoop = sp.closed || Math.hypot(firstPt.x - lastPt.x, firstPt.y - lastPt.y) <= Math.max(0.5, Math.min(bw, bh) * 0.15);
+            const isSmallCircle = sp.hasCurve && isClosedLoop && bw > 0.1 && bw < 16 && bh > 0.1 && bh < 16 && Math.abs(bw - bh) < Math.max(bw, bh) * 0.3;
+            if (isSmallCircle) {
+              points.push({
+                x: (minX + maxX) * 0.5,
+                y: (minY + maxY) * 0.5,
+                z: 0,
+                layer,
+                block: /elsr|oht|tank|res/i.test(layer) ? 'ELSR' : 'CIRCLE_NODE'
+              });
+              continue;
+            }
+
+            if (sp.closed && pts.length >= 3) {
+              const first = pts[0], last = pts[pts.length - 1];
+              if (Math.hypot(first.x - last.x, first.y - last.y) > 1e-4) {
+                pts.push({ x: first.x, y: first.y, z: 0 });
+              }
+            }
+            lines.push({ layer, color: aci, pts });
+          }
+        } else if (doFill) {
+          // Recover AutoCAD wide-polyline thin filled ribbons into clean single centerlines
+          const ribbons = tryExtractRibbonCenterline(subpaths);
+          if (ribbons) {
+            for (let i = 0; i < ribbons.length; i++) {
+              const rPts = ribbons[i];
+              // Deduplicate paired triangles that share the same diagonal!
+              const k1 = `${Math.round(rPts[0].x * 2)},${Math.round(rPts[0].y * 2)}`;
+              const k2 = `${Math.round(rPts[1].x * 2)},${Math.round(rPts[1].y * 2)}`;
+              const key = layer + '|' + (k1 < k2 ? `${k1}_${k2}` : `${k2}_${k1}`);
+              if (!ribbonSeen.has(key)) {
+                ribbonSeen.add(key);
+                lines.push({ layer, color: aci, pts: rPts });
+              }
+            }
+          }
+        }
+
+        subpaths = [];
+        curSub = null;
+        curPt = null;
+      };
+
+      const emitTextStr = (tokVal) => {
+        const decFn = fontDecoders.get(gs.fontKey);
+        let txt = decFn ? decFn(tokVal) : (tokVal && tokVal.__hex ? decodePdfStringBytes(tokVal.raw) : String(tokVal || ''));
+        txt = txt.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').trim();
+        if (!txt) return;
+        const m = mulMat(gs.ctm, textMat);
+        const pt = { x: m[4], y: m[5] };
+        texts.push({ x: pt.x, y: pt.y, z: 0, text: txt, layer: curLayer() });
+      };
+
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (tok.t !== 'op') {
+          args.push(tok.v);
+          continue;
+        }
+        const op = tok.v;
+
+        switch (op) {
+          case 'q':
+            gsStack.push(cloneState(gs));
+            break;
+          case 'Q':
+            if (gsStack.length > 0) Object.assign(gs, gsStack.pop());
+            break;
+          case 'cm':
+            if (args.length >= 6) {
+              const m6 = args.slice(-6).map(Number);
+              gs.ctm = mulMat(gs.ctm, m6);
+            }
+            break;
+          case 'w':
+            if (args.length >= 1) gs.lineWidth = Number(args[args.length - 1]) || 1;
+            break;
+          case 'RG':
+            if (args.length >= 3) gs.strokeRgb = args.slice(-3).map(Number);
+            break;
+          case 'rg':
+            if (args.length >= 3) gs.fillRgb = args.slice(-3).map(Number);
+            break;
+          case 'G':
+            if (args.length >= 1) { const g = Number(args[args.length - 1]); gs.strokeRgb = [g, g, g]; }
+            break;
+          case 'g':
+            if (args.length >= 1) { const g = Number(args[args.length - 1]); gs.fillRgb = [g, g, g]; }
+            break;
+          case 'K':
+            if (args.length >= 4) {
+              const [c, m, y, k] = args.slice(-4).map(Number);
+              gs.strokeRgb = [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)];
+            }
+            break;
+          case 'k':
+            if (args.length >= 4) {
+              const [c, m, y, k] = args.slice(-4).map(Number);
+              gs.fillRgb = [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)];
+            }
+            break;
+          case 'BDC': {
+            const tag = args.length >= 2 ? String(args[args.length - 2]) : '';
+            const prop = args.length >= 1 ? args[args.length - 1] : null;
+            if (tag === '/OC') {
+              let lName = curLayer();
+              if (typeof prop === 'string' && prop.startsWith('/')) {
+                const pKey = prop.slice(1);
+                lName = tagToLayer.get(pKey) || pKey;
+              } else if (prop && typeof prop === 'object' && prop.Name) {
+                lName = String(prop.Name);
+              }
+              gs.ocStack.push(lName);
+            } else {
+              gs.ocStack.push(curLayer());
+            }
+            break;
+          }
+          case 'BMC':
+            gs.ocStack.push(curLayer());
+            break;
+          case 'EMC':
+            if (gs.ocStack.length > 0) gs.ocStack.pop();
+            break;
+
+          // --- Path Construction ---
+          case 'm':
+            if (args.length >= 2) {
+              const p = applyMat(gs.ctm, Number(args[args.length - 2]), Number(args[args.length - 1]));
+              curPt = { x: p.x, y: p.y, z: 0 };
+              curSub = { pts: [curPt], closed: false, hasCurve: false };
+              subpaths.push(curSub);
+            }
+            break;
+          case 'l':
+            if (args.length >= 2 && curSub) {
+              const p = applyMat(gs.ctm, Number(args[args.length - 2]), Number(args[args.length - 1]));
+              curPt = { x: p.x, y: p.y, z: 0 };
+              curSub.pts.push(curPt);
+            }
+            break;
+          case 'c':
+            if (args.length >= 6 && curSub && curPt) {
+              const n = args.length;
+              const p1 = applyMat(gs.ctm, Number(args[n - 6]), Number(args[n - 5]));
+              const p2 = applyMat(gs.ctm, Number(args[n - 4]), Number(args[n - 3]));
+              const p3 = applyMat(gs.ctm, Number(args[n - 2]), Number(args[n - 1]));
+              const seg = tessellateCubic(curPt, p1, p2, p3, 4);
+              for (let k = 0; k < seg.length; k++) curSub.pts.push(seg[k]);
+              curPt = seg[seg.length - 1];
+              curSub.hasCurve = true;
+            }
+            break;
+          case 'v':
+            if (args.length >= 4 && curSub && curPt) {
+              const n = args.length;
+              const p2 = applyMat(gs.ctm, Number(args[n - 4]), Number(args[n - 3]));
+              const p3 = applyMat(gs.ctm, Number(args[n - 2]), Number(args[n - 1]));
+              const seg = tessellateCubic(curPt, curPt, p2, p3, 4);
+              for (let k = 0; k < seg.length; k++) curSub.pts.push(seg[k]);
+              curPt = seg[seg.length - 1];
+              curSub.hasCurve = true;
+            }
+            break;
+          case 'y':
+            if (args.length >= 4 && curSub && curPt) {
+              const n = args.length;
+              const p1 = applyMat(gs.ctm, Number(args[n - 4]), Number(args[n - 3]));
+              const p3 = applyMat(gs.ctm, Number(args[n - 2]), Number(args[n - 1]));
+              const seg = tessellateCubic(curPt, p1, p3, p3, 4);
+              for (let k = 0; k < seg.length; k++) curSub.pts.push(seg[k]);
+              curPt = seg[seg.length - 1];
+              curSub.hasCurve = true;
+            }
+            break;
+          case 're':
+            if (args.length >= 4) {
+              const n = args.length;
+              const x = Number(args[n - 4]), y = Number(args[n - 3]);
+              const w = Number(args[n - 2]), h = Number(args[n - 1]);
+              const p0 = applyMat(gs.ctm, x, y);
+              const p1 = applyMat(gs.ctm, x + w, y);
+              const p2 = applyMat(gs.ctm, x + w, y + h);
+              const p3 = applyMat(gs.ctm, x, y + h);
+              curSub = {
+                pts: [{ x: p0.x, y: p0.y, z: 0 }, { x: p1.x, y: p1.y, z: 0 }, { x: p2.x, y: p2.y, z: 0 }, { x: p3.x, y: p3.y, z: 0 }],
+                closed: true,
+                hasCurve: false
+              };
+              curPt = curSub.pts[0];
+              subpaths.push(curSub);
+            }
+            break;
+          case 'h':
+            if (curSub) curSub.closed = true;
+            break;
+
+          // --- Path Painting & Clipping ---
+          case 'S':
+            flushPath(true, false);
+            break;
+          case 's':
+            if (curSub) curSub.closed = true;
+            flushPath(true, false);
+            break;
+          case 'f':
+          case 'F':
+          case 'f*':
+            flushPath(false, true);
+            break;
+          case 'B':
+          case 'B*':
+            flushPath(true, true);
+            break;
+          case 'b':
+          case 'b*':
+            if (curSub) curSub.closed = true;
+            // For AutoCAD ribbon pairs (`h b`), prefer ribbon extraction over raw triangle strokes!
+            if (subpaths.length > 0 && subpaths.every((sp) => sp.closed && sp.pts.length <= 4)) {
+              flushPath(false, true);
+            } else {
+              flushPath(true, true);
+            }
+            break;
+          case 'n':
+            // End path without stroking/filling (e.g., after W clipping rectangle!)
+            subpaths = [];
+            curSub = null;
+            curPt = null;
+            break;
+          case 'W':
+          case 'W*':
+            // Clipping path operator — wait for 'n' (do not flush as pipe!)
+            break;
+
+          // --- Text Operators ---
+          case 'BT':
+            inText = true;
+            textMat = [1, 0, 0, 1, 0, 0];
+            textLineMat = [1, 0, 0, 1, 0, 0];
+            break;
+          case 'ET':
+            inText = false;
+            break;
+          case 'Tf':
+            if (args.length >= 2) {
+              const fk = String(args[args.length - 2]).replace(/^\//, '');
+              gs.fontKey = fk;
+              gs.fontSize = Number(args[args.length - 1]) || 10;
+            }
+            break;
+          case 'TL':
+            if (args.length >= 1) gs.textLeading = Number(args[args.length - 1]) || 0;
+            break;
+          case 'Tr':
+            if (args.length >= 1) gs.textRenderMode = Number(args[args.length - 1]) || 0;
+            break;
+          case 'Tm':
+            if (args.length >= 6) {
+              textMat = args.slice(-6).map(Number);
+              textLineMat = textMat.slice();
+            }
+            break;
+          case 'Td':
+            if (args.length >= 2) {
+              const tx = Number(args[args.length - 2]), ty = Number(args[args.length - 1]);
+              textLineMat = mulMat(textLineMat, [1, 0, 0, 1, tx, ty]);
+              textMat = textLineMat.slice();
+            }
+            break;
+          case 'TD':
+            if (args.length >= 2) {
+              const tx = Number(args[args.length - 2]), ty = Number(args[args.length - 1]);
+              gs.textLeading = -ty;
+              textLineMat = mulMat(textLineMat, [1, 0, 0, 1, tx, ty]);
+              textMat = textLineMat.slice();
+            }
+            break;
+          case 'T*':
+            textLineMat = mulMat(textLineMat, [1, 0, 0, 1, 0, -gs.textLeading]);
+            textMat = textLineMat.slice();
+            break;
+          case 'Tj':
+            if (inText && args.length >= 1) emitTextStr(args[args.length - 1]);
+            break;
+          case "'":
+            if (inText && args.length >= 1) {
+              textLineMat = mulMat(textLineMat, [1, 0, 0, 1, 0, -gs.textLeading]);
+              textMat = textLineMat.slice();
+              emitTextStr(args[args.length - 1]);
+            }
+            break;
+          case '"':
+            if (inText && args.length >= 3) {
+              textLineMat = mulMat(textLineMat, [1, 0, 0, 1, 0, -gs.textLeading]);
+              textMat = textLineMat.slice();
+              emitTextStr(args[args.length - 1]);
+            }
+            break;
+          case 'TJ':
+            if (inText && args.length >= 1 && Array.isArray(args[args.length - 1])) {
+              const arr = args[args.length - 1];
+              const decFn = fontDecoders.get(gs.fontKey);
+              let joined = '';
+              for (let k = 0; k < arr.length; k++) {
+                const it = arr[k];
+                if (typeof it === 'number') {
+                  if (it < -180) joined += ' ';
+                } else {
+                  joined += decFn ? decFn(it) : (it && it.__hex ? decodePdfStringBytes(it.raw) : String(it || ''));
+                }
+              }
+              joined = joined.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').trim();
+              if (joined) {
+                const m = mulMat(gs.ctm, textMat);
+                texts.push({ x: m[4], y: m[5], z: 0, text: joined, layer: curLayer() });
+              }
+            }
+            break;
+
+          // --- XObjects (/Do -> Form XObject recursion OR Image tracking) ---
+          case 'Do':
+            if (args.length >= 1) {
+              const xKey = String(args[args.length - 1]).replace(/^\//, '');
+              const xRef = xobjs[xKey];
+              const xEntry = doc.getEntry(xRef);
+              const xVal = xEntry ? xEntry.val : doc.resolve(xRef);
+              if (xVal && xVal.Subtype === '/Form' && xEntry) {
+                const formBytes = await doc.getStreamBytes(xEntry);
+                if (formBytes) {
+                  const subGs = cloneState(gs);
+                  const fm = doc.resolve(xVal.Matrix);
+                  if (Array.isArray(fm) && fm.length === 6) subGs.ctm = mulMat(subGs.ctm, fm.map(Number));
+                  await runStreamBlock(bytesToLatin1(formBytes, 0, formBytes.length), xVal.Resources || res, subGs, [], depth + 1);
+                }
+              } else if (xVal && xVal.Subtype === '/Image' && xEntry) {
+                const p0 = applyMat(gs.ctm, 0, 0);
+                const p1 = applyMat(gs.ctm, 1, 1);
+                placedImages.push({
+                  entry: xEntry,
+                  minX: Math.min(p0.x, p1.x), maxX: Math.max(p0.x, p1.x),
+                  minY: Math.min(p0.y, p1.y), maxY: Math.max(p0.y, p1.y),
+                  area: Math.abs((p1.x - p0.x) * (p1.y - p0.y))
+                });
+              }
+            }
+            break;
+
+          default:
+            break;
+        }
+        args.length = 0;
+      }
+    }
+
+    // Gather all page content streams in exact sequence
+    const contentsRef = page.dict.Contents;
+    const contentEntries = [];
+    if (contentsRef && contentsRef.__ref) {
+      const resolved = doc.resolve(contentsRef);
+      if (Array.isArray(resolved)) {
+        resolved.forEach((r) => { const e = doc.getEntry(r); if (e) contentEntries.push(e); });
+      } else {
+        const e = doc.getEntry(contentsRef);
+        if (e) contentEntries.push(e);
+      }
+    } else if (Array.isArray(contentsRef)) {
+      contentsRef.forEach((r) => { const e = doc.getEntry(r); if (e) contentEntries.push(e); });
+    }
+
+    const gs = createState();
+    const gsStack = [];
+    for (let i = 0; i < contentEntries.length; i++) {
+      const sBytes = await doc.getStreamBytes(contentEntries[i]);
+      if (!sBytes || sBytes.length === 0) continue;
+      await runStreamBlock(bytesToLatin1(sBytes, 0, sBytes.length), page.resources, gs, gsStack, 0);
+    }
+
+    // Extract AutoCAD SHX Text Annotations (/Annots with /T (AutoCAD SHX Text))
+    const annotsArr = doc.resolve(page.dict.Annots);
+    let shxAnnotCount = 0;
+    if (Array.isArray(annotsArr)) {
+      for (let i = 0; i < annotsArr.length; i++) {
+        const an = doc.resolve(annotsArr[i]);
+        if (!an || typeof an !== 'object') continue;
+        const title = an.T ? (an.T.__hex ? decodePdfStringBytes(an.T.raw) : String(an.T)) : '';
+        const cont = an.Contents ? (an.Contents.__hex ? decodePdfStringBytes(an.Contents.raw) : decodePdfStringBytes(String(an.Contents))) : '';
+        const rect = doc.resolve(an.Rect);
+        if (cont && cont.trim() && Array.isArray(rect) && rect.length >= 4 && (/AutoCAD SHX Text/i.test(title) || an.Subtype === '/Text' || an.Subtype === '/FreeText')) {
+          texts.push({
+            x: (Number(rect[0]) + Number(rect[2])) * 0.5,
+            y: (Number(rect[1]) + Number(rect[3])) * 0.5,
+            z: 0,
+            text: cont.trim(),
+            layer: 'SHX_TEXT'
+          });
+          shxAnnotCount++;
+        }
+      }
+    }
+
+    // --- Determine Best Real-World Scale from /VP Viewports ---
+    // If multiple /VP exist (e.g., outer A0 Paper Frame vs inner Model-Space Drawing Viewport),
+    // pick the tightest viewport covering >= 65% of pipe-like lines!
+    let activeVp = null;
+    if (viewports.length === 1) {
+      activeVp = viewports[0];
+    } else if (viewports.length > 1) {
+      const pipeLike = lines.filter((l) => /(pipe|sewer|sever|propos|water|main|line)/i.test(l.layer));
+      const testSet = pipeLike.length >= 20 ? pipeLike : lines;
+      const sampleStep = Math.max(1, Math.floor(testSet.length / 600));
+      const scored = viewports.map((vp) => {
+        let inside = 0, total = 0;
+        for (let i = 0; i < testSet.length; i += sampleStep) {
+          const p = testSet[i].pts[0];
+          total++;
+          if (p.x >= vp.minX - 5 && p.x <= vp.maxX + 5 && p.y >= vp.minY - 5 && p.y <= vp.maxY + 5) inside++;
+        }
+        return { vp, ratio: total > 0 ? inside / total : 0 };
+      });
+      const covering = scored.filter((s) => s.ratio >= 0.65).sort((a, b) => a.vp.area - b.vp.area);
+      activeVp = covering.length > 0 ? covering[0].vp : scored.sort((a, b) => b.ratio - a.ratio)[0].vp;
+    }
+
+    const ptToWorld = activeVp ? activeVp.factor : 1.0;
+
+    // --- Apply Page /Rotate (so Rotate 270 A0 sheets open upright / North-up) + /VP Scale ---
+    const mbW = Math.abs((mediaBox[2] || 612) - (mediaBox[0] || 0));
+    const mbH = Math.abs((mediaBox[3] || 792) - (mediaBox[1] || 0));
+    const rot = page.rotate;
+    function transformPt(x, y) {
+      let rx = x, ry = y;
+      if (rot === 90) { rx = y; ry = mbW - x; }
+      else if (rot === 180) { rx = mbW - x; ry = mbH - y; }
+      else if (rot === 270) { rx = mbH - y; ry = x; }
+      return { x: rx * ptToWorld, y: ry * ptToWorld };
+    }
+
+    for (let i = 0; i < lines.length; i++) {
+      const pts = lines[i].pts;
+      for (let j = 0; j < pts.length; j++) {
+        const tp = transformPt(pts[j].x, pts[j].y);
+        pts[j].x = tp.x;
+        pts[j].y = tp.y;
+      }
+    }
+    for (let i = 0; i < points.length; i++) {
+      const tp = transformPt(points[i].x, points[i].y);
+      points[i].x = tp.x;
+      points[i].y = tp.y;
+    }
+    for (let i = 0; i < texts.length; i++) {
+      const tp = transformPt(texts[i].x, texts[i].y);
+      texts[i].x = tp.x;
+      texts[i].y = tp.y;
+      // Convert explicit OHT / ELSR / CWR / ESR text labels into source markers so WaterLite auto-detects the source!
+      const txt = texts[i].text || '';
+      if (/^(?:ELSR|OHT|OHSR|ESR|GSR|CWR|OVERHEAD\s*TANK)\b/i.test(txt) && txt.length <= 36 && !/legend|table|summary|proposed\s+work/i.test(txt)) {
+        points.push({
+          x: tp.x,
+          y: tp.y,
+          z: 0,
+          layer: texts[i].layer,
+          block: 'OHT_SOURCE'
+        });
+      }
+    }
+
+    // --- Check Scanned / Image-Only PDF Status ---
+    const isScanned = lines.length < 25 && placedImages.length > 0;
+    let underlayImage = null;
+    if (isScanned || opts.extractImages) {
+      // Pick the largest placed image on the page for Calibrated Underlay
+      const sortedImgs = placedImages.slice().sort((a, b) => b.area - a.area);
+      for (let i = 0; i < sortedImgs.length; i++) {
+        const extracted = await extractImageDataUrl(doc, sortedImgs[i].entry);
+        if (extracted) {
+          const p0 = transformPt(sortedImgs[i].minX, sortedImgs[i].minY);
+          const p1 = transformPt(sortedImgs[i].maxX, sortedImgs[i].maxY);
+          underlayImage = {
+            dataUrl: extracted.dataUrl,
+            pixelWidth: extracted.width,
+            pixelHeight: extracted.height,
+            minX: Math.min(p0.x, p1.x),
+            maxX: Math.max(p0.x, p1.x),
+            minY: Math.min(p0.y, p1.y),
+            maxY: Math.max(p0.y, p1.y)
+          };
+          break;
+        }
+      }
+    }
+
+    // --- Build Layer Statistics (Exact WaterLiteDXF.parseDXF() Schema!) ---
+    const layerStats = new Map();
+    const getStat = (name) => {
+      const k = name || '0';
+      let st = layerStats.get(k);
+      if (!st) {
+        st = {
+          name: k,
+          lines: 0, points: 0, blocks: 0, texts: 0, nonzeroZ: 0,
+          colors: new Map(), sampleTexts: [], sampleBlocks: new Set()
+        };
+        layerStats.set(k, st);
+      }
+      return st;
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const st = getStat(lines[i].layer);
+      st.lines++;
+      const c = lines[i].color || 7;
+      st.colors.set(c, (st.colors.get(c) || 0) + 1);
+    }
+    for (let i = 0; i < points.length; i++) {
+      const st = getStat(points[i].layer);
+      st.points++;
+      if (points[i].block) st.sampleBlocks.add(points[i].block);
+    }
+    for (let i = 0; i < texts.length; i++) {
+      const st = getStat(texts[i].layer);
+      st.texts++;
+      if (st.sampleTexts.length < 10 && texts[i].text) st.sampleTexts.push(texts[i].text.slice(0, 48));
+    }
+
+    const DxfRef = root.WaterLiteDXF || (typeof require === 'function' ? require('./dxf_parser.js') : null);
+    const aciToHexFn = DxfRef && DxfRef.aciToHex ? DxfRef.aciToHex : () => '#0284c7';
+
+    const suggestRole = (st) => {
+      const n = st.name.toLowerCase();
+      const txts = st.sampleTexts.join(' ');
+      if (/^(freme|frame|title|legend|legends|north|sheet|dim|building|school|temple|mosque|tree|well|hp|h\.p\.|electric|transformer|transfermar|culvert|canal|pond|park|furniture|boundary|boundry|site boundary|w\.n\. boundary|n\.p\. border|house ?holds?|road text|sub division|polygon|tbm|water-dia|box|cl cart track|cart track|ar-hatch|bitumen|kachha|concrete|brick|ep|ep&dp|br|eerr|newroads|zoningplan|lineprimitive|akcon|sp)$/i.test(n)) {
+        return 'ignore';
+      }
+      if (/(house ?hold|titleblock|title|legend|freme|frame|building|temple|mosque|school|tree|transformer|transfermar|north|cart ?track|drain|pond|canal|park|furniture|railway|border|boundary)/i.test(n)) {
+        return 'ignore';
+      }
+      if (/^(pipe_length|pipe_dia|pipe_name|line_length|water-text|text|text123|shx_text|sewer-no)$/i.test(n)) {
+        return 'ignore';
+      }
+      if (st.lines > 0 && /(pipe|sewer|sever|water ?line|propos|trunk|damaged|rising|dist|conduit|main|hdpe|upvc|di[-_\s]?\d|pvc)/i.test(n)) {
+        // Ignore pure legend/reference layer 'PIPE LINE' when actual sized PIPE* layers exist? Keep checked only if lines > 25 or no other pipe layer
+        return 'pipe';
+      }
+      if (/(^level|^elev|elevation|jn_elevation|^gl$|^il$|invert ?level|^rl$|spot|^c$|water ?level)/i.test(n) && st.texts > 0) {
+        return 'level';
+      }
+      if (/(^node|node_name|^mh|manhole|junction|^jn|elsr|oht|tank|reservoir|chamber|new tank)/i.test(n) && (st.blocks > 0 || st.points > 0 || st.texts > 0)) {
+        return 'node';
+      }
+      if (st.lines === 0 && st.texts > 0 && /\b(gl|el|il)\s*[-=:]\s*\d+/i.test(txts)) {
+        return 'node';
+      }
+      if (/^(cc|bt|boe|er|ilr|dr|nala|drain|road|cc road|road bt|il\.\.|sv|av|zone)$/i.test(n)) {
+        return 'ignore';
+      }
+      return 'ignore';
+    };
+
+    const layers = Array.from(layerStats.values()).map((st) => {
+      const isOff = Boolean(layerOffMap.get(st.name));
+      const role = isOff ? 'ignore' : suggestRole(st);
+      const topColors = Array.from(st.colors.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([aci, count]) => ({ aci, count, hex: aciToHexFn(aci) }));
+      return {
+        name: st.name,
+        lines: st.lines,
+        points: st.points,
+        blocks: st.blocks,
+        texts: st.texts,
+        nonzeroZ: st.nonzeroZ,
+        total: st.lines + st.points + st.blocks + st.texts,
+        isOff,
+        isFrozen: false,
+        layerColor: topColors[0] ? topColors[0].aci : 7,
+        colors: topColors,
+        sampleTexts: st.sampleTexts,
+        sampleBlocks: Array.from(st.sampleBlocks),
+        suggestedRole: role
+      };
+    }).sort((a, b) => {
+      const ha = a.isOff ? 1 : 0;
+      const hb = b.isOff ? 1 : 0;
+      if (ha !== hb) return ha - hb;
+      return b.total - a.total;
+    });
+
+    // If no pipe layer auto-detected, pick largest visible non-frame line layer
+    if (!layers.some((l) => l.suggestedRole === 'pipe')) {
+      const vis = layers.filter((l) => !l.isOff && l.lines > 0 && !/freme|frame|title|legend|border/i.test(l.name));
+      if (vis.length > 0) vis[0].suggestedRole = 'pipe';
+    }
+
+    const isMessySingleLayer = layers.length <= 2 || (layers[0] && layers[0].name === '0' && layers[0].lines > lines.length * 0.75);
+
+    return {
+      header: { insunits: 6 },
+      suggestedScale: 1.0, // Already scaled to real meters via /VP when present!
+      layers,
+      meta: {
+        isPdf: true,
+        pageCount: doc.pages.length,
+        pageIndex,
+        rotate: rot,
+        isScanned,
+        imageCount: placedImages.length,
+        underlayImage,
+        shxAnnotCount,
+        vpCount: viewports.length,
+        pdfScaleInfo: activeVp
+          ? { source: 'viewport', factor: Number(activeVp.factor.toFixed(5)), unit: activeVp.unit, calibrated: true }
+          : { source: 'paper-pts', factor: 1.0, unit: 'pt', calibrated: false },
+        splineCount: 0,
+        ellipseCount: 0,
+        blockDefsCount: 0,
+        blockLinesTotal: 0,
+        hiddenLayersCount: layers.filter((l) => l.isOff).length,
+        paperSpaceSkipped: 0,
+        isMessySingleLayer
+      },
+      raw: { lines, points, texts, blocks: {} }
+    };
+  }
+
+  return {
+    inspectPdf,
+    parsePDF,
+    rgbToAci
+  };
+});

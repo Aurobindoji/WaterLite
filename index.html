@@ -18,7 +18,7 @@
         <button data-act="newProj"><span data-i18n="miNewProj">📄 नया प्रोजेक्ट</span> <span class="kbd">Ctrl+N</span></button>
         <button data-act="saveProj"><span data-i18n="miSaveProj">💾 प्रोजेक्ट सेव करें</span> <span class="kbd">Ctrl+S</span></button>
         <hr />
-        <button data-act="importDxf"><span data-i18n="miImportDxf">📐 AutoCAD DXF स्टूडियो…</span></button>
+        <button data-act="importDxf"><span data-i18n="miImportDxf">📐 AutoCAD DXF / PDF स्टूडियो…</span></button>
         <button data-act="importInp"><span data-i18n="miImportInp">💧 EPANET .INP इम्पोर्ट…</span></button>
         <button data-act="importKml"><span data-i18n="miImportKml">🌍 Google Earth KML/KMZ…</span></button>
         <hr />
@@ -278,7 +278,7 @@
   <div id="dxfModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div id="dxfModalCard" class="modal-card dxf-modal-card">
       <div class="modal-header">
-        <h3 data-i18n="dxfModalTitle">स्मार्ट DXF नेटवर्क इम्पोर्टर (Point + Connectivity Builder)</h3>
+        <h3 data-i18n="dxfModalTitle">स्मार्ट DXF / PDF नेटवर्क स्टूडियो</h3>
         <div class="modal-header-actions">
           <button id="maxDxfModalBtn" class="btn-icon" title="Maximize / Restore">⛶</button>
           <button id="closeDxfModalBtn" class="btn-icon" title="Close">✕</button>
@@ -287,9 +287,18 @@
 
       <!-- File Picker Strip -->
       <div class="dxf-file-bar">
-        <input id="dxfFileInput" type="file" accept=".dxf" hidden />
-        <button id="dxfChooseFileBtn" class="btn-primary" data-i18n="dxfChooseFile">DXF फ़ाइल चुनें</button>
-        <div id="dxfFileMeta" class="dxf-file-meta" data-i18n="dxfDropPrompt">कोई भी AutoCAD .DXF फ़ाइल चुनें (45 MB+ तक समर्थित)</div>
+        <input id="dxfFileInput" type="file" accept=".dxf,.pdf" hidden />
+        <button id="dxfChooseFileBtn" class="btn-primary" data-i18n="dxfChooseFile">DXF / PDF चुनें</button>
+        <div id="dxfPdfPageWrap" class="dxf-pdf-page-wrap hidden">
+          <label><span>पेज:</span><select id="dxfPdfPageSelect"></select></label>
+        </div>
+        <div id="dxfFileMeta" class="dxf-file-meta" data-i18n="dxfDropPrompt">कोई भी AutoCAD .DXF या .PDF फ़ाइल चुनें (Vector व Scanned दोनों समर्थित)</div>
+      </div>
+
+      <!-- Scanned / Image-Only PDF Smart Fallback Banner (hidden for Vector PDF / DXF) -->
+      <div id="dxfScannedBanner" class="dxf-scanned-banner hidden">
+        <div id="dxfScannedMsg"></div>
+        <button type="button" id="dxfLoadUnderlayBtn" class="btn-primary">🖼️ कैनवास Underlay में लोड करें (ट्रेसिंग हेतु)</button>
       </div>
 
       <!-- Step 1: Layer & Topology Rules -->
@@ -323,6 +332,7 @@
             <canvas id="dxfLayerPreviewCanvas" width="340" height="225"></canvas>
             <div class="dxf-map-badge" id="dxfLayerPreviewMeta" data-i18n="dxfLivePreview">लाइव लेयर प्रीव्यू (स्क्रॉल=ज़ूम, ड्रैग=पैन)</div>
             <div class="dxf-map-toolbar">
+              <button type="button" id="dxfLCalibBtn" title="2-Point Scale Calibration (2 बिंदुओं से स्केल सेट करें)">📏</button>
               <button type="button" id="dxfLZoomOut" title="Zoom Out">−</button>
               <span id="dxfLZoomVal">100%</span>
               <button type="button" id="dxfLZoomIn" title="Zoom In">+</button>
@@ -477,6 +487,7 @@
   <script src="src/io/xlsx_builder.js"></script>
   <script src="src/io/kml_io.js"></script>
   <script src="src/io/dxf_parser.js"></script>
+  <script src="src/io/pdf_parser.js"></script>
   <script src="src/io/dxf_writer.js"></script>
   <script src="src/io/epanet_io.js"></script>
 

@@ -575,4 +575,106 @@ assert(conv19b.network.nodes.every((n) => n.glSource === 'spot-csv' && n.elevati
 assert(Math.abs(autoSrc19b.head - (autoSrc19b.groundGl + 22)) < 0.05, 'Auto-source Reservoir head adjusted cleanly with new road GL');
 console.log(`  [PASS] Test 20: Spot-Level CSV GL Import (${csvRes.importedSpots} spots -> ${csvRes.updatedNodes} nodes aligned via ${csvRes.coordMode}, GL ${csvRes.minGl}–${csvRes.maxGl} m)`);
 
-console.log('\nAll 20 WaterLite v3.1 Modular Architecture, DXF Hardening, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+// Tests 21 & 22: Zero-Dependency Unified PDF Engine (Vector AutoCAD PDF + Multi-VP Scale + OCG + ToUnicode + Scanned PDF Underlay + Encrypted Guard)
+const PdfParser = require('../src/io/pdf_parser.js');
+const zlib = require('zlib');
+
+function buildSyntheticPdf(objDefs, trailerExtra = '') {
+  let out = '%PDF-1.7\n';
+  for (let i = 0; i < objDefs.length; i++) {
+    const o = objDefs[i];
+    if (o.stream !== undefined) {
+      const sBuf = Buffer.isBuffer(o.stream) ? o.stream : Buffer.from(o.stream, 'latin1');
+      out += `${o.id} 0 obj\n<< ${o.dict} /Length ${sBuf.length} >>\nstream\n${sBuf.toString('latin1')}\nendstream\nendobj\n`;
+    } else {
+      out += `${o.id} 0 obj\n${o.body}\nendobj\n`;
+    }
+  }
+  out += `trailer\n<< /Root 1 0 R ${trailerExtra} >>\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+(async () => {
+  // Test 21: AutoCAD-style Vector PDF (FlateDecode, OCG Layers PIPE99/PIPE200/NODE/GL, Multi-VP Frame vs Map, ToUnicode Hex + Td Literal + 3 Tr ELSR)
+  const cmapStream = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n6 beginbfchar\n<0010> <0038>\n<0011> <0030>\n<0012> <002E>\n<0013> <0035>\n<0014> <0031>\n<0015> <0032>\nendbfchar\nendcmap\n`;
+  const pdfContent = [
+    '1 0 0 1 0 0 cm',
+    'q 0 0 500 500 re W n', // Clipping rectangle (must NOT become a pipe!)
+    '/OC /oc1 BDC 0 0 1 RG 10 10 m 60 10 l 110 10 l S EMC',
+    '/OC /oc2 BDC 1 0 0 RG 60 10 m 60 60 l S 110 10 m 110 60 l S 60 60 m 110 60 l S EMC',
+    // Wide-polyline ribbon (skinny triangle pair) on PIPE99
+    '/OC /oc2 BDC 110 60 m 110 60.5 l 160 60 l h 110 60.5 m 160 60 l 160 60.5 l h b EMC',
+    // ToUnicode hex GL text '80.5' at (10,10) and '81.2' at (110,60) on GL layer
+    '/OC /oc3 BDC /F1 8 Tf BT 1 0 0 1 10 11 Tm <0010001100120013> Tj ET BT 1 0 0 1 110 61 Tm <0010001400120015> Tj ET EMC',
+    // AutoCAD 2013 Td literal text + 3 Tr invisible ELSR source marker
+    '/OC /oc4 BDC /F2 8 Tf BT 10 12 Td 3 Tr (ELSR\\ ZONE-1) Tj ET EMC',
+    'Q'
+  ].join('\n');
+  const vecPdf = buildSyntheticPdf([
+    { id: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+    { id: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+    {
+      id: 3,
+      body: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] /Contents 4 0 R
+        /VP [
+          << /Type /Viewport /BBox [0 0 500 500] /Measure << /Type /Measure /Subtype /RL /X [ << /C 0.5 /U ( ) >> ] >> >>
+          << /Type /Viewport /BBox [5 5 200 100] /Measure << /Type /Measure /Subtype /RL /X [ << /C 1.0 /U ( ) >> ] >> >>
+        ]
+        /Resources <<
+          /Properties << /oc1 5 0 R /oc2 6 0 R /oc3 7 0 R /oc4 8 0 R >>
+          /Font << /F1 9 0 R /F2 11 0 R >>
+        >> >>`
+    },
+    { id: 4, dict: '/Filter /FlateDecode', stream: zlib.deflateSync(Buffer.from(pdfContent, 'latin1')) },
+    { id: 5, body: '<< /Type /OCG /Name (PIPE200) >>' },
+    { id: 6, body: '<< /Type /OCG /Name (PIPE99) >>' },
+    { id: 7, body: '<< /Type /OCG /Name (GL) >>' },
+    { id: 8, body: '<< /Type /OCG /Name (ELSR) >>' },
+    { id: 9, body: '<< /Type /Font /Subtype /Type0 /Encoding /Identity-H /ToUnicode 10 0 R >>' },
+    { id: 10, dict: '', stream: cmapStream },
+    { id: 11, body: '<< /Type /Font /Subtype /Type1 /Encoding /WinAnsiEncoding >>' }
+  ]);
+  const parsedPdf = await PdfParser.parsePDF(vecPdf);
+  assert(parsedPdf.meta.isPdf && !parsedPdf.meta.isScanned, 'Vector PDF classified as vector (not scanned)');
+  assert.strictEqual(parsedPdf.meta.pdfScaleInfo.factor, 1.0, `Multi-VP must select tight Model Space viewport (1.0), not outer paper frame (0.5), got ${parsedPdf.meta.pdfScaleInfo.factor}`);
+  assert(parsedPdf.layers.some((l) => l.name === 'PIPE200' && l.suggestedRole === 'pipe'), 'OCG layer PIPE200 auto-detected as pipe');
+  assert(parsedPdf.layers.some((l) => l.name === 'PIPE99' && l.suggestedRole === 'pipe'), 'OCG layer PIPE99 auto-detected as pipe');
+  assert(parsedPdf.raw.texts.some((t) => t.text === '80.5') && parsedPdf.raw.texts.some((t) => t.text === '81.2'), 'ToUnicode hex GL texts decoded accurately');
+  assert(parsedPdf.raw.texts.some((t) => t.text === 'ELSR ZONE-1'), 'AutoCAD 2013 escaped literal + 3 Tr text decoded accurately');
+  const builtPdf = DxfParser.buildNetworkFromDXF(parsedPdf, {
+    pipeLayers: ['PIPE200', 'PIPE99'], nodeLayers: ['ELSR'], levelLayers: ['GL'],
+    unitScale: 1.0, snapTol: 0.8, splitTJunctions: true, scanAllTextLayers: true
+  });
+  assert(builtPdf.ok && builtPdf.nodes.length >= 6 && builtPdf.links.length >= 5, `PDF network built cleanly (${builtPdf.nodes.length}N/${builtPdf.links.length}P)`);
+  assert(builtPdf.nodes.some((n) => Math.abs(n.x - 160) < 1 && Math.abs(n.y - 60) < 1), 'AutoCAD wide-polyline ribbon centerline recovered cleanly to (160,60)');
+  assert(builtPdf.links.some((l) => l.diameter === 200) && builtPdf.links.some((l) => l.diameter === 110), 'PIPE200 -> 200mm and PIPE99 -> 110mm HDPE OD mapped cleanly');
+  assert(builtPdf.audit.found.sources >= 1, 'ELSR source marker auto-detected from 3 Tr text');
+  const convPdf = DxfParser.toWaterLiteNetwork(builtPdf, { name: 'Synthetic PDF', autoAssignSource: true });
+  const solPdf = WaterSolver.solveNetwork(convPdf.network);
+  assert(solPdf.converged, 'Hydraulics solver converged cleanly on PDF-imported network');
+  console.log(`  [PASS] Test 21: Vector PDF Engine (${builtPdf.nodes.length}N/${builtPdf.links.length}P, Multi-VP=1.0, OCG PIPE99->110mm, ToUnicode+3Tr ELSR, GGA solved in ${solPdf.iterations} iters)`);
+
+  // Test 22: Scanned / Image-Only PDF Detection + Underlay JPEG Extraction + Encrypted PDF Guard
+  const fakeJpg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0xFF, 0xD9]);
+  const scannedPdf = buildSyntheticPdf([
+    { id: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+    { id: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+    { id: 3, body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 600] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>' },
+    { id: 4, dict: '', stream: 'q 800 0 0 600 0 0 cm /Im1 Do Q' },
+    { id: 5, dict: '/Type /XObject /Subtype /Image /Width 800 /Height 600 /Filter /DCTDecode', stream: fakeJpg }
+  ]);
+  const parsedScan = await PdfParser.parsePDF(scannedPdf);
+  assert(parsedScan.meta.isScanned === true, 'Image-only PDF detected as Scanned PDF');
+  assert(parsedScan.meta.underlayImage && parsedScan.meta.underlayImage.dataUrl.startsWith('data:image/jpeg;base64,'), 'Embedded JPEG extracted as Calibrated Underlay dataUrl');
+
+  const encPdf = buildSyntheticPdf([{ id: 1, body: '<< /Type /Catalog >>' }], '/Encrypt << /V 2 >>');
+  let encRejected = false;
+  try { await PdfParser.parsePDF(encPdf); } catch (e) { encRejected = /Encrypted|पासवर्ड/i.test(e.message); }
+  assert(encRejected, 'Password-protected PDF rejected with clear bilingual message');
+  console.log('  [PASS] Test 22: Scanned PDF Underlay Extraction (JPEG DataURL) & Encrypted PDF Guard Verified');
+
+  console.log('\nAll 22 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

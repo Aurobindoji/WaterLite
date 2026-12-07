@@ -252,7 +252,8 @@
     },
     problems: [],
     pendingPts: [],
-    pendingFrom: null
+    pendingFrom: null,
+    underlay: null
   };
 
   function savePrefs() {

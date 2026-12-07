@@ -190,6 +190,9 @@
       let dia = parseFloat(isMatFirst ? m[2] : m[1]);
       const mat = normalizeMaterial(isMatFirst ? m[1] : m[2]);
       if (dia === 152) dia = 150;
+      else if (dia === 99) dia = 110;
+      else if (dia === 126) dia = 140;
+      else if (dia === 144) dia = 160;
       if (dia >= 25 && dia <= 3000) return { diameter: dia, material: mat.name, roughness: mat.c };
     }
     m = /(?:pipe|sewer|sever|dia|dn|ø|main|line)[_\s-]*(\d{2,4})(?:mm)?(?:$|[^0-9])/i.exec(s)
@@ -197,6 +200,9 @@
     if (m) {
       let dia = parseFloat(m[1]);
       if (dia === 152) dia = 150;
+      else if (dia === 99) dia = 110;
+      else if (dia === 126) dia = 140;
+      else if (dia === 144) dia = 160;
       if (dia >= 25 && dia <= 3000) return { diameter: dia, material: '', roughness: null };
     }
     return null;

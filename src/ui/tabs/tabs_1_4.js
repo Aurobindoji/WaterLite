@@ -78,7 +78,7 @@
       <div class="card">
         <div class="card-head"><span>📥 ${isHi ? 'CAD / GIS इम्पोर्ट व मैप एक्सपोर्ट' : 'CAD / GIS Import & Map Export'}</span></div>
         <div class="tool-grid">
-          <button id="t1DxfBtn" class="btn-primary">📐 ${isHi ? 'AutoCAD DXF स्टूडियो…' : 'AutoCAD DXF Studio…'}</button>
+          <button id="t1DxfBtn" class="btn-primary">📐 ${isHi ? 'AutoCAD DXF / PDF स्टूडियो…' : 'AutoCAD DXF / PDF Studio…'}</button>
           <button id="t1InpBtn" class="btn">💧 ${isHi ? 'EPANET .INP खोलें…' : 'Open EPANET .INP…'}</button>
           <button id="t1KmlInBtn" class="btn">🌍 ${isHi ? 'KML / KMZ खोलें…' : 'Open KML / KMZ…'}</button>
           <button id="t1KmlOutBtn" class="btn">🗺️ ${isHi ? 'मैप एक्सपोर्ट (11-फ़ोल्डर KML/KMZ)…' : 'Export Map (11-Folder KML/KMZ)…'}</button>
@@ -212,6 +212,17 @@
         </div>
       </div>
 
+      ${st.underlay ? `
+      <div class="card">
+        <div class="card-head"><span>🖼️ ${isHi ? 'PDF Underlay (ट्रेसिंग)' : 'PDF Underlay (Tracing)'}</span><span class="badge info">${esc(st.underlay.name || 'PDF')}</span></div>
+        <div class="field-row" style="align-items:center;gap:6px;flex-wrap:wrap">
+          <label style="font-size:11px;display:flex;align-items:center;gap:4px;flex:1"><span>${isHi ? 'पारदर्शिता' : 'Opacity'}</span><input id="t2UlOp" type="range" min="10" max="100" value="${Math.round((st.underlay.opacity ?? 0.65) * 100)}" style="flex:1" /></label>
+          <button id="t2UlVis" class="btn-tiny">${st.underlay.visible === false ? '👁️ Show' : '🙈 Hide'}</button>
+          <button id="t2UlScale" class="btn-tiny">📏 ${isHi ? 'चौड़ाई (m)' : 'Width (m)'}</button>
+          <button id="t2UlDel" class="btn-danger btn-tiny">✕</button>
+        </div>
+      </div>` : ''}
+
       <div class="card">
         <div class="card-head"><span>🎯 ${isHi ? 'चुना गया तत्व (Inspector)' : 'Selected Element'}</span></div>
         ${selHtml}
@@ -252,6 +263,32 @@
         renderTabNetwork(host, ctxApi);
       });
     });
+
+    // Calibrated PDF Underlay controls (shown only when active)
+    if (st.underlay) {
+      const ulOp = host.querySelector('#t2UlOp');
+      const ulVis = host.querySelector('#t2UlVis');
+      const ulScale = host.querySelector('#t2UlScale');
+      const ulDel = host.querySelector('#t2UlDel');
+      if (ulOp) ulOp.addEventListener('input', () => { st.underlay.opacity = Number(ulOp.value) / 100; if (root.WL.Canvas) root.WL.Canvas.render(); });
+      if (ulVis) ulVis.addEventListener('click', () => { st.underlay.visible = st.underlay.visible === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
+      if (ulScale) ulScale.addEventListener('click', () => {
+        const curW = Math.round(st.underlay.maxX - st.underlay.minX);
+        const inp = prompt(isHi ? 'अंडरले नक्शे की वास्तविक चौड़ाई (मीटर में) दर्ज करें:' : 'Enter true real-world width of underlay drawing (meters):', String(curW));
+        const newW = parseFloat(inp);
+        if (Number.isFinite(newW) && newW > 1) {
+          const ratio = newW / Math.max(curW, 1e-3);
+          const cx = (st.underlay.minX + st.underlay.maxX) * 0.5;
+          const cy = (st.underlay.minY + st.underlay.maxY) * 0.5;
+          const halfW = newW * 0.5;
+          const halfH = ((st.underlay.maxY - st.underlay.minY) * ratio) * 0.5;
+          st.underlay.minX = cx - halfW; st.underlay.maxX = cx + halfW;
+          st.underlay.minY = cy - halfH; st.underlay.maxY = cy + halfH;
+          if (root.WL.Canvas) { root.WL.Canvas.fitToNetwork(); root.WL.Canvas.render(); }
+        }
+      });
+      if (ulDel) ulDel.addEventListener('click', () => { st.underlay = null; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
+    }
 
     // Selected inspector live updates
     const wireSel = (id, fn) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { fn(el.value); ctxApi.renderCanvasAndDrawer(); }); };
