@@ -1590,6 +1590,45 @@
       }
     }
 
+    // Detect vector-only OHT / ELSR tank symbol clusters (e.g. AutoCAD exploded 20-line ELSR blocks with no circles/texts)
+    const srcLayerHasPt = new Set(points.map((p) => (p.layer || '').toLowerCase()));
+    const elsrLinesByLayer = new Map();
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i];
+      if (/^(elsr|oht|ohsr|esr|gsr|cwr)$/i.test(ln.layer || '') && !srcLayerHasPt.has((ln.layer || '').toLowerCase())) {
+        let arr = elsrLinesByLayer.get(ln.layer);
+        if (!arr) { arr = []; elsrLinesByLayer.set(ln.layer, arr); }
+        arr.push(ln);
+      }
+    }
+    if (elsrLinesByLayer.size > 0) {
+      elsrLinesByLayer.forEach((arr, lName) => {
+        const clusters = [];
+        for (let i = 0; i < arr.length; i++) {
+          const p = arr[i].pts[0];
+          let cl = null;
+          for (let c = 0; c < clusters.length; c++) {
+            if (Math.hypot(clusters[c].cx - p.x, clusters[c].cy - p.y) <= 45) { cl = clusters[c]; break; }
+          }
+          if (!cl) {
+            cl = { cx: p.x, cy: p.y, minX: p.x, maxX: p.x, minY: p.y, maxY: p.y, n: 0 };
+            clusters.push(cl);
+          }
+          cl.cx = (cl.cx * cl.n + p.x) / (cl.n + 1);
+          cl.cy = (cl.cy * cl.n + p.y) / (cl.n + 1);
+          if (p.x < cl.minX) cl.minX = p.x; if (p.x > cl.maxX) cl.maxX = p.x;
+          if (p.y < cl.minY) cl.minY = p.y; if (p.y > cl.maxY) cl.maxY = p.y;
+          cl.n++;
+        }
+        clusters.forEach((cl) => {
+          const span = Math.max(cl.maxX - cl.minX, cl.maxY - cl.minY);
+          if (cl.n >= 4 && span <= 70) {
+            points.push({ x: cl.cx, y: cl.cy, z: 0, layer: lName, block: 'ELSR' });
+          }
+        });
+      });
+    }
+
     // --- Check Scanned / Image-Only PDF Status ---
     const isScanned = lines.length < 25 && placedImages.length > 0;
     let underlayImage = null;

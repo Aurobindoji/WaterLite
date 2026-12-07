@@ -2069,14 +2069,19 @@
       finalNodeGrid.insert(n.x, n.y, n);
     });
 
-    // Build link midpoint spatial grid for fast pipe text/arrow matching
+    // Build segment-sampled spatial grid for fast pipe text/arrow matching (works on ANY pipe length, even 2-vertex 500m mains!)
     const linkGrid = new SpatialGrid(Math.max(textSearchRadius * 2, 10));
+    const segSampleStep = Math.max(textSearchRadius * 1.2, 14);
     links.forEach((l) => {
       linkGrid.insert(l.mid.x, l.mid.y, l);
-      // For long polylines (> 40m), also index intermediate vertices so texts near ends match!
-      if (l.geomLength > 40) {
-        for (let k = 1; k < l.pts.length - 1; k += 2) {
-          linkGrid.insert(l.pts[k].x, l.pts[k].y, l);
+      const pts = l.pts;
+      for (let k = 0; k < pts.length - 1; k++) {
+        const a = pts[k], b = pts[k + 1];
+        const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+        const steps = Math.max(1, Math.min(40, Math.ceil(segLen / segSampleStep)));
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          linkGrid.insert(a.x + (b.x - a.x) * frac, a.y + (b.y - a.y) * frac, l);
         }
       }
     });
@@ -2125,7 +2130,7 @@
       const isSrcSymbol = isResBlk || isTankBlk;
 
       if (isSrcSymbol || nodeLayers.has(pt.layer) || /(two_concentric|filled_circle|triangle)/i.test(blkLow)) {
-        const searchR = isSrcSymbol ? Math.max(snapTol * 4, 15) : Math.max(snapTol * 3, 2.5);
+        const searchR = isSrcSymbol ? Math.max(snapTol * 4, 40) : Math.max(snapTol * 3, 2.5);
         const hit = finalNodeGrid.nearest(sx, sy, searchR);
         if (hit) {
           const nd = hit.item;
@@ -2176,7 +2181,12 @@
         if (!parsedTok) continue;
 
         if (parsedTok.kind === 'spotLevel') {
-          spotPoints.push({ x: sx, y: sy, z: parsedTok.value });
+          if (/(jn_?elev|junction_?elev|node_?elev|^elev|^elevation$|^gl$)/i.test(tx.layer || '')) {
+            // Direct junction-elevation layer (e.g. Jn_Elevation): assign directly to nearest node (falls back to spotPoints if far!)
+            nodeAttrs.push({ x: sx, y: sy, layer: tx.layer, rot, kind: 'gl', value: parsedTok.value, used: false });
+          } else {
+            spotPoints.push({ x: sx, y: sy, z: parsedTok.value });
+          }
         } else if (parsedTok.kind === 'candSpotLevel') {
           candSpotPoints.push({ x: sx, y: sy, z: parsedTok.value });
         } else if (parsedTok.kind === 'nodeLabel') {
@@ -2265,10 +2275,13 @@
 
     function findBestPipeForBundle(bx, by, expectedLen, layerName, preferUnlabeled) {
       const hits = linkGrid.queryRadius(bx, by, textSearchRadius * 2.0);
+      const seenLinks = new Set();
       let bestL = null;
       let bestScore = Infinity;
       for (let h = 0; h < hits.length; h++) {
         const l = hits[h].item;
+        if (seenLinks.has(l)) continue;
+        seenLinks.add(l);
         const info = pointToPolylineInfo(bx, by, l.pts);
         if (info.dist > textSearchRadius * 1.4) continue;
 
@@ -2365,6 +2378,35 @@
         layerDiaMatched++;
       }
     });
+
+    // 7C-2. Propagate Diameter to T-Split / Short Unlabeled Stubs from Same-Layer Connected Neighbors
+    // (When T-junction splitting cuts one labeled pipe into 2-3 pieces, unlabeled pieces inherit their neighbor's real dia instead of a wrong 150mm default!)
+    const nodeIncLinks = new Map();
+    links.forEach((l) => {
+      if (!nodeIncLinks.has(l.from)) nodeIncLinks.set(l.from, []);
+      if (!nodeIncLinks.has(l.to)) nodeIncLinks.set(l.to, []);
+      nodeIncLinks.get(l.from).push(l);
+      nodeIncLinks.get(l.to).push(l);
+    });
+    for (let pass = 0; pass < 2; pass++) {
+      let changed = false;
+      for (let i = 0; i < links.length; i++) {
+        const l = links[i];
+        if (l.diameter !== null) continue;
+        const inc = (nodeIncLinks.get(l.from) || []).concat(nodeIncLinks.get(l.to) || []);
+        const sameLayerMatched = inc.filter((nb) => nb !== l && nb.diameter !== null && nb.layer === l.layer);
+        if (sameLayerMatched.length === 0) continue;
+        // Prefer exact same diameter if both ends agree, else conservative minimum neighbor diameter (prevents upsizing a side branch into a trunk)
+        sameLayerMatched.sort((a, b) => a.diameter - b.diameter);
+        const pick = sameLayerMatched[0];
+        l.diameter = pick.diameter;
+        if (pick.material && !l.material) l.material = pick.material;
+        if (pick.roughness) l.roughness = pick.roughness;
+        l._diaInherited = true;
+        changed = true;
+      }
+      if (!changed) break;
+    }
 
     // 7D. Optional Degree-2 Exploded Line-Fragment Merging (collapses shattered line-soup into clean continuous pipes!)
     let fragmentsMerged = 0;
