@@ -1730,9 +1730,112 @@
         }
       }
 
-      // Auto-vote which Color+LineWidth virtual layer(s) carry the actual pipe network by EXACT perpendicular segment distance to pipe labels!
+      // Compute parallel-pair ratio for each virtual layer to universally separate
+      // double-line road edges / pipe casings (95-100% parallel twins 0.3-12m apart) from true single-centerline pipes (0-10%)!
+      const linesByLayer = new Map();
+      for (let i = 0; i < lines.length; i++) {
+        const lName = lines[i].layer;
+        let arr = linesByLayer.get(lName);
+        if (!arr) { arr = []; linesByLayer.set(lName, arr); }
+        arr.push(lines[i]);
+      }
+
+      const parallelRatioByLayer = new Map();
+      linesByLayer.forEach((arr, lName) => {
+        if (arr.length < 6) { parallelRatioByLayer.set(lName, 0); return; }
+        // Fast spatial grid of line midpoints for O(N) parallel-twin check
+        const mCell = 15;
+        const mGrid = new Map();
+        const meta = [];
+        for (let i = 0; i < arr.length; i++) {
+          const pts = arr[i].pts;
+          const p0 = pts[0], p1 = pts[pts.length - 1];
+          const len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+          const mx = (p0.x + p1.x) * 0.5, my = (p0.y + p1.y) * 0.5;
+          const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+          const item = { i, len, mx, my, ang };
+          meta.push(item);
+          if (len >= 4) {
+            const k = `${Math.floor(mx / mCell)},${Math.floor(my / mCell)}`;
+            let b = mGrid.get(k); if (!b) { b = []; mGrid.set(k, b); }
+            b.push(item);
+          }
+        }
+        let tested = 0, paired = 0;
+        const step = Math.max(1, Math.floor(meta.length / 220));
+        for (let i = 0; i < meta.length; i += step) {
+          const a = meta[i];
+          if (a.len < 4) continue;
+          tested++;
+          const cx = Math.floor(a.mx / mCell), cy = Math.floor(a.my / mCell);
+          let hasTwin = false;
+          for (let dx = -1; dx <= 1 && !hasTwin; dx++) {
+            for (let dy = -1; dy <= 1 && !hasTwin; dy++) {
+              const b = mGrid.get(`${cx + dx},${cy + dy}`);
+              if (!b) continue;
+              for (let j = 0; j < b.length; j++) {
+                const o = b[j];
+                if (o.i === a.i) continue;
+                if (Math.abs(a.len - o.len) > Math.max(a.len, o.len) * 0.35) continue;
+                const dm = Math.hypot(o.mx - a.mx, o.my - a.my);
+                if (dm < 0.25 || dm > 12) continue;
+                if (Math.abs(Math.sin(a.ang - o.ang)) < 0.22) { hasTwin = true; break; }
+              }
+            }
+          }
+          if (hasTwin) paired++;
+        }
+        parallelRatioByLayer.set(lName, tested >= 4 ? paired / tested : 0);
+      });
+
+      const isParallelRoadEdge = (lName) => (parallelRatioByLayer.get(lName) || 0) >= 0.55;
+
+      // Primary universal detector when junction circles exist:
+      // Real single-centerline pipes start & end right on CIRCLE_NODE points AND are NOT parallel road edges!
+      const circleNodes = points.filter((p) => p.block === 'CIRCLE_NODE');
+      if (circleNodes.length >= 10) {
+        const cCell = 5;
+        const cGrid = new Map();
+        for (let i = 0; i < circleNodes.length; i++) {
+          const p = circleNodes[i];
+          const k = `${Math.floor(p.x / cCell)},${Math.floor(p.y / cCell)}`;
+          let a = cGrid.get(k); if (!a) { a = []; cGrid.set(k, a); }
+          a.push(p);
+        }
+        const nearCircle = (pt) => {
+          const cx = Math.floor(pt.x / cCell), cy = Math.floor(pt.y / cCell);
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const a = cGrid.get(`${cx + dx},${cy + dy}`);
+              if (!a) continue;
+              for (let j = 0; j < a.length; j++) {
+                if (Math.hypot(a[j].x - pt.x, a[j].y - pt.y) <= 2.5) return true;
+              }
+            }
+          }
+          return false;
+        };
+        linesByLayer.forEach((arr, lName) => {
+          if (isParallelRoadEdge(lName) || /_Ribbon\b/.test(lName)) return;
+          let bothHits = 0, anyHits = 0;
+          for (let i = 0; i < arr.length; i++) {
+            const pts = arr[i].pts;
+            const h0 = nearCircle(pts[0]), h1 = nearCircle(pts[pts.length - 1]);
+            if (h0 || h1) anyHits++;
+            if (h0 && h1) bothHits++;
+          }
+          const bothRate = bothHits / arr.length;
+          const anyRate = anyHits / arr.length;
+          if ((bothRate >= 0.35 && bothHits >= 3) || (anyRate >= 0.65 && anyHits >= 4)) {
+            autoPipeVirtualLayers.add(lName);
+          }
+        });
+      }
+
+      // Secondary universal detector (when no junction circles or none matched):
+      // Vote by EXACT perpendicular segment distance to pipe labels, strictly ignoring parallel road-edge layers!
       const pipeLabelTxts = texts.filter((t) => t.layer === 'PDF_Text_Pipes');
-      if (pipeLabelTxts.length >= 5) {
+      if (autoPipeVirtualLayers.size === 0 && pipeLabelTxts.length >= 5) {
         const cellSz = 25;
         const grid = new Map();
         const insSeg = (ax, ay, bx, by, ln) => {
@@ -1751,7 +1854,7 @@
         };
         for (let i = 0; i < lines.length; i++) {
           const ln = lines[i], pts = ln.pts;
-          if (!pts || pts.length < 2) continue;
+          if (!pts || pts.length < 2 || isParallelRoadEdge(ln.layer)) continue;
           for (let k = 0; k < pts.length - 1; k++) {
             insSeg(pts[k].x, pts[k].y, pts[k + 1].x, pts[k + 1].y, ln);
           }
@@ -1783,18 +1886,14 @@
           }
         }
         if (totalVotes >= 5) {
-          // Pick layers capturing significant pipe-label votes AND high vote-per-line purity (rejects 2600-line hatch clutter that accidentally catches a few votes!)
-          const lineCountByLayer = new Map();
-          for (let i = 0; i < lines.length; i++) lineCountByLayer.set(lines[i].layer, (lineCountByLayer.get(lines[i].layer) || 0) + 1);
           votes.forEach((cnt, lName) => {
             const share = cnt / totalVotes;
-            const lCnt = lineCountByLayer.get(lName) || 1;
-            const purity = cnt / lCnt; // true pipe layers have high labels-per-line ratio!
+            const lCnt = (linesByLayer.get(lName) || []).length || 1;
+            const purity = cnt / lCnt;
             if ((share >= 0.08 && purity >= 0.02) || (share >= 0.025 && purity >= 0.05 && cnt >= 5)) {
               autoPipeVirtualLayers.add(lName);
             }
           });
-          // Fallback: always select top-voted layer if purity filter was too strict
           if (autoPipeVirtualLayers.size === 0) {
             const top = Array.from(votes.entries()).sort((a, b) => b[1] - a[1])[0];
             if (top) autoPipeVirtualLayers.add(top[0]);
@@ -2053,10 +2152,100 @@
     };
   }
 
+  /**
+   * Build a 1:1 Infinite-Zoom Live Vector PDF Underlay (zero blur even at 10,000% zoom!)
+   * Pre-maps ALL original PDF lines (buildings, roads, hatches, pipes) & ALL texts (GL, Dia, Length, Nodes, Landmarks)
+   * directly into WaterLite Canvas coordinates via coordTransform!
+   */
+  function buildVectorUnderlayData(parsed, opts = {}) {
+    if (!parsed || !parsed.raw) return null;
+    const rawLines = parsed.raw.lines || [];
+    const rawTexts = parsed.raw.texts || [];
+    const unitScale = Number(opts.unitScale) || 1.0;
+    const ct = opts.coordTransform;
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let mapX, mapY;
+    if (ct && Number.isFinite(ct.minX)) {
+      mapX = (wx) => ct.offsetX + (wx - ct.minX) * ct.scale;
+      mapY = (wy) => ct.offsetY + (ct.maxY - wy) * ct.scale;
+    } else {
+      // Standalone underlay (without extracted network): normalize into 0..1600 canvas space
+      const xs = [], ys = [];
+      for (let i = 0; i < rawLines.length; i++) {
+        const p = rawLines[i].pts[0];
+        if (p) { xs.push(p.x * unitScale); ys.push(p.y * unitScale); }
+      }
+      if (!xs.length) return null;
+      xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+      const bMinX = xs[Math.floor(xs.length * 0.05)], bMaxX = xs[Math.floor(xs.length * 0.95)];
+      const bMinY = ys[Math.floor(ys.length * 0.05)], bMaxY = ys[Math.floor(ys.length * 0.95)];
+      const span = Math.max(bMaxX - bMinX, bMaxY - bMinY, 10);
+      const sc = 1600 / span;
+      mapX = (wx) => 120 + (wx - bMinX) * sc;
+      mapY = (wy) => 120 + (bMaxY - wy) * sc;
+    }
+
+    // Clip far title-block noise only if ct is supplied (keep generous 25% margin around network!)
+    const padX = ct ? Math.max(120, (ct.maxX - ct.minX) * 0.25) : Infinity;
+    const padY = ct ? Math.max(120, (ct.maxY - ct.minY) * 0.25) : Infinity;
+
+    const vecLines = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const ln = rawLines[i], pts = ln.pts;
+      if (!pts || pts.length < 2) continue;
+      if (ct) {
+        const p0x = pts[0].x * unitScale, p0y = pts[0].y * unitScale;
+        if (p0x < ct.minX - padX || p0x > ct.maxX + padX || p0y < ct.minY - padY || p0y > ct.maxY + padY) continue;
+      }
+      let lMinX = Infinity, lMaxX = -Infinity, lMinY = Infinity, lMaxY = -Infinity;
+      const cPts = new Array(pts.length);
+      for (let k = 0; k < pts.length; k++) {
+        const cx = mapX(pts[k].x * unitScale);
+        const cy = mapY(pts[k].y * unitScale);
+        cPts[k] = { x: cx, y: cy };
+        if (cx < lMinX) lMinX = cx; if (cx > lMaxX) lMaxX = cx;
+        if (cy < lMinY) lMinY = cy; if (cy > lMaxY) lMaxY = cy;
+      }
+      if (lMinX < minX) minX = lMinX; if (lMaxX > maxX) maxX = lMaxX;
+      if (lMinY < minY) minY = lMinY; if (lMaxY > maxY) maxY = lMaxY;
+      vecLines.push({
+        pts: cPts,
+        minX: lMinX, maxX: lMaxX, minY: lMinY, maxY: lMaxY,
+        rgbHex: ln.rgbHex || '#64748b',
+        lw: ln.lw || 0
+      });
+    }
+
+    const vecTexts = [];
+    for (let i = 0; i < rawTexts.length; i++) {
+      const tx = rawTexts[i];
+      const wx = tx.x * unitScale, wy = tx.y * unitScale;
+      if (ct && (wx < ct.minX - padX || wx > ct.maxX + padX || wy < ct.minY - padY || wy > ct.maxY + padY)) continue;
+      const s = (tx.text || '').trim();
+      if (!s || s.length > 48) continue;
+      const cx = mapX(wx), cy = mapY(wy);
+      const isGl = /^\d{2,3}\.\d{1,3}$/.test(s) || /^(?:G\.?L|E\.?L|I\.?L|R\.?L)/i.test(s);
+      const isLandmark = tx.layer === 'PDF_Text_Landmarks' || /(school|temple|mandir|masjid|hospital|park|river|oht|elsr|tank|road|colony|nagar|ward|zone)/i.test(s);
+      vecTexts.push({ x: cx, y: cy, text: s, isGl, isLandmark });
+    }
+
+    return {
+      kind: 'vector',
+      lines: vecLines,
+      texts: vecTexts,
+      minX: Number.isFinite(minX) ? minX : 0,
+      maxX: Number.isFinite(maxX) ? maxX : 1000,
+      minY: Number.isFinite(minY) ? minY : 0,
+      maxY: Number.isFinite(maxY) ? maxY : 1000
+    };
+  }
+
   return {
     inspectPdf,
     parsePDF,
     renderVectorUnderlay,
+    buildVectorUnderlayData,
     rgbToAci
   };
 });

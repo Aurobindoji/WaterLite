@@ -214,11 +214,11 @@
 
       ${st.underlay ? `
       <div class="card">
-        <div class="card-head"><span>🖼️ ${isHi ? 'PDF Underlay (ट्रेसिंग)' : 'PDF Underlay (Tracing)'}</span><span class="badge info">${esc(st.underlay.name || 'PDF')}</span></div>
-        <div class="field-row" style="align-items:center;gap:6px;flex-wrap:wrap">
-          <label style="font-size:11px;display:flex;align-items:center;gap:4px;flex:1"><span>${isHi ? 'पारदर्शिता' : 'Opacity'}</span><input id="t2UlOp" type="range" min="10" max="100" value="${Math.round((st.underlay.opacity ?? 0.65) * 100)}" style="flex:1" /></label>
+        <div class="card-head"><span>🖼️ ${isHi ? 'PDF Underlay (सत्यापन)' : 'PDF Underlay (Verify)'}</span><span class="badge info">${esc(st.underlay.name || 'PDF')}</span></div>
+        <div class="field-row" style="align-items:center;gap:5px;flex-wrap:wrap">
+          <label style="font-size:11px;display:flex;align-items:center;gap:4px;flex:1"><span>${isHi ? 'पारदर्शिता' : 'Opacity'}</span><input id="t2UlOp" type="range" min="10" max="100" value="${Math.round((st.underlay.opacity ?? 0.62) * 100)}" style="flex:1" /></label>
           <button id="t2UlVis" class="btn-tiny">${st.underlay.visible === false ? '👁️ Show' : '🙈 Hide'}</button>
-          <button id="t2UlScale" class="btn-tiny">📏 ${isHi ? 'चौड़ाई (m)' : 'Width (m)'}</button>
+          ${st.underlay.kind === 'vector' ? `<button id="t2UlTxt" class="btn-tiny">${st.underlay.showTexts === false ? '📝 PDF टेक्स्ट ON' : '📝 PDF टेक्स्ट ✓'}</button>` : `<button id="t2UlScale" class="btn-tiny">📏 ${isHi ? 'चौड़ाई (m)' : 'Width (m)'}</button>`}
           <button id="t2UlDel" class="btn-danger btn-tiny">✕</button>
         </div>
       </div>` : ''}
@@ -268,10 +268,12 @@
     if (st.underlay) {
       const ulOp = host.querySelector('#t2UlOp');
       const ulVis = host.querySelector('#t2UlVis');
+      const ulTxt = host.querySelector('#t2UlTxt');
       const ulScale = host.querySelector('#t2UlScale');
       const ulDel = host.querySelector('#t2UlDel');
       if (ulOp) ulOp.addEventListener('input', () => { st.underlay.opacity = Number(ulOp.value) / 100; if (root.WL.Canvas) root.WL.Canvas.render(); });
       if (ulVis) ulVis.addEventListener('click', () => { st.underlay.visible = st.underlay.visible === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
+      if (ulTxt) ulTxt.addEventListener('click', () => { st.underlay.showTexts = st.underlay.showTexts === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
       if (ulScale) ulScale.addEventListener('click', () => {
         const curW = Math.round(st.underlay.maxX - st.underlay.minX);
         const inp = prompt(isHi ? 'अंडरले नक्शे की वास्तविक चौड़ाई (मीटर में) दर्ज करें:' : 'Enter true real-world width of underlay drawing (meters):', String(curW));

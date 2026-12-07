@@ -1225,7 +1225,7 @@
     // Suggest optimal topology preset automatically
     if (meta.isLayerlessPdf) {
       applyHealPreset('std');
-      snapInput.value = '2.0';
+      snapInput.value = '1.2';
       islandBridgeInput.value = '10';
     } else if (meta.isMessySingleLayer || (meta.blockLinesTotal > 20 && parsed.raw.lines.length < 20)) {
       applyHealPreset('rescue');
@@ -1324,37 +1324,55 @@
       const meta = dxfState.parsed.meta || {};
       const unitScale = parseFloat(scaleSelect.value) || 1.0;
 
-      // Support BOTH Scanned Image PDF AND Vector PDF Direct Background Underlay!
-      let ul = meta.underlayImage;
-      let isExactWorld = false;
-      if (!ul && window.WaterLitePDF && window.WaterLitePDF.renderVectorUnderlay) {
-        ul = window.WaterLitePDF.renderVectorUnderlay(dxfState.parsed, { unitScale });
-        isExactWorld = true;
+      // Case 1: Vector PDF -> Infinite-Zoom Live Vector Underlay (zero blur + ALL original GL/Pipe texts!)
+      if (!meta.isScanned && window.WaterLitePDF && window.WaterLitePDF.buildVectorUnderlayData) {
+        const vu = window.WaterLitePDF.buildVectorUnderlayData(dxfState.parsed, { unitScale });
+        if (vu) {
+          const st = window.WL.State.store;
+          st.underlay = Object.assign(vu, {
+            name: dxfState.fileName + ' (Vector PDF)',
+            opacity: 0.72,
+            visible: true,
+            showTexts: true
+          });
+          st.tool = 'road';
+          closeModal();
+          if (window.WL.Canvas) {
+            const wW = Math.max(10, vu.maxX - vu.minX), hW = Math.max(10, vu.maxY - vu.minY);
+            st.view.zoom = Math.min(800 / wW, 500 / hW);
+            st.view.x = 60 - vu.minX * st.view.zoom;
+            st.view.y = 60 - vu.minY * st.view.zoom;
+            window.WL.Canvas.render();
+          }
+          if (window.WL.UI) window.WL.UI.toast(isHi ? '🖼️ मूल Vector PDF Underlay (GL व लेबल सहित) लोड हो गया!' : '🖼️ Original Vector PDF Underlay (with GL & labels) loaded!');
+          if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
+          return;
+        }
       }
-      if (!ul || !ul.dataUrl) return;
 
-      let minX = ul.minX, maxX = ul.maxX, minY = ul.minY, maxY = ul.maxY;
-      if (!isExactWorld) {
-        const rawW = Math.max(10, Math.round(ul.maxX - ul.minX));
-        const ans = prompt(
-          isHi
-            ? 'इस स्कैन्ड नक्शे की अनुमानित कुल चौड़ाई (मीटर में) दर्ज करें (बाद में Tab ② से कभी भी बदल सकते हैं):'
-            : 'Enter approximate real-world width of this scanned map in meters (adjustable anytime in Tab ②):',
-          String(rawW > 50 ? rawW : 500)
-        );
-        const targetW = parseFloat(ans) || 500;
-        const aspect = (ul.pixelHeight || 1) / Math.max(1, ul.pixelWidth || 1);
-        minX = 0; maxX = targetW; minY = 0; maxY = targetW * aspect;
-      }
+      // Case 2: Scanned / Image-Only PDF -> Calibrated Raster Image Underlay
+      const ul = meta.underlayImage;
+      if (!ul || !ul.dataUrl) return;
+      const rawW = Math.max(10, Math.round(ul.maxX - ul.minX));
+      const ans = prompt(
+        isHi
+          ? 'इस स्कैन्ड नक्शे की अनुमानित कुल चौड़ाई (मीटर में) दर्ज करें (बाद में Tab ② से कभी भी बदल सकते हैं):'
+          : 'Enter approximate real-world width of this scanned map in meters (adjustable anytime in Tab ②):',
+        String(rawW > 50 ? rawW : 500)
+      );
+      const targetW = parseFloat(ans) || 500;
+      const aspect = (ul.pixelHeight || 1) / Math.max(1, ul.pixelWidth || 1);
+      const minX = 0, maxX = targetW, minY = 0, maxY = targetW * aspect;
       const img = new Image();
       img.onload = () => {
         const st = window.WL.State.store;
         st.underlay = {
+          kind: 'raster',
           name: dxfState.fileName,
           dataUrl: ul.dataUrl,
           img,
           minX, maxX, minY, maxY,
-          opacity: 0.60,
+          opacity: 0.65,
           visible: true
         };
         st.tool = 'road';
@@ -1366,7 +1384,7 @@
           st.view.y = 60 - minY * st.view.zoom;
           window.WL.Canvas.render();
         }
-        if (window.WL.UI) window.WL.UI.toast(isHi ? '🖼️ मूल PDF Underlay लोड हो गया — अब ट्रेस/सत्यापन करें!' : '🖼️ Original PDF Underlay loaded — trace/verify now!');
+        if (window.WL.UI) window.WL.UI.toast(isHi ? '🖼️ स्कैन्ड PDF Underlay लोड हो गया — अब ट्रेस करें!' : '🖼️ Scanned PDF Underlay loaded — trace now!');
         if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
       };
       img.src = ul.dataUrl;
@@ -1456,38 +1474,26 @@
         alert('Network exceeds 50,000 nodes. Loaded first 50,000 nodes onto canvas (use Nodes/Network CSV or JSON export for 100%).');
       }
       closeModal();
-      // Optional 1:1 Original PDF Verification Underlay directly beneath the extracted network!
-      const wantUnderlay = Boolean(cfg.attachPdfUnderlay && dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isPdf && window.WaterLitePDF && window.WaterLitePDF.renderVectorUnderlay);
+      // Attach 1:1 Infinite-Zoom Live Vector PDF Underlay (razor-sharp lines + ALL original GL/Dia/Node texts at any zoom!)
+      const wantUnderlay = Boolean(cfg.attachPdfUnderlay && dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isPdf && window.WaterLitePDF && window.WaterLitePDF.buildVectorUnderlayData);
       if (window.WL && window.WL.State) window.WL.State.store.underlay = null;
       window.WaterLiteApp.loadExternalNetwork(conv.network, {
         highlightEstimatedGl: cfg.highlightEstimatedGl
       });
       if (wantUnderlay && window.WL && window.WL.State && conv.coordTransform) {
-        const ct = conv.coordTransform;
-        const ul = window.WaterLitePDF.renderVectorUnderlay(dxfState.parsed, {
+        const vu = window.WaterLitePDF.buildVectorUnderlayData(dxfState.parsed, {
           unitScale: parseFloat(scaleSelect.value) || 1.0,
-          targetBounds: { minX: ct.minX, maxX: ct.maxX, minY: ct.minY, maxY: ct.maxY }
+          coordTransform: conv.coordTransform
         });
-        if (ul && ul.dataUrl) {
-          // Map CAD world (Y-up) bounds -> exact WaterLite canvas (Y-down) bounds for 0.00px alignment!
-          const cMinX = ct.offsetX + (ul.minX - ct.minX) * ct.scale;
-          const cMaxX = ct.offsetX + (ul.maxX - ct.minX) * ct.scale;
-          const cMinY = ct.offsetY + (ct.maxY - ul.maxY) * ct.scale;
-          const cMaxY = ct.offsetY + (ct.maxY - ul.minY) * ct.scale;
-          const img = new Image();
-          img.onload = () => {
-            window.WL.State.store.underlay = {
-              name: dxfState.fileName + ' (Original PDF)',
-              dataUrl: ul.dataUrl,
-              img,
-              minX: cMinX, maxX: cMaxX, minY: cMinY, maxY: cMaxY,
-              opacity: 0.55,
-              visible: true
-            };
-            if (window.WL.Canvas) window.WL.Canvas.render();
-            if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
-          };
-          img.src = ul.dataUrl;
+        if (vu) {
+          window.WL.State.store.underlay = Object.assign(vu, {
+            name: dxfState.fileName + ' (Live Vector PDF)',
+            opacity: 0.62,
+            visible: true,
+            showTexts: true
+          });
+          if (window.WL.Canvas) window.WL.Canvas.render();
+          if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
         }
       }
     };

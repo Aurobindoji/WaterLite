@@ -216,18 +216,93 @@
       Vp().drawBasemap(c, w, h);
     }
 
-    // 0.25 Calibrated PDF / Image Underlay (1:1 aligned in WaterLite Y-down canvas coordinates)
-    if (st.underlay && st.underlay.visible !== false && st.underlay.img && st.underlay.img.complete && st.underlay.img.naturalWidth > 0) {
+    // 0.25 Calibrated PDF / Image Underlay (Infinite-Zoom Live Vector PDF OR Raster Scanned PDF)
+    if (st.underlay && st.underlay.visible !== false) {
       const u = st.underlay;
-      const pTL = w2s(u.minX, u.minY);
-      const pBR = w2s(u.maxX, u.maxY);
-      const uw = pBR.x - pTL.x;
-      const uh = pBR.y - pTL.y;
-      if (Math.abs(uw) > 2 && Math.abs(uh) > 2) {
+      if (u.kind === 'vector' && Array.isArray(u.lines)) {
+        const uTl = Vp().screenToWorld(0, 0);
+        const uBr = Vp().screenToWorld(w, h);
+        const zoom = st.view.zoom || 1;
         c.save();
-        c.globalAlpha = u.opacity != null ? u.opacity : 0.60;
-        c.drawImage(u.img, Math.min(pTL.x, pBR.x), Math.min(pTL.y, pBR.y), Math.abs(uw), Math.abs(uh));
+        c.globalAlpha = u.opacity != null ? u.opacity : 0.65;
+        // Batch visible vector lines by color + width for silky 60 FPS razor-sharp rendering at ANY zoom!
+        const batches = new Map();
+        for (let i = 0; i < u.lines.length; i++) {
+          const ln = u.lines[i];
+          if (ln.maxX < uTl.x || ln.minX > uBr.x || ln.maxY < uTl.y || ln.minY > uBr.y) continue;
+          // Auto-invert near-black lines on Dark Theme so original PDF buildings/pipes stay crisp & readable
+          let col = ln.rgbHex || '#64748b';
+          if (isDark && (col === '#000000' || col === '#101010')) col = '#cbd5e1';
+          else if (isDark && (col === '#545454' || col === '#505050')) col = '#94a3b8';
+          const lwPx = ln.lw >= 4 ? Math.min(2.8, Math.max(1.2, 0.9 + zoom * 0.15)) : 0.85;
+          const k = col + '|' + lwPx.toFixed(1);
+          let b = batches.get(k);
+          if (!b) { b = { col, lw: lwPx, list: [] }; batches.set(k, b); }
+          b.list.push(ln.pts);
+        }
+        batches.forEach((b) => {
+          c.strokeStyle = b.col;
+          c.lineWidth = b.lw;
+          c.beginPath();
+          for (let i = 0; i < b.list.length; i++) {
+            const pts = b.list[i];
+            const s0 = w2s(pts[0].x, pts[0].y);
+            c.moveTo(s0.x, s0.y);
+            for (let k = 1; k < pts.length; k++) {
+              const sk = w2s(pts[k].x, pts[k].y);
+              c.lineTo(sk.x, sk.y);
+            }
+          }
+          c.stroke();
+        });
+
+        // Render Original PDF Texts (GL, Pipe Dia/Length, Node Names, Landmarks) RAZOR-SHARP on zoom!
+        if (u.showTexts !== false && Array.isArray(u.texts) && u.texts.length > 0) {
+          c.globalAlpha = Math.min(1, (u.opacity != null ? u.opacity : 0.65) + 0.28);
+          const showAllDetail = zoom >= 1.2;
+          const fontSize = zoom >= 4 ? 11.5 : zoom >= 1.5 ? 10 : 9.5;
+          c.font = `600 ${fontSize}px Consolas, "Segoe UI", monospace`;
+          c.textAlign = 'left';
+          c.textBaseline = 'middle';
+          let drawn = 0;
+          const maxTexts = showAllDetail ? 450 : 120;
+          const occ = new Set();
+          for (let i = 0; i < u.texts.length && drawn < maxTexts; i++) {
+            const tx = u.texts[i];
+            if (tx.x < uTl.x || tx.x > uBr.x || tx.y < uTl.y || tx.y > uBr.y) continue;
+            if (!showAllDetail && !tx.isLandmark) continue;
+            const sp = w2s(tx.x, tx.y);
+            const cellK = `${Math.floor(sp.x / 46)},${Math.floor(sp.y / 14)}`;
+            if (!tx.isGl && occ.has(cellK)) continue;
+            occ.add(cellK);
+            const label = tx.isGl ? `PDF GL:${tx.text}` : tx.text;
+            if (tx.isGl) {
+              // Crisp amber pill for Original PDF GL so user can directly verify against WaterLite GL!
+              const tw = c.measureText(label).width + 6;
+              c.fillStyle = isDark ? 'rgba(120, 53, 15, 0.85)' : 'rgba(254, 243, 199, 0.92)';
+              c.fillRect(sp.x - 2, sp.y - fontSize * 0.65, tw, fontSize * 1.3);
+              c.fillStyle = isDark ? '#fde68a' : '#92400e';
+            } else {
+              c.fillStyle = tx.isLandmark
+                ? (isDark ? '#7dd3fc' : '#0369a1')
+                : (isDark ? '#e2e8f0' : '#334155');
+            }
+            c.fillText(label, sp.x + 1, sp.y);
+            drawn++;
+          }
+        }
         c.restore();
+      } else if (u.img && u.img.complete && u.img.naturalWidth > 0) {
+        const pTL = w2s(u.minX, u.minY);
+        const pBR = w2s(u.maxX, u.maxY);
+        const uw = pBR.x - pTL.x;
+        const uh = pBR.y - pTL.y;
+        if (Math.abs(uw) > 2 && Math.abs(uh) > 2) {
+          c.save();
+          c.globalAlpha = u.opacity != null ? u.opacity : 0.60;
+          c.drawImage(u.img, Math.min(pTL.x, pBR.x), Math.min(pTL.y, pBR.y), Math.abs(uw), Math.abs(uh));
+          c.restore();
+        }
       }
     }
 
