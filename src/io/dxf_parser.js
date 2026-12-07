@@ -3343,6 +3343,7 @@
 
     return {
       truncated,
+      coordTransform: { minX, maxX, minY, maxY, scale, offsetX: 120, offsetY: 120 },
       network: {
         name: opts.name || 'Imported DXF Network',
         geo: geoMeta,

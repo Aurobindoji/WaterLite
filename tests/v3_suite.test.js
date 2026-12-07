@@ -673,7 +673,43 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(encRejected, 'Password-protected PDF rejected with clear bilingual message');
   console.log('  [PASS] Test 22: Scanned PDF Underlay Extraction (JPEG DataURL) & Encrypted PDF Guard Verified');
 
-  console.log('\nAll 22 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+  // Test 23: Layerless Vector PDF (0 OCG layers) -> Automatic Color+LineWidth Virtual Layers & Segment-Voted Pipe Selection
+  const llLines = ['1 0 0 1 0 0 cm'];
+  // 40 cyan W=4 background hatching lines (clutter — must NOT be auto-selected!)
+  llLines.push('0 1 1 RG 4 w');
+  for (let i = 0; i < 40; i++) llLines.push(`${i * 12} 200 m ${i * 12 + 8} 208 l S`);
+  // 12 green W=0 real pipe lines + HD-110 / L:50M / J-n / GL labels
+  llLines.push('0 1 0 RG 0 w');
+  for (let i = 0; i < 12; i++) llLines.push(`${i * 50} 50 m ${(i + 1) * 50} 50 l S`);
+  llLines.push('/F1 8 Tf');
+  for (let i = 0; i < 12; i++) {
+    llLines.push(`BT ${i * 50 + 25} 53 Td (HD-110) Tj ET`);
+    llLines.push(`BT ${i * 50 + 25} 47 Td (L:50M) Tj ET`);
+    llLines.push(`BT ${i * 50} 52 Td (${(78.2 + i * 0.1).toFixed(2)}) Tj ET`);
+  }
+  llLines.push('BT 10 300 Td (G.L=100.00) Tj ET BT 100 120 Td (HANUMAN TEMPLE) Tj ET');
+  const layerlessPdf = buildSyntheticPdf([
+    { id: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+    { id: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+    { id: 3, body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 400] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>' },
+    { id: 4, dict: '/Filter /FlateDecode', stream: zlib.deflateSync(Buffer.from(llLines.join('\n'), 'latin1')) },
+    { id: 5, body: '<< /Type /Font /Subtype /Type1 /Encoding /WinAnsiEncoding >>' }
+  ]);
+  const parsedLL = await PdfParser.parsePDF(layerlessPdf);
+  assert(parsedLL.meta.isLayerlessPdf === true, '0-OCG vector PDF detected as layerless');
+  const autoPipeLL = parsedLL.layers.filter((l) => l.suggestedRole === 'pipe').map((l) => l.name);
+  assert(autoPipeLL.length === 1 && autoPipeLL[0].includes('Green_W0'), `Segment-voter must select ONLY Green_W0 pipe layer, ignoring Cyan_W4 hatching (got ${autoPipeLL.join(', ')})`);
+  assert(parsedLL.layers.some((l) => l.name === 'PDF_Text_Landmarks'), 'Landmark text separated into PDF_Text_Landmarks');
+  assert(parsedLL.layers.some((l) => l.name === 'Jn_Elevation' && l.suggestedRole === 'level'), 'Bare decimal GLs separated into Jn_Elevation');
+  const builtLL = DxfParser.buildNetworkFromDXF(parsedLL, {
+    pipeLayers: autoPipeLL, nodeLayers: ['PDF_Text_Nodes'], levelLayers: ['Jn_Elevation'],
+    unitScale: 1.0, snapTol: 1.0, splitTJunctions: true, scanAllTextLayers: true
+  });
+  assert(builtLL.ok && builtLL.links.length === 12 && builtLL.links.every((l) => l.diameter === 110), `All 12 layerless pipes built with Ø110mm (got ${builtLL.links.length})`);
+  assert(builtLL.nodes.every((n) => n.gl >= 78 && n.gl <= 80), 'Stray G.L=100.00 legend excluded, all GLs in 78..80m');
+  console.log(`  [PASS] Test 23: Layerless Vector PDF Virtual Layers (${autoPipeLL[0]} auto-voted over 40 cyan hatches, 12/12 Ø110mm, legend GL=100 rejected)`);
+
+  console.log('\nAll 23 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine (Layered + Layerless + Scanned), Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

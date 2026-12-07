@@ -44,6 +44,44 @@
     [230, 236, 72, 153]
   ];
 
+  function rgbToHex(r, g, b) {
+    const h = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0');
+    return `#${h(r)}${h(g)}${h(b)}`;
+  }
+
+  function rgbToColorName(r, g, b) {
+    const R = Math.round(Math.max(0, Math.min(1, r)) * 255);
+    const G = Math.round(Math.max(0, Math.min(1, g)) * 255);
+    const B = Math.round(Math.max(0, Math.min(1, b)) * 255);
+    const max = Math.max(R, G, B), min = Math.min(R, G, B), sat = max - min;
+    if (sat <= 24) {
+      if (max < 40) return 'Black';
+      if (max < 130) return 'DarkGray';
+      if (max < 225) return 'Gray';
+      return 'White';
+    }
+    if (R >= 180 && G < 90 && B < 90) return 'Red';
+    if (R >= 100 && R < 180 && G < 70 && B < 70) return 'DarkRed';
+    if (R >= 180 && G >= 90 && G < 180 && B < 90) return 'Orange';
+    if (R >= 180 && G >= 180 && B < 100) return 'Yellow';
+    if (R < 90 && G >= 160 && B < 90) return 'Green';
+    if (R < 90 && G >= 70 && G < 160 && B < 90) return 'DarkGreen';
+    if (R < 90 && G >= 170 && B >= 170) return 'Cyan';
+    if (R < 90 && G < 140 && B >= 150) return 'Blue';
+    if (R < 90 && G < 90 && B >= 70) return 'DarkBlue';
+    if (R >= 170 && G < 90 && B >= 150) return 'Magenta';
+    if (R >= 180 && G >= 90 && B >= 120) return 'Pink';
+    if (R >= 120 && G >= 60 && B < 100) return 'Brown';
+    return 'Teal';
+  }
+
+  function quantizeRgbKey(r, g, b) {
+    // Quantize to 16-step bins so minor PDF float diffs (0.498 vs 0.500) stay in one virtual layer!
+    const q = (v) => Math.round(Math.max(0, Math.min(1, v)) * 16) / 16;
+    const qr = q(r), qg = q(g), qb = q(b);
+    return { hex: rgbToHex(qr, qg, qb), name: rgbToColorName(qr, qg, qb) };
+  }
+
   function rgbToAci(r, g, b) {
     const R = Math.round(Math.max(0, Math.min(1, r)) * 255);
     const G = Math.round(Math.max(0, Math.min(1, g)) * 255);
@@ -1102,6 +1140,8 @@
         const layer = curLayer();
         const rgb = doStroke ? gs.strokeRgb : gs.fillRgb;
         const aci = rgbToAci(rgb[0], rgb[1], rgb[2]);
+        const rgbHex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+        const lwBucket = Math.round(Math.max(0, gs.lineWidth || 0));
 
         if (doStroke) {
           for (let i = 0; i < subpaths.length; i++) {
@@ -1140,7 +1180,7 @@
                 pts.push({ x: first.x, y: first.y, z: 0 });
               }
             }
-            lines.push({ layer, color: aci, pts });
+            lines.push({ layer, color: aci, rgbHex, rgb: [rgb[0], rgb[1], rgb[2]], lw: lwBucket, pts });
           }
         } else if (doFill) {
           // Recover AutoCAD wide-polyline thin filled ribbons into clean single centerlines
@@ -1154,7 +1194,7 @@
               const key = layer + '|' + (k1 < k2 ? `${k1}_${k2}` : `${k2}_${k1}`);
               if (!ribbonSeen.has(key)) {
                 ribbonSeen.add(key);
-                lines.push({ layer, color: aci, pts: rPts });
+                lines.push({ layer, color: aci, rgbHex, rgb: [rgb[0], rgb[1], rgb[2]], lw: Math.max(1, lwBucket), isRibbon: true, pts: rPts });
               }
             }
           }
@@ -1197,7 +1237,10 @@
             }
             break;
           case 'w':
-            if (args.length >= 1) gs.lineWidth = Number(args[args.length - 1]) || 1;
+            if (args.length >= 1) {
+              const lwVal = Number(args[args.length - 1]);
+              gs.lineWidth = Number.isFinite(lwVal) ? lwVal : 0;
+            }
             break;
           case 'RG':
             if (args.length >= 3) gs.strokeRgb = args.slice(-3).map(Number);
@@ -1654,6 +1697,112 @@
       }
     }
 
+    // --- Universal Layerless Vector PDF Auto-Splitting (Color + LineWidth Virtual Layers) ---
+    // When a PDF has 0 AutoCAD OCG layers (e.g., plotted with "Include Layer Information" OFF),
+    // split geometry by exact RGB Color + LineWidth and auto-vote the true pipe virtual layer(s) using pipe labels!
+    const isLayerlessPdf = doc.ocgNames.size === 0 && lines.length >= 25;
+    const autoPipeVirtualLayers = new Set();
+    if (isLayerlessPdf) {
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i];
+        if (ln.layer && ln.layer !== '0') continue;
+        const rgb = ln.rgb || [0, 0, 0];
+        const q = quantizeRgbKey(rgb[0], rgb[1], rgb[2]);
+        const wTag = ln.isRibbon ? `Ribbon` : `W${ln.lw ?? 0}`;
+        ln.layer = `PDF_${q.name}_${wTag} (${q.hex})`;
+      }
+
+      // Split Layer-0 texts into semantic virtual layers (Levels / Nodes / Pipe Labels / Landmarks)
+      for (let i = 0; i < texts.length; i++) {
+        const tx = texts[i];
+        if (tx.layer && tx.layer !== '0') continue;
+        const s = (tx.text || '').trim();
+        if (/^(?:G\.?L\.?|R\.?L\.?|E\.?L\.?)\s*[:=-]?\s*100(?:\.0+)?$/i.test(s)) {
+          tx.layer = 'PDF_Text_Legend';
+        } else if (/^\d{2,3}\.\d{1,3}$/.test(s) || /^(?:G\.?L\.?|E\.?L\.?|I\.?L\.?|R\.?L\.?)\s*[:=-]?\s*\d/i.test(s)) {
+          tx.layer = 'Jn_Elevation';
+        } else if (/^(?:J|JN|MH|M|OHT|ELSR|ESR|CWR)[-\s_]?\d+/i.test(s) || /^(?:ELSR|OHT|OHSR|TANK)\b/i.test(s)) {
+          tx.layer = 'PDF_Text_Nodes';
+        } else if (/^(?:P|CO)[-\s_]?\d+/i.test(s) || /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|D|DN|Ø)[-\s_]?\d{2,4}/i.test(s) || /^L\s*[:=-]?\s*\d+(?:\.\d+)?\s*m?$/i.test(s)) {
+          tx.layer = 'PDF_Text_Pipes';
+        } else {
+          tx.layer = 'PDF_Text_Landmarks';
+        }
+      }
+
+      // Auto-vote which Color+LineWidth virtual layer(s) carry the actual pipe network by EXACT perpendicular segment distance to pipe labels!
+      const pipeLabelTxts = texts.filter((t) => t.layer === 'PDF_Text_Pipes');
+      if (pipeLabelTxts.length >= 5) {
+        const cellSz = 25;
+        const grid = new Map();
+        const insSeg = (ax, ay, bx, by, ln) => {
+          const segLen = Math.hypot(bx - ax, by - ay);
+          const steps = Math.max(1, Math.min(24, Math.ceil(segLen / cellSz)));
+          const seenCell = new Set();
+          for (let s = 0; s <= steps; s++) {
+            const fx = ax + (bx - ax) * (s / steps);
+            const fy = ay + (by - ay) * (s / steps);
+            const k = `${Math.floor(fx / cellSz)},${Math.floor(fy / cellSz)}`;
+            if (seenCell.has(k)) continue;
+            seenCell.add(k);
+            let a = grid.get(k); if (!a) { a = []; grid.set(k, a); }
+            a.push({ ax, ay, bx, by, layer: ln.layer });
+          }
+        };
+        for (let i = 0; i < lines.length; i++) {
+          const ln = lines[i], pts = ln.pts;
+          if (!pts || pts.length < 2) continue;
+          for (let k = 0; k < pts.length - 1; k++) {
+            insSeg(pts[k].x, pts[k].y, pts[k + 1].x, pts[k + 1].y, ln);
+          }
+        }
+        const votes = new Map();
+        const step = Math.max(1, Math.floor(pipeLabelTxts.length / 600));
+        let totalVotes = 0;
+        for (let i = 0; i < pipeLabelTxts.length; i += step) {
+          const tx = pipeLabelTxts[i];
+          const cx = Math.floor(tx.x / cellSz), cy = Math.floor(tx.y / cellSz);
+          let bestD = 15, bestLayer = null;
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const bucket = grid.get(`${cx + dx},${cy + dy}`);
+              if (!bucket) continue;
+              for (let b = 0; b < bucket.length; b++) {
+                const seg = bucket[b];
+                const sdx = seg.bx - seg.ax, sdy = seg.by - seg.ay;
+                const l2 = sdx * sdx + sdy * sdy || 1;
+                const u = Math.max(0, Math.min(1, ((tx.x - seg.ax) * sdx + (tx.y - seg.ay) * sdy) / l2));
+                const d = Math.hypot(tx.x - (seg.ax + u * sdx), tx.y - (seg.ay + u * sdy));
+                if (d < bestD) { bestD = d; bestLayer = seg.layer; }
+              }
+            }
+          }
+          if (bestLayer) {
+            votes.set(bestLayer, (votes.get(bestLayer) || 0) + 1);
+            totalVotes++;
+          }
+        }
+        if (totalVotes >= 5) {
+          // Pick layers capturing significant pipe-label votes AND high vote-per-line purity (rejects 2600-line hatch clutter that accidentally catches a few votes!)
+          const lineCountByLayer = new Map();
+          for (let i = 0; i < lines.length; i++) lineCountByLayer.set(lines[i].layer, (lineCountByLayer.get(lines[i].layer) || 0) + 1);
+          votes.forEach((cnt, lName) => {
+            const share = cnt / totalVotes;
+            const lCnt = lineCountByLayer.get(lName) || 1;
+            const purity = cnt / lCnt; // true pipe layers have high labels-per-line ratio!
+            if ((share >= 0.08 && purity >= 0.02) || (share >= 0.025 && purity >= 0.05 && cnt >= 5)) {
+              autoPipeVirtualLayers.add(lName);
+            }
+          });
+          // Fallback: always select top-voted layer if purity filter was too strict
+          if (autoPipeVirtualLayers.size === 0) {
+            const top = Array.from(votes.entries()).sort((a, b) => b[1] - a[1])[0];
+            if (top) autoPipeVirtualLayers.add(top[0]);
+          }
+        }
+      }
+    }
+
     // --- Build Layer Statistics (Exact WaterLiteDXF.parseDXF() Schema!) ---
     const layerStats = new Map();
     const getStat = (name) => {
@@ -1691,6 +1840,12 @@
     const aciToHexFn = DxfRef && DxfRef.aciToHex ? DxfRef.aciToHex : () => '#0284c7';
 
     const suggestRole = (st) => {
+      if (isLayerlessPdf) {
+        if (autoPipeVirtualLayers.has(st.name)) return 'pipe';
+        if (st.name === 'Jn_Elevation') return 'level';
+        if (st.name === 'PDF_Text_Nodes' || (st.name === '0' && st.points > 0)) return 'node';
+        return 'ignore';
+      }
       const n = st.name.toLowerCase();
       const txts = st.sampleTexts.join(' ');
       if (/^(freme|frame|title|legend|legends|north|sheet|dim|building|school|temple|mosque|tree|well|hp|h\.p\.|electric|transformer|transfermar|culvert|canal|pond|park|furniture|boundary|boundry|site boundary|w\.n\. boundary|n\.p\. border|house ?holds?|road text|sub division|polygon|tbm|water-dia|box|cl cart track|cart track|ar-hatch|bitumen|kachha|concrete|brick|ep|ep&dp|br|eerr|newroads|zoningplan|lineprimitive|akcon|sp)$/i.test(n)) {
@@ -1757,7 +1912,7 @@
       if (vis.length > 0) vis[0].suggestedRole = 'pipe';
     }
 
-    const isMessySingleLayer = layers.length <= 2 || (layers[0] && layers[0].name === '0' && layers[0].lines > lines.length * 0.75);
+    const isMessySingleLayer = !isLayerlessPdf && (layers.length <= 2 || (layers[0] && layers[0].name === '0' && layers[0].lines > lines.length * 0.75));
 
     return {
       header: { insunits: 6 },
@@ -1765,6 +1920,8 @@
       layers,
       meta: {
         isPdf: true,
+        isLayerlessPdf,
+        autoPipeVirtualLayers: Array.from(autoPipeVirtualLayers),
         pageCount: doc.pages.length,
         pageIndex,
         rotate: rot,
@@ -1788,9 +1945,118 @@
     };
   }
 
+  /**
+   * Render ALL original PDF vector lines & landmark labels onto an offscreen high-res PNG canvas
+   * aligned 1:1 in world meters so the user can verify the extracted network right over the original PDF!
+   */
+  function renderVectorUnderlay(parsed, opts = {}) {
+    if (!parsed || !parsed.raw || typeof document === 'undefined') return null;
+    const lines = parsed.raw.lines || [];
+    const texts = parsed.raw.texts || [];
+    const scale = Number(opts.unitScale) || 1.0;
+    if (lines.length === 0) return null;
+
+    // Compute clean world bounds (prefer targetBounds from extracted network with padding, else IQR-clipped PDF bounds)
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    if (opts.targetBounds && Number.isFinite(opts.targetBounds.minX)) {
+      const tb = opts.targetBounds;
+      const padX = Math.max(40, (tb.maxX - tb.minX) * 0.08);
+      const padY = Math.max(40, (tb.maxY - tb.minY) * 0.08);
+      minX = tb.minX - padX; maxX = tb.maxX + padX;
+      minY = tb.minY - padY; maxY = tb.maxY + padY;
+    } else {
+      const xs = [], ys = [];
+      for (let i = 0; i < lines.length; i++) {
+        const p = lines[i].pts[0];
+        if (p) { xs.push(p.x * scale); ys.push(p.y * scale); }
+      }
+      xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+      const q1x = xs[Math.floor(xs.length * 0.1)], q3x = xs[Math.floor(xs.length * 0.9)];
+      const q1y = ys[Math.floor(ys.length * 0.1)], q3y = ys[Math.floor(ys.length * 0.9)];
+      const spanX = Math.max(q3x - q1x, 100), spanY = Math.max(q3y - q1y, 100);
+      minX = q1x - spanX * 0.25; maxX = q3x + spanX * 0.25;
+      minY = q1y - spanY * 0.25; maxY = q3y + spanY * 0.25;
+    }
+
+    const wWorld = Math.max(1, maxX - minX);
+    const hWorld = Math.max(1, maxY - minY);
+    const maxPx = Math.min(2600, Math.max(1200, Number(opts.maxPixels) || 2200));
+    const aspect = wWorld / hWorld;
+    const cw = aspect >= 1 ? maxPx : Math.max(400, Math.round(maxPx * aspect));
+    const ch = aspect >= 1 ? Math.max(400, Math.round(maxPx / aspect)) : maxPx;
+
+    const cv = document.createElement('canvas');
+    cv.width = cw;
+    cv.height = ch;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const sx = cw / wWorld;
+    const sy = ch / hWorld;
+    const toX = (wx) => (wx - minX) * sx;
+    const toY = (wy) => (maxY - wy) * sy;
+
+    // Group lines by rgbHex + width for ultra-fast batched canvas stroke
+    const batches = new Map();
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i], pts = ln.pts;
+      if (!pts || pts.length < 2) continue;
+      const p0x = pts[0].x * scale, p0y = pts[0].y * scale;
+      if (p0x < minX - wWorld * 0.2 || p0x > maxX + wWorld * 0.2 || p0y < minY - hWorld * 0.2 || p0y > maxY + hWorld * 0.2) continue;
+      const col = ln.rgbHex || '#64748b';
+      const lw = ln.lw >= 4 ? 1.5 : 0.85;
+      const k = col + '|' + lw;
+      let arr = batches.get(k);
+      if (!arr) { arr = { col, lw, list: [] }; batches.set(k, arr); }
+      arr.list.push(pts);
+    }
+
+    batches.forEach((b) => {
+      ctx.strokeStyle = b.col;
+      ctx.lineWidth = b.lw;
+      ctx.beginPath();
+      for (let i = 0; i < b.list.length; i++) {
+        const pts = b.list[i];
+        ctx.moveTo(toX(pts[0].x * scale), toY(pts[0].y * scale));
+        for (let j = 1; j < pts.length; j++) {
+          ctx.lineTo(toX(pts[j].x * scale), toY(pts[j].y * scale));
+        }
+      }
+      ctx.stroke();
+    });
+
+    // Draw landmark & place texts clearly on the background underlay (schools, temples, rivers, OHTs)
+    ctx.fillStyle = '#1e293b';
+    ctx.font = 'bold 11px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    let drawnTxt = 0;
+    for (let i = 0; i < texts.length && drawnTxt < 600; i++) {
+      const tx = texts[i];
+      const wx = tx.x * scale, wy = tx.y * scale;
+      if (wx < minX || wx > maxX || wy < minY || wy > maxY) continue;
+      const s = (tx.text || '').trim();
+      if (!s || s.length > 42) continue;
+      const isLandmark = tx.layer === 'PDF_Text_Landmarks' || /(school|temple|mandir|masjid|hospital|park|river|oht|elsr|tank|road|colony|nagar|ward|zone)/i.test(s);
+      if (!isLandmark) continue;
+      ctx.fillText(s, toX(wx), toY(wy));
+      drawnTxt++;
+    }
+
+    return {
+      dataUrl: cv.toDataURL('image/png'),
+      minX, maxX, minY, maxY,
+      pixelWidth: cw,
+      pixelHeight: ch,
+      lineCount: lines.length,
+      textCount: drawnTxt
+    };
+  }
+
   return {
     inspectPdf,
     parsePDF,
+    renderVectorUnderlay,
     rgbToAci
   };
 });

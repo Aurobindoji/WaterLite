@@ -413,7 +413,7 @@
       if (Math.max(p0.y, pN.y) < vb.minY && ln.pts.length === 2) continue;
       if (Math.min(p0.y, pN.y) > vb.maxY && ln.pts.length === 2) continue;
 
-      const hex = ln.color && ln.color !== 256 ? window.WaterLiteDXF.aciToHex(ln.color) : '#0284c7';
+      const hex = ln.rgbHex || (ln.color && ln.color !== 256 ? window.WaterLiteDXF.aciToHex(ln.color) : '#0284c7');
       let arr = byColor.get(hex);
       if (!arr) { arr = []; byColor.set(hex, arr); }
       arr.push(ln.pts);
@@ -912,8 +912,21 @@
         <button type="button" id="dxfApplyScaleBtn" class="dxf-preset-btn active">${isHi ? `सही स्केल लागू करें (×${ext.audit.detectedScale.factor})` : `Apply True Scale (×${ext.audit.detectedScale.factor})`}</button>
       </div>` : '';
 
+    const isPdfDoc = Boolean(dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isPdf && !dxfState.parsed.meta.isScanned);
+    const isLayerless = Boolean(dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isLayerlessPdf);
+    if (cfg.attachPdfUnderlay === undefined) cfg.attachPdfUnderlay = isLayerless;
+
+    const layerlessSuggestBanner = isLayerless ? `
+      <div class="dxf-il-warn" style="background:#eff6ff;border-color:#60a5fa;color:#1e3a8a">
+        <strong>💡 ${isHi ? 'सत्यापन सुझाव (मूल PDF बैकग्राउंड Underlay):' : 'Verification Suggestion (Original PDF Background Underlay):'}</strong>
+        <div>${isHi
+          ? 'यह बिना-लेयर वाली PDF है (ऐप ने रंग+मोटाई से पाइप अलग किए हैं)। नीचे <b>"मूल PDF को बैकग्राउंड में लगाएँ"</b> चालू रखकर लोड करें — इससे मूल PDF (घर, सड़क, मंदिर, विद्यालय) नीचे और पकड़ा गया नेटवर्क ठीक ऊपर दिखेगा!'
+          : 'This is a layerless PDF (pipes auto-separated by color+width). Keep <b>"Attach Original PDF as Background Underlay"</b> checked so the extracted network overlays directly on top of the original PDF for visual verification!'}</div>
+      </div>` : '';
+
     previewTableBody.innerHTML = `
       <div class="dxf-audit-wrap">
+        ${layerlessSuggestBanner}
         ${ilOnlyBanner}
         ${scaleBanner}
         <div class="dxf-audit-grid">
@@ -979,6 +992,13 @@
             <input type="checkbox" id="fixHighlightGl" ${cfg.highlightEstimatedGl ? 'checked' : ''} />
             <span>${t('fixHighlightGl')}</span>
           </label>
+
+          ${isPdfDoc ? `
+            <label class="dxf-fix-row">
+              <input type="checkbox" id="fixPdfUnderlay" ${cfg.attachPdfUnderlay ? 'checked' : ''} />
+              <span>🖼️ ${isHi ? 'मूल PDF को बैकग्राउंड Underlay में लगाएँ (सत्यापन हेतु)' : 'Attach Original PDF as Background Underlay (for visual verification)'}</span>
+            </label>
+          ` : ''}
 
           <div class="dxf-naming-box">
             <div class="dxf-naming-title">🏷 ${t('dxfNamingTitle')}</div>
@@ -1061,6 +1081,7 @@
     bind('fixLargestComp', (e) => reapply({ keepLargestComp: e.target.checked }, true));
     bind('fixAutoSource', (e) => reapply({ autoAssignSource: e.target.checked }));
     bind('fixHighlightGl', (e) => { ext.finalizeChoices.highlightEstimatedGl = e.target.checked; });
+    bind('fixPdfUnderlay', (e) => { ext.finalizeChoices.attachPdfUnderlay = e.target.checked; });
     bind('fixNodePrefix', (e) => reapply({ nodePrefixMode: e.target.value }));
     bind('fixNodeCustomPrefix', (e) => reapply({ nodeCustomPrefix: e.target.value || 'JN-' }));
     bind('fixPipePrefix', (e) => reapply({ pipePrefixMode: e.target.value }));
@@ -1164,13 +1185,26 @@
       pdfPageWrap.classList.add('hidden');
     }
 
-    // Scanned / Image-Only PDF banner (visible ONLY when scanned PDF detected)
+    // Scanned / Image-Only PDF OR Layerless Vector PDF Smart Guidance Banner
     if (meta.isPdf && meta.isScanned && scannedBanner && scannedMsg) {
       scannedMsg.innerHTML = isHi
         ? `<strong>🖼️ स्कैन्ड / इमेज PDF पहचानी गई!</strong> इसमें वेक्टर पाइप लाइनें नहीं हैं (${meta.imageCount} इमेज मिली)। इसे सीधे कैनवास पर <b>Calibrated Underlay</b> की तरह लोड करके ऊपर रोड/पाइप ट्रेस करें।`
         : `<strong>🖼️ Scanned / Image-Only PDF detected!</strong> No vector pipe lines found (${meta.imageCount} image(s)). Load it as a <b>Calibrated Canvas Underlay</b> to trace roads/pipes directly.`;
       scannedBanner.classList.remove('hidden');
-      if (loadUnderlayBtn) loadUnderlayBtn.disabled = !meta.underlayImage;
+      if (loadUnderlayBtn) {
+        loadUnderlayBtn.classList.remove('hidden');
+        loadUnderlayBtn.disabled = !meta.underlayImage;
+      }
+    } else if (meta.isPdf && meta.isLayerlessPdf && scannedBanner && scannedMsg) {
+      const pickedCnt = (meta.autoPipeVirtualLayers || []).length;
+      scannedMsg.innerHTML = isHi
+        ? `<strong>✨ बिना-लेयर PDF (Layerless):</strong> ऐप ने <b>रंग + लाइन-मोटाई</b> से वर्चुअल लेयर्स बनाकर <b>${pickedCnt} पाइप लेयर</b> ऑटो-चुन ली हैं। चाहें तो सीधे बैकग्राउंड Underlay में लोड करें या आगे बढ़कर नेटवर्क + मूल PDF एक साथ सत्यापित करें।`
+        : `<strong>✨ Layerless Vector PDF:</strong> Auto-grouped by <b>Color + LineWidth</b> into virtual layers and pre-selected <b>${pickedCnt} pipe layer(s)</b>. Build network to overlay directly on the original PDF background for verification.`;
+      scannedBanner.classList.remove('hidden');
+      if (loadUnderlayBtn) {
+        loadUnderlayBtn.classList.remove('hidden');
+        loadUnderlayBtn.disabled = false;
+      }
     } else if (scannedBanner) {
       scannedBanner.classList.add('hidden');
     }
@@ -1182,13 +1216,18 @@
       : null;
     const extraMeta = [
       pdfScaleTag,
+      meta.isLayerlessPdf ? (isHi ? 'वर्चुअल लेयर्स (Color+Width)' : 'Virtual Layers (Color+Width)') : null,
       meta.splineCount > 0 ? `${meta.splineCount} splines` : null,
       meta.blockLinesTotal > 0 ? `${meta.blockLinesTotal.toLocaleString()} block-lines` : null
     ].filter(Boolean).join(' • ');
     fileMeta.textContent = `${dxfState.fileName} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${parsed.layers.length} layers • ${parsed.raw.lines.length.toLocaleString()} lines • ${parsed.raw.texts.length.toLocaleString()} texts${extraMeta ? ' • ' + extraMeta : ''} (${ms} ms)`;
 
-    // Suggest Messy Rescue automatically if single-layer messy CAD or block-trapped CAD detected!
-    if (meta.isMessySingleLayer || (meta.blockLinesTotal > 20 && parsed.raw.lines.length < 20)) {
+    // Suggest optimal topology preset automatically
+    if (meta.isLayerlessPdf) {
+      applyHealPreset('std');
+      snapInput.value = '2.0';
+      islandBridgeInput.value = '10';
+    } else if (meta.isMessySingleLayer || (meta.blockLinesTotal > 20 && parsed.raw.lines.length < 20)) {
       applyHealPreset('rescue');
     } else {
       applyHealPreset('std');
@@ -1280,19 +1319,33 @@
 
   if (loadUnderlayBtn) {
     loadUnderlayBtn.addEventListener('click', () => {
-      const ul = dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.underlayImage;
-      if (!ul || !ul.dataUrl || !window.WL || !window.WL.State) return;
+      if (!dxfState.parsed || !window.WL || !window.WL.State) return;
       const isHi = document.documentElement.lang === 'hi';
-      const rawW = Math.max(10, Math.round(ul.maxX - ul.minX));
-      const ans = prompt(
-        isHi
-          ? 'इस स्कैन्ड नक्शे की अनुमानित कुल चौड़ाई (मीटर में) दर्ज करें (बाद में Tab ② से कभी भी बदल सकते हैं):'
-          : 'Enter approximate real-world width of this scanned map in meters (adjustable anytime in Tab ②):',
-        String(rawW > 50 ? rawW : 500)
-      );
-      const targetW = parseFloat(ans) || 500;
-      const aspect = (ul.pixelHeight || 1) / Math.max(1, ul.pixelWidth || 1);
-      const targetH = targetW * aspect;
+      const meta = dxfState.parsed.meta || {};
+      const unitScale = parseFloat(scaleSelect.value) || 1.0;
+
+      // Support BOTH Scanned Image PDF AND Vector PDF Direct Background Underlay!
+      let ul = meta.underlayImage;
+      let isExactWorld = false;
+      if (!ul && window.WaterLitePDF && window.WaterLitePDF.renderVectorUnderlay) {
+        ul = window.WaterLitePDF.renderVectorUnderlay(dxfState.parsed, { unitScale });
+        isExactWorld = true;
+      }
+      if (!ul || !ul.dataUrl) return;
+
+      let minX = ul.minX, maxX = ul.maxX, minY = ul.minY, maxY = ul.maxY;
+      if (!isExactWorld) {
+        const rawW = Math.max(10, Math.round(ul.maxX - ul.minX));
+        const ans = prompt(
+          isHi
+            ? 'इस स्कैन्ड नक्शे की अनुमानित कुल चौड़ाई (मीटर में) दर्ज करें (बाद में Tab ② से कभी भी बदल सकते हैं):'
+            : 'Enter approximate real-world width of this scanned map in meters (adjustable anytime in Tab ②):',
+          String(rawW > 50 ? rawW : 500)
+        );
+        const targetW = parseFloat(ans) || 500;
+        const aspect = (ul.pixelHeight || 1) / Math.max(1, ul.pixelWidth || 1);
+        minX = 0; maxX = targetW; minY = 0; maxY = targetW * aspect;
+      }
       const img = new Image();
       img.onload = () => {
         const st = window.WL.State.store;
@@ -1300,22 +1353,20 @@
           name: dxfState.fileName,
           dataUrl: ul.dataUrl,
           img,
-          minX: 0,
-          maxX: targetW,
-          minY: 0,
-          maxY: targetH,
-          opacity: 0.65,
+          minX, maxX, minY, maxY,
+          opacity: 0.60,
           visible: true
         };
         st.tool = 'road';
         closeModal();
         if (window.WL.Canvas) {
-          st.view.zoom = Math.min(800 / targetW, 500 / targetH);
-          st.view.x = 60;
-          st.view.y = 60;
+          const wW = Math.max(10, maxX - minX), hW = Math.max(10, maxY - minY);
+          st.view.zoom = Math.min(800 / wW, 500 / hW);
+          st.view.x = 60 - minX * st.view.zoom;
+          st.view.y = 60 - minY * st.view.zoom;
           window.WL.Canvas.render();
         }
-        if (window.WL.UI) window.WL.UI.toast(isHi ? '🖼️ स्कैन्ड PDF Underlay लोड हो गया — अब रोड/पाइप ट्रेस करें!' : '🖼️ Scanned PDF Underlay loaded — trace roads/pipes now!');
+        if (window.WL.UI) window.WL.UI.toast(isHi ? '🖼️ मूल PDF Underlay लोड हो गया — अब ट्रेस/सत्यापन करें!' : '🖼️ Original PDF Underlay loaded — trace/verify now!');
         if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
       };
       img.src = ul.dataUrl;
@@ -1405,9 +1456,40 @@
         alert('Network exceeds 50,000 nodes. Loaded first 50,000 nodes onto canvas (use Nodes/Network CSV or JSON export for 100%).');
       }
       closeModal();
+      // Optional 1:1 Original PDF Verification Underlay directly beneath the extracted network!
+      const wantUnderlay = Boolean(cfg.attachPdfUnderlay && dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isPdf && window.WaterLitePDF && window.WaterLitePDF.renderVectorUnderlay);
+      if (window.WL && window.WL.State) window.WL.State.store.underlay = null;
       window.WaterLiteApp.loadExternalNetwork(conv.network, {
         highlightEstimatedGl: cfg.highlightEstimatedGl
       });
+      if (wantUnderlay && window.WL && window.WL.State && conv.coordTransform) {
+        const ct = conv.coordTransform;
+        const ul = window.WaterLitePDF.renderVectorUnderlay(dxfState.parsed, {
+          unitScale: parseFloat(scaleSelect.value) || 1.0,
+          targetBounds: { minX: ct.minX, maxX: ct.maxX, minY: ct.minY, maxY: ct.maxY }
+        });
+        if (ul && ul.dataUrl) {
+          // Map CAD world (Y-up) bounds -> exact WaterLite canvas (Y-down) bounds for 0.00px alignment!
+          const cMinX = ct.offsetX + (ul.minX - ct.minX) * ct.scale;
+          const cMaxX = ct.offsetX + (ul.maxX - ct.minX) * ct.scale;
+          const cMinY = ct.offsetY + (ct.maxY - ul.maxY) * ct.scale;
+          const cMaxY = ct.offsetY + (ct.maxY - ul.minY) * ct.scale;
+          const img = new Image();
+          img.onload = () => {
+            window.WL.State.store.underlay = {
+              name: dxfState.fileName + ' (Original PDF)',
+              dataUrl: ul.dataUrl,
+              img,
+              minX: cMinX, maxX: cMaxX, minY: cMinY, maxY: cMaxY,
+              opacity: 0.55,
+              visible: true
+            };
+            if (window.WL.Canvas) window.WL.Canvas.render();
+            if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
+          };
+          img.src = ul.dataUrl;
+        }
+      }
     };
     if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नया DXF नेटवर्क लोड हो रहा है…', runLoad);
     else runLoad();
