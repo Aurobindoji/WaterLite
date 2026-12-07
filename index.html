@@ -73,7 +73,7 @@
         <button data-act="goTab_zoning"><span data-i18n="miGoZoning">④ ज़ोनिंग (OZ / DMA / PS)</span></button>
         <button data-act="goTab_design"><span data-i18n="miGoDesign">⑤ CPHEEO डिज़ाइन चलाएँ</span></button>
         <button data-act="goTab_simulation"><span data-i18n="miGoSim">⑥ सिमुलेशन (SSA / 24-72h EPS)</span></button>
-        <button data-act="goTab_tank"><span data-i18n="miGoTank">⑦ Intze टैंक स्ट्रक्चरल डिज़ाइन</span></button>
+        <button data-act="goTab_tank"><span data-i18n="miGoTank">⑦ टैंक का स्वतंत्र डिज़ाइन (Intze OHT)</span></button>
       </div>
     </div>
     <div class="win-menu-item">
@@ -265,6 +265,21 @@
               <div class="splash-mode-title splash-fade-text" data-i18n="splashSewerTitle">ग्रैविटी सीवर (Gravity Sewer)</div>
               <div class="splash-mode-desc splash-fade-text" data-i18n="splashSewerDesc">Manning's समीकरण, मैनहोल GL/IL/Depth/Slope, भराव अनुपात (d/D), सेल्फ़-क्लींजिंग वेग व म्यूनिसिपल सीवर DXF</div>
               <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenSewer">Sewer ऐप खोलें →</div>
+            </button>
+
+            <button type="button" id="splashTankBtn" class="splash-mode-card tank">
+              <div class="splash-mode-icon tank">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9">
+                  <path d="M6 7 Q12 3.5 18 7 L18 11 L15.5 13.5 L8.5 13.5 L6 11 Z" fill="#fef3c7"/>
+                  <line x1="9" y1="13.5" x2="8" y2="21"/>
+                  <line x1="15" y1="13.5" x2="16" y2="21"/>
+                  <line x1="8.5" y1="17.5" x2="15.5" y2="17.5"/>
+                  <line x1="5.5" y1="21" x2="18.5" y2="21" stroke-width="2.2"/>
+                </svg>
+              </div>
+              <div class="splash-mode-title splash-fade-text" data-i18n="splashTankTitle">टैंक का स्वतंत्र डिज़ाइन</div>
+              <div class="splash-mode-desc splash-fade-text" data-i18n="splashTankDesc">बिना नेटवर्क बनाए केवल क्षमता (KL) व स्टेजिंग (m) डालकर IS 3370/1893 डिज़ाइन, 4-शीट A1 CAD/DXF, BBS व रिपोर्ट बनाएँ</div>
+              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenTank">टैंक डिज़ाइन खोलें →</div>
             </button>
           </div>
         </div>

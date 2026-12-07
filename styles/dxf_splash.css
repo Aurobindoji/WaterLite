@@ -1098,7 +1098,7 @@
 
 .splash-mode-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 14px;
 }
 
@@ -1130,6 +1130,13 @@
   box-shadow: 0 10px 24px rgba(21, 128, 61, 0.14);
 }
 
+.splash-mode-card.tank:hover {
+  border-color: #d97706;
+  background: #fffbeb;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(217, 119, 6, 0.16);
+}
+
 .splash-mode-icon {
   width: 46px;
   height: 46px;
@@ -1147,6 +1154,11 @@
 .splash-mode-icon.sewer {
   background: #dcfce7;
   color: #15803d;
+}
+
+.splash-mode-icon.tank {
+  background: #fef3c7;
+  color: #b45309;
 }
 
 .splash-mode-title {
@@ -1171,6 +1183,7 @@
 
 .splash-mode-card.water .splash-mode-cta { color: #0284c7; }
 .splash-mode-card.sewer .splash-mode-cta { color: #15803d; }
+.splash-mode-card.tank .splash-mode-cta { color: #b45309; }
 
 .splash-footer {
   text-align: center;
@@ -1180,14 +1193,14 @@
   border-top: 1px solid #f1f5f9;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 780px) {
   .splash-mode-grid { grid-template-columns: 1fr; }
   .splash-card { padding: 20px; }
 }
 
 /* v3.0 Instant Splash Reveal, Fixed Width, Theme Toggle & Full Light/Dark Support for Welcome + DXF Studio */
 #homeSplash.splash-ready .splash-reveal-body { opacity: 1 !important; max-height: 900px !important; transform: none !important; }
-.splash-card { width: 680px; max-width: 95vw; }
+.splash-card { width: 920px; max-width: 96vw; }
 .splash-brand { padding-right: 108px; }
 .splash-theme-btn {
   position: absolute; top: 20px; right: 22px; z-index: 20;
@@ -1220,6 +1233,8 @@ body[data-theme="dark"] .splash-lang-btn.active { color: #ffffff !important; }
 body[data-theme="dark"] .splash-mode-card { background: #1e293b; border-color: #334155; }
 body[data-theme="dark"] .splash-mode-card.water:hover { background: rgba(2, 132, 199, 0.18); border-color: #38bdf8; }
 body[data-theme="dark"] .splash-mode-card.sewer:hover { background: rgba(22, 163, 74, 0.18); border-color: #4ade80; }
+body[data-theme="dark"] .splash-mode-card.tank:hover { background: rgba(217, 119, 6, 0.18); border-color: #fbbf24; }
+body[data-theme="dark"] .splash-mode-card.tank .splash-mode-cta { color: #fbbf24; }
 body[data-theme="dark"] .splash-theme-btn { background: #1e293b; border-color: #475569; color: #f8fafc; }
 body[data-theme="dark"] .splash-theme-btn:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.22); color: #ffffff; }
 

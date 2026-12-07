@@ -404,12 +404,17 @@
     const chkPill = (ok, lbl) => `<span class="badge ${ok ? 'ok' : 'warn'}" style="margin:2px">${ok ? '✔' : '⚠'} ${lbl}</span>`;
 
     host.innerHTML = `
-      <div class="card">
+      <div class="card" style="border-left:3.5px solid #d97706">
         <div class="card-head">
-          <span>🏗️ ${isHi ? 'Intze OHT डिज़ाइन (UPJN / IIT-R मानक)' : 'Intze OHT Design (UPJN / IIT-R Standard)'}</span>
-          <span class="badge info">${tankList.length} OHT (${exCnt} Ex • ${prCnt} New)</span>
+          <span>🏗️ ${isHi ? 'टैंक का स्वतंत्र डिज़ाइन (Standalone OHT)' : 'Standalone Tank Design (Direct Capacity & Staging)'}</span>
+          <span class="badge ok">IS 3370 / 1893</span>
         </div>
         <div class="grid-3">
+          <label class="field"><span>${isHi ? 'टैंक नाम' : 'Tank Name'}</span><input id="t7CustName" type="text" value="${esc(iz.standaloneName || 'OHT-1')}" placeholder="e.g. Zone-15"/></label>
+          <label class="field"><span>${isHi ? 'क्षमता (KL)' : 'Capacity (KL)'}</span><input id="t7CustCap" type="number" min="50" step="50" value="${iz.standaloneCapKl || 500}"/></label>
+          <label class="field"><span>${isHi ? 'स्टेजिंग (m)' : 'Staging (m)'}</span><input id="t7CustStag" type="number" min="8" max="32" step="1" value="${iz.standaloneStagingM || 16}"/></label>
+        </div>
+        <div class="grid-3" style="margin-top:4px">
           <label class="field"><span>Seismic</span><select id="t7Seis">${['II', 'III', 'IV', 'V'].map((z) => `<option ${iz.seismicZone === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
           <label class="field"><span>SBC (kN/m²)</span><input id="t7Sbc" type="number" value="${iz.sbcKpa}"/></label>
           <label class="field"><span>Soil Type</span><select id="t7Soil">${['I', 'II', 'III'].map((z) => `<option ${iz.soilType === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
@@ -420,13 +425,14 @@
           <label class="field adv-only"><span>Found. Grade</span><select id="t7FGrade">${['M25', 'M30'].map((z) => `<option ${(iz.foundGrade || 'M25') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
           <label class="field adv-only"><span>Steel</span><select id="t7Steel">${['Fe500D', 'Fe550D', 'Fe500'].map((z) => `<option ${(iz.steelGrade || 'Fe500D') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
         </div>
-        <div class="field-row" style="margin-top:6px;gap:4px">
-          <input id="t7CustName" type="text" placeholder="${isHi ? 'नया OHT नाम (जैसे Zone-15)' : 'Custom OHT Name'}" style="flex:1.4;min-width:0"/>
-          <input id="t7CustCap" type="number" placeholder="KL" value="2500" style="width:68px" title="Capacity (KL)"/>
-          <input id="t7CustStag" type="number" placeholder="m" value="24" style="width:52px" title="Staging (m)"/>
-          <button id="t7AddCust" class="btn" style="padding:3px 7px;font-size:10.5px">+ ${isHi ? 'जोड़ें' : 'Add'}</button>
+        <button id="t7AddCust" class="btn-primary" style="width:100%;margin-top:6px;padding:7px 10px;font-size:12px">🏗️ ${isHi ? 'टैंक डिज़ाइन करें व 4-शीट A1 ड्रॉइंग बनाएँ' : 'Design Standalone Tank & Generate 4-Sheet A1 Drawings'}</button>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <span>📋 ${isHi ? 'प्रोजेक्ट / डिज़ाइन किए गए OHT' : 'Project / Designed OHTs'}</span>
+          <span class="badge info">${tankList.length} OHT (${exCnt} Ex • ${prCnt} New)</span>
         </div>
-        <label class="field adv-only" style="margin-top:4px"><span>Per-Tank SBC Overrides (e.g. Zone-15=80)</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
+        <label class="field adv-only" style="margin-bottom:4px"><span>Per-Tank SBC Overrides (e.g. Zone-15=80)</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Cap</th><th>Stag.</th><th>Status</th><th>Action</th></tr></thead><tbody>${tankRows}</tbody></table></div>
       </div>
       ${activeDes ? `
@@ -503,11 +509,20 @@
     const addCustBtn = host.querySelector('#t7AddCust');
     if (addCustBtn) {
       addCustBtn.addEventListener('click', () => {
-        const nm = (host.querySelector('#t7CustName').value || '').trim() || `Custom OHT-${iz.customTanks.length + 1}`;
-        const cap = Math.max(50, Number(host.querySelector('#t7CustCap').value) || 1000);
-        const stg = Math.max(8, Math.min(32, Number(host.querySelector('#t7CustStag').value) || 20));
-        const tk = { id: `CUST_${Date.now()}`, label: nm, kind: 'Custom', zone: 'CUSTOM', capKl: cap, stagingM: stg };
-        iz.customTanks.push(tk);
+        const nm = (host.querySelector('#t7CustName').value || '').trim() || `OHT-${iz.customTanks.length + 1}`;
+        const cap = Math.max(50, Number(host.querySelector('#t7CustCap').value) || 500);
+        const stg = Math.max(8, Math.min(32, Number(host.querySelector('#t7CustStag').value) || 16));
+        iz.standaloneName = nm;
+        iz.standaloneCapKl = cap;
+        iz.standaloneStagingM = stg;
+        let tk = iz.customTanks.find((x) => x.label.toLowerCase() === nm.toLowerCase());
+        if (tk) {
+          tk.capKl = cap;
+          tk.stagingM = stg;
+        } else {
+          tk = { id: `CUST_${Date.now()}`, label: nm, kind: 'Custom', zone: 'STANDALONE', capKl: cap, stagingM: stg };
+          iz.customTanks.push(tk);
+        }
         runDesignForTank(tk);
       });
     }

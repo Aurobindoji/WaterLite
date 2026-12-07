@@ -599,6 +599,7 @@
     if (enSp) enSp.addEventListener('click', () => { S().lang = 'en'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); });
     const wSp = document.getElementById('splashWaterBtn');
     const sSp = document.getElementById('splashSewerBtn');
+    const tSp = document.getElementById('splashTankBtn');
     if (wSp) wSp.addEventListener('click', () => {
       document.getElementById('homeSplash').classList.add('hidden');
       loadSample('water_gravity', 'water');
@@ -606,6 +607,17 @@
     if (sSp) sSp.addEventListener('click', () => {
       document.getElementById('homeSplash').classList.add('hidden');
       loadSample('sewer_trunk', 'sewer');
+    });
+    if (tSp) tSp.addEventListener('click', () => {
+      document.getElementById('homeSplash').classList.add('hidden');
+      const st = S();
+      st.module = 'water';
+      st.activeTab = 'tank';
+      updateHeader();
+      renderStepTabs();
+      renderActiveTab();
+      const capEl = document.getElementById('t7CustCap');
+      if (capEl) { capEl.focus(); capEl.select(); }
     });
 
     // Compatibility Bridge for Full 2-Step v2.2 Smart DXF Studio (src/ui/modals/dxf_studio.js)
