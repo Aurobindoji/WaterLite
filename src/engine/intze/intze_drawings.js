@@ -31,19 +31,37 @@
   const SCALES = [5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400];
 
   const LAYERS = {
-    FRAME:   { aci: 7, col: '#0f172a', sw: 0.72, dash: '' },
-    OUTLINE: { aci: 7, col: '#0f172a', sw: 0.44, dash: '' },
-    THIN:    { aci: 7, col: '#334155', sw: 0.22, dash: '' },
-    HIDDEN:  { aci: 8, col: '#64748b', sw: 0.22, dash: '2.2,1.2' },
-    CENTER:  { aci: 8, col: '#64748b', sw: 0.18, dash: '5,1.5,1.2,1.5' },
-    HATCH:   { aci: 8, col: '#94a3b8', sw: 0.14, dash: '' },
-    REBAR:   { aci: 1, col: '#dc2626', sw: 0.40, dash: '' },
-    REBAR2:  { aci: 1, col: '#dc2626', sw: 0.22, dash: '' },
-    DIM:     { aci: 5, col: '#1d4ed8', sw: 0.20, dash: '' },
-    TEXT:    { aci: 7, col: '#0f172a', sw: 0.22, dash: '' },
-    WATER:   { aci: 4, col: '#0284c7', sw: 0.26, dash: '4,2' },
-    LEVEL:   { aci: 3, col: '#15803d', sw: 0.26, dash: '' }
+    FRAME:   { aci: 7, col: '#0f172a', sw: 0.72, dash: '',             ltype: 'CONTINUOUS' },
+    OUTLINE: { aci: 7, col: '#0f172a', sw: 0.44, dash: '',             ltype: 'CONTINUOUS' },
+    THIN:    { aci: 7, col: '#334155', sw: 0.22, dash: '',             ltype: 'CONTINUOUS' },
+    HIDDEN:  { aci: 8, col: '#64748b', sw: 0.22, dash: '2.2,1.2',      ltype: 'DASHED' },
+    CENTER:  { aci: 8, col: '#64748b', sw: 0.18, dash: '5,1.5,1.2,1.5', ltype: 'CENTER' },
+    HATCH:   { aci: 8, col: '#94a3b8', sw: 0.14, dash: '',             ltype: 'CONTINUOUS' },
+    REBAR:   { aci: 1, col: '#dc2626', sw: 0.40, dash: '',             ltype: 'CONTINUOUS' },
+    REBAR2:  { aci: 1, col: '#dc2626', sw: 0.22, dash: '',             ltype: 'CONTINUOUS' },
+    DIM:     { aci: 5, col: '#1d4ed8', sw: 0.20, dash: '',             ltype: 'CONTINUOUS' },
+    TEXT:    { aci: 7, col: '#0f172a', sw: 0.22, dash: '',             ltype: 'CONTINUOUS' },
+    WATER:   { aci: 4, col: '#0284c7', sw: 0.26, dash: '4,2',          ltype: 'DASHED' },
+    LEVEL:   { aci: 3, col: '#15803d', sw: 0.26, dash: '',             ltype: 'CONTINUOUS' }
   };
+
+  // Pure 7-bit ASCII sanitizer for AC1009 (R12) AutoCAD DXF (prevents UTF-8 mojibake like â€” / â€¢!)
+  function dxfAscii(str) {
+    return String(str == null ? '' : str)
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/Ø/g, '%%c')
+      .replace(/°/g, '%%d')
+      .replace(/±/g, '%%p')
+      .replace(/[—–]/g, '-')
+      .replace(/•/g, '|')
+      .replace(/×/g, 'x')
+      .replace(/²/g, '2')
+      .replace(/³/g, '3')
+      .replace(/≤/g, '<=')
+      .replace(/≥/g, '>=')
+      .replace(/→/g, '->')
+      .replace(/[^\x20-\x7E]/g, '');
+  }
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const tw = (s, h) => String(s || '').length * h * 0.62;
@@ -239,17 +257,39 @@
     appendToDXF(out) {
       const ox = this.ox;
       const line = (lyr, x1, y1, x2, y2) => out.push('0', 'LINE', '8', lyr, '10', (ox + x1).toFixed(2), '20', y1.toFixed(2), '30', '0', '11', (ox + x2).toFixed(2), '21', y2.toFixed(2), '31', '0');
+      const hMap = { L: 0, C: 1, R: 2 };
+      const vMap = { B: 1, M: 2, T: 3 };
       for (const e of this.ents) {
         if (e.t === 'L') {
           line(e.layer, e.p[0], e.p[1], e.q[0], e.q[1]);
         } else if (e.t === 'P') {
           for (let i = 0; i < e.pts.length - 1; i++) line(e.layer, e.pts[i][0], e.pts[i][1], e.pts[i + 1][0], e.pts[i + 1][1]);
           if (e.closed && e.pts.length > 2) line(e.layer, e.pts[e.pts.length - 1][0], e.pts[e.pts.length - 1][1], e.pts[0][0], e.pts[0][1]);
-        } else if (e.t === 'C' || e.t === 'D') {
+        } else if (e.t === 'C') {
           out.push('0', 'CIRCLE', '8', e.layer, '10', (ox + e.c[0]).toFixed(2), '20', e.c[1].toFixed(2), '30', '0', '40', e.r.toFixed(2));
+        } else if (e.t === 'D') {
+          // Solid filled rebar dot in AutoCAD using SOLID octagon/diamond + outer circle
+          const cx = ox + e.c[0], cy = e.c[1], r = e.r;
+          out.push('0', 'CIRCLE', '8', e.layer, '10', cx.toFixed(2), '20', cy.toFixed(2), '30', '0', '40', r.toFixed(2));
+          out.push(
+            '0', 'SOLID', '8', e.layer,
+            '10', (cx - r * 0.85).toFixed(2), '20', (cy - r * 0.85).toFixed(2), '30', '0',
+            '11', (cx + r * 0.85).toFixed(2), '21', (cy - r * 0.85).toFixed(2), '31', '0',
+            '12', (cx - r * 0.85).toFixed(2), '22', (cy + r * 0.85).toFixed(2), '32', '0',
+            '13', (cx + r * 0.85).toFixed(2), '23', (cy + r * 0.85).toFixed(2), '33', '0'
+          );
         } else if (e.t === 'T') {
-          const clean = e.s.replace(/[\r\n]/g, ' ').replace(/Ø/g, '%%c').replace(/°/g, '%%d').replace(/±/g, '%%p');
-          out.push('0', 'TEXT', '8', e.layer, '10', (ox + e.p[0]).toFixed(2), '20', e.p[1].toFixed(2), '30', '0', '40', e.h.toFixed(2), '50', (e.rot || 0).toFixed(1), '1', clean);
+          const clean = dxfAscii(e.s);
+          if (!clean) continue;
+          const ha = hMap[e.align[1]] || 0;
+          const va = vMap[e.align[0]] || 0;
+          const px = (ox + e.p[0]).toFixed(2);
+          const py = e.p[1].toFixed(2);
+          out.push('0', 'TEXT', '8', e.layer, '10', px, '20', py, '30', '0', '40', e.h.toFixed(2), '1', clean);
+          if (Math.abs(e.rot || 0) > 0.1) out.push('50', (e.rot || 0).toFixed(1));
+          if (ha !== 0 || va !== 0) {
+            out.push('72', String(ha), '11', px, '21', py, '31', '0', '73', String(va));
+          }
         }
       }
     }
@@ -531,40 +571,43 @@
     sh.heading('HALF FOUNDATION PLAN  /  HALF PLAN AT BRACE LEVEL', [planCx + 8, 22], 2.3, `SCALE 1:${scPlan}`);
 
     // ---------------------------------------------------------------------
-    // 3. SECTION 2–2 (TAPERED ANNULAR RAFT & FOUNDATION RING BEAM)
+    // 3. SECTION 2–2 (TAPERED ANNULAR RAFT & FOUNDATION RING BEAM — AUTO-CENTERED!)
     // ---------------------------------------------------------------------
-    const scRaft = fitScale(g.raftWidthM + 0.6, s.tRaft + 3.2, 210, 82);
-    const VR = new CadView(sh, 332, 488, scRaft, Ri, s.raftBot);
+    const scRaft = fitScale(g.raftWidthM + 0.6, s.tRaft + 2.6, 200, 78);
+    const raftPaperW = (g.raftWidthM * 1000) / scRaft;
+    const raftX0 = 445 - raftPaperW / 2;
+    const VR = new CadView(sh, raftX0, 490, scRaft, Ri, s.raftBot);
     // Raft outline + PCC + column stub
     VR.poly(raftPoly(des, s, 1), 'OUTLINE', true);
     VR.rect(Ri, s.raftBot - 0.1, Ro, s.raftBot, 'THIN');
-    VR.rect(s.r0 - colR, s.raftBot + s.tRaft, s.r0 + colR, s.raftBot + s.tRaft + 1.8, 'OUTLINE');
-    // Red Rebar: bottom radial, top sloping mesh, foundation ring beam bars + stirrup
-    VR.line([Ri + 0.06, s.raftBot + 0.07], [Ro - 0.06, s.raftBot + 0.07], 'REBAR');
+    VR.rect(s.r0 - colR, s.raftBot + s.tRaft, s.r0 + colR, s.raftBot + s.tRaft + 1.6, 'OUTLINE');
+    // Red Rebar: bottom radial with U-hooks at edges, top sloping mesh, foundation ring beam bars + stirrup
+    VR.poly([[Ri + 0.06, s.raftBot + s.teRaft - 0.05], [Ri + 0.06, s.raftBot + 0.07], [Ro - 0.06, s.raftBot + 0.07], [Ro - 0.06, s.raftBot + s.teRaft - 0.05]], 'REBAR');
     VR.line([Ri + 0.06, s.raftBot + s.teRaft - 0.05], [s.r0 - s.bF / 2, s.raftBot + s.tRaft - 0.06], 'REBAR2');
     VR.line([s.r0 + s.bF / 2, s.raftBot + s.tRaft - 0.06], [Ro - 0.06, s.raftBot + s.teRaft - 0.05], 'REBAR2');
     VR.rect(s.r0 - s.bF / 2 + 0.07, s.raftBot + 0.10, s.r0 + s.bF / 2 - 0.07, s.raftBot + s.tRaft - 0.08, 'REBAR2');
-    VR.line([s.r0 - colR + 0.05, s.raftBot + 0.10], [s.r0 - colR + 0.05, s.raftBot + s.tRaft + 1.7], 'REBAR');
-    VR.line([s.r0 + colR - 0.05, s.raftBot + 0.10], [s.r0 + colR - 0.05, s.raftBot + s.tRaft + 1.7], 'REBAR');
-    // Hoop dots along bottom & top
-    for (let x = Ri + 0.25; x < Ro - 0.2; x += 0.45) VR.dot([x, s.raftBot + 0.12], 0.36);
+    VR.line([s.r0 - colR + 0.05, s.raftBot + 0.10], [s.r0 - colR + 0.05, s.raftBot + s.tRaft + 1.55], 'REBAR');
+    VR.line([s.r0 + colR - 0.05, s.raftBot + 0.10], [s.r0 + colR - 0.05, s.raftBot + s.tRaft + 1.55], 'REBAR');
+    for (let k = 1; k <= 6; k++) VR.line([s.r0 - colR + 0.04, s.raftBot + s.tRaft + k * 0.12], [s.r0 + colR - 0.04, s.raftBot + s.tRaft + k * 0.12], 'REBAR2');
+    // Hoop dots along bottom
+    for (let x = Ri + 0.25; x < Ro - 0.2; x += Math.max(0.28, g.raftWidthM / 18)) VR.dot([x, s.raftBot + 0.12], 0.36);
     for (let i = 0; i < 4; i++) {
-      const bx = s.r0 - s.bF / 2 + 0.11 + (i * (s.bF - 0.22)) / 3;
+      const bx = s.r0 - s.bF / 2 + 0.10 + (i * (s.bF - 0.20)) / 3;
       VR.dot([bx, s.raftBot + 0.14], 0.45);
       VR.dot([bx, s.raftBot + s.tRaft - 0.12], 0.45);
     }
-    const ryDim = VR.p(Ri, s.raftBot)[1] - 9;
-    sh.dimH(VR.p(Ri, 0)[0], VR.p(s.r0 - s.bF / 2, 0)[0], ryDim, `INNER ${Math.round(g.innerProjM * 1000)}`, VR.p(Ri, s.raftBot)[1], 1.65, true);
-    sh.dimH(VR.p(s.r0 - s.bF / 2, 0)[0], VR.p(s.r0 + s.bF / 2, 0)[0], ryDim, `${g.foundRingW}`, VR.p(s.r0, s.raftBot)[1], 1.65, true);
-    sh.dimH(VR.p(s.r0 + s.bF / 2, 0)[0], VR.p(Ro, 0)[0], ryDim, `OUTER ${Math.round(g.outerProjM * 1000)}`, VR.p(Ro, s.raftBot)[1], 1.65, true);
+    const ryDim = VR.p(Ri, s.raftBot)[1] - 8;
+    sh.dimH(VR.p(Ri, 0)[0], VR.p(s.r0 - s.bF / 2, 0)[0], ryDim, `IN ${Math.round(g.innerProjM * 1000)}`, VR.p(Ri, s.raftBot)[1], 1.6, true);
+    sh.dimH(VR.p(s.r0 - s.bF / 2, 0)[0], VR.p(s.r0 + s.bF / 2, 0)[0], ryDim - 6.5, `B=${g.foundRingW}`, VR.p(s.r0, s.raftBot)[1], 1.55, true);
+    sh.dimH(VR.p(s.r0 + s.bF / 2, 0)[0], VR.p(Ro, 0)[0], ryDim, `OUT ${Math.round(g.outerProjM * 1000)}`, VR.p(Ro, s.raftBot)[1], 1.6, true);
     sh.dimV(VR.p(0, s.raftBot)[1], VR.p(0, s.raftBot + s.teRaft)[1], VR.p(Ro, 0)[0] + 6, `${g.raftEdgeThickMm}`, VR.p(Ro, 0)[0], 1.6);
-    sh.leader(VR.p(Ri + 1.0, s.raftBot + 0.07), [330, 545], [`${f.radBars.nos}-Ø${f.radBars.dia} RADIALLY @ ${f.radBars.spacingMm} C/C`, `TOP MESH: Ø10 @ 200 C/C B/W`], 1.65, false);
-    sh.leader(VR.p(s.r0 + s.bF / 2, s.raftBot + s.tRaft - 0.1), [VR.p(s.r0, 0)[0] + 22, 554], [
+    sh.leader(VR.p(Ri + g.innerProjM * 0.45, s.raftBot + 0.07), [Math.min(390, raftX0 + 8), 550], [`${f.radBars.nos}-Ø${f.radBars.dia} RADIALLY @ ${f.radBars.spacingMm} C/C`, 'TOP MESH: Ø10 @ 200 C/C B/W'], 1.65, false);
+    sh.leader(VR.p(s.r0 + s.bF / 2, s.raftBot + s.tRaft - 0.1), [Math.max(485, VR.p(s.r0, 0)[0] + 22), 556], [
       `FOUND. RING BEAM ${g.foundRingW}x${g.foundRingD}`,
       `TOP: ${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia} | BOT: ${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia}`,
       `RAFT TAPER: ${g.raftThickMm} -> ${g.raftEdgeThickMm} mm`
     ], 1.65, true);
-    sh.heading('SECTION 2–2 (ANNULAR RAFT)', [440, 462], 2.4, `SCALE 1:${scRaft}`);
+    sh.heading('SECTION 2-2 (ANNULAR RAFT)', [445, 462], 2.4, `SCALE 1:${scRaft}`);
 
     // ---------------------------------------------------------------------
     // 4. PART REINFORCEMENT PLAN OF RAFT SLAB (BOTTOM — CURTAILED GRID!)
@@ -1007,8 +1050,9 @@
         V.line([tieL - fw, yy], [tieL + fw, yy], 'THIN');
       }
       if (showWallArc) {
-        V.poly(arcPts(-6.5, 0, 9.2, -0.34, 0.34, 24), 'OUTLINE');
-        V.poly(arcPts(-6.5, 0, 10.2, -0.32, 0.32, 24), 'THIN');
+        // Curved tank wall & balcony edge cleanly positioned on the tank side (left of staircase!)
+        V.poly(arcPts(-7.5, 0, 9.4, -0.30, 0.30, 24), 'OUTLINE');
+        V.poly(arcPts(-7.5, 0, 10.4, -0.28, 0.28, 24), 'THIN');
       }
       if (showRoofCut) {
         sh.text('14', [V.p(tieL - fw - 0.6, 0)[0], V.p(0, 0)[1]], 1.8, 'MR', 'DIM', 0, true);
@@ -1067,14 +1111,15 @@
     sh.rect(tx0, ty0 - rowH, tx0 + 168, ty0, 'OUTLINE');
     headers.forEach((hd, i) => sh.text(hd, [tx0 + (colX[i] + colX[i + 1]) / 2, ty0 - rowH / 2], 1.5, 'MC', 'TEXT', 0, true));
     const nRows = Math.min(16, sc.nFlights);
+    const fltRiseM = (12 * sc.riserMm) / 1000;
     for (let k = 0; k < nRows; k++) {
       const yTop = ty0 - (k + 1) * rowH;
-      const z1 = (s.B1_top * k) / sc.nFlights;
-      const z2 = (s.B1_top * (k + 1)) / sc.nFlights;
+      const z1 = Math.min(s.B1_top, k * fltRiseM);
+      const z2 = k === nRows - 1 ? s.B1_top : Math.min(s.B1_top, (k + 1) * fltRiseM);
       const beam = k === sc.nFlights - 1 ? 'BEAM B5 (ROOF)' : k === sc.nFlightsToBalc - 1 ? 'BEAM B3 (BALCONY)' : k % 2 === 0 ? 'BEAM B1 (STAGING)' : 'BEAM B4 (STAIR COL)';
       sh.rect(tx0, yTop - rowH, tx0 + 168, yTop, 'THIN');
       const vals = [ord(k + 1), `+${z1.toFixed(2)}`, `+${z2.toFixed(2)}`, `12 x ${sc.riserMm}`, beam];
-      vals.forEach((v, i) => sh.text(v, [tx0 + (colX[i] + colX[i + 1]) / 2, yTop - rowH / 2], 1.42, 'MC'));
+      vals.forEach((v, i) => sh.text(v, [tx0 + (colX[i] + colX[i + 1]) / 2, yTop - rowH / 2], 1.45, 'MC'));
     }
     colX.slice(1, -1).forEach((dx) => sh.line([tx0 + dx, ty0], [tx0 + dx, ty0 - (nRows + 1) * rowH], 'THIN'));
     sh.lines([
@@ -1083,28 +1128,42 @@
     ], tx0, ty0 - (nRows + 2) * rowH, 1.55, 2.7);
 
     // ---------------------------------------------------------------------
-    // 4. INDIVIDUAL LANDING & TIE BEAMS: B1, B3, B4 & SECTION 14–14 (B5 AT ROOF)
+    // 4. INDIVIDUAL LANDING & TIE BEAMS: B1, B3 (ON CONE), B4 & SEC 14-14 (B5 AT ROOF)
     // ---------------------------------------------------------------------
-    const drawBeamL = (x0, y0, title, leftLbl, rightLbl, spanM, cantM) => {
+    const drawBeamL = (x0, y0, title, leftKind, leftLbl, rightLbl, spanM, cantM) => {
       const V = new CadView(sh, x0, y0, 40, 0, 0);
       const bD = 0.30;
-      V.rect(-0.25, -0.5, 0.25, 0.8, 'OUTLINE'); // left support
-      V.rect(spanM - 0.15, -0.5, spanM + 0.15, 0.8, 'OUTLINE'); // stair col
-      V.rect(-0.25, 0, spanM + cantM, bD, 'OUTLINE');
-      V.line([-0.20, bD - 0.04], [spanM + cantM - 0.04, bD - 0.04], 'REBAR');
-      V.line([-0.20, 0.04], [spanM + cantM - 0.04, 0.04], 'REBAR');
-      for (let x = 0.28; x < spanM + cantM - 0.08; x += 0.22) V.line([x, 0.04], [x, bD - 0.04], 'REBAR2');
-      sh.text(leftLbl, [V.p(0, 0.9)[0], V.p(0, 0.9)[1]], 1.45, 'BC');
-      sh.text(rightLbl, [V.p(spanM, 0.9)[0], V.p(0, 0.9)[1]], 1.45, 'BC');
-      sh.text('3-Ø12 TOP & BOT • 2L-Ø8 @ 150 C/C', [V.p(spanM / 2, bD + 0.2)[0], V.p(0, bD + 0.2)[1]], 1.45, 'BC', 'REBAR');
+      if (leftKind === 'col') {
+        V.rect(-0.25, -0.5, 0.25, 0.8, 'OUTLINE');
+      } else if (leftKind === 'cone') {
+        // Real 46 deg sloping conical wall / balcony support for Beam B3!
+        V.poly([[-0.55, -0.55], [0.55, 0.55], [0.85, 0.55], [-0.25, -0.55]], 'OUTLINE', true);
+      } else if (leftKind === 'roof') {
+        // Real Top Ring Beam + Tank Wall + Top Dome edge + Handrail for Section 14-14 (Beam B5 at Roof)!
+        V.poly([[-0.55, 0.48], [0, 0.28], [0.25, 0.28], [0.25, 0], [0.20, 0], [0.20, -0.65], [0, -0.65], [0, 0.14], [-0.55, 0.36]], 'OUTLINE', true);
+        // Roof walkway handrail
+        [0.35, spanM * 0.5, spanM + cantM - 0.1].forEach((hx) => V.line([hx, bD], [hx, bD + 0.90], 'OUTLINE'));
+        V.line([0.35, bD + 0.86], [spanM + cantM - 0.1, bD + 0.86], 'THIN');
+        V.line([0.35, bD + 0.56], [spanM + cantM - 0.1, bD + 0.56], 'THIN');
+        V.line([0.35, bD + 0.28], [spanM + cantM - 0.1, bD + 0.28], 'THIN');
+      }
+      V.rect(spanM - 0.15, -0.5, spanM + 0.15, leftKind === 'roof' ? 0 : 0.8, 'OUTLINE'); // stair col
+      V.rect(leftKind === 'none' ? -cantM : 0, 0, spanM + cantM, bD, 'OUTLINE');
+      const xBarL = leftKind === 'none' ? -cantM + 0.05 : -0.15;
+      V.line([xBarL, bD - 0.04], [spanM + cantM - 0.04, bD - 0.04], 'REBAR');
+      V.line([xBarL, 0.04], [spanM + cantM - 0.04, 0.04], 'REBAR');
+      for (let x = (leftKind === 'none' ? -cantM + 0.15 : 0.25); x < spanM + cantM - 0.08; x += 0.22) V.line([x, 0.04], [x, bD - 0.04], 'REBAR2');
+      if (leftLbl) sh.text(leftLbl, [V.p(0, leftKind === 'roof' ? -0.75 : 0.9)[0], V.p(0, leftKind === 'roof' ? -0.75 : 0.9)[1]], 1.45, leftKind === 'roof' ? 'TC' : 'BC');
+      if (rightLbl) sh.text(rightLbl, [V.p(spanM, leftKind === 'roof' ? -0.60 : 0.9)[0], V.p(0, leftKind === 'roof' ? -0.60 : 0.9)[1]], 1.45, leftKind === 'roof' ? 'TC' : 'BC');
+      sh.text('3-Ø12 TOP & BOT • 2L-Ø8 @ 150 C/C', [V.p(spanM / 2, bD + (leftKind === 'roof' ? 1.05 : 0.22))[0], V.p(0, bD + (leftKind === 'roof' ? 1.05 : 0.22))[1]], 1.45, 'BC', 'REBAR');
       sh.dimH(V.p(0, 0)[0], V.p(spanM, 0)[0], V.p(0, -0.5)[1] - 4, `${Math.round(spanM * 1000)}`, null, 1.45, true);
       sh.heading(title, [V.p(spanM / 2, 0)[0], y0 - 26], 1.85, 'SCALE 1:40');
     };
 
-    drawBeamL(260, 326, 'LANDING BEAM B1 (ON STAGING COLUMN)', `STAGING COL Ø${g.colDiaMm}`, 'STAIR COL Ø300', 4.6, 1.0);
-    drawBeamL(525, 326, 'SECTION 14–14 (BEAM B5 AT ROOF)', 'TOP RING BEAM', 'STAIR COL Ø300', 3.2, 1.0);
-    drawBeamL(525, 224, 'LANDING BEAM B3 (ON CONE / BALCONY)', 'CONE / BALCONY', 'STAIR COL Ø300', 3.4, 1.0);
-    drawBeamL(705, 224, 'LANDING BEAM B4 (STAIR COL)', '', 'STAIR COL Ø300', 1.6, 1.0);
+    drawBeamL(260, 326, 'LANDING BEAM B1 (ON STAGING COLUMN)', 'col', `STAGING COL Ø${g.colDiaMm}`, 'STAIR COL Ø300', 4.6, 1.0);
+    drawBeamL(525, 316, 'SECTION 14-14 (BEAM B5 AT ROOF)', 'roof', 'TOP RING BEAM / WALL', 'STAIR COL Ø300', 3.2, 1.0);
+    drawBeamL(525, 224, 'LANDING BEAM B3 (ON CONE / BALCONY)', 'cone', 'CONE 46°', 'STAIR COL Ø300', 3.4, 1.0);
+    drawBeamL(725, 224, 'LANDING BEAM B4 (STAIR COL)', 'none', '', 'STAIR COL Ø300', 0.9, 1.0);
 
     // 4 Beam Cross-Sections (B1, B3, B4, B5) at Bottom-Right
     ['SEC B1', 'SEC B3', 'SEC B4', 'SEC B5'].forEach((lbl, idx) => {
@@ -1259,11 +1318,18 @@
     const sheets = buildAllSheets(des);
     const lyrNames = Object.keys(LAYERS);
     const out = [
-      '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '0', 'ENDSEC',
-      '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', String(lyrNames.length)
+      '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$LTSCALE', '40', '1.0', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'TABLES',
+      // Proper AutoCAD R12 LTYPE table so DASHED and CENTER lines actually render dashed/center in AutoCAD!
+      '0', 'TABLE', '2', 'LTYPE', '70', '3',
+      '0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0.0',
+      '0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed __ __ __', '72', '65', '73', '2', '40', '4.5', '49', '3.0', '49', '-1.5',
+      '0', 'LTYPE', '2', 'CENTER', '70', '0', '3', 'Center ____ _ ____', '72', '65', '73', '4', '40', '10.0', '49', '6.0', '49', '-1.5', '49', '1.0', '49', '-1.5',
+      '0', 'ENDTAB',
+      '0', 'TABLE', '2', 'LAYER', '70', String(lyrNames.length)
     ];
     lyrNames.forEach((name) => {
-      out.push('0', 'LAYER', '2', name, '70', '0', '62', String(LAYERS[name].aci), '6', 'CONTINUOUS');
+      out.push('0', 'LAYER', '2', name, '70', '0', '62', String(LAYERS[name].aci), '6', LAYERS[name].ltype || 'CONTINUOUS');
     });
     out.push('0', 'ENDTAB', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES');
     sheets.forEach((sh) => sh.appendToDXF(out));

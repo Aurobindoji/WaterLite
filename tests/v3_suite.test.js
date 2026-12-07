@@ -732,7 +732,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(svg.includes('<svg') && svg.includes('WL-OHT/DRG-0') && !svg.includes('OPG'), `Intze SVG sheet ${sh} renders clean generic DRG frame`);
   });
   const dxf4 = Intze.exportIntze4SheetDXF(z15);
-  assert(dxf4.includes('REBAR') && dxf4.includes('OUTLINE') && dxf4.includes('WL-OHT/DRG-01') && dxf4.includes('WL-OHT/DRG-04') && !dxf4.includes('OPG') && dxf4.includes('CIRCLE') && dxf4.length > 150000, '4-Sheet Multi-Layer True-Scale A1 AutoCAD DXF (>150KB, 4000+ entities) valid');
+  assert(dxf4.includes('REBAR') && dxf4.includes('OUTLINE') && dxf4.includes('WL-OHT/DRG-01') && dxf4.includes('WL-OHT/DRG-04') && !dxf4.includes('OPG') && dxf4.includes('CIRCLE') && dxf4.includes('\nSOLID\n') && dxf4.includes('DASHED') && dxf4.includes('CENTER') && dxf4.includes('\n72\n') && dxf4.includes('\n11\n') && !/[^\x09\x0A\x0D\x20-\x7E]/.test(dxf4) && dxf4.length > 150000, '4-Sheet Multi-Layer True-Scale A1 AutoCAD DXF (100% pure ASCII, aligned TEXT, DASHED/CENTER linetypes, SOLID dots) valid');
   const repHtml = Intze.buildCalcReportHtml(z15);
   assert(repHtml.includes('CONTINUITY ANALYSIS') && repHtml.includes('TWO-MASS SEISMIC') && repHtml.includes('Sloshing Wave') && !repHtml.includes('OPG'), '7-Section UPJN Calc Report complete & generic');
   const bbsXlsx = Intze.buildIntzeBbsXlsx(z15);
