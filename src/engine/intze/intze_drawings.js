@@ -1,5 +1,5 @@
 /**
- * WaterLite v3.0 — IIT Roorkee / UPJN Construction Drawing Generator (OPG-1, OPG-2, OPG-3, OPG-4)
+ * WaterLite v3.0 — Standard Intze OHT Construction Drawing Generator (DRG-01 to DRG-04)
  * Generates high-detail A3-proportioned Zoomable Interactive SVG Sheets + Multi-Layer AutoCAD R12 DXF:
  *   Sheet 1 (ga)        : Foundation, Staging, Braces, Half-Elev/Half-Sec, Half-Plan, Raft Sec 2-2 & Plan, Col/Brace Details
  *   Sheet 2 (container) : Tank Container Half-Section (5 Wall Bands), Bottom Ring Girder L-Sec/A-A, Dome Plans & 4 Accessories
@@ -89,7 +89,7 @@
   }
 
   // =========================================================================
-  // SHEET 1 (OPG-1): FOUNDATION, STAGING, BRACES & GENERAL ARRANGEMENT
+  // SHEET 1 (DRG-01): FOUNDATION, STAGING, BRACES & GENERAL ARRANGEMENT
   // =========================================================================
   function buildSheet1_GA(des) {
     const g = des.geometry, st = des.staging, f = des.foundation, inp = des.inputs;
@@ -129,7 +129,7 @@
       bracesSvg += `<text x="${(cx + rStag + 8).toFixed(1)}" y="${(yB + 3).toFixed(1)}" font-size="7.5" fill="#334155">Brace ${i} (RL +${rlB}m)</text>`;
     }
 
-    // Staircase flights shown on left of staging (exact OPG-1 convention!)
+    // Staircase flights shown on left of staging (standard GA convention)
     let stairSideSvg = '';
     const stX1 = cx - rTank - 28;
     const stX2 = cx - rStag - 6;
@@ -343,15 +343,15 @@
       <text x="10" y="165" font-size="7.8" fill="#0f172a">6. Provide 230mm PVC Waterbar at all water-</text>
       <text x="18" y="177" font-size="7.6" fill="#334155">retaining construction joints (wall/cone/dome).</text>
       <text x="10" y="191" font-size="7.8" fill="#0f172a">7. Ductile detailing per IS 13920:2016 (135° hooks).</text>
-      <text x="10" y="205" font-size="7.8" fill="#0f172a">8. Refer DRG. OPG-2 (Tank) &amp; OPG-3 (Staircase).</text>
+      <text x="10" y="205" font-size="7.8" fill="#0f172a">8. Refer DRG-02 (Tank) &amp; DRG-03 (Staircase).</text>
     </g>`;
 
-    return wrapSheet(des, 'WL-INTZE/OPG-1', 'SHEET 1: FOUNDATION, STAGING, BRACES & GA', '1:140 / 1:30',
+    return wrapSheet(des, 'WL-OHT/DRG-01', 'SHEET 1: FOUNDATION, STAGING, BRACES & GA', '1:140 / 1:30',
       elevSecSvg + planSvg + colBraceSvg + raftSecSvg + raftPlanSvg + notesSvg);
   }
 
   // =========================================================================
-  // SHEET 2 (OPG-2): TANK CONTAINER, DOMES, RING GIRDER & ACCESSORIES
+  // SHEET 2 (DRG-02): TANK CONTAINER, DOMES, RING GIRDER & ACCESSORIES
   // =========================================================================
   function buildSheet2_Container(des) {
     const g = des.geometry, m = des.membrane, c = des.continuity, p = des.pipes;
@@ -367,7 +367,7 @@
     const rStag = Math.min(265, (g.D0 / 2) * sc);
     const yBotCrown = yBotRing - Math.min(95, g.hBotDome * sc * 0.65);
 
-    // 5 Cylindrical Wall Hoop Band callouts (exact OPG-2 layout!)
+    // 5 Cylindrical Wall Hoop Band callouts
     const bandH = (yBalc - yTopRing) / m.wallBands.length;
     const bandsSvg = m.wallBands.map((b, i) => {
       const y1 = yTopRing + i * bandH;
@@ -539,12 +539,12 @@
       <text x="16" y="177" font-size="7.6" fill="${des.checks.wallCrackSafe ? '#166534' : '#dc2626'}">Wall σ_ct = ${des.checks.wallTensileMpa} MPa | Cone σ_ct = ${m.cone.stressMpa} MPa</text>
     </g>`;
 
-    return wrapSheet(des, 'WL-INTZE/OPG-2', 'SHEET 2: TANK CONTAINER, DOMES & ACCESSORIES', '1:40 / 1:20',
+    return wrapSheet(des, 'WL-OHT/DRG-02', 'SHEET 2: TANK CONTAINER, DOMES & ACCESSORIES', '1:40 / 1:20',
       containerSvg + rgSvg + domesPlanSvg + accSvg + juncSvg);
   }
 
   // =========================================================================
-  // SHEET 3 (OPG-3): INDEPENDENT EXTERNAL RCC STAIRCASE TOWER
+  // SHEET 3 (DRG-03): INDEPENDENT EXTERNAL RCC STAIRCASE TOWER
   // =========================================================================
   function buildSheet3_Stair(des) {
     const g = des.geometry, sc = des.staircase;
@@ -694,15 +694,15 @@
       <text x="18" y="150" font-size="7.8" fill="#334155">1.0m c/c with 3 rows Ø20 NB medium GI pipe.</text>
       <text x="10" y="165" font-size="7.8" fill="#0f172a">7. Tie beams B1–B5 rigidly anchored into main</text>
       <text x="18" y="178" font-size="7.8" fill="#334155">staging columns at brace / balcony / roof levels.</text>
-      <text x="10" y="196" font-size="7.8" fill="#0369a1">8. Refer DRG. OPG-1 &amp; OPG-2 for main tank.</text>
+      <text x="10" y="196" font-size="7.8" fill="#0369a1">8. Refer DRG-01 &amp; DRG-02 for main tank.</text>
     </g>`;
 
-    return wrapSheet(des, 'WL-INTZE/OPG-3', 'SHEET 3: EXTERNAL RCC STAIRCASE TOWER', '1:50 / 1:25',
+    return wrapSheet(des, 'WL-OHT/DRG-03', 'SHEET 3: EXTERNAL RCC STAIRCASE TOWER', '1:50 / 1:25',
       plansBox + flightSvg + beamSvg + footSvg + stairNotes);
   }
 
   // =========================================================================
-  // SHEET 4 (OPG-4): COMPLETE BAR BENDING SCHEDULE (BBS) & CONCRETE/STEEL BOQ
+  // SHEET 4 (DRG-04): COMPLETE BAR BENDING SCHEDULE (BBS) & CONCRETE/STEEL BOQ
   // =========================================================================
   function shapeGlyph(shape, x, y) {
     if (shape === 'hoop' || shape === 'ring') {
@@ -793,7 +793,7 @@
       <text x="846" y="566" font-size="7.8" fill="#475569">Download Excel (.xlsx) for live SUM formulas.</text>
     </g>`;
 
-    return wrapSheet(des, 'WL-INTZE/OPG-4', 'SHEET 4: BAR BENDING SCHEDULE (BBS) & BOQ', 'NTS', body);
+    return wrapSheet(des, 'WL-OHT/DRG-04', 'SHEET 4: BAR BENDING SCHEDULE (BBS) & BOQ', 'NTS', body);
   }
 
   function buildSheetSVG(des, sheet = 'ga') {
@@ -805,7 +805,7 @@
   }
 
   // =========================================================================
-  // 4-SHEET MULTI-LAYER AUTOCAD R12 DXF GENERATOR (OPG-1, 2, 3, 4)
+  // 4-SHEET MULTI-LAYER AUTOCAD R12 DXF GENERATOR (DRG-01 to DRG-04)
   // =========================================================================
   function exportIntze4SheetDXF(des) {
     if (!des || !des.ok) return '';
@@ -851,14 +851,14 @@
     };
 
     // ===================================================================
-    // SHEET 1 (X = 0): OPG-1 FOUNDATION, STAGING, BRACES & GA
+    // SHEET 1 (X = 0): DRG-01 FOUNDATION, STAGING, BRACES & GA
     // ===================================================================
-    sheetFrame(0, 'OPG-1', 'FOUNDATION, STAGING, BRACES & GA');
+    sheetFrame(0, 'DRG-01', 'FOUNDATION, STAGING, BRACES & GA');
     const cx1 = 18;
     const R = g.D_cl_top / 2, R0 = g.D0 / 2, Ro = g.raftOuterD / 2, Ri = g.raftInnerD / 2;
     const y0 = 0, yF = -des.inputs.foundingFromMadeUpM, yRing = g.stagingM, yBalc = g.rlBalconyM, yRoof = g.rlRoofM;
 
-    txt('INTZE_TEXT', 2, 41.5, 0.9, `SHEET 1 (OPG-1): HALF ELEVATION / HALF SECTION — ${des.tankName} (${g.actualCapKl} KL @ ${g.stagingM}m)`);
+    txt('INTZE_TEXT', 2, 41.5, 0.9, `SHEET 1 (DRG-01): HALF ELEVATION / HALF SECTION — ${des.tankName} (${g.actualCapKl} KL @ ${g.stagingM}m)`);
     line('INTZE_CENTER', cx1, yF - 2, cx1, yRoof + g.hTopDome + 3);
     // Ground line
     line('INTZE_DIM', cx1 - Ro - 3, y0, cx1 + Ro + 3, y0);
@@ -918,11 +918,11 @@
     txt('INTZE_TEXT', 36, 1.9, 0.55, `RAFT SEC 2-2: t=${g.raftThickMm}->${g.raftEdgeThickMm}mm, ${f.radBars.nos}-Ø${f.radBars.dia}@${f.radBars.spacingMm} rad + Ø12 hoops`);
 
     // ===================================================================
-    // SHEET 2 (X = 76): OPG-2 TANK CONTAINER, DOMES & ACCESSORIES
+    // SHEET 2 (X = 76): DRG-02 TANK CONTAINER, DOMES & ACCESSORIES
     // ===================================================================
     const ox2 = 76;
-    sheetFrame(ox2, 'OPG-2', 'TANK CONTAINER, DOMES & ACCESSORIES');
-    txt('INTZE_TEXT', ox2 + 2, 41.5, 0.9, `SHEET 2 (OPG-2): HALF CONTAINER SECTION — D=${g.D_in}m SWD=${g.swd}m Wall=${g.tWallTop}-${g.tWallBot}mm`);
+    sheetFrame(ox2, 'DRG-02', 'TANK CONTAINER, DOMES & ACCESSORIES');
+    txt('INTZE_TEXT', ox2 + 2, 41.5, 0.9, `SHEET 2 (DRG-02): HALF CONTAINER SECTION — D=${g.D_in}m SWD=${g.swd}m Wall=${g.tWallTop}-${g.tWallBot}mm`);
     const cx2 = ox2 + 8, yb2 = 8;
     const sc2 = 1.6;
     line('INTZE_CENTER', cx2, yb2 - 4, cx2, yb2 + (g.Hcone + g.Hcyl + g.hTopDome) * sc2 + 3);
@@ -948,11 +948,11 @@
     txt('INTZE_ACCESSORIES', ox2 + 40, 23.0, 0.52, `4. 230mm PVC Waterbars at all construction joints`);
 
     // ===================================================================
-    // SHEET 3 (X = 152): OPG-3 EXTERNAL RCC STAIRCASE TOWER
+    // SHEET 3 (X = 152): DRG-03 EXTERNAL RCC STAIRCASE TOWER
     // ===================================================================
     const ox3 = 152;
-    sheetFrame(ox3, 'OPG-3', 'EXTERNAL RCC STAIRCASE TOWER');
-    txt('INTZE_TEXT', ox3 + 2, 41.5, 0.9, `SHEET 3 (OPG-3): EXTERNAL STAIRCASE (${sc.nFlights} FLIGHTS, W=${g.stairWidthMm}mm, WAIST=${g.waistMm}mm)`);
+    sheetFrame(ox3, 'DRG-03', 'EXTERNAL RCC STAIRCASE TOWER');
+    txt('INTZE_TEXT', ox3 + 2, 41.5, 0.9, `SHEET 3 (DRG-03): EXTERNAL STAIRCASE (${sc.nFlights} FLIGHTS, W=${g.stairWidthMm}mm, WAIST=${g.waistMm}mm)`);
     // Flights elevation
     for (let i = 0; i < Math.min(12, sc.nFlights); i++) {
       const y1 = 2 + i * 2.8, y2 = 2 + (i + 1) * 2.8;
@@ -974,11 +974,11 @@
     txt('INTZE_TEXT', ox3 + 30, 14.5, 0.58, `SLOPED FOOTING (2 NOS): ${sc.stairFootingSizeM}x${sc.stairFootingSizeM}m, t=${sc.stairFootThickMm}->150mm, Ø10@150 B/W`);
 
     // ===================================================================
-    // SHEET 4 (X = 228): OPG-4 BAR BENDING SCHEDULE (BBS) & BOQ
+    // SHEET 4 (X = 228): DRG-04 BAR BENDING SCHEDULE (BBS) & BOQ
     // ===================================================================
     const ox4 = 228;
-    sheetFrame(ox4, 'OPG-4', 'BAR BENDING SCHEDULE (BBS) & BOQ');
-    txt('INTZE_TEXT', ox4 + 2, 41.5, 0.9, `SHEET 4 (OPG-4): BAR BENDING SCHEDULE — RCC ${t.totalConcM3} m3 | STEEL ${t.totalSteelMT} MT (${t.steelRatioKgPerM3} kg/m3)`);
+    sheetFrame(ox4, 'DRG-04', 'BAR BENDING SCHEDULE (BBS) & BOQ');
+    txt('INTZE_TEXT', ox4 + 2, 41.5, 0.9, `SHEET 4 (DRG-04): BAR BENDING SCHEDULE — RCC ${t.totalConcM3} m3 | STEEL ${t.totalSteelMT} MT (${t.steelRatioKgPerM3} kg/m3)`);
     des.bbs.forEach((b, i) => {
       const y = 39.2 - i * 1.35;
       if (y > -2) {

@@ -125,6 +125,61 @@ async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
     }
 }
 
+#[derive(Serialize)]
+struct SaveFileResponse {
+    ok: bool,
+    path: Option<String>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+fn save_export_file(app: tauri::AppHandle, filename: String, bytes: Vec<u8>) -> SaveFileResponse {
+    // Sanitize to single safe filename (strip directory traversal & invalid Windows chars)
+    let clean: String = filename
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            _ => c,
+        })
+        .collect();
+    let base = clean.trim().trim_matches('.').to_string();
+    let safe_name = if base.is_empty() {
+        "waterlite-export.dat".to_string()
+    } else {
+        base
+    };
+
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().desktop_dir())
+        .or_else(|_| app.path().home_dir())
+        .unwrap_or_else(|_| std::env::temp_dir());
+
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return SaveFileResponse {
+            ok: false,
+            path: None,
+            error: Some(format!("Cannot create export dir: {e}")),
+        };
+    }
+
+    let out_path = dir.join(&safe_name);
+    match std::fs::write(&out_path, &bytes) {
+        Ok(_) => SaveFileResponse {
+            ok: true,
+            path: Some(out_path.to_string_lossy().to_string()),
+            error: None,
+        },
+        Err(e) => SaveFileResponse {
+            ok: false,
+            path: None,
+            error: Some(format!("File write error: {e}")),
+        },
+    }
+}
+
 #[tauri::command]
 fn show_main_window(window: tauri::WebviewWindow) {
     let _ = window.maximize();
@@ -143,7 +198,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![fetch_tile_bytes, show_main_window])
+        .invoke_handler(tauri::generate_handler![fetch_tile_bytes, save_export_file, show_main_window])
         .run(tauri::generate_context!())
         .expect("error while running WaterLite Tauri application");
 }

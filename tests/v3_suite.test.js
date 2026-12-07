@@ -129,7 +129,7 @@ assert(iz.ok && iz.components.length === 12 && iz.bbs.length >= 24, 'All 12 Intz
   assert(Intze.buildSheetSVG(iz, sh).includes('<svg'), `Intze live SVG sheet "${sh}" valid`);
 });
 const izDxf = Intze.exportIntze4SheetDXF(iz);
-assert(izDxf.includes('SHEET 1 (OPG-1)') && izDxf.includes('SHEET 3 (OPG-3)') && izDxf.includes('SHEET 4 (OPG-4)'), '4-Sheet Intze AutoCAD DXF valid');
+assert(izDxf.includes('SHEET 1 (DRG-01)') && izDxf.includes('SHEET 3 (DRG-03)') && izDxf.includes('SHEET 4 (DRG-04)'), '4-Sheet Intze AutoCAD DXF valid');
 const izBbsXlsx = Intze.buildIntzeBbsXlsx(iz);
 assert.strictEqual(izBbsXlsx[0], 0x50);
 assert.strictEqual(izBbsXlsx[1], 0x4b);
@@ -709,7 +709,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(builtLL.nodes.every((n) => n.gl >= 78 && n.gl <= 80), 'Stray G.L=100.00 legend excluded, all GLs in 78..80m');
   console.log(`  [PASS] Test 23: Layerless Vector PDF Virtual Layers (${autoPipeLL[0]} auto-voted over 40 cyan hatches, 12/12 Ø110mm, legend GL=100 rejected)`);
 
-  // Test 24: IIT Roorkee / UPJN Intze OHT 7-Section Structural Engine Benchmark (900 KL, 2500 KL, 2700 KL) + 4-Sheet OPG-1/2/3/4 Drawings & DXF
+  // Test 24: IIT Roorkee / UPJN Intze OHT 7-Section Structural Engine Benchmark (900 KL, 2500 KL, 2700 KL) + 4-Sheet DRG-01..04 Drawings & DXF
   const z4  = Intze.designIntzeTank({ tankName: 'Dinapur Zone-4',  capacityKl: 900,  stagingM: 22, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
   const z15 = Intze.designIntzeTank({ tankName: 'Dinapur Zone-15', capacityKl: 2500, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
   const z14 = Intze.designIntzeTank({ tankName: 'Dinapur Zone-14', capacityKl: 2700, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
@@ -726,18 +726,18 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(z15.checks.bearingSafe && z15.checks.upliftSafe && z15.checks.raftShearSafe && z15.checks.colSafe && z15.checks.scwbSafe, 'Raft static+OTM+uplift+shear, column capacity & IS 13920 SCWB all pass');
   assert(z15.bbs.length >= 24 && z15.totals.concM30 > 400 && z15.totals.concM25 > 200 && z15.totals.totalSteelMT > 90, `Bar-by-Bar BBS (${z15.bbs.length} marks, ${z15.totals.totalSteelMT} MT) valid`);
 
-  // Verify all 4 OPG SVG sheets, Multi-Layer AutoCAD DXF, 7-Section Calc Report & 2-Sheet Live-Formula BBS Excel
+  // Verify all 4 DRG-01..04 SVG sheets, Multi-Layer AutoCAD DXF, 7-Section Calc Report & 2-Sheet Live-Formula BBS Excel
   ['ga', 'container', 'stair', 'bbs'].forEach((sh) => {
     const svg = Intze.buildSheetSVG(z15, sh);
-    assert(svg.includes('<svg') && svg.includes('WL-INTZE/OPG-'), `Intze SVG sheet ${sh} renders OPG standard frame`);
+    assert(svg.includes('<svg') && svg.includes('WL-OHT/DRG-0') && !svg.includes('OPG'), `Intze SVG sheet ${sh} renders clean generic DRG frame`);
   });
   const dxf4 = Intze.exportIntze4SheetDXF(z15);
-  assert(dxf4.includes('INTZE_REBAR') && dxf4.includes('INTZE_RAFT') && dxf4.includes('OPG-1') && dxf4.includes('OPG-4') && dxf4.includes('CIRCLE') && dxf4.includes('ARC'), '4-Sheet Multi-Layer AutoCAD DXF includes layers, arcs, circles & all 4 sheets');
+  assert(dxf4.includes('INTZE_REBAR') && dxf4.includes('INTZE_RAFT') && dxf4.includes('DRG-01') && dxf4.includes('DRG-04') && !dxf4.includes('OPG') && dxf4.includes('CIRCLE') && dxf4.includes('ARC'), '4-Sheet Multi-Layer AutoCAD DXF includes layers, arcs, circles & all 4 sheets');
   const repHtml = Intze.buildCalcReportHtml(z15);
-  assert(repHtml.includes('CONTINUITY ANALYSIS') && repHtml.includes('TWO-MASS SEISMIC') && repHtml.includes('Sloshing Wave'), '7-Section UPJN Calc Report complete');
+  assert(repHtml.includes('CONTINUITY ANALYSIS') && repHtml.includes('TWO-MASS SEISMIC') && repHtml.includes('Sloshing Wave') && !repHtml.includes('OPG'), '7-Section UPJN Calc Report complete & generic');
   const bbsXlsx = Intze.buildIntzeBbsXlsx(z15);
   assert(bbsXlsx instanceof Uint8Array && bbsXlsx.length > 3000 && bbsXlsx[0] === 0x50 && bbsXlsx[1] === 0x4b, '2-Sheet Live-Formula BBS Excel ZIP valid');
-  console.log(`  [PASS] Test 24: IIT-R/UPJN Intze Benchmark (900/2500/2700 KL, 5-Band Wall, Continuity, Two-Mass Ti=${z15.staging.twoMass.Ti_full}s, 4-Sheet OPG SVG/DXF, ${z15.bbs.length}-Mark BBS)`);
+  console.log(`  [PASS] Test 24: IIT-R/UPJN Intze Benchmark (900/2500/2700 KL, 5-Band Wall, Continuity, Two-Mass Ti=${z15.staging.twoMass.Ti_full}s, 4-Sheet DRG-01..04 SVG/DXF, ${z15.bbs.length}-Mark BBS)`);
 
   console.log('\nAll 24 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, IIT-R/UPJN Intze OHT, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
 })().catch((err) => {

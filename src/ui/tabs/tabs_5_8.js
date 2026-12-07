@@ -454,14 +454,14 @@
         ${activeDes.warnings.length ? `<div class="callout warn">${activeDes.warnings.map((w) => `⚠ ${esc(w)}`).join('<br/>')}</div>` : ''}
         <div class="card">
           <div class="card-head">
-            <span>📐 ${isHi ? '4-शीट कंस्ट्रक्शन ड्रॉइंग (OPG-1 से 4)' : '4-Sheet Construction Drawings (OPG-1 to 4)'}</span>
+            <span>📐 ${isHi ? '4-शीट कंस्ट्रक्शन ड्रॉइंग (DRG-01 से 04)' : '4-Sheet Construction Drawings (DRG-01 to 04)'}</span>
             <button id="t7ZoomSheet" class="btn-tiny">🔍 ${isHi ? 'बड़ा देखें' : 'Full-Screen'}</button>
           </div>
           <div class="seg-pill">
-            <button class="${activeIntzeSheet === 'ga' ? 'active' : ''}" data-ish="ga">1. OPG-1 GA/Raft</button>
-            <button class="${activeIntzeSheet === 'container' ? 'active' : ''}" data-ish="container">2. OPG-2 Tank</button>
-            <button class="${activeIntzeSheet === 'stair' ? 'active' : ''}" data-ish="stair">3. OPG-3 Stair</button>
-            <button class="${activeIntzeSheet === 'bbs' ? 'active' : ''}" data-ish="bbs">4. OPG-4 BBS</button>
+            <button class="${activeIntzeSheet === 'ga' ? 'active' : ''}" data-ish="ga">1. GA &amp; Raft</button>
+            <button class="${activeIntzeSheet === 'container' ? 'active' : ''}" data-ish="container">2. Tank</button>
+            <button class="${activeIntzeSheet === 'stair' ? 'active' : ''}" data-ish="stair">3. Staircase</button>
+            <button class="${activeIntzeSheet === 'bbs' ? 'active' : ''}" data-ish="bbs">4. BBS</button>
           </div>
           <div id="t7SvgPreview" style="cursor:zoom-in;margin-top:5px">${root.WL.Intze.buildSheetSVG(activeDes, activeIntzeSheet)}</div>
           <div class="tool-grid" style="margin-top:6px">
@@ -524,76 +524,114 @@
     }));
 
     if (activeDes) {
+      const doDlDxf = () => {
+        try {
+          const dxf = root.WL.Intze.exportIntze4SheetDXF(activeDes);
+          if (!dxf) { root.WL.UI.toast('⚠ DXF तैयार नहीं हो सका।'); return; }
+          root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(activeDes.tankName)}-4sheet.dxf`, 'application/dxf');
+        } catch (err) { root.WL.UI.toast(`⚠ DXF त्रुटि: ${err.message}`); }
+      };
+      const doDlBbs = () => {
+        try {
+          const bytes = root.WL.Intze.buildIntzeBbsXlsx(activeDes);
+          if (!bytes || !bytes.length) { root.WL.UI.toast('⚠ BBS Excel तैयार नहीं हो सका।'); return; }
+          root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(activeDes.tankName)}-bbs.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } catch (err) { root.WL.UI.toast(`⚠ Excel त्रुटि: ${err.message}`); }
+      };
+      const doDlCalc = () => {
+        try {
+          const html = root.WL.Intze.buildCalcReportHtml(activeDes);
+          if (!html) { root.WL.UI.toast('⚠ Calc Report तैयार नहीं हो सका।'); return; }
+          root.WL.UI.downloadText(html, `${root.WL.UI.safeSlug(activeDes.tankName)}-calc-report.html`, 'text/html;charset=utf-8');
+        } catch (err) { root.WL.UI.toast(`⚠ Report त्रुटि: ${err.message}`); }
+      };
+
       const openFullSheet = () => {
-        let zoomPct = 100;
+        let zoomPct = 120;
         let curSheet = activeIntzeSheet;
         const renderModal = () => {
           const bodyHtml = `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
               <div class="seg-pill" id="izModTabs">
-                <button class="${curSheet === 'ga' ? 'active' : ''}" data-msh="ga">1. OPG-1 Foundation &amp; GA</button>
-                <button class="${curSheet === 'container' ? 'active' : ''}" data-msh="container">2. OPG-2 Tank Container</button>
-                <button class="${curSheet === 'stair' ? 'active' : ''}" data-msh="stair">3. OPG-3 Staircase</button>
-                <button class="${curSheet === 'bbs' ? 'active' : ''}" data-msh="bbs">4. OPG-4 BBS &amp; BOQ</button>
+                <button class="${curSheet === 'ga' ? 'active' : ''}" data-msh="ga">1. DRG-01 Foundation &amp; GA</button>
+                <button class="${curSheet === 'container' ? 'active' : ''}" data-msh="container">2. DRG-02 Tank Container</button>
+                <button class="${curSheet === 'stair' ? 'active' : ''}" data-msh="stair">3. DRG-03 Staircase</button>
+                <button class="${curSheet === 'bbs' ? 'active' : ''}" data-msh="bbs">4. DRG-04 BBS &amp; BOQ</button>
               </div>
               <div class="field-row" style="gap:4px">
-                <button id="izZOut" class="btn-tiny">−</button>
+                <button type="button" id="izZOut" class="btn-tiny">−</button>
                 <span id="izZLbl" class="badge info">${zoomPct}%</span>
-                <button id="izZIn" class="btn-tiny">+</button>
-                <button id="izZFit" class="btn-tiny">100%</button>
-                <button id="izZ200" class="btn-tiny">200%</button>
+                <button type="button" id="izZIn" class="btn-tiny">+</button>
+                <button type="button" id="izZFit" class="btn-tiny">100%</button>
+                <button type="button" id="izZ200" class="btn-tiny">200%</button>
+                <button type="button" id="izZ300" class="btn-tiny">300%</button>
               </div>
             </div>
-            <div id="izModScroll" style="overflow:auto;max-height:70vh;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;padding:6px">
-              <div id="izModInner" style="width:${zoomPct}%;min-width:100%;transition:width 0.12s ease">${root.WL.Intze.buildSheetSVG(activeDes, curSheet)}</div>
+            <div id="izModScroll" style="overflow:auto;height:72vh;border:1px solid #cbd5e1;border-radius:8px;background:#f1f5f9;padding:8px;cursor:grab">
+              <div id="izModInner" style="width:${zoomPct}%;min-width:${Math.round(10.5 * zoomPct)}px;transition:width 0.1s ease">${root.WL.Intze.buildSheetSVG(activeDes, curSheet)}</div>
             </div>`;
-          const footHtml = `
-            <button id="izModDxf" class="btn-primary">⬇ 4-Sheet DXF</button>
-            <button id="izModBbs" class="btn">📊 BBS Excel</button>
-            <button id="izModCalc" class="btn">📄 Calc Report</button>`;
-          root.WL.Modals.open(`📐 ${activeDes.tankName} (${activeDes.inputs.capKl} KL @ ${activeDes.geometry.stagingM}m) — Construction Drawings`, bodyHtml, footHtml);
-          const modalBody = document.getElementById('wlModalBody');
-          const modalFoot = document.getElementById('wlModalFoot');
+          const modalBody = root.WL.UI.openModal(
+            `📐 ${activeDes.tankName} (${activeDes.inputs.capKl} KL @ ${activeDes.geometry.stagingM}m) — Construction Drawings`,
+            bodyHtml,
+            [
+              { label: 'Close', cls: 'btn', onClick: root.WL.UI.closeModal },
+              { label: '⬇ 4-Sheet DXF', cls: 'btn-primary', onClick: doDlDxf },
+              { label: '📊 BBS Excel (.xlsx)', cls: 'btn', onClick: doDlBbs },
+              { label: '📄 Calc Report (HTML/PDF)', cls: 'btn', onClick: doDlCalc }
+            ],
+            { wide: true }
+          );
+          if (!modalBody) return;
           modalBody.querySelectorAll('[data-msh]').forEach((b) => b.addEventListener('click', () => {
             curSheet = b.getAttribute('data-msh');
             activeIntzeSheet = curSheet;
             renderModal();
           }));
+          const scrollBox = modalBody.querySelector('#izModScroll');
+          const inner = modalBody.querySelector('#izModInner');
+          const lbl = modalBody.querySelector('#izZLbl');
           const applyZ = (z) => {
-            zoomPct = Math.max(80, Math.min(350, z));
-            const inner = document.getElementById('izModInner');
-            const lbl = document.getElementById('izZLbl');
-            if (inner) inner.style.width = `${zoomPct}%`;
+            zoomPct = Math.max(80, Math.min(400, Math.round(z)));
+            if (inner) {
+              inner.style.width = `${zoomPct}%`;
+              inner.style.minWidth = `${Math.round(10.5 * zoomPct)}px`;
+            }
             if (lbl) lbl.textContent = `${zoomPct}%`;
           };
           modalBody.querySelector('#izZIn').addEventListener('click', () => applyZ(zoomPct + 35));
           modalBody.querySelector('#izZOut').addEventListener('click', () => applyZ(zoomPct - 35));
           modalBody.querySelector('#izZFit').addEventListener('click', () => applyZ(100));
           modalBody.querySelector('#izZ200').addEventListener('click', () => applyZ(200));
-          modalFoot.querySelector('#izModDxf').addEventListener('click', () => {
-            root.WL.UI.downloadText(root.WL.Intze.exportIntze4SheetDXF(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-4sheet.dxf`, 'application/dxf');
-          });
-          modalFoot.querySelector('#izModBbs').addEventListener('click', () => {
-            root.WL.UI.downloadBytes(root.WL.Intze.buildIntzeBbsXlsx(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-bbs.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-          });
-          modalFoot.querySelector('#izModCalc').addEventListener('click', () => {
-            root.WL.UI.downloadText(root.WL.Intze.buildCalcReportHtml(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-calc-report.html`, 'text/html');
-          });
+          modalBody.querySelector('#izZ300').addEventListener('click', () => applyZ(300));
+          if (scrollBox) {
+            scrollBox.addEventListener('wheel', (ev) => {
+              if (ev.ctrlKey || ev.shiftKey) {
+                ev.preventDefault();
+                applyZ(zoomPct + (ev.deltaY < 0 ? 25 : -25));
+              }
+            }, { passive: false });
+            let drag = null;
+            scrollBox.addEventListener('mousedown', (ev) => {
+              drag = { x: ev.clientX, y: ev.clientY, sl: scrollBox.scrollLeft, st: scrollBox.scrollTop };
+              scrollBox.style.cursor = 'grabbing';
+            });
+            window.addEventListener('mousemove', (ev) => {
+              if (!drag) return;
+              scrollBox.scrollLeft = drag.sl - (ev.clientX - drag.x);
+              scrollBox.scrollTop = drag.st - (ev.clientY - drag.y);
+            });
+            window.addEventListener('mouseup', () => {
+              if (drag) { drag = null; scrollBox.style.cursor = 'grab'; }
+            });
+          }
         };
         renderModal();
       };
       host.querySelector('#t7ZoomSheet').addEventListener('click', openFullSheet);
       host.querySelector('#t7SvgPreview').addEventListener('click', openFullSheet);
-
-      host.querySelector('#t7DlDxf').addEventListener('click', () => {
-        root.WL.UI.downloadText(root.WL.Intze.exportIntze4SheetDXF(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-4sheet.dxf`, 'application/dxf');
-      });
-      host.querySelector('#t7DlBbs').addEventListener('click', () => {
-        root.WL.UI.downloadBytes(root.WL.Intze.buildIntzeBbsXlsx(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-bbs.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      });
-      host.querySelector('#t7DlCalc').addEventListener('click', () => {
-        root.WL.UI.downloadText(root.WL.Intze.buildCalcReportHtml(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-calc-report.html`, 'text/html');
-      });
+      host.querySelector('#t7DlDxf').addEventListener('click', doDlDxf);
+      host.querySelector('#t7DlBbs').addEventListener('click', doDlBbs);
+      host.querySelector('#t7DlCalc').addEventListener('click', doDlCalc);
     }
   }
 

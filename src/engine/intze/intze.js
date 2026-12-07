@@ -1355,7 +1355,7 @@
       </tbody></table>
 
       <div class="pb"></div>
-      <h2>9.0 CONSTRUCTION DRAWING SHEETS (OPG-1 / OPG-2 / OPG-3)</h2>
+      <h2>9.0 CONSTRUCTION DRAWING SHEETS (DRG-01 / DRG-02 / DRG-03)</h2>
       <div style="margin-bottom:10px">${buildSheetSVG(des, 'ga')}</div>
       <div class="pb"></div>
       <div style="margin-bottom:10px">${buildSheetSVG(des, 'container')}</div>

@@ -20,22 +20,64 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
   }
 
-  function downloadBlob(blob, filename) {
+  function getTauriInvoke() {
+    if (typeof window === 'undefined') return null;
+    if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+      return window.__TAURI__.core.invoke;
+    }
+    if (window.__TAURI__ && typeof window.__TAURI__.invoke === 'function') {
+      return window.__TAURI__.invoke;
+    }
+    return null;
+  }
+
+  function browserDownloadBlob(blob, filename) {
     if (typeof document === 'undefined' || typeof URL === 'undefined') return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 600);
+    setTimeout(() => {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 10000);
+    toast(`⬇ डाउनलोड शुरू: ${filename}`, 4000);
+  }
+
+  function saveExportBytes(uint8, filename, mime) {
+    const invoke = getTauriInvoke();
+    if (invoke) {
+      invoke('save_export_file', { filename: String(filename || 'export.dat'), bytes: Array.from(uint8) })
+        .then((res) => {
+          if (res && res.ok && res.path) {
+            toast(`✔ फ़ाइल सेव हो गई: ${res.path}`, 6500);
+          } else {
+            toast(`⚠ सेव त्रुटि: ${(res && res.error) || 'Unknown'} — ब्राउज़र डाउनलोड प्रयास`, 5000);
+            browserDownloadBlob(new Blob([uint8], { type: mime }), filename);
+          }
+        })
+        .catch(() => {
+          browserDownloadBlob(new Blob([uint8], { type: mime }), filename);
+        });
+      return;
+    }
+    browserDownloadBlob(new Blob([uint8], { type: mime }), filename);
   }
 
   function downloadText(text, filename, mime = 'text/plain;charset=utf-8') {
-    downloadBlob(new Blob([text], { type: mime }), filename);
+    const str = String(text == null ? '' : text);
+    const bytes = typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(str)
+      : Uint8Array.from(str, (c) => c.charCodeAt(0) & 0xff);
+    saveExportBytes(bytes, filename, mime);
   }
 
   function downloadBytes(uint8, filename, mime = 'application/octet-stream') {
-    downloadBlob(new Blob([uint8], { type: mime }), filename);
+    const arr = uint8 instanceof Uint8Array ? uint8 : new Uint8Array(uint8 || []);
+    saveExportBytes(arr, filename, mime);
   }
 
   function openModal(title, bodyHtml, footButtons, opts) {
