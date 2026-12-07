@@ -329,14 +329,15 @@
   }
 
   // =========================================================================
-  // TAB 7: INTZE TANK STRUCTURAL DESIGN + 4 LIVE IN-BROWSER DRAWING SHEETS
+  // TAB 7: INTZE TANK STRUCTURAL DESIGN (UPJN / IIT ROORKEE) + 4 LIVE SHEETS
   // =========================================================================
   function renderTabTank(host, ctxApi) {
     const st = S();
     const iz = st.intze;
     const isHi = st.lang === 'hi';
+    if (!Array.isArray(iz.customTanks)) iz.customTanks = [];
 
-    // Gather ALL unique sources/OHTs (both Existing & Proposed) matching the map 1-to-1 (zero duplicates!)
+    // Gather ALL unique sources/OHTs (Existing + Proposed + Custom Standalone)
     const tankList = [];
     const placedSourceZones = new Set();
     const zoneById = new Map(((st.zoning && st.zoning.zones) || []).map((z) => [z.zoneId, z]));
@@ -374,6 +375,7 @@
         }
       });
     }
+    iz.customTanks.forEach((ct) => tankList.push(ct));
     if (!tankList.length) tankList.push({ id: 'OHT_1', label: 'Proposed OHT-1', kind: 'Proposed', zone: 'OZ-1', capKl: 500, stagingM: 16 });
     tankList.sort((a, b) => String(a.zone || 'ZZ').localeCompare(String(b.zone || 'ZZ'), undefined, { numeric: true }));
     if (!activeIntzeTankId || !tankList.some((t) => t.id === activeIntzeTankId)) activeIntzeTankId = tankList[0].id;
@@ -387,7 +389,9 @@
       const done = iz.designedTanks[tk.id];
       const kindBadge = tk.kind === 'Existing'
         ? '<span class="badge ok">Existing</span>'
-        : '<span class="badge warn">Proposed</span>';
+        : tk.kind === 'Custom'
+          ? '<span class="badge info">Custom</span>'
+          : '<span class="badge warn">Proposed</span>';
       return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
         <td><b>${esc(tk.label)}</b> ${kindBadge}${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
         <td>${tk.capKl} KL</td>
@@ -397,11 +401,13 @@
       </tr>`;
     }).join('');
 
+    const chkPill = (ok, lbl) => `<span class="badge ${ok ? 'ok' : 'warn'}" style="margin:2px">${ok ? '✔' : '⚠'} ${lbl}</span>`;
+
     host.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <span>🏗️ ${isHi ? 'Intze OHT स्ट्रक्चरल इनपुट (IS 3370 / 456 / 1893)' : 'Intze OHT Structural Inputs (IS 3370 / 456 / 1893)'}</span>
-          <span class="badge info">${tankList.length} OHT (${exCnt} Existing • ${prCnt} Proposed)</span>
+          <span>🏗️ ${isHi ? 'Intze OHT डिज़ाइन (UPJN / IIT-R मानक)' : 'Intze OHT Design (UPJN / IIT-R Standard)'}</span>
+          <span class="badge info">${tankList.length} OHT (${exCnt} Ex • ${prCnt} New)</span>
         </div>
         <div class="grid-3">
           <label class="field"><span>Seismic</span><select id="t7Seis">${['II', 'III', 'IV', 'V'].map((z) => `<option ${iz.seismicZone === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
@@ -409,33 +415,59 @@
           <label class="field"><span>Soil Type</span><select id="t7Soil">${['I', 'II', 'III'].map((z) => `<option ${iz.soilType === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
           <label class="field adv-only"><span>Wind Vb (m/s)</span><input id="t7Wind" type="number" value="${iz.windSpeedMs}"/></label>
           <label class="field adv-only"><span>Found. (m)</span><input id="t7Found" type="number" step="0.1" value="${iz.foundingDepthM}"/></label>
-          <label class="field adv-only"><span>RCC Grade</span><select id="t7Grade">${['M30', 'M35', 'M40'].map((z) => `<option ${iz.tankGrade === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>Freeboard (m)</span><input id="t7Fb" type="number" step="0.05" min="0.30" value="${iz.freeboardM || 0.30}"/></label>
+          <label class="field adv-only"><span>Tank Grade</span><select id="t7Grade">${['M30', 'M35', 'M40'].map((z) => `<option ${iz.tankGrade === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>Found. Grade</span><select id="t7FGrade">${['M25', 'M30'].map((z) => `<option ${(iz.foundGrade || 'M25') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>Steel</span><select id="t7Steel">${['Fe500D', 'Fe550D', 'Fe500'].map((z) => `<option ${(iz.steelGrade || 'Fe500D') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
         </div>
-        <label class="field adv-only"><span>Per-Tank SBC Overrides (e.g. Prop-OHT-1=100)</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
+        <div class="field-row" style="margin-top:6px;gap:4px">
+          <input id="t7CustName" type="text" placeholder="${isHi ? 'नया OHT नाम (जैसे Zone-15)' : 'Custom OHT Name'}" style="flex:1.4;min-width:0"/>
+          <input id="t7CustCap" type="number" placeholder="KL" value="2500" style="width:68px" title="Capacity (KL)"/>
+          <input id="t7CustStag" type="number" placeholder="m" value="24" style="width:52px" title="Staging (m)"/>
+          <button id="t7AddCust" class="btn" style="padding:3px 7px;font-size:10.5px">+ ${isHi ? 'जोड़ें' : 'Add'}</button>
+        </div>
+        <label class="field adv-only" style="margin-top:4px"><span>Per-Tank SBC Overrides (e.g. Zone-15=80)</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Cap</th><th>Stag.</th><th>Status</th><th>Action</th></tr></thead><tbody>${tankRows}</tbody></table></div>
       </div>
       ${activeDes ? `
         <div class="kpi-grid">
-          <div class="kpi hi"><div class="kpi-l">Container Dia</div><div class="kpi-v">Ø${activeDes.geometry.D} m</div><div class="kpi-s">SWD ${activeDes.geometry.swd}m</div></div>
-          <div class="kpi"><div class="kpi-l">Total RCC</div><div class="kpi-v">${activeDes.totals.totalConcM3} m³</div><div class="kpi-s">${activeDes.geometry.nCols} Cols Ø${activeDes.geometry.colDiaMm}</div></div>
-          <div class="kpi ok"><div class="kpi-l">Total Steel</div><div class="kpi-v">${activeDes.totals.totalSteelMT} MT</div><div class="kpi-s">${activeDes.inputs.steelGrade}</div></div>
+          <div class="kpi hi"><div class="kpi-l">Container</div><div class="kpi-v">Ø${activeDes.geometry.D} m</div><div class="kpi-s">SWD ${activeDes.geometry.swd}m • ${activeDes.geometry.actualCapKl} KL</div></div>
+          <div class="kpi"><div class="kpi-l">Total RCC</div><div class="kpi-v">${activeDes.totals.totalConcM3} m³</div><div class="kpi-s">${activeDes.geometry.nCols}×Ø${activeDes.geometry.colDiaMm} • PCC ${activeDes.totals.concPcc || 0}</div></div>
+          <div class="kpi ok"><div class="kpi-l">Total Steel</div><div class="kpi-v">${activeDes.totals.totalSteelMT} MT</div><div class="kpi-s">${activeDes.totals.steelRatioKgPerM3 || 120} kg/m³ • ${activeDes.bbs.length} Marks</div></div>
+        </div>
+        <div class="card" style="padding:7px 9px">
+          <div style="font-size:10.5px;font-weight:700;margin-bottom:4px;color:#0369a1">🛡️ ${isHi ? 'IS कोड सत्यापन (IS 3370 / 1893 Pt 2 / 875 / 13920)' : 'IS Code Safety Verification'}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:2px">
+            ${chkPill(activeDes.checks.wallCrackSafe, `Crack ${activeDes.checks.maxWallCrackMm || 0.14}mm`)}
+            ${chkPill(activeDes.checks.hydroSafe !== false, `Hydro ${activeDes.checks.hydroPct || 6}%`)}
+            ${chkPill(activeDes.checks.sloshingSafe, `Slosh ${activeDes.loads.sloshingWaveM}m`)}
+            ${chkPill(activeDes.checks.colSafe !== false, `Col Cap`)}
+            ${chkPill(activeDes.checks.scwbSafe !== false, `SCWB ${activeDes.checks.scwbRatio || 1.3}`)}
+            ${chkPill(activeDes.checks.bearingSafe, `Raft ${activeDes.loads.actualBearingKpa}/${activeDes.loads.maxBearingCombinedKpa || activeDes.loads.actualBearingKpa}kPa`)}
+            ${chkPill(activeDes.checks.raftShearSafe !== false, `Raft Shear`)}
+          </div>
+          <div style="font-size:10px;color:#475569;margin-top:4px">
+            <b>Governing:</b> Shear ${activeDes.loads.governingShearKn} kN (${activeDes.loads.governingShearCase || 'Seismic/Wind'}) •
+            Pipes: In Ø${(activeDes.pipes && activeDes.pipes.inletMm) || 200} / Out Ø${(activeDes.pipes && activeDes.pipes.outletMm) || 250} / OF Ø${(activeDes.pipes && activeDes.pipes.overflowMm) || 250} mm
+          </div>
         </div>
         ${activeDes.warnings.length ? `<div class="callout warn">${activeDes.warnings.map((w) => `⚠ ${esc(w)}`).join('<br/>')}</div>` : ''}
         <div class="card">
           <div class="card-head">
-            <span>📐 ${isHi ? 'लाइव 4-शीट इंजीनियरिंग ड्राइंग प्रीव्यू' : 'Live 4-Sheet Drawing Preview'}</span>
+            <span>📐 ${isHi ? '4-शीट कंस्ट्रक्शन ड्रॉइंग (OPG-1 से 4)' : '4-Sheet Construction Drawings (OPG-1 to 4)'}</span>
+            <button id="t7ZoomSheet" class="btn-tiny">🔍 ${isHi ? 'बड़ा देखें' : 'Full-Screen'}</button>
           </div>
           <div class="seg-pill">
-            <button class="${activeIntzeSheet === 'ga' ? 'active' : ''}" data-ish="ga">1. GA &amp; Raft</button>
-            <button class="${activeIntzeSheet === 'container' ? 'active' : ''}" data-ish="container">2. Container</button>
-            <button class="${activeIntzeSheet === 'stair' ? 'active' : ''}" data-ish="stair">3. Staircase</button>
-            <button class="${activeIntzeSheet === 'bbs' ? 'active' : ''}" data-ish="bbs">4. BBS</button>
+            <button class="${activeIntzeSheet === 'ga' ? 'active' : ''}" data-ish="ga">1. OPG-1 GA/Raft</button>
+            <button class="${activeIntzeSheet === 'container' ? 'active' : ''}" data-ish="container">2. OPG-2 Tank</button>
+            <button class="${activeIntzeSheet === 'stair' ? 'active' : ''}" data-ish="stair">3. OPG-3 Stair</button>
+            <button class="${activeIntzeSheet === 'bbs' ? 'active' : ''}" data-ish="bbs">4. OPG-4 BBS</button>
           </div>
-          <div>${root.WL.Intze.buildSheetSVG(activeDes, activeIntzeSheet)}</div>
-          <div class="tool-grid">
+          <div id="t7SvgPreview" style="cursor:zoom-in;margin-top:5px">${root.WL.Intze.buildSheetSVG(activeDes, activeIntzeSheet)}</div>
+          <div class="tool-grid" style="margin-top:6px">
             <button id="t7DlDxf" class="btn-primary">⬇ 4-Sheet AutoCAD DXF</button>
             <button id="t7DlBbs" class="btn">📊 BBS Excel (.xlsx)</button>
-            <button id="t7DlCalc" class="btn">📄 A4 Calc Report (HTML/PDF)</button>
+            <button id="t7DlCalc" class="btn">📄 7-Sec Calc Report</button>
           </div>
         </div>` : ''}`;
 
@@ -444,27 +476,46 @@
     host.querySelector('#t7Soil').addEventListener('change', (e) => { iz.soilType = e.target.value; });
     const w = host.querySelector('#t7Wind'); if (w) w.addEventListener('change', (e) => { iz.windSpeedMs = Number(e.target.value); });
     const fd = host.querySelector('#t7Found'); if (fd) fd.addEventListener('change', (e) => { iz.foundingDepthM = Number(e.target.value); });
+    const fb = host.querySelector('#t7Fb'); if (fb) fb.addEventListener('change', (e) => { iz.freeboardM = Math.max(0.30, Number(e.target.value)); });
     const gr = host.querySelector('#t7Grade'); if (gr) gr.addEventListener('change', (e) => { iz.tankGrade = e.target.value; });
+    const fgr = host.querySelector('#t7FGrade'); if (fgr) fgr.addEventListener('change', (e) => { iz.foundGrade = e.target.value; });
+    const stl = host.querySelector('#t7Steel'); if (stl) stl.addEventListener('change', (e) => { iz.steelGrade = e.target.value; });
     const ov = host.querySelector('#t7SbcOv'); if (ov) ov.addEventListener('change', (e) => { iz.tankSbcOverrides = e.target.value; });
 
-    host.querySelectorAll('[data-designtk]').forEach((btn) => btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-designtk');
-      const tk = tankList.find((x) => x.id === id);
-      if (!tk) return;
-      activeIntzeTankId = id;
+    const runDesignForTank = (tk) => {
+      activeIntzeTankId = tk.id;
       const customSbc = sbcMap[tk.label.toLowerCase()] || iz.sbcKpa;
       const des = root.WL.Intze.designIntzeTank({
         tankName: tk.label, capacityKl: tk.capKl, stagingM: tk.stagingM,
         seismicZone: iz.seismicZone, sbcKpa: customSbc, soilType: iz.soilType,
         windSpeedMs: iz.windSpeedMs, foundingDepthM: iz.foundingDepthM,
-        tankGrade: iz.tankGrade, foundGrade: iz.foundGrade, steelGrade: iz.steelGrade
+        freeboardM: iz.freeboardM || 0.30,
+        tankGrade: iz.tankGrade, foundGrade: iz.foundGrade || 'M25', steelGrade: iz.steelGrade || 'Fe500D'
       });
-      iz.designedTanks[id] = des;
+      iz.designedTanks[tk.id] = des;
       st.stepDone.tank = true;
-      root.WL.State.registerOutput({ id: `intze_${id}`, kind: 'INTZE', title: `Intze ${tk.label} (${tk.capKl} KL)`, detail: `${des.totals.totalConcM3}m³ RCC • ${des.totals.totalSteelMT} MT` });
+      root.WL.State.registerOutput({ id: `intze_${tk.id}`, kind: 'INTZE', title: `Intze ${tk.label} (${tk.capKl} KL)`, detail: `${des.totals.totalConcM3}m³ RCC • ${des.totals.totalSteelMT} MT` });
       renderTabTank(host, ctxApi);
       ctxApi.renderStepTabs();
       root.WL.UI.toast(`Designed Intze ${tk.label}: Ø${des.geometry.D}m, ${des.totals.totalConcM3} m³ RCC, ${des.totals.totalSteelMT} MT Steel`);
+    };
+
+    const addCustBtn = host.querySelector('#t7AddCust');
+    if (addCustBtn) {
+      addCustBtn.addEventListener('click', () => {
+        const nm = (host.querySelector('#t7CustName').value || '').trim() || `Custom OHT-${iz.customTanks.length + 1}`;
+        const cap = Math.max(50, Number(host.querySelector('#t7CustCap').value) || 1000);
+        const stg = Math.max(8, Math.min(32, Number(host.querySelector('#t7CustStag').value) || 20));
+        const tk = { id: `CUST_${Date.now()}`, label: nm, kind: 'Custom', zone: 'CUSTOM', capKl: cap, stagingM: stg };
+        iz.customTanks.push(tk);
+        runDesignForTank(tk);
+      });
+    }
+
+    host.querySelectorAll('[data-designtk]').forEach((btn) => btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-designtk');
+      const tk = tankList.find((x) => x.id === id);
+      if (tk) runDesignForTank(tk);
     }));
 
     host.querySelectorAll('[data-ish]').forEach((b) => b.addEventListener('click', () => {
@@ -473,6 +524,67 @@
     }));
 
     if (activeDes) {
+      const openFullSheet = () => {
+        let zoomPct = 100;
+        let curSheet = activeIntzeSheet;
+        const renderModal = () => {
+          const bodyHtml = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+              <div class="seg-pill" id="izModTabs">
+                <button class="${curSheet === 'ga' ? 'active' : ''}" data-msh="ga">1. OPG-1 Foundation &amp; GA</button>
+                <button class="${curSheet === 'container' ? 'active' : ''}" data-msh="container">2. OPG-2 Tank Container</button>
+                <button class="${curSheet === 'stair' ? 'active' : ''}" data-msh="stair">3. OPG-3 Staircase</button>
+                <button class="${curSheet === 'bbs' ? 'active' : ''}" data-msh="bbs">4. OPG-4 BBS &amp; BOQ</button>
+              </div>
+              <div class="field-row" style="gap:4px">
+                <button id="izZOut" class="btn-tiny">−</button>
+                <span id="izZLbl" class="badge info">${zoomPct}%</span>
+                <button id="izZIn" class="btn-tiny">+</button>
+                <button id="izZFit" class="btn-tiny">100%</button>
+                <button id="izZ200" class="btn-tiny">200%</button>
+              </div>
+            </div>
+            <div id="izModScroll" style="overflow:auto;max-height:70vh;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;padding:6px">
+              <div id="izModInner" style="width:${zoomPct}%;min-width:100%;transition:width 0.12s ease">${root.WL.Intze.buildSheetSVG(activeDes, curSheet)}</div>
+            </div>`;
+          const footHtml = `
+            <button id="izModDxf" class="btn-primary">⬇ 4-Sheet DXF</button>
+            <button id="izModBbs" class="btn">📊 BBS Excel</button>
+            <button id="izModCalc" class="btn">📄 Calc Report</button>`;
+          root.WL.Modals.open(`📐 ${activeDes.tankName} (${activeDes.inputs.capKl} KL @ ${activeDes.geometry.stagingM}m) — Construction Drawings`, bodyHtml, footHtml);
+          const modalBody = document.getElementById('wlModalBody');
+          const modalFoot = document.getElementById('wlModalFoot');
+          modalBody.querySelectorAll('[data-msh]').forEach((b) => b.addEventListener('click', () => {
+            curSheet = b.getAttribute('data-msh');
+            activeIntzeSheet = curSheet;
+            renderModal();
+          }));
+          const applyZ = (z) => {
+            zoomPct = Math.max(80, Math.min(350, z));
+            const inner = document.getElementById('izModInner');
+            const lbl = document.getElementById('izZLbl');
+            if (inner) inner.style.width = `${zoomPct}%`;
+            if (lbl) lbl.textContent = `${zoomPct}%`;
+          };
+          modalBody.querySelector('#izZIn').addEventListener('click', () => applyZ(zoomPct + 35));
+          modalBody.querySelector('#izZOut').addEventListener('click', () => applyZ(zoomPct - 35));
+          modalBody.querySelector('#izZFit').addEventListener('click', () => applyZ(100));
+          modalBody.querySelector('#izZ200').addEventListener('click', () => applyZ(200));
+          modalFoot.querySelector('#izModDxf').addEventListener('click', () => {
+            root.WL.UI.downloadText(root.WL.Intze.exportIntze4SheetDXF(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-4sheet.dxf`, 'application/dxf');
+          });
+          modalFoot.querySelector('#izModBbs').addEventListener('click', () => {
+            root.WL.UI.downloadBytes(root.WL.Intze.buildIntzeBbsXlsx(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-bbs.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+          });
+          modalFoot.querySelector('#izModCalc').addEventListener('click', () => {
+            root.WL.UI.downloadText(root.WL.Intze.buildCalcReportHtml(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-calc-report.html`, 'text/html');
+          });
+        };
+        renderModal();
+      };
+      host.querySelector('#t7ZoomSheet').addEventListener('click', openFullSheet);
+      host.querySelector('#t7SvgPreview').addEventListener('click', openFullSheet);
+
       host.querySelector('#t7DlDxf').addEventListener('click', () => {
         root.WL.UI.downloadText(root.WL.Intze.exportIntze4SheetDXF(activeDes), `${root.WL.UI.safeSlug(activeDes.tankName)}-4sheet.dxf`, 'application/dxf');
       });

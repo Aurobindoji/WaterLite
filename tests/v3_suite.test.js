@@ -124,12 +124,12 @@ console.log(`  [PASS] Test 6: Simulation Suite (48h EPS, ${sim48.loadCases.lengt
 
 // Test 7: Intze OHT Structural Design + RCC Staircase + Bar-by-Bar BBS + 4 Live SVG Sheets + 4-Sheet DXF + A4 Calc + BBS XLSX
 const iz = Intze.designIntzeTank({ tankName: 'Prop-OHT-1', capacityKl: 750, stagingM: 18, seismicZone: 'III', sbcKpa: 120, soilType: 'II', windSpeedMs: 47 });
-assert(iz.ok && iz.components.length === 12 && iz.bbs.length === 12, 'All 12 Intze elements (incl. RCC Staircase) & BBS bars designed');
+assert(iz.ok && iz.components.length === 12 && iz.bbs.length >= 24, 'All 12 Intze elements (incl. RCC Staircase) & detailed Bar-by-Bar BBS designed');
 ['ga', 'container', 'stair', 'bbs'].forEach((sh) => {
   assert(Intze.buildSheetSVG(iz, sh).includes('<svg'), `Intze live SVG sheet "${sh}" valid`);
 });
 const izDxf = Intze.exportIntze4SheetDXF(iz);
-assert(izDxf.includes('SHEET 1 GA') && izDxf.includes('SHEET 3 STAIRCASE') && izDxf.includes('SHEET 4 BBS'), '4-Sheet Intze AutoCAD DXF valid');
+assert(izDxf.includes('SHEET 1 (OPG-1)') && izDxf.includes('SHEET 3 (OPG-3)') && izDxf.includes('SHEET 4 (OPG-4)'), '4-Sheet Intze AutoCAD DXF valid');
 const izBbsXlsx = Intze.buildIntzeBbsXlsx(iz);
 assert.strictEqual(izBbsXlsx[0], 0x50);
 assert.strictEqual(izBbsXlsx[1], 0x4b);
@@ -709,7 +709,37 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(builtLL.nodes.every((n) => n.gl >= 78 && n.gl <= 80), 'Stray G.L=100.00 legend excluded, all GLs in 78..80m');
   console.log(`  [PASS] Test 23: Layerless Vector PDF Virtual Layers (${autoPipeLL[0]} auto-voted over 40 cyan hatches, 12/12 Ø110mm, legend GL=100 rejected)`);
 
-  console.log('\nAll 23 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine (Layered + Layerless + Scanned), Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+  // Test 24: IIT Roorkee / UPJN Intze OHT 7-Section Structural Engine Benchmark (900 KL, 2500 KL, 2700 KL) + 4-Sheet OPG-1/2/3/4 Drawings & DXF
+  const z4  = Intze.designIntzeTank({ tankName: 'Dinapur Zone-4',  capacityKl: 900,  stagingM: 22, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
+  const z15 = Intze.designIntzeTank({ tankName: 'Dinapur Zone-15', capacityKl: 2500, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
+  const z14 = Intze.designIntzeTank({ tankName: 'Dinapur Zone-14', capacityKl: 2700, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
+
+  assert(z4.ok && z4.geometry.actualCapKl >= 895 && z4.geometry.actualCapKl <= 920 && z4.geometry.nCols === 10 && z4.geometry.colDiaMm === 500, `Zone-4 900 KL geometry matches UPJN (cap=${z4.geometry.actualCapKl}, cols=${z4.geometry.nCols}x${z4.geometry.colDiaMm})`);
+  assert(z15.ok && z15.geometry.actualCapKl >= 2490 && z15.geometry.actualCapKl <= 2540 && z15.geometry.nCols === 20 && z15.geometry.colDiaMm === 550, `Zone-15 2500 KL geometry matches UPJN (cap=${z15.geometry.actualCapKl}, cols=${z15.geometry.nCols}x${z15.geometry.colDiaMm})`);
+  assert(z14.ok && z14.geometry.actualCapKl >= 2690 && z14.geometry.actualCapKl <= 2750 && z14.geometry.nCols === 20 && z14.geometry.colDiaMm === 600, `Zone-14 2700 KL geometry matches UPJN (cap=${z14.geometry.actualCapKl}, cols=${z14.geometry.nCols}x${z14.geometry.colDiaMm})`);
+
+  // Verify 5-band tapered wall, continuity analysis, two-mass seismic, hydrodynamic, sloshing, raft OTM/uplift/shear & SCWB checks
+  assert(z15.membrane.wallBands.length === 5 && z15.checks.wallCrackSafe && z15.checks.maxWallCrackMm <= 0.20, 'Zone-15 5-band wall passes IS 3370 WSM + 0.20mm crack-width check');
+  assert(Math.abs(z15.continuity.bottomJoint.M_cone) > 10 && z15.continuity.bottomJoint.T_botRing > 100, 'Bottom joint shell continuity moments & ring hoop computed');
+  assert(z15.staging.twoMass.Ti_full > 1.7 && z15.staging.twoMass.Ti_full < 2.5 && z15.checks.hydroSafe, `Two-Mass Ti=${z15.staging.twoMass.Ti_full}s & Hydrodynamic=${z15.checks.hydroPct}% verified`);
+  assert(z15.loads.sloshingWaveM > 0.7 && z15.checks.sloshingSafe === false, 'Sloshing wave height d_max correctly flagged when FB=0.30m');
+  assert(z15.checks.bearingSafe && z15.checks.upliftSafe && z15.checks.raftShearSafe && z15.checks.colSafe && z15.checks.scwbSafe, 'Raft static+OTM+uplift+shear, column capacity & IS 13920 SCWB all pass');
+  assert(z15.bbs.length >= 24 && z15.totals.concM30 > 400 && z15.totals.concM25 > 200 && z15.totals.totalSteelMT > 90, `Bar-by-Bar BBS (${z15.bbs.length} marks, ${z15.totals.totalSteelMT} MT) valid`);
+
+  // Verify all 4 OPG SVG sheets, Multi-Layer AutoCAD DXF, 7-Section Calc Report & 2-Sheet Live-Formula BBS Excel
+  ['ga', 'container', 'stair', 'bbs'].forEach((sh) => {
+    const svg = Intze.buildSheetSVG(z15, sh);
+    assert(svg.includes('<svg') && svg.includes('WL-INTZE/OPG-'), `Intze SVG sheet ${sh} renders OPG standard frame`);
+  });
+  const dxf4 = Intze.exportIntze4SheetDXF(z15);
+  assert(dxf4.includes('INTZE_REBAR') && dxf4.includes('INTZE_RAFT') && dxf4.includes('OPG-1') && dxf4.includes('OPG-4') && dxf4.includes('CIRCLE') && dxf4.includes('ARC'), '4-Sheet Multi-Layer AutoCAD DXF includes layers, arcs, circles & all 4 sheets');
+  const repHtml = Intze.buildCalcReportHtml(z15);
+  assert(repHtml.includes('CONTINUITY ANALYSIS') && repHtml.includes('TWO-MASS SEISMIC') && repHtml.includes('Sloshing Wave'), '7-Section UPJN Calc Report complete');
+  const bbsXlsx = Intze.buildIntzeBbsXlsx(z15);
+  assert(bbsXlsx instanceof Uint8Array && bbsXlsx.length > 3000 && bbsXlsx[0] === 0x50 && bbsXlsx[1] === 0x4b, '2-Sheet Live-Formula BBS Excel ZIP valid');
+  console.log(`  [PASS] Test 24: IIT-R/UPJN Intze Benchmark (900/2500/2700 KL, 5-Band Wall, Continuity, Two-Mass Ti=${z15.staging.twoMass.Ti_full}s, 4-Sheet OPG SVG/DXF, ${z15.bbs.length}-Mark BBS)`);
+
+  console.log('\nAll 24 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, IIT-R/UPJN Intze OHT, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
