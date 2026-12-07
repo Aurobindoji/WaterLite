@@ -259,20 +259,21 @@
     };
   }
 
-  // Pick clean practical bar spacing & count for a given perimeter/width
-  function pickBarsForLength(astReqCm2PerM, spanM, minDia, maxDia) {
+  // Pick clean practical bar spacing & count for a given perimeter/width (IS 3370 max spacing <= 200 mm!)
+  function pickBarsForLength(astReqCm2PerM, spanM, minDia, maxDia, maxSpacingMm = 200) {
     for (const dia of STD_BARS) {
       if (dia < minDia || dia > maxDia) continue;
       const a1 = barAreaCm2(dia);
-      const spMm = Math.floor((a1 / Math.max(0.1, astReqCm2PerM)) * 1000 / 5) * 5;
-      if (spMm >= 100 && spMm <= 240) {
+      const spRaw = Math.floor((a1 / Math.max(0.1, astReqCm2PerM)) * 1000 / 5) * 5;
+      const spMm = Math.min(maxSpacingMm, spRaw);
+      if (spMm >= 100 && spMm <= maxSpacingMm) {
         const nos = Math.ceil((spanM * 1000) / spMm);
         return { dia, spacingMm: spMm, nos, astProvCm2PerM: r2((a1 * 1000) / spMm) };
       }
     }
     const dia = maxDia;
     const a1 = barAreaCm2(dia);
-    const spMm = Math.max(90, Math.floor((a1 / Math.max(0.1, astReqCm2PerM)) * 1000 / 5) * 5);
+    const spMm = Math.min(maxSpacingMm, Math.max(90, Math.floor((a1 / Math.max(0.1, astReqCm2PerM)) * 1000 / 5) * 5));
     const nos = Math.ceil((spanM * 1000) / spMm);
     return { dia, spacingMm: spMm, nos, astProvCm2PerM: r2((a1 * 1000) / spMm) };
   }
@@ -450,7 +451,7 @@
     const topDomeStressMpa = r3(T1TopDome_kNm / tTopDomeEdge);
     const topDomeNomPct = r2(minSteelPctIS3370(tTopDome));
     const topDomeNomAst = r2((topDomeNomPct / 100) * 100 * (tTopDome / 10)); // cm2/m
-    const topDomeBars = pickBarsForLength(topDomeNomAst * 0.5, 1, 8, 10); // per face or single layer
+    const topDomeBars = pickBarsForLength(topDomeNomAst * 0.5, 1, 10, 10, 200); // Ø10 @ 200 c/c B/W
 
     // 2.2 Top Ring Beam (B1)
     const topRingW = 250, topRingD = 200;
@@ -704,12 +705,12 @@
     const dRingEff = (botRingD - 50) / 10; // cm
     const eRingHog = (M_hog_ring / Math.max(10, T_botRingHoop)) * 100;
     const eRingSag = (M_sag_ring / Math.max(10, T_botRingHoop)) * 100;
-    const astRingTop = r2(Math.max((M_hog_ring * 1e4) / (sigmaSt * jWsm * dRingEff),
+    const astRingTop = r2(Math.max((M_hog_ring * 1e3) / (sigmaSt * jWsm * dRingEff),
       (T_botRingHoop * 10 * (eRingHog + 2 * kWsm * dRingEff / 3)) / (sigmaSt * jWsm * dRingEff)));
-    const astRingBot = r2(Math.max((M_sag_ring * 1e4) / (sigmaSt * jWsm * dRingEff),
+    const astRingBot = r2(Math.max((M_sag_ring * 1e3) / (sigmaSt * jWsm * dRingEff),
       (T_botRingHoop * 10 * (eRingSag + 2 * kWsm * dRingEff / 3)) / (sigmaSt * jWsm * dRingEff)));
-    const ringTopPick = pickBarCount(astRingTop, 4, capKl >= 1000 ? 20 : 16, 25);
-    const ringBotPick = pickBarCount(astRingBot, 4, capKl >= 1000 ? 20 : 16, 25);
+    const ringTopPick = pickBarCount(astRingTop, 4, astRingTop > 24 ? 25 : (capKl >= 1000 ? 20 : 16), 25);
+    const ringBotPick = pickBarCount(astRingBot, 4, astRingBot > 24 ? 25 : (capKl >= 1000 ? 20 : 16), 25);
     const VeRing_kN = r1(V_ring_kN + 1.6 * (T_tor_ring / (botRingW / 1000)));
     const tauV_ring = r3((VeRing_kN * 1000) / (botRingW * (botRingD - 50)));
     const ptRing = (ringTopPick.astProvCm2 * 100) / ((botRingW / 10) * dRingEff);

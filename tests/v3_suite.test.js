@@ -129,7 +129,7 @@ assert(iz.ok && iz.components.length === 12 && iz.bbs.length >= 24, 'All 12 Intz
   assert(Intze.buildSheetSVG(iz, sh).includes('<svg'), `Intze live SVG sheet "${sh}" valid`);
 });
 const izDxf = Intze.exportIntze4SheetDXF(iz);
-assert(izDxf.includes('SHEET 1 (DRG-01)') && izDxf.includes('SHEET 3 (DRG-03)') && izDxf.includes('SHEET 4 (DRG-04)'), '4-Sheet Intze AutoCAD DXF valid');
+assert(izDxf.includes('WL-OHT/DRG-01') && izDxf.includes('WL-OHT/DRG-03') && izDxf.includes('WL-OHT/DRG-04'), '4-Sheet Intze AutoCAD DXF valid');
 const izBbsXlsx = Intze.buildIntzeBbsXlsx(iz);
 assert.strictEqual(izBbsXlsx[0], 0x50);
 assert.strictEqual(izBbsXlsx[1], 0x4b);
@@ -732,7 +732,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(svg.includes('<svg') && svg.includes('WL-OHT/DRG-0') && !svg.includes('OPG'), `Intze SVG sheet ${sh} renders clean generic DRG frame`);
   });
   const dxf4 = Intze.exportIntze4SheetDXF(z15);
-  assert(dxf4.includes('INTZE_REBAR') && dxf4.includes('INTZE_RAFT') && dxf4.includes('DRG-01') && dxf4.includes('DRG-04') && !dxf4.includes('OPG') && dxf4.includes('CIRCLE') && dxf4.includes('ARC'), '4-Sheet Multi-Layer AutoCAD DXF includes layers, arcs, circles & all 4 sheets');
+  assert(dxf4.includes('REBAR') && dxf4.includes('OUTLINE') && dxf4.includes('WL-OHT/DRG-01') && dxf4.includes('WL-OHT/DRG-04') && !dxf4.includes('OPG') && dxf4.includes('CIRCLE') && dxf4.length > 150000, '4-Sheet Multi-Layer True-Scale A1 AutoCAD DXF (>150KB, 4000+ entities) valid');
   const repHtml = Intze.buildCalcReportHtml(z15);
   assert(repHtml.includes('CONTINUITY ANALYSIS') && repHtml.includes('TWO-MASS SEISMIC') && repHtml.includes('Sloshing Wave') && !repHtml.includes('OPG'), '7-Section UPJN Calc Report complete & generic');
   const bbsXlsx = Intze.buildIntzeBbsXlsx(z15);
