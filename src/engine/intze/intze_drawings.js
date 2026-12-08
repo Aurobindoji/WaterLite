@@ -1659,29 +1659,45 @@
     // ---------------------------------------------------------------------
     // 10. DETAILS FOR FIXING INLET/OUTLET PIPE (SECTION + PLAN, X=534..648, Y=82..264)
     // ---------------------------------------------------------------------
-    // (10a) Section through Sloping Bottom Dome (Top: Y=192..262)
+    // (10a) Section through Sloping Bottom Dome (Top: Y=192..262) — True Slope-Aligned Parallelogram Stirrups!
     const VPS = new CadView(sh, 586, 224, 18, 0, 0);
-    const pAng = 0.36, pC = Math.cos(pAng), pS = Math.sin(pAng);
-    const pSl = (u, v) => [u * pC - v * pS, u * pS + v * pC];
+    const slP = 0.37, tSlP = 0.22, covP = 0.028;
+    const zBotP = (x) => slP * x - 0.06;
+    const zTopP = (x) => zBotP(x) + tSlP;
     // Left & Right sloping Bottom Dome slab sections around vertical pipe sleeve
-    VPS.poly([[-0.18, -0.14], [-0.18, 0.08], [-0.72, -0.12], [-0.66, -0.32]], 'OUTLINE', true, GREY);
-    VPS.poly([[0.18, 0.02], [0.18, 0.24], [0.72, 0.44], [0.66, 0.24]], 'OUTLINE', true, GREY);
-    VPS.breakLine([-0.72, -0.12], [-0.66, -0.32], 'THIN', 0.9);
-    VPS.breakLine([0.72, 0.44], [0.66, 0.24], 'THIN', 0.9);
+    VPS.poly([[-0.72, zBotP(-0.72)], [-0.18, zBotP(-0.18)], [-0.18, zTopP(-0.18)], [-0.72, zTopP(-0.72)]], 'OUTLINE', true, GREY);
+    VPS.poly([[0.18, zBotP(0.18)], [0.72, zBotP(0.72)], [0.72, zTopP(0.72)], [0.18, zTopP(0.18)]], 'OUTLINE', true, GREY);
+    VPS.breakLine([-0.72, zBotP(-0.72)], [-0.72, zTopP(-0.72)], 'THIN', 0.9);
+    VPS.breakLine([0.72, zBotP(0.72)], [0.72, zTopP(0.72)], 'THIN', 0.9);
     // Vertical pipe passing straight through dome (break lines at top & bottom)
-    VPS.line([-0.18, -0.42], [-0.18, 0.56], 'OUTLINE');
-    VPS.line([0.18, -0.42], [0.18, 0.56], 'OUTLINE');
+    VPS.line([-0.18, -0.44], [-0.18, 0.56], 'OUTLINE');
+    VPS.line([0.18, -0.44], [0.18, 0.56], 'OUTLINE');
     VPS.breakLine([-0.18, 0.56], [0.18, 0.56], 'THIN', 0.9);
-    VPS.breakLine([-0.18, -0.42], [0.18, -0.42], 'THIN', 0.9);
-    // Closed 8# Stirrups (135° hooks) & 4-10# Hoops on both sides of pipe inside collar (225mm)
-    VPS.stirrup135(-0.40, -0.16, -0.22, 0.01, 'REBAR');
-    VPS.stirrup135(0.22, 0.09, 0.40, 0.26, 'REBAR');
-    const psDots = [[-0.38, -0.02], [-0.24, -0.02], [-0.38, -0.14], [-0.24, -0.14], [0.24, 0.24], [0.38, 0.24], [0.24, 0.11], [0.38, 0.11]];
-    psDots.forEach((pt) => VPS.dot(pt, 0.36));
-    sh.dimH(VPS.p(-0.41, 0)[0], VPS.p(-0.18, 0)[0], VPS.p(0, -0.44)[1], '225', VPS.p(-0.41, -0.22)[1], 1.25, true);
-    sh.dimH(VPS.p(0.18, 0)[0], VPS.p(0.41, 0)[0], VPS.p(0, -0.44)[1], '225', VPS.p(0.41, 0.10)[1], 1.25, true);
-    sh.leader(VPS.p(0.32, 0.26), [612, 255], ['Ø8 STIRRUPS', 'BOTTOM DOME'], 1.25, true, 0.2);
-    sh.forkLeader([VPS.p(0.24, 0.11), VPS.p(0.38, 0.11)], [612, 214], '4 - Ø10 HOOPS', 1.25, true, false);
+    VPS.breakLine([-0.18, -0.44], [0.18, -0.44], 'THIN', 0.9);
+    // Slope-Aligned Closed Ø8 Stirrups (135° hooks) & 4-Ø10 Hoops strictly INSIDE sloping dome concrete!
+    const drawPipeStirrup = (xa, xb) => {
+      const pBL = [xa, zBotP(xa) + covP], pBR = [xb, zBotP(xb) + covP];
+      const pTR = [xb, zTopP(xb) - covP], pTL = [xa, zTopP(xa) - covP];
+      VPS.poly([pBL, pBR, pTR, pTL], 'REBAR', true);
+      // 135-deg seismic hooks at top-left corner angled cleanly inside the sloping concrete
+      VPS.line([pTL[0] + 0.008, pTL[1] - 0.014], [pTL[0] + 0.058, pTL[1] - 0.056], 'REBAR');
+      VPS.line([pTL[0] + 0.022, pTL[1] - 0.004], [pTL[0] + 0.070, pTL[1] - 0.044], 'REBAR');
+      // 4 corner hoop dots strictly inside parallelogram corners
+      const d = 0.020;
+      const dots = [
+        [xa + d, zBotP(xa + d) + covP + d], [xb - d, zBotP(xb - d) + covP + d],
+        [xb - d, zTopP(xb - d) - covP - d], [xa + d, zTopP(xa + d) - covP - d]
+      ];
+      dots.forEach((pt) => VPS.dot(pt, 0.34));
+      return dots;
+    };
+    drawPipeStirrup(-0.405, -0.210);
+    const rPipeDots = drawPipeStirrup(0.210, 0.405);
+    sh.dimH(VPS.p(-0.405, 0)[0], VPS.p(-0.18, 0)[0], VPS.p(0, -0.46)[1], '225', VPS.p(-0.405, zBotP(-0.405))[1], 1.25, true);
+    sh.dimH(VPS.p(0.18, 0)[0], VPS.p(0.405, 0)[0], VPS.p(0, -0.46)[1], '225', VPS.p(0.405, zBotP(0.405))[1], 1.25, true);
+    sh.leader(VPS.p(0.31, zTopP(0.31) - covP), [614, 258], 'Ø8 STIRRUPS', 1.25, true, 0.2);
+    sh.leader(VPS.p(0.50, zTopP(0.50)), [614, 251], 'BOTTOM DOME', 1.25, true, 0.2);
+    sh.forkLeader([VPS.p(rPipeDots[0][0], rPipeDots[0][1]), VPS.p(rPipeDots[1][0], rPipeDots[1][1])], [614, 212], '4 - Ø10 HOOPS', 1.25, true, false);
     sh.heading('DETAILS FOR FIXING INLET/OUTLET PIPE', [590, 186], 1.65);
 
     // (10b) Plan of Pipe Collar (Bottom: Y=84..180)
@@ -1737,21 +1753,35 @@
     ], 'OUTLINE', true, GREY);
     VJ.breakLine([s.xOuterWall, zWallStub], [s.xInnerWallBot, zWallStub], 'THIN', 1.0);
     VJ.breakLine(pBdBotEnd, pBdTopEnd, 'THIN', 1.0);
-    // All 8 Exact Longitudinal / Continuity Bending Bars (NO hoop dots!)
+    // All 8 Exact Longitudinal / Continuity Bending Bars (NO hoop dots, 100% strict concrete cover!)
     // 1. Outer Wall Vertical -> straight down to balcony bottom & hooks inward
     VJ.poly([[s.xOuterWall - 0.045, zWallStub - 0.04], [s.xOuterWall - 0.045, s.coneTop + 0.045], [s.xInnerWallBot + 0.045, s.coneTop + 0.045]], 'REBAR');
-    // 2. Balcony Top U-bar -> across wall core -> bends down inner cone face
-    VJ.poly([[s.xBalcOut - 0.05, s.B2_top - 0.14], [s.xBalcOut - 0.05, s.B2_top - 0.045], [s.xInnerWallBot + 0.045, s.B2_top - 0.045], [s.xConeInTop - 0.42, s.zConeInTop - 0.42 * Math.tan(s.coneSlopeRad)]], 'REBAR');
-    // 3. Balcony Bottom bar -> crosses into outer cone face & hooks
-    VJ.poly([[s.xBalcOut - 0.05, s.coneTop + 0.13], [s.xBalcOut - 0.05, s.coneTop + 0.045], [s.xConeOutAtBalc - 0.04, s.coneTop + 0.045], [s.xConeOutAtBalc - 0.36, s.coneTop - 0.36 * Math.tan(s.coneSlopeRad)]], 'REBAR');
-    // 4. Inner Wall Vertical -> bends smoothly along inner cone face
-    VJ.poly([[s.xInnerWallBot + 0.045, zWallStub - 0.04], [s.xInnerWallBot + 0.045, s.B2_top], [s.xConeInTop - 0.35, s.zConeInTop - 0.35 * Math.tan(s.coneSlopeRad)]], 'REBAR');
+    // 2. Balcony Top U-bar -> across wall core -> bends cleanly INSIDE inner cone face & hooks inward
+    VJ.poly([
+      [s.xBalcOut - 0.05, s.B2_top - 0.14], [s.xBalcOut - 0.05, s.B2_top - 0.045],
+      [s.xInnerWallBot + 0.055, s.B2_top - 0.045],
+      [s.xConeInTop - s.coneDx * 0.16 + s.coneNx * (cInOff + 0.02), s.zConeInTop - s.coneDz * 0.16 + s.coneNz * (cInOff + 0.02)],
+      [s.xConeInTop - s.coneDx * 0.16 + s.coneNx * (cInOff + 0.10), s.zConeInTop - s.coneDz * 0.16 + s.coneNz * (cInOff + 0.10)]
+    ], 'REBAR');
+    // 3. Balcony Bottom bar -> crosses wall -> bends cleanly PARALLEL to outer cone face & hooks inward
+    VJ.poly([
+      [s.xBalcOut - 0.05, s.coneTop + 0.13], [s.xBalcOut - 0.05, s.coneTop + 0.045],
+      [s.xConeOutAtBalc - 0.03, s.coneTop + 0.045],
+      [s.xConeOutAtBalc - 0.30, s.coneTop + 0.045 - 0.30 * Math.tan(s.coneSlopeRad)],
+      [s.xConeOutAtBalc - 0.22, s.coneTop + 0.045 - 0.30 * Math.tan(s.coneSlopeRad) + 0.07]
+    ], 'REBAR');
+    // 4. Inner Wall Vertical -> bends smoothly strictly INSIDE inner cone face
+    VJ.poly([
+      [s.xInnerWallBot + 0.045, zWallStub - 0.04], [s.xInnerWallBot + 0.045, s.B2_top],
+      [s.xConeInTop + s.coneNx * cInOff, s.zConeInTop + s.coneNz * cInOff],
+      [s.xConeInTop - s.coneDx * 0.24 + s.coneNx * cInOff, s.zConeInTop - s.coneDz * 0.24 + s.coneNz * cInOff]
+    ], 'REBAR');
     // 5. Inner Cone Opening-Corner Diagonal Bar -> crosses to OUTER WALL & hooks UP; bottom hooks into Ring Beam inner face!
     VJ.poly([
       [s.xOuterWall - 0.06, zWallStub - 0.12], [s.xOuterWall - 0.06, s.B2_top + 0.24],
       [s.xConeInTop + s.coneNx * cInOff, s.zConeInTop + s.coneNz * cInOff],
       [s.xConeInBot + s.coneNx * cInOff, s.zConeInBot + s.coneNz * cInOff],
-      [s.xi3 + 0.06, s.LWL - 0.25], [s.xi3 + 0.06, s.B3_bot + 0.07], [s.xi3 + 0.16, s.B3_bot + 0.07]
+      [s.xi3 + 0.06, s.zValley - 0.25], [s.xi3 + 0.06, s.B3_bot + 0.07], [s.xi3 + 0.16, s.B3_bot + 0.07]
     ], 'REBAR');
     // 6. Outer Cone Bar -> crosses to BALCONY TOP & hooks outward; bottom hooks up inside Ring Beam!
     VJ.poly([
@@ -1760,29 +1790,40 @@
       [s.xConeInBot + s.coneNx * cOutOff, s.zConeInBot + s.coneNz * cOutOff],
       [s.r0 - 0.06, s.B3_bot + 0.22], [s.r0 - 0.14, s.B3_bot + 0.30]
     ], 'REBAR');
-    // 7. Bottom Dome Top-Face Continuity Bar -> crosses Ring Beam & hooks down outer face!
+    // 7. Bottom Dome Top-Face Continuity Bar (stops cleanly inside dome break line!) -> crosses Ring Beam & hooks down outer face!
+    const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const bdTopStart = lerp2(pBdTopEnd, [s.r0 - 0.07, s.zValley], 0.12);
+    const bdTopBarStart = [bdTopStart[0], bdTopStart[1] - 0.042];
+    const bdTopBarJoin = [s.r0 - 0.07, s.zValley - 0.042];
     VJ.poly([
-      [pBdTopEnd[0] - 0.04, pBdTopEnd[1] - 0.07],
-      [pBdTopEnd[0], pBdTopEnd[1] - 0.04],
-      [s.r0 - 0.07, s.LWL - 0.04],
-      [s.xo3 - 0.06, s.LWL - 0.22], [s.xo3 - 0.06, s.B3_bot + 0.07], [s.xo3 - 0.16, s.B3_bot + 0.07]
+      [bdTopBarStart[0] + 0.02, bdTopBarStart[1] - 0.06],
+      bdTopBarStart,
+      bdTopBarJoin,
+      [s.xo3 - 0.06, s.zValley - 0.22], [s.xo3 - 0.06, s.B3_bot + 0.07], [s.xo3 - 0.16, s.B3_bot + 0.07]
     ], 'REBAR');
-    // 8. Bottom Dome Soffit Radial Bar -> enters Ring Beam & hooks up!
+    // 8. Bottom Dome Soffit Radial Bar (starts cleanly inside dome break line!) -> enters Ring Beam & hooks up!
+    const bdBotStart = lerp2(pBdBotEnd, [s.xi3, s.zBotDomeSoffAtB3], 0.06);
+    const bdBotBarStart = [bdBotStart[0], bdBotStart[1] + 0.042];
+    const bdBotBarJoin = [s.xi3, s.zBotDomeSoffAtB3 + 0.042];
     VJ.poly([
-      [pBdBotEnd[0], pBdBotEnd[1] + 0.04],
-      [s.xi3, s.zBotDomeSoffAtB3 + 0.04],
+      bdBotBarStart,
+      bdBotBarJoin,
       [s.r0 + 0.06, s.B3_bot + 0.26], [s.r0 + 0.14, s.B3_bot + 0.34]
     ], 'REBAR');
-    // PVC Waterbars at Wall-Cone & Cone-Dome construction joints
-    VJ.rect(s.xOuterWall - 0.14, s.B2_top - 0.08, s.xOuterWall - 0.08, s.B2_top + 0.12, 'WATER');
-    VJ.rect(s.r0 - 0.02, s.LWL - 0.10, s.r0 + 0.04, s.LWL + 0.10, 'WATER');
-    // Clean Bar Callouts on Bending Diagram
+    // PVC Waterbars strictly centered inside concrete construction joints!
+    VJ.rect(s.xOuterWall - 0.16, s.B2_top - 0.08, s.xOuterWall - 0.10, s.B2_top + 0.08, 'WATER');
+    VJ.rect(s.r0 - 0.03, s.zValley - 0.14, s.r0 + 0.03, s.zValley - 0.01, 'WATER');
+    // Clean Bar Callouts pointing EXACTLY onto each red bar (zero floating leaders!)
+    const pConeInMid = [s.xConeInTop - s.coneDx * 0.20 + s.coneNx * cInOff, s.zConeInTop - s.coneDz * 0.20 + s.coneNz * cInOff];
+    const pConeOutMid = [s.xConeInBot + s.coneDx * 0.24 + s.coneNx * cOutOff, s.zConeInBot + s.coneDz * 0.24 + s.coneNz * cOutOff];
+    const pBdTopMid = lerp2(bdTopBarStart, bdTopBarJoin, 0.45);
+    const pBdBotMid = lerp2(bdBotBarStart, bdBotBarJoin, 0.45);
     sh.leader(VJ.p(s.xOuterWall - 0.045, zWallStub - 0.20), [VJ.p(s.xBalcOut, 0)[0] + 6, VJ.p(0, zWallStub - 0.20)[1]], `${m.wallVertOuter.nos}-Ø${m.wallVertOuter.dia}@${m.wallVertOuter.spacingMm}`, 1.22, false, 0.2);
     sh.leader(VJ.p(s.xInnerWallBot + 0.045, zWallStub - 0.22), [VJ.p(s.xInnerWallBot - 0.55, 0)[0], VJ.p(0, zWallStub - 0.15)[1]], `${m.wallVertInnerBot.nos}-Ø${m.wallVertInnerBot.dia}@${m.wallVertInnerBot.spacingMm}`, 1.22, true, 0.2);
-    sh.leader(VJ.p(s.xConeInTop - 0.25, s.zConeInTop - 0.25), [VJ.p(s.xInnerWallBot - 0.75, 0)[0], VJ.p(0, s.B2_top - 0.35)[1]], `${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}@${m.cone.meridInner.spacingMm}`, 1.22, true, 0.2);
-    sh.leader(VJ.p(s.xConeInBot + s.coneNx * cOutOff + 0.2, s.zConeInBot + 0.25), [VJ.p(s.xo3 + 0.6, 0)[0], VJ.p(0, s.B3_bot + 0.35)[1]], `${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}@${m.cone.meridOuter.spacingMm}`, 1.22, false, 0.2);
-    sh.leader(VJ.p(pBdTopEnd[0] * 0.96, pBdTopEnd[1] - 0.04), [VJ.p(pBdTopEnd[0], 0)[0] - 8, VJ.p(0, pBdTopEnd[1])[1] + 10], `${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia}@${m.bottomDome.edgeRad.spacingMm}`, 1.22, true, 0.2);
-    sh.leader(VJ.p(pBdBotEnd[0] * 0.96, pBdBotEnd[1] + 0.04), [VJ.p(pBdBotEnd[0], 0)[0] - 4, VJ.p(0, pBdBotEnd[1])[1] - 8], 'Ø10 RAD @ 200 C/C', 1.22, true, 0.2);
+    sh.leader(VJ.p(pConeInMid[0], pConeInMid[1]), [VJ.p(s.xInnerWallBot - 0.75, 0)[0], VJ.p(0, s.B2_top - 0.35)[1]], `${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}@${m.cone.meridInner.spacingMm}`, 1.22, true, 0.2);
+    sh.leader(VJ.p(pConeOutMid[0], pConeOutMid[1]), [VJ.p(s.xo3 + 0.65, 0)[0], VJ.p(0, s.B3_bot + 0.35)[1]], `${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}@${m.cone.meridOuter.spacingMm}`, 1.22, false, 0.2);
+    sh.leader(VJ.p(pBdTopMid[0], pBdTopMid[1]), [VJ.p(pBdTopMid[0], 0)[0] - 8, VJ.p(0, pBdTopMid[1])[1] + 13], `${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia}@${m.bottomDome.edgeRad.spacingMm}`, 1.22, true, 0.2);
+    sh.leader(VJ.p(pBdBotMid[0], pBdBotMid[1]), [VJ.p(pBdBotMid[0], 0)[0] + 4, VJ.p(0, pBdBotMid[1])[1] - 9], 'Ø10 RAD @ 200 C/C', 1.22, true, 0.2);
     sh.heading('JUNCTION REBAR BENDING DETAIL', [742, 118], 1.75, `SCALE 1:${scJ} (CONTINUITY HOOKS)`);
 
     // ---------------------------------------------------------------------
