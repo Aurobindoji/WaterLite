@@ -39,8 +39,8 @@
     HIDDEN:  { aci: 8, col: '#64748b', sw: 0.20, dash: '2.2,1.2',       ltype: 'DASHED',     dxfW: 0 },
     CENTER:  { aci: 8, col: '#64748b', sw: 0.16, dash: '5,1.5,1.2,1.5', ltype: 'CENTER',     dxfW: 0 },
     HATCH:   { aci: 8, col: '#94a3b8', sw: 0.14, dash: '',              ltype: 'CONTINUOUS', dxfW: 0 },
-    REBAR:   { aci: 1, col: '#dc2626', sw: 0.56, dash: '',              ltype: 'CONTINUOUS', dxfW: 0.26 },
-    REBAR2:  { aci: 1, col: '#dc2626', sw: 0.32, dash: '',              ltype: 'CONTINUOUS', dxfW: 0.14 },
+    REBAR:   { aci: 1, col: '#dc2626', sw: 0.48, dash: '',              ltype: 'CONTINUOUS', dxfW: 0.20 },
+    REBAR2:  { aci: 1, col: '#dc2626', sw: 0.26, dash: '',              ltype: 'CONTINUOUS', dxfW: 0.11 },
     DIM:     { aci: 5, col: '#1d4ed8', sw: 0.18, dash: '',              ltype: 'CONTINUOUS', dxfW: 0 },
     TEXT:    { aci: 7, col: '#0f172a', sw: 0.22, dash: '',              ltype: 'CONTINUOUS', dxfW: 0 },
     WATER:   { aci: 4, col: '#0284c7', sw: 0.24, dash: '4,2',           ltype: 'DASHED',     dxfW: 0 },
@@ -969,11 +969,11 @@
     VC.poly(s.out, 'OUTLINE', true, GREY);
 
     // ---- 1A. TOP DOME REBAR, CROWN CURB (200x200), DENSE HOOP DOTS & RADIAL DIMS ----
-    // Crown curb closed stirrup + 4-8# HOOPS + 90-deg upward hook of dome radial bar
-    VC.rect(s.rVent + 0.03, s.zVentIn + 0.03, s.rCurbOut - 0.03, s.zCurbTop - 0.03, 'REBAR2');
-    const cc1 = [s.rVent + 0.045, s.zCurbTop - 0.045], cc2 = [s.rCurbOut - 0.045, s.zCurbTop - 0.045];
-    const cc3 = [s.rVent + 0.045, s.zVentIn + 0.045], cc4 = [s.rCurbOut - 0.045, s.zVentIn + 0.045];
-    [cc1, cc2, cc3, cc4].forEach((pt) => VC.dot(pt, 0.34));
+    // Crown curb closed stirrup + 4-8# HOOPS + 90-deg upward hook of dome radial bar (clean cover inside stirrup!)
+    VC.rect(s.rVent + 0.032, s.zVentIn + 0.032, s.rCurbOut - 0.032, s.zCurbTop - 0.032, 'REBAR2');
+    const cc1 = [s.rVent + 0.052, s.zCurbTop - 0.052], cc2 = [s.rCurbOut - 0.052, s.zCurbTop - 0.052];
+    const cc3 = [s.rVent + 0.052, s.zVentIn + 0.052], cc4 = [s.rCurbOut - 0.052, s.zVentIn + 0.052];
+    [cc1, cc2, cc3, cc4].forEach((pt) => VC.dot(pt, 0.30));
     sh.forkLeader([VC.p(cc1[0], cc1[1]), VC.p(cc2[0], cc2[1])], [VC.p(s.rVent, 0)[0] + 6, VC.p(0, s.zCurbTop)[1] + 6.5], '4 - Ø8 HOOPS', 1.45, true, false);
     // Crown opening horizontal dims (200 | R=750) & vertical curb depth (200) & Top Dome Rise
     const yCurbDim = VC.p(0, s.zVentIn)[1] - 5.5;
@@ -982,17 +982,17 @@
     sh.dimV(VC.p(0, s.zVentIn)[1], VC.p(0, s.zCurbTop)[1], clX + 5.5, `${Math.round(s.curbH * 1000)}`, clX, 1.4);
     sh.dimV(VC.p(0, s.B1_top)[1], VC.p(0, s.zVentIn)[1], clX + 6.5, `${Math.round(g.hTopDome * 1000)}`, clX, 1.5);
 
-    // Top Dome Bottom Radial Rebar — strictly parallel to soffit (30mm cover), starts cleanly INSIDE Crown Curb stirrup (zero wall touch!) & anchors into Top Ring Beam with 45° end bend!
-    const rTdRad = s.Rb1 + 0.030;
-    const aTdStart = Math.asin(Math.min(0.95, (s.rVent + 0.055) / rTdRad));
+    // Top Dome Bottom Radial Rebar — strictly parallel to soffit (35mm cover), runs cleanly INSIDE curb stirrup & anchors into Top Ring Beam with short 35mm bend!
+    const rTdRad = s.Rb1 + 0.036;
+    const aTdStart = Math.asin(Math.min(0.95, (s.rVent + 0.068) / rTdRad));
     const zTdStart = s.zc1 + rTdRad * Math.cos(aTdStart);
-    const tdRadPts = [[s.rVent + 0.055, s.zCurbTop - 0.055], [s.rVent + 0.055, zTdStart]];
+    const tdRadPts = [[s.rVent + 0.068, s.zCurbTop - 0.062], [s.rVent + 0.068, zTdStart]];
     for (let i = 0; i <= 32; i++) {
       const a = aTdStart + ((s.th1 - aTdStart) * i) / 32;
       tdRadPts.push([rTdRad * Math.sin(a), s.zc1 + rTdRad * Math.cos(a)]);
     }
     const zTdRingEntry = Math.min(s.zTopBeamExt - 0.055, s.zc1 + rTdRad * Math.cos(s.th1));
-    tdRadPts.push([s.xB1Out - 0.045, zTdRingEntry], [s.xB1Out - 0.045, s.wallTop + 0.045], [s.xB1Out - 0.088, s.wallTop + 0.075]);
+    tdRadPts.push([s.xB1Out - 0.042, zTdRingEntry], [s.xB1Out - 0.042, s.wallTop + 0.045], [s.xB1Out - 0.072, s.wallTop + 0.068]);
     VC.poly(tdRadPts, 'REBAR');
 
     // Dense Hoop Rebar Dots sitting cleanly on TOP of Top Dome Radial Bar (zero wall touch!)
@@ -1027,16 +1027,16 @@
     const rTdTop = s.Ru - 0.030;
     const aOutWall = Math.asin(Math.min(0.98, (s.xOuterWall - 0.040) / rTdTop));
     const tdEdgeTopPts = [];
-    // Outer wall vertical bar (strict 40mm cover!) ends with 45° bend at balcony bottom, rises plumb & cranks strictly parallel along Top Dome top face!
-    tdEdgeTopPts.push([s.xOuterWall - 0.09, s.coneTop + 0.075], [s.xOuterWall - 0.040, s.coneTop + 0.045]);
+    // Outer wall vertical bar (strict 40mm cover!) ends with compact 32mm bend at balcony bottom, rises plumb & cranks strictly parallel along Top Dome top face!
+    tdEdgeTopPts.push([s.xOuterWall - 0.070, s.coneTop + 0.068], [s.xOuterWall - 0.040, s.coneTop + 0.045]);
     tdEdgeTopPts.push([s.xOuterWall - 0.040, s.zc1 + rTdTop * Math.cos(aOutWall)]);
     for (let i = 1; i <= 12; i++) {
       const a = aOutWall - ((aOutWall - thEdgeTop) * i) / 12;
       tdEdgeTopPts.push([rTdTop * Math.sin(a), s.zc1 + rTdTop * Math.cos(a)]);
     }
-    // Crisp perpendicular inward 90-deg end bend strictly AFTER the last hoop dot (zero dot clash!)
+    // Compact 30mm perpendicular inward end bend strictly AFTER the last hoop dot
     const pTipE = tdEdgeTopPts[tdEdgeTopPts.length - 1];
-    tdEdgeTopPts.push([pTipE[0] - Math.sin(thEdgeTop) * 0.042, pTipE[1] - Math.cos(thEdgeTop) * 0.042]);
+    tdEdgeTopPts.push([pTipE[0] - Math.sin(thEdgeTop) * 0.030, pTipE[1] - Math.cos(thEdgeTop) * 0.030]);
     VC.poly(tdEdgeTopPts, 'REBAR');
 
     // Edge top-face hoops (7 - Ø10 HOOPS) strictly inside 1400mm haunch BEFORE the end bend!
@@ -1066,15 +1066,15 @@
     const cOutOff = s.tCone - 0.045;
     const coneTx = -s.coneDx / s.coneLen; // unit tangent along cone downward-inward
     const coneTz = -s.coneDz / s.coneLen;
-    // Upper inner vertical bar (356 - Ø10 @ 220): strictly parallel 38mm cover, hooks into Top Ring Beam, clean 135° end hook at zTaper!
+    // Upper inner vertical bar (356 - Ø10 @ 220): strictly parallel 38mm cover, compact 32mm hooks at Top Ring Beam & zTaper!
     VC.poly([
-      [s.xB1Out - 0.11, s.zTopBeamExt - 0.10],
+      [s.xB1Out - 0.098, s.zTopBeamExt - 0.088],
       [s.xB1Out - 0.075, s.zTopBeamExt - 0.065],
       [s.R + 0.038, s.zTopBeamExt - 0.065],
       [s.R + 0.038, s.zTaper],
-      [s.R + 0.090, s.zTaper + 0.035]
+      [s.R + 0.072, s.zTaper + 0.022]
     ], 'REBAR');
-    // Lower heavier inner vertical bar (712 - Ø12 @ 110): parallel lap above zTaper (zero X-crossing!), strictly parallel to tapered wall & inner cone face, 45° end bend!
+    // Lower heavier inner vertical bar (712 - Ø12 @ 110): parallel lap above zTaper, strictly parallel to tapered wall & inner cone face, compact 36mm end bend!
     const pIvEnd = [s.xConeInTop + coneTx * 0.72 + s.coneNx * cInOff, s.zConeInTop + coneTz * 0.72 + s.coneNz * cInOff];
     VC.poly([
       [s.R + 0.054, s.zTaper + 0.28],
@@ -1082,7 +1082,7 @@
       [s.xInnerWallBot + 0.038, s.B2_top],
       [s.xConeInTop + s.coneNx * cInOff, s.zConeInTop + s.coneNz * cInOff],
       pIvEnd,
-      [pIvEnd[0] + s.coneNx * 0.075, pIvEnd[1] + s.coneNz * 0.075]
+      [pIvEnd[0] + s.coneNx * 0.038, pIvEnd[1] + s.coneNz * 0.038]
     ], 'REBAR');
 
     // Dense Hoop Rebar Dots on BOTH inner & outer faces across all 5 Wall Bands + Left Vertical Band Dimensions!
@@ -1125,28 +1125,28 @@
     sh.leader(VC.p(s.R + 0.038, s.zTaper + 0.55), [VC.p(s.R - 0.55, 0)[0], VC.p(0, s.zTaper + 0.55)[1]], `${m.wallVertInnerTop.nos}-Ø${m.wallVertInnerTop.dia}@${m.wallVertInnerTop.spacingMm}`, 1.35, true, 0.25);
     sh.leader(VC.p(s.xInnerWallBot + 0.06, s.zTaper - 0.35), [VC.p(s.R - 0.55, 0)[0], VC.p(0, s.zTaper - 0.35)[1]], `${m.wallVertInnerBot.nos}-Ø${m.wallVertInnerBot.dia}@${m.wallVertInnerBot.spacingMm}`, 1.35, true, 0.25);
 
-    // ---- 1D. BALCONY (1000 x 390) + WALL-BALCONY-CONE OPENING-CORNER ANCHORAGE (ALL 45° END BENDS!) ----
-    // Balcony Top bar: 45° inward end hook at outer balcony edge -> strictly parallel along top -> bends cleanly parallel inside inner cone face + 45° hook!
+    // ---- 1D. BALCONY (1000 x 390) + WALL-BALCONY-CONE OPENING-CORNER ANCHORAGE (COMPACT 35-40mm OBTUSE BENDS!) ----
+    // Balcony Top bar: compact outward-down 35mm end bend -> strictly parallel along top -> parallel inside inner cone face + compact 38mm bend!
     const pBalTopEnd = [s.xConeInTop + coneTx * 0.52 + s.coneNx * (cInOff + 0.022), s.zConeInTop + coneTz * 0.52 + s.coneNz * (cInOff + 0.022)];
     VC.poly([
-      [s.xBalcOut - 0.090, s.B2_top - 0.095],
+      [s.xBalcOut - 0.022, s.B2_top - 0.078],
       [s.xBalcOut - 0.045, s.B2_top - 0.045],
       [s.xInnerWallBot + 0.055, s.B2_top - 0.045],
       pBalTopEnd,
-      [pBalTopEnd[0] + s.coneNx * 0.065, pBalTopEnd[1] + s.coneNz * 0.065]
+      [pBalTopEnd[0] + s.coneNx * 0.038, pBalTopEnd[1] + s.coneNz * 0.038]
     ], 'REBAR');
-    // Balcony Bottom bar: 45° upward-inward hook at outer edge -> parallel along bottom -> bends strictly parallel inside outer cone face + 45° hook!
+    // Balcony Bottom bar: compact outward-up 35mm end bend -> parallel along bottom -> bends strictly parallel inside outer cone face + compact 38mm bend!
     const cBalBotOff = cOutOff - 0.026;
     const pCoRef = [s.xConeInTop + s.coneNx * cBalBotOff, s.zConeInTop + s.coneNz * cBalBotOff];
     const tBalBotJoin = (pCoRef[1] - (s.coneTop + 0.045)) / (-coneTz);
     const pBalBotJoin = [pCoRef[0] + coneTx * tBalBotJoin, s.coneTop + 0.045];
     const pBalBotEnd = [pBalBotJoin[0] + coneTx * 0.48, pBalBotJoin[1] + coneTz * 0.48];
     VC.poly([
-      [s.xBalcOut - 0.090, s.coneTop + 0.095],
+      [s.xBalcOut - 0.022, s.coneTop + 0.078],
       [s.xBalcOut - 0.045, s.coneTop + 0.045],
       pBalBotJoin,
       pBalBotEnd,
-      [pBalBotEnd[0] - s.coneNx * 0.065, pBalBotEnd[1] - s.coneNz * 0.065]
+      [pBalBotEnd[0] - s.coneNx * 0.038, pBalBotEnd[1] - s.coneNz * 0.038]
     ], 'REBAR');
     // Balcony B2 Round Hoop Dots on BOTH top & bottom faces + clean bracket callout below!
     const nBalDots = Math.max(5, Math.min(11, Math.round(m.balcony.bars.nos / 2)));
@@ -1162,33 +1162,34 @@
     sh.dimH(VC.p(s.xInnerWallBot, 0)[0], VC.p(s.xConeInBot, 0)[0], yBalDim, `${Math.round(s.coneDx * 1000)}`, null, 1.3);
     sh.dimH(VC.p(s.xBalcOut, 0)[0], VC.p(s.xInnerWallBot, 0)[0], VC.p(0, s.coneTop - 0.35)[1], `${m.balcony.bars.nos}-Ø${m.balcony.bars.dia} HOOPS`, VC.p(s.xBalcOut, s.coneTop)[1], 1.35, true);
 
-    // ---- 1E. CONICAL WALL (100% STRAIGHT ZERO-KINK PARALLEL BARS + 45°/90°/135° HOOKS + DENSE ROUND DOTS) ----
+    // ---- 1E. CONICAL WALL (100% STRAIGHT ZERO-KINK PARALLEL BARS + COMPACT 35-45mm HOOKS + DENSE ROUND DOTS) ----
     // Exact analytical straight line intersections for INNER cone bar (cInOff) & OUTER cone bar (cOutOff)!
     const pCiRef = [s.xConeInTop + s.coneNx * cInOff, s.zConeInTop + s.coneNz * cInOff];
     const zCiWallMeet = pCiRef[1] + (s.xOuterWall - 0.058 - pCiRef[0]) * (s.coneDz / s.coneDx);
+    const zCiWallTop = Math.min(zCiWallMeet + 0.28, s.B2_top + 0.50); // stays strictly INSIDE wall stub in VJ too!
     const zCiRingMeet = pCiRef[1] - (pCiRef[0] - (s.xi3 + 0.055)) * (s.coneDz / s.coneDx);
     const coneInnerBarPts = [
-      [s.xOuterWall - 0.115, zCiWallMeet + 0.42],
-      [s.xOuterWall - 0.058, zCiWallMeet + 0.38],
+      [s.xOuterWall - 0.095, zCiWallTop + 0.020],
+      [s.xOuterWall - 0.058, zCiWallTop],
       [s.xOuterWall - 0.058, zCiWallMeet],
       [s.xi3 + 0.055, zCiRingMeet],
       [s.xi3 + 0.055, s.B3_bot + 0.065],
-      [s.xi3 + 0.135, s.B3_bot + 0.10]
+      [s.xi3 + 0.100, s.B3_bot + 0.085]
     ];
     VC.poly(coneInnerBarPts, 'REBAR');
 
     const pCoBarRef = [s.xConeInTop + s.coneNx * cOutOff, s.zConeInTop + s.coneNz * cOutOff];
-    const tCoTop = (s.B2_top - 0.062 - pCoBarRef[1]) / (-coneTz);
+    const tCoTop = (s.B2_top - 0.068 - pCoBarRef[1]) / (-coneTz);
     const xCoBalcMeet = pCoBarRef[0] - coneTx * tCoTop;
     const zCoBotEnd = s.B3_bot + 0.18;
     const tCoBot = (pCoBarRef[1] - zCoBotEnd) / (-coneTz);
     const xCoBotEnd = pCoBarRef[0] + coneTx * tCoBot;
     const coneOuterBarPts = [
-      [xCoBalcMeet + 0.32, s.B2_top - 0.115],
-      [xCoBalcMeet + 0.26, s.B2_top - 0.062],
-      [xCoBalcMeet, s.B2_top - 0.062],
+      [xCoBalcMeet + 0.28, s.B2_top - 0.100],
+      [xCoBalcMeet + 0.24, s.B2_top - 0.068],
+      [xCoBalcMeet, s.B2_top - 0.068],
       [xCoBotEnd, zCoBotEnd],
-      [xCoBotEnd - 0.075, zCoBotEnd + 0.075]
+      [xCoBotEnd - 0.040, zCoBotEnd + 0.040]
     ];
     VC.poly(coneOuterBarPts, 'REBAR');
 
@@ -1226,23 +1227,23 @@
     const bdSlB = (pBdBLast[1] - pBdBPrev[1]) / Math.max(0.01, pBdBLast[0] - pBdBPrev[0]); // negative slope going +x
     const xBdBEnd = s.r0 + 0.05;
     const zBdBEnd = Math.max(s.B3_bot + 0.22, pBdBLast[1] + (xBdBEnd - pBdBLast[0]) * bdSlB);
-    bdBotPts.push([xBdBEnd, zBdBEnd], [xBdBEnd + 0.075, zBdBEnd + 0.075]);
+    bdBotPts.push([xBdBEnd, zBdBEnd], [xBdBEnd + 0.040, zBdBEnd + 0.040]);
     VC.poly(bdBotPts, 'REBAR');
 
-    // Bottom Dome Top-Face Continuity Bar in 1400mm haunch -> straight across ring beam to outer face -> 135° corner bend!
+    // Bottom Dome Top-Face Continuity Bar in 1400mm haunch -> straight across ring beam to outer face -> compact 45mm corner bend!
     const thEdgeBot = Math.max(0.08, s.th2 - s.edgeBot / s.Rb2);
     const pBdT0 = [(s.Rb2 - 0.042) * Math.sin(s.th2), s.zc2 + (s.Rb2 - 0.042) * Math.cos(s.th2)];
     const pBdT1 = [(s.Rb2 - 0.042) * Math.sin(s.th2 - 0.02), s.zc2 + (s.Rb2 - 0.042) * Math.cos(s.th2 - 0.02)];
     const bdSlT = (pBdT0[1] - pBdT1[1]) / Math.max(0.01, pBdT0[0] - pBdT1[0]);
     const zBdTRing = Math.max(s.B3_bot + 0.35, pBdT0[1] + ((s.xo3 - 0.055) - pBdT0[0]) * bdSlT);
-    const bdTopPts = [[s.xo3 - 0.135, s.B3_bot + 0.10], [s.xo3 - 0.055, s.B3_bot + 0.065], [s.xo3 - 0.055, zBdTRing]];
+    const bdTopPts = [[s.xo3 - 0.100, s.B3_bot + 0.085], [s.xo3 - 0.055, s.B3_bot + 0.065], [s.xo3 - 0.055, zBdTRing]];
     for (let i = 0; i <= 12; i++) {
       const a = s.th2 - ((s.th2 - thEdgeBot) * i) / 12;
       bdTopPts.push([(s.Rb2 - 0.042) * Math.sin(a), s.zc2 + (s.Rb2 - 0.042) * Math.cos(a)]);
     }
     const pBdTip = bdTopPts[bdTopPts.length - 1];
-    // Crisp perpendicular downward end bend AFTER the last hoop dot!
-    bdTopPts.push([pBdTip[0] - Math.sin(thEdgeBot) * 0.048, pBdTip[1] - Math.cos(thEdgeBot) * 0.048]);
+    // Compact 32mm perpendicular downward end bend AFTER the last hoop dot!
+    bdTopPts.push([pBdTip[0] - Math.sin(thEdgeBot) * 0.032, pBdTip[1] - Math.cos(thEdgeBot) * 0.032]);
     VC.poly(bdTopPts, 'REBAR');
 
     // Dense Round Hoop Dots along Bottom Dome soffit (~260mm spacing) + Edge Top-Face Hoops strictly BEFORE end bend!
@@ -1634,11 +1635,14 @@
     VBR.breakLine([-colR, -1.15], [colR, -1.15], 'THIN', 1.0);
     VBR.breakLine([spBR - colR, -1.15], [spBR + colR, -1.15], 'THIN', 1.0);
 
-    // Longitudinal top continuous, extra support bars & bottom continuous hoops
-    VBR.line([-colR * 2.0, s.d3 - 0.06], [spBR + colR * 2.0, s.d3 - 0.06], 'REBAR');
+    // Longitudinal top continuous (Layer 1: -55mm), extra support bars (Layer 2: -120mm with 45° end bends!) & bottom continuous hoops (+65mm) — CRISP VISIBLE GAP BETWEEN ALL 3 LAYERS!
+    const zTopL1 = s.d3 - 0.055;
+    const zTopL2 = s.d3 - 0.120;
+    const zColHook = s.d3 - 0.185; // 65mm clear gap below extra support bar!
+    VBR.line([-colR * 2.0, zTopL1], [spBR + colR * 2.0, zTopL1], 'REBAR');
     const xExt = Math.min(spBR * 0.42, extraLenMm / 2000);
-    VBR.line([-colR * 2.0, s.d3 - 0.13], [xExt, s.d3 - 0.13], 'REBAR');
-    VBR.line([spBR - xExt, s.d3 - 0.13], [spBR + colR * 2.0, s.d3 - 0.13], 'REBAR');
+    VBR.poly([[-colR * 2.04, zTopL2 - 0.045], [-colR * 2.0, zTopL2], [xExt, zTopL2], [xExt + 0.045, zTopL2 - 0.045]], 'REBAR');
+    VBR.poly([[spBR - xExt - 0.045, zTopL2 - 0.045], [spBR - xExt, zTopL2], [spBR + colR * 2.0, zTopL2], [spBR + colR * 2.04, zTopL2 - 0.045]], 'REBAR');
     VBR.line([-colR * 2.0, 0.065], [spBR + colR * 2.0, 0.065], 'REBAR');
 
     // TRUE VARIABLE STIRRUP SPACING (6 + 10 + 6): 5 tight end gaps + 11 midspan gaps + horizontal tick chain!
@@ -1648,10 +1652,10 @@
     for (let k = 0; k <= 5; k++) stirrX.push(colR + 0.05 + k * spEndM);
     for (let k = 1; k <= 10; k++) stirrX.push(colR + 0.05 + 5 * spEndM + k * spMidM);
     for (let k = 0; k <= 5; k++) stirrX.push(spBR - colR - 0.05 - (5 - k) * spEndM);
-    stirrX.forEach((sx) => VBR.line([sx, 0.065], [sx, s.d3 - 0.06], 'REBAR2'));
+    stirrX.forEach((sx) => VBR.line([sx, 0.065], [sx, zTopL1], 'REBAR2'));
     // Support stirrups extending outside columns too
-    for (let sx = -colR * 1.9; sx < colR; sx += spEndM * 1.2) VBR.line([sx, 0.065], [sx, s.d3 - 0.06], 'REBAR2');
-    for (let sx = spBR - colR + 0.1; sx <= spBR + colR * 1.9; sx += spEndM * 1.2) VBR.line([sx, 0.065], [sx, s.d3 - 0.06], 'REBAR2');
+    for (let sx = -colR * 1.9; sx < colR; sx += spEndM * 1.2) VBR.line([sx, 0.065], [sx, zTopL1], 'REBAR2');
+    for (let sx = spBR - colR + 0.1; sx <= spBR + colR * 1.9; sx += spEndM * 1.2) VBR.line([sx, 0.065], [sx, zTopL1], 'REBAR2');
     // Crisp horizontal stirrup spacing tick-chain line + rotated spacing numbers above!
     const yTickSt = VBR.p(0, s.d3 * 0.30)[1];
     sh.line([VBR.p(stirrX[0], 0)[0], yTickSt], [VBR.p(stirrX[stirrX.length - 1], 0)[0], yTickSt], 'DIM');
@@ -1663,17 +1667,27 @@
     sh.text(`${Math.round(spMidM * 1000)}`, [VBR.p(spBR * 0.5, 0)[0], yTickSt + 3.2], 1.15, 'MC', 'DIM', 90);
     sh.text(`${Math.round(spEndM * 1000)}`, [VBR.p(spBR - colR - 0.05 - spEndM * 2.5, 0)[0], yTickSt + 3.2], 1.15, 'MC', 'DIM', 90);
 
-    // Columns: 4 visible vertical bars per col WITH 10D 90-degree anchorage hooks at top + 7-Ø8@100 confining rings + Ø8@200 below!
+    // Columns: 4 visible vertical bars per col WITH NON-OVERLAPPING 10D anchorage hooks cleanly BELOW Layer 2 (zColHook)!
+    // Outer 2 bars bend OUTWARD (10D) with short 45° tips; inner 2 bars bend slightly INWARD with short 45° tips (exact Ref Image 9!)
     [0, spBR].forEach((cx) => {
-      [-0.82, -0.28, 0.28, 0.82].forEach((fr) => {
+      const colB = [
+        { fr: -0.82, dir: -0.18, inner: false },
+        { fr: -0.28, dir: 0.065, inner: true },
+        { fr: 0.28,  dir: -0.065, inner: true },
+        { fr: 0.82,  dir: 0.18,  inner: false }
+      ];
+      colB.forEach(({ fr, dir, inner }) => {
         const bx = cx + fr * (colR - 0.045);
-        const hDir = fr < 0 ? -0.14 : 0.14;
-        VBR.poly([[bx, -1.10], [bx, s.d3 - 0.07], [bx + hDir, s.d3 - 0.07], [bx + hDir, s.d3 - 0.12]], 'REBAR');
+        if (inner) {
+          VBR.poly([[bx, -1.10], [bx, zColHook], [bx + dir * 0.45, zColHook], [bx + dir, zColHook - 0.075]], 'REBAR');
+        } else {
+          VBR.poly([[bx, -1.10], [bx, zColHook], [bx + dir, zColHook], [bx + dir + Math.sign(dir) * 0.035, zColHook - 0.040]], 'REBAR');
+        }
       });
       for (let k = 1; k <= 7; k++) VBR.line([cx - colR + 0.04, -k * 0.10], [cx + colR - 0.04, -k * 0.10], 'REBAR2');
       for (let k = 1; k <= 2; k++) VBR.line([cx - colR + 0.04, -0.70 - k * 0.20], [cx + colR - 0.04, -0.70 - k * 0.20], 'REBAR2');
     });
-    sh.dimH(VBR.p(-colR - 0.14, 0)[0], VBR.p(-colR + 0.04, 0)[0], VBR.p(0, s.d3 - 0.24)[1], '10D', null, 1.15);
+    sh.dimH(VBR.p(-colR - 0.18, 0)[0], VBR.p(-colR + 0.04, 0)[0], VBR.p(0, zColHook - 0.16)[1], '10D', VBR.p(-colR - 0.18, zColHook)[1], 1.15);
 
     // Exact L-Section Dimensions, Section Cut A-A & Clean Non-Overlapping Callouts!
     sh.sectionCut(VBR.p(spBR + colR * 1.15, 0)[0], VBR.p(0, s.d3 + 0.25)[1], VBR.p(0, -0.22)[1], 'A', -1);
@@ -1858,47 +1872,47 @@
     ], 'OUTLINE', true, GREY);
     VJ.breakLine([s.xOuterWall, zWallStub], [s.xInnerWallBot, zWallStub], 'THIN', 1.0);
     VJ.breakLine(pBdBotEnd, pBdTopEnd, 'THIN', 1.0);
-    // All 8 Exact Straight Parallel Longitudinal / Continuity Bending Bars (SAME exact math as Main Section — 45°/90°/135° end bends!)
-    // 1. Outer Wall Vertical -> straight down to balcony bottom & 45° inward hook
-    VJ.poly([[s.xOuterWall - 0.040, zWallStub - 0.04], [s.xOuterWall - 0.040, s.coneTop + 0.045], [s.xInnerWallBot + 0.045, s.coneTop + 0.045], [s.xInnerWallBot + 0.045, s.coneTop + 0.09]], 'REBAR');
-    // 2. Balcony Top bar -> 45° outer bend -> strictly parallel along top -> parallel inside inner cone face + 45° hook
+    // All 8 Exact Straight Parallel Longitudinal / Continuity Bending Bars (COMPACT 35-40mm BENDS, 100% INSIDE WALL STUB!)
+    // 1. Outer Wall Vertical -> straight down to balcony bottom & compact 35mm bend
+    VJ.poly([[s.xOuterWall - 0.040, zWallStub - 0.04], [s.xOuterWall - 0.040, s.coneTop + 0.045], [s.xInnerWallBot + 0.045, s.coneTop + 0.045], [s.xInnerWallBot + 0.045, s.coneTop + 0.080]], 'REBAR');
+    // 2. Balcony Top bar -> compact outward-down 35mm bend -> strictly parallel along top -> parallel inside inner cone face + 38mm bend
     VJ.poly([
-      [s.xBalcOut - 0.090, s.B2_top - 0.095], [s.xBalcOut - 0.045, s.B2_top - 0.045],
+      [s.xBalcOut - 0.022, s.B2_top - 0.078], [s.xBalcOut - 0.045, s.B2_top - 0.045],
       [s.xInnerWallBot + 0.055, s.B2_top - 0.045], pBalTopEnd,
-      [pBalTopEnd[0] + s.coneNx * 0.065, pBalTopEnd[1] + s.coneNz * 0.065]
+      [pBalTopEnd[0] + s.coneNx * 0.038, pBalTopEnd[1] + s.coneNz * 0.038]
     ], 'REBAR');
-    // 3. Balcony Bottom bar -> 45° outer bend -> strictly parallel along bottom -> parallel inside outer cone face + 45° hook
+    // 3. Balcony Bottom bar -> compact outward-up 35mm bend -> strictly parallel along bottom -> parallel inside outer cone face + 38mm bend
     VJ.poly([
-      [s.xBalcOut - 0.090, s.coneTop + 0.095], [s.xBalcOut - 0.045, s.coneTop + 0.045],
+      [s.xBalcOut - 0.022, s.coneTop + 0.078], [s.xBalcOut - 0.045, s.coneTop + 0.045],
       pBalBotJoin, pBalBotEnd,
-      [pBalBotEnd[0] - s.coneNx * 0.065, pBalBotEnd[1] - s.coneNz * 0.065]
+      [pBalBotEnd[0] - s.coneNx * 0.038, pBalBotEnd[1] - s.coneNz * 0.038]
     ], 'REBAR');
-    // 4. Inner Wall Vertical -> bends strictly parallel inside inner cone face + 45° hook
+    // 4. Inner Wall Vertical -> bends strictly parallel inside inner cone face + 38mm bend
     VJ.poly([
       [s.xInnerWallBot + 0.038, zWallStub - 0.04], [s.xInnerWallBot + 0.038, s.B2_top],
       [s.xConeInTop + s.coneNx * cInOff, s.zConeInTop + s.coneNz * cInOff], pIvEnd,
-      [pIvEnd[0] + s.coneNx * 0.075, pIvEnd[1] + s.coneNz * 0.075]
+      [pIvEnd[0] + s.coneNx * 0.038, pIvEnd[1] + s.coneNz * 0.038]
     ], 'REBAR');
-    // 5 & 6. Inner & Outer Cone Straight Zero-Kink Continuous Bars (reusing exact coneInnerBarPts & coneOuterBarPts!)
+    // 5 & 6. Inner & Outer Cone Straight Zero-Kink Continuous Bars (reusing exact coneInnerBarPts & coneOuterBarPts — strictly inside zWallStub!)
     VJ.poly(coneInnerBarPts, 'REBAR');
     VJ.poly(coneOuterBarPts, 'REBAR');
-    // 7. Bottom Dome Top-Face Continuity Bar (straight across ring beam to outer face + 135° corner bend!)
+    // 7. Bottom Dome Top-Face Continuity Bar (straight across ring beam to outer face + compact 45mm corner bend!)
     const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const bdTopStart = lerp2(pBdTopEnd, [s.r0 - 0.07, s.zValley], 0.12);
     const bdTopBarStart = [bdTopStart[0], bdTopStart[1] - 0.042];
     const bdTopBarJoin = [s.r0 - 0.07, s.zValley - 0.042];
     VJ.poly([
-      [bdTopBarStart[0] - Math.sin(thEdgeBot) * 0.048, bdTopBarStart[1] - Math.cos(thEdgeBot) * 0.048],
+      [bdTopBarStart[0] - Math.sin(thEdgeBot) * 0.032, bdTopBarStart[1] - Math.cos(thEdgeBot) * 0.032],
       bdTopBarStart, bdTopBarJoin,
-      [s.xo3 - 0.055, zBdTRing], [s.xo3 - 0.055, s.B3_bot + 0.065], [s.xo3 - 0.135, s.B3_bot + 0.10]
+      [s.xo3 - 0.055, zBdTRing], [s.xo3 - 0.055, s.B3_bot + 0.065], [s.xo3 - 0.100, s.B3_bot + 0.085]
     ], 'REBAR');
-    // 8. Bottom Dome Soffit Radial Bar (straight into ring beam center + 90° bend!)
+    // 8. Bottom Dome Soffit Radial Bar (straight into ring beam center + compact 40mm bend!)
     const bdBotStart = lerp2(pBdBotEnd, [s.xi3, s.zBotDomeSoffAtB3], 0.06);
     const bdBotBarStart = [bdBotStart[0], bdBotStart[1] + 0.042];
     const bdBotBarJoin = [s.xi3, s.zBotDomeSoffAtB3 + 0.042];
     VJ.poly([
       bdBotBarStart, bdBotBarJoin,
-      [xBdBEnd, zBdBEnd], [xBdBEnd + 0.075, zBdBEnd + 0.075]
+      [xBdBEnd, zBdBEnd], [xBdBEnd + 0.040, zBdBEnd + 0.040]
     ], 'REBAR');
     // PVC Waterbars strictly centered inside concrete construction joints!
     VJ.rect(s.xOuterWall - 0.16, s.B2_top - 0.08, s.xOuterWall - 0.10, s.B2_top + 0.08, 'WATER');
