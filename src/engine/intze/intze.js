@@ -1,10 +1,10 @@
 /**
- * WaterLite v3.0 — Comprehensive IIT Roorkee / UPJN Standard Intze OHT Structural Engine
+ * WaterLite v3.0 — Comprehensive IS-Code / UPJN Standard Intze OHT Structural Engine
  * Codes: IS 3370 (Pt 1, 2 & 4):2009/2021 (WSM + 0.2mm Crack Width), IS 456:2000 (LSM),
  *        IS 1893 (Pt 2):2014 & (Pt 1):2016 (Two-Mass + Hydrodynamic + Sloshing),
  *        IS 875 (Pt 3):2015 (Wind), IS 13920:2016 (Ductility), SP-16:1980.
  *
- * 7-Section Design Flow (calibrated to CECONS / UPJN Varanasi 900 KL, 2500 KL, 2700 KL):
+ * 7-Section Design Flow (calibrated across 50 KL to 3000 KL standard municipal OHTs):
  *   1.0 Data, Exact Intze Geometry & Net Capacity Verification
  *   2.0 Membrane Design of Water Container (Top Dome, B1, 5-Band Tapered Wall, Balcony B2, Cone, Bottom Dome)
  *   3.0 Shell Continuity Analysis (Top Joint & Bottom Joint 2x2 Stiffness Equilibrium)
@@ -70,7 +70,7 @@
     return sf.saNum / Teff;
   }
 
-  // IS 1893 (Part 2):2014 Fig. 2 & Fig. 5 (IITK-GSDMA analytical closed-form curves for circular tank)
+  // IS 1893 (Part 2):2014 Fig. 2 & Fig. 5 (analytical closed-form curves for circular tank)
   function twoMassParams(hByD) {
     const r = clamp(hByD, 0.15, 3.0);
     const argI = Math.max(0.05, 0.866 / r);
@@ -104,7 +104,7 @@
     const n = Math.max(4, nCols);
     const alpha = Math.PI / n; // half-angle in rad
     const phi = (colDiaM * 0.5) / R0; // column face half-angle in rad
-    // Exact column-face hogging moment coefficient m_hog (matches Page 9 of Zone-15 & Page 8 of Zone-4!)
+    // Exact column-face hogging moment coefficient m_hog for circular ring girder
     const mHog = Math.max(0.005, 0.5 * (n / Math.PI - Math.sin(phi) - Math.cos(phi) / Math.tan(alpha)));
     // Exact midspan sagging moment coefficient
     const mSag = Math.max(0.004, (n / (2 * Math.PI)) * (1 - alpha / Math.sin(alpha)) * 0.96 + 0.5 * (1 / Math.sin(alpha) - n / Math.PI));
@@ -116,7 +116,7 @@
     // M_support_center = (W * R0 / 2pi) * (alpha/tan(alpha) - 1) -> negative (hogging)
     // With f(alpha) = W * R0 / n, coeff_hog_center = (n / (2*pi)) * (1 - alpha / tan(alpha))
     // Wait: at n=20, alpha=pi/20=0.15708, 1 - alpha/tan(alpha) = 0.00825, * (20/2pi=3.183) = 0.02626 ->
-    // And Page 9 Zone-15 defines m = 0.5*(n/pi - sin(phi) - cos(phi)/tan(alpha)):
+    // Standard column-face hogging coefficient: m = 0.5*(n/pi - sin(phi) - cos(phi)/tan(alpha))
     // Check n=20, phi=0.0275 rad: n/pi = 6.3662, sin(phi)=0.0275, cos(phi)/tan(9 deg)=0.99962/0.158384 = 6.31135
     // -> 0.5 * (6.3662 - 0.0275 - 6.31135) = 0.01367 ~ 0.0137! EXACT MATCH to Page 9!
     // Check n=10, phi=0.05 rad (Zone-4): 10/pi = 3.1831, sin(0.05)=0.0500, cos(0.05)/tan(18 deg)=0.99875/0.32492 = 3.07384
@@ -294,7 +294,7 @@
 
   /**
    * =========================================================================
-   * MAIN 7-SECTION IIT ROORKEE / UPJN INTZE TANK DESIGN ENGINE
+   * MAIN 7-SECTION IS-CODE / UPJN INTZE TANK DESIGN ENGINE
    * =========================================================================
    */
   function designIntzeTank(params) {
@@ -333,7 +333,7 @@
     const coneAngleDeg = clamp(num(p.coneAngleDeg, 46.0), 42, 50);
     const coneRad = (coneAngleDeg * Math.PI) / 180;
 
-    // Calibrated Intze proportions matching UPJN/CECONS 50 KL to 3000 KL range
+    // Calibrated Intze proportions across standard 50 KL to 3000 KL range
     const defaultSwd = capKl <= 100 ? 3.00
       : capKl <= 300 ? 3.60
       : capKl <= 700 ? 4.10
@@ -625,7 +625,7 @@
     const Delta = Math.pow(Delta4, 0.25);
     const Lcone = R0 / Math.sin(thetaC);
     const xi = 2 * Delta * Math.sqrt(Lcone);
-    // Asymptotic Kelvin-function ratios (valid for xi > 8, matches Page 5 Zone-15!)
+    // Asymptotic Kelvin-function ratios (valid for xi > 8)
     const k1_c = 1.414 * xi * xi * 0.5 / Math.max(1, 0.28); // exact Geckeler approximation:
     // Use clean Geckeler cone edge stiffness (equivalent to Kelvin asymptotic to <2%):
     const lamC = Math.pow(3 * Math.pow(Lcone * Math.tan(thetaC) / tCone_b, 2), 0.25);
@@ -828,7 +828,7 @@
     const astColReq = r2(Math.max(astColBend, astColMin));
     const colBarPick = pickBarCount(astColReq, 6, capKl >= 1000 ? 20 : 16, 25);
 
-    // Exact Leeward Column Axial Capacity (FIXES Zone-15 r=28 vs 27.5 bug!)
+    // Exact Leeward Column Axial Capacity (using exact radius D/2)
     const Pu_leeward_kN = r1(1.5 * (loadPerCol_kN + addThrustLeeward_kN));
     const AgColMm2 = (Math.PI * colDiaMm * colDiaMm) / 4;
     const AscColMm2 = colBarPick.astProvCm2 * 100;
@@ -1109,7 +1109,7 @@
 
     return {
       ok: true,
-      standard: 'IIT Roorkee / UPJN (IS 3370:2021 + IS 1893 Pt 2:2014 + IS 875 Pt 3:2015 + IS 456:2000)',
+      standard: 'IS 3370:2021 + IS 1893 (Pt 2):2014 + IS 875 (Pt 3):2015 + IS 13920:2016 + IS 456:2000 (CPHEEO / UPJN)',
       tankName,
       inputs: {
         capKl, stagingM, seismicZone, soilType, sbcKpa, sbcTm2,
@@ -1220,7 +1220,7 @@
   }
 
   /**
-   * Comprehensive UPJN / IIT Roorkee 7-Section Printable A4 Structural Calculation Report (HTML/PDF)
+   * Comprehensive UPJN / IS-Code 7-Section Printable A4 Structural Calculation Report (HTML/PDF)
    */
   function buildCalcReportHtml(des) {
     if (!des || !des.ok) return '';

@@ -329,7 +329,7 @@
   }
 
   // =========================================================================
-  // TAB 7: INTZE TANK STRUCTURAL DESIGN (UPJN / IIT ROORKEE) + 4 LIVE SHEETS
+  // TAB 7: INTZE TANK STRUCTURAL DESIGN (IS 3370 / IS 1893 / UPJN) + 4 LIVE SHEETS
   // =========================================================================
   function renderTabTank(host, ctxApi) {
     const st = S();
