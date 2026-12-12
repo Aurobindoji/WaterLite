@@ -61,7 +61,28 @@ const splitNode = Layout.splitPipe(roadNet, roadNet.links[0].id, false);
 assert(splitNode && splitNode.id, 'Split pipe inserts intermediate node');
 const renum = Layout.autoRenumberFromSources(roadNet, false);
 assert(renum.renumberedNodes >= 5, 'BFS Auto-Renumber from OHT works');
-console.log(`  [PASS] Test 2: Roads->Layout (${built.nodeCount}N/${built.linkCount}L, ${built.totalKm}km), Split & BFS Renumber`);
+// Regression: Bent polyline T-snap MUST project onto l.vertices (not straight chord!) & split l.vertices cleanly
+const bentNet = {
+  nodes: [
+    { id: 'A', type: 'junction', label: 'J-4154', x: 0, y: 0, elevation: 76.7, demand: 0 },
+    { id: 'B', type: 'junction', label: 'J-4155', x: 100, y: 100, elevation: 76.5, demand: 0 },
+    { id: 'ISO', type: 'junction', label: 'J-105', x: 65, y: 30, elevation: 76.7, demand: 0 }
+  ],
+  links: [
+    { id: 'P4273', type: 'pipe', label: 'P-4273', from: 'A', to: 'B', length: 200, diameter: 110, roughness: 145, status: 'open', vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] }
+  ],
+  barriers: [], crossings: []
+};
+const ajBent = Layout.autoJoinPipes(bentNet, { maxDistM: 40, allowTSnap: true, respectBarriers: false });
+assert.strictEqual(ajBent.tNodes.length, 1, 'Bent polyline T-snap inserts 1 T-node');
+const tn = ajBent.tNodes[0];
+assert(Math.abs(tn.y) < 0.2 || Math.abs(tn.x - 100) < 0.2, `T-node MUST lie on bent polyline (got ${tn.x},${tn.y}, not chord!)`);
+const lkA = bentNet.links.find((l) => l.label === 'P-4273a');
+const lkB = bentNet.links.find((l) => l.label === 'P-4273b');
+assert(lkA && lkB && lkA.to === tn.id && lkB.from === tn.id, 'Bent pipe split cleanly at T-node');
+assert(!lkA.vertices || lkA.vertices.length <= 2, 'First split segment P-4273a has clean non-overlapping geometry');
+assert(Array.isArray(lkB.vertices) && lkB.vertices.length === 3 && Math.abs(lkB.vertices[0].x - tn.x) < 0.2, 'Second split segment P-4273b starts cleanly at T-node & keeps corner bend');
+console.log(`  [PASS] Test 2: Roads->Layout (${built.nodeCount}N/${built.linkCount}L, ${built.totalKm}km), Bent Polyline T-Snap/Split & BFS Renumber`);
 
 // Test 3: CPHEEO 6-Method Population + Ward Annex 2.7 + Annex 2.8 Warning + 6-Curve SVG + 3 Load Allocators
 const wards = Population.autoClassifyWardsByDensity(State.defaultWards());

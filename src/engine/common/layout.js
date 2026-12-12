@@ -181,6 +181,56 @@
   /**
    * Auto-Join Nearby Disconnected Pipe Ends (default 50 m — customizable, barrier-aware + T-snap)
    */
+  function getLinkPolyline(l, nodeMap) {
+    const u = nodeMap.get(l.from), v = nodeMap.get(l.to);
+    if (!u || !v) return [];
+    if (!Array.isArray(l.vertices) || l.vertices.length < 2) {
+      return [{ x: u.x, y: u.y }, { x: v.x, y: v.y }];
+    }
+    const pts = l.vertices.map((p) => ({ x: p.x, y: p.y }));
+    const dForward = Spatial.dist2D(pts[0].x, pts[0].y, u.x, u.y) + Spatial.dist2D(pts[pts.length - 1].x, pts[pts.length - 1].y, v.x, v.y);
+    const dReverse = Spatial.dist2D(pts[0].x, pts[0].y, v.x, v.y) + Spatial.dist2D(pts[pts.length - 1].x, pts[pts.length - 1].y, u.x, u.y);
+    if (dReverse < dForward) pts.reverse();
+    return pts;
+  }
+
+  function projectPointToPolyline(px, py, pts) {
+    let bestDist = Infinity, bestX = px, bestY = py, bestSeg = 0, bestAlong = 0;
+    let totalLen = 0;
+    for (let s = 0; s < pts.length - 1; s++) {
+      const a = pts[s], b = pts[s + 1];
+      const segLen = Spatial.dist2D(a.x, a.y, b.x, b.y);
+      const pr = Spatial.projectPointToSeg(px, py, a.x, a.y, b.x, b.y);
+      if (pr.dist < bestDist) {
+        bestDist = pr.dist;
+        bestX = pr.x;
+        bestY = pr.y;
+        bestSeg = s;
+        bestAlong = totalLen + pr.t * segLen;
+      }
+      totalLen += segLen;
+    }
+    const arcFrac = totalLen > 1e-6 ? bestAlong / totalLen : 0.5;
+    return { x: bestX, y: bestY, dist: bestDist, segIdx: bestSeg, arcFrac, totalLen, distAlong: bestAlong };
+  }
+
+  function splitPolylineAt(pts, segIdx, sx, sy) {
+    const splitPt = { x: Number(sx.toFixed(2)), y: Number(sy.toFixed(2)) };
+    const clean = (arr) => {
+      const out = [];
+      for (let i = 0; i < arr.length; i++) {
+        const p = arr[i];
+        if (!out.length || Spatial.dist2D(out[out.length - 1].x, out[out.length - 1].y, p.x, p.y) > 0.05) {
+          out.push({ x: Number(p.x.toFixed(2)), y: Number(p.y.toFixed(2)) });
+        }
+      }
+      return out.length > 2 ? out : undefined;
+    };
+    const raw1 = pts.slice(0, segIdx + 1).concat([splitPt]);
+    const raw2 = [splitPt].concat(pts.slice(segIdx + 1));
+    return { verts1: clean(raw1), verts2: clean(raw2) };
+  }
+
   function autoJoinPipes(network, opts) {
     const o = opts || {};
     const maxDistM = Math.max(1, num(o.maxDistM, 50));
@@ -218,12 +268,19 @@
     if (allowTSnap) {
       for (let k = 0; k < links.length; k++) {
         const l = links[k];
-        const u = nodeMap.get(l.from), v = nodeMap.get(l.to);
-        if (!u || !v) continue;
-        const x0 = Math.floor(Math.min(u.x, v.x) / cellSz);
-        const x1 = Math.floor(Math.max(u.x, v.x) / cellSz);
-        const y0 = Math.floor(Math.min(u.y, v.y) / cellSz);
-        const y1 = Math.floor(Math.max(u.y, v.y) / cellSz);
+        const pts = getLinkPolyline(l, nodeMap);
+        if (pts.length < 2) continue;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let p = 0; p < pts.length; p++) {
+          if (pts[p].x < minX) minX = pts[p].x;
+          if (pts[p].x > maxX) maxX = pts[p].x;
+          if (pts[p].y < minY) minY = pts[p].y;
+          if (pts[p].y > maxY) maxY = pts[p].y;
+        }
+        const x0 = Math.floor(minX / cellSz);
+        const x1 = Math.floor(maxX / cellSz);
+        const y0 = Math.floor(minY / cellSz);
+        const y1 = Math.floor(maxY / cellSz);
         if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) {
           globalLinks.push(k);
         } else {
@@ -271,15 +328,15 @@
           seenTLink.add(k);
           const l = links[k];
           if (l.from === a.id || l.to === a.id) return;
-          const u = nodeMap.get(l.from), v = nodeMap.get(l.to);
-          if (!u || !v) return;
-          const pr = Spatial.projectPointToSeg(a.x, a.y, u.x, u.y, v.x, v.y);
-          if (pr.t > 0.08 && pr.t < 0.92 && pr.dist <= maxDistM && pr.dist > 0.5) {
+          const pts = getLinkPolyline(l, nodeMap);
+          if (pts.length < 2) return;
+          const pr = projectPointToPolyline(a.x, a.y, pts);
+          if (pr.arcFrac > 0.05 && pr.arcFrac < 0.95 && pr.dist <= maxDistM && pr.dist > 0.5) {
             if (respectBarriers && crossesBarrier(network.barriers, network.crossings, a.x, a.y, pr.x, pr.y)) {
               skippedByBarrier++;
               return;
             }
-            candidates.push({ kind: 'tsnap', from: a, link: l, x: pr.x, y: pr.y, dist: pr.dist });
+            candidates.push({ kind: 'tsnap', from: a, link: l, x: pr.x, y: pr.y, dist: pr.dist, segIdx: pr.segIdx, arcFrac: pr.arcFrac });
           }
         };
         for (let g = 0; g < globalLinks.length; g++) checkLinkIdx(globalLinks[g]);
@@ -327,7 +384,7 @@
         const tNode = {
           id: tId, type: 'junction', label: `TJ-${addedNodes.length + 1}`,
           x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)),
-          elevation: Number(((num(u.elevation, 100) + num(v.elevation, 100)) * 0.5).toFixed(2)),
+          elevation: Number((num(u.elevation, 100) + (num(v.elevation, 100) - num(u.elevation, 100)) * (c.arcFrac ?? 0.5)).toFixed(2)),
           demand: 0
         };
         addedNodes.push(tNode);
@@ -335,7 +392,8 @@
           id: `AJT_${Date.now()}_${i}`, type: 'pipe', label: `AJ-${addedLinks.length + 1}`,
           from: c.from.id, to: tId, length: Math.max(1, Number(c.dist.toFixed(1))),
           diameter: c.link.diameter || 110, roughness: c.link.roughness || 145, manningN: 0.013,
-          material: c.link.material || 'HDPE', status: 'open', _splitTarget: c.link.id, _tNode: tNode
+          material: c.link.material || 'HDPE', status: 'open',
+          _splitTarget: c.link.id, _tNode: tNode, _segIdx: c.segIdx, _arcFrac: c.arcFrac
         });
       }
     }
@@ -347,16 +405,27 @@
           const origIdx = network.links.findIndex((x) => x.id === l._splitTarget);
           if (origIdx >= 0) {
             const orig = network.links[origIdx];
-            const a = nodeMap.get(orig.from), b = nodeMap.get(orig.to);
-            const d1 = Math.max(1, Spatial.dist2D(a.x, a.y, l._tNode.x, l._tNode.y));
-            const d2 = Math.max(1, Spatial.dist2D(l._tNode.x, l._tNode.y, b.x, b.y));
-            const frac = d1 / (d1 + d2);
-            const l1 = Object.assign({}, orig, { id: `${orig.id}_a`, label: `${orig.label}a`, to: l._tNode.id, length: Number((orig.length * frac).toFixed(1)) });
-            const l2 = Object.assign({}, orig, { id: `${orig.id}_b`, label: `${orig.label}b`, from: l._tNode.id, length: Number((orig.length * (1 - frac)).toFixed(1)) });
+            const pts = getLinkPolyline(orig, nodeMap);
+            const pr = pts.length >= 2 ? projectPointToPolyline(l._tNode.x, l._tNode.y, pts) : null;
+            const frac = Math.max(0.05, Math.min(0.95, l._arcFrac != null ? l._arcFrac : (pr ? pr.arcFrac : 0.5)));
+            const segIdx = l._segIdx != null ? l._segIdx : (pr ? pr.segIdx : 0);
+            const sp = pts.length >= 2 ? splitPolylineAt(pts, segIdx, l._tNode.x, l._tNode.y) : { verts1: undefined, verts2: undefined };
+            const l1 = Object.assign({}, orig, {
+              id: `${orig.id}_a`, label: `${orig.label}a`, to: l._tNode.id,
+              length: Math.max(1, Number((orig.length * frac).toFixed(1))),
+              vertices: sp.verts1
+            });
+            const l2 = Object.assign({}, orig, {
+              id: `${orig.id}_b`, label: `${orig.label}b`, from: l._tNode.id,
+              length: Math.max(1, Number((orig.length * (1 - frac)).toFixed(1))),
+              vertices: sp.verts2
+            });
             network.links.splice(origIdx, 1, l1, l2);
           }
           delete l._splitTarget;
           delete l._tNode;
+          delete l._segIdx;
+          delete l._arcFrac;
         }
         network.links.push(l);
       });
@@ -496,6 +565,22 @@
     network.links = network.links.filter((l) => nodeMap.has(l.from) && nodeMap.has(l.to) && l.from !== l.to);
     fixed += beforeLinks - network.links.length;
 
+    // Repair any detached polyline vertices so l.vertices endpoints ALWAYS anchor to fromNode / toNode
+    network.links.forEach((l) => {
+      if (!Array.isArray(l.vertices) || l.vertices.length < 2) return;
+      const u = nodeMap.get(l.from), v = nodeMap.get(l.to);
+      if (!u || !v) return;
+      const pts = getLinkPolyline(l, nodeMap);
+      const d0 = Spatial.dist2D(pts[0].x, pts[0].y, u.x, u.y);
+      const d1 = Spatial.dist2D(pts[pts.length - 1].x, pts[pts.length - 1].y, v.x, v.y);
+      if (d0 > 1.0 || d1 > 1.0) {
+        pts[0] = { x: u.x, y: u.y };
+        pts[pts.length - 1] = { x: v.x, y: v.y };
+        l.vertices = pts;
+        fixed++;
+      }
+    });
+
     // Interpolate missing GLs from neighbors or spots
     const validNodes = network.nodes.filter((n) => Number.isFinite(Number(n.elevation)));
     const glSpots = (network.spots || []).concat(validNodes.map((n) => ({ x: n.x, y: n.y, gl: n.elevation })));
@@ -563,38 +648,69 @@
   // Merge two nodes (keep A, redirect all B links to A, delete B)
   function mergeNodes(network, keepId, removeId) {
     if (!keepId || !removeId || keepId === removeId) return false;
+    const nodeMap = new Map((network.nodes || []).map((n) => [n.id, n]));
+    const keepNd = nodeMap.get(keepId);
     network.links.forEach((l) => {
-      if (l.from === removeId) l.from = keepId;
-      if (l.to === removeId) l.to = keepId;
+      const movedFrom = l.from === removeId;
+      const movedTo = l.to === removeId;
+      if (movedFrom || movedTo) {
+        if (Array.isArray(l.vertices) && l.vertices.length >= 2 && keepNd) {
+          const pts = getLinkPolyline(l, nodeMap);
+          if (movedFrom) pts[0] = { x: keepNd.x, y: keepNd.y };
+          if (movedTo) pts[pts.length - 1] = { x: keepNd.x, y: keepNd.y };
+          l.vertices = pts.length > 2 ? pts : undefined;
+        }
+        if (movedFrom) l.from = keepId;
+        if (movedTo) l.to = keepId;
+      }
     });
     network.links = network.links.filter((l) => l.from !== l.to);
     network.nodes = network.nodes.filter((n) => n.id !== removeId);
     return true;
   }
 
-  // Split a pipe at its midpoint with a new junction/manhole
+  // Split a pipe at its exact arc-length midpoint (preserving curved/bent polyline vertices!)
   function splitPipe(network, linkId, isSewer) {
     const idx = network.links.findIndex((l) => l.id === linkId);
     if (idx < 0) return null;
     const l = network.links[idx];
-    const a = network.nodes.find((n) => n.id === l.from);
-    const b = network.nodes.find((n) => n.id === l.to);
+    const nodeMap = new Map((network.nodes || []).map((n) => [n.id, n]));
+    const a = nodeMap.get(l.from);
+    const b = nodeMap.get(l.to);
     if (!a || !b) return null;
+
+    const pts = getLinkPolyline(l, nodeMap);
+    let totalL = 0;
+    for (let s = 0; s < pts.length - 1; s++) totalL += Spatial.dist2D(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y);
+    let target = totalL * 0.5, acc = 0, midX = (a.x + b.x) * 0.5, midY = (a.y + b.y) * 0.5, splitSeg = 0;
+    for (let s = 0; s < pts.length - 1; s++) {
+      const segL = Spatial.dist2D(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y);
+      if (acc + segL >= target || s === pts.length - 2) {
+        const f = segL > 1e-6 ? Math.max(0, Math.min(1, (target - acc) / segL)) : 0.5;
+        midX = pts[s].x + (pts[s + 1].x - pts[s].x) * f;
+        midY = pts[s].y + (pts[s + 1].y - pts[s].y) * f;
+        splitSeg = s;
+        break;
+      }
+      acc += segL;
+    }
+
     const midId = `N_${Date.now()}`;
     const midNode = {
       id: midId,
       type: 'junction',
       label: `${isSewer ? 'MH-' : 'J-'}${network.nodes.length + 1}`,
-      x: Number(((a.x + b.x) * 0.5).toFixed(2)),
-      y: Number(((a.y + b.y) * 0.5).toFixed(2)),
+      x: Number(midX.toFixed(2)),
+      y: Number(midY.toFixed(2)),
       elevation: Number(((num(a.elevation, 100) + num(b.elevation, 100)) * 0.5).toFixed(2)),
       il: isSewer ? Number((((a.il ?? (a.elevation - 1)) + (b.il ?? (b.elevation - 1))) * 0.5).toFixed(2)) : undefined,
       demand: 0
     };
     network.nodes.push(midNode);
     const halfL = Math.max(1, Number((num(l.length, 50) * 0.5).toFixed(1)));
-    const l1 = Object.assign({}, l, { id: `${l.id}_1`, label: `${l.label}a`, to: midId, length: halfL, vertices: undefined });
-    const l2 = Object.assign({}, l, { id: `${l.id}_2`, label: `${l.label}b`, from: midId, length: halfL, vertices: undefined });
+    const sp = splitPolylineAt(pts, splitSeg, midX, midY);
+    const l1 = Object.assign({}, l, { id: `${l.id}_1`, label: `${l.label}a`, to: midId, length: halfL, vertices: sp.verts1 });
+    const l2 = Object.assign({}, l, { id: `${l.id}_2`, label: `${l.label}b`, from: midId, length: halfL, vertices: sp.verts2 });
     network.links.splice(idx, 1, l1, l2);
     return midNode;
   }
