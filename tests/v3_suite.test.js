@@ -135,16 +135,26 @@ assert.strictEqual(izBbsXlsx[0], 0x50);
 assert.strictEqual(izBbsXlsx[1], 0x4b);
 console.log(`  [PASS] Test 7: Intze OHT 4-Sheet Suite (750 KL @ 18m: Ø${iz.geometry.D}m, ${iz.totals.totalConcM3} m³ RCC, ${iz.totals.totalSteelMT} MT Steel)`);
 
-// Test 8: UPJN Water DPR 8-Sheet Live-Formula XLSX + SOR Rate XLSX
+// Test 8: Authentic UPJN / AMRUT 2.0 Water DPR 9-Sheet Live-Formula XLSX + SOR Rate XLSX
 const wDpr = WaterDpr.computeWaterDpr(wNet, pf, wz, State.defaultSor(), 'Zone-3 Water DPR');
 const wXlsx = WaterDpr.buildWaterDprXlsx(wDpr);
 assert.strictEqual(wXlsx[0], 0x50);
 assert.strictEqual(wXlsx[1], 0x4b);
 const wStr = Buffer.from(wXlsx).toString('utf8');
-assert(wStr.includes('Abstract_Summary') && wStr.includes('R_SOR_Rates') && wStr.includes('<f>SUM('), '8-sheet live-formula Water DPR valid');
+assert(
+  wStr.includes('Form_J_Salient') &&
+  wStr.includes('Abstract_Summary') &&
+  wStr.includes('D2_Valves_Road_FHTC') &&
+  wStr.includes('OM_5Yr_Economics') &&
+  wStr.includes('R_SOR_Rates') &&
+  wStr.includes('<f>SUM(') &&
+  wStr.includes('MIN(E10,2500)') &&
+  wStr.includes('ROUND(D9*1.05,2)'),
+  '9-sheet UPJN Form-J live-formula Water DPR valid'
+);
 const sorXlsx = WaterDpr.exportSorRatesXlsx(State.defaultSor(), wDpr.usedDias);
 assert.strictEqual(sorXlsx[0], 0x50);
-console.log(`  [PASS] Test 8: Water DPR 8-Sheet Live-Formula .xlsx (₹${wDpr.costs.grandTotalCrores} Cr, ${wXlsx.length} bytes) + SOR Manager`);
+console.log(`  [PASS] Test 8: UPJN Water DPR 9-Sheet Live-Formula .xlsx (Cap ₹${wDpr.costs.capitalCrores} + O&M ₹${wDpr.costs.om5YrCrores} = ₹${wDpr.costs.grandTotalCrores} Cr, ${wXlsx.length} bytes) + SOR Manager`);
 
 // Test 9: Gravity Sewer Multi-Option Zoning + Full CPHEEO Sewer Auto-Designer + Earthwork Bands + Sewer DPR XLSX
 const sNet = Samples.getSample('sewer_trunk');

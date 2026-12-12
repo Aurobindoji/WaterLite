@@ -761,24 +761,34 @@
     const raftPaperW = (g.raftWidthM * 1000) / scRaft;
     const raftX0 = 445 - raftPaperW / 2;
     const VR = new CadView(sh, raftX0, 490, scRaft, Ri, s.raftBot);
-    // Raft outline + PCC + column stub
+    // Raft outline + PCC + column stub (with zig-zag break at top)
     VR.poly(raftPoly(des, s, 1), 'OUTLINE', true);
     VR.rect(Ri, s.raftBot - 0.1, Ro, s.raftBot, 'THIN');
-    VR.rect(s.r0 - colR, s.raftBot + s.tRaft, s.r0 + colR, s.raftBot + s.tRaft + 1.6, 'OUTLINE');
-    // Red Rebar: bottom radial with U-hooks at edges, top sloping mesh, foundation ring beam bars + stirrup
+    VR.line([s.r0 - colR, s.raftBot + s.tRaft], [s.r0 - colR, s.raftBot + s.tRaft + 1.6], 'OUTLINE');
+    VR.line([s.r0 + colR, s.raftBot + s.tRaft], [s.r0 + colR, s.raftBot + s.tRaft + 1.6], 'OUTLINE');
+    sh.breakLine(VR.p(s.r0 - colR - 0.08, s.raftBot + s.tRaft + 1.6), VR.p(s.r0 + colR + 0.08, s.raftBot + s.tRaft + 1.6), 'THIN', 1.1);
+    // Red Rebar: bottom radial with U-hooks at edges, top sloping mesh, foundation ring beam bars + stirrup + column L-hooks
     VR.poly([[Ri + 0.06, s.raftBot + s.teRaft - 0.05], [Ri + 0.06, s.raftBot + 0.07], [Ro - 0.06, s.raftBot + 0.07], [Ro - 0.06, s.raftBot + s.teRaft - 0.05]], 'REBAR');
     VR.line([Ri + 0.06, s.raftBot + s.teRaft - 0.05], [s.r0 - s.bF / 2, s.raftBot + s.tRaft - 0.06], 'REBAR2');
     VR.line([s.r0 + s.bF / 2, s.raftBot + s.tRaft - 0.06], [Ro - 0.06, s.raftBot + s.teRaft - 0.05], 'REBAR2');
-    VR.rect(s.r0 - s.bF / 2 + 0.07, s.raftBot + 0.10, s.r0 + s.bF / 2 - 0.07, s.raftBot + s.tRaft - 0.08, 'REBAR2');
-    VR.line([s.r0 - colR + 0.05, s.raftBot + 0.10], [s.r0 - colR + 0.05, s.raftBot + s.tRaft + 1.55], 'REBAR');
-    VR.line([s.r0 + colR - 0.05, s.raftBot + 0.10], [s.r0 + colR - 0.05, s.raftBot + s.tRaft + 1.55], 'REBAR');
+    VR.rect(s.r0 - s.bF / 2 + 0.07, s.raftBot + 0.11, s.r0 + s.bF / 2 - 0.07, s.raftBot + s.tRaft - 0.08, 'REBAR2');
+    VR.poly([[s.r0 - colR - 0.22, s.raftBot + 0.11], [s.r0 - colR + 0.05, s.raftBot + 0.11], [s.r0 - colR + 0.05, s.raftBot + s.tRaft + 1.55]], 'REBAR');
+    VR.poly([[s.r0 + colR + 0.22, s.raftBot + 0.11], [s.r0 + colR - 0.05, s.raftBot + 0.11], [s.r0 + colR - 0.05, s.raftBot + s.tRaft + 1.55]], 'REBAR');
     for (let k = 1; k <= 6; k++) VR.line([s.r0 - colR + 0.04, s.raftBot + s.tRaft + k * 0.12], [s.r0 + colR - 0.04, s.raftBot + s.tRaft + k * 0.12], 'REBAR2');
-    // Hoop dots along bottom
-    for (let x = Ri + 0.25; x < Ro - 0.2; x += Math.max(0.28, g.raftWidthM / 18)) VR.dot([x, s.raftBot + 0.12], 0.36);
-    for (let i = 0; i < 4; i++) {
-      const bx = s.r0 - s.bF / 2 + 0.10 + (i * (s.bF - 0.20)) / 3;
-      VR.dot([bx, s.raftBot + 0.14], 0.45);
-      VR.dot([bx, s.raftBot + s.tRaft - 0.12], 0.45);
+    // Hoop dots along bottom (skip ring-beam core so dots never collide with beam/column bars!)
+    for (let x = Ri + 0.25; x < Ro - 0.2; x += Math.max(0.28, g.raftWidthM / 18)) {
+      if (Math.abs(x - s.r0) < s.bF / 2 + 0.10) continue;
+      VR.dot([x, s.raftBot + 0.12], 0.36);
+    }
+    const nFbTopDots = Math.min(5, Math.max(3, f.ringBeam.topBars.nos));
+    const nFbBotDots = Math.min(6, Math.max(4, f.ringBeam.botBars.nos));
+    for (let i = 0; i < nFbTopDots; i++) {
+      const bx = s.r0 - s.bF / 2 + 0.11 + (i * (s.bF - 0.22)) / Math.max(1, nFbTopDots - 1);
+      VR.dot([bx, s.raftBot + s.tRaft - 0.13], 0.42);
+    }
+    for (let i = 0; i < nFbBotDots; i++) {
+      const bx = s.r0 - s.bF / 2 + 0.11 + (i * (s.bF - 0.22)) / Math.max(1, nFbBotDots - 1);
+      VR.dot([bx, s.raftBot + 0.165], 0.42);
     }
     const ryDim = VR.p(Ri, s.raftBot)[1] - 8;
     sh.dimH(VR.p(Ri, 0)[0], VR.p(s.r0 - s.bF / 2, 0)[0], ryDim, `IN ${Math.round(g.innerProjM * 1000)}`, VR.p(Ri, s.raftBot)[1], 1.6, true);
@@ -833,9 +843,18 @@
     const VFB = new CadView(sh, 360, 175, scFB, -colR * 2, 0);
     const spanFB = g.Lb_cc;
     const hFB = s.dF;
-    VFB.rect(-colR * 2, 0, spanFB + colR * 2, hFB, 'OUTLINE');
-    VFB.rect(-colR, hFB, colR, hFB + 1.6, 'OUTLINE');
-    VFB.rect(spanFB - colR, hFB, spanFB + colR, hFB + 1.6, 'OUTLINE');
+    VFB.line([-colR * 2, 0], [spanFB + colR * 2, 0], 'OUTLINE');
+    VFB.line([-colR * 2, hFB], [-colR, hFB], 'OUTLINE');
+    VFB.line([colR, hFB], [spanFB - colR, hFB], 'OUTLINE');
+    VFB.line([spanFB + colR, hFB], [spanFB + colR * 2, hFB], 'OUTLINE');
+    VFB.line([-colR, hFB], [-colR, hFB + 1.6], 'OUTLINE');
+    VFB.line([colR, hFB], [colR, hFB + 1.6], 'OUTLINE');
+    VFB.line([spanFB - colR, hFB], [spanFB - colR, hFB + 1.6], 'OUTLINE');
+    VFB.line([spanFB + colR, hFB], [spanFB + colR, hFB + 1.6], 'OUTLINE');
+    sh.breakLine(VFB.p(-colR * 2, -0.06), VFB.p(-colR * 2, hFB + 0.06), 'THIN', 1.1);
+    sh.breakLine(VFB.p(spanFB + colR * 2, -0.06), VFB.p(spanFB + colR * 2, hFB + 0.06), 'THIN', 1.1);
+    sh.breakLine(VFB.p(-colR - 0.08, hFB + 1.6), VFB.p(colR + 0.08, hFB + 1.6), 'THIN', 1.1);
+    sh.breakLine(VFB.p(spanFB - colR - 0.08, hFB + 1.6), VFB.p(spanFB + colR + 0.08, hFB + 1.6), 'THIN', 1.1);
     // Main top & bottom bars
     VFB.line([-colR * 1.9, hFB - 0.08], [spanFB + colR * 1.9, hFB - 0.08], 'REBAR');
     VFB.line([-colR * 1.9, 0.08], [spanFB + colR * 1.9, 0.08], 'REBAR');
@@ -847,13 +866,14 @@
       const sx = colR + 0.08 + ((spanFB - 2 * colR - 0.16) * i) / 19;
       VFB.line([sx, 0.08], [sx, hFB - 0.08], 'REBAR2');
     }
-    // Column vertical bars + confining rings
+    // Column vertical bars with compact 10D anchorage hooks cleanly above bottom beam bar + confining rings
     [0, spanFB].forEach((cx) => {
-      VFB.line([cx - colR + 0.06, 0.08], [cx - colR + 0.06, hFB + 1.55], 'REBAR');
-      VFB.line([cx + colR - 0.06, 0.08], [cx + colR - 0.06, hFB + 1.55], 'REBAR');
+      VFB.poly([[cx - colR - 0.18, 0.14], [cx - colR + 0.06, 0.14], [cx - colR + 0.06, hFB + 1.55]], 'REBAR');
+      VFB.poly([[cx + colR + 0.18, 0.14], [cx + colR - 0.06, 0.14], [cx + colR - 0.06, hFB + 1.55]], 'REBAR');
       for (let k = 1; k <= 7; k++) VFB.line([cx - colR + 0.05, hFB + k * 0.10], [cx + colR - 0.05, hFB + k * 0.10], 'REBAR2');
     });
-    sh.leader(VFB.p(spanFB * 0.5, hFB - 0.08), [VFB.p(spanFB * 0.5, hFB)[0] + 10, VFB.p(0, hFB)[1] + 24], `${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia} TOP (OVERLAP NEAR SUPPORT ONLY)`, 1.6, true);
+    // Route Top Bar leader cleanly ABOVE column tops so text never touches the right column!
+    sh.leader(VFB.p(spanFB * 0.48, hFB - 0.08), [VFB.p(spanFB * 0.48, 0)[0] + 4, VFB.p(0, hFB + 1.6)[1] + 6], `${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia} TOP (OVERLAP NEAR SUPPORT ONLY)`, 1.6, true);
     sh.leader(VFB.p(spanFB * 0.5, 0.08), [VFB.p(spanFB * 0.5, 0)[0] + 10, VFB.p(0, 0)[1] - 12], `${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia} BOT (OVERLAP NEAR MIDSPAN ONLY) • 2L-Ø12 (6+8+6)`, 1.6, true);
     sh.dimH(VFB.p(0, 0)[0], VFB.p(spanFB, 0)[0], VFB.p(0, 0)[1] - 6, `C/C ${Math.round(spanFB * 1000)}`, VFB.p(0, 0)[1], 1.6, true);
     sh.heading('PART L-SECTION OF FOUNDATION RING BEAM', [442, 146], 2.3, `SCALE 1:${scFB}`);
@@ -864,9 +884,16 @@
     const scBr = fitScale(g.Lb_cc + colR * 4, 2.2, 150, 78);
     const VBR = new CadView(sh, 646, 472, scBr, -colR * 2, 0);
     const bDm = g.braceD / 1000;
-    VBR.rect(-colR * 2, 0, spanFB + colR * 2, bDm, 'OUTLINE');
-    VBR.rect(-colR, -0.8, colR, bDm + 0.8, 'OUTLINE');
-    VBR.rect(spanFB - colR, -0.8, spanFB + colR, bDm + 0.8, 'OUTLINE');
+    VBR.line([-colR * 2, 0], [spanFB + colR * 2, 0], 'OUTLINE');
+    VBR.line([-colR * 2, bDm], [spanFB + colR * 2, bDm], 'OUTLINE');
+    [0, spanFB].forEach((cx) => {
+      VBR.line([cx - colR, -0.8], [cx - colR, bDm + 0.8], 'OUTLINE');
+      VBR.line([cx + colR, -0.8], [cx + colR, bDm + 0.8], 'OUTLINE');
+      sh.breakLine(VBR.p(cx - colR - 0.08, bDm + 0.8), VBR.p(cx + colR + 0.08, bDm + 0.8), 'THIN', 1.1);
+      sh.breakLine(VBR.p(cx - colR - 0.08, -0.8), VBR.p(cx + colR + 0.08, -0.8), 'THIN', 1.1);
+    });
+    sh.breakLine(VBR.p(-colR * 2, -0.06), VBR.p(-colR * 2, bDm + 0.06), 'THIN', 1.1);
+    sh.breakLine(VBR.p(spanFB + colR * 2, -0.06), VBR.p(spanFB + colR * 2, bDm + 0.06), 'THIN', 1.1);
     VBR.line([-colR * 1.9, bDm - 0.05], [spanFB + colR * 1.9, bDm - 0.05], 'REBAR');
     VBR.line([-colR * 1.9, 0.05], [spanFB + colR * 1.9, 0.05], 'REBAR');
     for (let i = 0; i < 20; i++) {
@@ -889,7 +916,7 @@
     const VBX = new CadView(sh, 668, 338, 15, 0, 0);
     const bWm = g.braceW / 1000;
     VBX.rect(0, 0, bWm, bDm, 'OUTLINE');
-    VBX.rect(0.04, 0.04, bWm - 0.04, bDm - 0.04, 'REBAR2');
+    sh.stirrup135(VBX.p(0.04, 0.04)[0], VBX.p(0, 0.04)[1], VBX.p(bWm - 0.04, 0)[0], VBX.p(0, bDm - 0.04)[1], 'REBAR2');
     for (let i = 0; i < Math.min(4, st.brace.bars.nos); i++) {
       const bx = 0.05 + (i * (bWm - 0.10)) / Math.max(1, Math.min(4, st.brace.bars.nos) - 1);
       VBX.dot([bx, 0.05], 0.52);
@@ -1115,9 +1142,9 @@
     // Wall thickness dims (200 top & 200 at taper bend — label cleanly OUTSIDE wall to the left!)
     const drawWallThickDim = (zPos) => {
       const xL = VC.p(s.xOuterWall, 0)[0], xR = VC.p(s.R, 0)[0], yP = VC.p(0, zPos)[1];
-      sh.line([xL - 6.5, yP], [xR + 1.2, yP], 'DIM');
+      sh.line([xL - 8.8, yP], [xR + 1.2, yP], 'DIM');
       [xL, xR].forEach((x) => sh.line([x - 0.65, yP - 0.65], [x + 0.65, yP + 0.65], 'DIM'));
-      sh.text(`${g.tWallTop}`, [xL - 1.4, yP + 0.9], 1.3, 'BR', 'DIM');
+      sh.text(`${g.tWallTop}`, [xL - 3.0, yP + 1.0], 1.3, 'BR', 'DIM');
     };
     drawWallThickDim(s.wallTop - 0.40);
     drawWallThickDim(s.zTaper);
@@ -1474,9 +1501,9 @@
     VL.poly([[-0.30, 0.05], [-0.30, 0], [-0.25, 0], [-0.25, 0.008], [-0.292, 0.008], [-0.292, 0.05]], 'OUTLINE', true, GREY);
     VL.poly([[0.30, 0.05], [0.30, 0], [0.25, 0], [0.25, 0.008], [0.292, 0.008], [0.292, 0.05]], 'OUTLINE', true, GREY);
     VL.rect(-0.292, 0.014, 0.292, 0.034, 'OUTLINE');
-    sh.dimH(VL.p(-0.30, 0)[0], VL.p(0.30, 0)[0], VL.p(0, 0)[1] - 7.5, '600', VL.p(-0.30, 0)[1], 1.45, true);
+    sh.dimH(VL.p(-0.30, 0)[0], VL.p(0.30, 0)[0], VL.p(0, 0)[1] - 9.5, '600', VL.p(-0.30, 0)[1], 1.45, true);
     sh.leader(VL.p(-0.18, 0.034), [428, 78], 'Ø20 M.S. BARS @ 250 C/C', 1.4, true, 0.25);
-    sh.leader(VL.p(-0.27, 0.00), [426, 54], 'ISA 50x50x6', 1.4, true, 0.25);
+    sh.leader(VL.p(-0.27, 0.00), [424, 57.6], 'ISA 50x50x6', 1.4, true, 0.25);
     sh.heading('STEEL LADDER', [444, 24], 1.9, 'SCALE 1:10');
 
     // ---------------------------------------------------------------------
@@ -1985,8 +2012,14 @@
         V.poly(arcPts(-7.5, 0, 10.4, -0.28, 0.28, 24), 'THIN');
       }
       if (showRoofCut) {
-        sh.text('14', [V.p(tieL - fw - 0.6, 0)[0], V.p(0, 0)[1]], 1.8, 'MR', 'DIM', 0, true);
-        sh.text('14', [V.p(tieL + fw + 0.6, 0)[0], V.p(0, 0)[1]], 1.8, 'ML', 'DIM', 0, true);
+        // Horizontal Section 14-14 cut line with crisp SOLID arrows clear of wall arc & vertical dim
+        const xCutL = V.p(1.4, 0)[0], xCutR = V.p(tieL + fw + 0.35, 0)[0], yCut = V.p(0, 0)[1];
+        sh.line([xCutL, yCut], [xCutR, yCut], 'CENTER');
+        [xCutL, xCutR].forEach((xc) => {
+          sh.line([xc, yCut], [xc, yCut + 3.2], 'OUTLINE');
+          sh.poly([[xc, yCut + 3.6], [xc - 0.85, yCut + 1.8], [xc + 0.85, yCut + 1.8]], 'OUTLINE', true, '#0f172a');
+          sh.text('14', [xc, yCut + 4.8], 1.75, 'BC', 'DIM', 0, true);
+        });
       }
       sh.dimH(V.p(0, 0)[0], V.p(tieL, 0)[0], V.p(0, -sp / 2 - fw)[1] - 5, `${Math.round(tieL * 1000)}`, null, 1.5, true);
       sh.dimV(V.p(0, -sp / 2)[1], V.p(0, sp / 2)[1], V.p(tieL + fw, 0)[0] + 6, `${Math.round(sp * 1000)}`, null, 1.5);
@@ -2022,7 +2055,7 @@
     VF.line([0.95, riM + 0.90], [topX, topZ + 0.90], 'THIN');
     VF.line([0.95, riM + 0.60], [topX, topZ + 0.60], 'THIN');
     VF.line([0.95, riM + 0.30], [topX, topZ + 0.30], 'THIN');
-    sh.leader(VF.p(0.95 + 6 * trM, 6 * riM - wM), [378, 456], [
+    sh.leader(VF.p(0.95 + 4 * trM, 4 * riM - wM), [278, 536], [
       `MAIN: ${sc.flightBars.nos}-Ø${sc.flightBars.dia} | DIST: Ø8 @ 200 C/C`,
       `WAIST ${g.waistMm}mm | ${nT} TREADS (${sc.treadMm}) x 12 RISERS (${sc.riserMm})`
     ], 1.55, true);
@@ -2064,7 +2097,10 @@
       const V = new CadView(sh, x0, y0, 40, 0, 0);
       const bD = 0.30;
       if (leftKind === 'col') {
-        V.rect(-0.25, -0.5, 0.25, 0.8, 'OUTLINE');
+        V.line([-0.25, -0.5], [-0.25, 0.8], 'OUTLINE');
+        V.line([0.25, -0.5], [0.25, 0.8], 'OUTLINE');
+        sh.breakLine(V.p(-0.32, 0.8), V.p(0.32, 0.8), 'THIN', 1.0);
+        sh.breakLine(V.p(-0.32, -0.5), V.p(0.32, -0.5), 'THIN', 1.0);
       } else if (leftKind === 'cone') {
         // Real 46 deg sloping conical wall / balcony support for Beam B3!
         V.poly([[-0.55, -0.55], [0.55, 0.55], [0.85, 0.55], [-0.25, -0.55]], 'OUTLINE', true);
@@ -2077,16 +2113,44 @@
         V.line([0.35, bD + 0.56], [spanM + cantM - 0.1, bD + 0.56], 'THIN');
         V.line([0.35, bD + 0.28], [spanM + cantM - 0.1, bD + 0.28], 'THIN');
       }
-      V.rect(spanM - 0.15, -0.5, spanM + 0.15, leftKind === 'roof' ? 0 : 0.8, 'OUTLINE'); // stair col
-      V.rect(leftKind === 'none' ? -cantM : 0, 0, spanM + cantM, bD, 'OUTLINE');
-      const xBarL = leftKind === 'none' ? -cantM + 0.05 : -0.15;
-      V.line([xBarL, bD - 0.04], [spanM + cantM - 0.04, bD - 0.04], 'REBAR');
-      V.line([xBarL, 0.04], [spanM + cantM - 0.04, 0.04], 'REBAR');
-      for (let x = (leftKind === 'none' ? -cantM + 0.15 : 0.25); x < spanM + cantM - 0.08; x += 0.22) V.line([x, 0.04], [x, bD - 0.04], 'REBAR2');
-      if (leftLbl) sh.text(leftLbl, [V.p(0, leftKind === 'roof' ? -0.75 : 0.9)[0], V.p(0, leftKind === 'roof' ? -0.75 : 0.9)[1]], 1.45, leftKind === 'roof' ? 'TC' : 'BC');
-      if (rightLbl) sh.text(rightLbl, [V.p(spanM, leftKind === 'roof' ? -0.60 : 0.9)[0], V.p(0, leftKind === 'roof' ? -0.60 : 0.9)[1]], 1.45, leftKind === 'roof' ? 'TC' : 'BC');
-      sh.text('3-Ø12 TOP & BOT • 2L-Ø8 @ 150 C/C', [V.p(spanM / 2, bD + (leftKind === 'roof' ? 1.05 : 0.22))[0], V.p(0, bD + (leftKind === 'roof' ? 1.05 : 0.22))[1]], 1.45, 'BC', 'REBAR');
-      sh.dimH(V.p(0, 0)[0], V.p(spanM, 0)[0], V.p(0, -0.5)[1] - 4, `${Math.round(spanM * 1000)}`, null, 1.45, true);
+      V.line([spanM - 0.15, -0.5], [spanM - 0.15, leftKind === 'roof' ? 0 : 0.8], 'OUTLINE');
+      V.line([spanM + 0.15, -0.5], [spanM + 0.15, leftKind === 'roof' ? 0 : 0.8], 'OUTLINE');
+      sh.breakLine(V.p(spanM - 0.22, -0.5), V.p(spanM + 0.22, -0.5), 'THIN', 1.0);
+      if (leftKind !== 'roof') sh.breakLine(V.p(spanM - 0.22, 0.8), V.p(spanM + 0.22, 0.8), 'THIN', 1.0);
+      if (leftKind === 'cone') {
+        // Flush beam outline meeting 46 deg cone right face (x = y + 0.30)
+        V.poly([[0.30, 0], [spanM + cantM, 0], [spanM + cantM, bD], [0.60, bD]], 'OUTLINE', false);
+        // Bars terminate cleanly INSIDE 46 deg cone cover with 45 deg anchorage bends!
+        V.poly([[0.18, 0.08], [0.36, bD - 0.04], [spanM + cantM - 0.04, bD - 0.04]], 'REBAR');
+        V.poly([[-0.06, -0.14], [0.12, 0.04], [spanM + cantM - 0.04, 0.04]], 'REBAR');
+      } else if (leftKind === 'roof') {
+        V.rect(0.25, 0, spanM + cantM, bD, 'OUTLINE');
+        // Bars terminate cleanly INSIDE Top Ring Beam (x >= 0.05) with 90 deg anchorage hooks!
+        V.poly([[0.05, bD - 0.14], [0.05, bD - 0.04], [spanM + cantM - 0.04, bD - 0.04]], 'REBAR');
+        V.poly([[0.05, 0.14], [0.05, 0.04], [spanM + cantM - 0.04, 0.04]], 'REBAR');
+      } else if (leftKind === 'col') {
+        V.rect(0, 0, spanM + cantM, bD, 'OUTLINE');
+        V.poly([[-0.18, bD - 0.14], [-0.18, bD - 0.04], [spanM + cantM - 0.04, bD - 0.04]], 'REBAR');
+        V.poly([[-0.18, 0.14], [-0.18, 0.04], [spanM + cantM - 0.04, 0.04]], 'REBAR');
+      } else {
+        V.rect(-cantM, 0, spanM + cantM, bD, 'OUTLINE');
+        V.line([-cantM + 0.05, bD - 0.04], [spanM + cantM - 0.04, bD - 0.04], 'REBAR');
+        V.line([-cantM + 0.05, 0.04], [spanM + cantM - 0.04, 0.04], 'REBAR');
+      }
+      const xStirrStart = leftKind === 'none' ? -cantM + 0.15 : leftKind === 'cone' ? 0.65 : 0.32;
+      for (let x = xStirrStart; x < spanM + cantM - 0.08; x += 0.22) V.line([x, 0.04], [x, bD - 0.04], 'REBAR2');
+      if (leftLbl) sh.text(leftLbl, [V.p(0, leftKind === 'roof' ? -0.78 : 0.92)[0], V.p(0, leftKind === 'roof' ? -0.78 : 0.92)[1]], 1.45, leftKind === 'roof' ? 'TC' : 'BC');
+      if (rightLbl) {
+        if (leftKind === 'roof') {
+          sh.text(rightLbl, [V.p(spanM + 0.24, -0.26)[0], V.p(0, -0.26)[1]], 1.45, 'ML');
+        } else {
+          sh.text(rightLbl, [V.p(spanM, 0.92)[0], V.p(0, 0.92)[1]], 1.45, 'BC');
+        }
+      }
+      const xBarLbl = leftKind === 'none' ? -0.18 : spanM / 2;
+      const yBarLbl = leftKind === 'roof' ? bD + 1.05 : leftKind === 'none' ? bD + 0.24 : bD + 0.24;
+      sh.text('3-Ø12 TOP & BOT • 2L-Ø8 @ 150 C/C', [V.p(xBarLbl, yBarLbl)[0], V.p(0, yBarLbl)[1]], 1.42, 'BC', 'REBAR');
+      sh.dimH(V.p(0, 0)[0], V.p(spanM, 0)[0], V.p(0, -0.5)[1] - 4.5, `${Math.round(spanM * 1000)}`, null, 1.45, true);
       sh.heading(title, [V.p(spanM / 2, 0)[0], y0 - 26], 1.85, 'SCALE 1:40');
     };
 
@@ -2095,11 +2159,11 @@
     drawBeamL(525, 224, 'LANDING BEAM B3 (ON CONE / BALCONY)', 'cone', 'CONE 46°', 'STAIR COL Ø300', 3.4, 1.0);
     drawBeamL(725, 224, 'LANDING BEAM B4 (STAIR COL)', 'none', '', 'STAIR COL Ø300', 0.9, 1.0);
 
-    // 4 Beam Cross-Sections (B1, B3, B4, B5) at Bottom-Right
+    // 4 Beam Cross-Sections (B1, B3, B4, B5) at Bottom-Right (with true 135° seismic stirrup hooks!)
     ['SEC B1', 'SEC B3', 'SEC B4', 'SEC B5'].forEach((lbl, idx) => {
       const bx = 515 + idx * 34, by = 110;
       sh.rect(bx, by, bx + 12, by + 16, 'OUTLINE');
-      sh.rect(bx + 1.8, by + 1.8, bx + 10.2, by + 14.2, 'REBAR2');
+      sh.stirrup135(bx + 1.8, by + 1.8, bx + 10.2, by + 14.2, 'REBAR2');
       [2.6, 6, 9.4].forEach((dx) => { sh.dot([bx + dx, by + 2.6], 0.45); sh.dot([bx + dx, by + 13.4], 0.45); });
       sh.text(lbl, [bx + 6, by - 4], 1.55, 'TC', 'TEXT', 0, true);
       sh.text('250x300', [bx + 6, by - 8], 1.35, 'TC');
@@ -2120,10 +2184,17 @@
     const VFS = new CadView(sh, 415, 118, 35, 0, 0);
     VFS.poly([[-fsM / 2, 0], [fsM / 2, 0], [fsM / 2, 0.15], [0.22, ftM], [-0.22, ftM], [-fsM / 2, 0.15]], 'OUTLINE', true);
     VFS.rect(-fsM / 2, -0.10, fsM / 2, 0, 'THIN');
-    VFS.rect(-0.15, ftM, 0.15, ftM + 1.55, 'OUTLINE');
-    VFS.line([-fsM / 2 + 0.06, 0.06], [fsM / 2 - 0.06, 0.06], 'REBAR');
-    VFS.line([-0.10, 0.06], [-0.10, ftM + 1.50], 'REBAR');
-    VFS.line([0.10, 0.06], [0.10, ftM + 1.50], 'REBAR');
+    VFS.line([-0.15, ftM], [-0.15, ftM + 1.55], 'OUTLINE');
+    VFS.line([0.15, ftM], [0.15, ftM + 1.55], 'OUTLINE');
+    sh.breakLine(VFS.p(-0.22, ftM + 1.55), VFS.p(0.22, ftM + 1.55), 'THIN', 1.0);
+    // Footing bottom mat with compact U-hooks + distribution dots + column starter L-hooks!
+    VFS.poly([[-fsM / 2 + 0.06, 0.12], [-fsM / 2 + 0.06, 0.06], [fsM / 2 - 0.06, 0.06], [fsM / 2 - 0.06, 0.12]], 'REBAR');
+    for (let dx = -fsM / 2 + 0.18; dx <= fsM / 2 - 0.17; dx += 0.22) {
+      if (Math.abs(dx) < 0.12) continue;
+      VFS.dot([dx, 0.095], 0.34);
+    }
+    VFS.poly([[-0.32, 0.10], [-0.10, 0.10], [-0.10, ftM + 1.50]], 'REBAR');
+    VFS.poly([[0.32, 0.10], [0.10, 0.10], [0.10, ftM + 1.50]], 'REBAR');
     for (let k = 1; k <= 7; k++) VFS.line([-0.11, ftM + k * 0.18], [0.11, ftM + k * 0.18], 'REBAR2');
     sh.dimV(VFS.p(0, 0)[1], VFS.p(0, ftM)[1], VFS.p(-fsM / 2, 0)[0] - 5, `${sc.stairFootThickMm}`, null, 1.5);
     sh.leader(VFS.p(0.15, ftM + 1.1), [445, 168], ['Ø300 STAIR COL', '8-Ø12 + Ø8 @ 100/190'], 1.5, true);
@@ -2155,7 +2226,7 @@
       const ym = y1 - rh / 2;
       sh.rect(x0, y1 - rh, x0 + 632, y1, 'THIN');
       sh.text(b.mark, [x0 + 4, ym], 2.3, 'ML', 'TEXT', 0, true);
-      sh.text(b.element.slice(0, 36), [x0 + 35, ym], 2.25, 'ML');
+      sh.text(b.element.slice(0, 56), [x0 + 35, ym], 2.15, 'ML');
       sh.text(b.grade || inp.tankGrade, [x0 + 202, ym], 2.2, 'MC');
       sh.text(`Ø${b.barDiaMm}`, [x0 + 240, ym], 2.3, 'MC', 'REBAR', 0, true);
       // Vector Bar Shape Icon
@@ -2168,7 +2239,7 @@
       else if (b.shape === 'cranked') sh.poly([[sx + 4, ym - 3], [sx + 14, ym - 3], [sx + 30, ym + 3], [sx + 40, ym + 3]], 'REBAR');
       else sh.line([sx + 4, ym], [sx + 40, ym], 'REBAR');
 
-      sh.text(b.detail.slice(0, 34), [x0 + 328, ym], 2.15, 'ML');
+      sh.text(b.detail.slice(0, 46), [x0 + 328, ym], 2.1, 'ML');
       sh.text(String(b.nos), [x0 + 502, ym], 2.3, 'MR');
       sh.text(b.cutLenM.toFixed(2), [x0 + 542, ym], 2.3, 'MR');
       sh.text(b.totalLenM.toFixed(1), [x0 + 585, ym], 2.3, 'MR');
@@ -2184,10 +2255,10 @@
     sh.text('CONCRETE QUANTITIES (m3):', [rx + 6, cy], 2.0, 'ML', 'TEXT', 0, true);
     cy -= 10;
     cy = sh.lines([
-      `• ${inp.tankGrade} (Container / Staging) : ${t.concM30} m3`,
-      `• ${inp.foundGrade} (Annular Raft / Stair) : ${t.concM25} m3`,
-      `• TOTAL STRUCTURAL RCC : ${t.totalConcM3} m3`,
-      `• PCC M15 (100mm Levelling) : ${t.concPcc} m3`
+      `- ${inp.tankGrade} (Container / Staging) : ${t.concM30} m3`,
+      `- ${inp.foundGrade} (Annular Raft / Stair) : ${t.concM25} m3`,
+      `- TOTAL STRUCTURAL RCC : ${t.totalConcM3} m3`,
+      `- PCC M15 (100mm Levelling) : ${t.concPcc} m3`
     ], rx + 6, cy, 1.9, 6.2);
 
     cy -= 8;
@@ -2212,15 +2283,15 @@
     sh.text('IS-CODE VERIFICATION SUMMARY:', [rx + 6, cy], 1.95, 'ML', 'DIM', 0, true);
     cy -= 9;
     sh.lines([
-      `• IS 3370 Crack Width w_cr: ${des.checks.maxWallCrackMm} mm (<=0.20)`,
-      `• IS 1893 Two-Mass Ti / Tc: ${des.staging.twoMass.Ti_full}s / ${des.staging.twoMass.Tc_full}s`,
-      `• Sloshing Wave d_max: ${des.loads.sloshingWaveM}m (FB ${des.geometry.freeboard}m)`,
-      `• Hydrodynamic Pressure: ${des.checks.hydroPct}% (<=33.3% OK)`,
-      `• Governing Lateral Shear: ${des.loads.governingShearKn} kN`,
-      `• Raft Bearing q_stat/q_max: ${des.foundation.qStatic_kPa}/${des.foundation.qMaxSeis_kPa} kPa`,
-      `• Raft Empty Uplift q_min: ${des.foundation.qMinEmpty_kPa} kPa (>=0)`,
-      `• Raft One-Way Shear: ${des.foundation.tauV_raft}/${des.foundation.tauC_raft} MPa`,
-      `• IS 13920 SCWB Ratio: ${des.checks.scwbRatio} (>=1.20)`
+      `- IS 3370 Crack Width w_cr: ${des.checks.maxWallCrackMm} mm (<=0.20)`,
+      `- IS 1893 Two-Mass Ti / Tc: ${des.staging.twoMass.Ti_full}s / ${des.staging.twoMass.Tc_full}s`,
+      `- Sloshing Wave d_max: ${des.loads.sloshingWaveM}m (FB ${des.geometry.freeboard}m)`,
+      `- Hydrodynamic Pressure: ${des.checks.hydroPct}% (<=33.3% OK)`,
+      `- Governing Lateral Shear: ${des.loads.governingShearKn} kN`,
+      `- Raft Bearing q_stat/q_max: ${des.foundation.qStatic_kPa}/${des.foundation.qMaxSeis_kPa} kPa`,
+      `- Raft Empty Uplift q_min: ${des.foundation.qMinEmpty_kPa} kPa (>=0)`,
+      `- Raft One-Way Shear: ${des.foundation.tauV_raft}/${des.foundation.tauC_raft} MPa`,
+      `- IS 13920 SCWB Ratio: ${des.checks.scwbRatio} (>=1.20)`
     ], rx + 6, cy, 1.65, 5.2);
 
     return sh;

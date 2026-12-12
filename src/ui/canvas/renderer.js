@@ -588,6 +588,8 @@
     const nodeRad = zoom >= 2.0 ? 4.5 : (zoom >= 1.4 ? 3.2 : 2.5);
     const showJunctionLabels = isSmallNet ? zoom >= 0.65 : zoom >= 1.6;
     const nodeLblCells = new Set();
+    const placedNodeBoxes = [];
+    const nodeBoxOverlaps = (x1, y1, w, h) => placedNodeBoxes.some((b) => !(x1 + w < b[0] || x1 > b[2] || y1 + h < b[1] || y1 > b[3]));
     for (let i = 0; i < vis.nodes.length; i++) {
       const n = vis.nodes[i];
       const isSel = (st.selected && st.selected.kind === 'node' && st.selected.id === n.id) || st.multiSelected.has(n.id);
@@ -622,9 +624,10 @@
       }
 
       if (st.display.showLabels && ((n.type !== 'junction') || isSel || showJunctionLabels)) {
+        const deepZoom = zoom >= 4.0;
         const nck = `${Math.floor(p.x / 115)},${Math.floor(p.y / 22)}`;
-        if (n.type === 'junction' && !isSel && nodeLblCells.has(nck)) continue;
-        if (n.type === 'junction') nodeLblCells.add(nck);
+        if (n.type === 'junction' && !isSel && !deepZoom && nodeLblCells.has(nck)) continue;
+        if (n.type === 'junction' && !deepZoom) nodeLblCells.add(nck);
         c.font = n.type === 'junction' ? '600 10px Segoe UI' : 'bold 11px Segoe UI';
         const hasGl = Number.isFinite(Number(n.elevation));
         const glTxt = hasGl ? ` GL:${Number(n.elevation).toFixed(1)}m` : '';
@@ -656,8 +659,29 @@
           baseLbl = isProp ? `Proposed ${cleanNm}` : `Existing ${cleanNm}`;
         }
         const lblTxt = `${baseLbl}${suffix}`;
-        const lx = n.type === 'junction' ? p.x + 8 : p.x + 12;
-        const ly = n.type === 'junction' ? p.y - 6 : p.y + 4;
+        const tw = c.measureText(lblTxt).width + 4;
+        const th = n.type === 'junction' ? 12 : 14;
+        const baseDx = n.type === 'junction' ? 8 : 12;
+        const baseDy = n.type === 'junction' ? -6 : 4;
+        let lx = p.x + baseDx;
+        let ly = p.y + baseDy;
+        if (placedNodeBoxes.length < 180) {
+          const cands = [
+            [p.x + baseDx, p.y + baseDy],
+            [p.x + baseDx, p.y + 14],
+            [p.x - tw - 6, p.y + baseDy],
+            [p.x - tw - 6, p.y + 14],
+            [p.x + baseDx, p.y - 20],
+            [p.x + baseDx, p.y + 28]
+          ];
+          for (let ci = 0; ci < cands.length; ci++) {
+            const [cx, cy] = cands[ci];
+            if (!nodeBoxOverlaps(cx - 2, cy - th + 2, tw + 2, th + 2)) {
+              lx = cx; ly = cy; break;
+            }
+          }
+          placedNodeBoxes.push([lx - 2, ly - th + 2, lx + tw, ly + 4]);
+        }
         if (bgId !== 'none' || n.type !== 'junction') {
           c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
           c.strokeText(lblTxt, lx, ly);

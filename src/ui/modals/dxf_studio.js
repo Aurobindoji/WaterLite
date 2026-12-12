@@ -575,20 +575,38 @@
       }
     }
 
-    // When zoomed in closely (< 65 visible nodes), render crisp Node Labels + GL!
+    // When zoomed in closely (< 65 visible nodes), render crisp Node Labels + GL with anti-overlap offset!
     if (visNodes.length <= 65 && map.zoom > 1.2) {
       ctx.font = '600 10px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
+      const placedBoxes = [];
+      const overlaps = (x1, y1, w, h) => placedBoxes.some((b) => !(x1 + w < b[0] || x1 > b[2] || y1 + h < b[1] || y1 > b[3]));
       for (let i = 0; i < visNodes.length; i++) {
         const n = visNodes[i];
         const sp = map.worldToScreen(n.x, n.y);
         const lbl = n.gl !== null ? `${n.label} (${n.gl.toFixed(1)})` : n.label;
-        ctx.fillStyle = isDark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.86)';
         const tw = ctx.measureText(lbl).width + 6;
-        ctx.fillRect(sp.x - tw / 2, sp.y - 17, tw, 12);
+        const th = 12;
+        const cands = [
+          [sp.x, sp.y - 6],
+          [sp.x, sp.y + 18],
+          [sp.x + tw / 2 + 8, sp.y + 4],
+          [sp.x - tw / 2 - 8, sp.y + 4],
+          [sp.x, sp.y - 20],
+          [sp.x, sp.y + 32]
+        ];
+        let best = cands[0];
+        for (let ci = 0; ci < cands.length; ci++) {
+          const [cx, cy] = cands[ci];
+          if (!overlaps(cx - tw / 2, cy - th + 1, tw, th)) { best = cands[ci]; break; }
+        }
+        const [lx, ly] = best;
+        placedBoxes.push([lx - tw / 2 - 1, ly - th, lx + tw / 2 + 1, ly + 2]);
+        ctx.fillStyle = isDark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.86)';
+        ctx.fillRect(lx - tw / 2, ly - 11, tw, th);
         ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
-        ctx.fillText(lbl, sp.x, sp.y - 6);
+        ctx.fillText(lbl, lx, ly);
       }
     }
   }
@@ -1198,15 +1216,17 @@
     } else if (meta.isPdf && meta.isLayerlessPdf && scannedBanner && scannedMsg) {
       const pickedCnt = (meta.autoPipeVirtualLayers || []).length;
       scannedMsg.innerHTML = isHi
-        ? `<strong>✨ बिना-लेयर PDF (Layerless):</strong> ऐप ने <b>रंग + लाइन-मोटाई</b> से वर्चुअल लेयर्स बनाकर <b>${pickedCnt} पाइप लेयर</b> ऑटो-चुन ली हैं। चाहें तो सीधे बैकग्राउंड Underlay में लोड करें या आगे बढ़कर नेटवर्क + मूल PDF एक साथ सत्यापित करें।`
-        : `<strong>✨ Layerless Vector PDF:</strong> Auto-grouped by <b>Color + LineWidth</b> into virtual layers and pre-selected <b>${pickedCnt} pipe layer(s)</b>. Build network to overlay directly on the original PDF background for verification.`;
+        ? `<strong>✨ बिना-लेयर PDF (Layerless Vector):</strong> ऐप ने <b>रंग + लाइन-मोटाई</b> से वर्चुअल लेयर्स बनाकर <b>${pickedCnt} पाइप लेयर</b> ऑटो-चुन ली हैं। नीचे आगे बढ़ें — नेटवर्क अपने-आप मूल Vector PDF बैकग्राउंड के साथ लोड होगा।`
+        : `<strong>✨ Layerless Vector PDF:</strong> Auto-grouped by <b>Color + LineWidth</b> into virtual layers and pre-selected <b>${pickedCnt} pipe layer(s)</b>. Build network to overlay directly on the original Vector PDF background.`;
       scannedBanner.classList.remove('hidden');
+      // Hide top Underlay-only button for Vector PDFs (show ONLY for Scanned PDFs)
       if (loadUnderlayBtn) {
-        loadUnderlayBtn.classList.remove('hidden');
-        loadUnderlayBtn.disabled = false;
+        loadUnderlayBtn.classList.add('hidden');
+        loadUnderlayBtn.disabled = true;
       }
     } else if (scannedBanner) {
       scannedBanner.classList.add('hidden');
+      if (loadUnderlayBtn) loadUnderlayBtn.classList.add('hidden');
     }
 
     const pdfScaleTag = meta.isPdf && meta.pdfScaleInfo

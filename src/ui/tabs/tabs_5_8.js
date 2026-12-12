@@ -665,14 +665,14 @@
 
     host.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल DPR लागत' : 'Total DPR Cost'}</div><div class="kpi-v">₹${previewDpr.costs.grandTotalCrores} Cr</div><div class="kpi-s">₹${previewDpr.costs.grandTotalLakhs} Lakhs</div></div>
+        <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल DPR लागत (Form-J)' : 'Total DPR Cost (Form-J)'}</div><div class="kpi-v">₹${previewDpr.costs.grandTotalCrores} Cr</div><div class="kpi-s">${!isSewer && previewDpr.costs.capitalCrores != null ? `Cap ₹${previewDpr.costs.capitalCrores} + O&amp;M ₹${previewDpr.costs.om5YrCrores} Cr` : `₹${previewDpr.costs.grandTotalLakhs} Lakhs`}</div></div>
         <div class="kpi"><div class="kpi-l">${isHi ? 'नेटवर्क लंबाई' : 'Network'}</div><div class="kpi-v">${previewDpr.totalPipeKm || previewDpr.totalLenKm} km</div></div>
       </div>
 
       <div class="card">
         <div class="card-head"><span>📦 ${isHi ? 'सभी DPR, CAD व GIS आउटपुट (1 क्लिक)' : 'Unified Outputs Hub (1-Click Export)'}</span></div>
         <div class="tool-grid">
-          <button id="t8DprXlsx" class="btn-primary">📑 ${isSewer ? 'Sewer DPR (.xlsx)' : 'Water DPR (.xlsx — 8 Sheets)'}</button>
+          <button id="t8DprXlsx" class="btn-primary">📑 ${isSewer ? 'Sewer DPR (.xlsx)' : 'UPJN Water DPR (.xlsx — 9 Sheets)'}</button>
           <button id="t8PlanDxf" class="btn">📐 Design Plan DXF</button>
           <button id="t8LsecBtn" class="btn">📈 L-Section Viewer &amp; DXF</button>
           <button id="t8KmlBtn" class="btn">🌍 11-Folder KML / KMZ…</button>
