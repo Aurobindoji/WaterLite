@@ -302,22 +302,22 @@
     const syP = (v) => pT + plotH - (Math.max(0, v) / maxP) * plotH;
     const pPts = minPs.map((p, i) => `${sx(i).toFixed(1)},${syP(p).toFixed(1)}`).join(' ');
 
-    const colors = ['#0284c7', '#16a34a', '#ea580c', '#9333ea'];
+    const colors = ['#38bdf8', '#22c55e', '#f97316', '#c084fc'];
     const tankLines = (simData.tankSummary || []).slice(0, 4).map((ts, ti) => {
       const pts = ts.historyPct.map((pct, i) => `${sx(i).toFixed(1)},${(pT + plotH - (pct / 100) * plotH).toFixed(1)}`).join(' ');
       return `<polyline points="${pts}" fill="none" stroke="${colors[ti % colors.length]}" stroke-width="2"/>`;
     }).join('');
 
     const cpheeoY = syP(17).toFixed(1);
-    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="background:#fff;border:1px solid #cbd5e1;border-radius:7px">
-      <line x1="${pL}" y1="${pT + plotH}" x2="${W - pR}" y2="${pT + plotH}" stroke="#334155"/>
-      <line x1="${pL}" y1="${cpheeoY}" x2="${W - pR}" y2="${cpheeoY}" stroke="#ef4444" stroke-dasharray="4,3" stroke-width="1"/>
-      <text x="${W - pR - 2}" y="${Number(cpheeoY) - 3}" text-anchor="end" font-size="8" fill="#dc2626">17m CPHEEO Min</text>
-      <polyline points="${pPts}" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-dasharray="3,2"/>
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="background:var(--canvas-bg, #ffffff);border:1px solid var(--border, #cbd5e1);border-radius:7px">
+      <line x1="${pL}" y1="${pT + plotH}" x2="${W - pR}" y2="${pT + plotH}" stroke="var(--text-dim, #334155)"/>
+      <line x1="${pL}" y1="${cpheeoY}" x2="${W - pR}" y2="${cpheeoY}" stroke="var(--err, #ef4444)" stroke-dasharray="4,3" stroke-width="1"/>
+      <text x="${W - pR - 2}" y="${Number(cpheeoY) - 3}" text-anchor="end" font-size="8" fill="var(--err, #dc2626)">17m CPHEEO Min</text>
+      <polyline points="${pPts}" fill="none" stroke="var(--text, #0f172a)" stroke-width="2.2" stroke-dasharray="3,2"/>
       ${tankLines}
-      <text x="${pL}" y="${H - 6}" font-size="8.5" fill="#475569">0h</text>
-      <text x="${W - pR}" y="${H - 6}" text-anchor="end" font-size="8.5" fill="#475569">${n}h</text>
-      <text x="${pL + 4}" y="12" font-size="8.5" font-weight="700" fill="#0f172a">Min Pressure (Dashed) • OHT Level % (Solid)</text>
+      <text x="${pL}" y="${H - 6}" font-size="8.5" fill="var(--text-dim, #475569)">0h</text>
+      <text x="${W - pR}" y="${H - 6}" text-anchor="end" font-size="8.5" fill="var(--text-dim, #475569)">${n}h</text>
+      <text x="${pL + 4}" y="12" font-size="8.5" font-weight="700" fill="var(--text, #0f172a)">Min Pressure (Dashed) • OHT Level % (Solid)</text>
     </svg>`;
   }
 
