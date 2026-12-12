@@ -49,6 +49,83 @@
   }
 
   /**
+   * W-FIRE-2: All-Junction Fire Screening per OZ
+   * Screens EVERY junction in each OZ to identify the true weakest-in-fire junction
+   * (not just weakest-at-peak!), then solves top candidates in full with fireLps applied.
+   */
+  function screenFireWeakestPerOZ(network, fireLps, opts) {
+    if (!network || !Solver) return { ok: false, zones: [], worstOverall: null };
+    const qFire = Math.max(1, num(fireLps, 15));
+    const o = opts || {};
+    const baseMult = num(o.baseMult, 1.0);
+    const baseClone = JSON.parse(JSON.stringify(network));
+    applyExtraAndFire(baseClone, baseMult, o.extraLoads || [], []);
+    const baseRes = Solver.solveNetwork(baseClone);
+    if (!baseRes.ok) return { ok: false, zones: [], worstOverall: null };
+
+    // Estimate local hydraulic resistance at each junction (1 / sum of connected pipe conductances)
+    const condMap = new Map();
+    (network.links || []).forEach((l) => {
+      if (l.type !== 'pipe' || l.status === 'closed') return;
+      const D = Math.max(0.05, num(l.diameter, 110) / 1000);
+      const L = Math.max(1, num(l.length, 50));
+      const C = num(l.roughness, 140);
+      const gLoc = (Math.pow(C, 1.852) * Math.pow(D, 4.87)) / (10.67 * L);
+      condMap.set(l.from, (condMap.get(l.from) || 0) + gLoc);
+      condMap.set(l.to, (condMap.get(l.to) || 0) + gLoc);
+    });
+
+    const byOz = new Map();
+    (network.nodes || []).forEach((n) => {
+      if (n.type !== 'junction') return;
+      const nr = baseRes.nodeResults[n.id];
+      if (!nr || !nr.connected) return;
+      const oz = n.zoneId || 'Z1';
+      if (!byOz.has(oz)) byOz.set(oz, []);
+      const gSum = Math.max(1e-9, condMap.get(n.id) || 1e-9);
+      const estDrop = Math.pow(qFire / 1000, 1.852) / gSum;
+      byOz.get(oz).push({ node: n, baseP: nr.pressure, estFireP: nr.pressure - estDrop });
+    });
+
+    const zones = [];
+    let worstOverall = null;
+    byOz.forEach((list, zoneId) => {
+      // Full-solve all junctions for small OZ (<= 14 nodes) or top 5 screened candidates for large OZ
+      list.sort((a, b) => a.estFireP - b.estFireP);
+      const cands = list.length <= 14 ? list : list.slice(0, 5);
+      let bestWeak = null;
+      for (let i = 0; i < cands.length; i++) {
+        const cn = cands[i].node;
+        const cl = JSON.parse(JSON.stringify(network));
+        applyExtraAndFire(cl, baseMult, o.extraLoads || [], [{ nodeId: cn.id, lps: qFire }]);
+        const fr = Solver.solveNetwork(cl);
+        if (!fr.ok || !fr.nodeResults[cn.id]) continue;
+        const fireNodeP = Number(fr.nodeResults[cn.id].pressure.toFixed(2));
+        const ozMinP = Number(fr.summary.minPressure.toFixed(2));
+        if (!bestWeak || fireNodeP < bestWeak.fireNodePressureM) {
+          bestWeak = {
+            zoneId,
+            nodeId: cn.id,
+            label: cn.label,
+            fireLps: qFire,
+            basePressureM: Number(cands[i].baseP.toFixed(2)),
+            fireNodePressureM: fireNodeP,
+            minNetworkPressureM: ozMinP,
+            screenedCount: list.length,
+            solvedCandidates: cands.length
+          };
+        }
+      }
+      if (bestWeak) {
+        zones.push(bestWeak);
+        if (!worstOverall || bestWeak.fireNodePressureM < worstOverall.fireNodePressureM) worstOverall = bestWeak;
+      }
+    });
+
+    return { ok: true, fireLps: qFire, zones, worstOverall };
+  }
+
+  /**
    * Run SSA or Multi-Day EPS (24 / 48 / 72 hours) without mutating design network
    */
   function runSimulation(network, opts) {
@@ -84,7 +161,27 @@
       runCase('Peak (Design)', Math.max(...pattern, 1.8), false),
       runCase('Night (Min Hr)', Math.min(...pattern, 0.35), false)
     ];
-    if (fireNodes.length) loadCases.push(runCase('Targeted Fire', 1.0, true));
+    let fireScreening = null;
+    if (fireNodes.length) {
+      loadCases.push(runCase('Targeted Fire', 1.0, true));
+    } else if (num(o.autoFireScreenLps, 0) > 0) {
+      fireScreening = screenFireWeakestPerOZ(network, num(o.autoFireScreenLps, 15), { baseMult: stageScale, extraLoads });
+      if (fireScreening.ok && fireScreening.worstOverall) {
+        const cl = JSON.parse(JSON.stringify(network));
+        applyExtraAndFire(cl, stageScale, extraLoads, [{ nodeId: fireScreening.worstOverall.nodeId, lps: fireScreening.fireLps }]);
+        const r = Solver.solveNetwork(cl);
+        loadCases.push({
+          name: `Fire Weakest (${fireScreening.worstOverall.label})`,
+          mult: 1.0,
+          ok: r.ok,
+          totalLps: r.ok ? Number((r.summary.totalDemandLps ?? r.summary.totalDemand ?? 0).toFixed(2)) : 0,
+          minP: r.ok ? Number(r.summary.minPressure.toFixed(2)) : 0,
+          maxP: r.ok ? Number(r.summary.maxPressure.toFixed(2)) : 0,
+          maxV: r.ok ? Number(r.summary.maxVelocity.toFixed(2)) : 0,
+          res: r
+        });
+      }
+    }
 
     if (mode === 'ssa') {
       let mult = 1.0;
@@ -172,6 +269,7 @@
       totalHours,
       steps,
       loadCases,
+      fireScreening,
       weakSpots: extractWeakSpots(network, worstStep.res),
       tankSummary: tankState
     };
@@ -210,6 +308,7 @@
 
   return {
     runSimulation,
+    screenFireWeakestPerOZ,
     buildSimChartSVG,
     extractWeakSpots
   };

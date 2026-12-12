@@ -420,11 +420,12 @@
           <label class="field"><span>Soil Type</span><select id="t7Soil">${['I', 'II', 'III'].map((z) => `<option ${iz.soilType === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
           <label class="field adv-only"><span>Wind Vb (m/s)</span><input id="t7Wind" type="number" value="${iz.windSpeedMs}"/></label>
           <label class="field adv-only"><span>Found. (m)</span><input id="t7Found" type="number" step="0.1" value="${iz.foundingDepthM}"/></label>
-          <label class="field adv-only"><span>Freeboard (m)</span><input id="t7Fb" type="number" step="0.05" min="0.30" value="${iz.freeboardM || 0.30}"/></label>
+          <label class="field adv-only"><span>Freeboard (m)</span><input id="t7Fb" type="number" step="0.05" min="0.20" value="${iz.freeboardM || 0.30}"/></label>
           <label class="field adv-only"><span>Tank Grade</span><select id="t7Grade">${['M30', 'M35', 'M40'].map((z) => `<option ${iz.tankGrade === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
           <label class="field adv-only"><span>Found. Grade</span><select id="t7FGrade">${['M25', 'M30'].map((z) => `<option ${(iz.foundGrade || 'M25') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
           <label class="field adv-only"><span>Steel</span><select id="t7Steel">${['Fe500D', 'Fe550D', 'Fe500'].map((z) => `<option ${(iz.steelGrade || 'Fe500D') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
         </div>
+        <label class="chk-row" style="margin-top:6px"><input id="t7AutoFb" type="checkbox" ${iz.autoRaiseFreeboard !== false ? 'checked' : ''}/><span>${isHi ? 'स्लॉशिंग वेव (d_max) के अनुसार Freeboard ऑटो-बढ़ाएँ (5 cm स्टेप — IS 1893 Pt 2)' : 'Auto-raise Freeboard to Sloshing Wave d_max (5 cm steps — IS 1893 Pt 2)'}</span></label>
         <button id="t7AddCust" class="btn-primary" style="width:100%;margin-top:6px;padding:7px 10px;font-size:12px">🏗️ ${isHi ? 'टैंक डिज़ाइन करें व 4-शीट A1 ड्रॉइंग बनाएँ' : 'Design Standalone Tank & Generate 4-Sheet A1 Drawings'}</button>
       </div>
       <div class="card">
@@ -482,7 +483,8 @@
     host.querySelector('#t7Soil').addEventListener('change', (e) => { iz.soilType = e.target.value; });
     const w = host.querySelector('#t7Wind'); if (w) w.addEventListener('change', (e) => { iz.windSpeedMs = Number(e.target.value); });
     const fd = host.querySelector('#t7Found'); if (fd) fd.addEventListener('change', (e) => { iz.foundingDepthM = Number(e.target.value); });
-    const fb = host.querySelector('#t7Fb'); if (fb) fb.addEventListener('change', (e) => { iz.freeboardM = Math.max(0.30, Number(e.target.value)); });
+    const fb = host.querySelector('#t7Fb'); if (fb) fb.addEventListener('change', (e) => { iz.freeboardM = Math.max(0.20, Number(e.target.value)); });
+    const afb = host.querySelector('#t7AutoFb'); if (afb) afb.addEventListener('change', (e) => { iz.autoRaiseFreeboard = Boolean(e.target.checked); });
     const gr = host.querySelector('#t7Grade'); if (gr) gr.addEventListener('change', (e) => { iz.tankGrade = e.target.value; });
     const fgr = host.querySelector('#t7FGrade'); if (fgr) fgr.addEventListener('change', (e) => { iz.foundGrade = e.target.value; });
     const stl = host.querySelector('#t7Steel'); if (stl) stl.addEventListener('change', (e) => { iz.steelGrade = e.target.value; });
@@ -496,6 +498,7 @@
         seismicZone: iz.seismicZone, sbcKpa: customSbc, soilType: iz.soilType,
         windSpeedMs: iz.windSpeedMs, foundingDepthM: iz.foundingDepthM,
         freeboardM: iz.freeboardM || 0.30,
+        autoRaiseFreeboard: iz.autoRaiseFreeboard !== false,
         tankGrade: iz.tankGrade, foundGrade: iz.foundGrade || 'M25', steelGrade: iz.steelGrade || 'Fe500D'
       });
       iz.designedTanks[tk.id] = des;

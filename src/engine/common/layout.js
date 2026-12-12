@@ -802,6 +802,92 @@
     };
   }
 
+  /**
+   * W-NET-2 / W-NET-4: Prune degree-2 pass-through junctions ("junctions only where pipes join")
+   * Preserves all tanks/reservoirs/OHTs/tube wells/bulk consumers, diameter/material transitions,
+   * polyline bends (kept in vertices), and conserves 100% of nodal demands!
+   */
+  function prunePassThroughJunctions(network, opts) {
+    if (!network || !Array.isArray(network.nodes) || !Array.isArray(network.links)) {
+      return { ok: false, prunedNodes: 0, mergedLinks: 0 };
+    }
+    const o = opts || {};
+    const keepIds = new Set(o.keepIds || []);
+    const sameDiaOnly = o.sameDiaOnly !== false;
+    let prunedNodes = 0;
+    let mergedLinks = 0;
+
+    const getPts = (l, nodeMap) => {
+      if (Array.isArray(l.vertices) && l.vertices.length >= 2) return l.vertices.map((p) => ({ x: p.x, y: p.y }));
+      const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+      return a && b ? [{ x: a.x, y: a.y }, { x: b.x, y: b.y }] : [];
+    };
+
+    for (let pass = 0; pass < 8; pass++) {
+      const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
+      const inc = new Map(network.nodes.map((n) => [n.id, []]));
+      const pairSet = new Set();
+      network.links.forEach((l) => {
+        if (inc.has(l.from)) inc.get(l.from).push(l);
+        if (inc.has(l.to)) inc.get(l.to).push(l);
+        const k = l.from < l.to ? `${l.from}|${l.to}` : `${l.to}|${l.from}`;
+        pairSet.add(k);
+      });
+
+      const removedNodes = new Set();
+      const removedLinks = new Set();
+      let passPruned = 0;
+
+      for (let i = 0; i < network.nodes.length; i++) {
+        const nd = network.nodes[i];
+        if (nd.type !== 'junction' || nd.isBulkConsumer || nd.isExistingTw || nd.isNewTw || nd.protected || keepIds.has(nd.id)) continue;
+        const edges = (inc.get(nd.id) || []).filter((l) => !removedLinks.has(l.id));
+        if (edges.length !== 2) continue;
+        const [e1, e2] = edges;
+        if (e1.type !== 'pipe' || e2.type !== 'pipe') continue;
+        if (e1.status === 'closed' || e2.status === 'closed') continue;
+        if (sameDiaOnly && (num(e1.diameter, 110) !== num(e2.diameter, 110) || (e1.material || '') !== (e2.material || ''))) continue;
+
+        const uId = e1.from === nd.id ? e1.to : e1.from;
+        const vId = e2.from === nd.id ? e2.to : e2.from;
+        if (uId === vId || removedNodes.has(uId) || removedNodes.has(vId)) continue;
+        const pairKey = uId < vId ? `${uId}|${vId}` : `${vId}|${uId}`;
+        if (pairSet.has(pairKey)) continue; // avoid parallel duplicate link
+
+        // Merge e2 into e1 while preserving full bend polyline geometry & total length + demand!
+        const p1 = getPts(e1, nodeMap);
+        const p2 = getPts(e2, nodeMap);
+        const pts1 = e1.from === uId ? p1 : p1.slice().reverse();
+        const pts2 = e2.from === nd.id ? p2 : p2.slice().reverse();
+        const mergedPts = pts1.concat(pts2.slice(1));
+
+        e1.from = uId;
+        e1.to = vId;
+        e1.length = Number((num(e1.length, 0) + num(e2.length, 0)).toFixed(2));
+        if (mergedPts.length >= 2) e1.vertices = mergedPts;
+
+        // Conserve 100% nodal demand cleanly onto endpoints
+        const dSplit = num(nd.demand, 0) * 0.5;
+        const uNode = nodeMap.get(uId), vNode = nodeMap.get(vId);
+        if (uNode && uNode.type === 'junction') uNode.demand = Number((num(uNode.demand, 0) + dSplit).toFixed(4));
+        if (vNode && vNode.type === 'junction') vNode.demand = Number((num(vNode.demand, 0) + dSplit).toFixed(4));
+
+        removedNodes.add(nd.id);
+        removedLinks.add(e2.id);
+        pairSet.add(pairKey);
+        passPruned++;
+        prunedNodes++;
+        mergedLinks++;
+      }
+
+      if (!passPruned) break;
+      network.nodes = network.nodes.filter((n) => !removedNodes.has(n.id));
+      network.links = network.links.filter((l) => !removedLinks.has(l.id));
+    }
+
+    return { ok: true, prunedNodes, mergedLinks };
+  }
+
   return {
     crossesBarrier,
     buildLayoutFromRoads,
@@ -812,6 +898,7 @@
     mergeNodes,
     splitPipe,
     shiftNetwork,
-    importSpotLevelsCSV
+    importSpotLevelsCSV,
+    prunePassThroughJunctions
   };
 });

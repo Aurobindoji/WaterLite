@@ -100,7 +100,10 @@
       maxHdpeMm: 160,
       maxHeadlossPerKm: 10,
       maxStagingM: 25,
+      ohtCapacityRoundKl: 50,
       ohtMarginPct: 10,
+      mainOutMinHeadM: 0,
+      autoRaiseFreeboard: true,
       enablePrvSuggest: true,
       designForLoadCases: true
     };

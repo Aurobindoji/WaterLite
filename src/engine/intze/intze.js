@@ -325,7 +325,8 @@
     const kWsm = r3((mRatio * sigmaCbc) / (mRatio * sigmaCbc + sigmaSt)); // 0.418 for M30
     const jWsm = r3(1 - kWsm / 3);                                       // 0.861 for M30
     const QwsmMpa = r3(0.5 * sigmaCbc * kWsm * jWsm);                    // 1.798 MPa (17.98 kg/cm2)
-    const freeboard = Math.max(0.30, num(p.freeboardM, 0.30));
+    const freeboard = Math.max(0.20, num(p.freeboardM, 0.30));
+    const autoRaiseFreeboard = Boolean(p.autoRaiseFreeboard);
 
     // =======================================================================
     // SECTION 1.0 — EXACT INTZE GEOMETRY & NET CAPACITY VERIFICATION
@@ -1094,6 +1095,17 @@
     const totalSteelKg = components.reduce((s, c) => s + c.steelKg, 0);
     const totalSteelMT = r2(totalSteelKg / 1000);
     const steelRatioKgPerM3 = r1(totalSteelKg / Math.max(1, totalConcM3));
+
+    // W-INT-2 (IS 1893 Pt 2 Cl. 4.11): If autoRaiseFreeboard is enabled and sloshing wave exceeds freeboard,
+    // automatically raise freeboard in 5 cm steps to >= sloshingWaveM and re-design once so every element & drawing stays consistent!
+    if (autoRaiseFreeboard && !sloshingSafe && !p._fbRaisedPass && sloshingWaveM > freeboard) {
+      const raisedFb = r2(Math.ceil(sloshingWaveM / 0.05) * 0.05);
+      if (raisedFb > freeboard && raisedFb <= 2.5) {
+        const raisedDes = designIntzeTank(Object.assign({}, p, { freeboardM: raisedFb, _fbRaisedPass: true }));
+        if (raisedDes && raisedDes.geometry) raisedDes.geometry.freeboardAutoRaisedFrom = freeboard;
+        return raisedDes;
+      }
+    }
 
     // Comprehensive Engineering Warnings (catching EVERY real-world deficiency!)
     const warnings = [];

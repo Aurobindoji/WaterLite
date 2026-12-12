@@ -754,7 +754,90 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(bbsXlsx instanceof Uint8Array && bbsXlsx.length > 3000 && bbsXlsx[0] === 0x50 && bbsXlsx[1] === 0x4b, '2-Sheet Live-Formula BBS Excel ZIP valid');
   console.log(`  [PASS] Test 24: IS-Code/UPJN Intze Benchmark (900/2500/2700 KL, 5-Band Wall, Continuity, Two-Mass Ti=${z15.staging.twoMass.Ti_full}s, 4-Sheet DRG-01..04 SVG/DXF, ${z15.bbs.length}-Mark BBS)`);
 
-  console.log('\nAll 24 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, IS-Code/UPJN Intze OHT, Contours, PRV-Free Zoning, CPHEEO Limits & Barrier Tests PASSED!');
+  // Test 25: Ported CPHEEO / UPJN Field Engineering Rules (W-OHT-1, W-CWR-1, W-INT-2, W-FIRE-2, W-BRK-1, W-DES-1, W-NET-2/4, IS 8329 DI K-7->K-9)
+  // 25A. W-OHT-1 (50 KL rounding + city fire share) & W-CWR-1 (>3 NEW working TWs only, existing TWs excluded, CWR = 25% of ESR)
+  const cwrNet = Samples.getSample('water_town');
+  const zBigNew = WaterZoning.runWaterZoning(cwrNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 42000, targetZones: 1 }));
+  assert(zBigNew.ok && zBigNew.zones[0].ohtKl % 50 === 0 && zBigNew.zones[0].fireKld > 0, 'W-OHT-1: 50 KL rounding + city fire share');
+  assert(zBigNew.zones[0].newWorkingTw > 3 && zBigNew.zones[0].cwrKl === Math.ceil((zBigNew.zones[0].ohtKl * 0.25) / 25) * 25, 'W-CWR-1: >3 new working TWs -> CWR = 25% of ESR');
+  const zWithExTw = WaterZoning.runWaterZoning(cwrNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 42000, targetZones: 1, existingTwByZone: { [zBigNew.zones[0].zoneId]: 3 } }));
+  assert(zWithExTw.zones[0].newWorkingTw <= 3 && zWithExTw.zones[0].cwrKl === 0, 'W-CWR-1: existing TWs reduce new working TWs to <=3 -> no CWR');
+
+  // 25B. W-INT-2: Sloshing wave auto-raises freeboard in 5 cm steps & re-designs cleanly
+  const z15AutoFb = Intze.designIntzeTank({ tankName: 'OHT-2500-FB', capacityKl: 2500, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5, autoRaiseFreeboard: true });
+  assert(z15AutoFb.ok && z15AutoFb.checks.sloshingSafe === true && z15AutoFb.geometry.freeboard >= z15AutoFb.loads.sloshingWaveM && Math.abs((z15AutoFb.geometry.freeboard * 100) % 5) < 0.01, `W-INT-2: FB auto-raised to ${z15AutoFb.geometry.freeboard}m >= d_max ${z15AutoFb.loads.sloshingWaveM}m`);
+
+  // 25C. W-FIRE-2: All-junction fire screening finds weakest-in-fire per OZ (narrow tail pipe weaker in fire than high-GL main node!)
+  const fireNet = {
+    nodes: [
+      { id: 'T0', type: 'tank', label: 'OHT', x: 0, y: 0, elevation: 120, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0, stagingM: 20 },
+      { id: 'J1', type: 'junction', label: 'HighGL-Main', x: 100, y: 0, elevation: 102, demand: 1.0, zoneId: 'Z1' },
+      { id: 'J2', type: 'junction', label: 'LowGL-WeakTail', x: 200, y: 80, elevation: 99, demand: 0.5, zoneId: 'Z1' }
+    ],
+    links: [
+      { id: 'P1', type: 'pipe', label: 'P-1', from: 'T0', to: 'J1', length: 100, diameter: 250, roughness: 140, material: 'DI K-7', status: 'open' },
+      { id: 'P2', type: 'pipe', label: 'P-2', from: 'T0', to: 'J2', length: 300, diameter: 110, roughness: 145, material: 'HDPE', status: 'open' }
+    ],
+    barriers: [], crossings: []
+  };
+  const fScr = WaterSim.screenFireWeakestPerOZ(fireNet, 15);
+  assert(fScr.ok && fScr.worstOverall && fScr.worstOverall.nodeId === 'J2', `W-FIRE-2: weakest-in-fire must be J2 (narrow tail), got ${fScr.worstOverall && fScr.worstOverall.nodeId}`);
+
+  // 25D. W-BRK-1 (N-1 Looped Main-Out Resilience) & W-DES-1 (Shortfall Reason on unreachable high GL)
+  const loopNet = {
+    nodes: [
+      { id: 'T0', type: 'tank', label: 'OHT', x: 0, y: 0, elevation: 122, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0, stagingM: 22 },
+      { id: 'JA', type: 'junction', label: 'J-A', x: 120, y: 0, elevation: 100, demand: 5.0, zoneId: 'Z1' },
+      { id: 'JB', type: 'junction', label: 'J-B', x: 120, y: 120, elevation: 100, demand: 5.0, zoneId: 'Z1' },
+      { id: 'JC', type: 'junction', label: 'J-C', x: 240, y: 60, elevation: 100, demand: 6.0, zoneId: 'Z1' }
+    ],
+    links: [
+      { id: 'L1', type: 'pipe', label: 'P-1', from: 'T0', to: 'JA', length: 150, diameter: 140, roughness: 145, material: 'HDPE', status: 'open' },
+      { id: 'L2', type: 'pipe', label: 'P-2', from: 'T0', to: 'JB', length: 150, diameter: 140, roughness: 145, material: 'HDPE', status: 'open' },
+      { id: 'L3', type: 'pipe', label: 'P-3', from: 'JA', to: 'JC', length: 150, diameter: 140, roughness: 145, material: 'HDPE', status: 'open' },
+      { id: 'L4', type: 'pipe', label: 'P-4', from: 'JB', to: 'JC', length: 150, diameter: 140, roughness: 145, material: 'HDPE', status: 'open' }
+    ],
+    barriers: [], crossings: []
+  };
+  const brkDes = WaterDesign.runWaterDesign(loopNet, Object.assign({}, State.defaultWaterCriteria(), { minPressureM: 17, maxPressureM: 28, mainOutMinHeadM: 14 }), pf);
+  assert(brkDes.ok && brkDes.mainOutReport.enabled && brkDes.mainOutReport.testedCount === 4 && brkDes.mainOutReport.failedCount === 0, `W-BRK-1: N-1 tested 4 looped mains, 0 failures (minHead=${brkDes.mainOutReport.minHeadObservedM}m)`);
+  const hiGlNet = {
+    nodes: [
+      { id: 'T0', type: 'tank', label: 'OHT', x: 0, y: 0, elevation: 112, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 12, demand: 0, stagingM: 12 },
+      { id: 'JH', type: 'junction', label: 'Hilltop', x: 80, y: 0, elevation: 108, demand: 1.0 }
+    ],
+    links: [{ id: 'LP', type: 'pipe', label: 'P-1', from: 'T0', to: 'JH', length: 80, diameter: 200, roughness: 140, material: 'DI K-7', status: 'open' }],
+    barriers: [], crossings: []
+  };
+  const hiDes = WaterDesign.runWaterDesign(hiGlNet, Object.assign({}, State.defaultWaterCriteria(), { minPressureM: 17, maxStagingM: 12 }), pf);
+  assert(hiDes.shortfallReasons.length === 1 && hiDes.shortfallReasons[0].code === 'low-staging-vs-high-gl', 'W-DES-1: explicit shortfall reason reported');
+
+  // 25E. W-NET-2 / W-NET-4: Degree-2 pass-through pruner preserves tanks & bulk consumers while conserving length & demand
+  const prNet = {
+    nodes: [
+      { id: 'N0', type: 'tank', label: 'OHT', x: 0, y: 0, elevation: 120, demand: 0 },
+      { id: 'N1', type: 'junction', label: 'Pass1', x: 50, y: 0, elevation: 100, demand: 2.0 },
+      { id: 'N2', type: 'junction', label: 'Bulk', x: 100, y: 20, elevation: 100, demand: 5.0, isBulkConsumer: true },
+      { id: 'N3', type: 'junction', label: 'Pass2', x: 150, y: 20, elevation: 100, demand: 2.0 },
+      { id: 'N4', type: 'junction', label: 'End', x: 200, y: 20, elevation: 100, demand: 1.0 }
+    ],
+    links: [
+      { id: 'E1', type: 'pipe', label: 'P1', from: 'N0', to: 'N1', length: 50, diameter: 110, material: 'HDPE', status: 'open' },
+      { id: 'E2', type: 'pipe', label: 'P2', from: 'N1', to: 'N2', length: 54, diameter: 110, material: 'HDPE', status: 'open' },
+      { id: 'E3', type: 'pipe', label: 'P3', from: 'N2', to: 'N3', length: 50, diameter: 110, material: 'HDPE', status: 'open' },
+      { id: 'E4', type: 'pipe', label: 'P4', from: 'N3', to: 'N4', length: 50, diameter: 110, material: 'HDPE', status: 'open' }
+    ]
+  };
+  const prRes = Layout.prunePassThroughJunctions(prNet);
+  const totLenPr = prNet.links.reduce((s, l) => s + l.length, 0);
+  assert(prRes.prunedNodes === 2 && prNet.nodes.some((n) => n.id === 'N2') && Math.abs(totLenPr - 204) < 0.1, `W-NET-2/4: pruned 2 pass-throughs, kept Bulk N2, conserved 204m`);
+
+  // 25F. Exact IS 8329:2000 DI K-7 -> DI K-9 surge upgrade
+  const rmSurge = WaterDesign.designRisingMainAndSurge(35, 800, 45);
+  assert(rmSurge.material === 'DI' && rmSurge.recommendedClass === 'DI K-9' && rmSurge.maxPressureHeadM > 127.5, `IS 8329 surge upgraded DI rising main to ${rmSurge.recommendedClass} (${rmSurge.maxPressureHeadM}m > 127.5m MOP)`);
+  console.log(`  [PASS] Test 25: CPHEEO/UPJN Field Rules (W-OHT-1 50KL, W-CWR-1 >3 New TW, W-INT-2 FB=${z15AutoFb.geometry.freeboard}m, W-FIRE-2, W-BRK-1 N-1, W-DES-1, W-NET-2/4, IS 8329 DI K-9)`);
+
+  console.log('\nAll 25 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, IS-Code/UPJN Intze OHT, CPHEEO/UPJN Field Rules, Contours & Barrier Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

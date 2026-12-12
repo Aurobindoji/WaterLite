@@ -702,10 +702,13 @@
       const cx = sumX / jList.length;
       const cy = sumY / jList.length;
 
-      // OHT sizing: max(33%, massBalance) + 1/3 Fire reserve (CPHEEO Table 2.7 S.No. 12–13)
-      const fireKld = zPop >= 50000 ? 100 * Math.sqrt(zPop / 1000) : (zPop >= 20000 ? 50 * Math.sqrt(zPop / 1000) : 0);
+      // W-OHT-1 (CPHEEO Table 2.7 S.No. 12–13): City fire 100*sqrt(P_thousand) m3/d shared by zone pop,
+      // 1/3 fire reserve added to max(33%, massBalance) balancing storage, rounded UP to 50 KL!
+      const cityFireKld = totalPop > 0 ? 100 * Math.sqrt(totalPop / 1000) : 0;
+      const fireKld = cityFireKld * (zPop / Math.max(1, totalPop));
       const balKl = zMld * 1000 * storageShare;
-      const ohtKl = Math.max(50, Math.ceil((balKl + fireKld / 3) / 25) * 25);
+      const ohtRoundKl = Math.max(25, num(o.ohtCapacityRoundKl, 50));
+      const ohtKl = Math.max(50, Math.ceil((balKl + fireKld / 3) / ohtRoundKl) * ohtRoundKl);
       const maxRes = Math.max(minRes + 4, num(o.maxPressureM, 28));
       const maxStg = Math.max(12, num(o.maxStagingM, 25));
       const initWaterLvl = 3.5;
@@ -716,10 +719,16 @@
       const siteGl = Number((sumGl / jList.length).toFixed(1));
       const stagingM = Math.max(12, Math.min(maxStg, Math.round(cmdLsl - siteGl)));
 
-      // Tubewells needed @ 1500 LPM * 16 hr = 1.44 MLD/TW + UPJN CWR rule (>3 new TWs -> 25% CWR)
-      const workingTw = Math.max(1, Math.ceil(zMld / 1.44));
-      const standbyTw = computeStandbyTubewells(workingTw, o);
-      const cwrKl = workingTw > 3 ? Math.ceil((zMld * 1000 * 0.25) / 25) * 25 : 0;
+      // W-CWR-1 (UPJN & CPHEEO 2.8.1.17 p127): Existing TWs (1200 LPM × 16h = 1.152 MLD) stay on existing structures;
+      // New TWs @ 1500 LPM × 16h = 1.44 MLD/TW; CWR mandatory ONLY when >3 NEW WORKING TWs fill an ESR (25% of ESR)!
+      const existingTwNodes = (network.nodes || []).filter((n) => nodeZone.get(n.id) === zId && n.isExistingTw).length;
+      const existingTw = Math.max(0, Math.round(num(o.existingTwByZone && o.existingTwByZone[zId], existingTwNodes)));
+      const existingTwMld = existingTw * 1.152;
+      const netRemMld = Math.max(0, zMld - existingTwMld);
+      const newWorkingTw = netRemMld > 0 ? Math.max(1, Math.ceil(netRemMld / 1.44)) : 0;
+      const workingTw = newWorkingTw + existingTw;
+      const standbyTw = computeStandbyTubewells(newWorkingTw, o);
+      const cwrKl = newWorkingTw > 3 ? Math.ceil((ohtKl * 0.25) / 25) * 25 : 0;
 
       // PravaahForge Rule: Sub-partition OZ spanning tree into 1..4 balanced Subtree DMAs (<=3,000 HSC each!)
       const dmaCount = Math.max(1, Math.min(4, Math.ceil(hsc / 3000)));
@@ -921,7 +930,8 @@
         demandMld: Number(zMld.toFixed(2)), demandLps: Number(zLps.toFixed(2)),
         minGl: Number(minGl.toFixed(2)), maxGl: Number(maxGl.toFixed(2)), glSpread: zSpread,
         siteGl, cmdLsl, stagingM,
-        ohtKl, cwrKl, workingTw, standbyTw, totalTw: workingTw + standbyTw,
+        ohtKl, cwrKl, fireKld: Number(fireKld.toFixed(1)),
+        existingTw, newWorkingTw, workingTw, standbyTw, totalTw: newWorkingTw + standbyTw,
         dmas, hasExistingSrc, warnings,
         rings: [], hull: [], labelPt: { x: cx, y: cy },
         why: {

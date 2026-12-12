@@ -87,35 +87,46 @@
     return suggestions.sort((a, b) => b.overPressureNodes - a.overPressureNodes).slice(0, 6);
   }
 
+  // CPHEEO Table 6.9 & IS 8329:2000 Table 2 / Annex E (DI K-7 vs DI K-9 wall thickness & AOP/MOP)
+  const DI_K9_WALL_MM = { 100: 6.1, 150: 6.0, 200: 6.3, 250: 6.8, 300: 7.2, 350: 7.7, 400: 8.1, 450: 8.6, 500: 9.0, 600: 9.9 };
+  const DI_K7_AOP_M = 81.6;   // 0.80 MPa without surge (IS 8329:2000 Annex E)
+  const DI_K7_MOP_M = 127.5;  // 1.25 MPa with surge (IS 8329:2000 Annex E)
+
   /**
-   * Tubewell Rising Main Economical Diameter (30-yr lifecycle) & Joukowsky Water Hammer Surge Check
+   * Tubewell Rising Main Economical Diameter (CPHEEO Annexure 6.1, 30-yr lifecycle, MAAR 6.5%, DI ONLY)
+   * + Exact Joukowsky Water Hammer Surge Check (CPHEEO 6.16.4 & IS 8329:2000 DI K-7 -> DI K-9)
    */
   function designRisingMainAndSurge(qLps, lengthM, staticHeadM) {
     const qM3s = Math.max(0.002, qLps / 1000);
     const L = Math.max(50, num(lengthM, 600));
     const hs = Math.max(5, num(staticHeadM, 25));
-    const dias = [100, 150, 200, 250, 300, 350, 400, 450, 500];
+    const dias = [100, 150, 200, 250, 300, 350, 400, 450, 500, 600];
+    const maar = 0.065;
+    const pvf30 = (1 - Math.pow(1 + maar, -30)) / maar; // 13.0587 (CPHEEO Annex 6.1)
+    const repl15Factor = Math.pow(1 + maar, -15);       // 0.3888
     let best = null;
 
     dias.forEach((dMm) => {
       const D = dMm / 1000;
       const area = Math.PI * D * D * 0.25;
       const vel = qM3s / area;
-      if (vel > 2.4 || (vel < 0.55 && dMm > 100)) return;
+      if (vel > 2.0 || (vel < 0.6 && dMm > 100)) return; // CPHEEO 6.7.2 candidate velocity 0.6–2.0 m/s
       const hf = 10.67 * L * Math.pow(qM3s / 140, 1.852) * Math.pow(D, -4.87);
-      const tdh = hs + hf * 1.1;
-      const kw = (9.81 * qM3s * tdh) / 0.72;
-      const pipeCost = L * (dMm * 14.5); // INR approx
-      const energy30yr = kw * 16 * 365 * 8.5 * 11.2; // PV factor ~11.2 for 30 yr @ 8%
-      const pumpRepl15 = kw * 22000 * 0.315;
-      const totalLifecycle = pipeCost + energy30yr + pumpRepl15;
+      const tdh = hs + hf * 1.1; // +10% minor losses (CPHEEO 6.6(vi))
+      const kw = (9.81 * qM3s * tdh) / 0.72; // 72% pump efficiency
+      const pipeCost = L * (dMm * 14.5) * 1.10; // +10% DI specials
+      const pumpCap = kw * 21048 * 1.5;         // ₹21,048/kW + 50% standby
+      const pumpLifecycle = pumpCap * (1 + repl15Factor);
+      const energy30yr = kw * 16 * 365 * 9.245 * pvf30; // ₹9.245/kWh (8.60 + 7.5% duty)
+      const totalLifecycle = pipeCost + pumpLifecycle + energy30yr;
 
-      // Joukowsky surge: c = 1425 / sqrt(1 + (K*D)/(E*t)) for DI pipe (E=170 GPa, K=2.1 GPa)
-      const tMm = Math.max(6, 0.015 * dMm + 4.5);
-      const c = 1425 / Math.sqrt(1 + (2.1 * dMm) / (170 * tMm));
+      // Exact Joukowsky surge: c = 1425 / sqrt(1 + (k*d)/(E*t)), k=2.07e8, E_DI=1.7e10 kg/m2 (CPHEEO Table 6.9)
+      const tMm = DI_K9_WALL_MM[dMm] || Math.max(6.0, 0.015 * dMm + 4.5);
+      const c = 1425 / Math.sqrt(1 + (2.07e8 * dMm) / (1.7e10 * tMm));
       const surgeHeadM = (c * vel) / 9.81;
       const maxTotalHeadM = tdh + surgeHeadM;
-      const pipeClass = maxTotalHeadM > 140 ? 'DI K-9' : 'DI K-7';
+      // IS 8329:2000 Annex E: upgrade DI K-7 -> DI K-9 when TDH > 81.6 m (AOP) OR TDH+Surge > 127.5 m (MOP)
+      const pipeClass = (tdh > DI_K7_AOP_M || maxTotalHeadM > DI_K7_MOP_M) ? 'DI K-9' : 'DI K-7';
 
       const cand = {
         diameterMm: dMm, velocityMs: Number(vel.toFixed(2)), hfM: Number(hf.toFixed(2)),
@@ -123,13 +134,14 @@
         waveSpeedMs: Math.round(c), surgeHeadM: Number(surgeHeadM.toFixed(1)),
         maxPressureHeadM: Number(maxTotalHeadM.toFixed(1)),
         recommendedClass: pipeClass,
+        material: 'DI',
         lifecycleLakhs: Number((totalLifecycle / 1e5).toFixed(2))
       };
       if (!best || totalLifecycle < best._cost) best = Object.assign(cand, { _cost: totalLifecycle });
     });
 
     if (best) delete best._cost;
-    return best || { diameterMm: 200, velocityMs: 1.0, hfM: 3.0, tdhM: hs + 3, pumpKw: 15, waveSpeedMs: 1180, surgeHeadM: 120, maxPressureHeadM: hs + 123, recommendedClass: 'DI K-9', lifecycleLakhs: 45 };
+    return best || { diameterMm: 200, velocityMs: 1.0, hfM: 3.0, tdhM: hs + 3, pumpKw: 15, waveSpeedMs: 1180, surgeHeadM: 120, maxPressureHeadM: hs + 123, recommendedClass: 'DI K-9', material: 'DI', lifecycleLakhs: 45 };
   }
 
   /**
@@ -386,6 +398,117 @@
       }
     }
 
+    // Pass 3 (W-BRK-1 — Optional N-1 Main-Out Resilience Design & Verification, off by default unless mainOutMinHeadM > 0):
+    // Tests closing up to 40 highest-peak-flow non-bridge (looped) mains per OZ one at a time;
+    // upsizes stressed alternate paths if residual head drops below mainOutMinHeadM, then verifies once more!
+    const mainOutMinHeadM = Math.max(0, num(cr.mainOutMinHeadM, 0));
+    let mainOutReport = { enabled: false, minHeadTargetM: 0, testedCount: 0, failedCount: 0, minHeadObservedM: null, upsizedForBreak: 0, criticalLinks: [] };
+    if (res.ok && mainOutMinHeadM > 0) {
+      const bridges = Spatial.findGraphBridges(network.nodes, network.links);
+      const nodeZoneMap = new Map((network.nodes || []).map((n) => [n.id, n.zoneId || 'Z1']));
+      const byOzLooped = new Map();
+      pipes.forEach((p) => {
+        if (bridges.has(p.id)) return; // bridges have no alternate path
+        const lr = res.linkResults[p.id];
+        if (!lr || !lr.active || Math.abs(lr.flowLps) < 0.05) return;
+        const oz = p.zoneId || nodeZoneMap.get(p.from) || 'Z1';
+        if (!byOzLooped.has(oz)) byOzLooped.set(oz, []);
+        byOzLooped.get(oz).push({ p, flow: Math.abs(lr.flowLps) });
+      });
+      const testMains = [];
+      byOzLooped.forEach((arr) => {
+        arr.sort((a, b) => b.flow - a.flow).slice(0, 40).forEach((x) => testMains.push(x.p));
+      });
+
+      let upsizedForBreak = 0;
+      const runBreakSweep = (allowUpsize) => {
+        const failed = [];
+        let worstObs = Infinity;
+        for (let i = 0; i < testMains.length; i++) {
+          const closedPipe = testMains[i];
+          const prevStatus = closedPipe.status;
+          closedPipe.status = 'closed';
+          const br = solveAtFactor(pfMult);
+          closedPipe.status = prevStatus;
+          if (!br.ok || !br.summary) continue;
+          const mp = br.summary.minPressure;
+          if (mp < worstObs) worstObs = mp;
+          if (mp < mainOutMinHeadM) {
+            failed.push({ linkId: closedPipe.id, label: closedPipe.label, minHeadM: Number(mp.toFixed(2)) });
+            if (allowUpsize) {
+              // Upsize top 2 steepest active alternate-path pipes
+              const steepAlt = pipes
+                .filter((p) => p.id !== closedPipe.id && br.linkResults[p.id] && br.linkResults[p.id].active && nextUp(p.diameter))
+                .sort((a, b) => Math.abs(br.linkResults[b.id].headloss) - Math.abs(br.linkResults[a.id].headloss))
+                .slice(0, 2);
+              steepAlt.forEach((ap) => {
+                const up = nextUp(ap.diameter);
+                if (up) {
+                  ap.diameter = up;
+                  Object.assign(ap, pipeMaterialForDia(up, maxHdpe));
+                  upsized++;
+                  upsizedForBreak++;
+                }
+              });
+            }
+          }
+        }
+        return { failed, worstObs: Number.isFinite(worstObs) ? Number(worstObs.toFixed(2)) : null };
+      };
+
+      for (let pass = 0; pass < 3; pass++) {
+        const sw = runBreakSweep(true);
+        if (!sw.failed.length) break;
+      }
+      res = solveAtFactor(pfMult);
+      const finalSw = runBreakSweep(false);
+      mainOutReport = {
+        enabled: true,
+        minHeadTargetM: mainOutMinHeadM,
+        testedCount: testMains.length,
+        failedCount: finalSw.failed.length,
+        minHeadObservedM: finalSw.worstObs,
+        upsizedForBreak,
+        criticalLinks: finalSw.failed.sort((a, b) => a.minHeadM - b.minHeadM).slice(0, 8)
+      };
+    }
+
+    // W-DES-1: Every junction below residual head target carries its explicit diagnostic reason!
+    const shortfallReasons = [];
+    if (res.ok && res.nodeResults) {
+      const srcHeads = (network.nodes || [])
+        .filter((n) => n.type === 'tank' || n.type === 'reservoir')
+        .map((s) => num(s.type === 'reservoir' ? (s.head ?? s.elevation) : (num(s.elevation, 100) + num(s.initialLevel, 3.5)), 100));
+      const maxSrcHead = srcHeads.length ? Math.max(...srcHeads) : 0;
+      const pipeByNode = new Map();
+      pipes.forEach((p) => {
+        if (!pipeByNode.has(p.from)) pipeByNode.set(p.from, []);
+        if (!pipeByNode.has(p.to)) pipeByNode.set(p.to, []);
+        pipeByNode.get(p.from).push(p);
+        pipeByNode.get(p.to).push(p);
+      });
+      junctions.forEach((j) => {
+        const nr = res.nodeResults[j.id];
+        if (!nr || !nr.connected) {
+          shortfallReasons.push({ nodeId: j.id, label: j.label, pressureM: null, gl: j.elevation, code: 'disconnected', reason: 'Disconnected from active source (closed valve or island)' });
+        } else if (nr.pressure < minP - 0.05) {
+          const gl = num(j.elevation, 0);
+          const inc = pipeByNode.get(j.id) || [];
+          const allMax = inc.length > 0 && inc.every((p) => p.diameter >= catalog[catalog.length - 1]);
+          let code = 'high-headloss-path';
+          let reason = `Peak friction headloss leaves ${nr.pressure.toFixed(2)} m < ${minP} m (raise staging or add feeder)`;
+          if (maxSrcHead > 0 && maxSrcHead - gl < minP) {
+            code = 'low-staging-vs-high-gl';
+            reason = `Static head (${(maxSrcHead - gl).toFixed(1)} m) < target ${minP} m at GL ${gl.toFixed(1)} m (raise OHT staging or booster)`;
+          } else if (allMax) {
+            code = 'max-pipe-dia-reached';
+            reason = `Connected pipes reached max Ø${catalog[catalog.length - 1]} mm; residual ${nr.pressure.toFixed(2)} m < ${minP} m`;
+          }
+          shortfallReasons.push({ nodeId: j.id, label: j.label, pressureM: Number(nr.pressure.toFixed(2)), gl, code, reason });
+        }
+      });
+    }
+
     // Multi-Stage Checks: Base (0 yr), Intermediate (+15 yr), Ultimate (+30 yr) — all checked at Peak Factor!
     const ultPop = popForecast ? popForecast.designPopUlt : 100000;
     const baseRatio = popForecast && ultPop > 0 ? (popForecast.designPopBase / ultPop) : 0.65;
@@ -428,6 +551,14 @@
       { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
       { key: 'surge', label: `Rising Main Surge (${risingMain.recommendedClass})`, val: `Ø${risingMain.diameterMm}mm • ${risingMain.maxPressureHeadM}m`, pass: true }
     ];
+    if (mainOutReport.enabled) {
+      checks.push({
+        key: 'mainOut',
+        label: `N-1 Main-Out ≥ ${mainOutMinHeadM} m (${mainOutReport.testedCount} looped mains)`,
+        val: mainOutReport.minHeadObservedM != null ? `${mainOutReport.minHeadObservedM} m` : 'OK',
+        pass: mainOutReport.failedCount === 0
+      });
+    }
 
     return {
       ok: res.ok,
@@ -440,7 +571,9 @@
       checks,
       allPass: checks.every((c) => c.pass),
       prvSuggestions,
-      risingMain
+      risingMain,
+      shortfallReasons,
+      mainOutReport
     };
   }
 
