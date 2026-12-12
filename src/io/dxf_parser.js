@@ -2789,6 +2789,9 @@
     });
 
     // Optimal recommended finalize defaults (pre-selected for the user!)
+    // Only auto-drop extra components when they are tiny stray legend/title scraps (< 12 pipes & < 4% of network);
+    // NEVER silently drop a real disconnected mohalla / street cluster!
+    const secondCompLinks = components.length > 1 ? (components[1].linkCount || 0) : 0;
     const recommended = {
       usePipeInterp: true,
       useIdw: spotPoints.length > 0,
@@ -2798,7 +2801,7 @@
       fillDefaultDia: true,
       defaultDiaValue: defaultDia,
       defaultMaterialMode: 'auto', // 'auto' (<=200mm HDPE, >200mm DI) | 'DI' | 'HDPE' | 'PVC' | 'uPVC' | 'CI' | 'GI' | 'MS' | 'RCC' | 'SW'
-      keepLargestComp: components.length > 1 && components[0].linkCount >= links.length * 0.6,
+      keepLargestComp: components.length > 1 && components[0].linkCount >= links.length * 0.96 && secondCompLinks < 12,
       autoAssignSource: rawSourcesCount === 0,
       highlightEstimatedGl: true,
       nodePrefixMode: 'keep',
