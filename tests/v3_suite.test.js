@@ -683,20 +683,27 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(encRejected, 'Password-protected PDF rejected with clear bilingual message');
   console.log('  [PASS] Test 22: Scanned PDF Underlay Extraction (JPEG DataURL) & Encrypted PDF Guard Verified');
 
-  // Test 23: Layerless Vector PDF (0 OCG layers) -> Automatic Color+LineWidth Virtual Layers & Segment-Voted Pipe Selection
+  // Test 23: Layerless Vector PDF (0 OCG layers) -> Automatic Color+LineWidth Virtual Layers, Minority DI-200 Trunk Rescue & Hatch Rejection
   const llLines = ['1 0 0 1 0 0 cm'];
   // 40 cyan W=4 background hatching lines (clutter — must NOT be auto-selected!)
   llLines.push('0 1 1 RG 4 w');
   for (let i = 0; i < 40; i++) llLines.push(`${i * 12} 200 m ${i * 12 + 8} 208 l S`);
-  // 12 green W=0 real pipe lines + HD-110 / L:50M / J-n / GL labels
+  // 12 green W=0 real HD-110 pipe lines + HD-110 / L:50M / GL labels
   llLines.push('0 1 0 RG 0 w');
   for (let i = 0; i < 12; i++) llLines.push(`${i * 50} 50 m ${(i + 1) * 50} 50 l S`);
+  // 2 minority blue W=1 curved DI-200 trunk mains + 4 tiny flow-arrow wings (>) — MUST be auto-rescued via DI-200 labels!
+  llLines.push('0 0 1 RG 1 w');
+  llLines.push('0 50 m 45 78 55 82 100 95 c S');
+  llLines.push('100 95 m 145 108 155 112 200 125 c S');
+  llLines.push('48 76 m 51 79 l S 48 82 m 51 79 l S 148 106 m 151 109 l S 148 112 m 151 109 l S');
   llLines.push('/F1 8 Tf');
   for (let i = 0; i < 12; i++) {
     llLines.push(`BT ${i * 50 + 25} 53 Td (HD-110) Tj ET`);
     llLines.push(`BT ${i * 50 + 25} 47 Td (L:50M) Tj ET`);
     llLines.push(`BT ${i * 50} 52 Td (${(78.2 + i * 0.1).toFixed(2)}) Tj ET`);
   }
+  llLines.push('BT 50 82 Td (DI-200) Tj ET BT 50 86 Td (P-624) Tj ET BT 50 74 Td (L:92M) Tj ET');
+  llLines.push('BT 150 112 Td (DI-200) Tj ET BT 150 116 Td (L:58M) Tj ET');
   llLines.push('BT 10 300 Td (G.L=100.00) Tj ET BT 100 120 Td (HANUMAN TEMPLE) Tj ET');
   const layerlessPdf = buildSyntheticPdf([
     { id: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
@@ -708,16 +715,18 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const parsedLL = await PdfParser.parsePDF(layerlessPdf);
   assert(parsedLL.meta.isLayerlessPdf === true, '0-OCG vector PDF detected as layerless');
   const autoPipeLL = parsedLL.layers.filter((l) => l.suggestedRole === 'pipe').map((l) => l.name);
-  assert(autoPipeLL.length === 1 && autoPipeLL[0].includes('Green_W0'), `Segment-voter must select ONLY Green_W0 pipe layer, ignoring Cyan_W4 hatching (got ${autoPipeLL.join(', ')})`);
+  assert(autoPipeLL.some((n) => n.includes('Green_W0')) && autoPipeLL.some((n) => n.includes('Blue_W1')) && !autoPipeLL.some((n) => n.includes('Cyan_W4')), `Must auto-select BOTH Green_W0 (HD-110) & minority Blue_W1 (DI-200) while ignoring Cyan_W4 hatching (got ${autoPipeLL.join(', ')})`);
   assert(parsedLL.layers.some((l) => l.name === 'PDF_Text_Landmarks'), 'Landmark text separated into PDF_Text_Landmarks');
   assert(parsedLL.layers.some((l) => l.name === 'Jn_Elevation' && l.suggestedRole === 'level'), 'Bare decimal GLs separated into Jn_Elevation');
   const builtLL = DxfParser.buildNetworkFromDXF(parsedLL, {
     pipeLayers: autoPipeLL, nodeLayers: ['PDF_Text_Nodes'], levelLayers: ['Jn_Elevation'],
     unitScale: 1.0, snapTol: 1.0, splitTJunctions: true, scanAllTextLayers: true
   });
-  assert(builtLL.ok && builtLL.links.length === 12 && builtLL.links.every((l) => l.diameter === 110), `All 12 layerless pipes built with Ø110mm (got ${builtLL.links.length})`);
+  const cnt110 = builtLL.links.filter((l) => l.diameter === 110).length;
+  const cnt200 = builtLL.links.filter((l) => l.diameter === 200).length;
+  assert(builtLL.ok && cnt110 >= 12 && cnt200 >= 2, `Must extract >=12 Ø110mm HDPE AND >=2 curved Ø200mm DI pipes (got 110=${cnt110}, 200=${cnt200})`);
   assert(builtLL.nodes.every((n) => n.gl >= 78 && n.gl <= 80), 'Stray G.L=100.00 legend excluded, all GLs in 78..80m');
-  console.log(`  [PASS] Test 23: Layerless Vector PDF Virtual Layers (${autoPipeLL[0]} auto-voted over 40 cyan hatches, 12/12 Ø110mm, legend GL=100 rejected)`);
+  console.log(`  [PASS] Test 23: Layerless Vector PDF Virtual Layers (${autoPipeLL.join(' + ')} auto-voted over 40 cyan hatches, ${cnt110}×Ø110 + ${cnt200}×Ø200 DI, legend GL=100 rejected)`);
 
   // Test 24: IS-Code / UPJN Intze OHT 7-Section Structural Engine Benchmark (900 KL, 2500 KL, 2700 KL) + 4-Sheet DRG-01..04 Drawings & DXF
   const z4  = Intze.designIntzeTank({ tankName: 'OHT-900',  capacityKl: 900,  stagingM: 22, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });

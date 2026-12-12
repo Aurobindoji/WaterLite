@@ -1778,7 +1778,7 @@
                 if (o.i === a.i) continue;
                 if (Math.abs(a.len - o.len) > Math.max(a.len, o.len) * 0.35) continue;
                 const dm = Math.hypot(o.mx - a.mx, o.my - a.my);
-                if (dm < 0.25 || dm > 12) continue;
+                if (dm < 1.2 || dm > 12) continue; // Real road edges are >= 1.2m wide (never reject 0.25-0.8m double-stroked DI pipes!)
                 if (Math.abs(Math.sin(a.ang - o.ang)) < 0.22) { hasTwin = true; break; }
               }
             }
@@ -1816,28 +1816,37 @@
           return false;
         };
         linesByLayer.forEach((arr, lName) => {
-          if (isParallelRoadEdge(lName) || /_Ribbon\b/.test(lName)) return;
-          let bothHits = 0, anyHits = 0;
+          if (isParallelRoadEdge(lName)) return;
+          // Evaluate on pipe-length segments (>= 3.5m) so short flow-arrow strokes (>) on DI-200 layers don't dilute hit rate!
+          let longCnt = 0, bothHits = 0, anyHits = 0;
           for (let i = 0; i < arr.length; i++) {
             const pts = arr[i].pts;
+            const segSpan = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y);
+            if (segSpan < 2.5) continue;
+            longCnt++;
             const h0 = nearCircle(pts[0]), h1 = nearCircle(pts[pts.length - 1]);
             if (h0 || h1) anyHits++;
             if (h0 && h1) bothHits++;
           }
-          const bothRate = bothHits / arr.length;
-          const anyRate = anyHits / arr.length;
-          if ((bothRate >= 0.35 && bothHits >= 3) || (anyRate >= 0.65 && anyHits >= 4)) {
+          if (longCnt < 2) return;
+          const bothRate = bothHits / longCnt;
+          const anyRate = anyHits / longCnt;
+          const minBoth = /_Ribbon\b/.test(lName) ? 2 : 2;
+          if ((bothRate >= 0.30 && bothHits >= minBoth) || (anyRate >= 0.60 && anyHits >= 3)) {
             autoPipeVirtualLayers.add(lName);
           }
         });
       }
 
-      // Secondary universal detector (when no junction circles or none matched):
-      // Vote by EXACT perpendicular segment distance to pipe labels, strictly ignoring parallel road-edge layers!
+      // Complementary Pipe-Label & Explicit Diameter Voter (ALWAYS runs, NOT only when size===0!):
+      // Rescues minority trunk-main color layers (e.g. DI-200 / DI-250 / DI-300 / HD-160 curved or ribbon pipes
+      // making up only 1-5% of a zone!) using exact perpendicular segment distance to pipe labels!
       const pipeLabelTxts = texts.filter((t) => t.layer === 'PDF_Text_Pipes');
-      if (autoPipeVirtualLayers.size === 0 && pipeLabelTxts.length >= 5) {
+      const diaLabelRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b/i;
+      if (pipeLabelTxts.length >= 3) {
         const cellSz = 25;
         const grid = new Map();
+        const longCountByLayer = new Map();
         const insSeg = (ax, ay, bx, by, ln) => {
           const segLen = Math.hypot(bx - ax, by - ay);
           const steps = Math.max(1, Math.min(24, Math.ceil(segLen / cellSz)));
@@ -1855,15 +1864,22 @@
         for (let i = 0; i < lines.length; i++) {
           const ln = lines[i], pts = ln.pts;
           if (!pts || pts.length < 2 || isParallelRoadEdge(ln.layer)) continue;
+          let polyLen = 0;
+          for (let k = 0; k < pts.length - 1; k++) polyLen += Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y);
+          if (polyLen < 1.0) continue; // keep curved pipe chords (>= 1.0m) while ignoring micro-ticks/glyphs
+          longCountByLayer.set(ln.layer, (longCountByLayer.get(ln.layer) || 0) + 1);
           for (let k = 0; k < pts.length - 1; k++) {
             insSeg(pts[k].x, pts[k].y, pts[k + 1].x, pts[k + 1].y, ln);
           }
         }
         const votes = new Map();
-        const step = Math.max(1, Math.floor(pipeLabelTxts.length / 600));
+        const diaVotes = new Map();
+        const diaDistSum = new Map();
+        const step = Math.max(1, Math.floor(pipeLabelTxts.length / 900));
         let totalVotes = 0;
         for (let i = 0; i < pipeLabelTxts.length; i += step) {
           const tx = pipeLabelTxts[i];
+          const isExplicitDia = diaLabelRe.test((tx.text || '').trim());
           const cx = Math.floor(tx.x / cellSz), cy = Math.floor(tx.y / cellSz);
           let bestD = 15, bestLayer = null;
           for (let dx = -1; dx <= 1; dx++) {
@@ -1883,21 +1899,39 @@
           if (bestLayer) {
             votes.set(bestLayer, (votes.get(bestLayer) || 0) + 1);
             totalVotes++;
+            if (isExplicitDia && bestD <= 9.0) {
+              diaVotes.set(bestLayer, (diaVotes.get(bestLayer) || 0) + 1);
+              diaDistSum.set(bestLayer, (diaDistSum.get(bestLayer) || 0) + bestD);
+            }
           }
         }
-        if (totalVotes >= 5) {
-          votes.forEach((cnt, lName) => {
-            const share = cnt / totalVotes;
-            const lCnt = (linesByLayer.get(lName) || []).length || 1;
-            const purity = cnt / lCnt;
-            if ((share >= 0.08 && purity >= 0.02) || (share >= 0.025 && purity >= 0.05 && cnt >= 5)) {
+        if (totalVotes >= 3) {
+          // 1. Primary label-voted layers (when circle detector found none)
+          if (autoPipeVirtualLayers.size === 0) {
+            votes.forEach((cnt, lName) => {
+              const share = cnt / totalVotes;
+              const lCnt = (longCountByLayer.get(lName) || 1);
+              const purity = cnt / lCnt;
+              if ((share >= 0.08 && purity >= 0.02) || (share >= 0.025 && purity >= 0.05 && cnt >= 4)) {
+                autoPipeVirtualLayers.add(lName);
+              }
+            });
+            if (autoPipeVirtualLayers.size === 0) {
+              const top = Array.from(votes.entries()).sort((a, b) => b[1] - a[1])[0];
+              if (top) autoPipeVirtualLayers.add(top[0]);
+            }
+          }
+          // 2. Minority Trunk-Main Rescue (ALWAYS runs!):
+          // Catches DI-200 / DI-250 / DI-300 / HD-160 layers even if only 1-2 pipes in a 1000-pipe zone!
+          diaVotes.forEach((dCnt, lName) => {
+            if (autoPipeVirtualLayers.has(lName)) return;
+            const lCnt = longCountByLayer.get(lName) || 0;
+            const vCnt = votes.get(lName) || 0;
+            const avgD = (diaDistSum.get(lName) || 99) / Math.max(1, dCnt);
+            if ((lCnt >= 2 && dCnt >= 2 && avgD <= 8.0) || (lCnt >= 1 && dCnt >= 1 && vCnt >= 2 && avgD <= 5.5)) {
               autoPipeVirtualLayers.add(lName);
             }
           });
-          if (autoPipeVirtualLayers.size === 0) {
-            const top = Array.from(votes.entries()).sort((a, b) => b[1] - a[1])[0];
-            if (top) autoPipeVirtualLayers.add(top[0]);
-          }
         }
       }
     }
@@ -1956,7 +1990,7 @@
       if (/^(pipe_length|pipe_dia|pipe_name|line_length|water-text|text|text123|shx_text|sewer-no)$/i.test(n)) {
         return 'ignore';
       }
-      if (st.lines > 0 && /(pipe|sewer|sever|water ?line|propos|trunk|damaged|rising|dist|conduit|main|hdpe|upvc|di[-_\s]?\d|pvc)/i.test(n)) {
+      if (st.lines > 0 && /(pipe|sewer|sever|water ?line|propos|trunk|damaged|rising|dist|conduit|main|hdpe|upvc|di[-_\s]?\d|hd[-_\s]?\d|ci[-_\s]?\d|pvc|dn[-_\s]?\d|dia[-_\s]?\d|\b\d{2,4}\s*(?:mm|di|hd|hdpe|ci|pvc)\b|^(?:90|100|110|125|140|150|160|200|250|300|350|400|450|500|600)(?:mm)?$)/i.test(n)) {
         // Ignore pure legend/reference layer 'PIPE LINE' when actual sized PIPE* layers exist? Keep checked only if lines > 25 or no other pipe layer
         return 'pipe';
       }
@@ -2004,6 +2038,68 @@
       if (ha !== hb) return ha - hb;
       return b.total - a.total;
     });
+
+    // OCG Layered PDF Trunk-Main Rescue: if a visible non-clutter OCG line layer has explicit DI-200 / HD-160
+    // diameter labels sitting right on its long segments (<= 8m), auto-select it as 'pipe' even with unusual CAD layer names!
+    if (!isLayerlessPdf && lines.length > 0 && texts.length > 0) {
+      const diaRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b/i;
+      const diaTxts = texts.filter((t) => diaRe.test((t.text || '').trim()));
+      const ignoreOcgRe = /(house ?hold|titleblock|title|legend|freme|frame|building|temple|mosque|school|tree|transformer|north|cart ?track|drain|pond|canal|park|furniture|railway|border|boundary|hatch|bitumen|kachha|concrete|brick|road)/i;
+      const candLayerSet = new Set(layers.filter((l) => !l.isOff && l.lines > 0 && !ignoreOcgRe.test(l.name)).map((l) => l.name));
+      if (diaTxts.length >= 2 && candLayerSet.size > 0) {
+        const cSz = 25;
+        const oGrid = new Map();
+        for (let i = 0; i < lines.length; i++) {
+          const ln = lines[i], pts = ln.pts;
+          if (!pts || pts.length < 2 || !candLayerSet.has(ln.layer)) continue;
+          let pLen = 0;
+          for (let k = 0; k < pts.length - 1; k++) pLen += Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y);
+          if (pLen < 1.0) continue;
+          for (let k = 0; k < pts.length - 1; k++) {
+            const ax = pts[k].x, ay = pts[k].y, bx = pts[k + 1].x, by = pts[k + 1].y;
+            const stp = Math.max(1, Math.min(20, Math.ceil(Math.hypot(bx - ax, by - ay) / cSz)));
+            const seen = new Set();
+            for (let s = 0; s <= stp; s++) {
+              const fx = ax + (bx - ax) * (s / stp), fy = ay + (by - ay) * (s / stp);
+              const key = `${Math.floor(fx / cSz)},${Math.floor(fy / cSz)}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              let b = oGrid.get(key); if (!b) { b = []; oGrid.set(key, b); }
+              b.push({ ax, ay, bx, by, layer: ln.layer });
+            }
+          }
+        }
+        const oVotes = new Map();
+        const oDist = new Map();
+        for (let i = 0; i < diaTxts.length; i++) {
+          const tx = diaTxts[i];
+          const cx = Math.floor(tx.x / cSz), cy = Math.floor(tx.y / cSz);
+          let bestD = 9.0, bestL = null;
+          for (let dx = -1; dx <= 1; dx++) {
+            for (let dy = -1; dy <= 1; dy++) {
+              const b = oGrid.get(`${cx + dx},${cy + dy}`);
+              if (!b) continue;
+              for (let j = 0; j < b.length; j++) {
+                const seg = b[j], sdx = seg.bx - seg.ax, sdy = seg.by - seg.ay;
+                const l2 = sdx * sdx + sdy * sdy || 1;
+                const u = Math.max(0, Math.min(1, ((tx.x - seg.ax) * sdx + (tx.y - seg.ay) * sdy) / l2));
+                const d = Math.hypot(tx.x - (seg.ax + u * sdx), tx.y - (seg.ay + u * sdy));
+                if (d < bestD) { bestD = d; bestL = seg.layer; }
+              }
+            }
+          }
+          if (bestL) {
+            oVotes.set(bestL, (oVotes.get(bestL) || 0) + 1);
+            oDist.set(bestL, (oDist.get(bestL) || 0) + bestD);
+          }
+        }
+        layers.forEach((l) => {
+          if (l.suggestedRole === 'pipe' || l.isOff) return;
+          const v = oVotes.get(l.name) || 0;
+          if (v >= 2 && (oDist.get(l.name) / v) <= 7.5) l.suggestedRole = 'pipe';
+        });
+      }
+    }
 
     // If no pipe layer auto-detected, pick largest visible non-frame line layer
     if (!layers.some((l) => l.suggestedRole === 'pipe')) {
