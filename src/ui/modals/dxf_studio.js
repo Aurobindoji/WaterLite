@@ -670,7 +670,8 @@
             tr.classList.toggle('is-enabled', Boolean(lObj._pipe || lObj._node || lObj._level));
           }
           renderColorBar();
-          refreshLayerPreviewData(chk.dataset.role === 'pipe');
+          // Preserve user's current zoom & pan while toggling layers on/off!
+          refreshLayerPreviewData(!layerMap.bounds);
         });
       });
     });
@@ -714,7 +715,8 @@
           else dxfState.selectedColors.add(code);
         }
         renderColorBar();
-        refreshLayerPreviewData(true);
+        // Preserve user's current zoom & pan while toggling ACI color filters!
+        refreshLayerPreviewData(!layerMap.bounds);
       });
     });
   }
@@ -1432,7 +1434,7 @@
   });
 
   layerSearch.addEventListener('input', renderLayerTable);
-  clipOutChk.addEventListener('change', () => refreshLayerPreviewData(true));
+  clipOutChk.addEventListener('change', () => refreshLayerPreviewData(!layerMap.bounds));
   buildBtn.addEventListener('click', runBuild);
   backBtn.addEventListener('click', () => {
     step2.classList.add('hidden');
