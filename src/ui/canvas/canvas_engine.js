@@ -287,7 +287,7 @@
         ? `चुने गए: <b>${nCnt.toLocaleString()}</b> नोड्स, <b>${lCnt.toLocaleString()}</b> पाइप`
         : `Selected: <b>${nCnt.toLocaleString()}</b> nodes, <b>${lCnt.toLocaleString()}</b> pipes`}</span>
       ${(nCnt || lCnt) ? `<button type="button" id="selBarDelBtn" class="btn-danger btn-tiny">🗑️ ${isHi ? 'हटाएँ (Del)' : 'Delete (Del)'}</button>` : ''}
-      ${nCnt ? `<button type="button" id="selBarZoomBtn" class="btn-tiny">⤢ ${isHi ? 'ज़ूम' : 'Zoom'}</button>` : ''}
+      ${(nCnt || lCnt) ? `<button type="button" id="selBarZoomBtn" class="btn-tiny">⤢ ${isHi ? 'ज़ूम' : 'Zoom'}</button>` : ''}
       <button type="button" id="selBarClearBtn" class="btn-tiny">✕ ${isHi ? 'चयन हटाएँ (Esc)' : 'Clear (Esc)'}</button>
     `;
     selBarEl.classList.remove('hidden');
@@ -513,9 +513,26 @@
   function zoomToMultiSelection() {
     const st = S();
     const net = st.network;
-    if (!net || !stageEl || !st.multiSelected.size) return;
+    const hasN = st.multiSelected && st.multiSelected.size > 0;
+    const hasL = st.multiSelectedLinks && st.multiSelectedLinks.size > 0;
+    if (!net || !stageEl || (!hasN && !hasL)) return;
+    ensureSpatialIndex(net);
     const pts = [];
-    (net.nodes || []).forEach((n) => { if (st.multiSelected.has(n.id)) pts.push({ x: n.x, y: n.y }); });
+    if (hasN) {
+      (net.nodes || []).forEach((n) => { if (st.multiSelected.has(n.id)) pts.push({ x: n.x, y: n.y }); });
+    }
+    if (hasL) {
+      (net.links || []).forEach((l) => {
+        if (!st.multiSelectedLinks.has(l.id)) return;
+        if (Array.isArray(l.vertices) && l.vertices.length >= 2) {
+          l.vertices.forEach((v) => pts.push({ x: v.x, y: v.y }));
+        } else {
+          const a = spatialIdx.nodeMap.get(l.from), b = spatialIdx.nodeMap.get(l.to);
+          if (a) pts.push({ x: a.x, y: a.y });
+          if (b) pts.push({ x: b.x, y: b.y });
+        }
+      });
+    }
     if (pts.length) {
       Vp().fitPoints(pts, stageEl.clientWidth || 800, stageEl.clientHeight || 500);
       render();
@@ -716,13 +733,46 @@
         if (!st.multiSelectedLinks) st.multiSelectedLinks = new Set();
         st.multiSelectedLinks.clear();
         const nodes = net.nodes || [];
-        for (let i = 0; i < nodes.length; i++) {
-          if (Sp().pointInPolygon(nodes[i].x, nodes[i].y, pts)) st.multiSelected.add(nodes[i].id);
+        let pMinX = Infinity, pMaxX = -Infinity, pMinY = Infinity, pMaxY = -Infinity;
+        for (let k = 0; k < pts.length; k++) {
+          if (pts[k].x < pMinX) pMinX = pts[k].x; if (pts[k].x > pMaxX) pMaxX = pts[k].x;
+          if (pts[k].y < pMinY) pMinY = pts[k].y; if (pts[k].y > pMaxY) pMaxY = pts[k].y;
         }
+        for (let i = 0; i < nodes.length; i++) {
+          const nd = nodes[i];
+          if (nd.x >= pMinX && nd.x <= pMaxX && nd.y >= pMinY && nd.y <= pMaxY && Sp().pointInPolygon(nd.x, nd.y, pts)) {
+            st.multiSelected.add(nd.id);
+          }
+        }
+        ensureSpatialIndex(net);
+        const polyHitSeg = (ax, ay, bx, by) => {
+          const sMinX = Math.min(ax, bx), sMaxX = Math.max(ax, bx);
+          const sMinY = Math.min(ay, by), sMaxY = Math.max(ay, by);
+          if (sMaxX < pMinX || sMinX > pMaxX || sMaxY < pMinY || sMinY > pMaxY) return false;
+          if (Sp().pointInPolygon(ax, ay, pts) || Sp().pointInPolygon(bx, by, pts) || Sp().pointInPolygon((ax + bx) * 0.5, (ay + by) * 0.5, pts)) {
+            return true;
+          }
+          for (let k = 0; k < pts.length; k++) {
+            const p1 = pts[k], p2 = pts[(k + 1) % pts.length];
+            if (Sp().segIntersect(ax, ay, bx, by, p1.x, p1.y, p2.x, p2.y)) return true;
+          }
+          return false;
+        };
         const links = net.links || [];
         for (let i = 0; i < links.length; i++) {
-          if (st.multiSelected.has(links[i].from) || st.multiSelected.has(links[i].to)) {
-            st.multiSelectedLinks.add(links[i].id);
+          const lk = links[i];
+          if (st.multiSelected.has(lk.from) || st.multiSelected.has(lk.to)) {
+            st.multiSelectedLinks.add(lk.id);
+            continue;
+          }
+          const a = spatialIdx.nodeMap.get(lk.from), b = spatialIdx.nodeMap.get(lk.to);
+          if (!a || !b) continue;
+          const lPts = Array.isArray(lk.vertices) && lk.vertices.length >= 2 ? lk.vertices : [a, b];
+          for (let s = 0; s < lPts.length - 1; s++) {
+            if (polyHitSeg(lPts[s].x, lPts[s].y, lPts[s + 1].x, lPts[s + 1].y)) {
+              st.multiSelectedLinks.add(lk.id);
+              break;
+            }
           }
         }
         st.lassoSelectionPoly = pts.slice();

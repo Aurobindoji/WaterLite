@@ -1151,22 +1151,42 @@
       drawMarchingAnts(pCtx, pts, true, 'rgba(250, 204, 21, 0.12)', antsOffset || 0);
     }
 
-    // Subtle golden markers for selected nodes/links so user can compare WaterLite selection vs Original file!
-    if (multiN > 0 && net) {
-      pCtx.fillStyle = 'rgba(250, 204, 21, 0.85)';
-      pCtx.strokeStyle = '#0f172a';
-      pCtx.lineWidth = 0.8;
-      let cnt = 0;
-      st.multiSelected.forEach((nid) => {
-        if (cnt > 400) return;
-        const nd = nodeMap.get(nid);
-        if (!nd || nd.x < vMinX || nd.x > vMaxX || nd.y < vMinY || nd.y > vMaxY) return;
-        pCtx.beginPath();
-        pCtx.arc(toPipX(nd.x), toPipY(nd.y), 2.5, 0, Math.PI * 2);
-        pCtx.fill();
-        pCtx.stroke();
-        cnt++;
-      });
+    // Subtle golden markers for selected pipes & nodes so user can compare WaterLite selection vs Original file!
+    if ((multiN > 0 || multiL > 0) && net) {
+      if (multiL > 0) {
+        pCtx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+        pCtx.lineWidth = 2.4;
+        let lCnt = 0;
+        const allLinks = net.links || [];
+        for (let i = 0; i < allLinks.length && lCnt < 300; i++) {
+          const lk = allLinks[i];
+          if (!st.multiSelectedLinks || !st.multiSelectedLinks.has(lk.id)) continue;
+          const a = nodeMap.get(lk.from), b = nodeMap.get(lk.to);
+          if (!a || !b) continue;
+          const lPts = Array.isArray(lk.vertices) && lk.vertices.length >= 2 ? lk.vertices : [a, b];
+          pCtx.beginPath();
+          pCtx.moveTo(toPipX(lPts[0].x), toPipY(lPts[0].y));
+          for (let k = 1; k < lPts.length; k++) pCtx.lineTo(toPipX(lPts[k].x), toPipY(lPts[k].y));
+          pCtx.stroke();
+          lCnt++;
+        }
+      }
+      if (multiN > 0) {
+        pCtx.fillStyle = 'rgba(250, 204, 21, 0.85)';
+        pCtx.strokeStyle = '#0f172a';
+        pCtx.lineWidth = 0.8;
+        let cnt = 0;
+        st.multiSelected.forEach((nid) => {
+          if (cnt > 400) return;
+          const nd = nodeMap.get(nid);
+          if (!nd || nd.x < vMinX || nd.x > vMaxX || nd.y < vMinY || nd.y > vMaxY) return;
+          pCtx.beginPath();
+          pCtx.arc(toPipX(nd.x), toPipY(nd.y), 2.5, 0, Math.PI * 2);
+          pCtx.fill();
+          pCtx.stroke();
+          cnt++;
+        });
+      }
     } else if (st.selected && net) {
       if (st.selected.kind === 'node') {
         const nd = nodeMap.get(st.selected.id);
