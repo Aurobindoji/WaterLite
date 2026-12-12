@@ -168,6 +168,19 @@
       <div id="canvasStage" class="canvas-stage">
         <canvas id="networkCanvas"></canvas>
         <div id="selectionActionBar" class="selection-bar hidden"></div>
+        <!-- Top-Right Live Original PDF / DXF Reference PiP Window (Real-Time Selection & Cursor Sync) -->
+        <div id="refPipWindow" class="ref-pip hidden" aria-label="Original PDF/DXF Live Reference">
+          <div class="ref-pip-head">
+            <span class="ref-pip-title" id="refPipTitle">🔍 मूल PDF/DXF</span>
+            <span class="ref-pip-mode" id="refPipMode">LIVE</span>
+            <button type="button" id="refPipZoomBtn" class="ref-pip-btn" title="Zoom (1× / 1.5× / 2×)">1×</button>
+            <button type="button" id="refPipSizeBtn" class="ref-pip-btn" title="Expand / Compact">⤢</button>
+            <button type="button" id="refPipCloseBtn" class="ref-pip-btn" title="Minimize">✕</button>
+          </div>
+          <canvas id="refPipCanvas"></canvas>
+          <div class="ref-pip-foot" id="refPipFoot"></div>
+        </div>
+        <button type="button" id="refPipRestoreBtn" class="ref-pip-restore hidden" title="Show Original PDF/DXF Live Window">🔍 मूल PDF/DXF</button>
         <div id="canvasLegend" class="canvas-legend"></div>
         <div id="canvasCoords" class="canvas-coords">X: 0.0, Y: 0.0 • 100%</div>
       </div>

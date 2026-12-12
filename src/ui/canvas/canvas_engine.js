@@ -18,6 +18,8 @@
 
   const spatialIdx = new root.WL.Spatial.SpatialViewportIndex(250);
   let canvas, ctx, stageEl, legendEl, coordsEl, hintEl, zoneTipEl, selBarEl;
+  let pipWrapEl, pipCanvas, pipCtx, pipTitleEl, pipModeEl, pipFootEl, pipZoomBtn, pipSizeBtn, pipCloseBtn, pipRestoreBtn;
+  let pipRafId = 0, lastPipTitle = '', lastPipMode = '', lastPipFoot = '';
   let sceneCanvas = null, sceneCtx = null;
 
   let isPanning = false, dragNode = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
@@ -609,7 +611,82 @@
     updateLegend();
     updateSelectionBar();
     updateCoordsReadout();
+    updateRefPip(w, h);
     ensureAntsLoop();
+  }
+
+  function schedulePipRender() {
+    if (pipRafId || rafId) return;
+    pipRafId = requestAnimationFrame(() => {
+      pipRafId = 0;
+      const w = (stageEl && stageEl.clientWidth) || 800;
+      const h = (stageEl && stageEl.clientHeight) || 500;
+      updateRefPip(w, h);
+    });
+  }
+
+  function updateRefPip(mainW, mainH) {
+    if (!pipWrapEl || !pipCanvas || !pipCtx) return;
+    const st = S();
+    const u = st.underlay;
+    if (!u) {
+      pipWrapEl.classList.add('hidden');
+      if (pipRestoreBtn) pipRestoreBtn.classList.add('hidden');
+      return;
+    }
+    const isHi = st.lang === 'hi';
+    const srcTag = u.sourceKind || (/dxf/i.test(u.name || '') ? 'DXF' : 'PDF');
+    if (u.pipVisible === false) {
+      pipWrapEl.classList.add('hidden');
+      if (pipRestoreBtn) {
+        pipRestoreBtn.textContent = isHi ? `🔍 मूल ${srcTag}` : `🔍 Original ${srcTag}`;
+        pipRestoreBtn.classList.remove('hidden');
+      }
+      return;
+    }
+    if (pipRestoreBtn) pipRestoreBtn.classList.add('hidden');
+    pipWrapEl.classList.remove('hidden');
+    pipWrapEl.classList.toggle('expanded', Boolean(u.pipExpanded));
+
+    const pw = pipCanvas.clientWidth || (u.pipExpanded ? 456 : 312);
+    const ph = pipCanvas.clientHeight || (u.pipExpanded ? 300 : 194);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const targetW = Math.max(40, Math.round(pw * dpr));
+    const targetH = Math.max(40, Math.round(ph * dpr));
+    if (pipCanvas.width !== targetW || pipCanvas.height !== targetH) {
+      pipCanvas.width = targetW;
+      pipCanvas.height = targetH;
+    }
+    pipCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const res = Rn().drawRefPip ? Rn().drawRefPip(pipCtx, pw, ph, spatialIdx, {
+      mouseWorld,
+      mouseInCanvas,
+      antsOffset
+    }, mainW, mainH) : null;
+
+    const cleanName = (u.name || srcTag).replace(/\s*\(Live Vector PDF\)|\s*\(Live DXF\)|\s*\(Vector PDF\)/gi, '');
+    const titleStr = isHi ? `🔍 मूल ${srcTag}: ${cleanName}` : `🔍 Orig ${srcTag}: ${cleanName}`;
+    if (pipTitleEl && titleStr !== lastPipTitle) {
+      pipTitleEl.textContent = titleStr;
+      pipTitleEl.title = u.name || titleStr;
+      lastPipTitle = titleStr;
+    }
+    if (res) {
+      if (pipModeEl && res.modeLabel !== lastPipMode) {
+        pipModeEl.textContent = res.modeLabel;
+        lastPipMode = res.modeLabel;
+      }
+      if (pipFootEl && res.footerHint !== lastPipFoot) {
+        pipFootEl.textContent = res.footerHint;
+        lastPipFoot = res.footerHint;
+      }
+    }
+    if (pipZoomBtn) {
+      const zm = Number(u.pipZoomMul) || 1;
+      const zTxt = `${Number.isInteger(zm) ? zm : zm.toFixed(1)}×`;
+      if (pipZoomBtn.textContent !== zTxt) pipZoomBtn.textContent = zTxt;
+    }
   }
 
   function render() {
@@ -904,8 +981,75 @@
     hintEl = document.getElementById('cursorHint');
     zoneTipEl = document.getElementById('zoneHoverTooltip');
     selBarEl = document.getElementById('selectionActionBar');
+    pipWrapEl = document.getElementById('refPipWindow');
+    pipCanvas = document.getElementById('refPipCanvas');
+    pipTitleEl = document.getElementById('refPipTitle');
+    pipModeEl = document.getElementById('refPipMode');
+    pipFootEl = document.getElementById('refPipFoot');
+    pipZoomBtn = document.getElementById('refPipZoomBtn');
+    pipSizeBtn = document.getElementById('refPipSizeBtn');
+    pipCloseBtn = document.getElementById('refPipCloseBtn');
+    pipRestoreBtn = document.getElementById('refPipRestoreBtn');
+    if (pipCanvas) pipCtx = pipCanvas.getContext('2d');
     if (!canvas || !stageEl) return;
     ctx = canvas.getContext('2d');
+
+    // Bind Top-Right Live PDF/DXF PiP controls (never bubble clicks/scrolls to main canvas)
+    if (pipWrapEl) {
+      ['mousedown', 'click', 'dblclick', 'contextmenu'].forEach((ev) => {
+        pipWrapEl.addEventListener(ev, (e) => e.stopPropagation());
+      });
+      pipWrapEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const u = S().underlay;
+        if (!u) return;
+        const cur = Number(u.pipZoomMul) || 1;
+        const next = Math.max(0.6, Math.min(4.0, cur * (e.deltaY < 0 ? 1.18 : 1 / 1.18)));
+        u.pipZoomMul = Number(next.toFixed(2));
+        schedulePipRender();
+      }, { passive: false });
+    }
+    if (pipZoomBtn) {
+      pipZoomBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const u = S().underlay;
+        if (!u) return;
+        const cur = Number(u.pipZoomMul) || 1;
+        u.pipZoomMul = cur < 1.35 ? 1.5 : cur < 1.85 ? 2.0 : 1.0;
+        schedulePipRender();
+      });
+    }
+    if (pipSizeBtn) {
+      pipSizeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const u = S().underlay;
+        if (!u) return;
+        u.pipExpanded = !u.pipExpanded;
+        pipWrapEl.classList.toggle('expanded', Boolean(u.pipExpanded));
+        setTimeout(() => schedulePipRender(), 180);
+        schedulePipRender();
+      });
+    }
+    if (pipCloseBtn) {
+      pipCloseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const u = S().underlay;
+        if (!u) return;
+        u.pipVisible = false;
+        schedulePipRender();
+      });
+    }
+    if (pipRestoreBtn) {
+      pipRestoreBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+      pipRestoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const u = S().underlay;
+        if (!u) return;
+        u.pipVisible = true;
+        schedulePipRender();
+      });
+    }
 
     Vp().setOnTileLoaded(() => {
       sceneDirty = true;
@@ -984,6 +1128,15 @@
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+      const overFloatingUi = Boolean(
+        (pipWrapEl && !pipWrapEl.classList.contains('hidden') && pipWrapEl.contains(e.target)) ||
+        (pipRestoreBtn && !pipRestoreBtn.classList.contains('hidden') && pipRestoreBtn.contains(e.target)) ||
+        (selBarEl && !selBarEl.classList.contains('hidden') && selBarEl.contains(e.target))
+      );
+      if (overFloatingUi && !isPanning && !dragNode && !isFreehandLasso) {
+        if (hintEl) hintEl.classList.add('hidden');
+        return;
+      }
       const inside = sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height;
       mouseInCanvas = inside;
       const w = Vp().screenToWorld(sx, sy);
@@ -1066,6 +1219,8 @@
       // Ultra-fast overlay-only redraw on mousemove (zero spatial rebuild, zero 16k redraw!)
       if (S().tool !== 'select' && inside) {
         scheduleRender(false);
+      } else if (inside && S().underlay && S().underlay.pipVisible !== false) {
+        schedulePipRender();
       }
     });
 
@@ -1074,6 +1229,7 @@
       if (hintEl) hintEl.classList.add('hidden');
       hideZoneTooltip();
       if (S().tool !== 'select') scheduleRender(false);
+      else if (S().underlay && S().underlay.pipVisible !== false) schedulePipRender();
     });
 
     const releasePointerStates = () => {

@@ -212,7 +212,28 @@ assert(!/l-role[^>]+disabled/.test(dxfUi), 'DXF Studio OFF/FROZEN layer role che
 const dxfCss = fs.readFileSync(path.join(__dirname, '..', 'styles', 'dxf_splash.css'), 'utf8');
 assert(dxfCss.includes('body[data-theme="dark"] #dxfModal .dxf-audit-box.found'), 'DXF Studio Dark Mode audit-box overrides present');
 assert(dxfCss.includes('#dxfModal .aci-chip'), 'DXF Studio Dark Mode ACI chip overrides present');
-console.log(`  [PASS] Test 11: i18n 100% complete (${i18nKeys.length} HI/EN keys), all ${scripts.length} modular scripts, Dark Mode CSS & DXF Studio IDs verified`);
+['refPipWindow', 'refPipCanvas', 'refPipTitle', 'refPipMode', 'refPipFoot', 'refPipZoomBtn', 'refPipSizeBtn', 'refPipCloseBtn', 'refPipRestoreBtn'].forEach((pid) => {
+  assert(html.includes(`id="${pid}"`), `Missing Live Ref PiP DOM ID in index.html: ${pid}`);
+});
+const PdfParserRef = require('../src/io/pdf_parser.js');
+const dxfVu = PdfParserRef.buildVectorUnderlayData(parsedDxf, { unitScale: 1.0, coordTransform: convDxf.coordTransform });
+assert(dxfVu && dxfVu.kind === 'vector' && dxfVu.lines.length >= 4 && dxfVu.lineGrid instanceof Map && dxfVu.gridCell > 0, 'Live Vector Reference (DXF) builds spatial grid & lines cleanly');
+global.WL = Object.assign(global.WL || {}, { State, Viewport: require('../src/ui/canvas/viewport.js') });
+const CanvasRenderer = require('../src/ui/canvas/renderer.js');
+assert.strictEqual(typeof CanvasRenderer.drawRefPip, 'function', 'CanvasRenderer.drawRefPip exported');
+const noopCtx = {
+  clearRect() {}, fillRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
+  closePath() {}, stroke() {}, fill() {}, arc() {}, setLineDash() {}, fillText() {},
+  measureText: (s) => ({ width: String(s || '').length * 6 })
+};
+State.store.underlay = Object.assign(dxfVu, { name: 'test_plan.dxf (Live DXF)', sourceKind: 'DXF', pipVisible: true, pipZoomMul: 1.0 });
+State.store.network = convDxf.network;
+State.store.lassoSelectionPoly = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+const pipResSel = CanvasRenderer.drawRefPip(noopCtx, 310, 194, { nodeMap: new Map(convDxf.network.nodes.map((n) => [n.id, n])) }, { mouseWorld: { x: 50, y: 50 }, mouseInCanvas: true, antsOffset: 4 }, 1000, 700);
+assert(pipResSel && pipResSel.modeLabel && pipResSel.footerHint, 'Live Ref PiP renders Lasso selection tracking cleanly');
+State.store.lassoSelectionPoly = null;
+State.store.underlay = null;
+console.log(`  [PASS] Test 11: i18n 100% complete (${i18nKeys.length} HI/EN keys), all ${scripts.length} modular scripts, Dark Mode CSS, DXF Studio & Live PiP Loupe verified`);
 
 // Test 12: 16,500-Node / 170-Component Stress Test (O(N) Spatial QA + SpatialViewportIndex + Local GL Interpolation)
 const stressNodes = [];

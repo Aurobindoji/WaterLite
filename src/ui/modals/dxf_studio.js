@@ -1351,8 +1351,12 @@
           const st = window.WL.State.store;
           st.underlay = Object.assign(vu, {
             name: dxfState.fileName + ' (Vector PDF)',
+            sourceKind: 'PDF',
             opacity: 0.72,
             visible: true,
+            pipVisible: true,
+            pipZoomMul: 1.0,
+            pipExpanded: false,
             showTexts: true
           });
           st.tool = 'road';
@@ -1389,10 +1393,14 @@
         st.underlay = {
           kind: 'raster',
           name: dxfState.fileName,
+          sourceKind: 'PDF',
           dataUrl: ul.dataUrl,
           img,
           minX, maxX, minY, maxY,
           opacity: 0.65,
+          pipVisible: true,
+          pipZoomMul: 1.0,
+          pipExpanded: false,
           visible: true
         };
         st.tool = 'road';
@@ -1494,22 +1502,29 @@
         alert('Network exceeds 50,000 nodes. Loaded first 50,000 nodes onto canvas (use Nodes/Network CSV or JSON export for 100%).');
       }
       closeModal();
-      // Attach 1:1 Infinite-Zoom Live Vector PDF Underlay (razor-sharp lines + ALL original GL/Dia/Node texts at any zoom!)
-      const wantUnderlay = Boolean(cfg.attachPdfUnderlay && dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isPdf && window.WaterLitePDF && window.WaterLitePDF.buildVectorUnderlayData);
+      // Always attach lightweight 1:1 Infinite-Zoom Live Vector Reference for BOTH PDF & DXF
+      // (powers the top-right Real-Time Reference PiP Window even when main canvas underlay is OFF!)
+      const isPdfFile = Boolean(dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isPdf);
+      const isScannedPdf = Boolean(dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isScanned);
+      const canBuildVecRef = Boolean(!isScannedPdf && dxfState.parsed && dxfState.parsed.raw && window.WaterLitePDF && window.WaterLitePDF.buildVectorUnderlayData);
       if (window.WL && window.WL.State) window.WL.State.store.underlay = null;
       window.WaterLiteApp.loadExternalNetwork(conv.network, {
         highlightEstimatedGl: cfg.highlightEstimatedGl
       });
-      if (wantUnderlay && window.WL && window.WL.State && conv.coordTransform) {
+      if (canBuildVecRef && window.WL && window.WL.State && conv.coordTransform) {
         const vu = window.WaterLitePDF.buildVectorUnderlayData(dxfState.parsed, {
           unitScale: parseFloat(scaleSelect.value) || 1.0,
           coordTransform: conv.coordTransform
         });
         if (vu) {
           window.WL.State.store.underlay = Object.assign(vu, {
-            name: dxfState.fileName + ' (Live Vector PDF)',
+            name: dxfState.fileName + (isPdfFile ? ' (Live Vector PDF)' : ' (Live DXF)'),
+            sourceKind: isPdfFile ? 'PDF' : 'DXF',
             opacity: 0.62,
-            visible: true,
+            visible: Boolean(isPdfFile && cfg.attachPdfUnderlay),
+            pipVisible: true,
+            pipZoomMul: 1.0,
+            pipExpanded: false,
             showTexts: true
           });
           if (window.WL.Canvas) window.WL.Canvas.render();

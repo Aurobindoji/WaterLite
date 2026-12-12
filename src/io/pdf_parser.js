@@ -2249,9 +2249,9 @@
   }
 
   /**
-   * Build a 1:1 Infinite-Zoom Live Vector PDF Underlay (zero blur even at 10,000% zoom!)
-   * Pre-maps ALL original PDF lines (buildings, roads, hatches, pipes) & ALL texts (GL, Dia, Length, Nodes, Landmarks)
-   * directly into WaterLite Canvas coordinates via coordTransform!
+   * Build a 1:1 Infinite-Zoom Live Vector PDF / DXF Underlay & Real-Time PiP Reference
+   * Pre-maps original PDF/DXF lines (buildings, roads, hatches, pipes) & texts (GL, Dia, Length, Nodes, Landmarks)
+   * directly into WaterLite Canvas coordinates via coordTransform, plus a fast spatial grid for 60 FPS PiP tracking!
    */
   function buildVectorUnderlayData(parsed, opts = {}) {
     if (!parsed || !parsed.raw) return null;
@@ -2259,6 +2259,16 @@
     const rawTexts = parsed.raw.texts || [];
     const unitScale = Number(opts.unitScale) || 1.0;
     const ct = opts.coordTransform;
+
+    const DxfRef = root.WaterLiteDXF || (typeof require === 'function' ? require('./dxf_parser.js') : null);
+    const aciToHexFn = DxfRef && DxfRef.aciToHex ? DxfRef.aciToHex : null;
+    const layerHexMap = new Map();
+    if (Array.isArray(parsed.layers) && aciToHexFn) {
+      for (let i = 0; i < parsed.layers.length; i++) {
+        const ly = parsed.layers[i];
+        if (ly && ly.name) layerHexMap.set(ly.name, aciToHexFn(ly.layerColor || 7));
+      }
+    }
 
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     let mapX, mapY;
@@ -2269,7 +2279,7 @@
       // Standalone underlay (without extracted network): normalize into 0..1600 canvas space
       const xs = [], ys = [];
       for (let i = 0; i < rawLines.length; i++) {
-        const p = rawLines[i].pts[0];
+        const p = rawLines[i].pts && rawLines[i].pts[0];
         if (p) { xs.push(p.x * unitScale); ys.push(p.y * unitScale); }
       }
       if (!xs.length) return null;
@@ -2286,8 +2296,10 @@
     const padX = ct ? Math.max(120, (ct.maxX - ct.minX) * 0.25) : Infinity;
     const padY = ct ? Math.max(120, (ct.maxY - ct.minY) * 0.25) : Infinity;
 
+    const maxLines = 150000;
+    const lineStep = rawLines.length > maxLines ? Math.ceil(rawLines.length / maxLines) : 1;
     const vecLines = [];
-    for (let i = 0; i < rawLines.length; i++) {
+    for (let i = 0; i < rawLines.length; i += lineStep) {
       const ln = rawLines[i], pts = ln.pts;
       if (!pts || pts.length < 2) continue;
       if (ct) {
@@ -2305,14 +2317,20 @@
       }
       if (lMinX < minX) minX = lMinX; if (lMaxX > maxX) maxX = lMaxX;
       if (lMinY < minY) minY = lMinY; if (lMaxY > maxY) maxY = lMaxY;
+      let hex = ln.rgbHex;
+      if (!hex) {
+        if (aciToHexFn && ln.color && ln.color !== 256) hex = aciToHexFn(ln.color);
+        else hex = layerHexMap.get(ln.layer) || '#64748b';
+      }
       vecLines.push({
         pts: cPts,
         minX: lMinX, maxX: lMaxX, minY: lMinY, maxY: lMaxY,
-        rgbHex: ln.rgbHex || '#64748b',
+        rgbHex: hex || '#64748b',
         lw: ln.lw || 0
       });
     }
 
+    const diaOrPipeRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b|^(?:P|CO)[-\s_]?\d+|^L\s*[:=-]?\s*\d/i;
     const vecTexts = [];
     for (let i = 0; i < rawTexts.length; i++) {
       const tx = rawTexts[i];
@@ -2322,18 +2340,57 @@
       if (!s || s.length > 48) continue;
       const cx = mapX(wx), cy = mapY(wy);
       const isGl = /^\d{2,3}\.\d{1,3}$/.test(s) || /^(?:G\.?L|E\.?L|I\.?L|R\.?L)/i.test(s);
+      const isPipeLbl = !isGl && (tx.layer === 'PDF_Text_Pipes' || diaOrPipeRe.test(s));
       const isLandmark = tx.layer === 'PDF_Text_Landmarks' || /(school|temple|mandir|masjid|hospital|park|river|oht|elsr|tank|road|colony|nagar|ward|zone)/i.test(s);
-      vecTexts.push({ x: cx, y: cy, text: s, isGl, isLandmark });
+      vecTexts.push({ x: cx, y: cy, text: s, isGl, isPipeLbl, isLandmark });
+    }
+
+    // Build fast uniform spatial grid for O(1) viewport & real-time PiP Loupe queries (even on 100k+ line files!)
+    const uMinX = Number.isFinite(minX) ? minX : 0;
+    const uMaxX = Number.isFinite(maxX) ? maxX : 1000;
+    const uMinY = Number.isFinite(minY) ? minY : 0;
+    const uMaxY = Number.isFinite(maxY) ? maxY : 1000;
+    const span = Math.max(uMaxX - uMinX, uMaxY - uMinY, 100);
+    const gridCell = Math.max(30, span / 48);
+    const lineGrid = new Map();
+    const textGrid = new Map();
+
+    for (let i = 0; i < vecLines.length; i++) {
+      const ln = vecLines[i];
+      const gx0 = Math.floor(ln.minX / gridCell), gx1 = Math.floor(ln.maxX / gridCell);
+      const gy0 = Math.floor(ln.minY / gridCell), gy1 = Math.floor(ln.maxY / gridCell);
+      // Cap huge frame spans so one giant border line doesn't fill 2,000 cells
+      if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) {
+        let a = lineGrid.get('__big'); if (!a) { a = []; lineGrid.set('__big', a); }
+        a.push(i);
+      } else {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gy = gy0; gy <= gy1; gy++) {
+            const k = `${gx},${gy}`;
+            let a = lineGrid.get(k); if (!a) { a = []; lineGrid.set(k, a); }
+            a.push(i);
+          }
+        }
+      }
+    }
+    for (let i = 0; i < vecTexts.length; i++) {
+      const tx = vecTexts[i];
+      const k = `${Math.floor(tx.x / gridCell)},${Math.floor(tx.y / gridCell)}`;
+      let a = textGrid.get(k); if (!a) { a = []; textGrid.set(k, a); }
+      a.push(i);
     }
 
     return {
       kind: 'vector',
       lines: vecLines,
       texts: vecTexts,
-      minX: Number.isFinite(minX) ? minX : 0,
-      maxX: Number.isFinite(maxX) ? maxX : 1000,
-      minY: Number.isFinite(minY) ? minY : 0,
-      maxY: Number.isFinite(maxY) ? maxY : 1000
+      gridCell,
+      lineGrid,
+      textGrid,
+      minX: uMinX,
+      maxX: uMaxX,
+      minY: uMinY,
+      maxY: uMaxY
     };
   }
 
