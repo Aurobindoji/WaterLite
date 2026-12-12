@@ -837,7 +837,52 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(rmSurge.material === 'DI' && rmSurge.recommendedClass === 'DI K-9' && rmSurge.maxPressureHeadM > 127.5, `IS 8329 surge upgraded DI rising main to ${rmSurge.recommendedClass} (${rmSurge.maxPressureHeadM}m > 127.5m MOP)`);
   console.log(`  [PASS] Test 25: CPHEEO/UPJN Field Rules (W-OHT-1 50KL, W-CWR-1 >3 New TW, W-INT-2 FB=${z15AutoFb.geometry.freeboard}m, W-FIRE-2, W-BRK-1 N-1, W-DES-1, W-NET-2/4, IS 8329 DI K-9)`);
 
-  console.log('\nAll 25 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, IS-Code/UPJN Intze OHT, CPHEEO/UPJN Field Rules, Contours & Barrier Tests PASSED!');
+  // Test 26: Phase 4 CPHEEO 2013 Gravity Sewer Rules & 6-Sheet Live-Formula UPJN Sewer DPR Verification
+  // 26A. Exact CPHEEO Table 3.13 minimum slopes (150:1/170, 200:1/250, 250:1/360, 300:1/450, 375:1/670, 450:1/830, >=525:1/1000)
+  assert.strictEqual(SewerDesign.minSlopeTable313(150).inv, 170, 'Table 3.13 Ø150 = 1/170');
+  assert.strictEqual(SewerDesign.minSlopeTable313(200).inv, 250, 'Table 3.13 Ø200 = 1/250');
+  assert.strictEqual(SewerDesign.minSlopeTable313(300).inv, 450, 'Table 3.13 Ø300 = 1/450');
+  assert.strictEqual(SewerDesign.minSlopeTable313(900).inv, 1000, 'Table 3.13 >=Ø525 capped at 1/1000');
+  // 26B. Exact CPHEEO Table 3.2 Peak Factor & Table 3.16 Flushing Water
+  assert.strictEqual(SewerDesign.peakFactorTable32(15000), 3.0);
+  assert.strictEqual(SewerDesign.peakFactorTable32(45000), 2.5);
+  assert.strictEqual(SewerDesign.peakFactorTable32(250000), 2.25);
+  assert.strictEqual(SewerDesign.peakFactorTable32(900000), 2.0);
+  assert.strictEqual(SewerDesign.flushingWaterLitres(200, 1 / 250), 2300, 'Table 3.16 Ø200 flatter than 1:200 -> 2300 L');
+  assert.strictEqual(SewerDesign.flushingWaterLitres(250, 1 / 100), 1500, 'Table 3.16 Ø250 @ 1:100 -> 1500 L');
+
+  // 26C. Strict no_size_reduction_downstream + Crown-to-Crown + 30mm bend drop (>10° only) + Drop Manhole (>0.60m) + Bounded Self-Cleansing & Flushing Tanker
+  const swTestNet = {
+    nodes: [
+      { id: 'M1', type: 'junction', label: 'MH-1', x: 0, y: 0, elevation: 105.0, demand: 0.4 },     // tiny head flow -> flushing needed
+      { id: 'M2', type: 'junction', label: 'MH-2', x: 30, y: 0, elevation: 104.8, demand: 45.0 },   // heavy flow -> upsizes to Ø300+
+      { id: 'M3', type: 'junction', label: 'MH-3', x: 60, y: 0, elevation: 104.6, demand: 1.0 },    // straight run (<10°)
+      { id: 'M4', type: 'junction', label: 'MH-4', x: 60, y: 30, elevation: 100.0, demand: 1.0 },   // 90° bend + steep drop!
+      { id: 'M5', type: 'junction', label: 'MH-5', x: 90, y: 30, elevation: 99.8, demand: 0.5 },    // steep upstream cannot shrink downstream!
+      { id: 'STP', type: 'outfall', label: 'STP', x: 120, y: 30, elevation: 99.5, demand: 0 }
+    ],
+    links: [
+      { id: 'S1', type: 'pipe', label: 'CO-1', from: 'M1', to: 'M2', length: 30, diameter: 200, material: 'RCC NP3', status: 'open' },
+      { id: 'S2', type: 'pipe', label: 'CO-2', from: 'M2', to: 'M3', length: 30, diameter: 200, material: 'RCC NP3', status: 'open' },
+      { id: 'S3', type: 'pipe', label: 'CO-3', from: 'M3', to: 'M4', length: 30, diameter: 200, material: 'RCC NP3', status: 'open' },
+      { id: 'S4', type: 'pipe', label: 'CO-4', from: 'M4', to: 'M5', length: 30, diameter: 200, material: 'RCC NP3', status: 'open' },
+      { id: 'S5', type: 'pipe', label: 'CO-5', from: 'M5', to: 'STP', length: 30, diameter: 200, material: 'RCC NP3', status: 'open' }
+    ]
+  };
+  const swDes = SewerDesign.runSewerDesign(swTestNet, State.defaultSewerCriteria(), pf);
+  assert(swDes.ok && swDes.checkSummary && swDes.checkSummary.totalLinks === 5, 'All 5 conduits explicitly checked (S-DES-1)');
+  // Non-decreasing diameter downstream (S2 -> S3 -> S4 -> S5)
+  const dSeq = ['S2', 'S3', 'S4', 'S5'].map((id) => swTestNet.links.find((l) => l.id === id).diameter);
+  assert(dSeq[0] >= 250 && dSeq[1] >= dSeq[0] && dSeq[2] >= dSeq[1] && dSeq[3] >= dSeq[2], `no_size_reduction_downstream violated: ${dSeq.join('->')}`);
+  assert(swDes.flushingDetails.length >= 1 && swDes.flushingWaterLpd >= 2300 && swDes.tankerTripsPerDay >= 1, `Flushing head manhole detected (${swDes.flushingWaterLpd} L/d, ${swDes.tankerTripsPerDay} tanker/d)`);
+  // 26D. 6-Sheet Live-Formula UPJN Sewerage DPR
+  const swDpr = SewerDpr.computeSewerDpr(swTestNet, swDes, { psCount: 1 }, State.defaultSor(), 'Phase-4 Sewer DPR');
+  const swXlsx = SewerDpr.buildSewerDprXlsx(swDpr);
+  const swStr = Buffer.from(swXlsx).toString('utf8');
+  assert(swStr.includes('Form_J_Sewer') && swStr.includes('R_SOR_Rates') && swStr.includes('MIN(E8,2500)') && swStr.includes('CPHEEO Table 3.16'), '6-sheet UPJN Form-J live-formula Sewer DPR valid');
+  console.log(`  [PASS] Test 26: Phase 4 CPHEEO Gravity Sewer (Table 3.13/3.2/3.16, Non-Decreasing ${dSeq.join('->')}mm, Flush ${swDes.flushingWaterLpd}L/d, 6-Sheet Form-J DPR ₹${swDpr.costs.grandTotalLakhs}L)`);
+
+  console.log('\nAll 26 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, IS-Code/UPJN Intze OHT, CPHEEO/UPJN Water & Gravity Sewer Rules Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
