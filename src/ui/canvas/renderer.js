@@ -127,8 +127,9 @@
     if (lr && lr.active) {
       const cr = S().waterCriteria || {};
       const maxV = Number.isFinite(Number(cr.maxVelocityMs)) ? Number(cr.maxVelocityMs) : 3.0;
+      const dia = Number(l.diameter) || 110;
       if (lr.velocity > maxV) return '#dc2626';
-      if (lr.velocity < 0.3) return '#f59e0b';
+      if (lr.velocity < 0.3) return dia <= 110 ? '#38bdf8' : '#f59e0b';
       return '#16a34a';
     }
     const d = l.diameter || 110;

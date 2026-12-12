@@ -140,6 +140,24 @@ const sim48 = WaterSim.runSimulation(pumpedNet, {
   extraLoads: [{ nodeId: 'J2', lps: 4 }], fireNodes: [{ nodeId: 'J5', lps: 15 }]
 });
 assert(sim48.ok && sim48.steps.length === 48 && sim48.loadCases.length === 4, '48h EPS + 4 Load Cases ok');
+assert(sim48.tankSummary.every((ts) => ts.inflowPerFillHrM3 >= 0 && ts.dailyOutM3 >= 0), 'EPS tracks per-OHT zone-matched daily inflow');
+// Verify unequal 2-OHT isolated zones get proportional per-OHT pumping (no false 17h empty / 15h overflow!)
+const unqNet = {
+  nodes: [
+    { id: 'T1', type: 'tank', label: 'OHT-Big', x: 0, y: 0, elevation: 120, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 20, demand: 0, zoneId: 'OZ-1' },
+    { id: 'J1', type: 'junction', label: 'J-1', x: 100, y: 0, elevation: 100, demand: 30, zoneId: 'OZ-1' },
+    { id: 'T2', type: 'tank', label: 'OHT-Small', x: 500, y: 0, elevation: 120, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 10, demand: 0, zoneId: 'OZ-2' },
+    { id: 'J2', type: 'junction', label: 'J-2', x: 600, y: 0, elevation: 100, demand: 5, zoneId: 'OZ-2' }
+  ],
+  links: [
+    { id: 'L1', type: 'pipe', label: 'P-1', from: 'T1', to: 'J1', length: 100, diameter: 250, roughness: 140, status: 'open' },
+    { id: 'L2', type: 'pipe', label: 'P-2', from: 'T2', to: 'J2', length: 100, diameter: 150, roughness: 140, status: 'open' }
+  ]
+};
+const simUnq = WaterSim.runSimulation(unqNet, { mode: 'eps', epsHours: 24, pattern: State.defaultDrawOffPattern(), fillHours: '5-12, 13-22' });
+assert(simUnq.ok && simUnq.tankSummary.length === 2, 'Unequal 2-OHT EPS ok');
+assert(simUnq.tankSummary[0].dailyOutM3 > simUnq.tankSummary[1].dailyOutM3 * 4, 'Big OHT receives ~6x inflow of Small OHT (zone-matched)');
+assert(simUnq.tankSummary[0].shortageHrs === 0 && simUnq.tankSummary[1].overflowHrs <= 2, `No false shortage/overflow on zone-matched OHTs (short=${simUnq.tankSummary[0].shortageHrs}h, over=${simUnq.tankSummary[1].overflowHrs}h)`);
 assert(WaterSim.buildSimChartSVG(sim48).includes('<svg'), 'Sim SVG chart valid');
 console.log(`  [PASS] Test 6: Simulation Suite (48h EPS, ${sim48.loadCases.length} Load Cases, ${sim48.tankSummary.length} OHTs tracked)`);
 

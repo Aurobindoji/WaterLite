@@ -204,13 +204,20 @@
       };
     }
 
-    // EPS: 24, 48, or 72 hours with OHT cylindrical continuity + filling window inflows
+    // EPS: 24, 48, or 72 hours with OHT cylindrical continuity + zone-matched filling window inflows
     const totalHours = [24, 48, 72].includes(Number(o.epsHours)) ? Number(o.epsHours) : 24;
     const baseClone = JSON.parse(JSON.stringify(network));
+    const avgRes = loadCases[0] && loadCases[0].res && loadCases[0].res.ok ? loadCases[0].res : null;
+    const patMean = pattern.reduce((s, v) => s + Math.max(0, num(v, 1)), 0) / 24;
     const totalDailyM3 = (baseClone.nodes || []).filter((n) => n.type === 'junction')
-      .reduce((s, n) => s + num(n.demand, 0) * stageScale * 86.4, 0);
+      .reduce((s, n) => s + num(n.demand, 0) * stageScale * 86.4, 0) * (patMean || 1);
 
     const tanks = (baseClone.nodes || []).filter((n) => n.type === 'tank');
+    const zoneDailyMap = new Map();
+    (baseClone.nodes || []).forEach((n) => {
+      if (n.type !== 'junction' || !n.zoneId) return;
+      zoneDailyMap.set(n.zoneId, (zoneDailyMap.get(n.zoneId) || 0) + num(n.demand, 0) * stageScale * 86.4 * (patMean || 1));
+    });
     const tankState = tanks.map((t) => {
       const maxLvl = Math.max(2, num(t.maxLevel, 5.0));
       const minLvl = Math.max(0.3, num(t.minLevel, 0.8));
@@ -218,13 +225,21 @@
       const areaM2 = Math.PI * dia * dia * 0.25;
       const capM3 = areaM2 * maxLvl;
       const initLvl = Math.min(maxLvl, Math.max(minLvl, num(t.initialLevel, maxLvl * 0.7)));
+      // Size each OHT's filling pump inflow to its OWN zone's actual daily outflow (never equal city/N split!)
+      const avgNr = avgRes && avgRes.nodeResults ? avgRes.nodeResults[t.id] : null;
+      const avgOutLps = avgNr && avgNr.connected ? Math.max(0, -num(avgNr.demand, 0)) : 0;
+      const dailyOutM3 = avgOutLps > 0.05
+        ? avgOutLps * 86.4 * (patMean || 1)
+        : (t.zoneId && zoneDailyMap.get(t.zoneId) > 0 ? zoneDailyMap.get(t.zoneId) : (tanks.length ? totalDailyM3 / tanks.length : 0));
+      const inflowPerFillHrM3 = dailyOutM3 / fillCount;
       return {
         id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,
+        dailyOutM3: Number(dailyOutM3.toFixed(1)),
+        inflowPerFillHrM3,
         level: initLvl, minObs: initLvl, maxObs: initLvl,
         overflowHrs: 0, shortageHrs: 0, historyPct: []
       };
     });
-    const tankInflowPerFillHrM3 = tanks.length ? (totalDailyM3 / tanks.length) / fillCount : 0;
 
     const steps = [];
     for (let h = 0; h < totalHours; h++) {
@@ -241,9 +256,9 @@
 
       const snapTanks = tankState.map((ts) => {
         const nr = res.ok && res.nodeResults[ts.id];
-        const netOutLps = nr ? Math.max(0, -nr.demand) : (totalDailyM3 / 86.4) * mult / Math.max(1, tanks.length);
+        const netOutLps = nr ? Math.max(0, -nr.demand) : (ts.dailyOutM3 / 86.4) * mult;
         const outM3 = netOutLps * 3.6;
-        const inM3 = fillHrs[h24] ? tankInflowPerFillHrM3 : 0;
+        const inM3 = fillHrs[h24] ? ts.inflowPerFillHrM3 : 0;
         let nextLvl = ts.level + (inM3 - outM3) / Math.max(1, ts.areaM2);
         if (nextLvl > ts.maxLvl) { ts.overflowHrs++; nextLvl = ts.maxLvl; }
         if (nextLvl < ts.minLvl) { ts.shortageHrs++; nextLvl = ts.minLvl; }
