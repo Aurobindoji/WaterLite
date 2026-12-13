@@ -272,16 +272,16 @@
       ${secHdr('④', 'भंडारण (ESR/OHT, CWR, MBR) व पंपिंग स्टेशन (Storage & Pumping)', '4. Storage Reservoirs (ESR/CWR/MBR) & Pumping')}
       ${mkTable([
         [isHi ? 'ESR/OHT क्षमता व Max SWD' : 'ESR Capacity & Max SWD',
-          isHi ? 'शहरी: <b>max(Mass Balance, 33% Ultimate OZ माँग)</b> + 1/3 Fire (ग्रामीण: 50%)। <b>अधिकतम SWD:</b> ≤100 KL → <b>3 m</b> • ≤1,000 KL → <b>4 m</b> • &gt;1,000 KL → <b>5 m</b>।' : 'Urban: <b>max(Mass Balance, 33% Ultimate OZ demand)</b> + 1/3 Fire (Rural: 50%). <b>Max SWD:</b> ≤100 KL → <b>3 m</b> • ≤1,000 KL → <b>4 m</b> • &gt;1,000 KL → <b>5 m</b>.',
+          isHi ? 'शहरी: <b>max(Mass Balance, 33% Ultimate OZ माँग)</b> + 1/3 Fire (ग्रामीण: 50%), <b>अधिकतम SWD:</b> ≤100 KL → <b>3 m</b>, ≤1,000 KL → <b>4 m</b>, &gt;1,000 KL → <b>5 m</b>' : 'Urban: <b>max(Mass Balance, 33% Ultimate OZ demand)</b> + 1/3 Fire (Rural: 50%), <b>Max SWD:</b> ≤100 KL → <b>3 m</b>, ≤1,000 KL → <b>4 m</b>, &gt;1,000 KL → <b>5 m</b>',
           'Table 2.7 S.No. 12, Sec. 12.4.2 (p. 79–80, 683)'],
         [isHi ? 'LSL, इनलेट/आउटलेट व फ़ायर ब्रिगेड' : 'ESR LSL, Pipes & Fire Outlet',
           isHi ? 'LSL ≈ Max GL + मिनिमम रेज़िडुअल हेड + घर्षण हानि (≈5 m)। इनलेट/आउटलेट धातु पाइप <b>v = 1.0 m/s</b> पर, आउटलेट फ़्लोर से 15 cm ऊपर, <b>150 mm</b> फ़ायर ब्रिगेड फ़िलिंग ऑफ़सेट, इनलेट पर लेवल कंट्रोल FCV।' : 'LSL ≈ Max GL + min residual + friction (~5 m). Metallic inlet/outlet at <b>v = 1.0 m/s</b>, outlet 15 cm above floor, <b>150 mm</b> fire brigade offset, inlet level-control FCV.',
           'Sec. 12.3.1, 12.3.5, 12.4.4 (p. 681–683, 704)'],
         [isHi ? 'CWR, WTP Sump, MBR व ZBR' : 'CWR, Sump, MBR & ZBR',
-          isHi ? 'नलकूप स्कीम में सीधा वितरण वर्जित — सामान्य <b>CWR = ESR का 25%</b>। WTP Sump: <b>2 घंटे</b> क्षमता। MBR: <b>3 घंटे</b> Ultimate माँग। ग्रामीण ZBR: <b>2 घंटे</b>। प्लिंथ GL से +0.75–1 m या HFL से +1–2 m।' : 'No direct TW distribution — common <b>CWR = 25% of ESR</b>. WTP Sump: <b>2 hr</b>; MBR: <b>3 hr</b> ult. demand; Rural ZBR: <b>2 hr</b>. Plinth ≥0.75–1 m above GL or 1–2 m above HFL.',
+          isHi ? 'नलकूप स्कीम में सीधा वितरण वर्जित — सामान्य <b>CWR = ESR का 25%</b>, WTP Sump: <b>2 घंटे</b>, MBR: <b>3 घंटे</b> Ultimate माँग, ग्रामीण ZBR: <b>2 घंटे</b>, प्लिंथ GL से +0.75–1 m या HFL से +1–2 m (जो अधिक हो)।' : 'No direct TW distribution — common <b>CWR = 25% of ESR</b>, WTP Sump: <b>2 hr</b>, MBR: <b>3 hr</b> ult. demand, Rural ZBR: <b>2 hr</b>, Plinth ≥0.75–1 m above GL or 1–2 m above HFL.',
           'Sec. 2.8.1.17, 5.2.6, Table 2.7 S.No. 28–29, 31 (p. 31, 87–89, 204)'],
         [isHi ? 'पंपिंग घंटे, स्टैंडबाय व पावर' : 'Pumping Hours, Standby & Power',
-          isHi ? 'ट्रांसमिशन/राइज़िंग मेन: <b>22 घंटे/दिन</b>। पंप स्टैंडबाय: <b>1W+1S</b>, <b>2W+1S</b> (बड़ी: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>। स्टेशन लॉस 1–2 m। <b>11 kV+ Express Feeder</b> अनिवार्य (≤50 BHP हेतु DG)।' : 'Transmission: <b>22 hr/day</b>. Pump standby: <b>1W+1S</b>, <b>2W+1S</b> (large: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>. Station loss 1–2 m. Mandatory <b>11 kV+ Express Feeder</b>.',
+          isHi ? 'ट्रांसमिशन/राइज़िंग मेन: <b>22 घंटे/दिन</b> (ग्रामीण हिस्सा: 16–20 घंटे), पंप स्टैंडबाय: <b>1W+1S</b>, <b>2W+1S</b> (बड़ी: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>, स्टेशन लॉस 1–2 m, <b>11 kV+ Express Feeder</b> अनिवार्य (≤50 BHP हेतु DG)।' : 'Transmission: <b>22 hr/day</b> (rural part: 16–20 hr), Pump standby: <b>1W+1S</b>, <b>2W+1S</b> (large: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>, Station loss 1–2 m, Mandatory <b>11 kV+ Express Feeder</b>.',
           'Sec. 5.7.2, 5.7.5, Table 2.7 S.No. 7, 38 (p. 76, 92, 236, 245–246)']
       ])}
       ${secHdr('⑤', 'हाइड्रॉलिक डिज़ाइन, पाइप, राइज़िंग मेन व लेइंग नियम (Hydraulic & Pipe Design)', '5. Hydraulic Design, Pipes, Rising Main & Laying')}
@@ -296,13 +296,13 @@
           isHi ? 'न्यूनतम वेग: <b>0.4–0.6 m/s</b> (अनिवार्य स्थिति में ≥<b>0.3 m/s</b>, स्काउर सहित)। अधिकतम वेग: <b>2.5 m/s</b> (कच्चा जल), <b>3.0 m/s</b> (शुद्ध जल), <b>4.0 m/s</b> (पहाड़ी/ESR ब्रांच लाइन्ड MS/DI)। <b>hf ≤ 10 m/km</b>; माइनर लॉस <b>10%</b>।' : 'Min velocity: <b>0.4–0.6 m/s</b> (≥<b>0.3 m/s</b> if unavoidable). Max velocity: <b>2.5 m/s</b> (raw), <b>3.0 m/s</b> (filtered), <b>4.0 m/s</b> (hilly/ESR lined MS/DI). <b>hf ≤ 10 m/km</b>; minor losses <b>10%</b>.',
           'Sec. 6.6(i–vi), 12.10.8, Table 2.7 S.No. 22 (p. 86, 292, 700)'],
         [isHi ? 'रफ़नेस गुणांक (HW C / DW k)' : 'Roughness (HW C / DW k)',
-          isHi ? '<b>Hazen-Williams Design C:</b> सेंट्रीफ्यूगली लाइन्ड DI/CI/MS ≤1200 mm = <b>140</b> (&gt;1200 = 145), HDPE/MDPE/PVC/GRP = <b>145</b>, RCC/PSC = <b>140</b>, Unlined CI/DI/MS = <b>100</b>। <b>DW k:</b> Lined DI/MS = 0.035 mm, HDPE/PVC = 0.03 mm।' : '<b>HW Design C:</b> Lined DI/CI/MS ≤1200 mm = <b>140</b> (&gt;1200 = 145), HDPE/PVC/GRP = <b>145</b>, RCC/PSC = <b>140</b>, Unlined = <b>100</b>. <b>DW k:</b> Lined 0.035 mm, Plastic 0.03 mm.',
+          isHi ? '<b>Hazen-Williams Design C:</b> सेंट्रीफ्यूगली लाइन्ड DI/CI/MS ≤1200 mm = <b>140</b> (&gt;1200 = 145), HDPE/MDPE/PVC/GRP = <b>145</b>, RCC/PSC = <b>140</b>, Unlined CI/DI/MS = <b>100</b>, <b>DW k:</b> Lined DI/MS = 0.035 mm, HDPE/PVC = 0.03 mm' : '<b>HW Design C:</b> Lined DI/CI/MS ≤1200 mm = <b>140</b> (&gt;1200 = 145), HDPE/PVC/GRP = <b>145</b>, RCC/PSC = <b>140</b>, Unlined = <b>100</b>, <b>DW k:</b> Lined 0.035 mm, Plastic 0.03 mm',
           'Tables 6.1–6.2, Table 2.7 S.No. 36 (p. 91, 285–287)'],
         [isHi ? 'राइज़िंग मेन इकोनॉमिक्स व सर्ज' : 'Rising Main Economics & Surge',
           isHi ? '30-वर्षीय पाइप + 15-वर्षीय पंप + 2-चरण ऊर्जा NPV न्यूनतम कर इष्टतम व्यास चुनें; लाइन्ड मेटैलिक पाइप (DI/MS) को प्राथमिकता व पंपिंग मेन पर <b>सर्ज विश्लेषण</b> अनिवार्य (Air Vessel / Surge Tank / ZVV / SAV)।' : 'Minimize 30-yr Pipe + 15-yr Pump + 2-stage Energy NPV; prefer lined metallic pipes (DI/MS) with mandatory <b>Surge Analysis</b> (Air Vessel / Surge Tank / ZVV / SAV).',
           'Sec. 6.7, 6.16, Table 6.11, Table 2.7 S.No. 32, Annex 6.1 (p. 89, 293, 319–339, 1021)'],
         [isHi ? 'कवर, सड़क, एयर वॉल्व व सीवर दूरी' : 'Cover, Roads, Air Valves & Sewer Sep.',
-          isHi ? 'न्यूनतम अर्थ कवर <b>≥0.9 m</b>। <b>≥6 m चौड़ी सड़क</b> पर दोनों तरफ़ पाइप। एयर वॉल्व (आइसोलेशन सहित): ≤200→<b>50</b>, 225–350→<b>80</b>, 400–500→<b>100</b>, 600–900→<b>150</b>, 1000–1200→<b>200 mm</b>। सीवर से दूरी: <b>≥3.0 m हॉरिज़ॉन्टल</b> व क्रॉसिंग पर <b>≥0.5 m ऊपर</b> (3 m दोनों तरफ़)।' : 'Min cover <b>≥0.9 m</b>; dual-side pipes on <b>≥6 m roads</b>. Air valve (with isolator): ≤200→50, 225–350→80, 400–500→100, 600–900→150, 1000–1200→200 mm. Sewer separation: <b>≥3.0 m horizontal</b>, <b>≥0.5 m above</b> at crossings.',
+          isHi ? 'न्यूनतम अर्थ कवर <b>≥0.9 m</b>, <b>≥6 m चौड़ी सड़क</b> पर दोनों तरफ़ पाइप, एयर वॉल्व (आइसोलेशन सहित): ≤200→<b>50</b>, 225–350→<b>80</b>, 400–500→<b>100</b>, 600–900→<b>150</b>, 1000–1200→<b>200 mm</b>, सीवर से दूरी: <b>≥3.0 m हॉरिज़ॉन्टल</b> व क्रॉसिंग पर <b>≥0.5 m ऊपर</b> (3 m दोनों तरफ़)।' : 'Min cover <b>≥0.9 m</b>, dual-side pipes on <b>≥6 m roads</b>, Air valve (with isolator): ≤200→50, 225–350→80, 400–500→100, 600–900→150, 1000–1200→200 mm, Sewer separation: <b>≥3.0 m horizontal</b>, <b>≥0.5 m above</b> at crossings.',
           'Table 2.7 S.No. 33–34, Table 11.4, Sec. 12.9.1–2 (p. 90, 632, 695–696)']
       ])}
       ${secHdr('⑥', 'Intze OHT संरचनात्मक मानक (Structural IS Codes)', '6. Intze OHT Structural Design Codes')}
@@ -357,7 +357,7 @@
       ${secHdr('④', 'ग्रैविटी सीवर हाइड्रॉलिक डिज़ाइन (Hydraulic Design Rules)', '4. Gravity Sewer Hydraulic Design')}
       ${mkTable([
         [isHi ? 'न्यूनतम सीवर व्यास' : 'Minimum Sewer Diameter',
-          isHi ? '<b>&gt;1 लाख आबादी शहर:</b> न्यूनतम <b>200 mm</b> (सीमित वृद्धि गली में 150 mm) • <b>&lt;1 लाख कस्बे व पहाड़ी क्षेत्र:</b> <b>150 mm</b> • <b>हाउस सीवर कनेक्शन (HSC):</b> न्यूनतम <b>100 mm</b>।' : '<b>&gt;1L cities:</b> <b>200 mm</b> (150 mm in low-growth lanes) • <b>&lt;1L towns & hilly:</b> <b>150 mm</b> • <b>House Sewer Connection:</b> <b>≥100 mm</b>.',
+          isHi ? '<b>&gt;1 लाख आबादी शहर:</b> न्यूनतम <b>200 mm</b> (सीमित वृद्धि गली में 150 mm), <b>&lt;1 लाख कस्बे व पहाड़ी क्षेत्र:</b> <b>150 mm</b>, <b>हाउस सीवर कनेक्शन (HSC):</b> न्यूनतम <b>100 mm</b>' : '<b>&gt;1L cities:</b> <b>200 mm</b> (150 mm in low-growth lanes), <b>&lt;1L towns & hilly:</b> <b>150 mm</b>, <b>House Sewer Connection:</b> <b>≥100 mm</b>',
           'CPHEEO 2013 Sec. 3.14 (p. 3-25)'],
         [isHi ? 'स्व-सफ़ाई व अधिकतम वेग' : 'Self-Cleansing & Max Velocity',
           isHi ? 'न्यूनतम स्व-सफ़ाई वेग (Shield’s सूत्र): <b>0.60 m/s</b> (वर्तमान पीक) व <b>0.80 m/s</b> (अंतिम पीक)। अधिकतम वेग: <b>≤ 3.0 m/s</b> (पहाड़ी क्षेत्र में &gt;3 m/s पर DI/CI अपहिल सॉकेट या ड्रॉप मैनहोल)।' : 'Min self-cleansing velocity: <b>0.60 m/s</b> (present peak) & <b>0.80 m/s</b> (ultimate peak). Max velocity: <b>≤ 3.0 m/s</b> (DI/CI uphill sockets or drop MHs in steep hills).',
