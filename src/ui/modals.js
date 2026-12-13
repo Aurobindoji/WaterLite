@@ -281,8 +281,8 @@
           isHi ? 'नलकूप स्कीम में सीधा वितरण वर्जित — सामान्य <b>CWR = ESR का 25%</b>, WTP Sump: <b>2 घंटे</b>, MBR: <b>3 घंटे</b> Ultimate माँग, ग्रामीण ZBR: <b>2 घंटे</b>, प्लिंथ GL से +0.75–1 m या HFL से +1–2 m (जो अधिक हो)।' : 'No direct TW distribution — common <b>CWR = 25% of ESR</b>, WTP Sump: <b>2 hr</b>, MBR: <b>3 hr</b> ult. demand, Rural ZBR: <b>2 hr</b>, Plinth ≥0.75–1 m above GL or 1–2 m above HFL.',
           'Sec. 2.8.1.17, 5.2.6, Table 2.7 S.No. 28–29, 31 (p. 31, 87–89, 204)'],
         [isHi ? 'पंपिंग घंटे, स्टैंडबाय व पावर' : 'Pumping Hours, Standby & Power',
-          isHi ? 'ट्रांसमिशन/राइज़िंग मेन: <b>22 घंटे/दिन</b> (ग्रामीण हिस्सा: 16–20 घंटे), पंप स्टैंडबाय: <b>1W+1S</b>, <b>2W+1S</b> (बड़ी: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>, स्टेशन लॉस 1–2 m, <b>11 kV+ Express Feeder</b> अनिवार्य (≤50 BHP हेतु DG)।' : 'Transmission: <b>22 hr/day</b> (rural part: 16–20 hr), Pump standby: <b>1W+1S</b>, <b>2W+1S</b> (large: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>, Station loss 1–2 m, Mandatory <b>11 kV+ Express Feeder</b>.',
-          'Sec. 5.7.2, 5.7.5, Table 2.7 S.No. 7, 38 (p. 76, 92, 236, 245–246)']
+          isHi ? 'ट्रांसमिशन/राइज़िंग मेन (WTP/CWR→ESR): <b>22 घंटे/दिन</b> (24×7 सप्लाई हेतु; ग्रामीण हिस्सा: 16–20 घंटे), ट्यूबवेल पंपिंग (फील्ड/UPJN मानक): <b>16 घंटे/दिन</b> (एक्विफर रिक्यूपरेशन हेतु), पंप स्टैंडबाय: <b>1W+1S</b>, <b>2W+1S</b> (बड़ी: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>, स्टेशन लॉस 1–2 m, <b>11 kV+ Express Feeder</b> अनिवार्य (≤50 BHP हेतु DG)।' : 'Transmission/Rising main (WTP/CWR→ESR): <b>22 hr/day</b> (for 24×7 supply; rural part: 16–20 hr), Tubewell pumping (field/UPJN norm): <b>16 hr/day</b> (aquifer recuperation), Pump standby: <b>1W+1S</b>, <b>2W+1S</b> (large: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>, Station loss 1–2 m, Mandatory <b>11 kV+ Express Feeder</b>.',
+          'Sec. 5.7.2, 5.7.5, 16.15, Table 2.7 S.No. 7, 38 (p. 76, 92, 236, 245–246, 869)']
       ])}
       ${secHdr('⑤', 'हाइड्रॉलिक डिज़ाइन, पाइप, राइज़िंग मेन व लेइंग नियम (Hydraulic & Pipe Design)', '5. Hydraulic Design, Pipes, Rising Main & Laying')}
       ${mkTable([
