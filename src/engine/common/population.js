@@ -234,7 +234,11 @@
         return net * 1.05; // +5% groundwater infiltration
       }
       const net = (pop * lpcd + floatPop * 45) / 1e6;
-      const fire = pop >= 50000 ? (100 * Math.sqrt(pop / 1000)) / 1000 : (pop >= 20000 ? (50 * Math.sqrt(pop / 1000)) / 1000 : 0);
+      // CPHEEO March 2024 Table 2.7 S.No. 13 (p. 80-81): >=50k -> 100*sqrt(P_k); <50k -> compute for 50k & scale down!
+      const fire = pop <= 0 ? 0
+        : pop >= 50000
+          ? (100 * Math.sqrt(pop / 1000)) / 1000
+          : ((100 * Math.sqrt(50)) * (pop / 50000)) / 1000;
       return net / Math.max(0.5, 1 - lossPct / 100) + fire;
     };
 
@@ -346,17 +350,85 @@
 
     let sumW = 0;
     weights.forEach((w) => { sumW += w; });
+
+    // CPHEEO Sec. 2.8.1.24 & Annexure 2.7 (p. 35, 968): Ward-Polygon Population-Weighted Allocation!
+    // When Ward polygons exist and contain junctions, distribute each Ward's exact population share
+    // strictly among junctions inside that Ward polygon (high-density core vs low-density fringe),
+    // conserving 100.00% of totalMld!
+    const validWards = (opts && opts.useWardPolygons !== false && Spatial && Spatial.pointInPolygon && Array.isArray(network.wardsPoly))
+      ? network.wardsPoly.filter((wp) => Array.isArray(wp.points) && wp.points.length >= 3 && num(wp.pop, 0) > 0)
+      : [];
+
     const demands = {};
     let minLps = Infinity, maxLps = 0;
-    junctions.forEach((j) => {
-      const q = totalLps * ((weights.get(j.id) || 1) / Math.max(1e-9, sumW));
-      const qRound = Number(q.toFixed(4));
-      demands[j.id] = qRound;
-      if (qRound < minLps) minLps = qRound;
-      if (qRound > maxLps) maxLps = qRound;
-    });
+    let wardAllocatedCount = 0;
+    let usedWardPolygons = false;
 
-    return { junctionCount: junctions.length, totalLps, totalMld, method, demands, minLps, maxLps };
+    if (validWards.length > 0) {
+      const wardGroups = validWards.map((wp) => ({ wp, pop: Math.max(1, num(wp.pop, 1)), nodes: [], wSum: 0 }));
+      const outsideNodes = [];
+      let outsideWSum = 0;
+
+      for (let i = 0; i < junctions.length; i++) {
+        const j = junctions[i];
+        let matched = false;
+        for (let w = 0; w < wardGroups.length; w++) {
+          if (Spatial.pointInPolygon(j.x, j.y, wardGroups[w].wp.points)) {
+            wardGroups[w].nodes.push(j);
+            wardGroups[w].wSum += (weights.get(j.id) || 1);
+            wardAllocatedCount++;
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          outsideNodes.push(j);
+          outsideWSum += (weights.get(j.id) || 1);
+        }
+      }
+
+      const activeGroups = wardGroups.filter((g) => g.nodes.length > 0);
+      if (activeGroups.length > 0) {
+        usedWardPolygons = true;
+        const activeWardPop = activeGroups.reduce((s, g) => s + g.pop, 0);
+        // Reserve proportional flow for any junctions outside mapped ward polygons
+        const outsideFrac = outsideNodes.length > 0 ? Math.min(0.45, outsideWSum / Math.max(1e-9, sumW)) : 0;
+        const wardPoolLps = totalLps * (1 - outsideFrac);
+        const outsidePoolLps = totalLps * outsideFrac;
+
+        activeGroups.forEach((g) => {
+          const wLps = wardPoolLps * (g.pop / Math.max(1, activeWardPop));
+          g.nodes.forEach((j) => {
+            const q = wLps * ((weights.get(j.id) || 1) / Math.max(1e-9, g.wSum));
+            const qRound = Number(q.toFixed(4));
+            demands[j.id] = qRound;
+            if (qRound < minLps) minLps = qRound;
+            if (qRound > maxLps) maxLps = qRound;
+          });
+        });
+        if (outsideNodes.length > 0) {
+          outsideNodes.forEach((j) => {
+            const q = outsidePoolLps * ((weights.get(j.id) || 1) / Math.max(1e-9, outsideWSum));
+            const qRound = Number(q.toFixed(4));
+            demands[j.id] = qRound;
+            if (qRound < minLps) minLps = qRound;
+            if (qRound > maxLps) maxLps = qRound;
+          });
+        }
+      }
+    }
+
+    if (!usedWardPolygons) {
+      junctions.forEach((j) => {
+        const q = totalLps * ((weights.get(j.id) || 1) / Math.max(1e-9, sumW));
+        const qRound = Number(q.toFixed(4));
+        demands[j.id] = qRound;
+        if (qRound < minLps) minLps = qRound;
+        if (qRound > maxLps) maxLps = qRound;
+      });
+    }
+
+    return { junctionCount: junctions.length, totalLps, totalMld, method, usedWardPolygons, wardAllocatedCount, demands, minLps, maxLps };
   }
 
   function applyNodalDemands(network, alloc) {

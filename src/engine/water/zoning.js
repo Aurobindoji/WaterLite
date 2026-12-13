@@ -87,10 +87,14 @@
 
     const lpcd = Math.max(40, num(o.lpcd, 135));
     const lossPct = Math.max(0, num(o.lossPct, 15));
+    const isHilly = o.terrain === 'hilly';
+    const isGroundwater = o.sourceType === 'groundwater';
     const pph = Math.max(3, num(o.personsPerConn, 6));
-    const maxElevSpread = Math.max(1, num(o.maxElevSpreadM, 5)); // CPHEEO Table 2.7 S.No. 18 (p. 180): 5m warning
-    const maxOzPop = Math.min(50000, 10000 * pph);               // CPHEEO Table 2.7 S.No. 20 (p. 180): <=50k pop & <=10k HSC
-    const minDmaPop = 500 * pph;                                 // CPHEEO Table 2.7 S.No. 21 (p. 181): 500–3,000 HSC/DMA
+    const maxElevSpread = Math.max(1, num(o.maxElevSpreadM, 5)); // CPHEEO 2024 Table 2.7 S.No. 18 (p. 84): 5m warning
+    // CPHEEO 2024 Sec. 2.8.1.9 & Table 2.7 S.No. 20-21 (p. 28, 84-85): Plains <=50k/10k HSC & 500-3k/DMA; Hilly <=30k/6k HSC & 300-1.5k/DMA
+    const maxOzPop = isHilly ? Math.min(30000, 6000 * pph) : Math.min(50000, 10000 * pph);
+    const maxDmaHsc = isHilly ? 1500 : 3000;
+    const minDmaPop = (isHilly ? 300 : 500) * pph;
     const minRes = num(o.minPressureM, 19);
     const fillHours = o.ohtFillHours || '5-12, 13-22';
     const gapWarnM = num(o.gapWarnM, 50);
@@ -728,9 +732,13 @@
       const cx = sumX / jList.length;
       const cy = sumY / jList.length;
 
-      // W-OHT-1 (CPHEEO Table 2.7 S.No. 12–13): City fire 100*sqrt(P_thousand) m3/d shared by zone pop,
+      // W-OHT-1 (CPHEEO March 2024 Table 2.7 S.No. 12–13, p. 79-81):
+      // Cities >50k: 100*sqrt(P_k) m3/d; Towns <50k: compute for 50k (707.1 m3/d) & scale proportionately!
       // 1/3 fire reserve added to max(33%, massBalance) balancing storage, rounded UP to 50 KL!
-      const cityFireKld = totalPop > 0 ? 100 * Math.sqrt(totalPop / 1000) : 0;
+      const cityFireKld = totalPop <= 0 ? 0
+        : totalPop >= 50000
+          ? 100 * Math.sqrt(totalPop / 1000)
+          : (100 * Math.sqrt(50)) * (totalPop / 50000);
       const fireKld = cityFireKld * (zPop / Math.max(1, totalPop));
       const balKl = zMld * 1000 * storageShare;
       const ohtRoundKl = Math.max(25, num(o.ohtCapacityRoundKl, 50));
@@ -756,8 +764,8 @@
       const standbyTw = computeStandbyTubewells(newWorkingTw, o);
       const cwrKl = newWorkingTw > 3 ? Math.ceil((ohtKl * 0.25) / 25) * 25 : 0;
 
-      // PravaahForge Rule: Sub-partition OZ spanning tree into 1..4 balanced Subtree DMAs (<=3,000 HSC each!)
-      const dmaCount = Math.max(1, Math.min(4, Math.ceil(hsc / 3000)));
+      // Sub-partition OZ spanning tree into 1..4 balanced Subtree DMAs (<=3,000 HSC plains / <=1,500 HSC hilly!)
+      const dmaCount = Math.max(1, Math.min(4, Math.ceil(hsc / maxDmaHsc)));
       const dmas = [];
       const zRoot = zoneRootNode.get(zId) || jList[0].id;
       const zoneSources = sources.filter((s) => nodeZone.get(s.id) === zId);
@@ -950,9 +958,12 @@
       }
 
       const warnings = [];
-      if (zPop > 50000) warnings.push(`Pop ${zPop.toLocaleString()} > 50,000 (CPHEEO Table 2.7 S.No. 20)`);
-      if (hsc > 10000) warnings.push(`HSC ${hsc.toLocaleString()} > 10,000 (CPHEEO Table 2.7 S.No. 20)`);
-      if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (CPHEEO Table 2.7 S.No. 18 — p. 180)`);
+      const ozPopLim = isHilly ? 30000 : 50000;
+      const ozHscLim = isHilly ? 6000 : 10000;
+      if (zPop > ozPopLim) warnings.push(`Pop ${zPop.toLocaleString()} > ${ozPopLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
+      if (hsc > ozHscLim) warnings.push(`HSC ${hsc.toLocaleString()} > ${ozHscLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
+      if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (CPHEEO 2024 Table 2.7 S.No. 18, p. 84)`);
+      if (isGroundwater && lossPct > 11) warnings.push(`Groundwater loss ${lossPct}% > 11% ceiling (CPHEEO 2024 Table 2.7 S.No. 6, p. 76)`);
 
       zones.push({
         zoneId: zId, color, junctions: jList.length, pop: zPop, hsc,

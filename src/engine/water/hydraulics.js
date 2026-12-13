@@ -48,10 +48,26 @@
     return fLam + ((Re - 2000.0) / 2000.0) * (fTurb - fLam);
   }
 
+  // CPHEEO March 2024 Sec. 6.6(iv) (p. 292): Actual Internal Diameter (ID) for IS 4984:2016 HDPE PE100 PN6 (SDR 21)
+  const HDPE_OD_TO_ID_PN6 = {
+    63: 56.6, 75: 67.6, 90: 81.4, 110: 99.4, 125: 113.0,
+    140: 126.6, 160: 144.6, 180: 162.8, 200: 180.8, 225: 203.4, 250: 226.2, 280: 253.2, 315: 284.8
+  };
+
+  function effectivePipeInnerDiaMm(link, opts) {
+    const rawD = Number(link && link.diameter) || 150;
+    if (opts && opts.useActualHdpeId && link && /hdpe|pe\d*|pvc/i.test(String(link.material || ''))) {
+      const exact = HDPE_OD_TO_ID_PN6[Math.round(rawD)];
+      if (exact) return exact;
+      return Number((rawD * 0.904).toFixed(1));
+    }
+    return rawD;
+  }
+
   /**
    * Evaluate headloss (m) and derivative dh/dQ for Pipes, Pumps, Open PRVs, and FCVs
    */
-  function evaluateLink(link, Q, formula) {
+  function evaluateLink(link, Q, formula, solveOpts) {
     if (link.type === 'pump') {
       const Hd = Math.max(Number(link.designHead) || 20, 0.1);
       const Qd = Math.max((Number(link.designFlow) || 20) / 1000.0, 1e-5);
@@ -102,7 +118,7 @@
 
     // Pipe
     const L = Math.max(Number(link.length) || 100, 0.01);
-    const D = Math.max((Number(link.diameter) || 150) / 1000.0, 0.005);
+    const D = Math.max(effectivePipeInnerDiaMm(link, solveOpts) / 1000.0, 0.005);
     const Qabs = Math.abs(Q);
     const sign = Q >= 0 ? 1.0 : -1.0;
 
@@ -461,7 +477,7 @@
           const link = solvableLinks[k];
           if (activePrvIds.has(link.id)) continue;
 
-          const ev = evaluateLink(link, Q[k], formula);
+          const ev = evaluateLink(link, Q[k], formula, options);
           evals[k] = ev;
 
           const p = 1.0 / ev.dh;
@@ -824,7 +840,7 @@
         };
       } else {
         const L = Math.max(Number(l.length) || 100, 0.01);
-        const D = Math.max((Number(l.diameter) || 150) / 1000.0, 0.005);
+        const D = Math.max(effectivePipeInnerDiaMm(l, options) / 1000.0, 0.005);
         const area = (Math.PI * D * D) / 4;
         const velocity = Math.abs(qM3s) / area;
         const headloss = Math.abs(headDiff);
@@ -951,6 +967,8 @@
     solveEPS,
     evaluateLink,
     darcyFrictionFactor,
+    effectivePipeInnerDiaMm,
+    HDPE_OD_TO_ID_PN6,
     DEFAULT_PATTERN
   };
 });

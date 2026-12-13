@@ -1286,7 +1286,62 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Spatial.pointInPolygon(lVis.x, lVis.y, lPoly) && lVis.radius >= 8, `Concave L-polygon visual center (${lVis.x},${lVis.y}) must lie strictly INSIDE with clearance >=8m (got r=${lVis.radius}m)`);
   console.log(`  [PASS] Test 31: Upgraded Zoning (C-Shape OHT Snap ${minDistToRealJ.toFixed(1)}m, Reassign/Split/Merge 0%-Overlap, DXF/KML/GeoPDF Auto-Zone Export, Slope-Aware Sewer Watershed & DEFLATE+Bit3 KMZ Import)`);
 
-  console.log('\nAll 31 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
+  // Test 32: CPHEEO March 2024 Verified Rules — <50k Fire Scaling, Ward-Polygon Load Allocation, Actual HDPE ID, Hilly/GW Checks, Intze SWD Cap & 2-Tab CPHEEO Modal!
+  // 32A: <50,000 town fire demand scales proportionately from 50,000 (707.11 * 25000/50000 = 353.55 m3/d)
+  const wzSmall = WaterZoning.runWaterZoning(cNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 25000, targetZones: 1, sourceType: 'groundwater', lossPct: 15 }));
+  assert(Math.abs(wzSmall.zones[0].fireKld - 353.6) < 0.5, `CPHEEO 2024 <50k fire must be ~353.6 m3/d (not 500 m3/d!), got ${wzSmall.zones[0].fireKld}`);
+  assert(wzSmall.zones[0].warnings.some((w) => w.includes('11%')), 'Groundwater scheme with 15% loss triggers CPHEEO Table 2.7 S.No. 6 11% warning');
+
+  // 32B: Ward-Polygon Population-Weighted Load Allocation (Core Ward 40k vs Fringe Ward 10k -> exact 4:1 ratio + 100% conservation!)
+  const wardTestNet = {
+    nodes: [
+      { id: 'WJ1', type: 'junction', x: 50, y: 50, elevation: 100, demand: 0 },
+      { id: 'WJ2', type: 'junction', x: 70, y: 50, elevation: 100, demand: 0 },
+      { id: 'WJ3', type: 'junction', x: 250, y: 50, elevation: 100, demand: 0 },
+      { id: 'WJ4', type: 'junction', x: 270, y: 50, elevation: 100, demand: 0 }
+    ],
+    links: [
+      { id: 'WL1', type: 'pipe', from: 'WJ1', to: 'WJ2', length: 50, diameter: 110 },
+      { id: 'WL2', type: 'pipe', from: 'WJ3', to: 'WJ4', length: 50, diameter: 110 }
+    ],
+    wardsPoly: [
+      { id: 'W1', name: 'Core Ward', pop: 40000, points: [{ x: 0, y: 0 }, { x: 150, y: 0 }, { x: 150, y: 100 }, { x: 0, y: 100 }] },
+      { id: 'W2', name: 'Fringe Ward', pop: 10000, points: [{ x: 200, y: 0 }, { x: 350, y: 0 }, { x: 350, y: 100 }, { x: 200, y: 100 }] }
+    ]
+  };
+  const wAlloc = Population.allocateNodalDemands(wardTestNet, 5.0, { method: 'pipe_length' });
+  assert(wAlloc.usedWardPolygons && wAlloc.wardAllocatedCount === 4, 'Ward-polygon load allocation activated for all 4 junctions');
+  const coreSum = wAlloc.demands.WJ1 + wAlloc.demands.WJ2;
+  const fringeSum = wAlloc.demands.WJ3 + wAlloc.demands.WJ4;
+  assert(Math.abs((coreSum / fringeSum) - 4.0) < 0.02, `Core:Fringe ward load ratio must be 4:1, got ${(coreSum / fringeSum).toFixed(2)}`);
+  assert(Math.abs((coreSum + fringeSum) - wAlloc.totalLps) < 0.05, 'Total MLD/Lps 100% conserved in Ward allocation');
+
+  // 32C: CPHEEO Sec. 6.6(iv) Actual HDPE Internal Diameter (IS 4984 PE100 PN6: 110mm OD -> 99.4mm ID!)
+  const WaterHyd = require('../src/engine/water/hydraulics.js');
+  const hdpeTestNet = {
+    nodes: [
+      { id: 'R1', type: 'reservoir', x: 0, y: 0, elevation: 100, head: 125, demand: 0 },
+      { id: 'J1', type: 'junction', x: 500, y: 0, elevation: 100, demand: 8.0 }
+    ],
+    links: [{ id: 'P1', type: 'pipe', from: 'R1', to: 'J1', length: 500, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' }]
+  };
+  assert.strictEqual(WaterHyd.effectivePipeInnerDiaMm(hdpeTestNet.links[0], { useActualHdpeId: true }), 99.4, 'HDPE 110 OD maps to exact 99.4 mm ID');
+  const solOd = WaterHyd.solveNetwork(hdpeTestNet, { useActualHdpeId: false });
+  const solId = WaterHyd.solveNetwork(hdpeTestNet, { useActualHdpeId: true });
+  assert(solId.ok && solOd.ok && solId.linkResults.P1.headloss > solOd.linkResults.P1.headloss * 1.4, 'Actual HDPE ID 99.4mm yields higher friction headloss than 110mm OD');
+
+  // 32D: Hilly Terrain OZ/DMA limit (<=30k pop) & Intze OHT CPHEEO SWD Cap (<=4.0m for 500 KL)
+  const wzHilly = WaterZoning.runWaterZoning(dummyDxfNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 90000, targetZones: 0, terrain: 'hilly' }));
+  assert(wzHilly.ok && Math.max(...wzHilly.zones.map((z) => z.pop)) <= 30000, `Hilly terrain OZ must obey <=30,000 limit (max was ${Math.max(...wzHilly.zones.map((z) => z.pop))})`);
+  const intzeSwd = Intze.designIntzeTank({ capacityKl: 500, stagingM: 16, enforceCpheeoSwd: true });
+  assert(intzeSwd.ok && intzeSwd.geometry.swd <= 4.0 && intzeSwd.checks.swdWithinCpheeo, `500 KL ESR SWD enforced <=4.0m (got ${intzeSwd.geometry.swd}m)`);
+
+  // 32E: 2-Tab Detailed CPHEEO Reference Modal verification
+  const modalsSrc = fs.readFileSync(path.join(__dirname, '..', 'src/ui/modals.js'), 'utf8');
+  assert(modalsSrc.includes('cpTabWater') && modalsSrc.includes('cpTabSewer') && modalsSrc.includes('Table 2.7') && modalsSrc.includes('Table 3.13') && modalsSrc.includes('Table 11.4'), '2-Tab CPHEEO Reference Modal (Water 2024 + Sewer 2013) verified');
+  console.log(`  [PASS] Test 32: CPHEEO 2024 Verified Rules (<50k Fire=${wzSmall.zones[0].fireKld}m3/d, Ward 4:1 Alloc, HDPE ID 99.4mm, Hilly <=30k OZ, ESR SWD <=4.0m & 2-Tab CPHEEO Modal)`);
+
+  console.log('\nAll 32 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT & CPHEEO 2024/2013 Rules Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -199,19 +199,217 @@
   }
 
   function openCpheeoModal() {
-    const isHi = S().lang === 'hi';
-    root.WL.UI.openModal(
-      isHi ? '📘 CPHEEO जल आपूर्ति व सीवरेज मानक सारांश' : '📘 CPHEEO Water & Sewerage Reference',
-      `<table class="wl-tbl"><thead><tr><th>Parameter</th><th>CPHEEO Standard</th></tr></thead><tbody>
-        <tr><td>Urban 24×7 Supply</td><td>135–150 LPCD, Peak Factor 2.5, Loss ≤ 15%</td></tr>
-        <tr><td>Min Residual Pressure</td><td>≥ 17 m (3+ storey) / ≥ 12 m (2-storey), Max ≤ 35 m</td></tr>
-        <tr><td>Water Velocity &amp; Headloss</td><td>0.3 – 3.0 m/s, Max Unit Headloss ≤ 10 m/km</td></tr>
-        <tr><td>Operational Zone (OZ)</td><td>≤ 50,000 Pop / ≤ 10,000 HSC; 1–4 DMAs (≤ 3,000 HSC/DMA)</td></tr>
-        <tr><td>OHT &amp; CWR Storage</td><td>OHT ≥ 33% + 1/3 Fire; UPJN CWR 25% if &gt;3 New Tubewells</td></tr>
-        <tr><td>Gravity Sewer</td><td>Manning n=0.013, Min V 0.6/0.8 m/s, Max d/D 0.80, MH ≤ 30 m</td></tr>
-        <tr><td>Intze OHT Design</td><td>IS 3370:2021 (WSM), IS 456, IS 1893 Pt 2, IS 875 Pt 3</td></tr>
-      </tbody></table>`
+    const st = S();
+    const isHi = st.lang === 'hi';
+    const initialTab = st.module === 'sewer' ? 'sewer' : 'water';
+
+    const secHdr = (icon, titleHi, titleEn) =>
+      `<div style="margin:12px 0 5px;padding:5px 9px;border-left:3px solid var(--accent,#38bdf8);background:rgba(56,189,248,0.08);border-radius:4px;font-weight:700;font-size:12.5px">${icon} ${isHi ? titleHi : titleEn}</div>`;
+
+    const mkTable = (rows) =>
+      `<div class="tbl-wrap" style="margin-bottom:8px;max-height:none;overflow:visible"><table class="wl-tbl" style="font-size:11.8px;table-layout:fixed;width:100%"><thead><tr><th style="width:21%;white-space:normal"> ${isHi ? 'विषय / पैरामीटर' : 'Parameter / Stage'}</th><th style="width:55%;white-space:normal">${isHi ? 'विस्तृत मानक व इंजीनियरिंग नियम' : 'Detailed Engineering Standard & Rule'}</th><th style="width:24%;white-space:normal">${isHi ? 'सटीक संदर्भ (Reference)' : 'Verified Reference'}</th></tr></thead><tbody>${rows.map(([p, v, r]) => `<tr><td style="white-space:normal;vertical-align:top;line-height:1.45"><b>${p}</b></td><td style="white-space:normal;vertical-align:top;line-height:1.45">${v}</td><td style="white-space:normal;vertical-align:top;line-height:1.4;color:var(--text-dim);font-size:11px">${r}</td></tr>`).join('')}</tbody></table></div>`;
+
+    const waterHtml = `
+      <div class="callout" style="font-size:11.8px;margin-bottom:8px">
+        <b>${isHi ? 'स्रोत ग्रंथ:' : 'Authoritative Source:'}</b> ${isHi
+          ? 'CPHEEO / MoHUA — <i>Manual on Water Supply and Treatment Systems (Drink from Tap), Part A: Engineering, 4th Edition (March 2024)</i>।'
+          : 'CPHEEO / MoHUA — <i>Manual on Water Supply and Treatment Systems (Drink from Tap), Part A: Engineering, 4th Edition (March 2024)</i>.'}
+      </div>
+      ${secHdr('①', 'सर्वे डेटा, बेस मैप व GIS तैयारी (Survey & Base Data)', '1. Survey Data, Base Map & GIS Preparation')}
+      ${mkTable([
+        [isHi ? 'सैटेलाइट व टोपोग्राफिक सर्वे' : 'Satellite & Topographic Survey',
+          isHi ? '0.5 m रेज़ोल्यूशन सैटेलाइट इमेज (या 3D स्टीरियो) + रोड सेंटरलाइन पर Total Station सर्वे (≈30 m चेनेज) व 1 m कंटूर; DGPS सत्यापन (1 बिंदु/km²)।' : '0.5 m satellite imagery / 3D stereo + Total Station road levels (~30 m chainage) for 1 m contours; DGPS validation (1 pt/km²).',
+          'Sec. 2.8.1.20–21, Table 2.7 S.No. 40 (p. 32–34, 92)'],
+        [isHi ? 'मौजूदा पाइप व कंडीशन सर्वे' : 'Existing Pipes & Condition Survey',
+          isHi ? 'As-built ड्राइंग, वाल्व ऑपरेटर/स्थानीय सर्वे, पाइप लोकेटर / GPR व ट्रायल पिट से व्यास, सामग्री, वर्ष व खराब वाल्व चिह्नित कर GIS पर मैप करें।' : 'Map existing pipes/valves on GIS using as-built drawings, staff survey, pipe locators/GPR & trial pits (dia, material, age).',
+          'Sec. 2.7.2, 2.8.1.20(v), Table 2.7 S.No. 41 (p. 33, 93)'],
+        [isHi ? 'उपभोक्ता व लैंड-यूज़ सर्वे' : 'Consumer & Land-Use Survey',
+          isHi ? 'ग्रिड-आधारित डोर-टू-डोर उपभोक्ता सर्वे अनिवार्य (कॉमर्शियल/संस्थान/उद्योग बल्क लोड, अवैध कनेक्शन, मीटर GIS जियो-टैगिंग) व CDP लैंड-यूज़ पॉलीगॉन।' : 'Mandatory grid door-to-door consumer survey (bulk commercial/institutional/industrial loads, illegal connections, GIS meter tagging) & CDP land-use.',
+          'Sec. 2.8.1.23, Table 2.7 S.No. 6, 15, 39 (p. 34, 74, 82, 92)'],
+        [isHi ? 'जल स्रोत व गुणवत्ता जाँच' : 'Source Reliability & Water Quality',
+          isHi ? 'स्रोत की 95% विश्वसनीयता (dependability) व पेयजल गुणवत्ता BIS IS 10500:2012 के अनुरूप (आयरन/फ्लोराइड/आर्सेनिक/सैलिनिटी हेतु उपचार)।' : '95% source reliability/dependability; potable water quality strictly per BIS IS 10500:2012 (hot-spot treatment where needed).',
+          'Sec. 2.8.1.17–18, Table 2.7 S.No. 37 (p. 31, 91)']
+      ])}
+      ${secHdr('②', 'डिज़ाइन अवधि, आबादी प्रक्षेपण व जल माँग (Design Period, Population & Demand)', '2. Design Period, Population Forecast & Water Demand')}
+      ${mkTable([
+        [isHi ? 'डिज़ाइन अवधि (Design Period)' : 'Design Period Stages',
+          isHi ? 'Base (पूर्णता वर्ष), Intermediate (+15 वर्ष: WTP, CWR, नलकूप, पंप/मोटर — भूमि 30 वर्ष हेतु), Ultimate (+30 वर्ष: ESR/OHT, ट्रांसमिशन व डिस्ट्रिब्यूशन पाइप), Headworks/Dam: 50 वर्ष।' : 'Base (commissioning), Intermediate (+15 yr: WTP, CWR, TWs, pumps — land for 30 yr), Ultimate (+30 yr: ESR/OHT, transmission & distribution pipes), Headworks/Dam: 50 yr.',
+          'Sec. 2.8.2.1, Table 2.2, Table 2.7 S.No. 1 (p. 35–37, 72)'],
+        [isHi ? 'आबादी व वार्ड घनत्व' : 'Population & Ward Density',
+          isHi ? '3–5 दशक जनगणना से 6+ विधियाँ (Arithmetic, Incremental, Geometric, Decreasing, Graphical, Logistic); वार्ड-वार इक्विवेलेंट एरिया (100% आवासीय, 25% पब्लिक, 10% उद्योग/कृषि) व Thiessen पॉलीगॉन नोडल लोड।' : '3–5 decade census with 6+ methods; ward-wise Equivalent Area (100% residential, 25% public, 10% industrial/agri) & Thiessen nodal demand allocation.',
+          'Sec. 2.8.1.24, 2.8.2.2, 12.10.9, Annex 2.7 (p. 35, 37, 701, 968)'],
+        [isHi ? 'घरेलू आपूर्ति (LPCD)' : 'Domestic Supply (LPCD)',
+          isHi ? '≥10 लाख शहर (सीवरेज सहित): <b>150 LPCD</b> • &lt;10 लाख शहर/कस्बे: <b>135 LPCD</b> (पीना 5, खाना 5, स्नान 50, फ्लश 30, बर्तन 15, घर 10, कपड़े 20) • जल-संकट/बिना सीवरेज (5 वर्ष): <b>100 LPCD</b>।' : '≥10L cities (with sewerage): <b>150 LPCD</b> • &lt;10L towns: <b>135 LPCD</b> • Water-scarce towns (no sewerage in 5 yr): <b>100 LPCD</b>.',
+          'Tables 2.3–2.4, Table 2.7 S.No. 4 (p. 38–39, 73)'],
+        [isHi ? 'अस्थायी व संस्थानिक माँग' : 'Floating & Institutional Demand',
+          isHi ? 'Floating: स्नान सहित 45, बिना स्नान 25, केवल पब्लिक सुविधा 15 LPCD (डिफ़ॉल्ट Class-I 2–5%, हिल/तटीय 5–10%, छोटे कस्बे 1–3%)। Semi-commercial: 5–10% (+1%/वर्ष)। अस्पताल 340–450, होटल 180, स्कूल/ऑफ़िस 45 L/head।' : 'Floating: 45 (bathing) / 25 / 15 LPCD; Semi-commercial 5–10% (+1%/yr) if survey absent; Hospitals 340–450, Hotels 180, Day Schools/Offices 45 L/head.',
+          'Tables 2.5–2.6, Table 2.7 S.No. 5–6 (p. 40–41, 74)'],
+        [isHi ? 'सिस्टम लॉस / NRW सीमा' : 'System Losses / NRW Limits',
+          isHi ? '<b>Surface Water (WTP सहित): अधिकतम 15%</b> (HW→WTP ≤1%, WTP ≤3%, WTP→ESR ≤1% [>20 km पर 1%/10km], वितरण ≤10%)। <b>Groundwater (बिना WTP): अधिकतम 11%</b> (वितरण ≤10% + 1%)।' : '<b>Surface (with WTP): ≤15%</b> (HW→WTP ≤1%, WTP ≤3%, WTP→ESR ≤1%, Dist ≤10%). <b>Groundwater (no WTP): ≤11%</b> (Dist ≤10% + 1%).',
+          'Sec. 2.8.1.17, 2.8.2.5(v), Table 2.7 S.No. 6 (p. 31, 42, 75–76)'],
+        [isHi ? 'अग्निशमन माँग (Fire Demand)' : 'Fire Fighting Demand',
+          isHi ? '<b>&gt;50,000 शहर:</b> 100√P (m³/day, P हज़ार में) • <b>&lt;50,000 कस्बे:</b> पहले 50,000 (707.1 m³/d) निकालकर Pop/50,000 से अनुपातिक घटाएँ। प्रत्येक OZ का <b>1/3 फ़ायर रिज़र्व</b> ESR में।' : '<b>&gt;50k cities:</b> 100√P (m³/d, P in thousands) • <b>&lt;50k towns:</b> compute for 50k (707.1 m³/d) & scale by Pop/50k. <b>1/3 of OZ fire demand</b> stored in ESR.',
+          'Sec. 2.8.2.5(iv) Eq. 2.1, Table 2.7 S.No. 13 (p. 41, 80–81)']
+      ])}
+      ${secHdr('③', 'ऑपरेशनल ज़ोन (OZ), प्रेशर ज़ोन व DMA विभाजन (Zoning & DMAs)', '3. Operational Zones (OZ), Pressure Zones & DMAs')}
+      ${mkTable([
+        [isHi ? '1 ESR = 1 OZ व मौजूदा टैंक' : '1 ESR = 1 OZ & Existing Tanks',
+          isHi ? 'प्रत्येक ESR का 1 हाइड्रॉलिकली पृथक OZ; पहले मौजूदा ESR की इष्टतम सेवा क्षमता (≤3× टैंक वॉल्यूम) से उसकी सीमा तय करें, फिर शेष असंचालित क्षेत्र में नए ESR प्रस्तावित करें।' : 'One hydraulically discrete OZ per ESR; fix existing ESR command boundaries (≤3× tank volume) first, then propose new ESRs in unserved areas.',
+          'Sec. 2.8.1.9, 12.11.2–3, Table 2.7 S.No. 18–19 (p. 28, 83–84, 703–705)'],
+        [isHi ? 'OZ आकार सीमा (मैदान / पहाड़ी)' : 'Max OZ Size (Plain / Hilly)',
+          isHi ? '<b>मैदान:</b> ≤50,000 आबादी या ≤10,000 HSC • <b>पहाड़ी:</b> ≤30,000 आबादी या ≤6,000 HSC • <b>घने संतृप्त शहर (भूमि अभाव):</b> उचित कारण सहित 75,000–1,00,000 तक (अधिक DMAs बनाकर, प्रत्येक ≤3,000 HSC)।' : '<b>Plains:</b> ≤50,000 pop / ≤10,000 HSC • <b>Hilly:</b> ≤30,000 pop / ≤6,000 HSC • <b>Saturated core:</b> up to 75k–100k with justification & extra DMAs (≤3,000 HSC each).',
+          'Sec. 2.8.1.9, Table 2.7 S.No. 20 (p. 28, 84–85)'],
+        [isHi ? 'प्राकृतिक सीमा व ऊँचाई अंतर (ΔGL)' : 'Natural Barriers & ΔGL Limit',
+          isHi ? 'OZ/DMA सीमा सड़क (≥6 m), रेलवे, नहर, नदी, नाला के साथ रखें। मैदानी OZ/DMA में <b>ΔGL ≤ 5 m</b>; 20–25 m से अधिक ऊँचाई अंतर पर अलग प्रेशर ज़ोन (कंटूर/IDW)।' : 'Follow roads, railway, canal, river, nala. Keep <b>ΔGL ≤ 5 m</b> within plain OZ/DMA; form separate contour pressure zones where ΔGL &gt; 20–25 m.',
+          'Sec. 2.8.2.7, 12.2.4–5, 12.12.1, Table 2.7 S.No. 18 (p. 42, 84, 680, 709)'],
+        [isHi ? 'DMA संख्या, HSC व इनलेट क्रम' : 'DMA Size & Inlet Assembly',
+          isHi ? '1–4 DMAs/OZ (अधिमानतः 2–3), <b>500–3,000 HSC</b> (मैदान) / <b>300–1,500 HSC</b> (पहाड़ी), एकल इनलेट (फ़ीडर पर घरेलू कनेक्शन नहीं)। इनलेट क्रम: <code>Isolation Valve → Bulk Meter → (PRV) → FCV (SCADA)</code>।' : '1–4 DMAs/OZ (pref. 2–3), <b>500–3,000 HSC</b> (plain) / <b>300–1,500 HSC</b> (hilly), single inlet. Sequence: <code>Isolation Valve → Bulk Meter → (PRV) → FCV (SCADA)</code>.',
+          'Sec. 2.8.1.9, 12.12, 12.14.1, Table 2.7 S.No. 21, 24, 26 (p. 28, 85–87, 708, 715)'],
+        [isHi ? 'Sub-DMA आइसोलेशन वॉल्व' : 'Sub-DMA Isolation Valves',
+          isHi ? 'मरम्मत/STEP टेस्ट हेतु आइसोलेशन वॉल्व ऐसे लगाएँ कि <b>50–250 HSC</b> (मैदान) या <b>≤50 HSC</b> (पहाड़ी) ही बंद हों।' : 'Place isolation valves to isolate <b>50–250 HSC</b> (plains) or <b>≤50 HSC</b> (hilly) per repair/STEP test segment.',
+          'Table 2.7 S.No. 30 (p. 88)']
+      ])}
+      ${secHdr('④', 'भंडारण (ESR/OHT, CWR, MBR) व पंपिंग स्टेशन (Storage & Pumping)', '4. Storage Reservoirs (ESR/CWR/MBR) & Pumping')}
+      ${mkTable([
+        [isHi ? 'ESR/OHT क्षमता व Max SWD' : 'ESR Capacity & Max SWD',
+          isHi ? 'शहरी: <b>max(Mass Balance, 33% Ultimate OZ माँग)</b> + 1/3 Fire (ग्रामीण: 50%)। <b>अधिकतम SWD:</b> ≤100 KL → <b>3 m</b> • ≤1,000 KL → <b>4 m</b> • &gt;1,000 KL → <b>5 m</b>।' : 'Urban: <b>max(Mass Balance, 33% Ultimate OZ demand)</b> + 1/3 Fire (Rural: 50%). <b>Max SWD:</b> ≤100 KL → <b>3 m</b> • ≤1,000 KL → <b>4 m</b> • &gt;1,000 KL → <b>5 m</b>.',
+          'Table 2.7 S.No. 12, Sec. 12.4.2 (p. 79–80, 683)'],
+        [isHi ? 'LSL, इनलेट/आउटलेट व फ़ायर ब्रिगेड' : 'ESR LSL, Pipes & Fire Outlet',
+          isHi ? 'LSL ≈ Max GL + मिनिमम रेज़िडुअल हेड + घर्षण हानि (≈5 m)। इनलेट/आउटलेट धातु पाइप <b>v = 1.0 m/s</b> पर, आउटलेट फ़्लोर से 15 cm ऊपर, <b>150 mm</b> फ़ायर ब्रिगेड फ़िलिंग ऑफ़सेट, इनलेट पर लेवल कंट्रोल FCV।' : 'LSL ≈ Max GL + min residual + friction (~5 m). Metallic inlet/outlet at <b>v = 1.0 m/s</b>, outlet 15 cm above floor, <b>150 mm</b> fire brigade offset, inlet level-control FCV.',
+          'Sec. 12.3.1, 12.3.5, 12.4.4 (p. 681–683, 704)'],
+        [isHi ? 'CWR, WTP Sump, MBR व ZBR' : 'CWR, Sump, MBR & ZBR',
+          isHi ? 'नलकूप स्कीम में सीधा वितरण वर्जित — सामान्य <b>CWR = ESR का 25%</b>। WTP Sump: <b>2 घंटे</b> क्षमता। MBR: <b>3 घंटे</b> Ultimate माँग। ग्रामीण ZBR: <b>2 घंटे</b>। प्लिंथ GL से +0.75–1 m या HFL से +1–2 m।' : 'No direct TW distribution — common <b>CWR = 25% of ESR</b>. WTP Sump: <b>2 hr</b>; MBR: <b>3 hr</b> ult. demand; Rural ZBR: <b>2 hr</b>. Plinth ≥0.75–1 m above GL or 1–2 m above HFL.',
+          'Sec. 2.8.1.17, 5.2.6, Table 2.7 S.No. 28–29, 31 (p. 31, 87–89, 204)'],
+        [isHi ? 'पंपिंग घंटे, स्टैंडबाय व पावर' : 'Pumping Hours, Standby & Power',
+          isHi ? 'ट्रांसमिशन/राइज़िंग मेन: <b>22 घंटे/दिन</b>। पंप स्टैंडबाय: <b>1W+1S</b>, <b>2W+1S</b> (बड़ी: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>। स्टेशन लॉस 1–2 m। <b>11 kV+ Express Feeder</b> अनिवार्य (≤50 BHP हेतु DG)।' : 'Transmission: <b>22 hr/day</b>. Pump standby: <b>1W+1S</b>, <b>2W+1S</b> (large: 2W+2S), <b>3–5W+2S</b>, <b>6–10W+3S</b>. Station loss 1–2 m. Mandatory <b>11 kV+ Express Feeder</b>.',
+          'Sec. 5.7.2, 5.7.5, Table 2.7 S.No. 7, 38 (p. 76, 92, 236, 245–246)']
+      ])}
+      ${secHdr('⑤', 'हाइड्रॉलिक डिज़ाइन, पाइप, राइज़िंग मेन व लेइंग नियम (Hydraulic & Pipe Design)', '5. Hydraulic Design, Pipes, Rising Main & Laying')}
+      ${mkTable([
+        [isHi ? 'पीक फैक्टर व रेज़िडुअल हेड' : 'Peak Factor & Residual Head',
+          isHi ? 'शहरी वितरण <b>Peak Factor = 2.5</b> (ग्रामीण 3.0)। फ़ेरूल पर न्यूनतम रेज़िडुअल प्रेशर: <b>17–21 m</b> (Class I & II शहर — ≤3 मंज़िल में UG टैंक हटाएँ) व <b>12–15 m</b> (अन्य कस्बे)।' : 'Urban <b>Peak Factor = 2.5</b> (Rural 3.0). Min residual head at ferrule: <b>17–21 m</b> (Class I & II cities — eliminate UG tanks for ≤3 floors) & <b>12–15 m</b> (other towns).',
+          'Table 2.7 S.No. 7, 10, 35, Sec. 12.14.2 (p. 76–78, 90, 716)'],
+        [isHi ? 'न्यूनतम व्यास व वास्तविक ID' : 'Min Dia & Actual Internal Dia',
+          isHi ? 'मैदान: <b>≥100 mm</b> (मौजूदा 80 mm रख सकते हैं) • पहाड़ी: <b>≥80 mm</b> (सँकरी गली HSC 32–63 mm)। <b>सभी हाइड्रॉलिक गणनाओं में OD नहीं बल्कि वास्तविक आंतरिक व्यास (Actual ID) अनिवार्य।</b>' : 'Plains: <b>≥100 mm</b> (retain existing 80 mm) • Hilly: <b>≥80 mm</b> (lanes 32–63 mm). <b>All hydraulic calculations MUST use Actual Internal Diameter (ID), not OD.</b>',
+          'Table 2.7 S.No. 8, Sec. 6.6(iv), 12.11.4 (p. 76, 292, 706)'],
+        [isHi ? 'वेग (Velocity) व हेड-लॉस ग्रेडिएंट' : 'Velocity & Headloss Gradient',
+          isHi ? 'न्यूनतम वेग: <b>0.4–0.6 m/s</b> (अनिवार्य स्थिति में ≥<b>0.3 m/s</b>, स्काउर सहित)। अधिकतम वेग: <b>2.5 m/s</b> (कच्चा जल), <b>3.0 m/s</b> (शुद्ध जल), <b>4.0 m/s</b> (पहाड़ी/ESR ब्रांच लाइन्ड MS/DI)। <b>hf ≤ 10 m/km</b>; माइनर लॉस <b>10%</b>।' : 'Min velocity: <b>0.4–0.6 m/s</b> (≥<b>0.3 m/s</b> if unavoidable). Max velocity: <b>2.5 m/s</b> (raw), <b>3.0 m/s</b> (filtered), <b>4.0 m/s</b> (hilly/ESR lined MS/DI). <b>hf ≤ 10 m/km</b>; minor losses <b>10%</b>.',
+          'Sec. 6.6(i–vi), 12.10.8, Table 2.7 S.No. 22 (p. 86, 292, 700)'],
+        [isHi ? 'रफ़नेस गुणांक (HW C / DW k)' : 'Roughness (HW C / DW k)',
+          isHi ? '<b>Hazen-Williams Design C:</b> सेंट्रीफ्यूगली लाइन्ड DI/CI/MS ≤1200 mm = <b>140</b> (&gt;1200 = 145), HDPE/MDPE/PVC/GRP = <b>145</b>, RCC/PSC = <b>140</b>, Unlined CI/DI/MS = <b>100</b>। <b>DW k:</b> Lined DI/MS = 0.035 mm, HDPE/PVC = 0.03 mm।' : '<b>HW Design C:</b> Lined DI/CI/MS ≤1200 mm = <b>140</b> (&gt;1200 = 145), HDPE/PVC/GRP = <b>145</b>, RCC/PSC = <b>140</b>, Unlined = <b>100</b>. <b>DW k:</b> Lined 0.035 mm, Plastic 0.03 mm.',
+          'Tables 6.1–6.2, Table 2.7 S.No. 36 (p. 91, 285–287)'],
+        [isHi ? 'राइज़िंग मेन इकोनॉमिक्स व सर्ज' : 'Rising Main Economics & Surge',
+          isHi ? '30-वर्षीय पाइप + 15-वर्षीय पंप + 2-चरण ऊर्जा NPV न्यूनतम कर इष्टतम व्यास चुनें; लाइन्ड मेटैलिक पाइप (DI/MS) को प्राथमिकता व पंपिंग मेन पर <b>सर्ज विश्लेषण</b> अनिवार्य (Air Vessel / Surge Tank / ZVV / SAV)।' : 'Minimize 30-yr Pipe + 15-yr Pump + 2-stage Energy NPV; prefer lined metallic pipes (DI/MS) with mandatory <b>Surge Analysis</b> (Air Vessel / Surge Tank / ZVV / SAV).',
+          'Sec. 6.7, 6.16, Table 6.11, Table 2.7 S.No. 32, Annex 6.1 (p. 89, 293, 319–339, 1021)'],
+        [isHi ? 'कवर, सड़क, एयर वॉल्व व सीवर दूरी' : 'Cover, Roads, Air Valves & Sewer Sep.',
+          isHi ? 'न्यूनतम अर्थ कवर <b>≥0.9 m</b>। <b>≥6 m चौड़ी सड़क</b> पर दोनों तरफ़ पाइप। एयर वॉल्व (आइसोलेशन सहित): ≤200→<b>50</b>, 225–350→<b>80</b>, 400–500→<b>100</b>, 600–900→<b>150</b>, 1000–1200→<b>200 mm</b>। सीवर से दूरी: <b>≥3.0 m हॉरिज़ॉन्टल</b> व क्रॉसिंग पर <b>≥0.5 m ऊपर</b> (3 m दोनों तरफ़)।' : 'Min cover <b>≥0.9 m</b>; dual-side pipes on <b>≥6 m roads</b>. Air valve (with isolator): ≤200→50, 225–350→80, 400–500→100, 600–900→150, 1000–1200→200 mm. Sewer separation: <b>≥3.0 m horizontal</b>, <b>≥0.5 m above</b> at crossings.',
+          'Table 2.7 S.No. 33–34, Table 11.4, Sec. 12.9.1–2 (p. 90, 632, 695–696)']
+      ])}
+      ${secHdr('⑥', 'Intze OHT संरचनात्मक मानक (Structural IS Codes)', '6. Intze OHT Structural Design Codes')}
+      ${mkTable([
+        [isHi ? 'टैंक व स्टेजिंग IS कोड्स' : 'OHT & Staging IS Codes',
+          isHi ? '<b>IS 3370:2021</b> (क्रैक चौड़ाई w_cr ≤ 0.20 mm, 230 mm PVC वॉटरबार), <b>IS 1893 Pt 2:2014</b> (Two-Mass भूकंप व स्लॉशिंग वेव d_max ≤ Freeboard), <b>IS 1893 Pt 1:2016</b> (क्रैक्ड स्टिफ़नेस 0.7 Ig / 0.35 Ig), <b>IS 13920:2016</b> (कॉलम स्टील ≥0.8%, SCWB ≥1.4, 135° हुक), <b>IS 875 Pt 3</b> (विंड), <b>IS 456 / IS 1904</b> (Annular Raft OTM/Uplift/Shear)।' : '<b>IS 3370:2021</b> (w_cr ≤ 0.20 mm, 230 mm waterbars), <b>IS 1893 Pt 2:2014</b> (Two-Mass & Sloshing d_max ≤ FB), <b>IS 1893 Pt 1:2016</b> (0.7 Ig / 0.35 Ig), <b>IS 13920:2016</b> (≥0.8% col steel, SCWB ≥1.4, 135° hooks), <b>IS 875 Pt 3</b> (Wind), <b>IS 456 / IS 1904</b> (Raft).',
+          'CPHEEO Sec. 12.4.3 Box 1 (p. 683–684); IS 3370 / 1893 / 13920 / 456']
+      ])}`;
+
+    const sewerHtml = `
+      <div class="callout" style="font-size:11.8px;margin-bottom:8px">
+        <b>${isHi ? 'स्रोत ग्रंथ:' : 'Authoritative Source:'}</b> ${isHi
+          ? 'CPHEEO / MoUD — <i>Manual on Sewerage and Sewage Treatment Systems, Part A: Engineering (2013)</i>।'
+          : 'CPHEEO / MoUD — <i>Manual on Sewerage and Sewage Treatment Systems, Part A: Engineering (2013)</i>.'}
+      </div>
+      ${secHdr('①', 'सर्वे डेटा, स्थलाकृति व मानचित्र स्केल (Survey, Topography & Drawings)', '1. Survey Data, Topography & Plan Scales')}
+      ${mkTable([
+        [isHi ? 'स्थलाकृति व ट्रिब्यूटरी एरिया' : 'Topography & Tributary Area',
+          isHi ? 'प्राकृतिक ढलान/घाटी (Valley), सड़क सेंटरलाइन पर टोटल स्टेशन GL सर्वे, भूमिगत जल-स्तर (WT), मिट्टी/चट्टान जाँच व मौजूदा नालियों/सीवर के इनवर्ट लेवल (IL) मैप करें।' : 'Total Station GL along road centrelines, natural valleys/drainage basins, groundwater table & soil/rock strata, existing drain/sewer invert levels (IL).',
+          'CPHEEO 2013 Sec. 3.4, 3.20.3, 3.20.7 (p. 3-3, 3-41, 3-46)'],
+        [isHi ? 'मानक ड्राइंग स्केल' : 'Standard Drawing Scales',
+          isHi ? 'Index Plan: <code>1:100,000–200,000</code> • Key Plan: <code>1:10,000–20,000</code> • Zonal Plan: <code>1:2,500–5,000</code> • L-Section: <code>1:500–2,500</code> • Structural: <code>1:20–200</code>।' : 'Index Plan: 1:100k–200k • Key Plan: 1:10k–20k • Zonal Plan: 1:2.5k–5k • L-Section: 1:500–2.5k • Structural: 1:20–200.',
+          'CPHEEO 2013 Sec. 3.20.2–3 (p. 3-41)']
+      ])}
+      ${secHdr('②', 'डिज़ाइन अवधि, आबादी व सीवेज प्रवाह गणना (Population & Sewage Flow)', '2. Design Period, Population & Sewage Flow')}
+      ${mkTable([
+        [isHi ? 'डिज़ाइन अवधि (Design Period)' : 'Component Design Periods',
+          isHi ? '<b>कलेक्शन व ट्रंक सीवर:</b> 30 वर्ष • <b>पंपिंग स्टेशन सिविल / राइज़िंग मेन:</b> 30 वर्ष • <b>पंपिंग मशीनरी व STP इकाइयाँ:</b> 15 वर्ष (भूमि 30 वर्ष हेतु)।' : '<b>Collection & Trunk Sewers:</b> 30 yr • <b>SPS Civil / Rising Main:</b> 30 yr • <b>Pumping Machinery & STP units:</b> 15 yr (land for 30 yr).',
+          'CPHEEO 2013 Ch. 2 & Sec. 3.3 (p. 3-2)'],
+        [isHi ? 'आबादी घनत्व व प्रति व्यक्ति सीवेज' : 'Density & Sewage Return Factor',
+          isHi ? 'मास्टर प्लान / FAR आधारित घनत्व या Table 3.1 मानक। <b>सीवेज रिटर्न फैक्टर = जल आपूर्ति (LPCD) का 80%</b> (जैसे 135 LPCD पर 108 LPCD सीवेज)।' : 'Master plan / FAR density or Table 3.1 norms. <b>Sewage Return Factor = 80%</b> of water supply LPCD (e.g. 108 LPCD for 135 LPCD supply).',
+          'CPHEEO 2013 Sec. 3.3 Table 3.1, Sec. 3.5 (p. 3-2, 3-3)'],
+        [isHi ? 'पीक फैक्टर (Contributory Pop)' : 'Peak Factors by Population',
+          isHi ? 'योगदान आबादी के अनुसार: <b>≤20,000 → 3.0</b> • <b>20,001–50,000 → 2.5</b> • <b>50,001–7,50,000 → 2.25</b> • <b>&gt;7,50,000 → 2.0</b>। न्यूनतम प्रवाह = औसत का 1/3 से 1/2।' : 'By contributory pop: <b>≤20k → 3.0</b> • <b>20k–50k → 2.5</b> • <b>50k–750k → 2.25</b> • <b>&gt;750k → 2.0</b>. Min flow = 1/3 to 1/2 avg.',
+          'CPHEEO 2013 Table 3.2 (p. 3-3–3-4)'],
+        [isHi ? 'भूजल रिसाव (Infiltration)' : 'Groundwater Infiltration',
+          isHi ? 'जोड़ों से भूजल रिसाव Table 3.3 के अनुसार, परंतु डिज़ाइन में <b>अधिकतम 10% सीवेज प्रवाह</b> तक सीमित। उच्च जल-स्तर/तटीय क्षेत्र में SWG के बजाय DI/CI/HDPE पाइप (फ़्लोटेशन सुरक्षा सहित)।' : 'Allowance per Table 3.3 capped at <b>max 10% of design sewage flow</b>. High WT/coastal areas: use DI/CI/HDPE with anti-flotation instead of SWG.',
+          'CPHEEO 2013 Sec. 3.6, Table 3.3 (p. 3-4)']
+      ])}
+      ${secHdr('③', 'वाटरशेड ज़ोनिंग, लेआउट व गहराई सीमा (Watershed Zoning & Depth Limit)', '3. Watershed Zoning, Layout & Max Depth')}
+      ${mkTable([
+        [isHi ? 'घाटी / वाटरशेड ज़ोनिंग' : 'Valley Watershed Zoning',
+          isHi ? 'मुख्य व ट्रंक सीवर प्राकृतिक घाटी (Valley) में व सड़क के मध्य में रखें; आउटफ़ॉल/STP की ओर प्राकृतिक ढलान के अनुसार सब-ज़ोन/बेसिन बनाएँ।' : 'Align trunk/main sewers along natural valleys & road centrelines; partition sub-zones by natural gravity drainage toward STP/SPS.',
+          'CPHEEO 2013 Sec. 3.20.3 (p. 3-41)'],
+        [isHi ? 'अधिकतम गहराई व SPS लिफ्ट' : 'Max Depth & Lift Station (SPS)',
+          isHi ? 'सामान्यतः <b>अधिकतम गहराई 6.0 m</b> (GL से नीचे); 6.0 m पार होने पर <b>Lift Station / SPS</b> लगाकर सीवेज को वापस <b>0.9 m प्रारंभिक कवर</b> पर उठाएँ (आउटफ़ॉल हेतु विशेष DPR औचित्य संभव)।' : '<b>Max depth 6.0 m below GL</b>; beyond 6.0 m insert <b>Lift Station / SPS</b> lifting back to <b>0.9 m initial cover</b> (deeper only with DPR justification at outfall).',
+          'CPHEEO 2013 Table 3.15 Note (p. 3-46)'],
+        [isHi ? 'चट्टानी / तंग क्षेत्र लेआउट' : 'Rocky / Walled-City Precaution',
+          isHi ? 'चट्टानी या विरासत क्षेत्रों में गहरी खुदाई/ब्लास्टिंग से बचने हेतु सड़क के दोनों तरफ़ शैलो सीवर अपनाएँ।' : 'In rocky strata or dense heritage areas, adopt shallow sewers on both sides of the road to avoid blasting & herringbone road cutting.',
+          'CPHEEO 2013 Sec. 3.20.7 (p. 3-46)']
+      ])}
+      ${secHdr('④', 'ग्रैविटी सीवर हाइड्रॉलिक डिज़ाइन (Hydraulic Design Rules)', '4. Gravity Sewer Hydraulic Design')}
+      ${mkTable([
+        [isHi ? 'न्यूनतम सीवर व्यास' : 'Minimum Sewer Diameter',
+          isHi ? '<b>&gt;1 लाख आबादी शहर:</b> न्यूनतम <b>200 mm</b> (सीमित वृद्धि गली में 150 mm) • <b>&lt;1 लाख कस्बे व पहाड़ी क्षेत्र:</b> <b>150 mm</b> • <b>हाउस सीवर कनेक्शन (HSC):</b> न्यूनतम <b>100 mm</b>।' : '<b>&gt;1L cities:</b> <b>200 mm</b> (150 mm in low-growth lanes) • <b>&lt;1L towns & hilly:</b> <b>150 mm</b> • <b>House Sewer Connection:</b> <b>≥100 mm</b>.',
+          'CPHEEO 2013 Sec. 3.14 (p. 3-25)'],
+        [isHi ? 'स्व-सफ़ाई व अधिकतम वेग' : 'Self-Cleansing & Max Velocity',
+          isHi ? 'न्यूनतम स्व-सफ़ाई वेग (Shield’s सूत्र): <b>0.60 m/s</b> (वर्तमान पीक) व <b>0.80 m/s</b> (अंतिम पीक)। अधिकतम वेग: <b>≤ 3.0 m/s</b> (पहाड़ी क्षेत्र में &gt;3 m/s पर DI/CI अपहिल सॉकेट या ड्रॉप मैनहोल)।' : 'Min self-cleansing velocity: <b>0.60 m/s</b> (present peak) & <b>0.80 m/s</b> (ultimate peak). Max velocity: <b>≤ 3.0 m/s</b> (DI/CI uphill sockets or drop MHs in steep hills).',
+          'CPHEEO 2013 Sec. 3.15.1–3, Table 3.9 (p. 3-26–3-27)'],
+        [isHi ? 'Manning n व अधिकतम भराव (d/D)' : 'Manning n & Max Flow Depth d/D',
+          isHi ? '<b>Manning n:</b> RCC/SWG/लाइन्ड DI = <b>0.013</b>, HDPE/uPVC/चिकने प्लास्टिक = <b>0.011</b>, अनलाइन्ड मेटैलिक = <b>0.015</b>। अधिकतम भराव अनुपात: <b>d/D ≤ 0.80</b> (आंशिक प्रवाह, वायु स्थान हेतु)। पंपिंग मेन HW <b>C = 140</b>।' : '<b>Manning n:</b> RCC/SWG/Lined DI = <b>0.013</b>, HDPE/uPVC = <b>0.011</b>, Unlined = <b>0.015</b>. Max depth ratio <b>d/D ≤ 0.80</b>. Sewage rising main HW <b>C = 140</b>.',
+          'CPHEEO 2013 Tables 3.11, 3.14, Sec. 3.16 (p. 3-29, 3-33)'],
+        [isHi ? 'न्यूनतम ढलान (Minimum Slopes)' : 'Minimum Sanitary Sewer Slopes',
+          isHi ? '<code>Ø150: 1/170</code> • <code>Ø200: 1/250</code> • <code>Ø250: 1/360</code> • <code>Ø300: 1/450</code> • <code>Ø375: 1/670</code> • <code>Ø450: 1/830</code> • <code>≥Ø525: 1/1000</code>।' : '<code>Ø150: 1/170</code> • <code>Ø200: 1/250</code> • <code>Ø250: 1/360</code> • <code>Ø300: 1/450</code> • <code>Ø375: 1/670</code> • <code>Ø450: 1/830</code> • <code>≥Ø525: 1/1000</code>.',
+          'CPHEEO 2013 Table 3.13 (p. 3-31)']
+      ])}
+      ${secHdr('⑤', 'ट्रांज़िशन, मैनहोल, ड्रॉप व फ़्लशिंग (Transitions, Manholes & Flushing)', '5. Transitions, Manholes, Drops & Flushing')}
+      ${mkTable([
+        [isHi ? 'क्राउन मिलान व व्यास नियम' : 'Crown Matching & Non-Decreasing Dia',
+          isHi ? 'व्यास परिवर्तन पर <b>Crown-to-Crown मिलान</b> अनिवार्य (बैकवॉटर रोकने हेतु); <b>डाउनस्ट्रीम में सीवर व्यास कभी कम नहीं किया जाएगा</b> और इनवर्ट कभी ऊपर नहीं उठेगा।' : 'Mandatory <b>Crown-to-Crown matching</b> at size transitions; <b>no downstream diameter reduction</b> and never raise invert downstream.',
+          'CPHEEO 2013 Sec. 3.17.1 (p. 3-34)'],
+        [isHi ? 'बेंड ड्रॉप व ड्रॉप मैनहोल' : 'Bend Drop & Drop Manholes',
+          isHi ? '<b>&gt;10° मोड़ या जंक्शन</b> पर हेड-लॉस हेतु <b>30 mm इनवर्ट ड्रॉप</b>। जब शाखा व मुख्य सीवर का इनवर्ट अंतर <b>&gt; 0.60 m</b> हो तो <b>Drop Manhole</b> अनिवार्य।' : '<b>30 mm invert drop</b> at bends &gt;10° or junctions; mandatory <b>Drop Manhole</b> whenever invert difference exceeds <b>0.60 m</b>.',
+          'CPHEEO 2013 Sec. 3.20.3, Sec. 3.25'],
+        [isHi ? 'मैनहोल दूरी व प्रकार' : 'Manhole Spacing & Types',
+          isHi ? 'हर मोड़, जंक्शन, ढलान/व्यास परिवर्तन पर व सीधी लाइन में <b>≤ 30 m</b> अंतराल पर (छोटे सीवर)। गहराई अनुसार आयताकार (&lt;0.9m, 0.9–2.5m) / गोलाकार RCC मैनहोल (Table 3.15, Fig. 3.22–3.28)।' : 'At every bend, junction, slope/dia change & <b>≤ 30 m</b> straight spacing (small sewers). Rectangular (&lt;0.9 m, 0.9–2.5 m) / Circular RCC MHs by depth.',
+          'CPHEEO 2013 Table 3.15, Fig. 3.22–3.28 (p. 3-46–3-52)'],
+        [isHi ? 'फ़्लशिंग मैनहोल व टैंकर' : 'Flushing Manholes & Tanker',
+          isHi ? 'जहाँ शुरुआती फ्लैट ब्रांच में स्व-सफ़ाई वेग न मिले, वहाँ हेड-एंड पर <b>Flushing Manhole</b> व <b>6,000 L फ़्लशिंग टैंकर</b> (Table 3.16, IS 4111 Pt 2) की व्यवस्था।' : 'At flat head-ends where self-cleansing velocity cannot be met, provide <b>Flushing Manhole</b> & <b>6,000 L flushing tanker</b> trips per Table 3.16 (IS 4111 Pt 2).',
+          'CPHEEO 2013 Sec. 3.29, Table 3.16 (p. 3-56)']
+      ])}`;
+
+    const body = root.WL.UI.openModal(
+      isHi ? '📘 CPHEEO इंजीनियरिंग मानक व विस्तृत गाइडलाइन (सर्वे से डिज़ाइन तक)' : '📘 CPHEEO Detailed Engineering Guidelines (Survey to Design)',
+      `<div style="display:flex;gap:8px;margin-bottom:10px;border-bottom:1px solid var(--border-soft);padding-bottom:8px">
+        <button type="button" id="cpTabWater" class="${initialTab === 'water' ? 'btn-primary' : 'btn-sm'}" style="flex:1;padding:7px 10px;font-weight:700">💧 ${isHi ? 'पेयजल आपूर्ति (CPHEEO March 2024)' : 'Water Supply (CPHEEO March 2024)'}</button>
+        <button type="button" id="cpTabSewer" class="${initialTab === 'sewer' ? 'btn-primary' : 'btn-sm'}" style="flex:1;padding:7px 10px;font-weight:700">🚰 ${isHi ? 'सीवरेज व ग्रैविटी सीवर (CPHEEO 2013)' : 'Sewerage & Gravity Sewer (CPHEEO 2013)'}</button>
+      </div>
+      <div id="cpPaneWater" style="max-height:66vh;overflow-y:auto;padding-right:4px;${initialTab === 'water' ? '' : 'display:none'}">${waterHtml}</div>
+      <div id="cpPaneSewer" style="max-height:66vh;overflow-y:auto;padding-right:4px;${initialTab === 'sewer' ? '' : 'display:none'}">${sewerHtml}</div>`,
+      [{ label: isHi ? 'बंद करें' : 'Close', cls: 'btn-primary', onClick: root.WL.UI.closeModal }],
+      { wide: true }
     );
+    if (!body) return;
+    const btnW = body.querySelector('#cpTabWater');
+    const btnS = body.querySelector('#cpTabSewer');
+    const paneW = body.querySelector('#cpPaneWater');
+    const paneS = body.querySelector('#cpPaneSewer');
+    const switchTab = (which) => {
+      const isW = which === 'water';
+      if (paneW) paneW.style.display = isW ? '' : 'none';
+      if (paneS) paneS.style.display = isW ? 'none' : '';
+      if (btnW) btnW.className = isW ? 'btn-primary' : 'btn-sm';
+      if (btnS) btnS.className = isW ? 'btn-sm' : 'btn-primary';
+    };
+    if (btnW) btnW.addEventListener('click', () => switchTab('water'));
+    if (btnS) btnS.addEventListener('click', () => switchTab('sewer'));
   }
 
   function openTourModal() {

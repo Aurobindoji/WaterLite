@@ -341,7 +341,11 @@
       : capKl <= 1200 ? 4.35
       : capKl <= 2000 ? 4.60
       : capKl <= 2600 ? 4.75 : 4.45;
-    const swd = num(p.swdM, defaultSwd);
+    // CPHEEO March 2024 Table 2.7 S.No. 12 (p. 79-80): Max SWD <=3m (<=100 KL), <=4m (<=1000 KL), <=5m (>1000 KL)
+    const cpheeoMaxSwdM = capKl <= 100 ? 3.00 : capKl <= 1000 ? 4.00 : 5.00;
+    const rawSwd = num(p.swdM, defaultSwd);
+    const swd = p.enforceCpheeoSwd ? Math.min(rawSwd, cpheeoMaxSwdM) : rawSwd;
+    const swdWithinCpheeo = swd <= cpheeoMaxSwdM + 0.01;
     const Hcyl = r2(swd + freeboard);
 
     // Staging diameter ratio D0/D scales smoothly from 0.67 (small) to 0.80 (large 2500-2700 KL)
@@ -1110,6 +1114,7 @@
     // Comprehensive Engineering Warnings (catching EVERY real-world deficiency!)
     const warnings = [];
     if (!wallCrackSafe) warnings.push(`IS 3370 वॉल टेंशन/क्रैक (${wallTensileMpa} MPa, w_cr=${maxWallCrackMm} mm) सीमा से अधिक — वॉल मोटाई बढ़ाएँ।`);
+    if (!swdWithinCpheeo) warnings.push(`CPHEEO 2024 Table 2.7 S.No. 12: SWD (${swd} m) > अधिकतम अनुशंसित सीमा ${cpheeoMaxSwdM} m (${capKl} KL टैंक हेतु)।`);
     if (!sloshingSafe) warnings.push(`IS 1893 Pt 2 स्लॉशिंग वेव ऊँचाई d_max = ${sloshingWaveM} m > Freeboard ${freeboard} m — Freeboard बढ़ाकर ≥${r2(sloshingWaveM + 0.1)} m करें या टॉप डोम अपलिफ्ट चेक करें।`);
     if (!hydroSafe) warnings.push(`हाइड्रोडायनामिक दाब (${hydroPct}%) > 33.3% हाइड्रोस्टैटिक — वॉल सरिया बढ़ाएँ।`);
     if (!colSafe) warnings.push(`कॉलम लीवर्ड क्षमता ${Pu_colCap_kN} kN < मांग ${Pu_leeward_kN} kN — कॉलम व्यास बढ़ाएँ।`);
@@ -1202,6 +1207,7 @@
       },
       checks: {
         wallCrackSafe, wallTensileMpa, maxWallCrackMm,
+        swdWithinCpheeo, cpheeoMaxSwdM,
         sloshingSafe, hydroSafe, hydroPct,
         colSafe, scwbSafe, scwbRatio,
         bearingSafe, bearingStaticSafe, bearingCombinedSafe, upliftSafe, raftShearSafe
