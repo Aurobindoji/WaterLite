@@ -1725,6 +1725,25 @@
     root.WL.UI.toast('🌐 Georef Align (1:1 ऑटो-स्केल): Move/Rotate करें या "📌 पिन" से चौराहे मिलाएँ → फिर "✅ Georef लागू करें"', 5400);
   }
 
+  function cancelGeorefTool() {
+    const al = S().georefAlign;
+    if (!al || !al.active) return false;
+    if (al.pendingPinSrc) {
+      al.pendingPinSrc = null;
+      updateGeorefAlignBar();
+      scheduleRender(false);
+      return true;
+    }
+    if (al.pinMode) {
+      al.pinMode = false;
+      updateGeorefAlignBar();
+      scheduleRender(false);
+      return true;
+    }
+    // Preserve all Georef edits & pins — Esc NEVER exits Georef or discards adjustments!
+    return true;
+  }
+
   function exitGeorefAlign() {
     const st = S();
     st.georefAlign = null;
@@ -1776,6 +1795,7 @@
     deleteMultiSelection,
     deleteSelectedElement,
     startGeorefAlign,
+    cancelGeorefTool,
     exitGeorefAlign,
     toggleGeorefAlign,
     applyGeorefAlign,

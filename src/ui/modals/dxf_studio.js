@@ -1774,7 +1774,18 @@
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+    if (e.key !== 'Escape' || modal.classList.contains('hidden')) return;
+    // Escape inside Studio ONLY cancels active map tool (Calibration / Select Similar) — NEVER closes the Studio window!
+    e.preventDefault();
+    if (dxfState.calibMode) {
+      exitCalibMode();
+    } else if (dxfState.similarMatch) {
+      dxfState.similarMatch = null;
+      updateSimilarBar();
+      netMap.draw();
+    } else if (dxfState.similarMode) {
+      exitSimilarMode();
+    }
   });
 
   window.addEventListener('resize', redrawActivePreviewMap);

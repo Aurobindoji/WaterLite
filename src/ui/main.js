@@ -694,9 +694,13 @@
         }
       }
       else if (e.key === 'Escape') {
+        // Never leak Escape to main canvas if DXF/PDF Studio modal is open
+        const dxfMod = document.getElementById('dxfModal');
+        if (dxfMod && !dxfMod.classList.contains('hidden')) return;
         const st = S();
         if (st.georefAlign && st.georefAlign.active) {
-          root.WL.Canvas.exitGeorefAlign();
+          // Only cancel active Georef tool (pending pin / pinMode) — preserve ALL Move/Rotate/Stretch/Pin edits!
+          if (root.WL.Canvas.cancelGeorefTool) root.WL.Canvas.cancelGeorefTool();
         } else if (st.pendingFrom || (st.pendingPts && st.pendingPts.length)) {
           st.pendingPts = []; st.pendingFrom = null;
           root.WL.Canvas.render();
