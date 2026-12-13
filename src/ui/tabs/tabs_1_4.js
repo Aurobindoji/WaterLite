@@ -453,7 +453,8 @@
     pop.lastForecast = pf;
 
     const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
-    const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
+    const selMethodObj = pf.methods.find((m) => m.key === pf.selectedKey) || pf.methods[0];
+    st.stepDone.population = true;
 
     const wardRows = pop.wards.map((w, idx) => {
       const c = wm.rows[idx] || {};
@@ -491,7 +492,7 @@
       <div class="kpi-grid">
         <div class="kpi hi"><div class="kpi-l">${isHi ? `अंतिम आबादी (${pf.ultYear})` : `Ult Pop (${pf.ultYear})`}</div><div class="kpi-v">${pf.designPopUlt.toLocaleString()}</div><div class="kpi-s">Base ${pf.designPopBase.toLocaleString()}</div></div>
         <div class="kpi"><div class="kpi-l">${isSewer ? 'Sewage MLD' : 'Gross MLD'}</div><div class="kpi-v">${stageMld.toFixed(2)} MLD</div><div class="kpi-s">+${pf.floatingPct}% Floating</div></div>
-        <div class="kpi ok"><div class="kpi-l">${isHi ? 'नोडल वितरण' : 'Allocation'}</div><div class="kpi-v">${alloc.junctionCount} J</div><div class="kpi-s">${pop.allocMethod}</div></div>
+        <div class="kpi ok"><div class="kpi-l">${isHi ? 'चयनित विधि' : 'Method'}</div><div class="kpi-v" style="font-size:13px">${esc(isHi ? selMethodObj.hi : selMethodObj.shortName)}</div><div class="kpi-s">${pop.stageUse === 'base' ? 'Base' : pop.stageUse === 'inter' ? '+15 yr' : '+30 yr'}</div></div>
       </div>
 
       <div class="card">
@@ -508,13 +509,12 @@
 
       <div class="card">
         <div class="card-head"><span>📊 ${isHi ? 'ULB जनगणना व पैरामीटर' : 'ULB Census & Parameters'}</span><button id="t3AddDec" class="btn-tiny">+ Decade</button></div>
-        <div class="grid-3">
+        <div class="grid-2">
           <label class="field"><span>Base Yr</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
           <label class="field"><span>LPCD</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
           <label class="field"><span>Floating %</span><input id="t3Float" type="number" value="${pop.floatingPct}"/></label>
-          <label class="field adv-only"><span>Sat /ha</span><input id="t3Sat" type="number" value="${pop.satDensity}"/></label>
-          <label class="field"><span>Load Alloc</span><select id="t3Alloc"><option value="pipeLength" ${pop.allocMethod === 'pipeLength' ? 'selected' : ''}>Pipe-Length</option><option value="thiessen" ${pop.allocMethod === 'thiessen' ? 'selected' : ''}>Thiessen Area</option><option value="equal" ${pop.allocMethod === 'equal' ? 'selected' : ''}>Equal</option></select></label>
           <label class="field"><span>Stage</span><select id="t3Stage"><option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>+30 yr</option><option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>+15 yr</option><option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>Base</option></select></label>
+          <label class="field adv-only"><span>Sat /ha</span><input id="t3Sat" type="number" value="${pop.satDensity}"/></label>
         </div>
         <details class="wl-details"><summary>${isHi ? `पूरे शहर की जनगणना (${pop.census.length} दशक)` : `Whole City Census (${pop.census.length} Decades)`}</summary>
           <div class="tbl-wrap" style="max-height:125px;margin-top:5px"><table class="wl-tbl"><thead><tr><th>Year</th><th>ULB City Pop</th><th></th></tr></thead><tbody>${cenRows}</tbody></table></div>
@@ -522,12 +522,14 @@
       </div>
 
       <div class="card">
-        <div class="card-head"><span>📈 ${isHi ? '6 CPHEEO विधियों की तुलना व ग्राफ़' : '6 CPHEEO Methods & Projection Chart'}</span></div>
+        <div class="card-head">
+          <span>📈 ${isHi ? '6 CPHEEO विधियों की तुलना व ग्राफ़' : '6 CPHEEO Methods & Projection Chart'}</span>
+          <button id="t3EnlargeChart" class="btn-tiny" title="${isHi ? 'ग्राफ़ बड़ा करके देखें' : 'View enlarged chart'}">⤢ ${isHi ? 'बड़ा देखें' : 'Enlarge'}</button>
+        </div>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Method</th><th>${pf.baseYear}</th><th>${pf.interYear}</th><th>${pf.ultYear}</th><th>×</th></tr></thead><tbody>${methodRows}</tbody></table></div>
         <div style="font-size:10.5px;font-family:var(--mono);color:var(--text-muted)">X=${Math.round(pf.xBar).toLocaleString()}, Y=${Math.round(pf.yBar).toLocaleString()}, r=${pf.rGeomPct.toFixed(1)}%, S=${pf.sAvgChangePct >= 0 ? '+' : ''}${pf.sAvgChangePct}%</div>
         ${warns.length ? `<div class="callout warn">${warns.map((w) => `⚠ ${esc(isHi ? w.hi : w.en)}`).join('<br/>')}</div>` : ''}
-        <div>${P.buildChartSVG(pf)}</div>
-        <button id="t3ApplyBtn" class="btn-primary">✓ ${isHi ? 'जंक्शनों पर लोड लागू करें व सॉल्व करें' : 'Apply Nodal Loads & Solve Network'}</button>
+        <div id="t3ChartBox" style="cursor:zoom-in" title="${isHi ? 'बड़ा देखने हेतु क्लिक करें' : 'Click to enlarge'}">${P.buildChartSVG(pf)}</div>
       </div>`;
 
     host.querySelectorAll('[data-wf]').forEach((el) => el.addEventListener('change', () => {
@@ -554,20 +556,29 @@
     });
     const bindNum = (sel, key) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { pop[key] = Number(el.value); renderTabPopulation(host, ctxApi); }); };
     bindNum('#t3BaseYr', 'baseYear'); bindNum('#t3Lpcd', 'lpcd'); bindNum('#t3Float', 'floatingPct'); bindNum('#t3Sat', 'satDensity');
-    host.querySelector('#t3Alloc').addEventListener('change', (e) => { pop.allocMethod = e.target.value; renderTabPopulation(host, ctxApi); });
     host.querySelector('#t3Stage').addEventListener('change', (e) => { pop.stageUse = e.target.value; renderTabPopulation(host, ctxApi); });
     host.querySelectorAll('[data-pm]').forEach((tr) => tr.addEventListener('click', () => { pop.selectedMethod = tr.getAttribute('data-pm'); renderTabPopulation(host, ctxApi); }));
-
-    host.querySelector('#t3ApplyBtn').addEventListener('click', () => {
-      root.WL.UI.withBusy(isHi ? 'सभी जंक्शनों पर लोड लागू व सॉल्व हो रहा है…' : 'Applying nodal loads & solving…', async () => {
-        root.WL.State.snapshotNetwork();
-        const cnt = P.applyNodalDemands(st.network, alloc);
-        st.stepDone.population = true;
-        await ctxApi.quickSolve();
-        root.WL.UI.toast(isHi ? `${cnt} जंक्शनों पर ${stageMld.toFixed(2)} MLD लोड लागू हुआ!` : `Applied ${stageMld.toFixed(2)} MLD across ${cnt} junctions!`);
-        ctxApi.renderStepTabs();
-      });
-    });
+    const openBigChart = () => {
+      const mRows = pf.methods.map((m) => `<tr${m.key === pf.selectedKey ? ' style="font-weight:700"' : ''}>
+        <td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${m.color};margin-right:6px"></span>${esc(isHi ? m.hi : m.shortName)}${m.key === pf.recommendedKey ? ' <span class="badge ok">Rec</span>' : ''}</td>
+        <td>${m.projectBase.toLocaleString()}</td>
+        <td>${m.projectInter.toLocaleString()}</td>
+        <td><b>${m.projectUlt.toLocaleString()}</b></td>
+        <td>${m.ratioToLast.toFixed(2)}×</td>
+      </tr>`).join('');
+      root.WL.UI.openModal(
+        isHi ? '📈 जनसंख्या प्रक्षेपण ग्राफ़ (6 CPHEEO विधियाँ)' : '📈 Population Forecast Chart (6 CPHEEO Methods)',
+        `<div style="margin-bottom:8px">${P.buildChartSVG(pf, { large: true })}</div>
+         <div style="font-size:11.5px;font-family:var(--mono);color:var(--text-muted);margin-bottom:8px">X = ${Math.round(pf.xBar).toLocaleString()} • Y = ${Math.round(pf.yBar).toLocaleString()} • r = ${pf.rGeomPct.toFixed(1)}% • S = ${pf.sAvgChangePct >= 0 ? '+' : ''}${pf.sAvgChangePct}% • ${isHi ? 'डिज़ाइन मांग' : 'Design Demand'}: <b>${stageMld.toFixed(2)} MLD</b> (${pop.stageUse === 'base' ? pf.baseYear : pop.stageUse === 'inter' ? pf.interYear : pf.ultYear})</div>
+         <div class="tbl-wrap" style="max-height:none;overflow:visible"><table class="wl-tbl" style="width:100%"><thead><tr><th>${isHi ? 'विधि (Method)' : 'Method'}</th><th>Base (${pf.baseYear})</th><th>+15 yr (${pf.interYear})</th><th>+30 yr (${pf.ultYear})</th><th>Ratio</th></tr></thead><tbody>${mRows}</tbody></table></div>`,
+        [{ label: isHi ? 'बंद करें' : 'Close', cls: 'btn-primary', onClick: root.WL.UI.closeModal }],
+        { wide: true }
+      );
+    };
+    const bigBtn = host.querySelector('#t3EnlargeChart');
+    const chartBox = host.querySelector('#t3ChartBox');
+    if (bigBtn) bigBtn.addEventListener('click', openBigChart);
+    if (chartBox) chartBox.addEventListener('click', openBigChart);
   }
 
   // =========================================================================
@@ -845,6 +856,15 @@
         const totalDemandMld = pf
           ? (pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld)
           : undefined;
+        // Silently ensure nodal demand weights match Tab 3 population & Load Alloc method before Zoning
+        if (P && pf && totalDemandMld > 0 && st.network && (st.network.nodes || []).length > 0) {
+          const loadKey = `${pop.allocMethod}:${pop.stageUse}:${totalDemandMld.toFixed(4)}:${(st.network.nodes || []).length}`;
+          if (pop._lastAppliedKey !== loadKey) {
+            const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld });
+            P.applyNodalDemands(st.network, alloc);
+            pop._lastAppliedKey = loadKey;
+          }
+        }
         const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, {
           totalPop,
           totalDemandMld,

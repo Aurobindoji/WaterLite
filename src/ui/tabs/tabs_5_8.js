@@ -22,14 +22,94 @@
   function renderTabDesign(host, ctxApi) {
     const st = S();
     const isHi = st.lang === 'hi';
+    const isSewer = st.module === 'sewer';
+    const P = root.WL.Population;
+    const pop = st.population;
 
-    if (st.module === 'sewer') {
+    const getForecastAndAlloc = () => {
+      if (!P || !pop) return { pf: null, stageMld: 0, alloc: null, loadKey: '' };
+      let pf = pop.lastForecast;
+      if (!pf || pf.isSewer !== isSewer) {
+        const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
+        const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
+        pf = P.computeForecast({
+          censusSeries: pop.census,
+          projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+          selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
+          baseYear: pop.baseYear,
+          areaHa: effArea,
+          maxDensityPpha: pop.satDensity,
+          lpcd: pop.lpcd,
+          sewageLpcd: st.sewerCriteria.sewageLpcd,
+          floatingPct: pop.floatingPct,
+          lossPct: st.waterCriteria.lossPct,
+          peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
+          isSewer
+        });
+        pop.lastForecast = pf;
+      }
+      const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
+      const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
+      const loadKey = `${pop.allocMethod}:${pop.stageUse}:${stageMld.toFixed(4)}:${(st.network && st.network.nodes || []).length}:${isSewer ? 'S' : 'W'}`;
+      return { pf, stageMld, alloc, loadKey };
+    };
+
+    const loadInfo = getForecastAndAlloc();
+    const loadAllocHtml = `
+      <div class="card">
+        <div class="card-head">
+          <span>📍 ${isHi ? 'नोडल लोड वितरण (Nodal Load Allocation)' : 'Nodal Load Allocation'}</span>
+          <span class="badge info">${loadInfo.stageMld.toFixed(2)} MLD • ${loadInfo.alloc ? loadInfo.alloc.junctionCount : 0} J${loadInfo.alloc && loadInfo.alloc.usedWardPolygons ? ' • Ward' : ''}</span>
+        </div>
+        <div class="field-row" style="align-items:flex-end;gap:6px">
+          <label class="field" style="flex:1;margin:0">
+            <span>Load Alloc</span>
+            <select id="t5Alloc">
+              <option value="pipeLength" ${pop.allocMethod === 'pipeLength' ? 'selected' : ''}>Pipe-Length</option>
+              <option value="thiessen" ${pop.allocMethod === 'thiessen' ? 'selected' : ''}>Thiessen Area</option>
+              <option value="equal" ${pop.allocMethod === 'equal' ? 'selected' : ''}>Equal</option>
+            </select>
+          </label>
+          <label class="field" style="width:92px;margin:0">
+            <span>Stage</span>
+            <select id="t5Stage">
+              <option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>+30 yr</option>
+              <option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>+15 yr</option>
+              <option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>Base</option>
+            </select>
+          </label>
+        </div>
+        <button id="t5ApplyBtn" class="btn-sm" style="width:100%;margin-top:6px;font-weight:600">✓ ${isHi ? 'जंक्शनों पर लोड लागू करें व सॉल्व करें' : 'Apply Nodal Loads & Solve Network'}</button>
+      </div>`;
+
+    const wireLoadAlloc = () => {
+      const aEl = host.querySelector('#t5Alloc');
+      if (aEl) aEl.addEventListener('change', (e) => { pop.allocMethod = e.target.value; pop._lastAppliedKey = ''; renderTabDesign(host, ctxApi); });
+      const sEl = host.querySelector('#t5Stage');
+      if (sEl) sEl.addEventListener('change', (e) => { pop.stageUse = e.target.value; pop._lastAppliedKey = ''; renderTabDesign(host, ctxApi); });
+      const applyBtn = host.querySelector('#t5ApplyBtn');
+      if (applyBtn) applyBtn.addEventListener('click', () => {
+        root.WL.UI.withBusy(isHi ? 'सभी जंक्शनों पर लोड लागू व सॉल्व हो रहा है…' : 'Applying nodal loads & solving…', async () => {
+          root.WL.State.snapshotNetwork();
+          const cur = getForecastAndAlloc();
+          const cnt = cur.alloc ? P.applyNodalDemands(st.network, cur.alloc) : 0;
+          pop._lastAppliedKey = cur.loadKey;
+          st.stepDone.population = true;
+          await ctxApi.quickSolve();
+          root.WL.UI.toast(isHi ? `${cnt} जंक्शनों पर ${cur.stageMld.toFixed(2)} MLD लोड लागू हुआ (${pop.allocMethod})!` : `Applied ${cur.stageMld.toFixed(2)} MLD across ${cnt} junctions (${pop.allocMethod})!`);
+          ctxApi.renderStepTabs();
+        });
+      });
+    };
+
+    if (isSewer) {
       const sd = st.design && st.design.earthworkBands ? st.design : null;
       const optId = st.sewerSelectedOpt || 'CURRENT';
       const stageRows = sd ? sd.stages.map((g) => `<tr><td>${esc(g.label)}</td><td>${g.year}</td><td>${g.peakLps} L/s</td><td>${g.minVelMs} m/s</td><td>${g.maxFillRatio}</td><td><span class="badge ${g.pass ? 'ok' : 'warn'}">${g.pass ? 'PASS' : 'CHECK'}</span></td></tr>`).join('') : '';
       const ewRows = sd ? Object.entries(sd.earthworkBands).map(([k, v]) => `<tr><td>${k}</td><td><b>${v} m³</b></td></tr>`).join('') : '';
 
       host.innerHTML = `
+        ${loadAllocHtml}
         <div class="card">
           <div class="card-head"><span>⚙️ ${isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन (CPHEEO 2013)' : 'Gravity Sewer Auto-Design (CPHEEO 2013)'}</span><span class="badge info">${esc(optId)}</span></div>
           <div class="field-row">
@@ -57,10 +137,17 @@
             <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Depth Band</th><th>Volume</th></tr></thead><tbody>${ewRows}</tbody></table></div>
           </div>` : ''}`;
 
+      wireLoadAlloc();
       host.querySelector('#t5RunSewerDes').addEventListener('click', () => {
         root.WL.UI.withBusy(isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन चल रहा है…' : 'Running Gravity Sewer Auto-Design…', () => {
           root.WL.State.snapshotNetwork();
-          const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
+          const cur = getForecastAndAlloc();
+          if (cur.alloc && pop._lastAppliedKey !== cur.loadKey) {
+            P.applyNodalDemands(st.network, cur.alloc);
+            pop._lastAppliedKey = cur.loadKey;
+            st.stepDone.population = true;
+          }
+          const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, cur.pf || st.population.lastForecast);
           if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
           st.design = res;
           st.results = res.results;
@@ -88,6 +175,7 @@
     const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
 
     host.innerHTML = `
+      ${loadAllocHtml}
       <div class="card">
         <div class="card-head"><span>⚙️ ${isHi ? 'पेयजल नेटवर्क डिज़ाइन (CPHEEO Optimizer)' : 'Water Network Design (CPHEEO Optimizer)'}</span></div>
         <div class="grid-3">
@@ -145,37 +233,16 @@
     bind('#t5Hdpe', 'maxHdpeMm', false); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Stag', 'maxStagingM', false);
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
 
+    wireLoadAlloc();
     host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
       root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', () => {
         root.WL.State.snapshotNetwork();
-        // Auto-compute & apply real Tab 3 Population loads if user hasn't applied them yet (prevents dummy 0.25 L/s × 6k = 145 MLD!)
-        const P = root.WL.Population;
-        const pop = st.population;
-        let pf = pop.lastForecast;
-        if (!pf && P) {
-          const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
-          const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
-          pf = P.computeForecast({
-            censusSeries: pop.census,
-            projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
-            selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
-            baseYear: pop.baseYear,
-            areaHa: effArea,
-            maxDensityPpha: pop.satDensity,
-            lpcd: pop.lpcd,
-            sewageLpcd: st.sewerCriteria.sewageLpcd,
-            floatingPct: pop.floatingPct,
-            lossPct: cr.lossPct,
-            peakFactor: cr.peakFactor,
-            isSewer: false
-          });
-          pop.lastForecast = pf;
-        }
+        const cur = getForecastAndAlloc();
+        const pf = cur.pf;
         let autoLoaded = false;
-        if (pf && P && !st.stepDone.population && st.network && (st.network.nodes || []).length > 25) {
-          const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
-          const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
-          P.applyNodalDemands(st.network, alloc);
+        if (cur.alloc && pop._lastAppliedKey !== cur.loadKey && st.network && (st.network.nodes || []).length > 0) {
+          P.applyNodalDemands(st.network, cur.alloc);
+          pop._lastAppliedKey = cur.loadKey;
           st.stepDone.population = true;
           autoLoaded = true;
         }

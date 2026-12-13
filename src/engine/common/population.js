@@ -259,9 +259,19 @@
     };
   }
 
-  function buildChartSVG(pf) {
+  function buildChartSVG(pf, opts) {
     if (!pf || !Array.isArray(pf.series) || pf.series.length < 2) return '';
-    const W = 440, H = 195, pL = 48, pR = 92, pT = 16, pB = 26;
+    const large = !!(opts && opts.large);
+    const W = large ? 760 : 360;
+    const H = large ? 380 : 225;
+    const pL = large ? 62 : 42;
+    const pR = large ? 158 : 100;
+    const pT = large ? 22 : 16;
+    const pB = large ? 38 : 26;
+    const fAxis = large ? 12 : 10;
+    const fLbl = large ? 12.2 : 10.2;
+    const fLblSel = large ? 13 : 11;
+    const minLblGap = large ? 19 : 15;
     const plotW = W - pL - pR, plotH = H - pT - pB;
     const minYr = pf.series[0].year, maxYr = pf.ultYear, span = Math.max(1, maxYr - minYr);
     const allV = pf.series.map((s) => s.pop);
@@ -269,18 +279,25 @@
     const maxV = Math.max(...allV, 1000) * 1.08;
     const sx = (yr) => pL + ((yr - minYr) / span) * plotW;
     const sy = (v) => pT + plotH - (v / maxV) * plotH;
-    const fmtP = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(v));
+    const fmtP = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(0)}k` : String(Math.round(v)));
 
     const yGrid = [0, 0.25, 0.5, 0.75, 1].map((f) => {
       const v = maxV * f, y = sy(v).toFixed(1);
-      return `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="var(--border-soft, #e2e8f0)" stroke-width="0.9"/><text x="${pL - 5}" y="${Number(y) + 3}" text-anchor="end" font-size="8.5" fill="var(--text-dim, #64748b)">${fmtP(v)}</text>`;
+      return `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="var(--border-soft, #e2e8f0)" stroke-width="${large ? 1 : 0.9}"/><text x="${pL - 6}" y="${(Number(y) + (large ? 4 : 3.5)).toFixed(1)}" text-anchor="end" font-size="${fAxis}" fill="var(--text-dim, #64748b)">${fmtP(v)}</text>`;
     }).join('');
+    const stageGuides = large
+      ? [
+          { yr: pf.baseYear, lbl: `Base ${pf.baseYear}`, col: 'var(--accent, #0369a1)' },
+          { yr: pf.interYear, lbl: `+15 (${pf.interYear})`, col: 'var(--text-muted, #64748b)' },
+          { yr: pf.ultYear, lbl: `+30 (${pf.ultYear})`, col: 'var(--text, #0f172a)' }
+        ].map((g) => `<line x1="${sx(g.yr).toFixed(1)}" y1="${pT}" x2="${sx(g.yr).toFixed(1)}" y2="${pT + plotH}" stroke="${g.col}" stroke-opacity="0.28" stroke-dasharray="3,3" stroke-width="1"/>`).join('')
+      : '';
     const histPts = pf.series.map((s) => `${sx(s.year).toFixed(1)},${sy(s.pop).toFixed(1)}`).join(' ');
-    const histDots = pf.series.map((s) => `<circle cx="${sx(s.year).toFixed(1)}" cy="${sy(s.pop).toFixed(1)}" r="2.6" fill="var(--text-muted, #475569)" stroke="var(--canvas-bg, #ffffff)" stroke-width="1"/>`).join('');
+    const histDots = pf.series.map((s) => `<circle cx="${sx(s.year).toFixed(1)}" cy="${sy(s.pop).toFixed(1)}" r="${large ? 4 : 2.8}" fill="var(--text-muted, #475569)" stroke="var(--canvas-bg, #ffffff)" stroke-width="1.2"/>`).join('');
     const last = pf.series[pf.series.length - 1];
 
     const lbls = pf.methods.map((m) => ({ m, y: sy(m.ultimate) })).sort((a, b) => a.y - b.y);
-    for (let i = 1; i < lbls.length; i++) if (lbls[i].y - lbls[i - 1].y < 13) lbls[i].y = lbls[i - 1].y + 13;
+    for (let i = 1; i < lbls.length; i++) if (lbls[i].y - lbls[i - 1].y < minLblGap) lbls[i].y = lbls[i - 1].y + minLblGap;
     const yMap = new Map(lbls.map((x) => [x.m.key, Math.min(pT + plotH, x.y)]));
 
     const curves = pf.methods.map((m) => {
@@ -291,12 +308,26 @@
         `${sx(pf.interYear).toFixed(1)},${sy(m.intermediate).toFixed(1)}`,
         `${sx(pf.ultYear).toFixed(1)},${sy(m.ultimate).toFixed(1)}`
       ].join(' ');
-      return `<polyline points="${pts}" fill="none" stroke="${m.color}" stroke-width="${sel ? 2.6 : 1.5}" opacity="${sel ? 1 : 0.85}"/>` +
-        `<circle cx="${sx(pf.ultYear).toFixed(1)}" cy="${sy(m.ultimate).toFixed(1)}" r="${sel ? 3.5 : 2.3}" fill="${m.color}"/>` +
-        `<text x="${(sx(pf.ultYear) + 5).toFixed(1)}" y="${(yMap.get(m.key) + 3).toFixed(1)}" font-size="${sel ? '9.2' : '8.5'}" font-weight="${sel ? '700' : '500'}" fill="${m.color}">${m.shortName} ${fmtP(m.ultimate)}</text>`;
+      const extraDots = large
+        ? `<circle cx="${sx(pf.baseYear).toFixed(1)}" cy="${sy(m.base).toFixed(1)}" r="${sel ? 3.5 : 2.4}" fill="${m.color}"/><circle cx="${sx(pf.interYear).toFixed(1)}" cy="${sy(m.intermediate).toFixed(1)}" r="${sel ? 3.5 : 2.4}" fill="${m.color}"/>`
+        : '';
+      return `<polyline points="${pts}" fill="none" stroke="${m.color}" stroke-width="${sel ? (large ? 3.2 : 2.8) : (large ? 2.0 : 1.7)}" opacity="${sel ? 1 : 0.88}"/>` +
+        extraDots +
+        `<circle cx="${sx(pf.ultYear).toFixed(1)}" cy="${sy(m.ultimate).toFixed(1)}" r="${sel ? (large ? 5 : 3.8) : (large ? 3.2 : 2.6)}" fill="${m.color}"/>` +
+        `<text x="${(sx(pf.ultYear) + (large ? 8 : 5)).toFixed(1)}" y="${(yMap.get(m.key) + (large ? 4 : 3.5)).toFixed(1)}" font-size="${sel ? fLblSel : fLbl}" font-weight="${sel ? '700' : '500'}" fill="${m.color}">${m.shortName} ${fmtP(m.ultimate)}</text>`;
     }).join('');
 
-    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="background:var(--canvas-bg, #ffffff);border:1px solid var(--border, #cbd5e1);border-radius:7px">${yGrid}<line x1="${pL}" y1="${pT + plotH}" x2="${W - pR}" y2="${pT + plotH}" stroke="var(--text-dim, #334155)"/><polyline points="${histPts}" fill="none" stroke="var(--text-dim, #64748b)" stroke-width="1.8" stroke-dasharray="4,3"/>${histDots}${curves}<text x="${sx(minYr).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" fill="var(--text-dim, #475569)">${minYr}</text><text x="${sx(pf.baseYear).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" font-weight="600" fill="var(--accent, #0369a1)">${pf.baseYear}</text><text x="${sx(pf.ultYear).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--text, #0f172a)">${pf.ultYear}</text></svg>`;
+    const xTicks = large
+      ? `<text x="${sx(minYr).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="${fAxis}" fill="var(--text-dim, #475569)">${minYr}</text>` +
+        `<text x="${sx(last.year).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="${fAxis}" fill="var(--text-dim, #475569)">${last.year}</text>` +
+        `<text x="${sx(pf.baseYear).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="${fAxis}" font-weight="600" fill="var(--accent, #0369a1)">${pf.baseYear}</text>` +
+        `<text x="${sx(pf.interYear).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="${fAxis}" font-weight="600" fill="var(--text-muted, #64748b)">${pf.interYear}</text>` +
+        `<text x="${sx(pf.ultYear).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="${fAxis}" font-weight="700" fill="var(--text, #0f172a)">${pf.ultYear}</text>`
+      : `<text x="${sx(minYr).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="${fAxis}" fill="var(--text-dim, #475569)">${minYr}</text>` +
+        `<text x="${sx(pf.baseYear).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="${fAxis}" font-weight="600" fill="var(--accent, #0369a1)">${pf.baseYear}</text>` +
+        `<text x="${sx(pf.ultYear).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="${fAxis}" font-weight="700" fill="var(--text, #0f172a)">${pf.ultYear}</text>`;
+
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;width:100%;height:auto;background:var(--canvas-bg, #ffffff);border:1px solid var(--border, #cbd5e1);border-radius:7px">${yGrid}${stageGuides}<line x1="${pL}" y1="${pT + plotH}" x2="${W - pR}" y2="${pT + plotH}" stroke="var(--text-dim, #334155)"/><polyline points="${histPts}" fill="none" stroke="var(--text-dim, #64748b)" stroke-width="${large ? 2.4 : 1.9}" stroke-dasharray="5,3"/>${histDots}${curves}${xTicks}</svg>`;
   }
 
   /**
