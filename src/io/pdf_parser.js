@@ -1090,7 +1090,7 @@
     if (!isLayerlessPdf && lines.length > 0 && texts.length > 0) {
       const diaRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b/i;
       const diaTxts = texts.filter((t) => diaRe.test((t.text || '').trim()));
-      const ignoreOcgRe = /(house ?hold|titleblock|title|legend|freme|frame|building|temple|mosque|school|tree|transformer|north|cart ?track|drain|pond|canal|park|furniture|railway|border|boundary|hatch|bitumen|kachha|concrete|brick|road)/i;
+      const ignoreOcgRe = /(house ?hold|titleblock|title|legend|freme|frame|building|temple|mosque|church|school|tree|transfermar|transformer|north|cart ?track|drain|pond|canal|park|furniture|railway|border|boundary|hatch|bitumen|kachha|concrete|brick|road|sub ?division|tank ?site)|^(?:cc|bt|er|eerr|boe|ilr|ep|br|hp|zone|tbm|well|text|c)$/i;
       const candLayerSet = new Set(layers.filter((l) => !l.isOff && l.lines > 0 && !ignoreOcgRe.test(l.name)).map((l) => l.name));
       if (diaTxts.length >= 2 && candLayerSet.size > 0) {
         const cSz = 25;

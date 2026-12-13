@@ -616,8 +616,8 @@
       ext.nodes.forEach((n) => { newAdj.set(n.id, []); });
       ext.links.forEach((l) => {
         if (newAdj.has(l.from) && newAdj.has(l.to)) {
-          newAdj.get(l.from).push({ to: l.to, len: Math.max(l.geomLength || l.length || 1, 0.1) });
-          newAdj.get(l.to).push({ to: l.from, len: Math.max(l.geomLength || l.length || 1, 0.1) });
+          newAdj.get(l.from).push({ to: l.to, link: l });
+          newAdj.get(l.to).push({ to: l.from, link: l });
         }
       });
       ext._adj = newAdj;

@@ -740,17 +740,22 @@
 
   function _signaturesMatch(tpl, cand, tol = 0.34) {
     if (!tpl || !cand) return false;
-    if (cand.nodeCount < 2 || cand.linkCount < 1) return false;
+    if (cand.nodeCount < 1 || cand.linkCount < 1) return false;
+    // If template is a single-node closed ring/circle/pond (N=1, E=1), match ONLY similar closed rings
+    if (tpl.nodeCount === 1 && cand.nodeCount > 2) return false;
     const within = (a, b, rel, absFloor = 0) => Math.abs(a - b) <= Math.max(Math.max(a, b) * rel, absFloor);
-    if (!within(tpl.nodeCount, cand.nodeCount, tol, 2)) return false;
-    if (!within(tpl.linkCount, cand.linkCount, tol, 2)) return false;
-    if (!within(tpl.majorSpan, cand.majorSpan, tol, 1.5)) return false;
-    if (!within(tpl.minorSpan, cand.minorSpan, tol + 0.08, 1.5)) return false;
-    if (!within(tpl.totalLen, cand.totalLen, tol + 0.06, 2.5)) return false;
-    if (!within(tpl.medEdge, cand.medEdge, tol + 0.14, 0.8)) return false;
-    // Topology guard: closed symbol (school/temple/pond/handpump loop) must NOT match an open tree street!
+    // Stricter match for tiny open (non-cyclic) fragments so plain street pieces are never over-matched
+    const isTinyOpen = tpl.cycles === 0 && tpl.nodeCount <= 4;
+    const tRel = isTinyOpen ? Math.min(tol, 0.22) : tol;
+    if (!within(tpl.nodeCount, cand.nodeCount, tRel, isTinyOpen ? 0 : 2)) return false;
+    if (!within(tpl.linkCount, cand.linkCount, tRel, isTinyOpen ? 0 : 2)) return false;
+    if (!within(tpl.majorSpan, cand.majorSpan, tRel, isTinyOpen ? 0.8 : 1.5)) return false;
+    if (!within(tpl.minorSpan, cand.minorSpan, tRel + 0.08, isTinyOpen ? 0.8 : 1.5)) return false;
+    if (!within(tpl.totalLen, cand.totalLen, tRel + 0.06, isTinyOpen ? 1.0 : 2.5)) return false;
+    if (!within(tpl.medEdge, cand.medEdge, tRel + 0.14, 0.8)) return false;
+    // Topology guard: closed symbol (school/temple/mosque/church/pond/ring/handpump loop) must NOT match an open tree street!
     if (tpl.cycles >= 1 && cand.cycles === 0) return false;
-    if (tpl.cycles === 0 && cand.cycles >= 3) return false;
+    if (tpl.cycles === 0 && cand.cycles >= 2) return false;
     return true;
   }
 
@@ -849,7 +854,8 @@
     const linkMap = new Map(extracted.links.map((l) => [l.id, l]));
 
     const tpl = extractLocalSymbolCluster(extracted, seedNodeId, graphCtx);
-    if (!tpl || tpl.nodeIds.size < 2 || tpl.linkIds.size < 1) {
+    const isClosedRing = tpl && tpl.nodeIds.size === 1 && tpl.linkIds.size >= 1;
+    if (!tpl || (!isClosedRing && tpl.nodeIds.size < 2) || tpl.linkIds.size < 1) {
       return { ok: false, error: 'Clicked node is not part of a recognizable symbol cluster' };
     }
     if (tpl.sig.majorSpan > 120 || tpl.nodeIds.size > 180) {
@@ -859,7 +865,8 @@
     const candidates = [];
     const seenClusterKeys = new Set();
     const addCandidate = (cNodeIds, cLinkIds) => {
-      if (cNodeIds.size < 2 || cLinkIds.size < 1) return;
+      if (cNodeIds.size < 1 || cLinkIds.size < 1) return;
+      if (cNodeIds.size === 1 && cLinkIds.size < 1) return;
       const key = Array.from(cNodeIds).sort().slice(0, 6).join(',') + '|' + cNodeIds.size + '|' + cLinkIds.size;
       if (seenClusterKeys.has(key)) return;
       seenClusterKeys.add(key);
@@ -870,7 +877,7 @@
     // Always include template first
     addCandidate(tpl.nodeIds, tpl.linkIds);
 
-    // Pass 1: Scan all compact connected components (catches isolated red/blue symbols of any rotation)
+    // Pass 1: Scan all compact connected components (catches isolated red/blue symbols & self-loop rings of any rotation)
     const compVisited = new Set();
     const maxCompN = Math.max(180, Math.ceil(tpl.sig.nodeCount * 2.2));
     for (let i = 0; i < extracted.nodes.length; i++) {
@@ -895,46 +902,49 @@
           }
         }
       }
-      if (!tooBig && cn.size >= 2) addCandidate(cn, cl);
+      if (!tooBig && cl.size >= 1 && (cn.size >= 2 || cl.size >= 1)) addCandidate(cn, cl);
     }
 
-    // Pass 2: Scan short-edge attached sub-clusters on main network (catches pipe-snapped handpumps/schools/temples!)
-    const shortThresh = Math.max(1.5, Math.min(20.0, Math.max(tpl.sig.maxEdge * 1.3, tpl.sig.medEdge * 2.25)));
-    const shortAdj = new Map();
-    for (let i = 0; i < extracted.links.length; i++) {
-      const l = extracted.links[i];
-      const gl = Number(l.geomLength ?? l.length) || 0;
-      if (gl > shortThresh) continue;
-      if (!shortAdj.has(l.from)) shortAdj.set(l.from, []);
-      if (!shortAdj.has(l.to)) shortAdj.set(l.to, []);
-      shortAdj.get(l.from).push({ to: l.to, link: l });
-      shortAdj.get(l.to).push({ to: l.from, link: l });
-    }
-    const sVis = new Set();
-    const maxShortN = Math.max(120, Math.ceil(tpl.sig.nodeCount * 2.2));
-    shortAdj.forEach((_, startId) => {
-      if (sVis.has(startId)) return;
-      const cn = new Set([startId]);
-      const cl = new Set();
-      const q = [startId];
-      sVis.add(startId);
-      let tooBig = false;
-      for (let qi = 0; qi < q.length; qi++) {
-        const u = q[qi];
-        const edges = shortAdj.get(u) || [];
-        for (let j = 0; j < edges.length; j++) {
-          cl.add(edges[j].link.id);
-          const to = edges[j].to;
-          if (!sVis.has(to)) {
-            sVis.add(to);
-            cn.add(to);
-            q.push(to);
-            if (cn.size > maxShortN) tooBig = true;
+    // Pass 2: Scan short-edge attached sub-clusters on main network (skip for tiny open non-cyclic street fragments!)
+    const skipAttachedPass = tpl.sig.cycles === 0 && tpl.sig.nodeCount <= 4;
+    if (!skipAttachedPass) {
+      const shortThresh = Math.max(1.5, Math.min(35.0, Math.max(tpl.sig.maxEdge * 1.35, tpl.sig.medEdge * 2.4)));
+      const shortAdj = new Map();
+      for (let i = 0; i < extracted.links.length; i++) {
+        const l = extracted.links[i];
+        const gl = Number(l.geomLength ?? l.length) || 0;
+        if (gl > shortThresh) continue;
+        if (!shortAdj.has(l.from)) shortAdj.set(l.from, []);
+        if (!shortAdj.has(l.to)) shortAdj.set(l.to, []);
+        shortAdj.get(l.from).push({ to: l.to, link: l });
+        shortAdj.get(l.to).push({ to: l.from, link: l });
+      }
+      const sVis = new Set();
+      const maxShortN = Math.max(120, Math.ceil(tpl.sig.nodeCount * 2.2));
+      shortAdj.forEach((_, startId) => {
+        if (sVis.has(startId)) return;
+        const cn = new Set([startId]);
+        const cl = new Set();
+        const q = [startId];
+        sVis.add(startId);
+        let tooBig = false;
+        for (let qi = 0; qi < q.length; qi++) {
+          const u = q[qi];
+          const edges = shortAdj.get(u) || [];
+          for (let j = 0; j < edges.length; j++) {
+            cl.add(edges[j].link.id);
+            const to = edges[j].to;
+            if (!sVis.has(to)) {
+              sVis.add(to);
+              cn.add(to);
+              q.push(to);
+              if (cn.size > maxShortN) tooBig = true;
+            }
           }
         }
-      }
-      if (!tooBig && cn.size >= 2) addCandidate(cn, cl);
-    });
+        if (!tooBig && cl.size >= 1 && (cn.size >= 2 || cl.size >= 1)) addCandidate(cn, cl);
+      });
+    }
 
     // Filter matching candidates and run strict Nala/Culvert Crossing Safety Guard
     const matches = [];
@@ -965,6 +975,55 @@
         protectedMatches.push({ nodeIds: Array.from(cand.nodeIds), linkIds: Array.from(cand.linkIds), sig: cand.sig, anchors: safety.anchors });
         cand.nodeIds.forEach((id) => protectedNodeIds.add(id));
         cand.linkIds.forEach((id) => protectedLinkIds.add(id));
+      }
+    }
+
+    // Sweep tiny disconnected interior decorative details (e.g., clock hands inside a school, dots/crescent/cross inside temple/mosque/church, pond hatch ticks)
+    // strictly contained inside any matched safe icon's bounding box (NEVER touches pipes/sources/crossings!)
+    if (matches.length > 0) {
+      const safeBoxes = matches
+        .filter((m) => m.sig && m.sig.bbox && m.sig.majorSpan <= 55)
+        .map((m) => m.sig.bbox);
+      if (safeBoxes.length > 0) {
+        const innerVis = new Set();
+        for (let i = 0; i < extracted.nodes.length; i++) {
+          const nd = extracted.nodes[i];
+          if (innerVis.has(nd.id) || deleteNodeIds.has(nd.id) || protectedNodeIds.has(nd.id)) continue;
+          if (nd.type === 'reservoir' || nd.type === 'tank') continue;
+          const hitBox = safeBoxes.find((b) => nd.x >= b.minX - 0.8 && nd.x <= b.maxX + 0.8 && nd.y >= b.minY - 0.8 && nd.y <= b.maxY + 0.8);
+          if (!hitBox) continue;
+          // Flood tiny isolated component to confirm ENTIRE component sits strictly inside hitBox (0 external links!)
+          const subN = new Set([nd.id]);
+          const subL = new Set();
+          const sq = [nd.id];
+          innerVis.add(nd.id);
+          let escaped = false;
+          for (let qi = 0; qi < sq.length; qi++) {
+            const u = sq[qi];
+            const un = nodeMap.get(u);
+            if (!un || un.type === 'reservoir' || un.type === 'tank' ||
+                un.x < hitBox.minX - 1.0 || un.x > hitBox.maxX + 1.0 || un.y < hitBox.minY - 1.0 || un.y > hitBox.maxY + 1.0) {
+              escaped = true;
+              break;
+            }
+            const edges = adj.get(u) || [];
+            for (let j = 0; j < edges.length; j++) {
+              subL.add(edges[j].link.id);
+              const to = edges[j].to;
+              if (!subN.has(to)) {
+                if (subN.size >= 16) { escaped = true; break; }
+                subN.add(to);
+                innerVis.add(to);
+                sq.push(to);
+              }
+            }
+            if (escaped) break;
+          }
+          if (!escaped) {
+            subN.forEach((id) => deleteNodeIds.add(id));
+            subL.forEach((id) => deleteLinkIds.add(id));
+          }
+        }
       }
     }
 
@@ -1000,13 +1059,13 @@
     extracted.links = extracted.links.filter((l) => !delL.has(l.id) && !delN.has(l.from) && !delN.has(l.to));
     extracted.nodes = extracted.nodes.filter((n) => !delN.has(n.id));
 
-    // Rebuild _adj & node degrees
+    // Rebuild _adj (matching applyFinalizeOptions { to, link } schema) & node degrees
     const newAdj = new Map();
     extracted.nodes.forEach((n) => { newAdj.set(n.id, []); n.degree = 0; });
     extracted.links.forEach((l) => {
       if (newAdj.has(l.from) && newAdj.has(l.to)) {
-        newAdj.get(l.from).push({ to: l.to, len: Math.max(l.geomLength || l.length || 1, 0.1) });
-        newAdj.get(l.to).push({ to: l.from, len: Math.max(l.geomLength || l.length || 1, 0.1) });
+        newAdj.get(l.from).push({ to: l.to, link: l });
+        newAdj.get(l.to).push({ to: l.from, link: l });
       }
     });
     extracted.nodes.forEach((n) => { n.degree = (newAdj.get(n.id) || []).length; });
