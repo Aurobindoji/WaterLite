@@ -412,6 +412,131 @@
     if (btnS) btnS.addEventListener('click', () => switchTab('sewer'));
   }
 
+  function openAutoJoinConfirmModal(initialDistM, onConfirm) {
+    const st = S();
+    const net = st.network || { nodes: [], links: [] };
+    const isHi = st.lang === 'hi';
+    let curDist = Math.max(1, Number(initialDistM) || 10);
+
+    const previewFor = (d) => {
+      if (!root.WL.Layout || !root.WL.Layout.autoJoinPipes) return { joins: [], tNodes: [], skippedByBarrier: 0 };
+      return root.WL.Layout.autoJoinPipes(net, { maxDistM: d, respectBarriers: true, allowTSnap: true, previewOnly: true });
+    };
+
+    const animSvg = `
+      <svg viewBox="0 0 690 190" width="100%" style="display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--border);background:var(--canvas-bg)">
+        <style>
+          @keyframes wlAjPulse { 0%,8% { r: 5; opacity: 0.95; } 32% { r: 34; opacity: 0.25; } 48%,100% { r: 34; opacity: 0; } }
+          @keyframes wlAjDraw  { 0%,18% { stroke-dashoffset: 60; opacity: 0; } 42%,88% { stroke-dashoffset: 0; opacity: 1; } 96%,100% { stroke-dashoffset: 0; opacity: 0; } }
+          @keyframes wlAjPop   { 0%,36% { transform: scale(0); opacity: 0; } 46%,88% { transform: scale(1); opacity: 1; } 96%,100% { transform: scale(0); opacity: 0; } }
+          @keyframes wlAjWarn  { 0%,22% { stroke-dashoffset: 48; opacity: 0; } 46%,88% { stroke-dashoffset: 0; opacity: 0.95; } 96%,100% { stroke-dashoffset: 0; opacity: 0; } }
+          @keyframes wlAjBlock { 0%,34% { opacity: 0; } 46%,88% { opacity: 1; } 96%,100% { opacity: 0; } }
+          .aj-pulse { animation: wlAjPulse 3.6s ease-out infinite; fill: none; stroke: #38bdf8; stroke-width: 1.6; stroke-dasharray: 4 3; }
+          .aj-draw  { animation: wlAjDraw 3.6s ease-in-out infinite; stroke-dasharray: 60; }
+          .aj-pop   { animation: wlAjPop 3.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+          .aj-warn  { animation: wlAjWarn 3.6s ease-in-out infinite; stroke-dasharray: 48; }
+          .aj-blk   { animation: wlAjBlock 3.6s ease-in-out infinite; }
+        </style>
+        <!-- Panel dividers -->
+        <rect x="6" y="6" width="218" height="178" rx="7" fill="rgba(56,189,248,0.04)" stroke="var(--border-soft)" />
+        <rect x="236" y="6" width="218" height="178" rx="7" fill="rgba(34,197,94,0.04)" stroke="var(--border-soft)" />
+        <rect x="466" y="6" width="218" height="178" rx="7" fill="rgba(245,158,11,0.05)" stroke="var(--border-soft)" />
+
+        <!-- PANEL 1: Dead-End <-> Dead-End -->
+        <text x="115" y="24" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">${isHi ? '① खुला सिरा ↔ खुला सिरा' : '1. Dead-End ↔ Dead-End'}</text>
+        <line x1="22" y1="98" x2="84" y2="98" stroke="#64748b" stroke-width="3.5" stroke-linecap="round"/>
+        <line x1="142" y1="98" x2="206" y2="98" stroke="#64748b" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="84" cy="98" r="5" class="aj-pulse"/>
+        <line x1="84" y1="98" x2="142" y2="98" stroke="#22c55e" stroke-width="3.6" stroke-linecap="round" class="aj-draw"/>
+        <circle cx="84" cy="98" r="5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/>
+        <circle cx="142" cy="98" r="5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/>
+        <text x="113" y="86" text-anchor="middle" font-size="10" font-weight="700" fill="#22c55e" class="aj-blk">+ AJ-1 (≤ d m)</text>
+        <text x="115" y="154" text-anchor="middle" font-size="10" fill="var(--text-dim)">${isHi ? 'सबसे नज़दीकी खुले सिरे से' : 'Joins nearest open end'}</text>
+        <text x="115" y="169" text-anchor="middle" font-size="10" fill="var(--text-dim)">${isHi ? 'नया Ø110 पाइप जुड़ता है' : 'with new Ø110 pipe'}</text>
+
+        <!-- PANEL 2: Dead-End -> T-Snap -->
+        <text x="345" y="24" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">${isHi ? '② खुला सिरा → T-जंक्शन' : '2. Dead-End → T-Snap'}</text>
+        <line x1="254" y1="68" x2="436" y2="68" stroke="#64748b" stroke-width="4" stroke-linecap="round"/>
+        <line x1="345" y1="138" x2="345" y2="108" stroke="#64748b" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="345" cy="108" r="5" class="aj-pulse"/>
+        <line x1="345" y1="108" x2="345" y2="68" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round" class="aj-draw"/>
+        <circle cx="345" cy="108" r="5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/>
+        <circle cx="345" cy="68" r="5.5" fill="#38bdf8" stroke="#fff" stroke-width="1.6" class="aj-pop"/>
+        <text x="360" y="61" font-size="10" font-weight="700" fill="#38bdf8" class="aj-blk">TJ-1</text>
+        <text x="345" y="156" text-anchor="middle" font-size="10" fill="var(--text-dim)">${isHi ? 'पास से गुज़रते पाइप पर लंबवत' : 'Snaps perpendicularly to'}</text>
+        <text x="345" y="170" text-anchor="middle" font-size="10" fill="var(--text-dim)">${isHi ? 'T-जंक्शन (TJ) बनाकर जुड़ता है' : 'nearby pipe (creates TJ)'}</text>
+
+        <!-- PANEL 3: 360° Parallel Street Caution + Barrier -->
+        <text x="575" y="24" text-anchor="middle" font-size="11.5" font-weight="700" fill="#f59e0b">${isHi ? '③ ⚠️ 360° दिशा व बैरियर' : '3. ⚠️ 360° Direction & Barrier'}</text>
+        <!-- Parallel street caution (top) -->
+        <line x1="482" y1="54" x2="668" y2="54" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+        <line x1="482" y1="88" x2="554" y2="88" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="554" cy="88" r="4.5" class="aj-pulse" style="stroke:#f59e0b"/>
+        <line x1="554" y1="88" x2="554" y2="54" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" class="aj-warn"/>
+        <circle cx="554" cy="88" r="4.5" fill="#f59e0b" stroke="#fff" stroke-width="1.3"/>
+        <text x="615" y="75" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f59e0b" class="aj-blk">${isHi ? 'बगल की गली!' : 'Side lane!'}</text>
+        <!-- Barrier shield (bottom) -->
+        <line x1="482" y1="112" x2="668" y2="112" stroke="#ef4444" stroke-width="2.2" stroke-dasharray="6 4"/>
+        <text x="575" y="108" text-anchor="middle" font-size="9" font-weight="700" fill="#ef4444">${isHi ? '🚧 बैरियर (जोड़ रोकता है)' : '🚧 Barrier (blocks join)'}</text>
+        <line x1="482" y1="136" x2="554" y2="136" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+        <circle cx="554" cy="136" r="4.5" fill="#94a3b8" stroke="#fff" stroke-width="1.3"/>
+        <text x="554" y="127" text-anchor="middle" font-size="13" font-weight="800" fill="#ef4444" class="aj-blk">✕</text>
+        <text x="575" y="156" text-anchor="middle" font-size="10" fill="var(--text-dim)">${isHi ? 'अधिक दूरी पर बगल गली जुड़ सकती है' : 'Large distance can cross lanes'}</text>
+        <text x="575" y="170" text-anchor="middle" font-size="10" fill="var(--text-dim)">${isHi ? 'सुरक्षित दूरी: 5–15 m रखें' : 'Safe default: 5–15 m'}</text>
+      </svg>`;
+
+    const initPrev = previewFor(curDist);
+    const fmtStats = (r, d) => {
+      const tCnt = (r.tNodes || []).length;
+      const deCnt = Math.max(0, (r.joins || []).length - tCnt);
+      return isHi
+        ? `दूरी <b>${d} m</b> के भीतर: <b style="color:var(--accent-hi,var(--accent))">+${r.joins.length} नए पाइप</b> जुड़ेंगे (${deCnt} सिरे-से-सिरे, ${tCnt} T-जंक्शन${r.skippedByBarrier ? `, ${r.skippedByBarrier} बैरियर द्वारा रोके गए` : ''})।`
+        : `Within <b>${d} m</b>: <b style="color:var(--accent-hi,var(--accent))">+${r.joins.length} new pipes</b> will be added (${deCnt} end-to-end, ${tCnt} T-snaps${r.skippedByBarrier ? `, ${r.skippedByBarrier} barrier-blocked` : ''}).`;
+    };
+
+    const body = root.WL.UI.openModal(
+      isHi ? '⚠️ Auto-Join चेतावनी व एनिमेटेड पूर्वावलोकन' : '⚠️ Auto-Join Warning & Animated Preview',
+      `<div style="margin-bottom:8px">${animSvg}</div>
+       <div class="callout warn" style="font-size:11.8px;line-height:1.5;margin-bottom:8px">
+         <b>⚠️ ${isHi ? 'ध्यान दें (360° जुड़ाव):' : 'Caution (360° Omnidirectional Join):'}</b> ${isHi
+           ? 'Auto-Join किसी एक सीधी दिशा में नहीं, बल्कि चारों ओर (360°) सबसे नज़दीकी खुले सिरे या पाइप से जुड़ता है। समानांतर गलियों से अनचाहे जोड़ से बचने हेतु <b>5–15 m</b> दूरी रखें या बीच में <b>🚧 बैरियर</b> खींचें। <i>(बाद में Ctrl+Z से Undo किया जा सकता है।)</i>'
+           : 'Auto-Join connects open dead-ends in <b>any 360° direction</b> to the nearest open end or pipe. Keep distance small (<b>5–15 m</b>) or draw a <b>🚧 Barrier</b> to prevent cross-lane joins. <i>(Fully undoable via Ctrl+Z.)</i>'}
+       </div>
+       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:7px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25)">
+         <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600">
+           <span>${isHi ? 'दूरी (m):' : 'Distance (m):'}</span>
+           <input id="ajModalDist" type="number" min="1" max="500" value="${curDist}" style="width:72px;padding:4px 6px" />
+         </label>
+         <div id="ajModalPreviewTxt" style="font-size:12px;flex:1">${fmtStats(initPrev, curDist)}</div>
+       </div>`,
+      [
+        { label: isHi ? 'रद्द करें' : 'Cancel', cls: 'btn-sm', onClick: root.WL.UI.closeModal },
+        {
+          label: isHi ? '✅ हाँ, Auto-Join लागू करें' : '✅ Yes, Apply Auto-Join',
+          cls: 'btn-primary',
+          onClick: () => {
+            const inp = document.getElementById('ajModalDist');
+            const finalD = Math.max(1, Number(inp ? inp.value : curDist) || curDist);
+            root.WL.UI.closeModal();
+            if (typeof onConfirm === 'function') onConfirm(finalD);
+          }
+        }
+      ],
+      { wide: true }
+    );
+    if (!body) return;
+    const distInp = body.querySelector('#ajModalDist');
+    const prevTxt = body.querySelector('#ajModalPreviewTxt');
+    if (distInp && prevTxt) {
+      distInp.addEventListener('input', () => {
+        const d = Math.max(1, Number(distInp.value) || 1);
+        curDist = d;
+        const r = previewFor(d);
+        prevTxt.innerHTML = fmtStats(r, d);
+      });
+    }
+  }
+
   function openTourModal() {
     const isHi = S().lang === 'hi';
     root.WL.UI.openModal(
@@ -437,6 +562,7 @@
     openKmlExportModal,
     openHelpModal,
     openCpheeoModal,
+    openAutoJoinConfirmModal,
     openTourModal
   };
 });

@@ -255,6 +255,7 @@
         ${selHtml}
       </div>
 
+      ${((net.roads || []).length > 0 || (net.nodes || []).length === 0) ? `
       <div class="card">
         <div class="card-head"><span>🏗️ ${isHi ? 'सड़कों से लेआउट बनाएँ (Roads → Network)' : 'Build Layout from Roads'}</span><span class="badge info">${(net.roads || []).length} Roads • ${(net.spots || []).length} Spots</span></div>
         <div class="grid-3">
@@ -265,18 +266,32 @@
           <label class="field"><span>${isHi ? 'सिरों को जोड़ें (m)' : 'Join Ends (m)'}</span><input id="t2JoinEnds" type="number" min="1" value="5" /></label>
         </div>
         <button id="t2BuildLayoutBtn" class="btn-primary">⚡ ${isHi ? 'लेआउट बनाएँ (Make Layout)' : 'Make Layout'}</button>
-      </div>
+      </div>` : `
+      <div class="card" style="padding:7px 10px">
+        <details class="wl-details">
+          <summary style="font-size:11.5px;font-weight:600">🏗️ ${isHi ? 'सड़कों से नया लेआउट बनाएँ (0 Roads)' : 'Build New Layout from Roads (0 Roads)'}</summary>
+          <div style="margin-top:6px">
+            <div class="grid-3">
+              <label class="field"><span>GL Source</span>
+                <select id="t2GlMode"><option value="tin">Spot TIN</option><option value="flat">Flat (100m)</option><option value="none">Keep</option></select>
+              </label>
+              <label class="field"><span>${isHi ? 'अंतराल (m)' : 'Spacing (m)'}</span><input id="t2Spacing" type="number" min="0" value="${isSewer ? 30 : 0}" /></label>
+              <label class="field"><span>${isHi ? 'सिरों को जोड़ें (m)' : 'Join Ends (m)'}</span><input id="t2JoinEnds" type="number" min="1" value="5" /></label>
+            </div>
+            <button id="t2BuildLayoutBtn" class="btn-primary" style="margin-top:4px">⚡ ${isHi ? 'लेआउट बनाएँ (Make Layout)' : 'Make Layout'}</button>
+          </div>
+        </details>
+      </div>`}
 
       <div class="card">
         <div class="card-head"><span>🔧 ${isHi ? 'नेटवर्क रिपेयर व ऑटो-जॉइन' : 'Network Repair & Auto-Join'}</span></div>
         <div class="field-row">
           <label style="font-size:11px">${isHi ? 'Auto-Join दूरी (m):' : 'Auto-Join (m):'}</label>
-          <input id="t2AjDist" type="number" min="1" max="500" value="50" style="width:65px" />
-          <button id="t2AjBtn" class="btn-sm">🔗 Auto-Join</button>
-          <button id="t2RepairBtn" class="btn-sm">🔧 Auto-Repair</button>
-          <button id="t2SpotCsvBtn" class="btn-sm" title="Import X,Y,GL Spot-Level CSV to update node elevations">📍 GL CSV</button>
-          <button id="t2RenumBtn" class="btn-sm">🔢 Renumber</button>
-          <button id="t2ShiftBtn" class="btn-sm adv-only">✥ Shift All</button>
+          <input id="t2AjDist" type="number" min="1" max="500" value="${Number(st.display.autoJoinDistM) || 10}" style="width:65px" />
+          <button id="t2AjBtn" class="btn-sm" title="${isHi ? 'निर्धारित दूरी के भीतर खुले पाइप सिरों को 360° में सबसे नज़दीकी सिरे या पाइप (T-Snap) से जोड़ता है (चेतावनी पॉपअप सहित)' : 'Connects dead-end pipe tips within distance in 360° to nearest open end or T-snap (shows animated warning preview)'}">🔗 Auto-Join</button>
+          <button id="t2RepairBtn" class="btn-sm" title="${isHi ? 'टूटे/सेल्फ़-लूप पाइप हटाता है, मिसिंग GL भरता है व 5m तक के छोटे गैप जोड़ता है' : 'Removes broken/self-loop pipes, interpolates missing GLs & heals small gaps ≤5m'}">🔧 Auto-Repair</button>
+          <button id="t2SpotCsvBtn" class="btn-sm" title="${isHi ? 'X,Y,GL Spot-Level CSV इम्पोर्ट कर जंक्शनों का GL अपडेट करें' : 'Import X,Y,GL Spot-Level CSV to update node elevations'}">📍 GL CSV</button>
+          <button id="t2RenumBtn" class="btn-sm" title="${isHi ? 'स्रोत (OHT/STP) से शुरू कर सभी जंक्शनों व पाइपों की क्रमवार री-नंबरिंग करें' : 'Renumber all junctions & pipes sequentially from sources (BFS)'}">🔢 Renumber</button>
         </div>
         ${qa.problems.length ? `<div class="tbl-wrap" style="max-height:110px"><table class="wl-tbl"><tbody>${qa.problems.slice(0, 12).map((p) => `<tr class="clickable" data-zoomx="${p.x ?? ''}" data-zoomy="${p.y ?? ''}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.kind}</span></td><td>${esc(p.msg)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="callout">${isHi ? '✅ नेटवर्क टोपोलॉजी स्वस्थ है — कोई गंभीर समस्या नहीं मिली।' : '✅ Network topology healthy — zero QA errors detected.'}</div>`}
       </div>`;
@@ -404,7 +419,14 @@
 
     const skipLayoutSolve = () => ({ skipSolve: st.viewMode === 'layout' || !st.results });
 
-    host.querySelector('#t2BuildLayoutBtn').addEventListener('click', () => {
+    const buildBtn = host.querySelector('#t2BuildLayoutBtn');
+    if (buildBtn) buildBtn.addEventListener('click', () => {
+      if ((net.nodes || []).length > 0 && (net.roads || []).length > 0) {
+        const ok = window.confirm(isHi
+          ? `चेतावनी: सड़कों से नया लेआउट बनाने पर मौजूदा ${(net.nodes || []).length} जंक्शन व ${(net.links || []).length} पाइप हटकर नया नेटवर्क बन जाएगा। क्या आप आगे बढ़ना चाहते हैं? (Ctrl+Z से Undo संभव)`
+          : `Warning: Building layout from roads will replace the existing ${(net.nodes || []).length} nodes & ${(net.links || []).length} pipes. Continue? (Undoable via Ctrl+Z)`);
+        if (!ok) return;
+      }
       const res = root.WL.Layout.buildLayoutFromRoads(net, {
         isSewer,
         glMode: host.querySelector('#t2GlMode').value,
@@ -420,14 +442,30 @@
       ctxApi.fullRefresh(true, skipLayoutSolve());
     });
 
+    const ajDistEl = host.querySelector('#t2AjDist');
+    if (ajDistEl) ajDistEl.addEventListener('change', () => {
+      st.display.autoJoinDistM = Math.max(1, Number(ajDistEl.value) || 10);
+    });
+
     host.querySelector('#t2AjBtn').addEventListener('click', () => {
-      const d = Number(host.querySelector('#t2AjDist').value) || 50;
-      root.WL.UI.withBusy(isHi ? `निकटतम ${d}m पाइप जोड़े जा रहे हैं…` : `Auto-joining pipes within ${d}m…`, () => {
-        root.WL.State.snapshotNetwork();
-        const r = root.WL.Layout.autoJoinPipes(net, { maxDistM: d, respectBarriers: true, allowTSnap: true });
-        root.WL.UI.toast(`Auto-Join (${d}m): +${r.joins.length} pipes (${r.skippedByBarrier} barrier-blocked)`);
-        ctxApi.fullRefresh(false, skipLayoutSolve());
-      });
+      const d = Math.max(1, Number(host.querySelector('#t2AjDist').value) || 10);
+      st.display.autoJoinDistM = d;
+      const runJoin = (finalDist) => {
+        st.display.autoJoinDistM = finalDist;
+        const inp = host.querySelector('#t2AjDist');
+        if (inp) inp.value = String(finalDist);
+        root.WL.UI.withBusy(isHi ? `निकटतम ${finalDist}m पाइप जोड़े जा रहे हैं…` : `Auto-joining pipes within ${finalDist}m…`, () => {
+          root.WL.State.snapshotNetwork();
+          const r = root.WL.Layout.autoJoinPipes(net, { maxDistM: finalDist, respectBarriers: true, allowTSnap: true });
+          root.WL.UI.toast(`Auto-Join (${finalDist}m): +${r.joins.length} pipes (${r.skippedByBarrier} barrier-blocked)`);
+          ctxApi.fullRefresh(false, skipLayoutSolve());
+        });
+      };
+      if (root.WL.Modals && root.WL.Modals.openAutoJoinConfirmModal) {
+        root.WL.Modals.openAutoJoinConfirmModal(d, runJoin);
+      } else {
+        runJoin(d);
+      }
     });
 
     host.querySelector('#t2RepairBtn').addEventListener('click', () => {
@@ -450,13 +488,6 @@
       const r = root.WL.Layout.autoRenumberFromSources(net, isSewer);
       root.WL.UI.toast(`Renumbered ${r.renumberedNodes} nodes & ${r.renumberedLinks} pipes from sources`);
       ctxApi.fullRefresh(false, skipLayoutSolve());
-    });
-
-    host.querySelector('#t2ShiftBtn').addEventListener('click', () => {
-      root.WL.State.snapshotNetwork();
-      root.WL.Layout.shiftNetwork(net, 25, 0);
-      root.WL.UI.toast('Shifted entire network +25m East');
-      root.WL.State.bus.emit('network:changed', { reason: 'shift' });
     });
 
     host.querySelectorAll('[data-zoomx]').forEach((tr) => {
