@@ -1240,7 +1240,46 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(optT2.nodeZone.SM_1.zoneId !== optT2.nodeZone.SM_9.zoneId, 'West & East valleys assigned to distinct watershed basins across ridge/barrier');
   const swDxf = DxfWriter.exportPlanDXF(swRidgeNet, null, { isSewer: true, zoning: swCmp, sewerSelectedOpt: 'T2' });
   assert(swDxf.includes('WL_OZ_BOUNDARY') && swDxf.includes('SZ-1'), 'Sewer Zoning DXF emits watershed sub-zone polygons & labels');
-  console.log(`  [PASS] Test 31: Upgraded Zoning (C-Shape OHT Snap ${minDistToRealJ.toFixed(1)}m, Reassign/Split/Merge 0%-Overlap, DXF/KML/GeoPDF Auto-Zone Export & Slope-Aware Sewer Watershed)`);
+
+  // 31E: Real Google-Earth DEFLATE (Method 8) + Data Descriptor (bit-3, local compSz=0) KMZ + MultiGeometry Import!
+  const kmzZlib = require('zlib');
+  const geKmlXml = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+    <Placemark><name>OZ-1 North Zone</name><MultiGeometry>
+      <Polygon><outerBoundaryIs><LinearRing><coordinates>80.940,26.850,0 80.945,26.850,0 80.945,26.855,0 80.940,26.855,0 80.940,26.850,0</coordinates></LinearRing></outerBoundaryIs></Polygon>
+      <Polygon><outerBoundaryIs><LinearRing><coordinates>80.946,26.850,0 80.950,26.850,0 80.950,26.854,0 80.946,26.854,0 80.946,26.850,0</coordinates></LinearRing></outerBoundaryIs></Polygon>
+    </MultiGeometry></Placemark>
+    <Placemark><name>Main Road 1</name><LineString><coordinates>80.941,26.851,0 80.944,26.853,0</coordinates></LineString></Placemark>
+    <Placemark><name>Railway Barrier</name><LineString><coordinates>80.940,26.852,0 80.950,26.852,0</coordinates></LineString></Placemark>
+    <Placemark><name>Town Boundary</name><Polygon><outerBoundaryIs><LinearRing><coordinates>80.939,26.849,0 80.951,26.849,0 80.951,26.856,0 80.939,26.856,0 80.939,26.849,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+    <Placemark><name>Proposed OHT-1</name><Point><coordinates>80.942,26.852,122.5</coordinates></Point></Placemark>
+  </Document></kml>`;
+  const rawXmlBuf = Buffer.from(geKmlXml, 'utf8');
+  const defBuf = kmzZlib.deflateRawSync(rawXmlBuf);
+  const nameBuf = Buffer.from('doc.kml', 'utf8');
+  // Local File Header with bit-3 Data Descriptor (compSz=0, uncompSz=0 in LFH — exact Google Earth / Java ZIP style!)
+  const lfh = Buffer.alloc(30);
+  lfh.writeUInt32LE(0x04034b50, 0); lfh.writeUInt16LE(20, 4); lfh.writeUInt16LE(0x0008, 6);
+  lfh.writeUInt16LE(8, 8); lfh.writeUInt32LE(0, 18); lfh.writeUInt32LE(0, 22); lfh.writeUInt16LE(nameBuf.length, 26);
+  const dd = Buffer.alloc(16);
+  dd.writeUInt32LE(0x08074b50, 0); dd.writeUInt32LE(defBuf.length, 8); dd.writeUInt32LE(rawXmlBuf.length, 12);
+  const cdOff = lfh.length + nameBuf.length + defBuf.length + dd.length;
+  const cdh = Buffer.alloc(46);
+  cdh.writeUInt32LE(0x02014b50, 0); cdh.writeUInt16LE(20, 4); cdh.writeUInt16LE(20, 6); cdh.writeUInt16LE(0x0008, 8);
+  cdh.writeUInt16LE(8, 10); cdh.writeUInt32LE(defBuf.length, 20); cdh.writeUInt32LE(rawXmlBuf.length, 24);
+  cdh.writeUInt16LE(nameBuf.length, 28); cdh.writeUInt32LE(0, 42);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(1, 8); eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cdh.length + nameBuf.length, 12); eocd.writeUInt32LE(cdOff, 16);
+  const realDeflateKmz = new Uint8Array(Buffer.concat([lfh, nameBuf, defBuf, dd, cdh, nameBuf, eocd]));
+  const parsedDefKmz = await Kml.parseKMLAsync(realDeflateKmz, null);
+  assert(parsedDefKmz.ok, `DEFLATE+DataDescriptor KMZ must parse cleanly: ${parsedDefKmz.error || ''}`);
+  assert.strictEqual(parsedDefKmz.zonePolys.length, 2, `MultiGeometry OZ polygon must extract both rings (got ${parsedDefKmz.zonePolys.length})`);
+  assert.strictEqual(parsedDefKmz.roads.length, 1, 'KMZ road extracted');
+  assert.strictEqual(parsedDefKmz.barriers.length, 1, 'KMZ railway barrier extracted');
+  assert.strictEqual(parsedDefKmz.boundaries.length, 1, 'KMZ town boundary extracted');
+  assert.strictEqual(parsedDefKmz.sources.length, 1, 'KMZ OHT source extracted');
+  assert(parsedDefKmz.geo.metersPerCanvasPx === 1.0 && parsedDefKmz.geo.canvasOriginX === 400 && parsedDefKmz.geo.zone === 44, 'KMZ auto-georef emits exact Geo keys (canvasOriginX/metersPerCanvasPx/zone)');
+  console.log(`  [PASS] Test 31: Upgraded Zoning (C-Shape OHT Snap ${minDistToRealJ.toFixed(1)}m, Reassign/Split/Merge 0%-Overlap, DXF/KML/GeoPDF Auto-Zone Export, Slope-Aware Sewer Watershed & DEFLATE+Bit3 KMZ Import)`);
 
   console.log('\nAll 31 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
 })().catch((err) => {

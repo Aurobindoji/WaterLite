@@ -127,7 +127,11 @@
     if (net) {
       (net.nodes || []).forEach((n) => pts.push({ x: n.x, y: n.y }));
       (net.roads || []).forEach((r) => (r.points || []).forEach((p) => pts.push(p)));
+      (net.boundaries || []).forEach((b) => (b.points || []).forEach((p) => pts.push(p)));
       (net.wardsPoly || []).forEach((w) => (w.points || []).forEach((p) => pts.push(p)));
+      (net.zonePolys || []).forEach((z) => (z.points || []).forEach((p) => pts.push(p)));
+      (net.barriers || []).forEach((b) => (b.points || []).forEach((p) => pts.push(p)));
+      (net.spots || []).forEach((s) => pts.push({ x: s.x, y: s.y }));
     }
     Vp().fitPoints(pts, stageEl.clientWidth || 800, stageEl.clientHeight || 500);
     updateCoordsReadout();

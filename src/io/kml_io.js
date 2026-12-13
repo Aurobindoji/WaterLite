@@ -20,7 +20,7 @@
   function defaultGeo(network) {
     return (network && network.georef && network.georef.enabled)
       ? network.georef
-      : { enabled: true, mode: 'anchor', zone: 44, hemisphere: 'N', anchorLat: 25.3176, anchorLng: 82.9739, anchorX: 100, anchorY: 200, metersPerPixel: 1.0 };
+      : { enabled: true, mode: 'anchor', zone: 44, hemi: 'N', anchorLat: 25.3176, anchorLng: 82.9739, canvasOriginX: 100, canvasOriginY: 200, metersPerCanvasPx: 1.0, rotationDeg: 0, shiftEasting: 0, shiftNorthing: 0 };
   }
 
   function pipeDiaKmlColor(dia) {
@@ -253,67 +253,171 @@
     return Xlsx.buildZip([{ name: 'doc.kml', data: kml }]);
   }
 
-  /**
-   * Parse KML XML string (or KMZ Uint8Array) into WaterLite map layers:
-   * roads[], boundaries[], wardsPoly[], spots[], nodes(OHT/STP)[], barriers[]
-   */
-  function parseKML(kmlInput, targetGeo) {
-    let xmlText = '';
-    if (kmlInput instanceof Uint8Array && Xlsx) {
-      const entries = Xlsx.readStoredZipEntries(kmlInput);
-      for (const [k, v] of entries.entries()) {
-        if (k.toLowerCase().endsWith('.kml')) { xmlText = Xlsx.decodeUtf8(v); break; }
-      }
-    } else {
-      xmlText = String(kmlInput || '');
+  function pickKmlTextFromZipEntries(entries) {
+    if (!entries || !entries.size) return '';
+    // Concatenate doc.kml + any nested .kml files inside the KMZ (handles multi-KML NetworkLink archives!)
+    const parts = [];
+    for (const [k, v] of entries.entries()) {
+      const lk = String(k || '').toLowerCase();
+      if (!lk.endsWith('.kml')) continue;
+      const txt = Xlsx ? Xlsx.decodeUtf8(v) : new TextDecoder('utf-8').decode(v);
+      if (lk === 'doc.kml' || lk.endsWith('/doc.kml')) parts.unshift(txt);
+      else parts.push(txt);
     }
+    return parts.join('\n');
+  }
 
+  function looksLikePlainXml(bytes) {
+    if (!bytes || bytes.length < 5) return false;
+    let i = 0;
+    if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) i = 3; // UTF-8 BOM
+    while (i < bytes.length && (bytes[i] === 0x20 || bytes[i] === 0x09 || bytes[i] === 0x0a || bytes[i] === 0x0d)) i++;
+    return i < bytes.length && bytes[i] === 0x3c; // '<'
+  }
+
+  function parseCoordStr(raw) {
+    return String(raw || '').trim().split(/\s+/).map((tok) => {
+      const parts = tok.split(',').map(Number);
+      return parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])
+        ? { lng: parts[0], lat: parts[1], z: Number.isFinite(parts[2]) ? parts[2] : 0 }
+        : null;
+    }).filter(Boolean);
+  }
+
+  /**
+   * Core KML XML -> WaterLite map layers parser:
+   * Handles <MultiGeometry>, <Polygon>, <LineString>, <Point>, <gx:Track>, exact WGS84 UTM/Anchor georef!
+   */
+  function parseKMLXml(xmlText, targetGeo, opts) {
+    const o = opts || {};
+    const text = String(xmlText || '').replace(/<!--[\s\S]*?-->/g, '');
     const placemarks = [];
     const pmRe = /<Placemark\b[^>]*>([\s\S]*?)<\/Placemark>/gi;
     let m;
-    while ((m = pmRe.exec(xmlText)) !== null) {
+    while ((m = pmRe.exec(text)) !== null) {
       const body = m[1];
       const nameM = body.match(/<name>([\s\S]*?)<\/name>/i);
       const name = nameM ? nameM[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
       const descM = body.match(/<description>([\s\S]*?)<\/description>/i);
       const desc = descM ? descM[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
-      const coordM = body.match(/<coordinates>([\s\S]*?)<\/coordinates>/i);
-      if (!coordM) continue;
-      const ptsLL = coordM[1].trim().split(/\s+/).map((tok) => {
-        const parts = tok.split(',').map(Number);
-        return parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])
-          ? { lng: parts[0], lat: parts[1], z: Number.isFinite(parts[2]) ? parts[2] : 0 }
-          : null;
-      }).filter(Boolean);
-      if (!ptsLL.length) continue;
-      const geomType = /<Polygon\b/i.test(body) ? 'polygon' : /<LineString\b/i.test(body) ? 'line' : 'point';
-      placemarks.push({ name, desc, geomType, ptsLL });
+
+      let foundAny = false;
+      // 1. All Polygons (including inside MultiGeometry)
+      const polyRe = /<Polygon\b[^>]*>([\s\S]*?)<\/Polygon>/gi;
+      let gm;
+      while ((gm = polyRe.exec(body)) !== null) {
+        const outerM = gm[1].match(/<outerBoundaryIs\b[^>]*>([\s\S]*?)<\/outerBoundaryIs>/i);
+        const src = outerM ? outerM[1] : gm[1];
+        const cm = src.match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
+        if (!cm) continue;
+        const ptsLL = parseCoordStr(cm[1]);
+        if (ptsLL.length >= 3) { placemarks.push({ name, desc, geomType: 'polygon', ptsLL }); foundAny = true; }
+      }
+      // 2. All LineStrings (including inside MultiGeometry)
+      const lineRe = /<LineString\b[^>]*>([\s\S]*?)<\/LineString>/gi;
+      while ((gm = lineRe.exec(body)) !== null) {
+        const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
+        if (!cm) continue;
+        const ptsLL = parseCoordStr(cm[1]);
+        if (ptsLL.length >= 2) { placemarks.push({ name, desc, geomType: 'line', ptsLL }); foundAny = true; }
+      }
+      // 3. All gx:Tracks (Google Earth GPS tracks)
+      const trkRe = /<gx:Track\b[^>]*>([\s\S]*?)<\/gx:Track>/gi;
+      while ((gm = trkRe.exec(body)) !== null) {
+        const ptsLL = [];
+        const gcRe = /<gx:coord>([\s\S]*?)<\/gx:coord>/gi;
+        let cm;
+        while ((cm = gcRe.exec(gm[1])) !== null) {
+          const parts = cm[1].trim().split(/\s+/).map(Number);
+          if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+            ptsLL.push({ lng: parts[0], lat: parts[1], z: Number.isFinite(parts[2]) ? parts[2] : 0 });
+          }
+        }
+        if (ptsLL.length >= 2) { placemarks.push({ name, desc, geomType: 'line', ptsLL }); foundAny = true; }
+      }
+      // 4. All Points (including inside MultiGeometry)
+      const ptRe = /<Point\b[^>]*>([\s\S]*?)<\/Point>/gi;
+      while ((gm = ptRe.exec(body)) !== null) {
+        const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
+        if (!cm) continue;
+        const ptsLL = parseCoordStr(cm[1]);
+        if (ptsLL.length >= 1) { placemarks.push({ name, desc, geomType: 'point', ptsLL }); foundAny = true; }
+      }
+      // 5. Fallback for bare <LinearRing> or unclassified <coordinates>
+      if (!foundAny) {
+        const cm = body.match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
+        if (cm) {
+          const ptsLL = parseCoordStr(cm[1]);
+          if (ptsLL.length) {
+            const gType = /<LinearRing\b/i.test(body) && ptsLL.length >= 3 ? 'polygon' : ptsLL.length >= 2 ? 'line' : 'point';
+            placemarks.push({ name, desc, geomType: gType, ptsLL });
+          }
+        }
+      }
     }
 
-    if (!placemarks.length) return { ok: false, error: 'No valid KML placemarks found', roads: [], wardsPoly: [], spots: [], boundaries: [], barriers: [], sources: [] };
+    if (!placemarks.length) {
+      return {
+        ok: false,
+        error: 'KML/KMZ में कोई वैध Placemark (Polygon/Line/Point) नहीं मिला। (No valid KML placemarks found)',
+        roads: [], wardsPoly: [], zonePolys: [], spots: [], boundaries: [], barriers: [], sources: []
+      };
+    }
 
-    // Auto anchor from first coordinate if targetGeo not given
-    const first = placemarks[0].ptsLL[0];
-    const geo = targetGeo && targetGeo.enabled
+    // Compute geographic centroid & exact UTM zone for crisp anchor georeferencing
+    let sumLat = 0, sumLng = 0, cntLL = 0;
+    for (let i = 0; i < placemarks.length; i++) {
+      const arr = placemarks[i].ptsLL;
+      const step = Math.max(1, Math.floor(arr.length / 8));
+      for (let j = 0; j < arr.length; j += step) {
+        sumLat += arr[j].lat; sumLng += arr[j].lng; cntLL++;
+      }
+    }
+    const avgLat = cntLL ? sumLat / cntLL : placemarks[0].ptsLL[0].lat;
+    const avgLng = cntLL ? sumLng / cntLL : placemarks[0].ptsLL[0].lng;
+    const autoUtmZone = Math.max(1, Math.min(60, Math.floor((avgLng + 180) / 6) + 1));
+    const autoHemi = avgLat >= 0 ? 'N' : 'S';
+
+    const useExisting = Boolean(targetGeo && targetGeo.enabled && (targetGeo.locked || o.keepExistingGeo));
+    const geo = useExisting
       ? targetGeo
-      : { enabled: true, mode: 'anchor', zone: 44, hemisphere: 'N', anchorLat: first.lat, anchorLng: first.lng, anchorX: 400, anchorY: 280, metersPerPixel: 1.0 };
+      : {
+          enabled: true,
+          mode: 'anchor',
+          zone: autoUtmZone,
+          hemi: autoHemi,
+          anchorLat: avgLat,
+          anchorLng: avgLng,
+          canvasOriginX: 400,
+          canvasOriginY: 280,
+          metersPerCanvasPx: 1.0,
+          rotationDeg: 0,
+          shiftEasting: 0,
+          shiftNorthing: 0,
+          locked: true
+        };
 
-    const toXY = (pt) => (Geo && Geo.geoToCanvas ? Geo.geoToCanvas(pt.lat, pt.lng, geo) : { x: 400 + (pt.lng - first.lng) * 100000, y: 280 - (pt.lat - first.lat) * 111000 });
+    const toXY = (pt) => (Geo && Geo.geoToCanvas
+      ? Geo.geoToCanvas(pt.lat, pt.lng, geo)
+      : { x: 400 + (pt.lng - avgLng) * 100000, y: 280 - (pt.lat - avgLat) * 111000 });
 
-    const roads = [], boundaries = [], wardsPoly = [], spots = [], barriers = [], sources = [];
+    const roads = [], boundaries = [], wardsPoly = [], zonePolys = [], spots = [], barriers = [], sources = [];
 
     placemarks.forEach((pm, idx) => {
-      const lname = pm.name.toLowerCase();
+      const lname = (pm.name || '').toLowerCase();
+      const ldesc = (pm.desc || '').toLowerCase();
       const pts = pm.ptsLL.map((p) => { const c = toXY(p); return { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)), z: p.z }; });
 
       if (pm.geomType === 'line') {
-        if (lname.includes('barrier') || lname.includes('rail') || lname.includes('highway') || lname.includes('canal')) {
+        if (/\b(barrier|rail|railway|highway|nh|sh|canal|river|nala|nullah|drain)\b/.test(lname)) {
           barriers.push({ id: `BR-${idx + 1}`, name: pm.name || `Barrier ${idx + 1}`, points: pts });
         } else {
           roads.push({ id: `RD-${idx + 1}`, name: pm.name || `Road ${idx + 1}`, points: pts });
         }
       } else if (pm.geomType === 'polygon') {
-        if (lname.includes('bound')) {
+        if (/\b(oz|zone|dma)\b|^oz[-_\s]?\d|^sz[-_\s]?\d/.test(lname)) {
+          zonePolys.push({ id: `ZP-${idx + 1}`, name: pm.name || `OZ-Loop-${zonePolys.length + 1}`, points: pts });
+        } else if (/\b(bound|boundary|limit|town|city|project|municipal|ulb)\b/.test(lname)) {
           boundaries.push({ id: `BND-${idx + 1}`, name: pm.name || 'Boundary', points: pts });
         } else {
           const popM = (pm.name + ' ' + pm.desc).match(/(?:pop|population|आबादी)\D{0,6}(\d[\d,]*)/i);
@@ -322,24 +426,63 @@
         }
       } else {
         const p0 = pts[0];
-        if (lname.includes('oht') || lname.includes('esr') || lname.includes('tank') || lname.includes('stp') || lname.includes('outfall')) {
+        if (/\b(oht|esr|elsr|tank|stp|outfall|reservoir|sps|wtp|cwr|tw|tubewell)\b/.test(lname) || /\b(oht|esr|tank|reservoir)\b/.test(ldesc)) {
           sources.push({
             id: `SRC-${idx + 1}`,
-            type: lname.includes('tank') ? 'tank' : 'reservoir',
+            type: /tank|oht|esr|elsr/.test(lname) ? 'tank' : 'reservoir',
             label: pm.name || `OHT-${sources.length + 1}`,
             x: p0.x, y: p0.y,
-            elevation: p0.z || 100,
-            head: (p0.z || 100) + 22
+            elevation: p0.z > 1 ? Number(p0.z.toFixed(2)) : 100,
+            head: (p0.z > 1 ? p0.z : 100) + 22,
+            initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 12, demand: 0
           });
         } else {
-          const glM = (pm.name + ' ' + pm.desc).match(/(-?\d+(?:\.\d+)?)/);
+          const glM = (pm.name + ' ' + pm.desc).match(/(?:gl|rl|elev|elevation)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i)
+            || (pm.name + ' ' + pm.desc).match(/(-?\d+(?:\.\d+)?)/);
           const glVal = p0.z > 1 ? p0.z : (glM ? parseFloat(glM[1]) : 100);
           spots.push({ id: `SP-${idx + 1}`, label: pm.name || `GL ${glVal}`, x: p0.x, y: p0.y, gl: Number(glVal.toFixed(2)) });
         }
       }
     });
 
-    return { ok: true, geo, count: placemarks.length, roads, boundaries, wardsPoly, spots, barriers, sources };
+    return { ok: true, geo, count: placemarks.length, roads, boundaries, wardsPoly, zonePolys, spots, barriers, sources };
+  }
+
+  /**
+   * Synchronous KML / STORED-or-Node-DEFLATE KMZ parser (kept for sync tests & Node.js)
+   */
+  function parseKML(kmlInput, targetGeo, opts) {
+    let xmlText = '';
+    if (kmlInput instanceof Uint8Array) {
+      if (looksLikePlainXml(kmlInput)) {
+        xmlText = Xlsx ? Xlsx.decodeUtf8(kmlInput) : new TextDecoder('utf-8').decode(kmlInput);
+      } else if (Xlsx) {
+        xmlText = pickKmlTextFromZipEntries(Xlsx.readStoredZipEntries(kmlInput));
+      }
+    } else {
+      xmlText = String(kmlInput || '');
+    }
+    return parseKMLXml(xmlText, targetGeo, opts);
+  }
+
+  /**
+   * Full Async KML / DEFLATE-KMZ parser (Browser, Tauri WebView2 & Node.js — handles all Google Earth / QGIS KMZ files!)
+   */
+  async function parseKMLAsync(kmlInput, targetGeo, opts) {
+    let xmlText = '';
+    if (kmlInput instanceof Uint8Array) {
+      if (looksLikePlainXml(kmlInput)) {
+        xmlText = Xlsx ? Xlsx.decodeUtf8(kmlInput) : new TextDecoder('utf-8').decode(kmlInput);
+      } else if (Xlsx && Xlsx.readZipEntriesAsync) {
+        const entries = await Xlsx.readZipEntriesAsync(kmlInput);
+        xmlText = pickKmlTextFromZipEntries(entries);
+      } else if (Xlsx) {
+        xmlText = pickKmlTextFromZipEntries(Xlsx.readStoredZipEntries(kmlInput));
+      }
+    } else {
+      xmlText = String(kmlInput || '');
+    }
+    return parseKMLXml(xmlText, targetGeo, opts);
   }
 
   return {
@@ -347,6 +490,7 @@
     exportKML,
     exportKMZ,
     parseKML,
+    parseKMLAsync,
     pipeDiaKmlColor
   };
 });

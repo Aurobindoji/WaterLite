@@ -381,7 +381,7 @@
       importDxf: () => root.WL.Modals.openDxfStudio(ctxApi),
       importInp: () => document.getElementById('fileInpOpen').click(),
       importKml: () => document.getElementById('fileKmlOpen').click(),
-      exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { isSewer: S().module === 'sewer' }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
+      exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { isSewer: S().module === 'sewer', zoning: S().zoning, sewerSelectedOpt: S().sewerSelectedOpt }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
       exportKml: () => root.WL.Modals.openKmlExportModal(),
       exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern), `${root.WL.UI.safeSlug(S().projectName)}.inp`),
       exportDpr: downloadDpr,
@@ -460,21 +460,53 @@
       const f = ev.target.files && ev.target.files[0]; if (!f) return;
       const r = new FileReader();
       const isKmz = /\.kmz$/i.test(f.name);
-      r.onload = () => {
-        const parsed = root.WL.Kml.parseKML(isKmz ? new Uint8Array(r.result) : String(r.result || ''), S().network.georef);
-        if (!parsed.ok) { root.WL.UI.toast(parsed.error); return; }
-        root.WL.State.snapshotNetwork();
-        const net = S().network;
-        net.georef = parsed.geo;
-        net.roads.push(...parsed.roads);
-        net.boundaries.push(...parsed.boundaries);
-        net.wardsPoly.push(...parsed.wardsPoly);
-        net.spots.push(...parsed.spots);
-        net.barriers.push(...parsed.barriers);
-        parsed.sources.forEach((s) => net.nodes.push(s));
-        parsed.wardsPoly.forEach((wp) => S().population.wards.push({ no: S().population.wards.length + 1, name: wp.name, character: 'medium', pop: wp.pop, pctCovered: 100, households: Math.round(wp.pop / 5), areaHa: 60 }));
-        fullRefresh(true);
-        root.WL.UI.toast(`Imported KML/KMZ: ${parsed.roads.length} roads, ${parsed.wardsPoly.length} wards, ${parsed.spots.length} spots`);
+      r.onerror = () => {
+        root.WL.UI.toast(S().lang === 'hi' ? 'KML/KMZ फ़ाइल पढ़ने में त्रुटि हुई।' : 'Failed to read KML/KMZ file.');
+      };
+      r.onload = async () => {
+        try {
+          const net = S().network;
+          const hasExistingContent = Boolean(net && ((net.nodes && net.nodes.length) || (net.links && net.links.length) || (net.roads && net.roads.length)));
+          const existingGeo = (hasExistingContent && net.georef && net.georef.enabled && net.georef.locked) ? net.georef : null;
+          const parseFn = root.WL.Kml.parseKMLAsync || root.WL.Kml.parseKML;
+          const parsed = await parseFn(isKmz ? new Uint8Array(r.result) : String(r.result || ''), existingGeo);
+          if (!parsed || !parsed.ok) {
+            root.WL.UI.toast((parsed && parsed.error) || (S().lang === 'hi' ? 'KML/KMZ में कोई वैध डेटा नहीं मिला।' : 'No valid KML/KMZ placemarks found.'));
+            return;
+          }
+          root.WL.State.snapshotNetwork();
+          net.roads = Array.isArray(net.roads) ? net.roads : [];
+          net.boundaries = Array.isArray(net.boundaries) ? net.boundaries : [];
+          net.wardsPoly = Array.isArray(net.wardsPoly) ? net.wardsPoly : [];
+          net.zonePolys = Array.isArray(net.zonePolys) ? net.zonePolys : [];
+          net.spots = Array.isArray(net.spots) ? net.spots : [];
+          net.barriers = Array.isArray(net.barriers) ? net.barriers : [];
+          net.nodes = Array.isArray(net.nodes) ? net.nodes : [];
+          net.georef = parsed.geo;
+          net.roads.push(...parsed.roads);
+          net.boundaries.push(...parsed.boundaries);
+          net.wardsPoly.push(...parsed.wardsPoly);
+          if (Array.isArray(parsed.zonePolys)) net.zonePolys.push(...parsed.zonePolys);
+          net.spots.push(...parsed.spots);
+          net.barriers.push(...parsed.barriers);
+          parsed.sources.forEach((s) => net.nodes.push(s));
+          parsed.wardsPoly.forEach((wp) => S().population.wards.push({ no: S().population.wards.length + 1, name: wp.name, character: 'medium', pop: wp.pop, pctCovered: 100, households: Math.round(wp.pop / 5), areaHa: 60 }));
+          if (!S().zoning) S().viewMode = 'layout';
+          fullRefresh(true);
+          const parts = [];
+          if (parsed.roads.length) parts.push(`${parsed.roads.length} सड़के/पाइप`);
+          if (parsed.zonePolys && parsed.zonePolys.length) parts.push(`${parsed.zonePolys.length} ज़ोन`);
+          if (parsed.wardsPoly.length) parts.push(`${parsed.wardsPoly.length} वार्ड`);
+          if (parsed.boundaries.length) parts.push(`${parsed.boundaries.length} सीमा`);
+          if (parsed.barriers.length) parts.push(`${parsed.barriers.length} बैरियर`);
+          if (parsed.sources.length) parts.push(`${parsed.sources.length} स्रोत/OHT`);
+          if (parsed.spots.length) parts.push(`${parsed.spots.length} स्पॉट`);
+          root.WL.UI.toast(S().lang === 'hi'
+            ? `🌍 KML/KMZ इम्पोर्ट सफ़ल (${parsed.count}): ${parts.join(', ')}`
+            : `🌍 Imported KML/KMZ (${parsed.count}): ${parsed.roads.length} lines, ${(parsed.zonePolys || []).length} zones, ${parsed.wardsPoly.length} wards, ${parsed.boundaries.length} bounds, ${parsed.barriers.length} barriers, ${parsed.sources.length} sources, ${parsed.spots.length} spots`);
+        } catch (err) {
+          root.WL.UI.toast(`KML/KMZ Error: ${err && err.message ? err.message : err}`);
+        }
       };
       if (isKmz) r.readAsArrayBuffer(f); else r.readAsText(f);
       ev.target.value = '';

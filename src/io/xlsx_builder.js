@@ -273,10 +273,47 @@
     });
   }
 
-  // Read stored (method 0) ZIP entries synchronously (works for KMZ/XLSX built by WaterLite or uncompressed zips)
-  function readStoredZipEntries(uint8) {
-    const out = new Map();
+  // Extract raw ZIP records via Central Directory (handles Data Descriptor bit-3 where local compSz=0!)
+  // Falls back to linear Local File Header scan if EOCD is absent.
+  function extractZipRawRecords(uint8) {
+    const records = [];
+    if (!uint8 || uint8.length < 22) return records;
     const dv = new DataView(uint8.buffer, uint8.byteOffset, uint8.byteLength);
+
+    // 1. Locate End of Central Directory (EOCD: 0x06054b50) scanning backwards (max 64KB comment + 22 bytes)
+    const minPos = Math.max(0, uint8.length - 65557);
+    let eocdPos = -1;
+    for (let p = uint8.length - 22; p >= minPos; p--) {
+      if (dv.getUint32(p, true) === 0x06054b50) { eocdPos = p; break; }
+    }
+
+    if (eocdPos >= 0) {
+      const cdSize = dv.getUint32(eocdPos + 12, true);
+      const cdOff = dv.getUint32(eocdPos + 16, true);
+      let pos = cdOff;
+      const cdEnd = Math.min(uint8.length, cdOff + cdSize);
+      while (pos + 46 <= cdEnd) {
+        if (dv.getUint32(pos, true) !== 0x02014b50) break;
+        const method = dv.getUint16(pos + 10, true);
+        const compSz = dv.getUint32(pos + 20, true);
+        const nameLen = dv.getUint16(pos + 28, true);
+        const extraLen = dv.getUint16(pos + 30, true);
+        const commLen = dv.getUint16(pos + 32, true);
+        const lfhOff = dv.getUint32(pos + 42, true);
+        const name = decodeUtf8(uint8.subarray(pos + 46, pos + 46 + nameLen));
+        pos += 46 + nameLen + extraLen + commLen;
+        if (lfhOff + 30 > uint8.length || dv.getUint32(lfhOff, true) !== 0x04034b50) continue;
+        const lNameLen = dv.getUint16(lfhOff + 26, true);
+        const lExtraLen = dv.getUint16(lfhOff + 28, true);
+        const dataStart = lfhOff + 30 + lNameLen + lExtraLen;
+        if (dataStart + compSz <= uint8.length) {
+          records.push({ name, method, data: uint8.subarray(dataStart, dataStart + compSz) });
+        }
+      }
+      if (records.length) return records;
+    }
+
+    // 2. Fallback: sequential Local File Header scan
     let pos = 0;
     while (pos + 30 <= uint8.length) {
       if (dv.getUint32(pos, true) !== 0x04034b50) break;
@@ -286,9 +323,73 @@
       const extraLen = dv.getUint16(pos + 28, true);
       const name = decodeUtf8(uint8.subarray(pos + 30, pos + 30 + nameLen));
       const dataStart = pos + 30 + nameLen + extraLen;
-      const dataBytes = uint8.subarray(dataStart, dataStart + compSz);
-      if (method === 0) out.set(name, dataBytes);
+      if (compSz === 0 && method !== 0) break;
+      const dataBytes = uint8.subarray(dataStart, Math.min(uint8.length, dataStart + compSz));
+      records.push({ name, method, data: dataBytes });
       pos = dataStart + compSz;
+    }
+    return records;
+  }
+
+  async function inflateRawDual(raw) {
+    if (typeof process !== 'undefined' && process.versions && process.versions.node) {
+      const zlib = require('zlib');
+      try { return new Uint8Array(zlib.inflateRawSync(raw)); }
+      catch (_) { return new Uint8Array(zlib.inflateSync(raw)); }
+    }
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('DecompressionStream unavailable for compressed KMZ/ZIP');
+    }
+    const runDS = async (algo, input) => {
+      const ds = new DecompressionStream(algo);
+      const writer = ds.writable.getWriter();
+      writer.write(input).catch(() => {});
+      writer.close().catch(() => {});
+      const reader = ds.readable.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) { chunks.push(value); total += value.length; }
+      }
+      const res = new Uint8Array(total);
+      let off = 0;
+      for (let i = 0; i < chunks.length; i++) { res.set(chunks[i], off); off += chunks[i].length; }
+      return res;
+    };
+    try { return await runDS('deflate-raw', raw); }
+    catch (_) { return await runDS('deflate', raw); }
+  }
+
+  // Read ZIP entries synchronously (STORED everywhere + DEFLATE in Node.js via zlib)
+  function readStoredZipEntries(uint8) {
+    const out = new Map();
+    const records = extractZipRawRecords(uint8);
+    const hasNodeZlib = typeof process !== 'undefined' && process.versions && process.versions.node;
+    const zlib = hasNodeZlib ? require('zlib') : null;
+    for (let i = 0; i < records.length; i++) {
+      const rec = records[i];
+      if (rec.method === 0) {
+        out.set(rec.name, rec.data);
+      } else if (rec.method === 8 && zlib) {
+        try { out.set(rec.name, new Uint8Array(zlib.inflateRawSync(rec.data))); } catch (_) {}
+      }
+    }
+    return out;
+  }
+
+  // Read BOTH STORED (0) and DEFLATE (8) ZIP entries across Browser, Tauri WebView2 & Node.js!
+  async function readZipEntriesAsync(uint8) {
+    const out = new Map();
+    const records = extractZipRawRecords(uint8);
+    for (let i = 0; i < records.length; i++) {
+      const rec = records[i];
+      if (rec.method === 0) {
+        out.set(rec.name, rec.data);
+      } else if (rec.method === 8) {
+        try { out.set(rec.name, await inflateRawDual(rec.data)); } catch (_) {}
+      }
     }
     return out;
   }
@@ -296,6 +397,7 @@
   return {
     buildZip,
     readStoredZipEntries,
+    readZipEntriesAsync,
     buildWorkbook,
     parseCsvRows,
     colLetter,
