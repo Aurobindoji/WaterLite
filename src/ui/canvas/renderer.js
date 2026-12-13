@@ -751,11 +751,11 @@
         if (n.type === 'junction' && !deepZoom) nodeLblCells.add(nck);
         c.font = n.type === 'junction' ? '600 10px Segoe UI' : 'bold 11px Segoe UI';
         const hasGl = Number.isFinite(Number(n.elevation));
-        const glTxt = hasGl ? ` GL:${Number(n.elevation).toFixed(1)}m` : '';
+        const glTxt = hasGl ? ` GL:${Number(n.elevation).toFixed(2)}m` : '';
         let suffix = '';
         if (n.type === 'junction') {
           if (isSewer) {
-            const ilTxt = n.il != null ? ` IL:${Number(n.il).toFixed(1)}m` : '';
+            const ilTxt = n.il != null ? ` IL:${Number(n.il).toFixed(2)}m` : '';
             suffix = `${glTxt}${ilTxt}`;
           } else if (!isLayoutView && nr && nr.pressure != null) {
             suffix = `${glTxt} • P:${nr.pressure.toFixed(1)}m`;
@@ -768,9 +768,9 @@
           } else if (!isSewer && nr && nr.pressure != null && !isLayoutView) {
             suffix = ` (${nr.pressure.toFixed(1)}m)`;
           } else if (isSewer && n.il != null) {
-            suffix = ` IL:${Number(n.il).toFixed(1)}m`;
+            suffix = ` IL:${Number(n.il).toFixed(2)}m`;
           } else if (hasGl) {
-            suffix = ` (GL ${Number(n.elevation).toFixed(1)}m)`;
+            suffix = ` (GL ${Number(n.elevation).toFixed(2)}m)`;
           }
         }
         let baseLbl = n.label;
