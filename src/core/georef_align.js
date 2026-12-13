@@ -556,35 +556,22 @@
     _transformPolyList(network.zonePolys, al);
     if (underlay) _transformUnderlay(underlay, al);
 
-    // 4. Lock calibrated WGS84 UTM Georef
-    const originNode = nodes.find((n) => Number.isFinite(n.worldX) && Number.isFinite(n.worldY));
-    const cOriginX = originNode ? originNode.x : (al.cx0 + (al.tx || 0));
-    const cOriginY = originNode ? originNode.y : (al.cy0 + (al.ty || 0));
-    const centerGeo = Geo.canvasToGeo(cOriginX, cOriginY, geoBefore);
-    const centerUtm = centerGeo ? Geo.latLngToUtm(centerGeo.lat, centerGeo.lng, utmZone) : { easting: 500000, northing: 2800000 };
-    const probeGeo = Geo.canvasToGeo(cOriginX + 100, cOriginY, geoBefore);
-    const probeUtm = probeGeo ? Geo.latLngToUtm(probeGeo.lat, probeGeo.lng, utmZone) : null;
-    const mPerPx = (probeUtm && centerUtm)
-      ? Math.max(0.01, Math.hypot(probeUtm.easting - centerUtm.easting, probeUtm.northing - centerUtm.northing) / 100)
-      : (geoBefore.metersPerCanvasPx || 1.0);
-
-    const lockedGeo = {
+    // 4. Lock calibrated Georef WITHOUT switching the active map projection!
+    // Every baked node (n.x, n.y) and pipe vertex now lives in geoBefore's exact canvas space
+    // (where every user pin matches the live basemap to 0.000m). Overwriting 'anchor' (Web Mercator
+    // True North) with 'utm' (UTM Grid North, rotationDeg=0) would introduce UTM grid convergence
+    // rotation (~0.86° = 35m+ jump over 2.4km!) the instant the user clicks "Georef लागू करें".
+    // Preserving geoBefore's exact projection guarantees 0.000m post-apply shift on canvas, KML,
+    // UTM Plan DXF (via canvasToGeo -> latLngToUtm), and ISO 32000-1 GeoPDF.
+    const lockedGeo = Object.assign({}, geoBefore, {
       enabled: true,
       locked: true,
-      mode: 'utm',
       zone: utmZone,
-      hemi: utmHemi,
-      anchorLat: Number(avgLat.toFixed(6)),
-      anchorLng: Number(avgLng.toFixed(6)),
-      canvasOriginX: cOriginX,
-      canvasOriginY: cOriginY,
-      worldOriginX: Number(centerUtm.easting.toFixed(3)),
-      worldOriginY: Number(centerUtm.northing.toFixed(3)),
-      metersPerCanvasPx: Number(mPerPx.toFixed(6)),
-      rotationDeg: 0,
-      shiftEasting: 0,
-      shiftNorthing: 0
-    };
+      hemi: utmHemi
+    });
+    if (lockedGeo.mode !== 'utm' && lockedGeo.mode !== 'twopoint') {
+      lockedGeo.mode = 'anchor';
+    }
     network.georef = lockedGeo;
     network.geo = lockedGeo;
 

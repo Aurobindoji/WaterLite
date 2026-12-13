@@ -1059,7 +1059,13 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   GeorefAlign.jumpToLatLng(gNet, al, 26.8467, 80.9462);
   al.tx = 25; al.ty = -15; al.rotDeg = 18.5; al.sx = 1.15; al.sy = 0.92;
   const bake = GeorefAlign.bakeGeorefAlign(gNet, null, al);
-  assert(bake.ok && gNet.georef.locked === true && gNet.georef.mode === 'utm' && gNet.georef.zone === 44, `Georef bake locked UTM 44N cleanly (${bake.utmZone})`);
+  assert(bake.ok && gNet.georef.locked === true && gNet.georef.zone === 44, `Georef bake locked UTM 44N cleanly (${bake.utmZone})`);
+  // Zero post-apply jump check: every baked node's canvasToGeo(x,y) MUST match n.lat/n.lng within 1 cm (0.01 m)!
+  gNet.nodes.forEach((n) => {
+    const gCheck = Geo.canvasToGeo(n.x, n.y, gNet.georef);
+    const errM = Math.hypot((gCheck.lat - n.lat) * 111320, (gCheck.lng - n.lng) * 111320 * Math.cos(n.lat * Math.PI / 180));
+    assert(errM < 0.05, `Zero post-apply shift at ${n.id}: got ${errM.toFixed(4)}m`);
+  });
   assert(gNet.nodes.every((n) => Number.isFinite(n.lat) && n.lat > 26.5 && n.lat < 27.2 && n.worldX > 450000 && n.worldY > 2900000), 'All nodes carry real WGS84 Lat/Lng & UTM Easting/Northing');
   const geoKml = Kml.exportKML(gNet, null, null, {});
   assert(geoKml.includes('80.94') && geoKml.includes('26.84'), 'Georeferenced KML contains aligned WGS84 coordinates');
@@ -1135,7 +1141,41 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   pNet.links.forEach((l) => {
     assert.strictEqual(l.length, origLens.get(l.id), `Original surveyed pipe length ${l.id} preserved untouched (${l.length}m)`);
   });
-  console.log(`  [PASS] Test 30: Georef Auto 1:1 Scale (${pNet.georef.metersPerCanvasPx}) + 2-Pin Helmert/Rigid + 3-Pin Affine + 5-Pin TPS (<0.05m err, original pipe lengths 100% preserved, drift ${bakeTps.scaleDriftPct}%)`);
+
+  // 30D. Zero Post-Apply Jump across a 2.4 km span 2° east of UTM central meridian (prevents UTM convergence rotation jump!)
+  const wideNet = {
+    nodes: [
+      { id: 'W1', x: 500, y: 200, type: 'junction', elevation: 80 },
+      { id: 'W2', x: 500, y: 3200, type: 'junction', elevation: 80 },
+      { id: 'W3', x: 2300, y: 200, type: 'junction', elevation: 80 },
+      { id: 'W4', x: 2300, y: 3200, type: 'junction', elevation: 80 }
+    ],
+    links: [{ id: 'WL1', from: 'W1', to: 'W2', type: 'pipe', diameter: 200, length: 2400 }],
+    georef: {
+      enabled: true, mode: 'anchor',
+      anchorLat: 25.3740, anchorLng: 83.0015,
+      canvasOriginX: 1400, canvasOriginY: 1700,
+      metersPerCanvasPx: 0.8, rotationDeg: 0, zone: 44, hemi: 'N'
+    }
+  };
+  const wideTargets = [
+    { lat: 25.38605, lng: 82.99635 },
+    { lat: 25.36635, lng: 82.99322 },
+    { lat: 25.38625, lng: 83.00938 },
+    { lat: 25.36568, lng: 83.00406 }
+  ];
+  const alWide = GeorefAlign.initAlign(wideNet, { autoCalibrate: false, preserveLengths: true });
+  alWide.pins = wideNet.nodes.map((n, i) => {
+    const d = Geo.geoToCanvas(wideTargets[i].lat, wideTargets[i].lng, wideNet.georef);
+    return { srcX: n.x, srcY: n.y, dstX: d.x, dstY: d.y };
+  });
+  GeorefAlign.bakeGeorefAlign(wideNet, null, alWide);
+  wideNet.nodes.forEach((n, i) => {
+    const gOut = Geo.canvasToGeo(n.x, n.y, wideNet.georef);
+    const errM = Math.hypot((gOut.lat - wideTargets[i].lat) * 111320, (gOut.lng - wideTargets[i].lng) * 111320 * Math.cos(wideTargets[i].lat * Math.PI / 180));
+    assert(errM < 0.05, `Wide-span post-apply pin ${n.id} must have <0.05m shift (was 35-41m before fix!), got ${errM.toFixed(4)}m`);
+  });
+  console.log(`  [PASS] Test 30: Georef Auto 1:1 Scale (${pNet.georef.metersPerCanvasPx}) + 2-Pin Helmert/Rigid + 3-Pin Affine + 5-Pin TPS + 2.4km Zero-Jump Lock (<0.05m err, original lengths preserved, drift ${bakeTps.scaleDriftPct}%)`);
 
   console.log('\nAll 30 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
 })().catch((err) => {

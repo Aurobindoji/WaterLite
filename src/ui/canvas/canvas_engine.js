@@ -1776,6 +1776,9 @@
     }
     // Reset live gizmo around newly locked network so user can verify or export KML / UTM DXF / GeoPDF directly
     st.georefAlign = root.WL.GeorefAlign.initAlign(st.network, { autoCalibrate: false, preserveLengths: keepLen, lockScale: lockSc });
+    if (gaLatLngIn && Number.isFinite(res.centerLat) && Number.isFinite(res.centerLng)) {
+      gaLatLngIn.value = `${res.centerLat.toFixed(5)}, ${res.centerLng.toFixed(5)}`;
+    }
     markSpatialDirty();
     root.WL.State.bus.emit('network:changed', { reason: 'georef' });
     updateGeorefAlignBar();
