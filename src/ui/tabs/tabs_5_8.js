@@ -179,6 +179,13 @@
     const chkHtml = wd ? wd.checks.map((c) => `<tr><td>${esc(c.label)}</td><td><b>${esc(c.val)}</b></td><td><span class="badge ${c.pass ? 'ok' : 'err'}">${c.pass ? '✔ PASS' : '✖ CHECK'}</span></td></tr>`).join('') : '';
     const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${esc(g.label)}</td><td>${g.year}</td><td>${g.totalMld} MLD</td><td>${g.minPressureM}m</td><td>${g.maxVelocityMs}m/s</td><td><span class="badge ${g.pass ? 'ok' : 'warn'}">${g.pass ? 'OK' : 'WARN'}</span></td></tr>`).join('') : '';
     const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
+    const sr = wd && wd.surgeReport ? wd.surgeReport : null;
+    const surgeCritRows = sr && sr.criticalPipes && sr.criticalPipes.length
+      ? sr.criticalPipes.slice(0, 6).map((cp, idx) => `<tr class="clickable" data-surgeidx="${idx}" title="${isHi ? 'क्लिक करें: पाइप पर ज़ूम + सर्ज पिनपॉइंट' : 'Click: Zoom to pipe + Surge pinpoint'}"><td>📍 <b>${esc(cp.label)}</b></td><td>${esc(cp.pipeClass)}</td><td>${cp.velocityMs}m/s</td><td>+${cp.surgeHeadM}m</td><td><b>${cp.maxTotalHeadM}m</b>/${cp.allowableMopM}</td><td><span class="badge ${cp.overMop || cp.vacuumRisk ? 'err' : 'ok'}">${cp.overMop ? 'MOP!' : cp.vacuumRisk ? 'VAC!' : 'OK'}</span></td></tr>`).join('')
+      : '';
+    const surgeDevHtml = sr && sr.devices && sr.devices.length
+      ? `<div class="callout warn" style="margin-top:5px"><b>🛡️ ${isHi ? 'अनुशंसित सर्ज सुरक्षा उपकरण:' : 'Recommended Surge Protection:'}</b><ul style="margin:3px 0 0 15px;padding:0">${sr.devices.map((d) => `<li>${esc(isHi ? d.hi : d.en)}</li>`).join('')}</ul></div>`
+      : '';
 
     host.innerHTML = `
       ${loadAllocHtml}
@@ -190,6 +197,7 @@
           <label class="field"><span>${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
         </div>
         <label class="field-row" style="font-size:11px"><input id="t5PrvChk" type="checkbox" ${cr.enablePrvSuggest ? 'checked' : ''} style="width:auto"/> ${isHi ? `PRV ऑटो-सुझाव (>${cr.maxPressureM}m अधिक दाब पर)` : `Auto-suggest Bridge PRVs (>${cr.maxPressureM}m head)`}</label>
+        <label class="field-row" style="font-size:11px"><input id="t5SurgeChk" type="checkbox" ${cr.considerSurge !== false ? 'checked' : ''} style="width:auto"/> 🌊 ${isHi ? 'सर्ज व वाटर हैमर डिज़ाइन शामिल करें (क्लास अपग्रेड + अपसाइज़)' : 'Include Surge & Water Hammer in Design (Class Upgrade + Upsize)'}</label>
         <details class="wl-details adv-only">
           <summary>${isHi ? 'अन्य डिज़ाइन सीमाएँ (Design Constraints)' : 'More Design Constraints (Advanced)'}</summary>
           <div class="grid-3" style="margin-top:6px">
@@ -200,6 +208,10 @@
           <div class="grid-2" style="margin-top:6px">
             <label class="field"><span>Max Headloss/km</span><input id="t5HlKm" type="number" value="${cr.maxHeadlossPerKm}"/></label>
             <label class="field"><span>Max Staging (m)</span><input id="t5Stag" type="number" value="${cr.maxStagingM}"/></label>
+          </div>
+          <div class="grid-2" style="margin-top:6px">
+            <label class="field" title="${isHi ? '0 = अचानक पंप ट्रिप / तात्कालिक बंद (100% Joukowsky)' : '0 = Instantaneous pump trip / slam (100% Joukowsky)'}"><span>${isHi ? 'वाल्व क्लोज़र (sec)' : 'Valve Closure (s)'}</span><input id="t5ValveSec" type="number" min="0" max="60" step="1" value="${cr.valveCloseSec ?? 5}"/></label>
+            <label class="field" title="${isHi ? '0 = पाइप क्लास MOP सीमा स्वतः उपयोग करें' : '0 = Auto use pipe pressure-class MOP limit'}"><span>${isHi ? 'अधिकतम सर्ज सीमा (m, 0=Auto)' : 'Max Surge Cap (m, 0=Auto)'}</span><input id="t5SurgeCap" type="number" min="0" max="300" step="5" value="${cr.surgeSafetyLimitM ?? 0}"/></label>
           </div>
         </details>
         <div class="field-row">
@@ -214,10 +226,25 @@
           <div class="kpi"><div class="kpi-l">Economised</div><div class="kpi-v">-${wd.downsized}</div></div>
         </div>
         <div class="card">
-          <div class="card-head"><span>✅ ${isHi ? 'CPHEEO जाँच सूची व राइज़िंग मेन सर्ज' : 'CPHEEO Checklist & Rising Main Surge'}</span></div>
+          <div class="card-head"><span>✅ ${isHi ? 'डिज़ाइन जाँच सूची व राइज़िंग मेन सर्ज' : 'Design Checklist & Rising Main Surge'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><tbody>${chkHtml}</tbody></table></div>
-          <div class="callout">Rising Main (30-yr Eco): <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • Surge +${wd.risingMain.surgeHeadM}m (Max ${wd.risingMain.maxPressureHeadM}m)</div>
+          <div class="callout">Rising Main (30-yr Eco): <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • a=${wd.risingMain.waveSpeedMs} m/s • Surge +${wd.risingMain.surgeHeadM}m (Max ${wd.risingMain.maxPressureHeadM}m)${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}</div>
         </div>
+        ${sr && sr.evaluatedPipes > 0 ? `<div class="card">
+          <div class="card-head">
+            <span>🌊 ${isHi ? 'नेटवर्क सर्ज व वाटर हैमर विश्लेषण' : 'Network Surge & Water Hammer Analysis'}</span>
+            <span class="badge ${sr.overMopCount === 0 && sr.vacuumRiskCount === 0 ? 'ok' : 'err'}">${sr.overMopCount === 0 && sr.vacuumRiskCount === 0 ? 'SAFE' : `${sr.overMopCount} MOP / ${sr.vacuumRiskCount} VAC`}</span>
+          </div>
+          <div style="font-size:11px;display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted)">
+            <span>Max ΔH: <b>+${sr.maxHammerHeadM} m</b></span>
+            <span>Peak H: <b>${sr.maxTotalHeadM} m</b></span>
+            <span>Min Downsurge: <b>${sr.minTransientHeadM != null ? sr.minTransientHeadM + ' m' : '—'}</b></span>
+            ${sr.classUpgradedCount ? `<span>Class ↑: <b>${sr.classUpgradedCount}</b></span>` : ''}
+            ${sr.upsizedForSurge ? `<span>Dia ↑: <b>${sr.upsizedForSurge}</b></span>` : ''}
+          </div>
+          ${surgeCritRows ? `<div class="tbl-wrap" style="max-height:130px"><table class="wl-tbl"><thead><tr><th>Pipe</th><th>Class</th><th>V</th><th>+ΔH</th><th>Peak/MOP</th><th></th></tr></thead><tbody>${surgeCritRows}</tbody></table></div>` : ''}
+          ${surgeDevHtml}
+        </div>` : ''}
         <div class="card">
           <div class="card-head"><span>📊 ${isHi ? 'चरण-वार जाँच (Base / +15 / +30)' : 'Stage-Wise Hydraulic Check'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Stage</th><th>Yr</th><th>MLD</th><th>Min P</th><th>Max V</th><th></th></tr></thead><tbody>${stgHtml}</tbody></table></div>
@@ -239,7 +266,10 @@
     bind('#t5MaxP', 'maxPressureM', true);
     bind('#t5MinD', 'minPipeMm', false); bind('#t5MaxD', 'maxPipeMm', false);
     bind('#t5Hdpe', 'maxHdpeMm', false); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Stag', 'maxStagingM', false);
+    bind('#t5ValveSec', 'valveCloseSec', false); bind('#t5SurgeCap', 'surgeSafetyLimitM', false);
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
+    const sgChk = host.querySelector('#t5SurgeChk');
+    if (sgChk) sgChk.addEventListener('change', (e) => { cr.considerSurge = e.target.checked; });
 
     wireLoadAlloc();
     host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
@@ -271,6 +301,26 @@
       });
     });
     host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
+
+    host.querySelectorAll('[data-surgeidx]').forEach((tr) => tr.addEventListener('click', () => {
+      const cp = sr && sr.criticalPipes && sr.criticalPipes[Number(tr.getAttribute('data-surgeidx'))];
+      if (!cp) return;
+      if (root.WL.Canvas && root.WL.Canvas.focusProblem) {
+        root.WL.Canvas.focusProblem({
+          kind: cp.vacuumRisk ? 'vacuum_risk' : 'high_surge',
+          severity: (cp.overMop || cp.vacuumRisk) ? 'error' : 'warn',
+          id: cp.linkId,
+          linkId: cp.linkId,
+          label: cp.label,
+          pipeClass: cp.pipeClass,
+          surgeHeadM: cp.surgeHeadM,
+          maxTotalHeadM: cp.maxTotalHeadM,
+          minTransientHeadM: cp.minTransientHeadM,
+          allowableMopM: cp.allowableMopM,
+          overMop: cp.overMop
+        });
+      }
+    }));
 
     host.querySelectorAll('[data-addprv]').forEach((btn) => btn.addEventListener('click', () => {
       const sug = wd.prvSuggestions[Number(btn.getAttribute('data-addprv'))];

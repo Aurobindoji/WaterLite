@@ -87,10 +87,255 @@
     return suggestions.sort((a, b) => b.overPressureNodes - a.overPressureNodes).slice(0, 6);
   }
 
-  // CPHEEO Table 6.9 & IS 8329:2000 Table 2 / Annex E (DI K-7 vs DI K-9 wall thickness & AOP/MOP)
+  // CPHEEO Table 6.9, IS 8329:2000 (DI K-7 / K-9) & IS 4984 / ISO 4427 (HDPE PE100 PN6..PN16)
   const DI_K9_WALL_MM = { 100: 6.1, 150: 6.0, 200: 6.3, 250: 6.8, 300: 7.2, 350: 7.7, 400: 8.1, 450: 8.6, 500: 9.0, 600: 9.9 };
+  const DI_K7_WALL_MM = { 100: 5.0, 150: 5.0, 200: 5.0, 250: 5.3, 300: 5.6, 350: 6.0, 400: 6.3, 450: 6.6, 500: 7.0, 600: 7.7 };
   const DI_K7_AOP_M = 81.6;   // 0.80 MPa without surge (IS 8329:2000 Annex E)
   const DI_K7_MOP_M = 127.5;  // 1.25 MPa with surge (IS 8329:2000 Annex E)
+  const DI_K9_AOP_M = 163.2;  // 1.60 MPa operating (<=600mm)
+  const DI_K9_MOP_M = 204.0;  // 2.00 MPa with surge
+
+  const HDPE_CLASSES = [
+    { name: 'HDPE PN6',    matLabel: 'HDPE',        sdr: 21,   aopM: 61.2,  mopM: 73.4  },
+    { name: 'HDPE PN8',    matLabel: 'HDPE PN8',    sdr: 17,   aopM: 81.6,  mopM: 97.9  },
+    { name: 'HDPE PN10',   matLabel: 'HDPE PN10',   sdr: 13.6, aopM: 102.0, mopM: 122.4 },
+    { name: 'HDPE PN12.5', matLabel: 'HDPE PN12.5', sdr: 11,   aopM: 127.5, mopM: 153.0 },
+    { name: 'HDPE PN16',   matLabel: 'HDPE PN16',   sdr: 9,    aopM: 163.2, mopM: 195.8 }
+  ];
+
+  /**
+   * Exact Joukowsky Wave Celerity c = 1425 / sqrt(1 + (K_w * D) / (E * e)) & Pipe Class MOP lookup
+   */
+  function getPipeSurgeSpec(diameterMm, material, pressureClass) {
+    const dMm = Math.max(50, num(diameterMm, 110));
+    const tag = `${pressureClass || ''} ${material || ''}`.toUpperCase();
+    const K_WATER = 2.10e9; // Pa
+
+    if (/HDPE|PE\s*100|MDPE/.test(tag) || (!/DI|CI|MS|STEEL|PVC|GI/.test(tag) && dMm <= 160)) {
+      let cls = HDPE_CLASSES[0];
+      if (/PN\s*16/.test(tag)) cls = HDPE_CLASSES[4];
+      else if (/PN\s*12\.?5/.test(tag)) cls = HDPE_CLASSES[3];
+      else if (/PN\s*10/.test(tag)) cls = HDPE_CLASSES[2];
+      else if (/PN\s*8/.test(tag)) cls = HDPE_CLASSES[1];
+      const E_HDPE = 1.05e9; // Pa (short-term transient dynamic modulus)
+      const ratioDe = Math.max(6, cls.sdr - 2); // D_in / e
+      const c = 1425 / Math.sqrt(1 + (K_WATER / E_HDPE) * ratioDe);
+      return { family: 'HDPE', pipeClass: cls.name, matLabel: cls.matLabel, waveSpeedMs: c, aopM: cls.aopM, mopM: cls.mopM };
+    }
+
+    if (/MS|STEEL/.test(tag)) {
+      const E_MS = 205e9;
+      const tMm = Math.max(5.0, 0.01 * dMm + 2.0);
+      const c = 1425 / Math.sqrt(1 + (K_WATER * dMm) / (E_MS * tMm));
+      return { family: 'MS', pipeClass: 'MS', matLabel: 'MS', waveSpeedMs: c, aopM: 163.2, mopM: 204.0 };
+    }
+
+    if (/PVC|UPVC/.test(tag)) {
+      const E_PVC = 3.0e9;
+      const ratioDe = 18;
+      const c = 1425 / Math.sqrt(1 + (K_WATER / E_PVC) * ratioDe);
+      return { family: 'PVC', pipeClass: 'uPVC PN6', matLabel: 'uPVC', waveSpeedMs: c, aopM: 61.2, mopM: 73.4 };
+    }
+
+    // Ductile Iron (DI K-7 vs DI K-9)
+    const isK9 = /K[-\s]?9/.test(tag) || dMm >= 300;
+    const E_DI = 170e9;
+    const tMm = isK9
+      ? (DI_K9_WALL_MM[dMm] || Math.max(6.0, 0.015 * dMm + 4.5))
+      : (DI_K7_WALL_MM[dMm] || Math.max(5.0, 0.012 * dMm + 3.5));
+    const c = 1425 / Math.sqrt(1 + (K_WATER * dMm) / (E_DI * tMm));
+    return {
+      family: 'DI',
+      pipeClass: isK9 ? 'DI K-9' : 'DI K-7',
+      matLabel: isK9 ? 'DI K-9' : 'DI K-7',
+      waveSpeedMs: c,
+      aopM: isK9 ? DI_K9_AOP_M : DI_K7_AOP_M,
+      mopM: isK9 ? DI_K9_MOP_M : DI_K7_MOP_M
+    };
+  }
+
+  /**
+   * Evaluate Joukowsky Water Hammer & Downsurge Transient on a single pipe
+   * Handles instantaneous pump-trip / rapid slam (Tc >= T_close) and gradual valve closure (Allievi/Michaud).
+   */
+  function evaluatePipeSurge(pipe, lr, pFrom, pTo, opts) {
+    const o = opts || {};
+    const vel = Math.abs(num(lr && lr.velocity, 0));
+    const opHeadM = Math.max(0, num(pFrom, 0), num(pTo, 0));
+    const minOpHeadM = Math.min(num(pFrom, opHeadM), num(pTo, opHeadM));
+    const spec = getPipeSurgeSpec(pipe.diameter, pipe.material, pipe.pressureClass);
+    const L = Math.max(20, num(pipe.length, 50));
+    // Effective wave-reflection trunk length (at least 180m for distribution trunk / actual length if longer)
+    const effLenM = Math.max(L, num(o.effTrunkLenM, 180));
+    const critTimeS = (2 * effLenM) / Math.max(100, spec.waveSpeedMs);
+    const tClose = Math.max(0, num(o.valveCloseSec, 5));
+    const isRapid = Boolean(o.isPumpConnected) || tClose <= 0 || tClose <= critTimeS;
+    const closureFactor = isRapid ? 1.0 : Math.max(0.35, Math.min(1.0, critTimeS / tClose));
+    const joukowskyM = (spec.waveSpeedMs * vel) / 9.81;
+    const surgeHeadM = joukowskyM * closureFactor;
+    const maxTotalHeadM = opHeadM + surgeHeadM;
+    const minTransientHeadM = minOpHeadM - 0.65 * surgeHeadM;
+    const hardCap = num(o.surgeSafetyLimitM, 0) > 0 ? Math.min(spec.mopM, num(o.surgeSafetyLimitM, 0)) : spec.mopM;
+    const overMop = opHeadM > spec.aopM + 0.1 || maxTotalHeadM > hardCap + 0.1;
+    const vacuumRisk = minTransientHeadM < -5.0;
+
+    return {
+      linkId: pipe.id,
+      label: pipe.label || pipe.id,
+      diameterMm: num(pipe.diameter, 110),
+      family: spec.family,
+      pipeClass: spec.pipeClass,
+      waveSpeedMs: Math.round(spec.waveSpeedMs),
+      critTimeS: Number(critTimeS.toFixed(2)),
+      closureFactor: Number(closureFactor.toFixed(2)),
+      velocityMs: Number(vel.toFixed(2)),
+      opHeadM: Number(opHeadM.toFixed(1)),
+      joukowskyHeadM: Number(joukowskyM.toFixed(1)),
+      surgeHeadM: Number(surgeHeadM.toFixed(1)),
+      maxTotalHeadM: Number(maxTotalHeadM.toFixed(1)),
+      minTransientHeadM: Number(minTransientHeadM.toFixed(1)),
+      allowableAopM: spec.aopM,
+      allowableMopM: Number(hardCap.toFixed(1)),
+      overMop,
+      vacuumRisk,
+      pass: !overMop && !vacuumRisk
+    };
+  }
+
+  /**
+   * Select minimum safe Pipe Pressure Class for operating + water hammer head (HDPE PN6->PN16, DI K-7->K-9)
+   */
+  function selectSafePipeClass(pipe, lr, pFrom, pTo, opts) {
+    const baseSpec = getPipeSurgeSpec(pipe.diameter, pipe.material, pipe.pressureClass);
+    if (baseSpec.family === 'HDPE') {
+      for (let i = 0; i < HDPE_CLASSES.length; i++) {
+        const cls = HDPE_CLASSES[i];
+        const trial = evaluatePipeSurge({ ...pipe, material: cls.matLabel, pressureClass: cls.name }, lr, pFrom, pTo, opts);
+        if (!trial.overMop) return { upgraded: cls.name !== baseSpec.pipeClass, className: cls.name, matLabel: cls.matLabel, evalRes: trial };
+      }
+      const top = HDPE_CLASSES[HDPE_CLASSES.length - 1];
+      return {
+        upgraded: top.name !== baseSpec.pipeClass,
+        className: top.name,
+        matLabel: top.matLabel,
+        evalRes: evaluatePipeSurge({ ...pipe, material: top.matLabel, pressureClass: top.name }, lr, pFrom, pTo, opts)
+      };
+    }
+    if (baseSpec.family === 'DI') {
+      const k7 = evaluatePipeSurge({ ...pipe, material: 'DI K-7', pressureClass: 'DI K-7' }, lr, pFrom, pTo, opts);
+      if (!k7.overMop && num(pipe.diameter, 200) < 300) {
+        return { upgraded: false, className: 'DI K-7', matLabel: 'DI K-7', evalRes: k7 };
+      }
+      const k9 = evaluatePipeSurge({ ...pipe, material: 'DI K-9', pressureClass: 'DI K-9' }, lr, pFrom, pTo, opts);
+      return { upgraded: baseSpec.pipeClass !== 'DI K-9', className: 'DI K-9', matLabel: 'DI K-9', evalRes: k9 };
+    }
+    const ev = evaluatePipeSurge(pipe, lr, pFrom, pTo, opts);
+    return { upgraded: false, className: baseSpec.pipeClass, matLabel: pipe.material || baseSpec.matLabel, evalRes: ev };
+  }
+
+  /**
+   * Full-Network Surge & Water Hammer Analysis across every active pipe (optionally upgrading classes in place)
+   */
+  function analyzeNetworkSurge(network, solveRes, opts) {
+    const o = opts || {};
+    const enabled = o.considerSurge !== false;
+    const valveCloseSec = Math.max(0, num(o.valveCloseSec, 5));
+    const surgeSafetyLimitM = Math.max(0, num(o.surgeSafetyLimitM, 0));
+    const applyUpgrades = Boolean(o.applyUpgrades);
+    const out = {
+      enabled,
+      valveCloseSec,
+      surgeSafetyLimitM,
+      evaluatedPipes: 0,
+      classUpgradedCount: 0,
+      upsizedForSurge: 0,
+      overMopCount: 0,
+      vacuumRiskCount: 0,
+      maxWaveSpeedMs: 0,
+      maxHammerHeadM: 0,
+      maxTotalHeadM: 0,
+      minTransientHeadM: null,
+      criticalPipes: [],
+      devices: []
+    };
+    if (!network || !solveRes || !solveRes.ok || !solveRes.linkResults) return out;
+
+    // Identify nodes directly adjacent to pumps (sudden pump power trip -> full instantaneous Joukowsky!)
+    const pumpNodes = new Set();
+    (network.links || []).forEach((l) => {
+      if (l.type === 'pump') { pumpNodes.add(l.from); pumpNodes.add(l.to); }
+    });
+
+    const evals = [];
+    const pipes = (network.links || []).filter((l) => l.type === 'pipe' && l.status !== 'closed');
+    for (let i = 0; i < pipes.length; i++) {
+      const p = pipes[i];
+      const lr = solveRes.linkResults[p.id];
+      if (!lr || !lr.active) continue;
+      const nrF = solveRes.nodeResults && solveRes.nodeResults[p.from];
+      const nrT = solveRes.nodeResults && solveRes.nodeResults[p.to];
+      const pF = nrF && Number.isFinite(nrF.pressure) ? nrF.pressure : 0;
+      const pT = nrT && Number.isFinite(nrT.pressure) ? nrT.pressure : 0;
+      const isPumpConnected = pumpNodes.has(p.from) || pumpNodes.has(p.to);
+      const pOpts = { valveCloseSec, surgeSafetyLimitM, isPumpConnected };
+
+      let ev;
+      if (enabled && applyUpgrades) {
+        const picked = selectSafePipeClass(p, lr, pF, pT, pOpts);
+        if (picked.upgraded) out.classUpgradedCount++;
+        p.pressureClass = picked.className;
+        if (picked.matLabel) p.material = picked.matLabel;
+        ev = picked.evalRes;
+      } else {
+        ev = evaluatePipeSurge(p, lr, pF, pT, pOpts);
+      }
+      p.surge = ev;
+      out.evaluatedPipes++;
+      if (ev.waveSpeedMs > out.maxWaveSpeedMs) out.maxWaveSpeedMs = ev.waveSpeedMs;
+      if (ev.surgeHeadM > out.maxHammerHeadM) out.maxHammerHeadM = ev.surgeHeadM;
+      if (ev.maxTotalHeadM > out.maxTotalHeadM) out.maxTotalHeadM = ev.maxTotalHeadM;
+      if (out.minTransientHeadM === null || ev.minTransientHeadM < out.minTransientHeadM) out.minTransientHeadM = ev.minTransientHeadM;
+      if (ev.overMop) out.overMopCount++;
+      if (ev.vacuumRisk) out.vacuumRiskCount++;
+      evals.push(ev);
+    }
+
+    out.maxHammerHeadM = Number(out.maxHammerHeadM.toFixed(1));
+    out.maxTotalHeadM = Number(out.maxTotalHeadM.toFixed(1));
+    if (out.minTransientHeadM !== null) out.minTransientHeadM = Number(out.minTransientHeadM.toFixed(1));
+
+    // Rank top surge-critical pipes (over-MOP first, then vacuum-risk, then highest peak total head)
+    evals.sort((a, b) =>
+      (Number(b.overMop) - Number(a.overMop)) ||
+      (Number(b.vacuumRisk) - Number(a.vacuumRisk)) ||
+      (b.maxTotalHeadM - a.maxTotalHeadM)
+    );
+    out.criticalPipes = evals.slice(0, 8);
+
+    // Recommend practical surge protection devices based on transient envelope
+    if (pumpNodes.size > 0 || out.maxTotalHeadM > 90) {
+      out.devices.push({
+        code: 'air_vessel',
+        hi: 'पंप डिस्चार्ज पर Air Vessel / Air Cushion Valve + Slow-Closing NRV (Zero-Velocity Valve)',
+        en: 'Air Vessel / Air Cushion Valve + Slow-Closing Check Valve (Zero-Velocity Valve) at pump discharge'
+      });
+    }
+    if (out.maxTotalHeadM > 110 || out.overMopCount > 0) {
+      out.devices.push({
+        code: 'sav',
+        hi: 'उच्च सर्ज हेड (>110 m) पर Surge Anticipation Valve (SAV) व नियंत्रित वाल्व क्लोज़र (≥10–15 s)',
+        en: 'Surge Anticipation Valve (SAV) for >110 m transient peaks & controlled valve closure (≥10–15 s)'
+      });
+    }
+    if (out.vacuumRiskCount > 0 || (out.minTransientHeadM !== null && out.minTransientHeadM < -3.0)) {
+      out.devices.push({
+        code: 'air_vac',
+        hi: 'नेगेटिव/वैक्यूम सर्ज (<-3 m) वाले उच्च बिंदुओं पर Double-Acting Air-Vacuum Relief Valve लगाएँ',
+        en: 'Install Double-Acting Air-Vacuum Relief Valves at high points where downsurge drops below -3 m'
+      });
+    }
+    return out;
+  }
 
   /**
    * Tubewell Rising Main Economical Diameter (CPHEEO Annexure 6.1, 30-yr lifecycle, MAAR 6.5%, DI ONLY)
@@ -123,16 +368,23 @@
       // Exact Joukowsky surge: c = 1425 / sqrt(1 + (k*d)/(E*t)), k=2.07e8, E_DI=1.7e10 kg/m2 (CPHEEO Table 6.9)
       const tMm = DI_K9_WALL_MM[dMm] || Math.max(6.0, 0.015 * dMm + 4.5);
       const c = 1425 / Math.sqrt(1 + (2.07e8 * dMm) / (1.7e10 * tMm));
+      const critTimeS = Number(((2 * L) / c).toFixed(2));
       const surgeHeadM = (c * vel) / 9.81;
       const maxTotalHeadM = tdh + surgeHeadM;
+      const minDownsurgeM = Number((hs - 0.65 * surgeHeadM).toFixed(1));
       // IS 8329:2000 Annex E: upgrade DI K-7 -> DI K-9 when TDH > 81.6 m (AOP) OR TDH+Surge > 127.5 m (MOP)
       const pipeClass = (tdh > DI_K7_AOP_M || maxTotalHeadM > DI_K7_MOP_M) ? 'DI K-9' : 'DI K-7';
+      const protectionDevice = maxTotalHeadM > 140
+        ? 'Air Vessel + Surge Anticipation Valve + Zero-Velocity NRV'
+        : (minDownsurgeM < -3 ? 'Air Cushion Valve + Zero-Velocity NRV + Air-Vacuum Valves' : 'Zero-Velocity NRV + Air Valve');
 
       const cand = {
         diameterMm: dMm, velocityMs: Number(vel.toFixed(2)), hfM: Number(hf.toFixed(2)),
         tdhM: Number(tdh.toFixed(1)), pumpKw: Number(kw.toFixed(1)),
-        waveSpeedMs: Math.round(c), surgeHeadM: Number(surgeHeadM.toFixed(1)),
+        waveSpeedMs: Math.round(c), critTimeS, surgeHeadM: Number(surgeHeadM.toFixed(1)),
         maxPressureHeadM: Number(maxTotalHeadM.toFixed(1)),
+        minDownsurgeM,
+        protectionDevice,
         recommendedClass: pipeClass,
         material: 'DI',
         lifecycleLakhs: Number((totalLifecycle / 1e5).toFixed(2))
@@ -398,6 +650,39 @@
       }
     }
 
+    // Pass 2B: Network-Wide Surge & Water Hammer Design Consideration (Active Pipe Class Upgrade + Severe-Surge Upsizing!)
+    const considerSurge = cr.considerSurge !== false;
+    const valveCloseSec = Math.max(0, num(cr.valveCloseSec, 5));
+    const surgeSafetyLimitM = Math.max(0, num(cr.surgeSafetyLimitM, 0));
+    let upsizedForSurge = 0;
+    if (res.ok && considerSurge) {
+      // Iterative velocity-reduction upsizing if any pipe exceeds its max pressure-class MOP or hits severe vacuum at high velocity
+      for (let sPass = 0; sPass < 6; sPass++) {
+        const sChk = analyzeNetworkSurge(network, res, { considerSurge: true, valveCloseSec, surgeSafetyLimitM, applyUpgrades: true });
+        if (sChk.overMopCount === 0 && sChk.vacuumRiskCount === 0) break;
+        let sChanged = false;
+        pipes.forEach((p) => {
+          const ev = p.surge;
+          if (!ev) return;
+          const needsDiaUp = ev.overMop || (ev.vacuumRisk && ev.velocityMs > 1.0);
+          if (needsDiaUp) {
+            const up = nextUp(p.diameter);
+            if (up) {
+              p.diameter = up;
+              Object.assign(p, pipeMaterialForDia(up, maxHdpe));
+              delete p.pressureClass;
+              upsized++;
+              upsizedForSurge++;
+              sChanged = true;
+            }
+          }
+        });
+        if (!sChanged) break;
+        res = solveAtFactor(pfMult);
+        if (!res.ok) break;
+      }
+    }
+
     // Pass 3 (W-BRK-1 — Optional N-1 Main-Out Resilience Design & Verification, off by default unless mainOutMinHeadM > 0):
     // Tests closing up to 40 highest-peak-flow non-bridge (looped) mains per OZ one at a time;
     // upsizes stressed alternate paths if residual head drops below mainOutMinHeadM, then verifies once more!
@@ -544,13 +829,30 @@
     const pumpLpsPerOht = Math.max(10, (avgBaseLps * (24 / 16)) / srcCnt);
     const risingMain = designRisingMainAndSurge(pumpLpsPerOht, 650, 28);
 
+    // Final Network-Wide Surge & Water Hammer Report (attaches p.surge & upgrades pressureClass on all active pipes)
+    const surgeReport = analyzeNetworkSurge(network, res, {
+      considerSurge,
+      valveCloseSec,
+      surgeSafetyLimitM,
+      applyUpgrades: considerSurge
+    });
+    surgeReport.upsizedForSurge = upsizedForSurge;
+
     // Checklist
     const checks = [
       { key: 'minP', label: `Residual Head ≥ ${minP} m (${pfMult}× Peak)`, val: `${res.ok ? res.summary.minPressure.toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
       { key: 'maxP', label: `Max Pressure ≤ ${maxP} m`, val: `${res.ok ? res.summary.maxPressure.toFixed(2) : '-'} m`, pass: res.ok && res.summary.maxPressure <= maxP },
       { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
-      { key: 'surge', label: `Rising Main Surge (${risingMain.recommendedClass})`, val: `Ø${risingMain.diameterMm}mm • ${risingMain.maxPressureHeadM}m`, pass: true }
+      { key: 'risingSurge', label: `Rising Main Surge (${risingMain.recommendedClass})`, val: `Ø${risingMain.diameterMm}mm • ${risingMain.maxPressureHeadM}m`, pass: true }
     ];
+    if (considerSurge) {
+      checks.push({
+        key: 'networkSurge',
+        label: `Water Hammer (T=${valveCloseSec}s)`,
+        val: `+${surgeReport.maxHammerHeadM}m / ${surgeReport.maxTotalHeadM}m${surgeReport.vacuumRiskCount ? ` (${surgeReport.vacuumRiskCount} Vac)` : ''}`,
+        pass: surgeReport.overMopCount === 0 && surgeReport.vacuumRiskCount === 0
+      });
+    }
     if (mainOutReport.enabled) {
       checks.push({
         key: 'mainOut',
@@ -572,6 +874,7 @@
       allPass: checks.every((c) => c.pass),
       prvSuggestions,
       risingMain,
+      surgeReport,
       shortfallReasons,
       mainOutReport
     };
@@ -579,6 +882,10 @@
 
   return {
     DEFAULT_CATALOG,
+    HDPE_CLASSES,
+    getPipeSurgeSpec,
+    evaluatePipeSurge,
+    analyzeNetworkSurge,
     suggestBridgePRVs,
     designRisingMainAndSurge,
     runWaterDesign

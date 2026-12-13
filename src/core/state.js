@@ -103,6 +103,9 @@
       ohtCapacityRoundKl: 50,
       ohtMarginPct: 10,
       mainOutMinHeadM: 0,
+      considerSurge: true,
+      valveCloseSec: 5,
+      surgeSafetyLimitM: 0,
       autoRaiseFreeboard: true,
       enablePrvSuggest: true,
       designForLoadCases: true

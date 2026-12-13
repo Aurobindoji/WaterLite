@@ -488,10 +488,15 @@
       const lr = res && res.linkResults ? res.linkResults[lk.id] : null;
       const a = spatialIdx.nodeMap.get(lk.from), b = spatialIdx.nodeMap.get(lk.to);
       const spanLbl = `${a ? (a.label || a.id) : lk.from} → ${b ? (b.label || b.id) : lk.to}`;
+      const sg = lk.surge || null;
+      const surgeRow = (!isSewer && sg)
+        ? `<div><span>${isHi ? 'वाटर हैमर' : 'Hammer ΔH'}:</span><b>+${sg.surgeHeadM} m</b></div><div><span>${isHi ? 'पीक सर्ज' : 'Peak Surge'}:</span><b${sg.overMop ? ' style="color:#ef4444"' : ''}>${sg.maxTotalHeadM} / ${sg.allowableMopM} m</b></div>`
+        : '';
       return `
         <div class="pt-head">
           <span class="badge info">${esc(lk.type || 'pipe')}</span>
           <span>${esc(lk.label || lk.id)}</span>
+          ${lk.pressureClass ? `<span class="badge ${sg && sg.overMop ? 'err' : 'ok'}" style="margin-left:auto">${esc(lk.pressureClass)}</span>` : ''}
         </div>
         <div class="zt-grid">
           <div><span>${isHi ? 'व्यास (Dia)' : 'Diameter'}:</span><b>Ø${lk.diameter ?? '—'} mm</b></div>
@@ -500,6 +505,7 @@
           <div><span>${isHi ? 'बहाव' : 'Flow'}:</span><b>${lr && lr.flowLps != null ? Math.abs(lr.flowLps).toFixed(2) + ' L/s' : '—'}</b></div>
           <div><span>${isHi ? 'वेग' : 'Velocity'}:</span><b>${lr && lr.velocity != null ? lr.velocity.toFixed(2) + ' m/s' : '—'}</b></div>
           <div><span>${isSewer ? 'd/D' : (isHi ? 'हेडलॉस' : 'Headloss')}:</span><b>${lr ? (isSewer ? (lr.depthRatio != null ? lr.depthRatio.toFixed(2) : '—') : (lr.headloss != null ? Math.abs(lr.headloss).toFixed(2) + ' m' : '—')) : '—'}</b></div>
+          ${surgeRow}
         </div>
         <div class="pt-foot">
           <span>${esc(spanLbl)}</span>

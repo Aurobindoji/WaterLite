@@ -1424,7 +1424,51 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(readmeTxt33.includes('3.1.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.1.0 with zero UPJN/CPHEEO/AMRUT terms');
   console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.1.0 README verified`);
 
-  console.log('\nAll 33 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search & Mid-Node Cleanup Tests PASSED!');
+  // Test 34: Network-Wide Surge & Water Hammer Design Consideration (Joukowsky Celerity, Class Upgrade, Surge Upsizing, Downsurge Vacuum & Tab 5 UI)
+  const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
+  const spDi7 = WaterDesign.getPipeSurgeSpec(200, 'DI K-7', 'DI K-7');
+  const spDi9 = WaterDesign.getPipeSurgeSpec(300, 'DI K-9', 'DI K-9');
+  assert(spHdpe6.waveSpeedMs > 200 && spHdpe6.waveSpeedMs < 320, `HDPE PN6 wave speed ~228 m/s (got ${spHdpe6.waveSpeedMs.toFixed(0)})`);
+  assert(spDi7.waveSpeedMs > 1000 && spDi7.waveSpeedMs < 1300, `DI K-7 wave speed ~1150 m/s (got ${spDi7.waveSpeedMs.toFixed(0)})`);
+  assert(spDi9.mopM >= 200 && spDi7.mopM >= 127 && spHdpe6.mopM >= 73, 'Standard MOP limits verified for HDPE PN6 / DI K-7 / DI K-9');
+
+  // Instantaneous vs Gradual closure Joukowsky attenuation
+  const evRapid = WaterDesign.evaluatePipeSurge({ id: 'SP1', label: 'P-MAIN', diameter: 200, length: 400, material: 'DI K-7' }, { velocity: 1.5 }, 50, 45, { valveCloseSec: 0 });
+  const evSlow = WaterDesign.evaluatePipeSurge({ id: 'SP1', label: 'P-MAIN', diameter: 200, length: 400, material: 'DI K-7' }, { velocity: 1.5 }, 50, 45, { valveCloseSec: 12 });
+  assert(evRapid.closureFactor === 1.0 && evRapid.surgeHeadM > 140 && evRapid.overMop, `Instantaneous 1.5 m/s DI K-7 hammer >140m exceeds 127.5m MOP (got +${evRapid.surgeHeadM}m, peak ${evRapid.maxTotalHeadM}m)`);
+  assert(evSlow.closureFactor < 0.6 && evSlow.surgeHeadM < evRapid.surgeHeadM * 0.6, 'Gradual 12s closure attenuates water hammer cleanly');
+
+  // Active Design Consideration: high-head + high-velocity DI main must auto-upgrade class (DI K-7 -> DI K-9) AND upsize diameter to tame severe surge!
+  const surgeNet = {
+    nodes: [
+      { id: 'R1', label: 'SRC-1', type: 'reservoir', x: 0, y: 0, elevation: 100, head: 168, demand: 0 },
+      { id: 'J1', label: 'J-1', type: 'junction', x: 400, y: 0, elevation: 100, demand: 32 },
+      { id: 'J2', label: 'J-2', type: 'junction', x: 800, y: 0, elevation: 100, demand: 16 },
+      { id: 'J3', label: 'J-3', type: 'junction', x: 400, y: 200, elevation: 100, demand: 2.5 }
+    ],
+    links: [
+      { id: 'L1', label: 'P-TRUNK-1', type: 'pipe', from: 'R1', to: 'J1', length: 400, diameter: 200, material: 'DI K-7', roughness: 140, status: 'open' },
+      { id: 'L2', label: 'P-TRUNK-2', type: 'pipe', from: 'J1', to: 'J2', length: 400, diameter: 200, material: 'DI K-7', roughness: 140, status: 'open' },
+      { id: 'L3', label: 'P-HDPE-3', type: 'pipe', from: 'J1', to: 'J3', length: 200, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' }
+    ]
+  };
+  const surgeDes = WaterDesign.runWaterDesign(surgeNet, Object.assign({}, State.defaultWaterCriteria(), {
+    peakFactor: 2.0, minPressureM: 19, maxPressureM: 75, considerSurge: true, valveCloseSec: 0, surgeSafetyLimitM: 160
+  }), null);
+  assert(surgeDes.ok && surgeDes.surgeReport && surgeDes.surgeReport.enabled, 'runWaterDesign returns network-wide surgeReport');
+  assert(surgeNet.links[0].pressureClass === 'DI K-9' && surgeNet.links[0].surge && surgeNet.links[0].surge.maxTotalHeadM > 0, `High-head DI trunk upgraded to DI K-9 (got ${surgeNet.links[0].pressureClass})`);
+  assert(surgeDes.surgeReport.upsizedForSurge >= 1 || surgeNet.links[0].diameter > 200, `Severe surge upsizes high-velocity DI trunk (dia=${surgeNet.links[0].diameter}mm, upsizedForSurge=${surgeDes.surgeReport.upsizedForSurge})`);
+  assert(surgeNet.links[2].pressureClass && /^HDPE PN(8|10|12\.5|16)$/.test(surgeNet.links[2].pressureClass), `High-head HDPE branch upgraded above PN6 (got ${surgeNet.links[2].pressureClass})`);
+  assert(surgeDes.checks.some((c) => c.key === 'networkSurge'), 'Checklist includes Network Water Hammer check');
+
+  // Verify bilingual HI/EN diagnosis advice for high_surge & vacuum_risk
+  const advSurgeHi = Layout.describeProblemAdvice({ kind: 'high_surge', label: 'P-TRUNK-1', pipeClass: 'DI K-9', surgeHeadM: 92, maxTotalHeadM: 152, allowableMopM: 204 }, 'hi', false);
+  const advVacEn = Layout.describeProblemAdvice({ kind: 'vacuum_risk', label: 'P-TRUNK-1', pipeClass: 'DI K-9', surgeHeadM: 92, minTransientHeadM: -8.2 }, 'en', false);
+  assert(advSurgeHi.title && advSurgeHi.problemText && advSurgeHi.fixText, 'Hindi high_surge advice verified');
+  assert(advVacEn.title && advVacEn.problemText && advVacEn.fixText, 'English vacuum_risk advice verified');
+  console.log(`  [PASS] Test 34: Network-Wide Surge & Water Hammer Design (HDPE=${Math.round(spHdpe6.waveSpeedMs)}m/s, DI=${Math.round(spDi7.waveSpeedMs)}m/s, Trunk Ø${surgeNet.links[0].diameter}mm ${surgeNet.links[0].pressureClass}, Branch ${surgeNet.links[2].pressureClass}, Peak=${surgeDes.surgeReport.maxTotalHeadM}m)`);
+
+  console.log('\nAll 34 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup & Surge/Hammer Design Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -1131,6 +1131,36 @@
       };
     }
 
+    if (kind === 'high_surge' || kind === 'vacuum_risk') {
+      const sH = Number.isFinite(Number(p.surgeHeadM)) ? `+${Number(p.surgeHeadM).toFixed(1)} m` : '';
+      const pkH = Number.isFinite(Number(p.maxTotalHeadM)) ? `${Number(p.maxTotalHeadM).toFixed(1)} m` : '';
+      const mnH = Number.isFinite(Number(p.minTransientHeadM)) ? `${Number(p.minTransientHeadM).toFixed(1)} m` : '';
+      const mop = Number.isFinite(Number(p.allowableMopM)) ? `${Number(p.allowableMopM).toFixed(1)} m` : '';
+      const cls = p.pipeClass || '';
+      const isVac = kind === 'vacuum_risk';
+      return {
+        severity: p.overMop || isVac ? 'error' : 'warn',
+        badge: isVac ? 'vacuum_risk' : 'water_hammer',
+        title: isHi
+          ? (isVac ? `वैक्यूम / नेगेटिव सर्ज जोखिम (${lbl}: ${mnH})` : `वाटर हैमर / सर्ज प्रेशर (${lbl}: ${pkH})`)
+          : (isVac ? `Vacuum / Downsurge Risk (${lbl}: ${mnH})` : `Water Hammer / Surge (${lbl}: ${pkH})`),
+        problemText: isHi
+          ? (isVac
+              ? `पाइप ${lbl} (${cls}) में अचानक पंप बंद होने / तेज़ वाल्व क्लोज़र से नेगेटिव सर्ज ${mnH} तक गिर सकता है (< -5 m), जिससे वैक्यूम व कॉलम सेपरेशन का खतरा है (सर्ज ${sH})।`
+              : `पाइप ${lbl} (${cls}) पर संचालन दाब + वाटर हैमर (${sH}) मिलाकर अधिकतम सर्ज हेड ${pkH} पहुँच रहा है (क्लास सीमा MOP: ${mop})।`)
+          : (isVac
+              ? `Pipe ${lbl} (${cls}) experiences a negative downsurge to ${mnH} (< -5 m) on pump trip / rapid closure, risking vacuum & column separation (hammer ${sH}).`
+              : `Pipe ${lbl} (${cls}) reaches ${pkH} peak transient head (operating + ${sH} water hammer vs class MOP ${mop}).`),
+        fixText: isHi
+          ? (isVac
+              ? `इस पाइप का व्यास बढ़ाकर वेग कम करें, उच्च बिंदु पर Double-Acting Air-Vacuum Valve लगाएँ, और पंप पर Air Vessel / Slow-Closing NRV उपयोग करें।`
+              : `पाइप का व्यास बढ़ाकर वेग (v) घटाएँ, उच्च प्रेशर क्लास (${cls.includes('HDPE') ? 'HDPE PN10/PN12.5' : 'DI K-9'}) चुनें, या वाल्व क्लोज़र समय बढ़ाएँ / Surge Anticipation Valve (SAV) लगाएँ।`)
+          : (isVac
+              ? `Upsize the pipe to reduce flow velocity, install Double-Acting Air-Vacuum Valves at high points, and use an Air Vessel / Slow-Closing NRV at pumps.`
+              : `Upsize the pipe to cut velocity (ΔH = a·v/g), upgrade pressure class (${cls.includes('HDPE') ? 'HDPE PN10/PN12.5' : 'DI K-9'}), slow valve closure time, or add a Surge Anticipation Valve (SAV).`)
+      };
+    }
+
     if (kind === 'low_pressure') {
       const pVal = Number.isFinite(Number(p.pressure)) ? `${Number(p.pressure).toFixed(2)} m` : '';
       const minP = Number.isFinite(Number(p.minPressureM)) ? `${Number(p.minPressureM)} m` : '19 m';
