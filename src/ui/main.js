@@ -472,7 +472,7 @@
           const hasExistingContent = Boolean(net && ((net.nodes && net.nodes.length) || (net.links && net.links.length) || (net.roads && net.roads.length)));
           const existingGeo = (hasExistingContent && net.georef && net.georef.enabled && net.georef.locked) ? net.georef : null;
           const parseFn = root.WL.Kml.parseKMLAsync || root.WL.Kml.parseKML;
-          const parsed = await parseFn(isKmz ? new Uint8Array(r.result) : String(r.result || ''), existingGeo);
+          const parsed = await parseFn(isKmz ? new Uint8Array(r.result) : String(r.result || ''), existingGeo, { fileName: f.name });
           if (!parsed || !parsed.ok) {
             root.WL.UI.toast((parsed && parsed.error) || (S().lang === 'hi' ? 'KML/KMZ में कोई वैध डेटा नहीं मिला।' : 'No valid KML/KMZ placemarks found.'));
             return;
@@ -485,6 +485,7 @@
           net.spots = Array.isArray(net.spots) ? net.spots : [];
           net.barriers = Array.isArray(net.barriers) ? net.barriers : [];
           net.nodes = Array.isArray(net.nodes) ? net.nodes : [];
+          net.kmlLayers = Array.isArray(net.kmlLayers) ? net.kmlLayers : [];
           net.georef = parsed.geo;
           net.roads.push(...parsed.roads);
           net.boundaries.push(...parsed.boundaries);
@@ -493,9 +494,11 @@
           net.spots.push(...parsed.spots);
           net.barriers.push(...parsed.barriers);
           parsed.sources.forEach((s) => net.nodes.push(s));
+          if (Array.isArray(parsed.kmlLayers) && parsed.kmlLayers.length) net.kmlLayers.push(...parsed.kmlLayers);
           parsed.wardsPoly.forEach((wp) => S().population.wards.push({ no: S().population.wards.length + 1, name: wp.name, character: 'medium', pop: wp.pop, pctCovered: 100, households: Math.round(wp.pop / 5), areaHa: 60 }));
           if (!S().zoning) S().viewMode = 'layout';
           fullRefresh(true);
+          if (root.WL.Canvas && root.WL.Canvas.renderKmlLayersPanel) root.WL.Canvas.renderKmlLayersPanel(true);
           const parts = [];
           if (parsed.roads.length) parts.push(`${parsed.roads.length} सड़के/पाइप`);
           if (parsed.zonePolys && parsed.zonePolys.length) parts.push(`${parsed.zonePolys.length} ज़ोन`);

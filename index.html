@@ -212,6 +212,17 @@
           <div class="ref-pip-foot" id="refPipFoot"></div>
         </div>
         <button type="button" id="refPipRestoreBtn" class="ref-pip-restore hidden" title="Show Original PDF/DXF Live Window">🔍 मूल PDF/DXF</button>
+        <!-- Compact Collapsible KML / KMZ Layers Panel (visible only when KML/KMZ layers are loaded) -->
+        <div id="kmlLayerPanel" class="kml-layer-panel hidden" aria-label="KML/KMZ Layers">
+          <div class="kl-head">
+            <span class="kl-title" id="kmlLayerTitle">🌍 KML लेयर्स</span>
+            <button type="button" id="kmlShowAllBtn" class="ref-pip-btn" title="सभी दिखाएँ">सभी</button>
+            <button type="button" id="kmlHideAllBtn" class="ref-pip-btn" title="सभी छिपाएँ">कोई नहीं</button>
+            <button type="button" id="kmlPanelMinBtn" class="ref-pip-btn" title="छिपाएँ">✕</button>
+          </div>
+          <div id="kmlLayerBody" class="kl-body"></div>
+        </div>
+        <button type="button" id="kmlLayerRestoreBtn" class="kml-layer-restore hidden" title="KML लेयर्स दिखाएँ">🌍 KML लेयर्स</button>
         <div id="canvasLegend" class="canvas-legend"></div>
         <div id="canvasCoords" class="canvas-coords">X: 0.0, Y: 0.0 • 100%</div>
       </div>

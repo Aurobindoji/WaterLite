@@ -417,12 +417,39 @@
       return zNameColor.get(k);
     };
 
-    (net.boundaries || []).forEach((b) => drawPolyShape(b, '#475569', 'rgba(71,85,105,0.08)', b.name, ''));
+    // Build O(1) KML/KMZ layer & item visibility sets (instant 60 FPS toggling!)
+    const hiddenKmlLayers = new Set();
+    const hiddenKmlItems = new Set();
+    if (Array.isArray(net.kmlLayers) && net.kmlLayers.length) {
+      for (let i = 0; i < net.kmlLayers.length; i++) {
+        const ly = net.kmlLayers[i];
+        if (!ly) continue;
+        if (ly.visible === false) hiddenKmlLayers.add(ly.id);
+        const its = ly.items || [];
+        for (let k = 0; k < its.length; k++) {
+          if (its[k] && its[k].visible === false) hiddenKmlItems.add(its[k].id);
+        }
+      }
+    }
+    const kmlShown = (obj) => {
+      if (!obj) return false;
+      if (obj.kmlLayerId && hiddenKmlLayers.has(obj.kmlLayerId)) return false;
+      if (obj.kmlItemId && hiddenKmlItems.has(obj.kmlItemId)) return false;
+      return true;
+    };
+
+    (net.boundaries || []).forEach((b) => {
+      if (!kmlShown(b)) return;
+      const col = b.color || '#475569';
+      drawPolyShape(b, col, hexAlpha(col, polyFillAlpha * 0.5), b.name, '');
+    });
     (net.wardsPoly || []).forEach((wp) => {
+      if (!kmlShown(wp)) return;
       const col = resolvePolyColor(wp, '#16a34a');
       drawPolyShape(wp, col, hexAlpha(col, polyFillAlpha * 0.75), `${wp.name}${wp.pop ? ` (${wp.pop.toLocaleString()})` : ''}`, `w:${(wp.name || '').toLowerCase()}`);
     });
     (net.zonePolys || []).forEach((zp) => {
+      if (!kmlShown(zp)) return;
       const col = resolvePolyColor(zp, '#0284c7');
       const nm = zp.name || 'Zone Loop';
       drawPolyShape(zp, col, hexAlpha(col, polyFillAlpha), nm, `z:${nm.trim().toLowerCase()}`);
@@ -468,6 +495,7 @@
 
     // 3. Drawn Road Centrelines
     (net.roads || []).forEach((rd) => {
+      if (!kmlShown(rd)) return;
       const pts = rd.points || [];
       if (pts.length < 2) return;
       c.beginPath();
@@ -475,12 +503,13 @@
         const s = w2s(pts[i].x, pts[i].y);
         if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
       }
-      c.strokeStyle = '#94a3b8'; c.lineWidth = 5; c.lineCap = 'round';
-      c.setLineDash([6, 4]); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = rd.color || '#94a3b8'; c.lineWidth = rd.color ? 3.2 : 5; c.lineCap = 'round';
+      c.setLineDash(rd.color ? [] : [6, 4]); c.stroke(); c.setLineDash([]);
     });
 
     // 4. Barriers, Crossings & Near-Gap Red Warnings
     (net.barriers || []).forEach((brObj) => {
+      if (!kmlShown(brObj)) return;
       const pts = brObj.points || [];
       if (pts.length < 2) return;
       const isSel = st.selected && st.selected.kind === 'barrier' && st.selected.id === brObj.id;
@@ -716,6 +745,7 @@
     const nodeBoxOverlaps = (x1, y1, w, h) => placedNodeBoxes.some((b) => !(x1 + w < b[0] || x1 > b[2] || y1 + h < b[1] || y1 > b[3]));
     for (let i = 0; i < vis.nodes.length; i++) {
       const n = vis.nodes[i];
+      if (!kmlShown(n)) continue;
       const isSel = (st.selected && st.selected.kind === 'node' && st.selected.id === n.id) || st.multiSelected.has(n.id);
       if (n.type === 'junction' && hideJunctionDots && !isSel) continue;
       const p = w2s(n.x, n.y);
@@ -820,6 +850,7 @@
     const spots = net.spots || [];
     for (let i = 0; i < spots.length; i++) {
       const sp = spots[i];
+      if (!kmlShown(sp)) continue;
       const p = w2s(sp.x, sp.y);
       const isSel = st.selected && st.selected.kind === 'spot' && st.selected.id === sp.id;
       if (isSel) {

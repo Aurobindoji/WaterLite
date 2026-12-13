@@ -19,6 +19,8 @@
   const spatialIdx = new root.WL.Spatial.SpatialViewportIndex(250);
   let canvas, ctx, stageEl, legendEl, coordsEl, hintEl, zoneTipEl, pinTipEl, selBarEl;
   let searchBoxEl, searchInputEl, searchDropEl, searchClearEl, searchKbdEl, activePinChipEl;
+  let kmlPanelEl, kmlTitleEl, kmlBodyEl, kmlShowAllBtn, kmlHideAllBtn, kmlMinBtn, kmlRestoreBtn;
+  let kmlPanelMinimized = false, lastKmlPanelKey = '';
   let pipWrapEl, pipCanvas, pipCtx, pipTitleEl, pipModeEl, pipFootEl, pipZoomBtn, pipSizeBtn, pipCloseBtn, pipRestoreBtn;
   let pipRafId = 0, lastPipTitle = '', lastPipMode = '', lastPipFoot = '';
   let sceneCanvas = null, sceneCtx = null;
@@ -129,17 +131,26 @@
     if (!canvas || !stageEl) return;
     const net = S().network;
     const pts = [];
+    const allPts = [];
     if (net) {
-      (net.nodes || []).forEach((n) => pts.push({ x: n.x, y: n.y }));
-      (net.roads || []).forEach((r) => (r.points || []).forEach((p) => pts.push(p)));
-      (net.boundaries || []).forEach((b) => (b.points || []).forEach((p) => pts.push(p)));
-      (net.wardsPoly || []).forEach((w) => (w.points || []).forEach((p) => pts.push(p)));
-      (net.zonePolys || []).forEach((z) => (z.points || []).forEach((p) => pts.push(p)));
-      (net.barriers || []).forEach((b) => (b.points || []).forEach((p) => pts.push(p)));
-      (net.spots || []).forEach((s) => pts.push({ x: s.x, y: s.y }));
-      (net.tubewells || []).forEach((t) => pts.push({ x: t.x, y: t.y }));
+      const hiddenLy = new Set();
+      const hiddenIt = new Set();
+      (net.kmlLayers || []).forEach((ly) => {
+        if (ly.visible === false) hiddenLy.add(ly.id);
+        (ly.items || []).forEach((it) => { if (it.visible === false) hiddenIt.add(it.id); });
+      });
+      const shown = (o) => (!o || (!o.kmlLayerId || !hiddenLy.has(o.kmlLayerId)) && (!o.kmlItemId || !hiddenIt.has(o.kmlItemId)));
+      const addPt = (p, vis) => { allPts.push(p); if (vis) pts.push(p); };
+      (net.nodes || []).forEach((n) => addPt({ x: n.x, y: n.y }, shown(n)));
+      (net.roads || []).forEach((r) => { const v = shown(r); (r.points || []).forEach((p) => addPt(p, v)); });
+      (net.boundaries || []).forEach((b) => { const v = shown(b); (b.points || []).forEach((p) => addPt(p, v)); });
+      (net.wardsPoly || []).forEach((w) => { const v = shown(w); (w.points || []).forEach((p) => addPt(p, v)); });
+      (net.zonePolys || []).forEach((z) => { const v = shown(z); (z.points || []).forEach((p) => addPt(p, v)); });
+      (net.barriers || []).forEach((b) => { const v = shown(b); (b.points || []).forEach((p) => addPt(p, v)); });
+      (net.spots || []).forEach((s) => addPt({ x: s.x, y: s.y }, shown(s)));
+      (net.tubewells || []).forEach((t) => addPt({ x: t.x, y: t.y }, true));
     }
-    Vp().fitPoints(pts, stageEl.clientWidth || 800, stageEl.clientHeight || 500);
+    Vp().fitPoints(pts.length ? pts : allPts, stageEl.clientWidth || 800, stageEl.clientHeight || 500);
     updateCoordsReadout();
     render();
   }
@@ -571,6 +582,7 @@
       if (!lk) { clearActivePin(); return; }
     }
     updateActivePinChip();
+    renderKmlLayersPanel();
   }
 
   function syncSearchLocale() {
@@ -583,6 +595,7 @@
         : (isSewer ? 'Find manhole / conduit (Ctrl+F)…' : 'Find junction / pipe (Ctrl+F)…');
     }
     updateActivePinChip();
+    renderKmlLayersPanel();
   }
 
   function closeSearchDropdown() {
@@ -665,6 +678,145 @@
     if (searchClearEl) searchClearEl.classList.remove('hidden');
     closeSearchDropdown();
     focusFeature(m.kind, m.id);
+  }
+
+  function zoomToBounds(b) {
+    if (!b || !stageEl || !Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) return;
+    const pts = [
+      { x: b.minX, y: b.minY },
+      { x: b.maxX, y: b.maxY }
+    ];
+    Vp().fitPoints(pts, stageEl.clientWidth || 800, stageEl.clientHeight || 500);
+    updateCoordsReadout();
+    render();
+  }
+
+  function deleteKmlLayer(layerId) {
+    const net = S().network;
+    if (!net || !layerId) return;
+    root.WL.State.snapshotNetwork();
+    const keep = (arr) => Array.isArray(arr) ? arr.filter((x) => x.kmlLayerId !== layerId) : arr;
+    net.zonePolys = keep(net.zonePolys);
+    net.wardsPoly = keep(net.wardsPoly);
+    net.boundaries = keep(net.boundaries);
+    net.roads = keep(net.roads);
+    net.barriers = keep(net.barriers);
+    net.spots = keep(net.spots);
+    net.nodes = keep(net.nodes);
+    net.kmlLayers = (net.kmlLayers || []).filter((l) => l.id !== layerId);
+    markSpatialDirty();
+    renderKmlLayersPanel();
+    render();
+    root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+  }
+
+  function renderKmlLayersPanel(forceOpen) {
+    if (!kmlPanelEl || !kmlBodyEl) return;
+    const st = S();
+    const layers = (st.network && Array.isArray(st.network.kmlLayers)) ? st.network.kmlLayers : [];
+    if (forceOpen === true) kmlPanelMinimized = false;
+    const isHi = st.lang !== 'en';
+    const pipActive = Boolean(st.underlay && st.underlay.pipVisible !== false);
+    const panelKey = !layers.length
+      ? 'EMPTY'
+      : `${st.lang}|${pipActive ? 1 : 0}|${kmlPanelMinimized ? 1 : 0}|` + layers.map((ly) =>
+          `${ly.id}:${ly.visible !== false ? 1 : 0}:${ly.expanded !== false ? 1 : 0}:` +
+          (ly.items || []).map((it) => (it.visible !== false ? '1' : '0')).join('')
+        ).join(';');
+    if (forceOpen !== true && panelKey === lastKmlPanelKey) return;
+    lastKmlPanelKey = panelKey;
+
+    if (!layers.length) {
+      kmlPanelEl.classList.add('hidden');
+      if (kmlRestoreBtn) kmlRestoreBtn.classList.add('hidden');
+      kmlBodyEl.innerHTML = '';
+      return;
+    }
+    kmlPanelEl.classList.toggle('below-pip', pipActive);
+    if (kmlRestoreBtn) kmlRestoreBtn.classList.toggle('below-pip', pipActive);
+
+    const visCnt = layers.filter((l) => l.visible !== false).length;
+    if (kmlPanelMinimized) {
+      kmlPanelEl.classList.add('hidden');
+      if (kmlRestoreBtn) {
+        kmlRestoreBtn.textContent = isHi ? `🌍 KML लेयर्स (${visCnt}/${layers.length})` : `🌍 KML Layers (${visCnt}/${layers.length})`;
+        kmlRestoreBtn.classList.remove('hidden');
+      }
+      return;
+    }
+    if (kmlRestoreBtn) kmlRestoreBtn.classList.add('hidden');
+    kmlPanelEl.classList.remove('hidden');
+    if (kmlTitleEl) kmlTitleEl.textContent = isHi ? `🌍 KML लेयर्स (${visCnt}/${layers.length})` : `🌍 KML Layers (${visCnt}/${layers.length})`;
+    if (kmlShowAllBtn) kmlShowAllBtn.textContent = isHi ? 'सभी' : 'All';
+    if (kmlHideAllBtn) kmlHideAllBtn.textContent = isHi ? 'कोई नहीं' : 'None';
+
+    const esc = Sp().escHtml;
+    const kindIcon = (k) => k === 'polygon' ? '⬠' : k === 'line' ? '〰' : '📍';
+    kmlBodyEl.innerHTML = layers.map((ly, li) => {
+      const items = ly.items || [];
+      const hasMultiItems = items.length > 1;
+      const exp = ly.expanded !== false;
+      const itemsHtml = (hasMultiItems && exp)
+        ? `<div class="kl-items">${items.map((it, ii) => `
+            <div class="kl-item">
+              <input type="checkbox" data-kltogitem="${li}:${ii}" ${it.visible !== false && ly.visible !== false ? 'checked' : ''} />
+              <span class="kl-dot" style="background:${esc(it.color || ly.color || '#0284c7')}"></span>
+              <span class="kl-item-name" data-klzoomitem="${li}:${ii}" title="${esc(it.name)}">${kindIcon(it.kind)} ${esc(it.name)}</span>
+              <button type="button" class="kl-act" data-klzoomitem="${li}:${ii}" title="${isHi ? 'ज़ूम' : 'Zoom'}">⤢</button>
+            </div>`).join('')}</div>`
+        : '';
+      return `<div class="kl-group">
+        <div class="kl-row">
+          ${hasMultiItems ? `<button type="button" class="kl-exp" data-klexp="${li}">${exp ? '▾' : '▸'}</button>` : '<span style="width:14px;flex-shrink:0"></span>'}
+          <input type="checkbox" data-kltog="${li}" ${ly.visible !== false ? 'checked' : ''} />
+          <span class="kl-dot" style="background:${esc(ly.color || '#0284c7')}"></span>
+          <span class="kl-name" data-klzoom="${li}" title="${esc(ly.parentPath ? `${ly.parentPath} / ${ly.name}` : ly.name)}">${esc(ly.name)}</span>
+          <span class="kl-cnt">(${items.length || ly.count})</span>
+          <button type="button" class="kl-act" data-klzoom="${li}" title="${isHi ? 'ज़ूम करें' : 'Zoom to layer'}">⤢</button>
+          <button type="button" class="kl-act" data-kldel="${li}" title="${isHi ? 'लेयर हटाएँ' : 'Remove layer'}">🗑</button>
+        </div>
+        ${itemsHtml}
+      </div>`;
+    }).join('');
+
+    kmlBodyEl.querySelectorAll('[data-klexp]').forEach((b) => b.addEventListener('click', () => {
+      const ly = layers[Number(b.getAttribute('data-klexp'))];
+      if (!ly) return;
+      ly.expanded = ly.expanded === false;
+      renderKmlLayersPanel();
+    }));
+    kmlBodyEl.querySelectorAll('[data-kltog]').forEach((chk) => chk.addEventListener('change', () => {
+      const ly = layers[Number(chk.getAttribute('data-kltog'))];
+      if (!ly) return;
+      ly.visible = chk.checked;
+      (ly.items || []).forEach((it) => { it.visible = chk.checked; });
+      renderKmlLayersPanel();
+      render();
+    }));
+    kmlBodyEl.querySelectorAll('[data-kltogitem]').forEach((chk) => chk.addEventListener('change', () => {
+      const [li, ii] = chk.getAttribute('data-kltogitem').split(':').map(Number);
+      const ly = layers[li];
+      const it = ly && ly.items && ly.items[ii];
+      if (!it) return;
+      it.visible = chk.checked;
+      if (chk.checked) ly.visible = true;
+      else if (ly.items.every((x) => x.visible === false)) ly.visible = false;
+      renderKmlLayersPanel();
+      render();
+    }));
+    kmlBodyEl.querySelectorAll('[data-klzoom]').forEach((el) => el.addEventListener('click', () => {
+      const ly = layers[Number(el.getAttribute('data-klzoom'))];
+      if (ly && ly.bounds) zoomToBounds(ly.bounds);
+    }));
+    kmlBodyEl.querySelectorAll('[data-klzoomitem]').forEach((el) => el.addEventListener('click', () => {
+      const [li, ii] = el.getAttribute('data-klzoomitem').split(':').map(Number);
+      const it = layers[li] && layers[li].items && layers[li].items[ii];
+      if (it && it.bounds) zoomToBounds(it.bounds);
+    }));
+    kmlBodyEl.querySelectorAll('[data-kldel]').forEach((btn) => btn.addEventListener('click', () => {
+      const ly = layers[Number(btn.getAttribute('data-kldel'))];
+      if (ly) deleteKmlLayer(ly.id);
+    }));
   }
 
   function openCanvasSearch() {
@@ -1210,6 +1362,7 @@
     updateSelectionBar();
     updateCoordsReadout();
     updateRefPip(w, h);
+    renderKmlLayersPanel();
     ensureAntsLoop();
   }
 
@@ -1632,6 +1785,43 @@
     searchClearEl = document.getElementById('canvasSearchClearBtn');
     searchKbdEl = document.getElementById('canvasSearchKbd');
     activePinChipEl = document.getElementById('activePinChip');
+    kmlPanelEl = document.getElementById('kmlLayerPanel');
+    kmlTitleEl = document.getElementById('kmlLayerTitle');
+    kmlBodyEl = document.getElementById('kmlLayerBody');
+    kmlShowAllBtn = document.getElementById('kmlShowAllBtn');
+    kmlHideAllBtn = document.getElementById('kmlHideAllBtn');
+    kmlMinBtn = document.getElementById('kmlPanelMinBtn');
+    kmlRestoreBtn = document.getElementById('kmlLayerRestoreBtn');
+    if (kmlPanelEl) {
+      ['mousedown', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((ev) => {
+        kmlPanelEl.addEventListener(ev, (e) => e.stopPropagation());
+      });
+    }
+    if (kmlRestoreBtn) {
+      kmlRestoreBtn.addEventListener('mousedown', (e) => e.stopPropagation());
+      kmlRestoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        kmlPanelMinimized = false;
+        renderKmlLayersPanel();
+      });
+    }
+    if (kmlMinBtn) kmlMinBtn.addEventListener('click', () => { kmlPanelMinimized = true; renderKmlLayersPanel(); });
+    if (kmlShowAllBtn) kmlShowAllBtn.addEventListener('click', () => {
+      ((S().network && S().network.kmlLayers) || []).forEach((ly) => {
+        ly.visible = true;
+        (ly.items || []).forEach((it) => { it.visible = true; });
+      });
+      renderKmlLayersPanel();
+      render();
+    });
+    if (kmlHideAllBtn) kmlHideAllBtn.addEventListener('click', () => {
+      ((S().network && S().network.kmlLayers) || []).forEach((ly) => {
+        ly.visible = false;
+        (ly.items || []).forEach((it) => { it.visible = false; });
+      });
+      renderKmlLayersPanel();
+      render();
+    });
     if (searchBoxEl) {
       ['mousedown', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((ev) => {
         searchBoxEl.addEventListener(ev, (e) => e.stopPropagation());
@@ -1851,6 +2041,8 @@
       markSpatialDirty();
       clearMultiSelection();
       clearActivePin();
+      kmlPanelMinimized = false;
+      lastKmlPanelKey = '';
       if (searchInputEl) searchInputEl.value = '';
       if (searchClearEl) searchClearEl.classList.add('hidden');
       closeSearchDropdown();
@@ -2015,6 +2207,8 @@
       const overFloatingUi = Boolean(tgtNode && (
         (pipWrapEl && !pipWrapEl.classList.contains('hidden') && pipWrapEl.contains(tgtNode)) ||
         (pipRestoreBtn && !pipRestoreBtn.classList.contains('hidden') && pipRestoreBtn.contains(tgtNode)) ||
+        (kmlPanelEl && !kmlPanelEl.classList.contains('hidden') && kmlPanelEl.contains(tgtNode)) ||
+        (kmlRestoreBtn && !kmlRestoreBtn.classList.contains('hidden') && kmlRestoreBtn.contains(tgtNode)) ||
         (selBarEl && !selBarEl.classList.contains('hidden') && selBarEl.contains(tgtNode)) ||
         (gaBarEl && !gaBarEl.classList.contains('hidden') && gaBarEl.contains(tgtNode)) ||
         (searchBoxEl && searchBoxEl.contains(tgtNode))
@@ -2499,6 +2693,7 @@
     clearActivePin,
     openCanvasSearch,
     syncSearchLocale,
+    renderKmlLayersPanel,
     finishPendingShape,
     clearMultiSelection,
     deleteMultiSelection,

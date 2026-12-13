@@ -1521,7 +1521,62 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(kmlTw.includes('ESR Campus') && kmlTw.includes('Rising Main'), 'KML export includes Tubewell & Rising Main placemarks');
   console.log(`  [PASS] Test 35: Existing 500 KL ESR Command Cap (${capPlan.zoneCount} OZ, Ex=${exOz.demandMld} MLD) + Auto-TWs (${twPlace.campusTw} Campus + ${twPlace.remoteTw} @~200m, RM=${twPlace.totalRmLengthM}m) + DXF/KML verified`);
 
-  console.log('\nAll 35 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer & Existing ESR/Auto-TW Tests PASSED!');
+  // Test 36: KML/KMZ Folder Layer Parsing, MultiGeometry Grouping, Feature Tagging & Collapsible Layer Checklist UI
+  const sampleMultiKml = `<?xml version="1.0" encoding="UTF-8"?>
+  <kml xmlns="http://www.opengis.net/kml/2.2">
+    <Document>
+      <name>Town Master Map</name>
+      <Folder>
+        <name>Zones</name>
+        <Placemark>
+          <name>Zone A</name>
+          <Style><LineStyle><color>ff0066ff</color></LineStyle></Style>
+          <MultiGeometry>
+            <Polygon><outerBoundaryIs><LinearRing><coordinates>80.9000,26.8000,0 80.9100,26.8000,0 80.9100,26.8100,0 80.9000,26.8100,0 80.9000,26.8000,0</coordinates></LinearRing></outerBoundaryIs></Polygon>
+            <Polygon><outerBoundaryIs><LinearRing><coordinates>80.9120,26.8000,0 80.9180,26.8000,0 80.9180,26.8060,0 80.9120,26.8060,0 80.9120,26.8000,0</coordinates></LinearRing></outerBoundaryIs></Polygon>
+          </MultiGeometry>
+        </Placemark>
+        <Placemark>
+          <name>Zone B</name>
+          <Style><LineStyle><color>ff22aa00</color></LineStyle></Style>
+          <Polygon><outerBoundaryIs><LinearRing><coordinates>80.9000,26.8120,0 80.9150,26.8120,0 80.9150,26.8200,0 80.9000,26.8200,0 80.9000,26.8120,0</coordinates></LinearRing></outerBoundaryIs></Polygon>
+        </Placemark>
+      </Folder>
+      <Folder>
+        <name>Roads</name>
+        <Placemark>
+          <name>Main Road</name>
+          <LineString><coordinates>80.9010,26.8020,0 80.9140,26.8020,0 80.9140,26.8180,0</coordinates></LineString>
+        </Placemark>
+      </Folder>
+      <Folder>
+        <name>OHT Sites</name>
+        <Placemark>
+          <name>OHT-1</name>
+          <Point><coordinates>80.9050,26.8050,104.5</coordinates></Point>
+        </Placemark>
+      </Folder>
+    </Document>
+  </kml>`;
+  const parsedKml36 = Kml.parseKML(sampleMultiKml, null, { fileName: 'test_layers.kml' });
+  assert(parsedKml36 && Array.isArray(parsedKml36.kmlLayers) && parsedKml36.kmlLayers.length === 3, `Expected 3 KML folder layers (got ${parsedKml36 && parsedKml36.kmlLayers && parsedKml36.kmlLayers.length})`);
+  assert(parsedKml36.kmlLayers.map((l) => l.name).join(',') === 'Zones,Roads,OHT Sites', `Exact KML folder names preserved (got ${parsedKml36.kmlLayers.map((l) => l.name).join(',')})`);
+  const zLayer36 = parsedKml36.kmlLayers[0];
+  assert(zLayer36.items.length === 2 && zLayer36.items[0].name === 'Zone A' && zLayer36.items[0].parts === 2, 'MultiGeometry Zone A grouped under 1 item with parts=2');
+  assert(zLayer36.bounds && Number.isFinite(zLayer36.bounds.minX) && zLayer36.bounds.maxX > zLayer36.bounds.minX, 'Layer bounds computed cleanly for Zoom-to-Layer');
+  assert(parsedKml36.zonePolys.length === 3 && parsedKml36.zonePolys.every((z) => z.kmlLayerId === zLayer36.id && z.kmlItemId), 'All zone polygons tagged with kmlLayerId & kmlItemId');
+  assert(parsedKml36.roads.length === 1 && parsedKml36.roads[0].kmlLayerId === parsedKml36.kmlLayers[1].id, 'Road polyline tagged with Roads layer ID');
+  assert(parsedKml36.sources.length === 1 && parsedKml36.sources[0].kmlLayerId === parsedKml36.kmlLayers[2].id, 'OHT point tagged with OHT Sites layer ID');
+
+  const idxHtml36 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const ceSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  const renSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'renderer.js'), 'utf8');
+  assert(idxHtml36.includes('id="kmlLayerPanel"') && idxHtml36.includes('id="kmlLayerRestoreBtn"'), 'index.html includes collapsible #kmlLayerPanel & restore pill');
+  assert(ceSrc36.includes('renderKmlLayersPanel') && ceSrc36.includes('lastKmlPanelKey') && ceSrc36.includes('deleteKmlLayer'), 'canvas_engine.js wires memoized KML layer checklist panel & delete/zoom controls');
+  assert(renSrc36.includes('hiddenKmlLayers') && renSrc36.includes('hiddenKmlItems') && renSrc36.includes('kmlShown'), 'renderer.js filters all KML geometry by folder/item visibility in O(1)');
+  console.log(`  [PASS] Test 36: KML/KMZ Folder Layer Parser (3 folders, MultiGeometry 2-part grouping, bounds & feature tags) + Collapsible Layer Panel verified`);
+
+  console.log('\nAll 36 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW & KML Layer Panel Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -347,18 +347,57 @@
     const o = opts || {};
     const text = String(xmlText || '').replace(/<!--[\s\S]*?-->/g, '');
     const styleColors = extractKmlStyleColors(text);
+    const cleanTagText = (raw) => String(raw || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '').trim();
+    const fallbackDocName = String(o.fileName || '').replace(/\.(kml|kmz)$/i, '').trim() || 'KML Layers';
+
+    // Walk <Document> / <Folder> container hierarchy so every Placemark keeps its exact Google Earth layer path!
     const placemarks = [];
-    const pmRe = /<Placemark\b[^>]*>([\s\S]*?)<\/Placemark>/gi;
+    const stack = [];
+    let folderSeq = 0;
+    let pmSeq = 0;
+    const tokRe = /<(Document|Folder)\b[^>]*>|<\/(Document|Folder)>|<Placemark\b[^>]*>([\s\S]*?)<\/Placemark>/gi;
     let m;
-    while ((m = pmRe.exec(text)) !== null) {
-      const body = m[1];
-      const nameM = body.match(/<name>([\s\S]*?)<\/name>/i);
-      const name = nameM ? nameM[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
-      const descM = body.match(/<description>([\s\S]*?)<\/description>/i);
-      const desc = descM ? descM[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
+    while ((m = tokRe.exec(text)) !== null) {
+      if (m[1]) {
+        const tag = m[1].toLowerCase();
+        const afterPos = tokRe.lastIndex;
+        // Peek ahead only up to the next nested container / Placemark to read this container's own <name>
+        const rest = text.slice(afterPos, afterPos + 1200);
+        const stopIdx = rest.search(/<(?:Folder|Document|Placemark)\b|<\/(?:Folder|Document)>/i);
+        const headSlice = stopIdx >= 0 ? rest.slice(0, stopIdx) : rest;
+        const nmM = headSlice.match(/<name\b[^>]*>([\s\S]*?)<\/name>/i);
+        const cname = nmM ? cleanTagText(nmM[1]) : '';
+        stack.push({
+          tag,
+          name: cname || (tag === 'folder' ? `Folder ${++folderSeq}` : fallbackDocName)
+        });
+        continue;
+      }
+      if (m[2]) {
+        const closeTag = m[2].toLowerCase();
+        for (let k = stack.length - 1; k >= 0; k--) {
+          if (stack[k].tag === closeTag) { stack.splice(k, 1); break; }
+        }
+        continue;
+      }
+
+      // Matched <Placemark>...</Placemark>
+      const body = m[3] || '';
+      const nameM = body.match(/<name\b[^>]*>([\s\S]*?)<\/name>/i);
+      const name = nameM ? cleanTagText(nameM[1]) : '';
+      const descM = body.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i);
+      const desc = descM ? cleanTagText(descM[1]) : '';
       const stUrlM = body.match(/<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i);
       const inlinePolyC = (body.match(/<PolyStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
-      const styleHex = kmlAbgrToVividHex(inlinePolyC) || (stUrlM ? styleColors.get(stUrlM[1]) : null) || null;
+      const inlineLineC = (body.match(/<LineStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
+      const styleHex = kmlAbgrToVividHex(inlinePolyC) || kmlAbgrToVividHex(inlineLineC) || (stUrlM ? styleColors.get(stUrlM[1]) : null) || null;
+
+      const folderParts = stack.filter((s) => s.tag === 'folder').map((s) => s.name).filter(Boolean);
+      const docPart = (stack.find((s) => s.tag === 'document') || {}).name || fallbackDocName;
+      const folderName = folderParts.length ? folderParts[folderParts.length - 1] : docPart;
+      const parentPath = folderParts.length > 1 ? folderParts.slice(0, -1).join(' / ') : (folderParts.length === 1 && docPart && docPart !== folderName ? docPart : '');
+      const folderKey = folderParts.length ? folderParts.join(' / ') : docPart;
+      const pmKey = ++pmSeq;
 
       let foundAny = false;
       // 1. All Polygons (including inside MultiGeometry)
@@ -370,7 +409,7 @@
         const cm = src.match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
         if (!cm) continue;
         const ptsLL = parseCoordStr(cm[1]);
-        if (ptsLL.length >= 3) { placemarks.push({ name, desc, styleHex, geomType: 'polygon', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 3) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'polygon', ptsLL }); foundAny = true; }
       }
       // 2. All LineStrings (including inside MultiGeometry)
       const lineRe = /<LineString\b[^>]*>([\s\S]*?)<\/LineString>/gi;
@@ -378,7 +417,7 @@
         const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
         if (!cm) continue;
         const ptsLL = parseCoordStr(cm[1]);
-        if (ptsLL.length >= 2) { placemarks.push({ name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 2) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
       }
       // 3. All gx:Tracks (Google Earth GPS tracks)
       const trkRe = /<gx:Track\b[^>]*>([\s\S]*?)<\/gx:Track>/gi;
@@ -392,7 +431,7 @@
             ptsLL.push({ lng: parts[0], lat: parts[1], z: Number.isFinite(parts[2]) ? parts[2] : 0 });
           }
         }
-        if (ptsLL.length >= 2) { placemarks.push({ name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 2) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
       }
       // 4. All Points (including inside MultiGeometry)
       const ptRe = /<Point\b[^>]*>([\s\S]*?)<\/Point>/gi;
@@ -400,7 +439,7 @@
         const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
         if (!cm) continue;
         const ptsLL = parseCoordStr(cm[1]);
-        if (ptsLL.length >= 1) { placemarks.push({ name, desc, styleHex, geomType: 'point', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 1) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'point', ptsLL }); foundAny = true; }
       }
       // 5. Fallback for bare <LinearRing> or unclassified <coordinates>
       if (!foundAny) {
@@ -409,7 +448,7 @@
           const ptsLL = parseCoordStr(cm[1]);
           if (ptsLL.length) {
             const gType = /<LinearRing\b/i.test(body) && ptsLL.length >= 3 ? 'polygon' : ptsLL.length >= 2 ? 'line' : 'point';
-            placemarks.push({ name, desc, styleHex, geomType: gType, ptsLL });
+            placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: gType, ptsLL });
           }
         }
       }
@@ -419,7 +458,7 @@
       return {
         ok: false,
         error: 'KML/KMZ में कोई वैध Placemark (Polygon/Line/Point) नहीं मिला। (No valid KML placemarks found)',
-        roads: [], wardsPoly: [], zonePolys: [], spots: [], boundaries: [], barriers: [], sources: []
+        roads: [], wardsPoly: [], zonePolys: [], spots: [], boundaries: [], barriers: [], sources: [], kmlLayers: []
       };
     }
 
@@ -470,52 +509,124 @@
       return col;
     };
 
+    const batchId = `${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
+    const layerMap = new Map();
+    const itemMapByLayer = new Map();
+    const expandBounds = (b, pts) => {
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (p.x < b.minX) b.minX = p.x; if (p.x > b.maxX) b.maxX = p.x;
+        if (p.y < b.minY) b.minY = p.y; if (p.y > b.maxY) b.maxY = p.y;
+      }
+    };
+    const registerLayerFeature = (pm, dispName, col, geomKind, pts) => {
+      const fKey = pm.folderKey || fallbackDocName;
+      let layer = layerMap.get(fKey);
+      if (!layer) {
+        const lid = `KMLL_${batchId}_${layerMap.size + 1}`;
+        layer = {
+          id: lid,
+          fileName: o.fileName || '',
+          name: pm.folderName || fallbackDocName,
+          parentPath: pm.parentPath || '',
+          color: col || ZONE_PALETTE[layerMap.size % ZONE_PALETTE.length],
+          visible: true,
+          expanded: true,
+          count: 0,
+          bounds: { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
+          items: []
+        };
+        layerMap.set(fKey, layer);
+        itemMapByLayer.set(lid, new Map());
+      }
+      const lItems = itemMapByLayer.get(layer.id);
+      const iKey = `${pm.pmKey}|${String(dispName || '').toLowerCase()}`;
+      let item = lItems.get(iKey);
+      if (!item) {
+        item = {
+          id: `KMLI_${batchId}_${layer.id.split('_').pop()}_${layer.items.length + 1}`,
+          name: dispName || `${geomKind} ${layer.items.length + 1}`,
+          kind: geomKind,
+          color: col || layer.color,
+          visible: true,
+          parts: 0,
+          bounds: { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
+        };
+        lItems.set(iKey, item);
+        layer.items.push(item);
+      }
+      item.parts++;
+      layer.count++;
+      expandBounds(item.bounds, pts);
+      expandBounds(layer.bounds, pts);
+      return { kmlLayerId: layer.id, kmlItemId: item.id };
+    };
+
     placemarks.forEach((pm, idx) => {
       const lname = (pm.name || '').toLowerCase();
       const ldesc = (pm.desc || '').toLowerCase();
+      const lfolder = (pm.folderName || '').toLowerCase();
       const pts = pm.ptsLL.map((p) => { const c = toXY(p); return { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)), z: p.z }; });
 
       if (pm.geomType === 'line') {
-        if (/\b(barrier|rail|railway|highway|nh|sh|canal|river|nala|nullah|drain)\b/.test(lname)) {
-          barriers.push({ id: `BR-${idx + 1}`, name: pm.name || `Barrier ${idx + 1}`, points: pts });
+        if (/\b(barrier|rail|railway|highway|nh|sh|canal|river|nala|nullah|drain)\b/.test(lname) || /\b(barrier|rail|canal|river|nala)\b/.test(lfolder)) {
+          const bName = pm.name || `Barrier ${idx + 1}`;
+          const tags = registerLayerFeature(pm, bName, pm.styleHex || '#dc2626', 'line', pts);
+          barriers.push(Object.assign({ id: `BR-${batchId}-${idx + 1}`, name: bName, color: pm.styleHex || '#dc2626', points: pts }, tags));
         } else {
-          roads.push({ id: `RD-${idx + 1}`, name: pm.name || `Road ${idx + 1}`, points: pts });
+          const rName = pm.name || `Road ${idx + 1}`;
+          const tags = registerLayerFeature(pm, rName, pm.styleHex || '#475569', 'line', pts);
+          roads.push(Object.assign({ id: `RD-${batchId}-${idx + 1}`, name: rName, color: pm.styleHex || null, points: pts }, tags));
         }
       } else if (pm.geomType === 'polygon') {
         const labelPt = Spatial && Spatial.polygonVisualCenter ? Spatial.polygonVisualCenter(pts) : null;
-        if (/\b(oz|zone|dma)\b|^oz[-_\s]?\d|^sz[-_\s]?\d/.test(lname)) {
+        if (/\b(oz|zone|dma)\b|^oz[-_\s]?\d|^sz[-_\s]?\d/.test(lname) || /\b(oz|zone|dma)\b/.test(lfolder)) {
           const zName = pm.name || `OZ-Loop-${zonePolys.length + 1}`;
-          zonePolys.push({ id: `ZP-${idx + 1}`, name: zName, color: getZoneColor(zName, pm.styleHex), labelPt, points: pts });
-        } else if (/\b(bound|boundary|limit|town|city|project|municipal|ulb)\b/.test(lname)) {
-          boundaries.push({ id: `BND-${idx + 1}`, name: pm.name || 'Boundary', labelPt, points: pts });
+          const col = getZoneColor(zName, pm.styleHex);
+          const tags = registerLayerFeature(pm, zName, col, 'polygon', pts);
+          zonePolys.push(Object.assign({ id: `ZP-${batchId}-${idx + 1}`, name: zName, color: col, labelPt, points: pts }, tags));
+        } else if (/\b(bound|boundary|limit|town|city|project|municipal|ulb)\b/.test(lname) || /\b(bound|boundary)\b/.test(lfolder)) {
+          const bName = pm.name || 'Boundary';
+          const tags = registerLayerFeature(pm, bName, pm.styleHex || '#475569', 'polygon', pts);
+          boundaries.push(Object.assign({ id: `BND-${batchId}-${idx + 1}`, name: bName, color: pm.styleHex || '#475569', labelPt, points: pts }, tags));
         } else {
           const popM = (pm.name + ' ' + pm.desc).match(/(?:pop|population|आबादी)\D{0,6}(\d[\d,]*)/i);
           const popVal = popM ? parseInt(popM[1].replace(/,/g, ''), 10) : 15000;
           const wName = pm.name || `Ward ${wardsPoly.length + 1}`;
-          wardsPoly.push({ id: `WD-${idx + 1}`, no: wardsPoly.length + 1, name: wName, color: getZoneColor(wName, pm.styleHex), labelPt, pop: popVal, points: pts });
+          const col = getZoneColor(wName, pm.styleHex);
+          const tags = registerLayerFeature(pm, wName, col, 'polygon', pts);
+          wardsPoly.push(Object.assign({ id: `WD-${batchId}-${idx + 1}`, no: wardsPoly.length + 1, name: wName, color: col, labelPt, pop: popVal, points: pts }, tags));
         }
       } else {
         const p0 = pts[0];
-        if (/\b(oht|esr|elsr|tank|stp|outfall|reservoir|sps|wtp|cwr|tw|tubewell)\b/.test(lname) || /\b(oht|esr|tank|reservoir)\b/.test(ldesc)) {
-          sources.push({
-            id: `SRC-${idx + 1}`,
+        if (/\b(oht|esr|elsr|tank|stp|outfall|reservoir|sps|wtp|cwr|tw|tubewell)\b/.test(lname) || /\b(oht|esr|tank|reservoir)\b/.test(ldesc) || /\b(oht|esr|tank|reservoir|stp)\b/.test(lfolder)) {
+          const sName = pm.name || `OHT-${sources.length + 1}`;
+          const tags = registerLayerFeature(pm, sName, pm.styleHex || '#0284c7', 'point', [p0]);
+          sources.push(Object.assign({
+            id: `SRC-${batchId}-${idx + 1}`,
             type: /tank|oht|esr|elsr/.test(lname) ? 'tank' : 'reservoir',
-            label: pm.name || `OHT-${sources.length + 1}`,
+            label: sName,
             x: p0.x, y: p0.y,
             elevation: p0.z > 1 ? Number(p0.z.toFixed(2)) : 100,
             head: (p0.z > 1 ? p0.z : 100) + 22,
             initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 12, demand: 0
-          });
+          }, tags));
         } else {
           const glM = (pm.name + ' ' + pm.desc).match(/(?:gl|rl|elev|elevation)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i)
             || (pm.name + ' ' + pm.desc).match(/(-?\d+(?:\.\d+)?)/);
           const glVal = p0.z > 1 ? p0.z : (glM ? parseFloat(glM[1]) : 100);
-          spots.push({ id: `SP-${idx + 1}`, label: pm.name || `GL ${glVal}`, x: p0.x, y: p0.y, gl: Number(glVal.toFixed(2)) });
+          const spName = pm.name || `GL ${glVal}`;
+          const tags = registerLayerFeature(pm, spName, pm.styleHex || '#0d9488', 'point', [p0]);
+          spots.push(Object.assign({ id: `SP-${batchId}-${idx + 1}`, label: spName, x: p0.x, y: p0.y, gl: Number(glVal.toFixed(2)) }, tags));
         }
       }
     });
 
-    return { ok: true, geo, count: placemarks.length, roads, boundaries, wardsPoly, zonePolys, spots, barriers, sources };
+    const kmlLayers = Array.from(layerMap.values());
+    if (kmlLayers.length > 5) kmlLayers.forEach((l) => { l.expanded = false; });
+
+    return { ok: true, geo, count: placemarks.length, roads, boundaries, wardsPoly, zonePolys, spots, barriers, sources, kmlLayers };
   }
 
   /**
