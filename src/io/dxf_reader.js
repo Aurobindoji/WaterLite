@@ -705,6 +705,132 @@
       }
     }
 
+    // Auto-explode Macro / Sub-Drawing INSERT blocks (e.g. AutoCAD "Paste as Block" A$C... or XREF Zone blocks)
+    // right into their real inner CAD layers so DXF Studio exposes PIPE, Pipe_Dia, Jn_Elevation, Junction, etc.!
+    // Tiny CAD symbol blocks (JUNCTIONS, FLOWARROW, valves, trees, poles, manholes) are NEVER exploded here.
+    let macroBlocksExploded = 0;
+    if (blocks.size > 0 && points.length > 0) {
+      const macroCache = new Map();
+      const isMacroBlock = (bName) => {
+        if (!bName) return false;
+        if (macroCache.has(bName)) return macroCache.get(bName);
+        const bDef = blocks.get(bName);
+        if (!bDef) { macroCache.set(bName, false); return false; }
+        const bLow = bName.toLowerCase();
+        if (/(flowarrow|arrow|north|tree|well|pole|lamp|valve|meter|hydrant|junction|manhole|circle|triangle|dot|tick|temple|mosque|school|tbm|cul)/i.test(bLow)) {
+          macroCache.set(bName, false);
+          return false;
+        }
+        const innerLayers = new Set();
+        for (let k = 0; k < bDef.lines.length; k++) if (bDef.lines[k].layer && bDef.lines[k].layer !== '0') innerLayers.add(bDef.lines[k].layer);
+        for (let k = 0; k < bDef.texts.length; k++) if (bDef.texts[k].layer && bDef.texts[k].layer !== '0') innerLayers.add(bDef.texts[k].layer);
+        const isMacro = bDef.lines.length >= 25 || (bDef.lines.length + bDef.texts.length) >= 50 || innerLayers.size >= 3;
+        macroCache.set(bName, isMacro);
+        return isMacro;
+      };
+
+      const MAX_MACRO_LINES = 120000;
+      const MAX_MACRO_TEXTS = 150000;
+      const MAX_MACRO_POINTS = 150000;
+      const explodedPoints = [];
+      const expandMacroInsert = (ins, depth) => {
+        if (depth > 3 || lines.length >= MAX_MACRO_LINES) return false;
+        const bDef = blocks.get(ins.block);
+        if (!bDef) return false;
+        const rad = ((ins.rotation || 0) * Math.PI) / 180;
+        const cosR = Math.cos(rad), sinR = Math.sin(rad);
+        const sX = ins.sx || 1, sY = ins.sy || 1, sZ = ins.sz || 1;
+        const bx = bDef.baseX || 0, by = bDef.baseY || 0, bz = bDef.baseZ || 0;
+        const xform = (pt) => {
+          const lx = ((pt.x || 0) - bx) * sX;
+          const ly = ((pt.y || 0) - by) * sY;
+          const lz = ((pt.z || 0) - bz) * sZ;
+          return {
+            x: ins.x + lx * cosR - ly * sinR,
+            y: ins.y + lx * sinR + ly * cosR,
+            z: (ins.z || 0) + lz
+          };
+        };
+
+        for (let k = 0; k < bDef.lines.length && lines.length < MAX_MACRO_LINES; k++) {
+          const bl = bDef.lines[k];
+          const effLayer = (bl.layer && bl.layer !== '0') ? bl.layer : ins.layer;
+          const effColor = (bl.color && bl.color !== 0 && bl.color !== 256) ? bl.color : ins.color;
+          const wPts = bl.pts.map(xform);
+          const st = getLayerStat(effLayer);
+          st.lines++;
+          recordColor(st, effColor);
+          if (wPts.some((p) => Math.abs(p.z) > 1e-4)) st.nonzeroZ++;
+          lines.push({ layer: effLayer, color: effColor, isClosed: Boolean(bl.isClosed), fromSpline: Boolean(bl.fromSpline), pts: wPts });
+        }
+
+        for (let k = 0; k < bDef.texts.length && texts.length < MAX_MACRO_TEXTS; k++) {
+          const bt = bDef.texts[k];
+          const effLayer = (bt.layer && bt.layer !== '0') ? bt.layer : ins.layer;
+          const effColor = (bt.color && bt.color !== 0 && bt.color !== 256) ? bt.color : ins.color;
+          const wp = xform(bt);
+          const st = getLayerStat(effLayer);
+          st.texts++;
+          recordColor(st, effColor);
+          if (Math.abs(wp.z) > 1e-4) st.nonzeroZ++;
+          if (bt.text && st.sampleTexts.length < 8 && !st.sampleTexts.includes(bt.text)) {
+            st.sampleTexts.push(bt.text.replace(/\n/g, ' | ').slice(0, 65));
+          }
+          texts.push({ layer: effLayer, color: effColor, x: wp.x, y: wp.y, z: wp.z, text: bt.text, height: (bt.height || 0) * Math.abs(sY), rotation: (bt.rotation || 0) + (ins.rotation || 0) });
+        }
+
+        for (let k = 0; k < bDef.points.length && explodedPoints.length < MAX_MACRO_POINTS; k++) {
+          const bp = bDef.points[k];
+          const effLayer = (bp.layer && bp.layer !== '0') ? bp.layer : ins.layer;
+          const effColor = (bp.color && bp.color !== 0 && bp.color !== 256) ? bp.color : ins.color;
+          const wp = xform(bp);
+          if (bp.kind === 'INSERT' && isMacroBlock(bp.block)) {
+            expandMacroInsert(Object.assign({}, bp, {
+              layer: effLayer, color: effColor,
+              x: wp.x, y: wp.y, z: wp.z,
+              sx: (bp.sx || 1) * sX, sy: (bp.sy || 1) * sY, sz: (bp.sz || 1) * sZ,
+              rotation: (bp.rotation || 0) + (ins.rotation || 0)
+            }), depth + 1);
+          } else {
+            const st = getLayerStat(effLayer);
+            if (bp.kind === 'INSERT') {
+              st.blocks++;
+              if (bp.block && st.sampleBlocks.size < 6) st.sampleBlocks.add(bp.block);
+            } else {
+              st.points++;
+            }
+            recordColor(st, effColor);
+            if (Math.abs(wp.z) > 1e-4) st.nonzeroZ++;
+            explodedPoints.push(Object.assign({}, bp, {
+              layer: effLayer, color: effColor,
+              x: wp.x, y: wp.y, z: wp.z,
+              sx: (bp.sx || 1) * sX, sy: (bp.sy || 1) * sY, sz: (bp.sz || 1) * sZ,
+              rotation: (bp.rotation || 0) + (ins.rotation || 0)
+            }));
+          }
+        }
+        macroBlocksExploded++;
+        return true;
+      };
+
+      const keptPoints = [];
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i];
+        if (pt.kind === 'INSERT' && isMacroBlock(pt.block)) {
+          const st = layerStats.get(pt.layer);
+          if (st && st.blocks > 0) st.blocks--;
+          expandMacroInsert(pt, 0);
+        } else {
+          keptPoints.push(pt);
+        }
+      }
+      if (macroBlocksExploded > 0) {
+        points.length = 0;
+        for (let i = 0; i < keptPoints.length; i++) points.push(keptPoints[i]);
+        for (let i = 0; i < explodedPoints.length; i++) points.push(explodedPoints[i]);
+      }
+    }
+
     // Auto-classify layers with smart engineering heuristics (respecting AutoCAD OFF / FROZEN layer visibility!)
     const layers = Array.from(layerStats.values()).map((st) => {
       const tblInfo = layerTable.get(st.name);
@@ -739,6 +865,19 @@
       if (ha !== hb) return ha - hb;
       return b.total - a.total;
     });
+
+    // If drawing already has a clean WaterGEMS/EPANET primary PIPE layer (with Pipe_Dia / Pipe_Length / PIPE_NAME companions),
+    // demote draft/reference layers like 'Proposie Line' or 'Proposed Line' so they don't mix unattributed draft strokes into the clean hydraulic network
+    // (users can still manually check any layer in DXF Studio!).
+    const hasCanonicalPipe = layers.some((l) => !l.isOff && !l.isFrozen && /^pipes?$/i.test(l.name) && l.lines >= 20)
+      && layers.some((l) => /^(pipe_?dia|pipe_?length|pipe_?name)$/i.test(l.name) && l.texts >= 20);
+    if (hasCanonicalPipe) {
+      layers.forEach((l) => {
+        if (l.suggestedRole === 'pipe' && !/^pipes?$/i.test(l.name) && /propos/i.test(l.name)) {
+          l.suggestedRole = 'ignore';
+        }
+      });
+    }
 
     // If no visible layer was auto-classified as 'pipe', try visible fallback first, then hidden layers as last resort
     const hasPipeLayer = layers.some((l) => l.suggestedRole === 'pipe');
@@ -788,6 +927,7 @@
         ellipseCount,
         blockDefsCount,
         blockLinesTotal,
+        macroBlocksExploded,
         hiddenLayersCount: layers.filter((l) => l.isOff || l.isFrozen).length,
         paperSpaceSkipped,
         isMessySingleLayer
@@ -804,8 +944,8 @@
     const txts = st.sampleTexts.join(' ');
     const blks = Array.from(st.sampleBlocks).join(' ').toLowerCase();
 
-    // Strong clutter / non-network layers (including cart tracks & road centerlines that aren't pipe networks)
-    if (/^(freme|frame|title|legend|north|sheet|dim|building|school|temple|mosque|tree|well|hp|h\.p\.|electric|transformer|culvert|canal|pond|park|furniture|boundary|boundry|site boundary|house ?holds?|road text|sub division|polygon|tbm|water-dia|box|cl cart track|cart track)$/i.test(n)) {
+    // Strong clutter / non-network layers (including QC Error_* highlight layers, cart tracks & road centerlines)
+    if (/^(error[_ -]|freme|frame|title|legend|north|sheet|dim|building|school|temple|mosque|tree|well|hp|h\.p\.|electric|transformer|culvert|canal|pond|park|furniture|boundary|boundry|site boundary|house ?holds?|road text|sub division|polygon|tbm|water-dia|box|cl cart track|cart track)/i.test(n)) {
       return 'ignore';
     }
     if (/(house ?hold|title|legend|freme|frame|building|temple|mosque|school|tree|transformer|north|cart ?track)/i.test(n)) {
@@ -828,8 +968,8 @@
       return 'node';
     }
 
-    // Explicit Elevation / Spot Level / Invert Level layers
-    if (/(^level|^elev|^gl$|^il$|invert ?level|^rl$|spot|^c$)/i.test(n) && (st.texts > 0 || st.nonzeroZ > 0)) {
+    // Explicit Elevation / Spot Level / Invert Level layers (including WaterGEMS Jn_Elevation)
+    if (/(^level|^elev|jn_?elev|^gl$|^il$|invert ?level|^rl$|spot|^c$)/i.test(n) && (st.texts > 0 || st.nonzeroZ > 0)) {
       return 'level';
     }
     if (st.lines === 0 && st.texts > 0 && /\b(gl|el|il)\s*[-=:]\s*\d+/i.test(txts)) {

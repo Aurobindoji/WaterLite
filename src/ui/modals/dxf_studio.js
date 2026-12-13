@@ -1458,6 +1458,7 @@
     const extraMeta = [
       pdfScaleTag,
       meta.isLayerlessPdf ? (isHi ? 'वर्चुअल लेयर्स (Color+Width)' : 'Virtual Layers (Color+Width)') : null,
+      meta.macroBlocksExploded > 0 ? (isHi ? `${meta.macroBlocksExploded} ब्लॉक ऑटो-एक्सप्लोड` : `${meta.macroBlocksExploded} blocks auto-exploded`) : null,
       meta.splineCount > 0 ? `${meta.splineCount} splines` : null,
       meta.blockLinesTotal > 0 ? `${meta.blockLinesTotal.toLocaleString()} block-lines` : null
     ].filter(Boolean).join(' • ');

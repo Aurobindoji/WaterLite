@@ -1576,7 +1576,40 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(renSrc36.includes('hiddenKmlLayers') && renSrc36.includes('hiddenKmlItems') && renSrc36.includes('kmlShown'), 'renderer.js filters all KML geometry by folder/item visibility in O(1)');
   console.log(`  [PASS] Test 36: KML/KMZ Folder Layer Parser (3 folders, MultiGeometry 2-part grouping, bounds & feature tags) + Collapsible Layer Panel verified`);
 
-  console.log('\nAll 36 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW & KML Layer Panel Tests PASSED!');
+  // Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder + Error_* Guard + WaterGEMS PIPE Precedence + T-1 Tank Detection
+  const mkDxfLine = (layer, x1, y1, x2, y2) => `0\nLINE\n8\n${layer}\n10\n${x1}\n20\n${y1}\n30\n0\n11\n${x2}\n21\n${y2}\n31\n0\n`;
+  const mkDxfText = (layer, x, y, txt) => `0\nTEXT\n8\n${layer}\n10\n${x}\n20\n${y}\n30\n0\n40\n1.5\n1\n${txt}\n`;
+  let blkBody37 = '';
+  for (let k = 0; k < 28; k++) {
+    const x1 = k * 40, x2 = (k + 1) * 40;
+    blkBody37 += mkDxfLine('PIPE', x1, 0, x2, 0);
+    blkBody37 += mkDxfText('Pipe_Dia', x1 + 20, 1.0, k < 5 ? 'DI-200' : 'HD-110');
+    blkBody37 += mkDxfText('Pipe_Length', x1 + 20, -1.0, 'L:40M');
+    blkBody37 += mkDxfText('PIPE_NAME', x1 + 20, 2.2, `P-${k + 1}`);
+    blkBody37 += mkDxfText('Junction', x1, 1.2, k === 0 ? 'T-1' : `J-${k}`);
+    blkBody37 += mkDxfText('Jn_Elevation', x1, -1.2, (82.0 - k * 0.05).toFixed(2));
+  }
+  blkBody37 += mkDxfText('Junction', 28 * 40, 1.2, 'J-28');
+  blkBody37 += mkDxfText('Jn_Elevation', 28 * 40, -1.2, '80.60');
+  blkBody37 += mkDxfLine('Proposie Line', 0, 25, 100, 25);
+  blkBody37 += mkDxfLine('Error_Pipe_Dia_OverLap', 0, -25, 40, -25);
+  const macroDxf37 = `0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nA$C_ZONE_1\n10\n0\n20\n0\n30\n0\n${blkBody37}0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${mkDxfLine('ZONE', 0, -50, 1500, -50)}0\nINSERT\n8\nZONE\n2\nA$C_ZONE_1\n10\n500000\n20\n2500000\n30\n0\n41\n1\n42\n1\n50\n0\n0\nENDSEC\n0\nEOF\n`;
+  const parsed37 = DxfParser.parseDXF(macroDxf37, { fileName: 'macro_block_test.dxf' });
+  assert(parsed37.meta && parsed37.meta.macroBlocksExploded >= 1, `Macro A$C block auto-exploded (got ${parsed37.meta && parsed37.meta.macroBlocksExploded})`);
+  assert(parsed37.suggestedScale === 1, `True meter scale auto-detected from exploded PIPE lines (got ${parsed37.suggestedScale})`);
+  const pipeL37 = parsed37.layers.filter((l) => l.suggestedRole === 'pipe').map((l) => l.name);
+  assert(pipeL37.length === 1 && pipeL37[0] === 'PIPE', `Only canonical PIPE auto-selected, Error_* & draft Proposie Line ignored (got ${pipeL37.join(',')})`);
+  const ext37 = DxfParser.buildNetworkFromDXF(parsed37, {
+    pipeLayers: pipeL37,
+    nodeLayers: parsed37.layers.filter((l) => l.suggestedRole === 'node').map((l) => l.name),
+    levelLayers: parsed37.layers.filter((l) => l.suggestedRole === 'level').map((l) => l.name),
+    unitScale: parsed37.suggestedScale,
+    module: 'water'
+  });
+  assert(ext37.ok && ext37.stats.linkCount === 28 && ext37.stats.diaMatched === 28 && ext37.stats.sourcesCount === 1, `Exploded 28 pipes, 28/28 dias matched, 1 T-1 tank detected (got L=${ext37.stats.linkCount}, D=${ext37.stats.diaMatched}, S=${ext37.stats.sourcesCount})`);
+  console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (${parsed37.meta.macroBlocksExploded} block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank detected) verified`);
+
+  console.log('\nAll 37 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel & Macro-Block DXF Studio Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

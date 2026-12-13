@@ -144,9 +144,9 @@
     // Ignore obvious road/title/household labels
     if (/^(hh-\d+|tbm|bt|cc|er|boe|rcc|ilr|stone|ct|re|tl|bl|sp|ep|cl|loop|00)$/i.test(s)) return null;
 
-    // 1. Node / Source / Manhole Label
-    if (/^(oht|elsr|esr|ohsr|ugr|tank|res|reservoir|sump|wtp|stp|ips)[-\s_]?\d*[a-z]?$/i.test(s)) {
-      const isTank = /^(oht|elsr|esr|ohsr|tank)/i.test(s);
+    // 1. Node / Source / Manhole Label (including WaterGEMS standard T-1..T-99 Tank labels!)
+    if (/^(oht|elsr|esr|ohsr|ugr|tank|res|reservoir|sump|wtp|stp|ips)[-\s_]?\d*[a-z]?$/i.test(s) || /^t[-\s_]\d+[a-z]?$/i.test(s)) {
+      const isTank = /^(oht|elsr|esr|ohsr|tank|t[-\s_]\d)/i.test(s);
       return { kind: 'nodeLabel', value: s.toUpperCase(), nodeType: isTank ? 'tank' : 'reservoir' };
     }
     if (/^(mh|jn|j|n|m|nd|node)[-\s_]\d+([-\s_]\d+)*$/i.test(s)) {
