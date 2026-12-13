@@ -1099,9 +1099,13 @@
     });
     if (gaApplyBtn) gaApplyBtn.addEventListener('click', applyGeorefAlign);
     if (gaExpKmlBtn) gaExpKmlBtn.addEventListener('click', () => {
-      const st = S();
-      const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning, {});
-      root.WL.UI.downloadText(kml, `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
+      if (root.WL.Modals && root.WL.Modals.openKmlExportModal) {
+        root.WL.Modals.openKmlExportModal();
+      } else {
+        const st = S();
+        const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning, {});
+        root.WL.UI.downloadText(kml, `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
+      }
     });
     if (gaExpDxfBtn) gaExpDxfBtn.addEventListener('click', () => {
       const st = S();

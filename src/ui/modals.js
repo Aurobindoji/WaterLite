@@ -124,30 +124,67 @@
 
   function openKmlExportModal() {
     const st = S();
-    const checks = root.WL.Kml.ALL_FOLDERS.map((f) => `<label class="field-row" style="font-size:11.5px"><input type="checkbox" data-kf="${f}" checked style="width:auto"/> ${f}</label>`).join('');
+    const isHi = st.lang === 'hi';
+    const nodeCount = (st.network && st.network.nodes && st.network.nodes.length) || 0;
+    const cleanDefault = new Set(['network', 'tanks', 'tubewells', 'valves', 'prv', 'zones', 'dma', 'wards', 'barriers']);
+    const labels = {
+      network: isHi ? 'पाइप नेटवर्क (Pipes)' : 'Pipes / Network',
+      junctions: isHi ? `जंक्शन बिंदु (${nodeCount})` : `Junctions (${nodeCount})`,
+      tanks: isHi ? 'टैंक / OHT / स्रोत' : 'Tanks / OHT / Sources',
+      tubewells: isHi ? 'ट्यूबवेल (Tubewells)' : 'Tubewells',
+      valves: isHi ? 'वाल्व (Valves)' : 'Valves',
+      prv: 'PRV',
+      zones: isHi ? 'ज़ोन (OZ Zones)' : 'Zones (OZ)',
+      dma: 'DMA',
+      wards: isHi ? 'वार्ड (Wards)' : 'Wards',
+      barriers: isHi ? 'नाला / बाधाएँ (Barriers)' : 'Barriers',
+      arrows: isHi ? 'प्रवाह तीर (Flow Arrows)' : 'Flow Arrows'
+    };
+    const defaultChecked = (f) => (nodeCount > 120 ? cleanDefault.has(f) : true);
+    const checks = root.WL.Kml.ALL_FOLDERS.map((f) =>
+      `<label class="field-row" style="font-size:12px"><input type="checkbox" data-kf="${f}" ${defaultChecked(f) ? 'checked' : ''} style="width:auto"/> ${esc(labels[f] || f)}</label>`
+    ).join('');
     const body = root.WL.UI.openModal(
-      '🌍 Selective 11-Folder KML / KMZ Export',
-      `<div class="grid-3">${checks}</div>`,
+      isHi ? '🌍 KML / KMZ में क्या शामिल करें चुनें' : '🌍 Selective KML / KMZ Export',
+      `<div class="field-row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">
+         <button type="button" id="kmPresetClean" class="btn-tiny">✨ ${isHi ? 'साफ़ मैप (पाइप + टैंक + ज़ोन)' : 'Clean Map (Pipes + Tanks)'}</button>
+         <button type="button" id="kmPresetAll" class="btn-tiny">☑ ${isHi ? 'सभी 11 फ़ोल्डर' : 'Select All 11'}</button>
+         <button type="button" id="kmPresetPipes" class="btn-tiny">〰 ${isHi ? 'केवल पाइप' : 'Pipes Only'}</button>
+       </div>
+       <div class="grid-3">${checks}</div>
+       <label class="field-row" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-soft);font-size:12px">
+         <input id="kmShowJuncLbl" type="checkbox" ${nodeCount <= 120 ? 'checked' : ''} style="width:auto"/>
+         <span>🏷️ ${isHi ? 'जंक्शन लेबल दिखाएँ (J-1, J-2… बड़े नक्शे में बंद रखने से Google Earth साफ़ दिखता है)' : 'Show Junction Labels (turn OFF on large towns for clean Google Earth view)'}</span>
+       </label>`,
       [
-        { label: 'Close', cls: 'btn', onClick: root.WL.UI.closeModal },
+        { label: isHi ? 'बंद करें' : 'Close', cls: 'btn', onClick: root.WL.UI.closeModal },
         {
-          label: '⬇ Download .KML', cls: 'btn',
+          label: '⬇ .KML', cls: 'btn',
           onClick: () => {
             const sel = Array.from(body.querySelectorAll('[data-kf]:checked')).map((c) => c.getAttribute('data-kf'));
-            root.WL.UI.downloadText(root.WL.Kml.exportKML(st.network, st.results, st.zoning, { folders: sel }), `${root.WL.UI.safeSlug(st.projectName)}.kml`, 'application/vnd.google-earth.kml+xml');
+            if (!sel.length) { root.WL.UI.toast(isHi ? 'कम से कम एक लेयर चुनें' : 'Select at least one layer'); return; }
+            const showJunctionLabels = Boolean(body.querySelector('#kmShowJuncLbl') && body.querySelector('#kmShowJuncLbl').checked);
+            root.WL.UI.downloadText(root.WL.Kml.exportKML(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
             root.WL.UI.closeModal();
           }
         },
         {
-          label: '⬇ Download .KMZ (Compressed)', cls: 'btn-primary',
+          label: isHi ? '⬇ .KMZ (कम्प्रेस्ड)' : '⬇ .KMZ (Compressed)', cls: 'btn-primary',
           onClick: () => {
             const sel = Array.from(body.querySelectorAll('[data-kf]:checked')).map((c) => c.getAttribute('data-kf'));
-            root.WL.UI.downloadBytes(root.WL.Kml.exportKMZ(st.network, st.results, st.zoning, { folders: sel }), `${root.WL.UI.safeSlug(st.projectName)}.kmz`, 'application/vnd.google-earth.kmz');
+            if (!sel.length) { root.WL.UI.toast(isHi ? 'कम से कम एक लेयर चुनें' : 'Select at least one layer'); return; }
+            const showJunctionLabels = Boolean(body.querySelector('#kmShowJuncLbl') && body.querySelector('#kmShowJuncLbl').checked);
+            root.WL.UI.downloadBytes(root.WL.Kml.exportKMZ(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kmz`, 'application/vnd.google-earth.kmz');
             root.WL.UI.closeModal();
           }
         }
       ]
     );
+    if (!body) return;
+    const setPreset = (set) => body.querySelectorAll('[data-kf]').forEach((cb) => { cb.checked = set.has(cb.getAttribute('data-kf')); });
+    body.querySelector('#kmPresetClean').addEventListener('click', () => setPreset(cleanDefault));
+    body.querySelector('#kmPresetAll').addEventListener('click', () => setPreset(new Set(root.WL.Kml.ALL_FOLDERS)));
+    body.querySelector('#kmPresetPipes').addEventListener('click', () => setPreset(new Set(['network'])));
   }
 
   function openHelpModal() {

@@ -64,12 +64,15 @@
     lineStyles.forEach(([id, col, w]) => {
       out.push(`  <Style id="${id}"><LineStyle><color>${col}</color><width>${w}</width></LineStyle><PolyStyle><color>33${col.slice(2)}</color></PolyStyle></Style>`);
     });
+    const showJuncLbl = o.showJunctionLabels !== false;
     const ptStyles = [
-      ['pt_junc', 'ff16a34a', 0.65], ['pt_oht', 'ff0284c7', 1.15],
-      ['pt_tw', 'ff9333ea', 1.0], ['pt_prv', 'ffec4899', 1.0]
+      ['pt_junc', 'ff16a34a', 0.55, showJuncLbl ? 0.75 : 0],
+      ['pt_oht', 'ff0284c7', 1.15, 0.95],
+      ['pt_tw', 'ff9333ea', 1.0, 0.85],
+      ['pt_prv', 'ffec4899', 1.0, 0.85]
     ];
-    ptStyles.forEach(([id, col, sc]) => {
-      out.push(`  <Style id="${id}"><IconStyle><color>${col}</color><scale>${sc}</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle></Style>`);
+    ptStyles.forEach(([id, col, sc, lblSc]) => {
+      out.push(`  <Style id="${id}"><IconStyle><color>${col}</color><scale>${sc}</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_circle.png</href></Icon></IconStyle><LabelStyle><scale>${lblSc}</scale></LabelStyle></Style>`);
     });
 
     // 1. Network pipes (size-colored)
