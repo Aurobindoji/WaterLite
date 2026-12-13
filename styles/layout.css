@@ -360,6 +360,7 @@ table.wl-tbl input, table.wl-tbl select { padding: 2px 4px; font-size: 10.5px; }
   position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
   display: flex; align-items: center; justify-content: center; z-index: 150;
 }
+#wlModal { z-index: 1200; }
 .modal-card {
   width: min(860px, 94vw); max-height: 88vh; background: var(--surface);
   border: 1px solid var(--border); border-radius: 11px; box-shadow: var(--shadow);

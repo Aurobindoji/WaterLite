@@ -716,6 +716,52 @@
 
     // Preload default water sample behind splash
     loadSample('water_gravity', 'water');
+
+    // Safe Exit Confirmation (Tauri v2 Window CloseRequested + Browser beforeunload)
+    let exitConfirmed = false;
+    function requestAppClose() {
+      const st = S();
+      const isHi = st.lang === 'hi';
+      const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
+      const doExit = () => {
+        exitConfirmed = true;
+        root.WL.UI.closeModal();
+        if (invoke) invoke('force_close_app').catch(() => window.close());
+        else window.close();
+      };
+      const georefNote = (st.georefAlign && st.georefAlign.active)
+        ? (isHi ? '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align मोड अभी खुला है (लागू न किया गया बदलाव खो जाएगा)।</div>' : '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align mode is open (unbaked edits will be lost).</div>')
+        : '';
+      const msgHtml = isHi
+        ? `<div style="font-size:13px;line-height:1.55">क्या आप वाकई <strong>WaterLite v3.0</strong> बंद करना चाहते हैं?<br/>प्रोजेक्ट: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — यदि आपने सेव या एक्सपोर्ट नहीं किया है, तो वर्तमान कार्य खो सकता है।${georefNote}</div>`
+        : `<div style="font-size:13px;line-height:1.55">Are you sure you want to close <strong>WaterLite v3.0</strong>?<br/>Project: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — any unsaved work or unexported files will be lost.${georefNote}</div>`;
+      root.WL.UI.openModal(
+        isHi ? '⚠️ WaterLite बंद करें?' : '⚠️ Exit WaterLite?',
+        msgHtml,
+        [
+          { label: isHi ? 'रुकें (काम जारी रखें)' : 'Cancel (Keep Working)', cls: 'btn', onClick: root.WL.UI.closeModal },
+          {
+            label: isHi ? '💾 सेव करके बंद करें' : '💾 Save & Exit',
+            cls: 'btn-primary',
+            onClick: () => {
+              try { root.WL.State.saveCurrentProject(); } catch (_) {}
+              doExit();
+            }
+          },
+          { label: isHi ? '🚪 बिना सेव बंद करें' : '🚪 Exit Without Saving', cls: 'btn-sm', onClick: doExit }
+        ]
+      );
+    }
+    window.__wlRequestClose = requestAppClose;
+
+    // In standard web browser runtime (non-Tauri), show native leave-page confirmation guard
+    if (!(root.WL.UI && root.WL.UI.getTauriInvoke && root.WL.UI.getTauriInvoke())) {
+      window.addEventListener('beforeunload', (e) => {
+        if (exitConfirmed) return;
+        e.preventDefault();
+        e.returnValue = '';
+      });
+    }
   }
 
   root.WL = root.WL || {};

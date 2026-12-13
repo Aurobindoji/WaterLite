@@ -1,7 +1,10 @@
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::Manager;
 use url::Url;
+
+static ALLOW_CLOSE: AtomicBool = AtomicBool::new(false);
 
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
 
@@ -187,6 +190,12 @@ fn show_main_window(window: tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
+#[tauri::command]
+fn force_close_app(app: tauri::AppHandle) {
+    ALLOW_CLOSE.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -195,10 +204,24 @@ pub fn run() {
                 let _ = win.maximize();
                 let _ = win.show();
                 let _ = win.set_focus();
+                let win_clone = win.clone();
+                win.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        if !ALLOW_CLOSE.load(Ordering::SeqCst) {
+                            api.prevent_close();
+                            let _ = win_clone.eval("window.__wlRequestClose && window.__wlRequestClose();");
+                        }
+                    }
+                });
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![fetch_tile_bytes, save_export_file, show_main_window])
+        .invoke_handler(tauri::generate_handler![
+            fetch_tile_bytes,
+            save_export_file,
+            show_main_window,
+            force_close_app
+        ])
         .run(tauri::generate_context!())
         .expect("error while running WaterLite Tauri application");
 }
