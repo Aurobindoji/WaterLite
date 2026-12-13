@@ -2245,7 +2245,13 @@
         } else if (m === 'rot') {
           const ctr = { x: init.cx0 + init.tx, y: init.cy0 + init.ty };
           const curAng = Math.atan2(w.y - ctr.y, w.x - ctr.x);
-          al.rotDeg = init.rotDeg + ((curAng - georefDrag.startAng) * 180) / Math.PI;
+          let dAng = curAng - georefDrag.startAng;
+          while (dAng > Math.PI) dAng -= 2 * Math.PI;
+          while (dAng < -Math.PI) dAng += 2 * Math.PI;
+          let deg = init.rotDeg + (dAng * 180) / Math.PI;
+          while (deg > 180) deg -= 360;
+          while (deg <= -180) deg += 360;
+          al.rotDeg = deg;
         } else if (m === 't' || m === 'b' || m === 'l' || m === 'r') {
           const loc = root.WL.GeorefAlign.worldToLocalStretched(w.x, w.y, init);
           if (m === 'l' || m === 'r') {

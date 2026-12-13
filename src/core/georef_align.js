@@ -121,21 +121,41 @@
    *  - 3 Pins : Exact 6-parameter Affine (falls back to Helmert if collinear or lockScale=true)
    *  - 4+ Pins: Exact Smooth Thin-Plate Spline (TPS) Rubber-Sheeting (or Helmert when lockScale=true)
    */
-  function solvePinModel(pins, lockScale = false) {
+  function solvePinModel(pins, lockScale = false, baseGizmo = null) {
     if (!Array.isArray(pins) || pins.length === 0) return null;
     const k = pins.length;
 
-    // 1 Pin: exact translation
-    if (k === 1) {
-      const dx = pins[0].dstX - pins[0].srcX;
-      const dy = pins[0].dstY - pins[0].srcY;
+    // Helper: 1-Pin exact translation PRESERVING any prior Gizmo rotation & scale (never flipping back to 0°!)
+    const fitSinglePin = () => {
+      const sx = (baseGizmo && !lockScale) ? (baseGizmo.sx || 1) : 1.0;
+      const sy = (baseGizmo && !lockScale) ? (baseGizmo.sy || 1) : 1.0;
+      const rotDeg = (baseGizmo && Number.isFinite(Number(baseGizmo.rotDeg))) ? Number(baseGizmo.rotDeg) : 0;
+      const cx0 = (baseGizmo && Number.isFinite(Number(baseGizmo.cx0))) ? Number(baseGizmo.cx0) : 0;
+      const cy0 = (baseGizmo && Number.isFinite(Number(baseGizmo.cy0))) ? Number(baseGizmo.cy0) : 0;
+      const rad = rotDeg * DEG2RAD;
+      const c = Math.cos(rad), s = Math.sin(rad);
+      const rotScale = (x, y) => {
+        const ux = (x - cx0) * sx, uy = (y - cy0) * sy;
+        return { x: cx0 + (ux * c - uy * s), y: cy0 + (ux * s + uy * c) };
+      };
+      const p0 = rotScale(pins[0].srcX, pins[0].srcY);
+      const dx = pins[0].dstX - p0.x;
+      const dy = pins[0].dstY - p0.y;
       return {
         kind: 'translate',
         pinCount: 1,
-        scaleAvg: 1.0,
-        rotDeg: 0,
-        evalPt: (x, y) => ({ x: x + dx, y: y + dy })
+        scaleAvg: (Math.abs(sx) + Math.abs(sy)) * 0.5,
+        rotDeg,
+        evalPt: (x, y) => {
+          const rp = rotScale(x, y);
+          return { x: rp.x + dx, y: rp.y + dy };
+        }
       };
+    };
+
+    // 1 Pin: exact translation preserving Gizmo rotation & scale
+    if (k === 1) {
+      return fitSinglePin();
     }
 
     // Helper: Least-Squares Helmert Similarity / Rigid 1:1 (exact for 2 pins, best-fit rigid for k>=2)
@@ -154,7 +174,7 @@
         numB += sx * dy - sy * dx;
         den += sx * sx + sy * sy;
       }
-      if (den < 1e-9) return null;
+      if (den < 1e-6) return fitSinglePin();
       let a = numA / den;
       let b = numB / den;
       let sc = Math.hypot(a, b);
@@ -255,7 +275,7 @@
 
   function refreshPinModel(al) {
     if (!al) return null;
-    al._pinModel = (al.pins && al.pins.length > 0) ? solvePinModel(al.pins, Boolean(al.lockScale)) : null;
+    al._pinModel = (al.pins && al.pins.length > 0) ? solvePinModel(al.pins, Boolean(al.lockScale), al) : null;
     return al._pinModel;
   }
 

@@ -1607,7 +1607,22 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     module: 'water'
   });
   assert(ext37.ok && ext37.stats.linkCount === 28 && ext37.stats.diaMatched === 28 && ext37.stats.sourcesCount === 1, `Exploded 28 pipes, 28/28 dias matched, 1 T-1 tank detected (got L=${ext37.stats.linkCount}, D=${ext37.stats.diaMatched}, S=${ext37.stats.sourcesCount})`);
-  console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (${parsed37.meta.macroBlocksExploded} block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank detected) verified`);
+
+  // Verify Georef Align 1-Pin placement after 183.1° Gizmo rotation NEVER flips drawing back to 0°!
+  const rotPinNet = { nodes: [{ id: 'A', x: 100, y: 100, elevation: 80 }, { id: 'B', x: 500, y: 100, elevation: 80 }], links: [{ id: 'L1', from: 'A', to: 'B', length: 400 }] };
+  const rotAl = GeorefAlign.initAlign(rotPinNet, { autoCalibrate: false, lockScale: true });
+  rotAl.rotDeg = 183.1;
+  const beforeA = GeorefAlign.transformPoint(100, 100, rotAl);
+  const beforeB = GeorefAlign.transformPoint(500, 100, rotAl);
+  // Nudge Pin #1 by (+12, +4) -> node A moves by (+12, +4) AND node B MUST move by (+12, +4), NOT flip by 183.1°!
+  rotAl.pins.push({ srcX: 100, srcY: 100, dstX: beforeA.x + 12, dstY: beforeA.y + 4 });
+  const pm1 = GeorefAlign.refreshPinModel(rotAl);
+  const afterA = GeorefAlign.transformPoint(100, 100, rotAl);
+  const afterB = GeorefAlign.transformPoint(500, 100, rotAl);
+  assert(pm1 && Math.abs(pm1.rotDeg - 183.1) < 1e-6, `1-Pin preserves prior 183.1° Gizmo rotation (got ${pm1 && pm1.rotDeg})`);
+  assert(Math.hypot(afterA.x - (beforeA.x + 12), afterA.y - (beforeA.y + 4)) < 1e-4, '1-Pin lands exact on dst');
+  assert(Math.hypot(afterB.x - (beforeB.x + 12), afterB.y - (beforeB.y + 4)) < 1e-4, 'Opposite end B translates smoothly by (+12,+4) with ZERO 183° flip!');
+  console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (1 block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank) & Rotated-Gizmo 1-Pin Preservation (183.1° -> 0 flip) verified`);
 
   console.log('\nAll 37 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel & Macro-Block DXF Studio Tests PASSED!');
 })().catch((err) => {
