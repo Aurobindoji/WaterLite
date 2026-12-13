@@ -1,16 +1,17 @@
 /**
- * WaterLite v3.0 — Gravity Sewer Terrain Watershed Zoning & Multi-Option Cost Comparator
- * Mirrors PravaahForge Sewer Tab 4: compares CURRENT vs Terrain-based PS sub-zone options
- * by Zones, Sub-zones, Depth-Triggered PS count, Max Depth, Pipe Cost & Total Capex+O&M Cost.
+ * WaterLite v3.0 — Gravity Sewer Terrain-Slope Watershed Zoning & Multi-Option Cost Comparator
+ * Partitions manholes using barrier-filtered pipe connectivity & slope-aware multi-source watershed Dijkstra
+ * (gravity-downhill capture toward STP / low-GL valley sinks), then builds zero-overlap basin polygons via ZoneGeom.
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
+  const Layout = (root.WL && root.WL.Layout) || (typeof require === 'function' ? require('../common/layout.js') : null);
   const ZoneGeom = (root.WL && root.WL.ZoneGeom) || (typeof require === 'function' ? require('../common/zone_geom.js') : null);
-  const api = factory(Spatial, ZoneGeom);
+  const api = factory(Spatial, Layout, ZoneGeom);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.SewerZoning = api;
-})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, ZoneGeom) {
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, Layout, ZoneGeom) {
   'use strict';
 
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
@@ -23,33 +24,213 @@
     const outfalls = nodes.filter((n) => n.type !== 'junction');
     if (!mhs.length) return null;
 
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const barriers = Array.isArray(network.barriers) ? network.barriers : [];
+    const crossings = Array.isArray(network.crossings) ? network.crossings : [];
+    const hasBarriers = barriers.length > 0;
+    const segCrossesBarrier = (ax, ay, bx, by) => {
+      if (!hasBarriers) return false;
+      if (Layout && Layout.crossesBarrier) return Layout.crossesBarrier(barriers, crossings, ax, ay, bx, by);
+      if (!Spatial || !Spatial.polylineCrossesSeg) return false;
+      for (let i = 0; i < barriers.length; i++) {
+        if (Spatial.polylineCrossesSeg(barriers[i].points, ax, ay, bx, by)) return true;
+      }
+      return false;
+    };
+
+    // Build barrier-filtered conduit graph
+    const adj = new Map(nodes.map((n) => [n.id, []]));
+    links.forEach((l) => {
+      if (l.status === 'closed') return;
+      const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+      if (!a || !b) return;
+      if (hasBarriers) {
+        const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
+        let blocked = false;
+        for (let i = 1; i < pts.length; i++) {
+          if (segCrossesBarrier(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y)) { blocked = true; break; }
+        }
+        if (blocked) return;
+      }
+      const len = Math.max(5, num(l.length, Spatial ? Spatial.dist2D(a.x, a.y, b.x, b.y) : 40));
+      adj.get(a.id).push({ to: b.id, len });
+      adj.get(b.id).push({ to: a.id, len });
+    });
+
     const stp = outfalls[0] || mhs.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
     const totalLenM = links.reduce((s, l) => s + Math.max(1, num(l.length, 40)), 0);
     const totalLps = mhs.reduce((s, m) => s + Math.max(0.05, num(m.demand, 0.5)), 0);
 
-    // Terrain steepest-descent grouping into targetBasins sub-zones
-    const sorted = mhs.slice().sort((a, b) => a.x - b.x);
+    // 1. Pick k basin drainage sinks: existing outfalls first, then spatially separated low-GL valley manholes
     const k = Math.max(1, Math.min(targetBasins, Math.max(1, Math.floor(mhs.length / 2))));
-    const subzones = [];
+    const sinks = [];
+    for (let i = 0; i < outfalls.length && sinks.length < k; i++) sinks.push(outfalls[i]);
+    if (!sinks.length) sinks.push(stp);
+
+    let minGlAll = Infinity, maxGlAll = -Infinity, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < mhs.length; i++) {
+      const g = num(mhs[i].elevation, 100);
+      if (g < minGlAll) minGlAll = g; if (g > maxGlAll) maxGlAll = g;
+      if (mhs[i].x < minX) minX = mhs[i].x; if (mhs[i].x > maxX) maxX = mhs[i].x;
+      if (mhs[i].y < minY) minY = mhs[i].y; if (mhs[i].y > maxY) maxY = mhs[i].y;
+    }
+    const glRange = Math.max(0.5, maxGlAll - minGlAll);
+    const diagSpan = Math.max(20, Math.hypot(maxX - minX, maxY - minY));
+
+    const sinkIds = new Set(sinks.map((s) => s.id));
+    while (sinks.length < k) {
+      let bestN = null, bestScore = -Infinity;
+      const stride = Math.max(1, Math.floor(mhs.length / 1200));
+      for (let i = 0; i < mhs.length; i += stride) {
+        const m = mhs[i];
+        if (sinkIds.has(m.id)) continue;
+        let minD = Infinity;
+        for (let s = 0; s < sinks.length; s++) {
+          const d = Math.hypot(m.x - sinks[s].x, m.y - sinks[s].y);
+          if (d < minD) minD = d;
+        }
+        // Favor spatially separated low-GL valley sinks (65% spatial spread + 35% low elevation)
+        const lowBonus = 1 - (num(m.elevation, minGlAll) - minGlAll) / glRange;
+        const score = (minD / diagSpan) * 0.65 + lowBonus * 0.35;
+        if (score > bestScore) { bestScore = score; bestN = m; }
+      }
+      if (!bestN) break;
+      sinks.push(bestN);
+      sinkIds.add(bestN.id);
+    }
+
+    // 2. Slope-aware multi-source watershed Dijkstra (gravity-downhill capture toward each sink!)
+    const dist = new Map();
+    const ownerIdx = new Map();
+    const heap = [];
+    const pushH = (item) => {
+      heap.push(item);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (heap[p].d <= heap[i].d) break;
+        const t = heap[p]; heap[p] = heap[i]; heap[i] = t; i = p;
+      }
+    };
+    const popH = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0, n = heap.length;
+        while (true) {
+          let s = i, l = (i << 1) + 1, r = l + 1;
+          if (l < n && heap[l].d < heap[s].d) s = l;
+          if (r < n && heap[r].d < heap[s].d) s = r;
+          if (s === i) break;
+          const t = heap[i]; heap[i] = heap[s]; heap[s] = t; i = s;
+        }
+      }
+      return top;
+    };
+
+    sinks.forEach((sk, idx) => {
+      dist.set(sk.id, 0);
+      ownerIdx.set(sk.id, idx);
+      pushH({ id: sk.id, d: 0, idx });
+    });
+
+    while (heap.length) {
+      const cur = popH();
+      if (cur.d > (dist.get(cur.id) ?? Infinity)) continue;
+      const uNode = nodeMap.get(cur.id);
+      const uGl = num(uNode && uNode.elevation, 100);
+      const es = adj.get(cur.id) || [];
+      for (let i = 0; i < es.length; i++) {
+        const e = es[i];
+        const vNode = nodeMap.get(e.to);
+        if (!vNode) continue;
+        const vGl = num(vNode.elevation, uGl);
+        // Natural gravity drains v -> u when vGl >= uGl (factor 1.0); penalize adverse uphill capture!
+        const adverseDrop = Math.max(0, uGl - vGl);
+        const slopePenalty = adverseDrop > 0.05 ? Math.min(4.0, (adverseDrop / Math.max(10, e.len)) * 55) : 0;
+        const nd = cur.d + e.len * (1 + slopePenalty);
+        if (nd < (dist.get(e.to) ?? Infinity)) {
+          dist.set(e.to, nd);
+          ownerIdx.set(e.to, cur.idx);
+          pushH({ id: e.to, d: nd, idx: cur.idx });
+        }
+      }
+    }
+
+    // Attach any disconnected manholes to nearest same-barrier-side sink
+    mhs.forEach((m) => {
+      if (ownerIdx.has(m.id)) return;
+      let bestI = 0, bestD = Infinity;
+      for (let i = 0; i < sinks.length; i++) {
+        const d = Math.hypot(m.x - sinks[i].x, m.y - sinks[i].y);
+        if (d < bestD && !segCrossesBarrier(m.x, m.y, sinks[i].x, sinks[i].y)) { bestD = d; bestI = i; }
+      }
+      ownerIdx.set(m.id, bestI);
+    });
+
+    // Respect manual Zone Loops if drawn
+    const manualPolys = Array.isArray(network.zonePolys) ? network.zonePolys : [];
+    const byBasin = new Map();
     const nodeZone = {};
+    const addToBasin = (zId, col, n) => {
+      nodeZone[n.id] = { zoneId: zId, color: col };
+      if (!byBasin.has(zId)) byBasin.set(zId, { zId, col, nodes: [], sink: null });
+      byBasin.get(zId).nodes.push(n);
+    };
+
+    mhs.forEach((m) => {
+      let assigned = false;
+      for (let p = 0; p < manualPolys.length; p++) {
+        const zp = manualPolys[p];
+        if (Array.isArray(zp.points) && zp.points.length >= 3 && Spatial && Spatial.pointInPolygon(m.x, m.y, zp.points)) {
+          const zId = zp.name || `SZ-Loop-${p + 1}`;
+          addToBasin(zId, PALETTE[(sinks.length + p) % PALETTE.length], m);
+          assigned = true;
+          break;
+        }
+      }
+      if (!assigned) {
+        const idx = ownerIdx.get(m.id) ?? 0;
+        const zId = `SZ-${idx + 1}`;
+        addToBasin(zId, PALETTE[idx % PALETTE.length], m);
+        const rec = byBasin.get(zId);
+        if (rec && !rec.sink) rec.sink = sinks[idx];
+      }
+    });
+    // Also tag outfalls with their basin so ZoneGeom includes them cleanly
+    outfalls.forEach((of) => {
+      const idx = ownerIdx.get(of.id) ?? 0;
+      const zId = `SZ-${idx + 1}`;
+      if (byBasin.has(zId)) nodeZone[of.id] = { zoneId: zId, color: PALETTE[idx % PALETTE.length] };
+    });
+
+    // Compute actual per-basin pipe length
+    const basinLen = new Map();
+    links.forEach((l) => {
+      const z = nodeZone[l.from] || nodeZone[l.to];
+      if (z) basinLen.set(z.zoneId, (basinLen.get(z.zoneId) || 0) + Math.max(1, num(l.length, 40)));
+    });
+
+    const subzones = [];
     let psAdded = 0;
     let maxEstDepth = num(criteria.startDepthM, 0.7) + 0.8;
+    let bSeq = 0;
 
-    for (let i = 0; i < k; i++) {
-      const i0 = Math.floor((i / k) * sorted.length);
-      const i1 = Math.floor(((i + 1) / k) * sorted.length);
-      const slice = sorted.slice(i0, Math.max(i0 + 1, i1));
-      const zId = `SZ-${i + 1}`;
-      const col = PALETTE[i % PALETTE.length];
-      slice.forEach((n) => { nodeZone[n.id] = { zoneId: zId, color: col }; });
-
+    byBasin.forEach((rec) => {
+      const slice = rec.nodes;
+      if (!slice.length) return;
+      const zId = rec.zId;
+      const col = rec.col;
       const lowMh = slice.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
       const highMh = slice.slice().sort((a, b) => num(b.elevation, 100) - num(a.elevation, 100))[0];
-      const subLen = totalLenM / k;
+      const hasMainStp = rec.sink && outfalls.some((o) => o.id === rec.sink.id);
+      const subLen = basinLen.get(zId) || (totalLenM / Math.max(1, byBasin.size));
+      // Representative longest gravity path (~45% of basin street length for branched grid)
+      const trunkRunM = Math.max(40, subLen * 0.45);
       const naturalSlopeDrop = Math.max(0, num(highMh.elevation, 100) - num(lowMh.elevation, 100));
-      const reqDrop = subLen * 0.0045; // avg 1:220 gravity slope
-      let estDepth = num(criteria.startDepthM, 0.7) + Math.max(0.6, reqDrop - naturalSlopeDrop * 0.5);
-      const needsPs = (i > 0 && criteria.zoningMode !== 'fixed') || (estDepth > maxDepthM && criteria.zoningMode !== 'fixed');
+      const reqDrop = trunkRunM * 0.0045; // avg 1:220 gravity slope
+      let estDepth = num(criteria.startDepthM, 0.7) + Math.max(0.6, reqDrop - naturalSlopeDrop * 0.55);
+      const needsPs = (!hasMainStp && bSeq > 0 && criteria.zoningMode !== 'fixed') || (estDepth > maxDepthM && criteria.zoningMode !== 'fixed');
       if (needsPs) {
         psAdded++;
         estDepth = Math.min(maxDepthM - 0.6, Math.max(2.6, estDepth * 0.65));
@@ -60,16 +241,16 @@
       const labelPt = Spatial && Spatial.polygonCentroid ? Spatial.polygonCentroid(hull) : { x: lowMh.x, y: lowMh.y };
       const areaHa = Spatial && Spatial.polygonArea ? Number(Math.max(0.1, Spatial.polygonArea(hull) / 10000).toFixed(2)) : 0;
       const whyHi = needsPs
-        ? `ग्रैविटी सीवर की गहराई अधिकतम सीमा (${maxDepthM.toFixed(1)} m) से अधिक जा रही थी — इसलिए ${lowMh.label} पर Pumping Station (SPS) के साथ अलग सब-ज़ोन बनाया गया (संशोधित गहराई ${estDepth.toFixed(2)} m)`
-        : `ज़मीन की प्राकृतिक ढलान के अनुसार सीधे ${stp.label} (STP) तक ग्रैविटी प्रवाह — अधिकतम गहराई ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
+        ? `पाइप नेटवर्क व ढलान वाटरशेड विश्लेषण: गहराई सीमा (${maxDepthM.toFixed(1)} m) पार या विपरीत ढलान — ${lowMh.label} (GL ${num(lowMh.elevation, 100).toFixed(1)}m) पर SPS सहित अलग बेसिन (गहराई ${estDepth.toFixed(2)} m)`
+        : `ज़मीन की प्राकृतिक ढलान व पाइप कनेक्टिविटी के अनुसार सीधे ${stp.label} (STP) तक ग्रैविटी बेसिन — अधिकतम गहराई ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
       const whyEn = needsPs
-        ? `Gravity depth exceeded max limit (${maxDepthM.toFixed(1)} m) — separated into a Pumping Station (SPS) sub-zone at ${lowMh.label} (controlled depth ${estDepth.toFixed(2)} m)`
-        : `Drains by natural ground slope directly to ${stp.label} (STP) by gravity — max depth ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
+        ? `Pipe-graph & slope watershed analysis: depth exceeded ${maxDepthM.toFixed(1)} m or reverse-slope valley — separated with SPS at ${lowMh.label} (GL ${num(lowMh.elevation, 100).toFixed(1)}m, depth ${estDepth.toFixed(2)} m)`
+        : `Pipe-connected natural gravity watershed draining directly to ${stp.label} (STP) — max depth ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
       subzones.push({
         zoneId: zId,
         color: col,
         outfallType: needsPs ? 'PS (Lift/SPS)' : 'STP (Gravity)',
-        outfallNode: needsPs ? lowMh.label : stp.label,
+        outfallNode: needsPs ? lowMh.label : (rec.sink ? rec.sink.label : stp.label),
         manholes: slice.length,
         flowLps: Number(subQ.toFixed(2)),
         maxDepthM: Number(estDepth.toFixed(2)),
@@ -79,11 +260,12 @@
         rings: hull.length >= 3 ? [hull] : [],
         hull,
         labelPt,
-        why: { hi: whyHi, en: whyEn, tags: [needsPs ? 'Depth-Trigger SPS' : 'Gravity Basin'] }
+        why: { hi: whyHi, en: whyEn, tags: [needsPs ? 'Watershed SPS' : 'Gravity Watershed'] }
       });
-    }
+      bSeq++;
+    });
 
-    // Upgrade Sewer sub-zone boundaries to PravaahForge non-overlapping planar rings!
+    // Upgrade Sewer sub-zone boundaries to smooth, zero-overlap, barrier-respecting planar rings!
     if (ZoneGeom && ZoneGeom.buildNonOverlappingRegions) {
       const fineSz = {};
       Object.keys(nodeZone).forEach((id) => { fineSz[id] = nodeZone[id].zoneId; });
@@ -108,7 +290,7 @@
     return {
       id: optId,
       label,
-      zones: k,
+      zones: subzones.length,
       subZones: subzones.length,
       psCount: psAdded,
       maxDepthM: Number(maxEstDepth.toFixed(2)),

@@ -73,7 +73,7 @@
       });
       host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
       host.querySelector('#t5SwPlanDxf').addEventListener('click', () => {
-        root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: true }), `${root.WL.UI.safeSlug(st.projectName)}-sewer-plan.dxf`, 'application/dxf');
+        root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-sewer-plan.dxf`, 'application/dxf');
       });
       host.querySelector('#t5SwLsec').addEventListener('click', () => root.WL.Modals.openLSectionModal());
       host.querySelector('#t5SwDpr').addEventListener('click', () => ctxApi.downloadDpr());
@@ -714,12 +714,12 @@
 
     host.querySelector('#t8DprXlsx').addEventListener('click', () => ctxApi.downloadDpr());
     host.querySelector('#t8PlanDxf').addEventListener('click', () => {
-      root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer }), `${root.WL.UI.safeSlug(st.projectName)}-design.dxf`, 'application/dxf');
+      root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-design.dxf`, 'application/dxf');
       root.WL.State.registerOutput({ id: 'design_dxf', kind: 'DXF', title: 'Network Design DXF', detail: `${(st.network.links || []).length} links` });
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8GeoPdfBtn').addEventListener('click', () => {
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer, title: st.projectName });
+      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer, title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
       root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
       root.WL.State.registerOutput({ id: 'georef_pdf', kind: 'GeoPDF', title: 'Georeferenced Vector GeoPDF', detail: `${(st.network.links || []).length} links` });
       renderTabOutputs(host, ctxApi);

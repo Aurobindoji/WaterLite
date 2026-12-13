@@ -15,13 +15,27 @@
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
   const fmt = Spatial ? Spatial.fmt : (v, d = 2) => Number(v || 0).toFixed(d);
 
+  function asciiOnly(str) {
+    return String(str == null ? '' : str)
+      .replace(/Ø/g, 'D')
+      .replace(/•/g, '|')
+      .replace(/[^\x20-\x7E]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function dxfHeader(layers, insUnits) {
     const out = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009'];
     if (insUnits != null) out.push('9', '$INSUNITS', '70', String(insUnits));
     out.push('0', 'ENDSEC');
-    out.push('0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', String(layers.length));
-    layers.forEach(([name, aci]) => {
-      out.push('0', 'LAYER', '2', name, '70', '0', '62', String(aci), '6', 'CONTINUOUS');
+    out.push('0', 'SECTION', '2', 'TABLES');
+    out.push('0', 'TABLE', '2', 'LTYPE', '70', '2');
+    out.push('0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0.0');
+    out.push('0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed __ __ __', '72', '65', '73', '2', '40', '12.0', '49', '8.0', '49', '-4.0');
+    out.push('0', 'ENDTAB');
+    out.push('0', 'TABLE', '2', 'LAYER', '70', String(layers.length));
+    layers.forEach(([name, aci, ltype]) => {
+      out.push('0', 'LAYER', '2', name, '70', '0', '62', String(aci), '6', ltype || 'CONTINUOUS');
     });
     out.push('0', 'ENDTAB', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES');
     return out;
@@ -33,6 +47,18 @@
     out.push('10', x1.toFixed(3), '20', y1.toFixed(3), '30', '0.0', '11', x2.toFixed(3), '21', y2.toFixed(3), '31', '0.0');
   }
 
+  function dxfClosedPoly(out, layer, pts, aci, ltype) {
+    if (!Array.isArray(pts) || pts.length < 3) return;
+    out.push('0', 'POLYLINE', '8', layer, '66', '1', '70', '1');
+    if (aci != null) out.push('62', String(aci));
+    if (ltype) out.push('6', ltype);
+    out.push('10', '0.0', '20', '0.0', '30', '0.0');
+    for (let i = 0; i < pts.length; i++) {
+      out.push('0', 'VERTEX', '8', layer, '10', pts[i].x.toFixed(3), '20', pts[i].y.toFixed(3), '30', '0.0');
+    }
+    out.push('0', 'SEQEND', '8', layer);
+  }
+
   function dxfCircle(out, layer, cx, cy, r, aci) {
     out.push('0', 'CIRCLE', '8', layer);
     if (aci != null) out.push('62', String(aci));
@@ -42,8 +68,23 @@
   function dxfText(out, layer, x, y, h, txt, rot = 0, aci) {
     out.push('0', 'TEXT', '8', layer);
     if (aci != null) out.push('62', String(aci));
-    out.push('10', x.toFixed(3), '20', y.toFixed(3), '30', '0.0', '40', h.toFixed(3), '1', String(txt));
+    out.push('10', x.toFixed(3), '20', y.toFixed(3), '30', '0.0', '40', h.toFixed(3), '1', asciiOnly(txt));
     if (rot) out.push('50', rot.toFixed(1));
+  }
+
+  function resolveZoningList(zoning, sewerSelectedOpt) {
+    if (!zoning) return { zones: [], valves: [], isSewerZones: false };
+    if (Array.isArray(zoning.zones)) {
+      return { zones: zoning.zones, valves: zoning.boundaryValves || [], isSewerZones: false };
+    }
+    if (Array.isArray(zoning.subzones)) {
+      return { zones: zoning.subzones, valves: [], isSewerZones: true };
+    }
+    if (Array.isArray(zoning.options) && zoning.options.length) {
+      const opt = zoning.options.find((x) => x.id === (sewerSelectedOpt || zoning.recommendedId)) || zoning.options[0];
+      return { zones: (opt && opt.subzones) || [], valves: [], isSewerZones: true };
+    }
+    return { zones: [], valves: [], isSewerZones: false };
   }
 
   function dxfEnd(out) {
@@ -72,13 +113,15 @@
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
     const layerMap = new Map([
-      ['WL_NODES', 3], ['WL_SOURCES', 5], ['WL_VALVES', 6],
-      ['WL_LABELS', 7], ['WL_ZONES', 4], ['WL_BARRIERS', 1], ['WL_LEADERS', 8]
+      ['WL_NODES', [3, 'CONTINUOUS']], ['WL_SOURCES', [5, 'CONTINUOUS']], ['WL_VALVES', [6, 'CONTINUOUS']],
+      ['WL_LABELS', [7, 'CONTINUOUS']], ['WL_ZONES', [4, 'CONTINUOUS']], ['WL_OZ_BOUNDARY', [4, 'CONTINUOUS']],
+      ['WL_DMA_BOUNDARY', [3, 'DASHED']], ['WL_ZONE_LABELS', [2, 'CONTINUOUS']], ['WL_ZONE_VALVES', [1, 'CONTINUOUS']],
+      ['WL_BARRIERS', [1, 'CONTINUOUS']], ['WL_LEADERS', [8, 'CONTINUOUS']]
     ]);
     links.forEach((l) => {
       if (l.type === 'pipe') {
         const sl = sizeLayer(l.diameter, l.material, isSewer);
-        layerMap.set(sl.name, sl.aci);
+        layerMap.set(sl.name, [sl.aci, 'CONTINUOUS']);
       }
     });
 
@@ -97,7 +140,8 @@
       return { x, y: -y };
     };
 
-    const out = dxfHeader(Array.from(layerMap.entries()), useUtm ? 6 : null);
+    const layerRows = Array.from(layerMap.entries()).map(([name, val]) => [name, val[0], val[1]]);
+    const out = dxfHeader(layerRows, useUtm ? 6 : null);
     const placedBoxes = [];
 
     const overlaps = (x, y, w, h) => placedBoxes.some((b) => Math.abs(b.x - x) < (b.w + w) * 0.5 && Math.abs(b.y - y) < (b.h + h) * 0.5);
@@ -151,12 +195,57 @@
       }
     });
 
-    // 3. Zone polygons & Barriers
+    // 3. Auto-Generated OZ / DMA / Sewer Sub-Zone Boundaries, Labels & Closed Boundary Valves
+    const zInfo = resolveZoningList(o.zoning, o.sewerSelectedOpt);
+    const zAciPalette = [4, 3, 30, 6, 5, 1, 2, 140];
+    zInfo.zones.forEach((z, idx) => {
+      const aci = zAciPalette[idx % zAciPalette.length];
+      const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
+      rings.forEach((ring) => {
+        const mapped = ring.map((p) => toXY(p.x, p.y));
+        dxfClosedPoly(out, 'WL_OZ_BOUNDARY', mapped, aci, 'CONTINUOUS');
+      });
+      if (z.labelPt) {
+        const lp = toXY(z.labelPt.x, z.labelPt.y);
+        const zLbl = zInfo.isSewerZones
+          ? `${z.zoneId} | ${z.outfallType || 'Basin'} | MaxD ${z.maxDepthM || 0}m`
+          : `${z.zoneId} | ${z.ohtKl || 0} KL @${z.stagingM || 18}m | Pop ${z.pop || 0}`;
+        let lx = lp.x, ly = lp.y + 15;
+        if (overlaps(lx, ly, 48, 7)) ly += 12;
+        placedBoxes.push({ x: lx, y: ly, w: 48, h: 7 });
+        dxfText(out, 'WL_ZONE_LABELS', lx, ly, 4.2, zLbl, 0, aci);
+      }
+      if (Array.isArray(z.dmas) && z.dmas.length > 1) {
+        z.dmas.forEach((dma) => {
+          const dRings = (Array.isArray(dma.rings) && dma.rings.length) ? dma.rings : (Array.isArray(dma.hull) && dma.hull.length >= 3 ? [dma.hull] : []);
+          dRings.forEach((ring) => {
+            const mapped = ring.map((p) => toXY(p.x, p.y));
+            dxfClosedPoly(out, 'WL_DMA_BOUNDARY', mapped, aci, 'DASHED');
+          });
+          if (dma.labelPt) {
+            const dp = toXY(dma.labelPt.x, dma.labelPt.y);
+            let dx = dp.x, dy = dp.y - 11;
+            if (overlaps(dx, dy, 34, 5.5)) dy -= 9;
+            placedBoxes.push({ x: dx, y: dy, w: 34, h: 5.5 });
+            dxfText(out, 'WL_ZONE_LABELS', dx, dy, 3.0, `${dma.dmaId} (${dma.hsc || 0} HSC)`, 0, aci);
+          }
+        });
+      }
+    });
+    zInfo.valves.forEach((v) => {
+      const vp = toXY(v.x, v.y);
+      const r = 3.2;
+      const vAci = v.kind === 'OZ' ? 1 : 30;
+      dxfCircle(out, 'WL_ZONE_VALVES', vp.x, vp.y, r, vAci);
+      dxfLine(out, 'WL_ZONE_VALVES', vp.x - r * 0.7, vp.y - r * 0.7, vp.x + r * 0.7, vp.y + r * 0.7, vAci);
+      dxfLine(out, 'WL_ZONE_VALVES', vp.x - r * 0.7, vp.y + r * 0.7, vp.x + r * 0.7, vp.y - r * 0.7, vAci);
+    });
+
+    // 4. Manual Zone Loops & Barriers
     (network.zonePolys || []).forEach((zp) => {
       const pts = zp.points || [];
-      for (let i = 0; i < pts.length; i++) {
-        const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[(i + 1) % pts.length].x, pts[(i + 1) % pts.length].y);
-        dxfLine(out, 'WL_ZONES', p1.x, p1.y, p2.x, p2.y, 4);
+      if (pts.length >= 3) {
+        dxfClosedPoly(out, 'WL_ZONES', pts.map((p) => toXY(p.x, p.y)), 4, 'CONTINUOUS');
       }
     });
     (network.barriers || []).forEach((br) => {

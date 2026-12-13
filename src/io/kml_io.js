@@ -31,6 +31,24 @@
     return 'ffa855f7';
   }
 
+  function hexToKmlColor(hex, alphaHex) {
+    const h = String(hex || '#0284c7').replace('#', '');
+    if (h.length !== 6) return `${alphaHex || 'ff'}c78402`;
+    const r = h.slice(0, 2), g = h.slice(2, 4), b = h.slice(4, 6);
+    return `${alphaHex || 'ff'}${b}${g}${r}`.toLowerCase();
+  }
+
+  function resolveKmlZoning(zoning, sewerSelectedOpt) {
+    if (!zoning) return { zones: [], valves: [], isSewer: false };
+    if (Array.isArray(zoning.zones)) return { zones: zoning.zones, valves: zoning.boundaryValves || [], isSewer: false };
+    if (Array.isArray(zoning.subzones)) return { zones: zoning.subzones, valves: [], isSewer: true };
+    if (Array.isArray(zoning.options) && zoning.options.length) {
+      const opt = zoning.options.find((x) => x.id === (sewerSelectedOpt || zoning.recommendedId)) || zoning.options[0];
+      return { zones: (opt && opt.subzones) || [], valves: [], isSewer: true };
+    }
+    return { zones: [], valves: [], isSewer: false };
+  }
+
   const ALL_FOLDERS = [
     'network', 'junctions', 'tanks', 'tubewells', 'valves',
     'prv', 'zones', 'dma', 'wards', 'barriers', 'arrows'
@@ -63,6 +81,16 @@
     ];
     lineStyles.forEach(([id, col, w]) => {
       out.push(`  <Style id="${id}"><LineStyle><color>${col}</color><width>${w}</width></LineStyle><PolyStyle><color>33${col.slice(2)}</color></PolyStyle></Style>`);
+    });
+    const zInfo = resolveKmlZoning(zoning, o.sewerSelectedOpt);
+    // Per-zone dynamic KML styles (ABGR format with subtle translucent fill!)
+    zInfo.zones.forEach((z, idx) => {
+      const lineCol = hexToKmlColor(z.color, 'ff');
+      const fillCol = hexToKmlColor(z.color, '28');
+      const dmaLine = hexToKmlColor(z.color, 'cc');
+      const dmaFill = hexToKmlColor(z.color, '14');
+      out.push(`  <Style id="oz_st_${idx}"><LineStyle><color>${lineCol}</color><width>3.0</width></LineStyle><PolyStyle><color>${fillCol}</color></PolyStyle></Style>`);
+      out.push(`  <Style id="dma_st_${idx}"><LineStyle><color>${dmaLine}</color><width>1.6</width></LineStyle><PolyStyle><color>${dmaFill}</color></PolyStyle></Style>`);
     });
     const showJuncLbl = o.showJunctionLabels !== false;
     const ptStyles = [
@@ -117,10 +145,12 @@
       out.push('  </Folder>');
     }
 
-    // 4. Valves & PRVs
+    // 4. Valves, PRVs & Zoning Boundary Isolation Valves
     if (folders.has('valves') || folders.has('prv')) {
       const valves = links.filter((l) => l.type === 'valve' || l.status === 'closed');
-      if (valves.length) {
+      const closedIds = new Set(valves.map((v) => v.id));
+      const extraZValves = zInfo.valves.filter((v) => !closedIds.has(v.linkId));
+      if (valves.length || extraZValves.length) {
         out.push('  <Folder><name>Valves &amp; PRVs</name>');
         valves.forEach((v) => {
           const a = nodeMap.get(v.from), b = nodeMap.get(v.to);
@@ -128,19 +158,68 @@
           const g = toLL((a.x + b.x) / 2, (a.y + b.y) / 2);
           out.push(`    <Placemark><name>${escXml(v.label)} (${v.valveType || 'ISO'})</name><styleUrl>#pt_prv</styleUrl><Point><coordinates>${g.lng.toFixed(6)},${g.lat.toFixed(6)},0</coordinates></Point></Placemark>`);
         });
+        extraZValves.forEach((v) => {
+          const g = toLL(v.x, v.y);
+          out.push(`    <Placemark><name>${escXml(v.label)} (${v.kind} Boundary Valve)</name><styleUrl>#pt_prv</styleUrl><description>${escXml(v.fromLabel)} / ${escXml(v.toLabel)}</description><Point><coordinates>${g.lng.toFixed(6)},${g.lat.toFixed(6)},0</coordinates></Point></Placemark>`);
+        });
         out.push('  </Folder>');
       }
     }
 
-    // 5. Zones / Zone Loops
-    if (folders.has('zones') && Array.isArray(network.zonePolys) && network.zonePolys.length) {
-      out.push('  <Folder><name>Operational Zones (OZ)</name>');
-      network.zonePolys.forEach((zp) => {
-        if (!Array.isArray(zp.points) || zp.points.length < 3) return;
-        const ring = zp.points.concat([zp.points[0]]).map((p) => { const g = toLL(p.x, p.y); return `${g.lng.toFixed(6)},${g.lat.toFixed(6)},0`; }).join(' ');
-        out.push(`    <Placemark><name>${escXml(zp.name || zp.id)}</name><styleUrl>#zone_poly</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`);
+    // 5. Auto-Generated Operational Zones (OZ / Sewer Sub-Zones) + Manual Zone Loops
+    const emitRingsGeom = (rings) => {
+      const valid = (rings || []).filter((r) => Array.isArray(r) && r.length >= 3);
+      if (!valid.length) return '';
+      const polys = valid.map((pts) => {
+        const ringStr = pts.concat([pts[0]]).map((p) => {
+          const g = toLL(p.x, p.y);
+          return `${g.lng.toFixed(6)},${g.lat.toFixed(6)},0`;
+        }).join(' ');
+        return `<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${ringStr}</coordinates></LinearRing></outerBoundaryIs></Polygon>`;
       });
+      return polys.length === 1 ? polys[0] : `<MultiGeometry>${polys.join('')}</MultiGeometry>`;
+    };
+
+    const hasManualZones = Array.isArray(network.zonePolys) && network.zonePolys.length > 0;
+    if (folders.has('zones') && (zInfo.zones.length || hasManualZones)) {
+      out.push(`  <Folder><name>${zInfo.isSewer ? 'Sewer Sub-Zones' : 'Operational Zones (OZ)'}</name>`);
+      zInfo.zones.forEach((z, idx) => {
+        const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
+        const geom = emitRingsGeom(rings);
+        if (!geom) return;
+        const desc = zInfo.isSewer
+          ? `${escXml(z.outfallType || '')} • Outfall: ${escXml(z.outfallNode || '')} • MHs: ${z.manholes || 0} • Max Depth: ${z.maxDepthM || 0}m • Area: ${z.areaHa || 0} ha`
+          : `Pop: ${(z.pop || 0).toLocaleString()} • HSC: ${(z.hsc || 0).toLocaleString()} • Demand: ${z.demandMld || 0} MLD • OHT: ${z.ohtKl || 0} KL @ ${z.stagingM || 18}m • CWR: ${z.cwrKl || 0} KL • Area: ${z.areaHa || 0} ha`;
+        out.push(`    <Placemark><name>${escXml(z.zoneId)}${!zInfo.isSewer && z.ohtKl ? ` (${z.ohtKl} KL)` : ''}</name><styleUrl>#oz_st_${idx}</styleUrl><description>${desc}</description>${geom}</Placemark>`);
+      });
+      if (hasManualZones) {
+        network.zonePolys.forEach((zp) => {
+          if (!Array.isArray(zp.points) || zp.points.length < 3) return;
+          const ring = zp.points.concat([zp.points[0]]).map((p) => { const g = toLL(p.x, p.y); return `${g.lng.toFixed(6)},${g.lat.toFixed(6)},0`; }).join(' ');
+          out.push(`    <Placemark><name>${escXml(zp.name || zp.id)}</name><styleUrl>#zone_poly</styleUrl><Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${ring}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`);
+        });
+      }
       out.push('  </Folder>');
+    }
+
+    // 5b. DMA Sub-Zones Folder
+    if (folders.has('dma') && !zInfo.isSewer && zInfo.zones.length) {
+      const dmaItems = [];
+      zInfo.zones.forEach((z, idx) => {
+        (z.dmas || []).forEach((d) => {
+          const rings = (Array.isArray(d.rings) && d.rings.length) ? d.rings : (Array.isArray(d.hull) && d.hull.length >= 3 ? [d.hull] : []);
+          const geom = emitRingsGeom(rings);
+          if (geom) dmaItems.push({ d, idx, geom });
+        });
+      });
+      if (dmaItems.length) {
+        out.push('  <Folder><name>DMA Sub-Zones</name>');
+        dmaItems.forEach(({ d, idx, geom }) => {
+          const desc = `Zone: ${escXml(d.zoneId)} • Pop: ${(d.pop || 0).toLocaleString()} • HSC: ${(d.hsc || 0).toLocaleString()} • Area: ${d.areaHa || 0} ha`;
+          out.push(`    <Placemark><name>${escXml(d.dmaId)}</name><styleUrl>#dma_st_${idx}</styleUrl><description>${desc}</description>${geom}</Placemark>`);
+        });
+        out.push('  </Folder>');
+      }
     }
 
     // 6. Wards

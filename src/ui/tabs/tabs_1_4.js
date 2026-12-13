@@ -604,7 +604,10 @@
             <label class="field adv-only"><span>Max Basins</span><input id="t4SMaxZ" type="number" min="1" max="8" value="${cr.maxTerrainZones}"/></label>
           </div>
           <label class="field-row" style="font-size:11px"><input id="t4SDrop" type="checkbox" ${cr.bendDrop30mm ? 'checked' : ''} style="width:auto"/> 30mm bend drop (>10° deflection)</label>
-          <button id="t4RunSewerZone" class="btn-primary">🗺️ ${isHi ? 'सीवर ज़ोनिंग विकल्प निकालें' : 'Compare Sewer Zoning Options'}</button>
+          <div class="field-row">
+            <button id="t4RunSewerZone" class="btn-primary">🗺️ ${isHi ? 'सीवर ज़ोनिंग विकल्प निकालें' : 'Compare Sewer Zoning Options'}</button>
+            <button id="t4ExpSewerZoneDxf" class="btn-sm">⬇ Zoning DXF</button>
+          </div>
         </div>
         ${cmp ? `<div class="card">
           <div class="card-head"><span>📊 ${isHi ? 'लागत व गहराई विकल्प तुलना (चुनने हेतु क्लिक करें)' : 'Zoning Cost & Depth Comparison (Click to Select)'}</span></div>
@@ -628,6 +631,11 @@
         ctxApi.setViewMode('zones');
         renderTabZoning(host, ctxApi);
         root.WL.UI.toast(`Sewer Zoning: ${res.options.length} options compared — Best: ${res.recommendedId}`);
+      });
+      host.querySelector('#t4ExpSewerZoneDxf').addEventListener('click', () => {
+        const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
+        root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-sewer-zoning.dxf`, 'application/dxf');
+        root.WL.State.registerOutput({ id: 'sewer_zoning_dxf', kind: 'DXF', title: 'Sewer Zoning DXF', detail: `${st.sewerSelectedOpt || 'Basins'}` });
       });
       host.querySelectorAll('[data-sopt]').forEach((tr) => tr.addEventListener('click', () => {
         st.sewerSelectedOpt = tr.getAttribute('data-sopt');
@@ -675,6 +683,7 @@
       : 0;
     const barCnt = (st.network && st.network.barriers && st.network.barriers.length) || 0;
     const crsCnt = (st.network && st.network.crossings && st.network.crossings.length) || 0;
+    const zpCnt = (st.network && st.network.zonePolys && st.network.zonePolys.length) || 0;
     const elevInfo = root.WL.Contours ? root.WL.Contours.analyzeElevationBands(st.network, cr.maxElevSpreadM || 5) : { ok: false };
     const isElevMode = cr.zoningMode === 'elevation';
     const bandPillsHtml = (elevInfo.ok && elevInfo.bands.length)
@@ -730,7 +739,9 @@
         <div class="field-row" style="margin-top:4px;flex-wrap:wrap">
           <button id="t4DrawBarrier" class="btn-sm${st.tool === 'barrier' ? ' active' : ''}">🚧 ${isHi ? 'बैरियर खींचें' : 'Draw Barrier'}${barCnt ? ` (${barCnt})` : ''}</button>
           <button id="t4DrawCrossing" class="btn-sm${st.tool === 'crossing' ? ' active' : ''}">🌉 ${isHi ? 'क्रॉसिंग' : 'Crossing'}${crsCnt ? ` (${crsCnt})` : ''}</button>
-          ${barCnt ? `<button id="t4ClearBarriers" class="btn-tiny btn-danger">× ${isHi ? 'बैरियर हटाएँ' : 'Clear Barriers'}</button>` : ''}
+          <button id="t4DrawZoneLoop" class="btn-sm${st.tool === 'zonePoly' ? ' active' : ''}">📐 ${isHi ? 'ज़ोन लूप' : 'Zone Loop'}${zpCnt ? ` (${zpCnt})` : ''}</button>
+          ${barCnt ? `<button id="t4ClearBarriers" class="btn-tiny btn-danger">× ${isHi ? 'बैरियर' : 'Barriers'}</button>` : ''}
+          ${zpCnt ? `<button id="t4ClearZoneLoops" class="btn-tiny btn-danger">× ${isHi ? 'लूप' : 'Loops'}</button>` : ''}
         </div>
         <div class="field-row" style="margin-top:4px">
           <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isElevMode ? (isHi ? 'कंटूर / GL ज़ोनिंग चलाएँ' : 'Run Contour / GL Zoning') : (isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)')}</button>
@@ -744,6 +755,14 @@
           <div class="kpi ${plan.barrierBlocked && plan.barrierBlocked.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'बैरियर / गैप' : 'Barrier / Gaps'}</div><div class="kpi-v">${(plan.barrierBlocked || []).length} / ${plan.nearGaps.length}</div></div>
         </div>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OZ</th><th>Pop</th><th>MLD</th><th>OHT</th><th>CWR</th><th>TW</th><th>DMAs</th></tr></thead><tbody>${zRows}</tbody></table></div>
+        ${plan.zones.length >= 2 ? `<div class="field-row" style="margin-top:6px;flex-wrap:wrap;gap:5px;align-items:center">
+          <span style="font-size:11px;color:var(--text-dim)">🔗 ${isHi ? 'ज़ोन मर्ज:' : 'Merge:'}</span>
+          <select id="t4MergeFrom" class="btn-tiny" style="padding:3px 6px">${plan.zones.map((z, i) => `<option value="${esc(z.zoneId)}"${i === 1 ? ' selected' : ''}>${esc(z.zoneId)}</option>`).join('')}</select>
+          <span style="font-size:11px">→</span>
+          <select id="t4MergeTo" class="btn-tiny" style="padding:3px 6px">${plan.zones.map((z, i) => `<option value="${esc(z.zoneId)}"${i === 0 ? ' selected' : ''}>${esc(z.zoneId)}</option>`).join('')}</select>
+          <button id="t4MergeBtn" class="btn-tiny">🔗 ${isHi ? 'मर्ज करें' : 'Merge'}</button>
+        </div>` : ''}
+        <div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">✂️ ${isHi ? 'टिप: लैसो टूल से किसी भी गली को चुनकर दूसरे ज़ोन में भेजने पर सीमा तुरंत अपडेट होगी।' : 'Tip: Lasso any street on map to reassign it to another zone with instant boundary rebuild.'}</div>
         ${plan.suggestedOhts.length ? `<div class="field-row"><button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT नक्शे पर लगाएँ` : `Place ${plan.suggestedOhts.length} Suggested OHTs on Map`}</button></div>` : ''}
       </div>` : ''}`;
 
@@ -794,6 +813,13 @@
       renderTabZoning(host, ctxApi);
       if (st.tool === 'crossing') root.WL.UI.toast(isHi ? '🌉 बैरियर के आर-पार 2 बिंदुओं पर क्रॉसिंग गेट खींचें' : '🌉 Click 2 points across a barrier to add a Crossing Gate');
     });
+    host.querySelector('#t4DrawZoneLoop').addEventListener('click', () => {
+      st.tool = st.tool === 'zonePoly' ? 'select' : 'zonePoly';
+      st.pendingPts = []; st.pendingFrom = null;
+      if (root.WL.Canvas) root.WL.Canvas.render();
+      renderTabZoning(host, ctxApi);
+      if (st.tool === 'zonePoly') root.WL.UI.toast(isHi ? '📐 नक्शे पर क्लिक कर मैनुअल ज़ोन लूप खींचें (समाप्त: Double-click)' : '📐 Click points on map to draw manual Zone Loop (Double-click to finish)');
+    });
     const clrBar = host.querySelector('#t4ClearBarriers');
     if (clrBar) clrBar.addEventListener('click', () => {
       root.WL.State.snapshotNetwork();
@@ -801,6 +827,13 @@
       st.network.crossings = [];
       root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
       root.WL.UI.toast(isHi ? 'सभी बैरियर हटाए गए' : 'All barriers cleared');
+    });
+    const clrZp = host.querySelector('#t4ClearZoneLoops');
+    if (clrZp) clrZp.addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      st.network.zonePolys = [];
+      root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+      root.WL.UI.toast(isHi ? 'सभी मैनुअल ज़ोन लूप हटाए गए' : 'All manual Zone Loops cleared');
     });
 
     host.querySelector('#t4RunWaterZone').addEventListener('click', () => {
@@ -840,10 +873,34 @@
       });
     });
     host.querySelector('#t4ExpZoneDxf').addEventListener('click', () => {
-      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: false });
+      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: false, zoning: st.zoning });
       root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-zoning.dxf`, 'application/dxf');
       root.WL.State.registerOutput({ id: 'zoning_dxf', kind: 'DXF', title: 'Zoning Drawing (DXF)', detail: `${st.zoning ? st.zoning.zoneCount : 1} OZ` });
     });
+    const mrgBtn = host.querySelector('#t4MergeBtn');
+    if (mrgBtn && plan) {
+      mrgBtn.addEventListener('click', () => {
+        const fromZ = host.querySelector('#t4MergeFrom').value;
+        const toZ = host.querySelector('#t4MergeTo').value;
+        if (!fromZ || !toZ || fromZ === toZ) {
+          root.WL.UI.toast(isHi ? 'कृपया दो अलग-अलग ज़ोन चुनें' : 'Please select two different zones');
+          return;
+        }
+        root.WL.UI.withBusy(isHi ? `${fromZ} को ${toZ} में मर्ज किया जा रहा है…` : `Merging ${fromZ} into ${toZ}…`, () => {
+          root.WL.State.snapshotNetwork();
+          const res = root.WL.WaterZoning.mergeZones(st.network, plan, fromZ, toZ, Object.assign({}, cr, {
+            lpcd: pop.lpcd || cr.lpcd,
+            pattern24: st.sim.pattern
+          }));
+          if (!res.ok) { root.WL.UI.toast(res.error); return; }
+          st.zoning = res;
+          root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+          ctxApi.setViewMode('zones');
+          renderTabZoning(host, ctxApi);
+          root.WL.UI.toast(isHi ? `🔗 ${fromZ} को ${toZ} में मर्ज किया गया (${res.zoneCount} OZ शेष)` : `🔗 Merged ${fromZ} into ${toZ} (${res.zoneCount} OZs)`);
+        });
+      });
+    }
     const po = host.querySelector('#t4PlaceOhts');
     if (po) po.addEventListener('click', () => {
       root.WL.State.snapshotNetwork();

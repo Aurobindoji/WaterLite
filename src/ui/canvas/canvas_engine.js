@@ -284,18 +284,50 @@
       return;
     }
     const isHi = st.lang === 'hi';
+    const hasWaterZones = st.module === 'water' && st.zoning && Array.isArray(st.zoning.zones) && st.zoning.zones.length > 0 && nCnt > 0;
+    const zoneOptsHtml = hasWaterZones
+      ? st.zoning.zones.map((z) => `<option value="${Sp().escHtml(z.zoneId)}">${Sp().escHtml(z.zoneId)}</option>`).join('') +
+        `<option value="__NEW__">${isHi ? '+ नया ज़ोन (New OZ)' : '+ New OZ'}</option>`
+      : '';
     selBarEl.innerHTML = `
       <span class="sel-bar-count">✨ ${isHi
         ? `चुने गए: <b>${nCnt.toLocaleString()}</b> नोड्स, <b>${lCnt.toLocaleString()}</b> पाइप`
         : `Selected: <b>${nCnt.toLocaleString()}</b> nodes, <b>${lCnt.toLocaleString()}</b> pipes`}</span>
+      ${hasWaterZones ? `<select id="selBarZoneSel" class="btn-tiny" style="padding:2px 6px" title="${isHi ? 'लक्ष्य ज़ोन चुनें' : 'Target Zone'}">${zoneOptsHtml}</select><button type="button" id="selBarMoveZoneBtn" class="btn-tiny">🗺️ ${isHi ? 'ज़ोन में भेजें' : 'Move to Zone'}</button>` : ''}
       ${(nCnt || lCnt) ? `<button type="button" id="selBarDelBtn" class="btn-danger btn-tiny">🗑️ ${isHi ? 'हटाएँ (Del)' : 'Delete (Del)'}</button>` : ''}
       ${(nCnt || lCnt) ? `<button type="button" id="selBarZoomBtn" class="btn-tiny">⤢ ${isHi ? 'ज़ूम' : 'Zoom'}</button>` : ''}
       <button type="button" id="selBarClearBtn" class="btn-tiny">✕ ${isHi ? 'चयन हटाएँ (Esc)' : 'Clear (Esc)'}</button>
     `;
     selBarEl.classList.remove('hidden');
+    const mvZoneBtn = selBarEl.querySelector('#selBarMoveZoneBtn');
     const delBtn = selBarEl.querySelector('#selBarDelBtn');
     const zmBtn = selBarEl.querySelector('#selBarZoomBtn');
     const clrBtn = selBarEl.querySelector('#selBarClearBtn');
+    if (mvZoneBtn) mvZoneBtn.addEventListener('click', () => {
+      const selEl = selBarEl.querySelector('#selBarZoneSel');
+      const targetZ = selEl ? selEl.value : '';
+      if (!targetZ || !root.WL.WaterZoning || !root.WL.WaterZoning.reassignNodesToZone) return;
+      root.WL.UI.withBusy(isHi ? 'ज़ोन सीमा अपडेट हो रही है…' : 'Rebuilding zone boundaries…', () => {
+        root.WL.State.snapshotNetwork();
+        const res = root.WL.WaterZoning.reassignNodesToZone(
+          st.network,
+          st.zoning,
+          Array.from(st.multiSelected),
+          targetZ,
+          Object.assign({}, st.waterCriteria, { lpcd: (st.population && st.population.lpcd) || st.waterCriteria.lpcd, pattern24: st.sim && st.sim.pattern })
+        );
+        if (!res.ok) { root.WL.UI.toast(res.error); return; }
+        st.zoning = res;
+        root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+        const dest = res.editedZoneId || targetZ;
+        clearMultiSelection();
+        st.viewMode = 'zones';
+        root.WL.State.bumpNetworkVersion();
+        render();
+        root.WL.State.bus.emit('ui:refreshTab');
+        root.WL.UI.toast(isHi ? `🗺️ ${nCnt} नोड्स को ${dest} में शिफ्ट कर सीमा अपडेट की गई!` : `🗺️ Moved ${nCnt} node(s) to ${dest} & rebuilt boundaries!`);
+      });
+    });
     if (delBtn) delBtn.addEventListener('click', deleteMultiSelection);
     if (zmBtn) zmBtn.addEventListener('click', zoomToMultiSelection);
     if (clrBtn) clrBtn.addEventListener('click', clearMultiSelection);
@@ -1103,18 +1135,18 @@
         root.WL.Modals.openKmlExportModal();
       } else {
         const st = S();
-        const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning, {});
+        const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning, { sewerSelectedOpt: st.sewerSelectedOpt });
         root.WL.UI.downloadText(kml, `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
       }
     });
     if (gaExpDxfBtn) gaExpDxfBtn.addEventListener('click', () => {
       const st = S();
-      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: st.module === 'sewer', georefUtm: true });
+      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: st.module === 'sewer', georefUtm: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
       root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-utm-georef.dxf`, 'application/dxf');
     });
     if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => {
       const st = S();
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer: st.module === 'sewer', title: st.projectName });
+      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer: st.module === 'sewer', title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
       root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
     });
     if (gaSettingsBtn) gaSettingsBtn.addEventListener('click', () => root.WL.Modals.openGeorefModal());

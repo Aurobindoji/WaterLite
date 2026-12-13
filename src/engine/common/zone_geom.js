@@ -97,9 +97,44 @@
     return out;
   }
 
+  // Canonical staircase-eliminating chain smoother (keeps endpoints fixed, runs identically for both adjacent zones -> 0% overlap!)
+  function smoothGridChain(pts, cs, barriers, crossings) {
+    if (!pts || pts.length <= 2) return pts ? pts.slice() : [];
+    const hasBarriers = Array.isArray(barriers) && barriers.length > 0;
+    const maxShift = cs * 0.42; // strictly < 0.5*cs so opposite walls of a 1-cell corridor can NEVER cross!
+    let cur = pts.map((p) => ({ x: p.x, y: p.y }));
+    const orig = pts;
+    // 3 passes of [0.25, 0.50, 0.25] binomial smoothing turns every 1x1, 2x1 & 3x1 grid staircase into a crisp straight diagonal!
+    for (let pass = 0; pass < 3; pass++) {
+      const nxt = [cur[0]];
+      for (let i = 1; i < cur.length - 1; i++) {
+        let nx = 0.25 * cur[i - 1].x + 0.5 * cur[i].x + 0.25 * cur[i + 1].x;
+        let ny = 0.25 * cur[i - 1].y + 0.5 * cur[i].y + 0.25 * cur[i + 1].y;
+        // Clamp displacement from original grid vertex to <= maxShift (protects thin corridors & barrier separation)
+        const dx = nx - orig[i].x, dy = ny - orig[i].y;
+        const d = Math.hypot(dx, dy);
+        if (d > maxShift) {
+          nx = orig[i].x + (dx / d) * maxShift;
+          ny = orig[i].y + (dy / d) * maxShift;
+        }
+        if (hasBarriers && (
+          segCrossesBarrier(barriers, crossings, cur[i - 1].x, cur[i - 1].y, nx, ny) ||
+          segCrossesBarrier(barriers, crossings, nx, ny, cur[i + 1].x, cur[i + 1].y)
+        )) {
+          nxt.push(cur[i]);
+        } else {
+          nxt.push({ x: Number(nx.toFixed(2)), y: Number(ny.toFixed(2)) });
+        }
+      }
+      nxt.push(cur[cur.length - 1]);
+      cur = nxt;
+    }
+    return cur;
+  }
+
   // Canonical shared-chain straightener (mirrors PravaahForge _Straight):
-  // Straightens every shared boundary stretch ONCE so adjacent zones share identical vertices!
-  function createSharedStraightener(tol, barriers, crossings) {
+  // Smooths staircases & straightens every shared boundary stretch ONCE so adjacent zones share identical vertices!
+  function createSharedStraightener(tol, cs, barriers, crossings) {
     const cache = new Map();
     const keyPt = (p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`;
 
@@ -112,7 +147,8 @@
       const cKey = norm.map(keyPt).join(';');
       let out = cache.get(cKey);
       if (!out) {
-        out = simplifyChain(norm, tol, barriers, crossings);
+        const sm = smoothGridChain(norm, cs, barriers, crossings);
+        out = simplifyChain(sm, tol, barriers, crossings);
         cache.set(cKey, out);
       }
       return rev ? out.slice().reverse() : out.slice();
@@ -421,25 +457,44 @@
       }
     }
 
-    // 3. Multi-source Voronoi BFS expansion up to maxExpandSteps (NEVER crosses a barrier wall!)
+    // 3. Multi-source 8-Directional Chamfer (2/3) Voronoi Expansion up to maxExpandCost (octagonal/smooth buffer, NEVER crosses a barrier!)
     const dirs = [1, -1, W, -W];
-    while (qHead < qTail) {
-      const idx = queue[qHead++];
-      const curD = distArr[idx];
-      if (curD >= maxExpandSteps) continue;
-      const curO = owner[idx];
-      const gx = idx % W;
-      const gy = (idx - gx) / W;
-      for (let d = 0; d < 4; d++) {
-        if (!canStep(idx, d)) continue;
-        const nIdx = idx + dirs[d];
-        const nx = gx + (d === 0 ? 1 : d === 1 ? -1 : 0);
-        const ny = gy + (d === 2 ? 1 : d === 3 ? -1 : 0);
-        if (nx < 1 || nx >= W - 1 || ny < 1 || ny >= H - 1) continue;
-        if (owner[nIdx] === 0) {
-          owner[nIdx] = curO;
-          distArr[nIdx] = curD + 1;
-          queue[qTail++] = nIdx;
+    const maxExpandCost = maxExpandSteps * 2;
+    const canStepDiag = (idx, dx, dy) => {
+      if (!hasBarriers) return true;
+      const dX = dx > 0 ? 0 : 1;
+      const dY = dy > 0 ? 2 : 3;
+      const midX = idx + dx;
+      const midY = idx + dy * W;
+      return canStep(idx, dX) && canStep(midX, dY) && canStep(idx, dY) && canStep(midY, dX);
+    };
+    // Bucket queue (cost 0..maxExpandCost) gives exact O(N) Chamfer 2-3 Euclidean-like multi-source expansion!
+    const buckets = Array.from({ length: maxExpandCost + 1 }, () => []);
+    for (let i = 0; i < qTail; i++) buckets[0].push(queue[i]);
+    const stepDx = [1, -1, 0, 0, 1, -1, 1, -1];
+    const stepDy = [0, 0, 1, -1, 1, 1, -1, -1];
+    const stepOff = [1, -1, W, -W, W + 1, W - 1, -W + 1, -W - 1];
+    const stepCost = [2, 2, 2, 2, 3, 3, 3, 3];
+    for (let cost = 0; cost < maxExpandCost; cost++) {
+      const bq = buckets[cost];
+      for (let bi = 0; bi < bq.length; bi++) {
+        const idx = bq[bi];
+        if (distArr[idx] !== cost) continue;
+        const curO = owner[idx];
+        const gx = idx % W;
+        const gy = (idx - gx) / W;
+        for (let d = 0; d < 8; d++) {
+          const nd = cost + stepCost[d];
+          if (nd > maxExpandCost) continue;
+          const nx = gx + stepDx[d], ny = gy + stepDy[d];
+          if (nx < 1 || nx >= W - 1 || ny < 1 || ny >= H - 1) continue;
+          if (d < 4 ? !canStep(idx, d) : !canStepDiag(idx, stepDx[d], stepDy[d])) continue;
+          const nIdx = idx + stepOff[d];
+          if (nd < distArr[nIdx]) {
+            distArr[nIdx] = nd;
+            owner[nIdx] = curO;
+            buckets[nd].push(nIdx);
+          }
         }
       }
     }
@@ -500,6 +555,34 @@
         }
       }
     }
+
+    // 4b. Safe 1-pass majority despeckle on non-seed buffer cells (distArr > 0) to remove 1-cell notches/pimples!
+    // Never modifies seeded node/pipe cells (distArr === 0) and never crosses barrier walls.
+    const nextOwner = new Int32Array(owner);
+    for (let gy = 1; gy < H - 1; gy++) {
+      const row = gy * W;
+      for (let gx = 1; gx < W - 1; gx++) {
+        const idx = row + gx;
+        if (distArr[idx] === 0) continue; // Keep seeded node/pipe cells 100% locked
+        const curO = owner[idx];
+        let o0 = -1, o1 = -1, o2 = -1, o3 = -1;
+        if (canStep(idx, 0)) o0 = owner[idx + 1];
+        if (canStep(idx, 1)) o1 = owner[idx - 1];
+        if (canStep(idx, 2)) o2 = owner[idx + W];
+        if (canStep(idx, 3)) o3 = owner[idx - W];
+        const nbs = [o0, o1, o2, o3];
+        let bestO = curO, bestCnt = 0;
+        for (let a = 0; a < 4; a++) {
+          const cand = nbs[a];
+          if (cand < 0 || cand === curO) continue;
+          let cnt = 0;
+          for (let b = 0; b < 4; b++) if (nbs[b] === cand) cnt++;
+          if (cnt >= 3 && cnt > bestCnt) { bestCnt = cnt; bestO = cand; }
+        }
+        if (bestO !== curO) nextOwner[idx] = bestO;
+      }
+    }
+    owner.set(nextOwner);
 
     // 5. Build parent index lookup for exact topological DMA -> OZ union
     const parentNames = parentMap ? Array.from(parentMembers.keys()) : [];
@@ -609,9 +692,9 @@
       }
     });
 
-    // Shared straightener (tol = 0.48*cs: > 0.354*cs so all 45° grid staircases straighten cleanly,
-    // yet < 0.5*cs so opposite edges of a 1-cell corridor can NEVER cross or overlap!)
-    const straightener = createSharedStraightener(cs * 0.48, barriers, crossings);
+    // Shared straightener (tol = 0.48*cs + gentle corner bevel <= 0.34*cs: eliminates grid staircases
+    // while strictly < 0.5*cs so opposite edges of a 1-cell corridor can NEVER cross or overlap!)
+    const straightener = createSharedStraightener(cs * 0.48, cs, barriers, crossings);
 
     // Clamp any boundary vertex protruding across a barrier back onto its zone's side of the barrier!
     const clampRingsToBarriers = (rings, regionIdx, isParentRegion) => {

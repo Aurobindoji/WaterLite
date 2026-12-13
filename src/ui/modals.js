@@ -164,7 +164,7 @@
             const sel = Array.from(body.querySelectorAll('[data-kf]:checked')).map((c) => c.getAttribute('data-kf'));
             if (!sel.length) { root.WL.UI.toast(isHi ? 'कम से कम एक लेयर चुनें' : 'Select at least one layer'); return; }
             const showJunctionLabels = Boolean(body.querySelector('#kmShowJuncLbl') && body.querySelector('#kmShowJuncLbl').checked);
-            root.WL.UI.downloadText(root.WL.Kml.exportKML(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
+            root.WL.UI.downloadText(root.WL.Kml.exportKML(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
             root.WL.UI.closeModal();
           }
         },
@@ -174,7 +174,7 @@
             const sel = Array.from(body.querySelectorAll('[data-kf]:checked')).map((c) => c.getAttribute('data-kf'));
             if (!sel.length) { root.WL.UI.toast(isHi ? 'कम से कम एक लेयर चुनें' : 'Select at least one layer'); return; }
             const showJunctionLabels = Boolean(body.querySelector('#kmShowJuncLbl') && body.querySelector('#kmShowJuncLbl').checked);
-            root.WL.UI.downloadBytes(root.WL.Kml.exportKMZ(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kmz`, 'application/vnd.google-earth.kmz');
+            root.WL.UI.downloadBytes(root.WL.Kml.exportKMZ(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kmz`, 'application/vnd.google-earth.kmz');
             root.WL.UI.closeModal();
           }
         }

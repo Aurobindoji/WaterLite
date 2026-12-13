@@ -20,6 +20,26 @@
       .replace(/\)/g, '\\)');
   }
 
+  function hexToPdfRgb(hex) {
+    const h = String(hex || '#0284c7').replace('#', '');
+    if (h.length !== 6) return '0.01 0.52 0.78';
+    const r = (parseInt(h.slice(0, 2), 16) / 255).toFixed(3);
+    const g = (parseInt(h.slice(2, 4), 16) / 255).toFixed(3);
+    const b = (parseInt(h.slice(4, 6), 16) / 255).toFixed(3);
+    return `${r} ${g} ${b}`;
+  }
+
+  function resolvePdfZones(zoning, sewerSelectedOpt) {
+    if (!zoning) return [];
+    if (Array.isArray(zoning.zones)) return zoning.zones;
+    if (Array.isArray(zoning.subzones)) return zoning.subzones;
+    if (Array.isArray(zoning.options) && zoning.options.length) {
+      const opt = zoning.options.find((x) => x.id === (sewerSelectedOpt || zoning.recommendedId)) || zoning.options[0];
+      return (opt && opt.subzones) || [];
+    }
+    return [];
+  }
+
   function pipeDiaRgb(dia) {
     if (dia <= 110) return '0.02 0.52 0.78';
     if (dia <= 160) return '0.06 0.65 0.42';
@@ -153,11 +173,45 @@
     // Clip to map viewport box before drawing network vectors
     s.push(`q ${bx0.toFixed(2)} ${by0.toFixed(2)} ${bw.toFixed(2)} ${bh.toFixed(2)} re W n`);
 
-    // 1. Zone Polygons & Barriers
+    // 1. Auto-Generated OZ / DMA / Sewer Sub-Zone Boundaries, Manual Zone Loops & Barriers
+    const pdfZones = resolvePdfZones(o.zoning, o.sewerSelectedOpt);
+    pdfZones.forEach((z) => {
+      const rgb = hexToPdfRgb(z.color);
+      const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
+      rings.forEach((ring) => {
+        if (!Array.isArray(ring) || ring.length < 3) return;
+        s.push(`${rgb} RG 1.8 w [] 0 d`);
+        ring.forEach((p, idx) => {
+          const u = toUtm(p.x, p.y);
+          s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
+        });
+        s.push('h S');
+      });
+      if (Array.isArray(z.dmas) && z.dmas.length > 1) {
+        z.dmas.forEach((dma) => {
+          const dRings = (Array.isArray(dma.rings) && dma.rings.length) ? dma.rings : (Array.isArray(dma.hull) && dma.hull.length >= 3 ? [dma.hull] : []);
+          dRings.forEach((ring) => {
+            if (!Array.isArray(ring) || ring.length < 3) return;
+            s.push(`${rgb} RG 0.95 w [4 3] 0 d`);
+            ring.forEach((p, idx) => {
+              const u = toUtm(p.x, p.y);
+              s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
+            });
+            s.push('h S');
+          });
+        });
+        s.push('[] 0 d');
+      }
+      if (z.labelPt) {
+        const lu = toUtm(z.labelPt.x, z.labelPt.y);
+        const zTxt = z.ohtKl ? `${z.zoneId} (${z.ohtKl} KL)` : z.zoneId;
+        s.push(`${rgb} rg BT /F2 8.5 Tf ${(toPdfX(lu.e) - 18).toFixed(2)} ${(toPdfY(lu.n) + 4).toFixed(2)} Td (${pdfEsc(zTxt)}) Tj ET`);
+      }
+    });
     (network.zonePolys || []).forEach((zp) => {
       const pts = zp.points || [];
       if (pts.length < 3) return;
-      s.push('0.68 0.08 0.34 RG 1.1 w');
+      s.push('0.68 0.08 0.34 RG 1.1 w [] 0 d');
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
         s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);

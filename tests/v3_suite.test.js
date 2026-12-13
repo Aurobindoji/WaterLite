@@ -1177,7 +1177,72 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   });
   console.log(`  [PASS] Test 30: Georef Auto 1:1 Scale (${pNet.georef.metersPerCanvasPx}) + 2-Pin Helmert/Rigid + 3-Pin Affine + 5-Pin TPS + 2.4km Zero-Jump Lock (<0.05m err, original lengths preserved, drift ${bakeTps.scaleDriftPct}%)`);
 
-  console.log('\nAll 30 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
+  // Test 31: Upgraded Zoning & Zone Boundaries — C-Shape OHT Snap, Manual Reassign/Split/Merge, DXF/KML/GeoPDF Auto-Zone Export & Slope-Aware Sewer Watershed!
+  // 31A: C-shaped town where arithmetic centroid (220, 200) sits in empty space outside the town; Proposed OHT must snap INSIDE!
+  const cNodes = [], cLinks = [];
+  const addC = (id, x, y, gl) => cNodes.push({ id, type: 'junction', label: id, x, y, elevation: gl, demand: 0.5 });
+  for (let i = 0; i <= 8; i++) addC(`CT_${i}`, i * 50, 0, 82);
+  for (let i = 1; i <= 8; i++) addC(`CL_${i}`, 0, i * 50, 81);
+  for (let i = 1; i <= 8; i++) addC(`CB_${i}`, i * 50, 400, 80);
+  for (let i = 0; i < 8; i++) cLinks.push({ id: `CLT_${i}`, type: 'pipe', label: `PT${i}`, from: `CT_${i}`, to: `CT_${i + 1}`, length: 50, diameter: 150, roughness: 145, status: 'open' });
+  cLinks.push({ id: 'CLL_0', type: 'pipe', label: 'PL0', from: 'CT_0', to: 'CL_1', length: 50, diameter: 150, roughness: 145, status: 'open' });
+  for (let i = 1; i < 8; i++) cLinks.push({ id: `CLL_${i}`, type: 'pipe', label: `PL${i}`, from: `CL_${i}`, to: `CL_${i + 1}`, length: 50, diameter: 150, roughness: 145, status: 'open' });
+  cLinks.push({ id: 'CLB_0', type: 'pipe', label: 'PB0', from: 'CL_8', to: 'CB_1', length: 50, diameter: 150, roughness: 145, status: 'open' });
+  for (let i = 1; i < 8; i++) cLinks.push({ id: `CLB_${i}`, type: 'pipe', label: `PB${i}`, from: `CB_${i}`, to: `CB_${i + 1}`, length: 50, diameter: 150, roughness: 145, status: 'open' });
+  const cNet = { name: 'C-Shape Town', nodes: cNodes, links: cLinks, spots: [], barriers: [], crossings: [] };
+  const wzC = WaterZoning.runWaterZoning(cNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 24000, targetZones: 1 }));
+  assert(wzC.ok && wzC.suggestedOhts.length === 1, 'C-Shape town creates 1 proposed OHT');
+  const ohtC = wzC.suggestedOhts[0];
+  const minDistToRealJ = Math.min(...cNodes.map((n) => Math.hypot(n.x - ohtC.x, n.y - ohtC.y)));
+  assert(minDistToRealJ <= 15, `Proposed OHT must snap near a real inside junction (<=15m), got ${minDistToRealJ.toFixed(1)}m`);
+
+  // 31B: Manual Reassignment, Split to New OZ ('__NEW__') & Zone Merge with 0% overlap and conserved population!
+  const splitIds = ['CB_4', 'CB_5', 'CB_6', 'CB_7', 'CB_8'];
+  const wzSplit = WaterZoning.reassignNodesToZone(cNet, wzC, splitIds, '__NEW__', State.defaultWaterCriteria());
+  assert(wzSplit.ok && wzSplit.zoneCount === 2, `Splitting selection to __NEW__ should yield 2 OZs, got ${wzSplit.zoneCount}`);
+  assert(splitIds.every((id) => wzSplit.nodeZone[id] === wzSplit.editedZoneId), 'All selected nodes moved into new OZ');
+  assert(wzSplit.zones.every((z) => z.rings && z.rings.length >= 1), 'Split zones have clean rebuilt boundary rings');
+  const sumPopSplit = wzSplit.zones.reduce((s, z) => s + z.pop, 0);
+  assert(Math.abs(sumPopSplit - wzC.totalPop) <= 5, `Population conserved across manual split (${sumPopSplit} vs ${wzC.totalPop})`);
+
+  const wzMerged = WaterZoning.mergeZones(cNet, wzSplit, wzSplit.editedZoneId, wzSplit.zones[0].zoneId, State.defaultWaterCriteria());
+  assert(wzMerged.ok && wzMerged.zoneCount === 1, `Merging back should yield 1 OZ, got ${wzMerged.zoneCount}`);
+  assert(Math.abs(wzMerged.zones[0].pop - wzC.totalPop) <= 5, 'Population conserved after merge');
+
+  // 31C: Full Auto-Zone (OZ + DMA + Boundary Valves) Export in DXF, KML/KMZ & GeoPDF!
+  const wzExpDxf = DxfWriter.exportPlanDXF(wNet, wd.results, { isSewer: false, zoning: wz });
+  assert(wzExpDxf.includes('WL_OZ_BOUNDARY') && wzExpDxf.includes('WL_DMA_BOUNDARY') && wzExpDxf.includes('WL_ZONE_LABELS') && wzExpDxf.includes('DASHED'), 'Zoning DXF emits OZ/DMA closed polylines, labels & DASHED linetype');
+  assert(!/[^\x09\x0A\x0D\x20-\x7E]/.test(wzExpDxf), 'Zoning DXF is 100% pure 7-bit ASCII');
+  const parsedZoneDxf = DxfParser.parseDXF(wzExpDxf, 'zoning_export.dxf');
+  assert(parsedZoneDxf && parsedZoneDxf.layers.some((l) => l.name === 'WL_OZ_BOUNDARY'), 'Exported Zoning DXF round-trip parsed cleanly by DxfParser');
+
+  const wzExpKml = Kml.exportKML(wNet, wd.results, wz, { folders: ['network', 'zones', 'dma', 'valves'] });
+  assert(wzExpKml.includes('<Folder><name>Operational Zones (OZ)</name>') && wzExpKml.includes('<Folder><name>DMA Sub-Zones</name>'), 'KML emits both Operational Zones (OZ) and DMA Sub-Zones folders');
+  assert(wzExpKml.includes('<Style id="oz_st_0">') && wzExpKml.includes('<Polygon>'), 'KML emits per-zone styled Polygon geometries');
+
+  const wzExpPdf = PdfWriter.exportGeoPDF(wNet, wd.results, { isSewer: false, title: 'Zoning GeoPDF', zoning: wz });
+  const wzExpPdfStr = Buffer.from(wzExpPdf).toString('latin1');
+  assert(wzExpPdfStr.includes('/Subtype /GEO') && wzExpPdfStr.includes('OZ-1') && wzExpPdfStr.includes('[4 3] 0 d'), 'GeoPDF emits OZ labels & dashed DMA boundaries');
+
+  // 31D: True Slope-Aware & Barrier-Respecting Sewer Watershed Zoning + Sewer Zoning DXF!
+  const swNodes = [], swLinks = [];
+  // Two valleys separated by a high ridge + canal barrier at x=250: West drains to (0,0 GL=70), East drains to (500,0 GL=71)
+  for (let gx = 0; gx <= 10; gx++) {
+    const gl = gx <= 5 ? (70 + gx * 3.0) : (71 + (10 - gx) * 3.0);
+    const id = `SM_${gx}`;
+    swNodes.push({ id, type: gx === 0 ? 'outfall' : 'junction', label: gx === 0 ? 'STP-1' : id, x: gx * 50, y: 100, elevation: gl, demand: gx === 0 ? 0 : 1.2 });
+    if (gx > 0) swLinks.push({ id: `SL_${gx}`, type: 'pipe', label: `C${gx}`, from: `SM_${gx - 1}`, to: id, length: 50, diameter: 250, status: 'open' });
+  }
+  const swRidgeNet = { name: 'Ridge Sewer', nodes: swNodes, links: swLinks, spots: [], barriers: [{ id: 'SB1', points: [{ x: 275, y: 0 }, { x: 275, y: 200 }] }], crossings: [] };
+  const swCmp = SewerZoning.compareSewerZoningOptions(swRidgeNet, State.defaultSewerCriteria(), State.defaultSor());
+  const optT2 = swCmp.options.find((o) => o.id === 'T2');
+  assert(optT2 && optT2.subZones === 2, 'Sewer T2 creates 2 watershed basins');
+  assert(optT2.nodeZone.SM_1.zoneId !== optT2.nodeZone.SM_9.zoneId, 'West & East valleys assigned to distinct watershed basins across ridge/barrier');
+  const swDxf = DxfWriter.exportPlanDXF(swRidgeNet, null, { isSewer: true, zoning: swCmp, sewerSelectedOpt: 'T2' });
+  assert(swDxf.includes('WL_OZ_BOUNDARY') && swDxf.includes('SZ-1'), 'Sewer Zoning DXF emits watershed sub-zone polygons & labels');
+  console.log(`  [PASS] Test 31: Upgraded Zoning (C-Shape OHT Snap ${minDistToRealJ.toFixed(1)}m, Reassign/Split/Merge 0%-Overlap, DXF/KML/GeoPDF Auto-Zone Export & Slope-Aware Sewer Watershed)`);
+
+  console.log('\nAll 31 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

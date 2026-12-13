@@ -264,9 +264,43 @@
       return picked;
     };
 
-    // 3a. Manual Zone Loop polygons first
+    // 3. Assign nodes to Operational Zones — either from manual edit map (customNodeZone) or full Auto-Zoning
     const nodeZone = new Map();
     const manualZoneSet = new Set();
+    const manualEditZones = new Set(Array.isArray(o.manualEditZones) ? o.manualEditZones : []);
+    const zoneRootNode = new Map();
+    const isolatedByZone = new Map();
+    const barrierSplitZones = new Set();
+    const elevBandByZone = new Map();
+    const useElevBands = o.zoningMode === 'elevation';
+    const bandWidthM = Math.max(2, num(o.glBandM, maxElevSpread));
+    const nodeBand = new Map();
+    let elevBandMeta = null;
+
+    if (o.customNodeZone && typeof o.customNodeZone === 'object') {
+      const customMap = o.customNodeZone instanceof Map ? o.customNodeZone : new Map(Object.entries(o.customNodeZone));
+      const existingZoneNames = new Set();
+      nodes.forEach((n) => {
+        const z = customMap.get(n.id);
+        if (z) { nodeZone.set(n.id, String(z)); existingZoneNames.add(String(z)); }
+      });
+      // Attach any unmapped node (e.g. newly added node) to its nearest mapped node on same barrier side
+      const mappedNodes = nodes.filter((n) => nodeZone.has(n.id));
+      const fallbackZ = existingZoneNames.values().next().value || 'OZ-1';
+      nodes.forEach((n) => {
+        if (nodeZone.has(n.id)) return;
+        let bestZ = fallbackZ, bestD = Infinity;
+        for (let i = 0; i < mappedNodes.length; i++) {
+          const m = mappedNodes[i];
+          const d = Spatial.dist2D(n.x, n.y, m.x, m.y);
+          if (d < bestD && !segCrossesBarrier(n.x, n.y, m.x, m.y)) {
+            bestD = d; bestZ = nodeZone.get(m.id);
+          }
+        }
+        nodeZone.set(n.id, bestZ);
+      });
+    } else {
+    // 3a. Manual Zone Loop polygons first
     const zonePolys = network.zonePolys || [];
     let nextOzNum = 0;
     zonePolys.forEach((zp) => {
@@ -286,11 +320,6 @@
     });
 
     // 3b. Decompose remaining nodes into STRICT Barrier-Isolated (and optionally GL Contour-Band!) Hydraulic Pieces!
-    const useElevBands = o.zoningMode === 'elevation';
-    const bandWidthM = Math.max(2, num(o.glBandM, maxElevSpread));
-    const nodeBand = new Map();
-    let elevBandMeta = null;
-
     if (useElevBands && junctions.length >= 4) {
       const sortedGls = junctions.map((j) => num(j.elevation, 100)).sort((a, b) => a - b);
       const p01 = sortedGls[Math.floor(sortedGls.length * 0.01)];
@@ -479,10 +508,6 @@
     }
 
     // 3c. Partition each barrier/contour-isolated piece independently & strictly enforce CPHEEO <=50k pop / <=10k HSC!
-    const zoneRootNode = new Map();
-    const isolatedByZone = new Map();
-    const barrierSplitZones = new Set();
-    const elevBandByZone = new Map();
     const pieceKTargets = new Array(pieces.length).fill(1);
     if (userForcedK > 0) {
       const availK = Math.max(pieces.length, userForcedK - manualZoneSet.size);
@@ -639,6 +664,7 @@
         }
       }
     }
+    } // end else (auto-zoning vs customNodeZone)
 
     // 3d. Build clean per-OZ spanning trees strictly within each final OZ (mirrors PravaahForge make_zones!)
     const byZone = new Map();
@@ -870,7 +896,11 @@
       const whyHiParts = [];
       const whyEnParts = [];
       const whyTags = [];
-      if (manualZoneSet.has(zId)) {
+      if (manualEditZones.has(zId)) {
+        whyHiParts.push(`यूज़र द्वारा मैनुअल एडिट / मर्ज कर अद्यतन ज़ोन सीमा`);
+        whyEnParts.push(`Updated via user manual zone reassignment / merge`);
+        whyTags.push('Manual Edit');
+      } else if (manualZoneSet.has(zId)) {
         whyHiParts.push(`यूज़र द्वारा खींचे गए Zone लूप "${zId}" के अनुसार अलग ज़ोन बनाया गया`);
         whyEnParts.push(`Formed from user-drawn Zone Loop "${zId}"`);
         whyTags.push('Manual Zone Loop');
@@ -966,6 +996,29 @@
         });
       });
     }
+
+    // 5b. Snap Proposed OHT coordinates cleanly inside their OZ right beside the central road junction (z.labelPt)!
+    const zoneById = new Map(zones.map((z) => [z.zoneId, z]));
+    suggestedOhts.forEach((so) => {
+      const z = zoneById.get(so.zoneId);
+      const jList = byZone.get(so.zoneId) || [];
+      if (!z || !z.labelPt || !jList.length) return;
+      let nearJ = jList[0], bestD2 = Infinity;
+      for (let i = 0; i < jList.length; i++) {
+        const d2 = (jList[i].x - z.labelPt.x) ** 2 + (jList[i].y - z.labelPt.y) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; nearJ = jList[i]; }
+      }
+      const candX = nearJ.x + 6;
+      const candY = nearJ.y - 6;
+      const useOffset = !segCrossesBarrier(nearJ.x, nearJ.y, candX, candY);
+      so.x = Number((useOffset ? candX : nearJ.x).toFixed(1));
+      so.y = Number((useOffset ? candY : nearJ.y).toFixed(1));
+      so.elevation = Number(num(nearJ.elevation, so.elevation).toFixed(1));
+      z.siteGl = so.elevation;
+      const maxStg = Math.max(12, num(o.maxStagingM, 25));
+      so.stagingM = Math.max(12, Math.min(maxStg, Math.round(z.cmdLsl - so.elevation)));
+      z.stagingM = so.stagingM;
+    });
 
     // 6. Cross-zone & cross-DMA boundary pipes (PravaahForge rule: ONLY non-tree, non-barrier cross pipes get closed valves ⊗!)
     const boundaryPipes = [];
@@ -1237,12 +1290,69 @@
     }
   }
 
+  /**
+   * Reassign selected nodes (e.g. from Lasso / Multi-Selection) to an existing OZ or a brand-new OZ ('__NEW__'),
+   * recomputing all CPHEEO stats, DMAs, OHT/CWR sizing, and guaranteed zero-overlap boundaries cleanly!
+   */
+  function reassignNodesToZone(network, prevPlan, nodeIds, targetZoneId, opts) {
+    if (!network || !prevPlan || !prevPlan.nodeZone) return { ok: false, error: 'Run zoning first.' };
+    const idList = Array.from(nodeIds || []);
+    if (!idList.length) return { ok: false, error: 'No nodes selected.' };
+    const nextMap = Object.assign({}, prevPlan.nodeZone);
+    let destZone = String(targetZoneId || '').trim();
+    if (!destZone || destZone === '__NEW__') {
+      let maxNum = 0;
+      Object.values(nextMap).forEach((z) => {
+        const m = String(z).match(/(\d+)$/);
+        if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+      });
+      destZone = `OZ-${maxNum + 1}`;
+    }
+    const touched = new Set([destZone]);
+    idList.forEach((id) => {
+      if (nextMap[id]) touched.add(nextMap[id]);
+      nextMap[id] = destZone;
+    });
+    const res = runWaterZoning(network, Object.assign({}, opts, {
+      customNodeZone: nextMap,
+      manualEditZones: Array.from(touched),
+      totalPop: (opts && opts.totalPop) || prevPlan.totalPop,
+      totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
+    }));
+    if (res.ok) res.editedZoneId = destZone;
+    return res;
+  }
+
+  /**
+   * Merge sourceZoneId into targetZoneId and cleanly fuse their zero-overlap boundaries & hydraulic stats!
+   */
+  function mergeZones(network, prevPlan, sourceZoneId, targetZoneId, opts) {
+    if (!network || !prevPlan || !prevPlan.nodeZone) return { ok: false, error: 'Run zoning first.' };
+    if (!sourceZoneId || !targetZoneId || sourceZoneId === targetZoneId) {
+      return { ok: false, error: 'Pick two different zones to merge.' };
+    }
+    const nextMap = Object.assign({}, prevPlan.nodeZone);
+    let moved = 0;
+    Object.keys(nextMap).forEach((id) => {
+      if (nextMap[id] === sourceZoneId) { nextMap[id] = targetZoneId; moved++; }
+    });
+    if (!moved) return { ok: false, error: `No nodes found in ${sourceZoneId}.` };
+    return runWaterZoning(network, Object.assign({}, opts, {
+      customNodeZone: nextMap,
+      manualEditZones: [targetZoneId],
+      totalPop: (opts && opts.totalPop) || prevPlan.totalPop,
+      totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
+    }));
+  }
+
   return {
     ZONE_PALETTE,
     parseFillingWindows,
     computeMassBalanceShare,
     computeStandbyTubewells,
     runWaterZoning,
+    reassignNodesToZone,
+    mergeZones,
     applyZoningToNetwork
   };
 });
