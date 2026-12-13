@@ -272,21 +272,26 @@
         if (showVecTxt) {
           c.globalAlpha = Math.min(1, (u.opacity != null ? u.opacity : 0.65) + 0.30);
           const showAllDetail = zoom >= 0.55;
+          const deepZoom = zoom >= 2.4;
           const fontSize = zoom >= 3 ? 11.5 : zoom >= 1.2 ? 10 : 9.2;
           c.font = `600 ${fontSize}px Consolas, "Segoe UI", monospace`;
           c.textAlign = 'left';
           c.textBaseline = 'middle';
           let drawn = 0;
-          const maxTexts = showAllDetail ? 500 : 120;
+          const maxTexts = deepZoom ? 4000 : (showAllDetail ? 1800 : 300);
+          const cellW = deepZoom ? 14 : (zoom >= 1.2 ? 52 : 68);
+          const cellH = deepZoom ? 10 : (zoom >= 1.2 ? 15 : 18);
           const occ = new Set();
           const drawOneTxt = (tx) => {
             if (drawn >= maxTexts || !tx) return;
             if (tx.x < uTl.x || tx.x > uBr.x || tx.y < uTl.y || tx.y > uBr.y) return;
             if (!showAllDetail && !tx.isLandmark) return;
             const sp = w2s(tx.x, tx.y);
-            const cellK = `${Math.floor(sp.x / 46)},${Math.floor(sp.y / 14)}`;
-            if (!tx.isGl && !tx.isPipeLbl && occ.has(cellK)) return;
-            occ.add(cellK);
+            if (!deepZoom) {
+              const cellK = `${Math.floor(sp.x / cellW)},${Math.floor(sp.y / cellH)}`;
+              if (occ.has(cellK)) return;
+              occ.add(cellK);
+            }
             const label = tx.isGl ? (/^(?:G\.?L|E\.?L|I\.?L|R\.?L|E[-\s:=])/i.test(tx.text) ? tx.text : `PDF GL:${tx.text}`) : tx.text;
             if (tx.isGl) {
               const tw = c.measureText(label).width + 6;
@@ -307,7 +312,7 @@
             const gc = u.gridCell;
             const gx0 = Math.floor(uTl.x / gc), gx1 = Math.floor(uBr.x / gc);
             const gy0 = Math.floor(uTl.y / gc), gy1 = Math.floor(uBr.y / gc);
-            if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) <= 500) {
+            if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) <= 1200) {
               for (let gx = gx0; gx <= gx1 && drawn < maxTexts; gx++) {
                 for (let gy = gy0; gy <= gy1 && drawn < maxTexts; gy++) {
                   const bucket = u.textGrid.get(`${gx},${gy}`);
