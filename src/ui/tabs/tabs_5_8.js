@@ -299,7 +299,7 @@
     const patInputs = sim.pattern.map((v, i) => `<label style="font-size:9.5px;display:flex;flex-direction:column">${String(i).padStart(2, '0')}h<input data-pat="${i}" type="number" step="0.05" value="${v}" style="padding:2px;font-size:10px"/></label>`).join('');
     const lcRows = last ? last.loadCases.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.totalLps} L/s</td><td>${c.minP}m</td><td>${c.maxP}m</td><td>${c.maxV}m/s</td></tr>`).join('') : '';
     const tankRows = last && last.tankSummary.length ? last.tankSummary.map((t) => `<tr><td><b>${esc(t.label)}</b></td><td>${t.minObs.toFixed(1)}–${t.maxObs.toFixed(1)}m</td><td>${t.shortageHrs}h</td><td>${t.overflowHrs}h</td></tr>`).join('') : '';
-    const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w) => `<tr class="clickable" data-zoomid="${w.id}"><td>${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${w.gl}m</td></tr>`).join('') : '';
+    const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${w.gl}m</td></tr>`).join('') : '';
 
     host.innerHTML = `
       <div class="card">
@@ -397,9 +397,26 @@
       });
     }
 
-    host.querySelectorAll('[data-zoomid]').forEach((tr) => tr.addEventListener('click', () => {
-      const nd = (st.network.nodes || []).find((n) => n.id === tr.getAttribute('data-zoomid'));
-      if (nd) root.WL.Canvas.zoomTo(nd.x, nd.y, 1.8);
+    host.querySelectorAll('[data-weakidx]').forEach((tr) => tr.addEventListener('click', () => {
+      const w = last && last.weakSpots && last.weakSpots.lowestHead[Number(tr.getAttribute('data-weakidx'))];
+      if (!w) return;
+      const nd = (st.network.nodes || []).find((n) => n.id === w.id);
+      if (!nd) return;
+      if (root.WL.Canvas && root.WL.Canvas.focusProblem) {
+        root.WL.Canvas.focusProblem({
+          kind: 'low_pressure',
+          severity: 'error',
+          id: nd.id,
+          nodeId: nd.id,
+          label: nd.label || w.label,
+          x: nd.x, y: nd.y,
+          pressure: w.pressure,
+          gl: w.gl,
+          minPressureM: (st.waterCriteria && st.waterCriteria.minPressureM) || 19
+        });
+      } else {
+        root.WL.Canvas.zoomTo(nd.x, nd.y, 8.0);
+      }
     }));
   }
 

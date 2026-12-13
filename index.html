@@ -167,6 +167,17 @@
 
       <div id="canvasStage" class="canvas-stage">
         <canvas id="networkCanvas"></canvas>
+        <!-- Top-Left Compact Canvas Search (Junction / Pipe • Ctrl+F) + Active Pinpoint Chip -->
+        <div id="canvasSearchBox" class="canvas-search-box" aria-label="Search Junction or Pipe">
+          <div class="cs-input-wrap">
+            <span class="cs-icon" aria-hidden="true">🔍</span>
+            <input id="canvasSearchInput" type="text" autocomplete="off" spellcheck="false" placeholder="जंक्शन / पाइप खोजें (Ctrl+F)…" />
+            <span id="canvasSearchKbd" class="cs-kbd">Ctrl+F</span>
+            <button type="button" id="canvasSearchClearBtn" class="cs-clear hidden" title="Clear">✕</button>
+          </div>
+          <div id="canvasSearchDrop" class="canvas-search-drop hidden" role="listbox"></div>
+          <div id="activePinChip" class="active-pin-chip hidden"></div>
+        </div>
         <div id="selectionActionBar" class="selection-bar hidden"></div>
         <!-- Compact Interactive Georef Align HUD (Move / Rotate / Stretch + Multi-Pin Helmert/Affine/TPS -> Lock Georef -> KML / DXF / GeoPDF) -->
         <div id="georefAlignBar" class="georef-align-bar hidden">
@@ -205,6 +216,7 @@
         <div id="canvasCoords" class="canvas-coords">X: 0.0, Y: 0.0 • 100%</div>
       </div>
       <div id="zoneHoverTooltip" class="zone-tooltip hidden" role="tooltip"></div>
+      <div id="pinHoverTooltip" class="pin-tooltip hidden" role="tooltip"></div>
 
       <!-- Collapsible Bottom Editable FlexTable Drawer -->
       <div id="flexDrawer" class="drawer collapsed">

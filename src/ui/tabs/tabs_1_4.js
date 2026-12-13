@@ -300,7 +300,7 @@
           <button id="t2RenumBtn" class="btn-sm" title="${isHi ? 'स्रोत (OHT/STP) से शुरू कर सभी जंक्शनों व पाइपों की क्रमवार री-नंबरिंग करें' : 'Renumber all junctions & pipes sequentially from sources (BFS)'}">🔢 Renumber</button>
         </div>
         ${st._lastRepairUndoNote && st.history && st.history.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:4px 8px;border-radius:6px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);font-size:11px"><span>⚡ ${esc(st._lastRepairUndoNote)}</span><button id="t2UndoLastRepairBtn" class="btn-tiny" style="white-space:nowrap">↩ ${isHi ? 'वापस लें (Undo)' : 'Undo'}</button></div>` : ''}
-        ${qa.problems.length ? `<div class="tbl-wrap" style="max-height:110px"><table class="wl-tbl"><tbody>${qa.problems.slice(0, 12).map((p) => `<tr class="clickable" data-zoomx="${p.x ?? ''}" data-zoomy="${p.y ?? ''}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.kind}</span></td><td>${esc(p.msg)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="callout">${isHi ? '✅ नेटवर्क टोपोलॉजी स्वस्थ है — कोई गंभीर समस्या नहीं मिली।' : '✅ Network topology healthy — zero QA errors detected.'}</div>`}
+        ${qa.problems.length ? `<div class="tbl-wrap" style="max-height:135px"><table class="wl-tbl"><tbody>${qa.problems.slice(0, 30).map((p, idx) => `<tr class="clickable" data-pidx="${idx}" title="${isHi ? 'क्लिक करें: ज़ूम + एनिमेटेड पिनपॉइंट (होवर पर दिक्कत व उपाय)' : 'Click: Zoom + Animated Pinpoint (Hover for issue & fix)'}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.kind}</span></td><td>📍 ${esc(p.msg)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="callout">${isHi ? '✅ नेटवर्क टोपोलॉजी स्वस्थ है — कोई गंभीर समस्या नहीं मिली।' : '✅ Network topology healthy — zero QA errors detected.'}</div>`}
       </div>`;
 
     host.querySelectorAll('[data-settool]').forEach((b) => {
@@ -526,10 +526,16 @@
       ctxApi.fullRefresh(false, skipLayoutSolve());
     });
 
-    host.querySelectorAll('[data-zoomx]').forEach((tr) => {
+    host.querySelectorAll('[data-pidx]').forEach((tr) => {
       tr.addEventListener('click', () => {
-        const zx = Number(tr.getAttribute('data-zoomx')), zy = Number(tr.getAttribute('data-zoomy'));
-        if (Number.isFinite(zx) && Number.isFinite(zy)) root.WL.Canvas.zoomTo(zx, zy, 1.8);
+        const idx = Number(tr.getAttribute('data-pidx'));
+        const prob = qa.problems[idx];
+        if (!prob) return;
+        if (root.WL.Canvas && root.WL.Canvas.focusProblem) {
+          root.WL.Canvas.focusProblem(prob);
+        } else if (Number.isFinite(Number(prob.x)) && Number.isFinite(Number(prob.y))) {
+          root.WL.Canvas.zoomTo(Number(prob.x), Number(prob.y), 8.0);
+        }
       });
     });
   }

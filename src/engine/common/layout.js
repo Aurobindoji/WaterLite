@@ -446,12 +446,24 @@
     const adj = new Map(nodes.map((n) => [n.id, []]));
 
     links.forEach((l) => {
-      if (!nodeMap.has(l.from) || !nodeMap.has(l.to)) {
-        problems.push({ kind: 'broken_link', severity: 'error', id: l.id, msg: `Broken endpoint on ${l.label}` });
+      const u = nodeMap.get(l.from);
+      const v = nodeMap.get(l.to);
+      if (!u || !v) {
+        const anchor = u || v || (Array.isArray(l.vertices) && l.vertices[0]) || null;
+        problems.push({
+          kind: 'broken_link', severity: 'error', id: l.id, linkId: l.id, label: l.label || l.id,
+          x: anchor && Number.isFinite(anchor.x) ? anchor.x : undefined,
+          y: anchor && Number.isFinite(anchor.y) ? anchor.y : undefined,
+          msg: `Broken endpoint on ${l.label}`
+        });
         return;
       }
       if (l.from === l.to || num(l.length, 0) <= 0.1) {
-        problems.push({ kind: 'zero_len', severity: 'warn', id: l.id, msg: `Zero/self length pipe ${l.label}` });
+        problems.push({
+          kind: 'zero_len', severity: 'warn', id: l.id, linkId: l.id, nodeId: u.id, label: l.label || l.id,
+          x: (u.x + v.x) * 0.5, y: (u.y + v.y) * 0.5,
+          msg: `Zero/self length pipe ${l.label}`
+        });
       }
       deg.set(l.from, (deg.get(l.from) || 0) + 1);
       deg.set(l.to, (deg.get(l.to) || 0) + 1);
@@ -463,10 +475,16 @@
 
     nodes.forEach((n) => {
       if ((deg.get(n.id) || 0) === 0) {
-        problems.push({ kind: 'isolated_node', severity: 'warn', id: n.id, x: n.x, y: n.y, msg: `Isolated node ${n.label}` });
+        problems.push({
+          kind: 'isolated_node', severity: 'warn', id: n.id, nodeId: n.id, label: n.label || n.id,
+          x: n.x, y: n.y, msg: `Isolated node ${n.label}`
+        });
       }
-      if (!Number.isFinite(Number(n.elevation))) {
-        problems.push({ kind: 'missing_gl', severity: 'error', id: n.id, x: n.x, y: n.y, msg: `Missing GL on ${n.label}` });
+      if (n.elevation == null || n.elevation === '' || !Number.isFinite(Number(n.elevation))) {
+        problems.push({
+          kind: 'missing_gl', severity: 'error', id: n.id, nodeId: n.id, label: n.label || n.id,
+          x: n.x, y: n.y, msg: `Missing GL on ${n.label}`
+        });
       }
     });
 
@@ -546,7 +564,12 @@
         nearGaps.push(gap);
         problems.push({
           kind: 'near_gap', severity: 'warn',
-          id: `${gap.a.id}-${gap.b.id}`, x: (gap.a.x + gap.b.x) * 0.5, y: (gap.a.y + gap.b.y) * 0.5,
+          id: `${gap.a.id}-${gap.b.id}`,
+          nodeId: gap.a.id, nodeId2: gap.b.id,
+          label: gap.a.label || gap.a.id, label2: gap.b.label || gap.b.id,
+          x1: gap.a.x, y1: gap.a.y, x2: gap.b.x, y2: gap.b.y,
+          distM: gap.distM,
+          x: (gap.a.x + gap.b.x) * 0.5, y: (gap.a.y + gap.b.y) * 0.5,
           msg: `Disconnected parts gap ${gap.distM} m (${gap.a.label} ↔ ${gap.b.label})`
         });
       });
@@ -582,10 +605,11 @@
     });
 
     // Interpolate missing GLs from neighbors or spots
-    const validNodes = network.nodes.filter((n) => Number.isFinite(Number(n.elevation)));
-    const glSpots = (network.spots || []).concat(validNodes.map((n) => ({ x: n.x, y: n.y, gl: n.elevation })));
+    const hasGl = (n) => n.elevation != null && n.elevation !== '' && Number.isFinite(Number(n.elevation));
+    const validNodes = network.nodes.filter(hasGl);
+    const glSpots = (network.spots || []).concat(validNodes.map((n) => ({ x: n.x, y: n.y, gl: Number(n.elevation) })));
     network.nodes.forEach((n) => {
-      if (!Number.isFinite(Number(n.elevation))) {
+      if (!hasGl(n)) {
         n.elevation = Spatial.interpolateGL(n.x, n.y, glSpots, 100);
         fixed++;
       }
@@ -1004,11 +1028,222 @@
     return { ok: true, prunedNodes, mergedLinks };
   }
 
+  /**
+   * Bilingual (HI/EN) human-readable problem diagnosis + actionable engineering fix suggestion
+   * Used by animated canvas pinpoint hover tooltips across Tab 2 QA, FlexTables Alerts & Weak Spots.
+   */
+  function describeProblemAdvice(problem, lang = 'hi', isSewer = false) {
+    const isHi = lang !== 'en';
+    const p = problem || {};
+    const kind = p.kind || 'issue';
+    const lbl = p.label || p.id || '';
+    const lbl2 = p.label2 || '';
+    const nodeWordHi = isSewer ? 'मैनहोल' : 'जंक्शन';
+    const nodeWordEn = isSewer ? 'Manhole' : 'Junction';
+    const linkWordHi = isSewer ? 'सीवर लाइन' : 'पाइप';
+    const linkWordEn = isSewer ? 'Conduit' : 'Pipe';
+
+    if (kind === 'near_gap') {
+      const dist = Number.isFinite(Number(p.distM)) ? Number(p.distM) : null;
+      const distTxt = dist != null ? `${dist} m` : '';
+      const pairTxt = (lbl && lbl2) ? `${lbl} ↔ ${lbl2}` : (p.msg || '');
+      const sugDist = dist != null ? Math.max(2, Math.ceil(dist + 1)) : 10;
+      const autoRepPartHi = dist != null && dist <= 5 ? '🔧 Auto-Repair चलाएँ (≤5m गैप ऑटो जुड़ता है), या ' : '';
+      const autoRepPartEn = dist != null && dist <= 5 ? 'Run 🔧 Auto-Repair (auto-heals ≤5m gaps), or ' : '';
+      return {
+        severity: p.severity || 'warn',
+        badge: 'near_gap',
+        title: isHi ? `टूटा हुआ नेटवर्क गैप (${pairTxt})` : `Disconnected Gap (${pairTxt})`,
+        problemText: isHi
+          ? `नेटवर्क के दो अलग हिस्से ${distTxt} की दूरी पर टूटे हुए हैं (${pairTxt})। जब तक ये जुड़ेंगे नहीं, इस हिस्से में ${isSewer ? 'सीवेज बहाव' : 'पानी/प्रेशर'} नहीं पहुँचेगा।`
+          : `Two separate network sub-parts have a ${distTxt} gap between ${pairTxt}. Flow cannot pass across this break.`,
+        fixText: isHi
+          ? `${autoRepPartHi}🔗 Auto-Join दूरी ≥ ${sugDist} m रखकर चलाएँ, या ╱ ${linkWordHi} टूल से ${lbl} और ${lbl2} को सीधे जोड़ दें (यदि बीच में नाला/रेलवे है तो 🚧 Barrier खींचें)।`
+          : `${autoRepPartEn}run 🔗 Auto-Join with distance ≥ ${sugDist} m, or connect ${lbl} & ${lbl2} directly using the ╱ ${linkWordEn} tool (draw a 🚧 Barrier if separated by a nala/railway).`
+      };
+    }
+
+    if (kind === 'isolated_node') {
+      return {
+        severity: p.severity || 'warn',
+        badge: 'isolated_node',
+        title: isHi ? `अकेला ${nodeWordHi} (${lbl})` : `Isolated ${nodeWordEn} (${lbl})`,
+        problemText: isHi
+          ? `${nodeWordHi} ${lbl} किसी भी ${linkWordHi} से जुड़ा नहीं है (0 कनेक्शन), इसलिए यह नेटवर्क से कटा हुआ है।`
+          : `${nodeWordEn} ${lbl} is not connected to any ${linkWordEn.toLowerCase()} (0 connections).`,
+        fixText: isHi
+          ? `यदि यह अनावश्यक है तो इसे क्लिक कर Delete दबाएँ, या ╱ ${linkWordHi} / 🔗 Auto-Join से नज़दीकी नेटवर्क में जोड़ें।`
+          : `Select it and press Delete if unneeded, or connect it to the nearest line using ╱ ${linkWordEn} or 🔗 Auto-Join.`
+      };
+    }
+
+    if (kind === 'missing_gl') {
+      return {
+        severity: p.severity || 'error',
+        badge: 'missing_gl',
+        title: isHi ? `मिसिंग ग्राउंड लेवल — GL (${lbl})` : `Missing Ground Level — GL (${lbl})`,
+        problemText: isHi
+          ? `${nodeWordHi} ${lbl} का ग्राउंड लेवल (GL / Elevation) खाली या अमान्य है। बिना GL के ${isSewer ? 'ढलान व गहराई' : 'सही प्रेशर'} नहीं निकल सकता।`
+          : `${nodeWordEn} ${lbl} has no valid Ground Level (GL). Accurate ${isSewer ? 'slopes and invert depths' : 'nodal pressures'} cannot be computed.`,
+        fixText: isHi
+          ? `🔧 Auto-Repair चलाएँ (आसपास के नोड्स/स्पॉट से GL ऑटो भर जाएगा), या इस नोड पर क्लिक कर बाएँ Inspector में GL (m) दर्ज करें / 📍 GL CSV इम्पोर्ट करें।`
+          : `Run 🔧 Auto-Repair to auto-interpolate GL from neighbors/spots, enter GL (m) in the left Inspector, or import 📍 GL CSV.`
+      };
+    }
+
+    if (kind === 'zero_len') {
+      return {
+        severity: p.severity || 'warn',
+        badge: 'zero_len',
+        title: isHi ? `शून्य लंबाई / सेल्फ़-लूप ${linkWordHi} (${lbl})` : `Zero-Length / Self-Loop ${linkWordEn} (${lbl})`,
+        problemText: isHi
+          ? `${linkWordHi} ${lbl} की लंबाई लगभग 0 m है या इसके दोनों सिरे एक ही ${nodeWordHi} पर जुड़े हैं। इससे सॉल्वर में अस्थिरता आ सकती है।`
+          : `${linkWordEn} ${lbl} has near-zero length or connects a node to itself, which can destabilize the hydraulic solver.`,
+        fixText: isHi
+          ? `🔧 Auto-Repair चलाएँ (अमान्य शून्य/सेल्फ़-लूप लाइन ऑटो हट जाएगी), या इसे चुनकर Delete दबाएँ / सही लंबाई (m) लिखें।`
+          : `Run 🔧 Auto-Repair to automatically clean up zero-length/self-loop lines, or select and Delete / enter a valid length (m).`
+      };
+    }
+
+    if (kind === 'broken_link') {
+      return {
+        severity: p.severity || 'error',
+        badge: 'broken_link',
+        title: isHi ? `टूटा हुआ ${linkWordHi} सिरा (${lbl})` : `Broken ${linkWordEn} Endpoint (${lbl})`,
+        problemText: isHi
+          ? `${linkWordHi} ${lbl} का एक या दोनों ${nodeWordHi} नेटवर्क में मौजूद नहीं हैं।`
+          : `${linkWordEn} ${lbl} references one or more missing ${nodeWordEn.toLowerCase()} endpoints.`,
+        fixText: isHi
+          ? `🔧 Auto-Repair चलाएँ — यह टूटे हुए लिंक को सुरक्षित रूप से हटाकर नेटवर्क साफ़ कर देगा।`
+          : `Run 🔧 Auto-Repair to safely remove broken link references.`
+      };
+    }
+
+    if (kind === 'low_pressure') {
+      const pVal = Number.isFinite(Number(p.pressure)) ? `${Number(p.pressure).toFixed(2)} m` : '';
+      const minP = Number.isFinite(Number(p.minPressureM)) ? `${Number(p.minPressureM)} m` : '19 m';
+      return {
+        severity: 'error',
+        badge: 'low_pressure',
+        title: isHi ? `कम प्रेशर (${lbl}: ${pVal})` : `Low Pressure (${lbl}: ${pVal})`,
+        problemText: isHi
+          ? `जंक्शन ${lbl} पर रेज़िडुअल प्रेशर ${pVal} है, जो न्यूनतम लक्ष्य (${minP}) से कम है${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}।`
+          : `Residual pressure at ${lbl} is ${pVal}, below the minimum target (${minP})${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}.`,
+        fixText: isHi
+          ? `टैब ⑤ में CPHEEO डिज़ाइन चलाएँ, इस हिस्से के फ़ीडर पाइप का व्यास बढ़ाएँ, या OHT की स्टेजिंग ऊँचाई / ज़ोन विभाजन जाँचें।`
+          : `Run CPHEEO Auto-Design in Tab ⑤, upsize the upstream feeder pipe, or increase OHT staging / check zone split.`
+      };
+    }
+
+    return {
+      severity: p.severity || 'warn',
+      badge: kind,
+      title: lbl ? `${kind} (${lbl})` : kind,
+      problemText: p.msg || (isHi ? 'इस स्थान पर नेटवर्क समस्या मिली है।' : 'A network issue was detected at this location.'),
+      fixText: isHi
+        ? '🔧 Auto-Repair चलाएँ या नजदीकी जंक्शन व पाइप कनेक्शन की जाँच करें।'
+        : 'Run 🔧 Auto-Repair or inspect nearby junction and pipe connections.'
+    };
+  }
+
+  /**
+   * Fast ranked search across Junctions/Manholes/Sources AND Pipes/Conduits for Canvas Search (Ctrl+F).
+   * Supports exact label, prefix, numeric suffix ("13" -> J-13 before J-130), ID, zone, material & diameter.
+   */
+  function searchNetworkFeatures(network, query, opts) {
+    const qRaw = String(query || '').trim();
+    if (!network || !qRaw) return [];
+    const q = qRaw.toLowerCase();
+    const o = opts || {};
+    const limit = Math.max(1, Math.min(40, o.limit || 14));
+    const results = o.results || null;
+    const isSewer = Boolean(o.isSewer);
+    const isNumQ = /^\d+$/.test(q);
+    const hits = [];
+
+    const scoreText = (labelLow, idLow, extraLow) => {
+      if (labelLow === q || idLow === q) return 100;
+      if (labelLow.startsWith(q)) return 84 - Math.min(12, labelLow.length - q.length);
+      if (isNumQ) {
+        const m = labelLow.match(/(\d+)(?:[a-z]?)$/);
+        if (m && m[1] === q) return 78;
+      }
+      if (idLow.startsWith(q)) return 72;
+      const idx = labelLow.indexOf(q);
+      if (idx >= 0) return 60 - Math.min(15, idx);
+      if (idLow.indexOf(q) >= 0) return 46;
+      if (extraLow && extraLow.indexOf(q) >= 0) return 28;
+      return 0;
+    };
+
+    const nodes = network.nodes || [];
+    const nodeMap = new Map();
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      nodeMap.set(n.id, n);
+      const lbl = String(n.label || n.id || '');
+      const lblLow = lbl.toLowerCase();
+      const idLow = String(n.id || '').toLowerCase();
+      const extraLow = `${n.type || ''} ${n.zone || ''}`.toLowerCase();
+      const sc = scoreText(lblLow, idLow, extraLow);
+      if (sc > 0) {
+        const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
+        hits.push({
+          kind: 'node',
+          id: n.id,
+          label: lbl,
+          subType: n.type || 'junction',
+          zone: n.zone || '',
+          gl: Number.isFinite(Number(n.elevation)) ? Number(n.elevation) : null,
+          pressure: (!isSewer && nr && Number.isFinite(nr.pressure)) ? nr.pressure : null,
+          il: (isSewer && Number.isFinite(Number(n.il))) ? Number(n.il) : null,
+          x: n.x,
+          y: n.y,
+          score: sc + (n.type !== 'junction' ? 2 : 0)
+        });
+      }
+    }
+
+    const links = network.links || [];
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      const lbl = String(l.label || l.id || '');
+      const lblLow = lbl.toLowerCase();
+      const idLow = String(l.id || '').toLowerCase();
+      const diaStr = l.diameter != null ? `${l.diameter}mm ${l.diameter}` : '';
+      const extraLow = `${l.material || ''} ${diaStr} ${l.zone || ''} ${l.type || ''}`.toLowerCase();
+      const sc = scoreText(lblLow, idLow, extraLow);
+      if (sc > 0) {
+        const lr = results && results.linkResults ? results.linkResults[l.id] : null;
+        const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+        hits.push({
+          kind: 'link',
+          id: l.id,
+          label: lbl,
+          subType: l.type || 'pipe',
+          diameter: l.diameter,
+          length: l.length,
+          material: l.material || '',
+          zone: l.zone || '',
+          fromLabel: a ? (a.label || a.id) : l.from,
+          toLabel: b ? (b.label || b.id) : l.to,
+          velocity: (lr && Number.isFinite(lr.velocity)) ? lr.velocity : null,
+          score: sc
+        });
+      }
+    }
+
+    hits.sort((a, b) => (b.score - a.score) || a.label.localeCompare(b.label, undefined, { numeric: true }));
+    return hits.slice(0, limit);
+  }
+
   return {
     crossesBarrier,
     buildLayoutFromRoads,
     autoJoinPipes,
     inspectProblems,
+    describeProblemAdvice,
+    searchNetworkFeatures,
     autoRepair,
     autoRenumberFromSources,
     mergeNodes,

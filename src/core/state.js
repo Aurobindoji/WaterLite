@@ -256,6 +256,7 @@
       zoning: false, design: false, simulation: false, tank: false, outputs: false
     },
     problems: [],
+    activePin: null,
     pendingPts: [],
     pendingFrom: null,
     underlay: null,
@@ -308,6 +309,7 @@
       store.sim.lastRun = null;
     }
     store.problems = [];
+    store.activePin = null;
     store.georefAlign = null;
     if (store.display) store.display.showNetwork = true;
     clearSelection();

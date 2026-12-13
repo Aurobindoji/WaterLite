@@ -34,11 +34,13 @@
 
     if (activeTab === 'alerts') {
       body.innerHTML = probs.length
-        ? `<table class="wl-tbl"><thead><tr><th>Severity</th><th>Kind</th><th>Details</th></tr></thead><tbody>${probs.map((p) => `<tr class="clickable" data-zx="${p.x ?? ''}" data-zy="${p.y ?? ''}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.severity}</span></td><td>${esc(p.kind)}</td><td>${esc(p.msg)}</td></tr>`).join('')}</tbody></table>`
+        ? `<table class="wl-tbl"><thead><tr><th>Severity</th><th>Kind</th><th>Details</th></tr></thead><tbody>${probs.map((p, idx) => `<tr class="clickable" data-pidx="${idx}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.severity}</span></td><td>${esc(p.kind)}</td><td>📍 ${esc(p.msg)}</td></tr>`).join('')}</tbody></table>`
         : `<div style="padding:12px;color:var(--text-dim)">No QA problems detected.</div>`;
-      body.querySelectorAll('[data-zx]').forEach((tr) => tr.addEventListener('click', () => {
-        const x = Number(tr.getAttribute('data-zx')), y = Number(tr.getAttribute('data-zy'));
-        if (Number.isFinite(x) && Number.isFinite(y)) root.WL.Canvas.zoomTo(x, y, 1.8);
+      body.querySelectorAll('[data-pidx]').forEach((tr) => tr.addEventListener('click', () => {
+        const prob = probs[Number(tr.getAttribute('data-pidx'))];
+        if (!prob) return;
+        if (root.WL.Canvas && root.WL.Canvas.focusProblem) root.WL.Canvas.focusProblem(prob);
+        else if (Number.isFinite(Number(prob.x)) && Number.isFinite(Number(prob.y))) root.WL.Canvas.zoomTo(Number(prob.x), Number(prob.y), 8.0);
       }));
       return;
     }
@@ -78,8 +80,13 @@
       }));
       body.querySelectorAll('tr[data-nid]').forEach((tr) => tr.addEventListener('click', (e) => {
         if (e.target.tagName === 'INPUT') return;
-        const nd = net.nodes.find((x) => x.id === tr.getAttribute('data-nid'));
-        if (nd) { st.selected = { kind: 'node', id: nd.id }; root.WL.Canvas.zoomTo(nd.x, nd.y, 1.8); }
+        const nid = tr.getAttribute('data-nid');
+        if (root.WL.Canvas && root.WL.Canvas.focusFeature) {
+          root.WL.Canvas.focusFeature('node', nid);
+        } else {
+          const nd = net.nodes.find((x) => x.id === nid);
+          if (nd) { st.selected = { kind: 'node', id: nd.id }; root.WL.Canvas.zoomTo(nd.x, nd.y, 8.0); }
+        }
       }));
       return;
     }
@@ -115,6 +122,11 @@
       const f = inp.getAttribute('data-lf');
       const lk = net.links.find((x) => x.id === id);
       if (lk) { lk[f] = Number(inp.value); lk.fixed = true; root.WL.Canvas.render(); }
+    }));
+    body.querySelectorAll('tr[data-lid]').forEach((tr) => tr.addEventListener('click', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      const lid = tr.getAttribute('data-lid');
+      if (root.WL.Canvas && root.WL.Canvas.focusFeature) root.WL.Canvas.focusFeature('link', lid);
     }));
   }
 

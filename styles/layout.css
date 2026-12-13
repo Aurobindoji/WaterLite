@@ -428,3 +428,127 @@ details.wl-details summary { cursor: pointer; font-weight: 700; font-size: 11.5p
 }
 .georef-align-bar .ga-apply { padding: 3px 9px; font-size: 11px; white-space: nowrap; }
 .georef-align-bar .ga-sep { width: 1px; height: 18px; background: var(--border); }
+
+/* Top-Left Floating Canvas Search (Junction / Pipe • Ctrl+F) & Active Pinpoint Chip */
+.canvas-search-box {
+  position: absolute; top: 10px; left: 10px; z-index: 66;
+  width: 242px; display: flex; flex-direction: column; gap: 5px;
+  transition: width 0.16s ease;
+}
+.canvas-search-box:focus-within { width: 288px; }
+.cs-input-wrap {
+  display: flex; align-items: center; gap: 5px;
+  background: var(--surface); color: var(--text);
+  border: 1.5px solid var(--border); border-radius: 999px;
+  padding: 3px 8px 3px 10px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(8px);
+}
+.canvas-search-box:focus-within .cs-input-wrap {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 8px 22px rgba(15, 23, 42, 0.22);
+}
+.cs-icon { font-size: 12px; opacity: 0.8; flex-shrink: 0; }
+.cs-input-wrap input[type="text"] {
+  border: none; background: transparent; padding: 3px 2px;
+  font-size: 11.5px; color: var(--text); width: 100%; min-width: 0;
+  outline: none; box-shadow: none;
+}
+.cs-input-wrap input[type="text"]:focus { outline: none; border: none; }
+.cs-kbd {
+  font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+  color: var(--text-dim); background: var(--surface-2);
+  border: 1px solid var(--border-soft); border-radius: 4px;
+  padding: 1px 5px; white-space: nowrap; flex-shrink: 0;
+}
+.canvas-search-box:focus-within .cs-kbd { display: none; }
+.cs-clear {
+  border: none; background: transparent; color: var(--text-dim);
+  font-size: 11px; font-weight: 700; cursor: pointer; padding: 1px 4px;
+  border-radius: 50%; flex-shrink: 0;
+}
+.cs-clear:hover { background: var(--surface-2); color: var(--text); }
+.canvas-search-drop {
+  max-height: 270px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 4px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.28);
+  backdrop-filter: blur(10px);
+}
+.cs-item {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border: none; background: transparent; color: var(--text);
+  padding: 6px 8px; border-radius: 7px; cursor: pointer; text-align: left;
+  font-size: 11.5px;
+}
+.cs-item:hover, .cs-item.active { background: var(--accent-soft); color: var(--accent); }
+.cs-item-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cs-item-lbl { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-item-kind {
+  font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
+  background: var(--surface-2); color: var(--text-dim); flex-shrink: 0;
+}
+.cs-item-meta {
+  font-size: 10px; font-family: var(--mono); color: var(--text-dim);
+  white-space: nowrap; flex-shrink: 0;
+}
+.cs-empty { padding: 9px 10px; font-size: 11px; color: var(--text-dim); text-align: center; }
+
+/* Active Animated Pinpoint Status Chip (shown only when a problem/feature is pinned) */
+.active-pin-chip {
+  display: flex; align-items: center; gap: 5px;
+  background: var(--surface); color: var(--text);
+  border: 1.5px solid #f59e0b; border-radius: 999px;
+  padding: 3px 7px 3px 9px; font-size: 10.5px; font-weight: 600;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.2);
+  backdrop-filter: blur(8px); max-width: 100%;
+}
+.active-pin-chip.sev-error { border-color: #ef4444; }
+.active-pin-chip.sev-info { border-color: #0ea5e9; }
+.active-pin-chip .apc-txt {
+  flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer;
+}
+.active-pin-chip .apc-btn {
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  border-radius: 999px; padding: 1px 6px; font-size: 10px; font-weight: 700;
+  cursor: pointer; flex-shrink: 0;
+}
+.active-pin-chip .apc-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Floating Diagnostic Pin Hover Tooltip (Problem + Suggested Fix) */
+.pin-tooltip {
+  position: fixed; pointer-events: none; z-index: 155;
+  max-width: 360px; min-width: 245px;
+  background: var(--surface); color: var(--text);
+  border: 1.5px solid #f59e0b; border-radius: 10px;
+  padding: 10px 12px; font-size: 11.5px; line-height: 1.46;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(10px);
+}
+.pin-tooltip.sev-error { border-color: #ef4444; }
+.pin-tooltip.sev-info { border-color: #0ea5e9; }
+.pt-head {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
+  font-size: 12px; font-weight: 800; color: var(--text);
+}
+.pt-sec-lbl {
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px;
+  color: var(--text-dim); margin-bottom: 2px;
+}
+.pt-problem {
+  background: var(--warn-soft); color: var(--text);
+  border-left: 3px solid #f59e0b; border-radius: 6px;
+  padding: 6px 8px; margin-bottom: 7px; font-size: 11.2px;
+}
+.pin-tooltip.sev-error .pt-problem { background: var(--err-soft); border-left-color: #ef4444; }
+.pin-tooltip.sev-info .pt-problem { background: var(--accent-soft); border-left-color: #0ea5e9; }
+.pt-fix {
+  background: var(--ok-soft); color: var(--text);
+  border-left: 3px solid #16a34a; border-radius: 6px;
+  padding: 6px 8px; font-size: 11.2px;
+}
+.pt-foot {
+  margin-top: 6px; font-size: 10px; color: var(--text-dim);
+  display: flex; justify-content: space-between; align-items: center;
+}

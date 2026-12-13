@@ -1341,7 +1341,64 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(modalsSrc.includes('cpTabWater') && modalsSrc.includes('cpTabSewer') && modalsSrc.includes('Table 2.7') && modalsSrc.includes('Table 3.13') && modalsSrc.includes('Table 11.4'), '2-Tab CPHEEO Reference Modal (Water 2024 + Sewer 2013) verified');
   console.log(`  [PASS] Test 32: CPHEEO 2024 Verified Rules (<50k Fire=${wzSmall.zones[0].fireKld}m3/d, Ward 4:1 Alloc, HDPE ID 99.4mm, Hilly <=30k OZ, ESR SWD <=4.0m & 2-Tab CPHEEO Modal)`);
 
-  console.log('\nAll 32 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT & CPHEEO 2024/2013 Rules Tests PASSED!');
+  // Test 33: Animated Issue Pinpoint Diagnosis + Canvas Junction/Pipe Search & Ctrl+F Wiring
+  const pinTestNet = {
+    nodes: [
+      { id: 'N1', label: 'J-13', type: 'junction', x: 100, y: 100, elevation: 98.5, zone: 'OZ-1' },
+      { id: 'N2', label: 'J-14', type: 'junction', x: 140, y: 100, elevation: 98.2, zone: 'OZ-1' },
+      { id: 'N3', label: 'J-270', type: 'junction', x: 101.3, y: 100, elevation: 98.4, zone: 'OZ-1' },
+      { id: 'N4', label: 'J-130', type: 'junction', x: 140, y: 120, elevation: 98.1, zone: 'OZ-2' },
+      { id: 'N5', label: 'J-ISO', type: 'junction', x: 200, y: 200, elevation: 97.0, zone: 'OZ-2' },
+      { id: 'N6', label: 'J-NOGL', type: 'junction', x: 180, y: 100, elevation: null, zone: 'OZ-1' }
+    ],
+    links: [
+      { id: 'L1', label: 'P-1', type: 'pipe', from: 'N1', to: 'N2', length: 40, diameter: 110, material: 'HDPE', status: 'open' },
+      { id: 'L2', label: 'P-2', type: 'pipe', from: 'N3', to: 'N4', length: 44, diameter: 200, material: 'DI K-9', status: 'open' },
+      { id: 'L3', label: 'P-ZERO', type: 'pipe', from: 'N2', to: 'N6', length: 0.05, diameter: 110, material: 'HDPE', status: 'open' },
+      { id: 'L4', label: 'P-BRK', type: 'pipe', from: 'N1', to: 'MISSING_NODE', length: 20, diameter: 140, material: 'HDPE', status: 'open' }
+    ]
+  };
+  const qaPin = Layout.inspectProblems(pinTestNet, 50);
+  const gapProb = qaPin.problems.find((p) => p.kind === 'near_gap');
+  const isoProb = qaPin.problems.find((p) => p.kind === 'isolated_node');
+  const noGlProb = qaPin.problems.find((p) => p.kind === 'missing_gl');
+  const zeroProb = qaPin.problems.find((p) => p.kind === 'zero_len');
+  const brkProb = qaPin.problems.find((p) => p.kind === 'broken_link');
+  assert(gapProb && Number.isFinite(gapProb.x1) && Number.isFinite(gapProb.x2) && gapProb.nodeId && gapProb.nodeId2 && Math.abs(gapProb.distM - 1.3) < 0.05, 'near_gap carries both endpoints, nodeIds & exact 1.3m distM');
+  assert(isoProb && isoProb.nodeId === 'N5' && Number.isFinite(isoProb.x), 'isolated_node carries nodeId & coords');
+  assert(noGlProb && noGlProb.nodeId === 'N6' && Number.isFinite(noGlProb.x), 'missing_gl carries nodeId & coords');
+  assert(zeroProb && zeroProb.linkId === 'L3' && Number.isFinite(zeroProb.x) && Number.isFinite(zeroProb.y), 'zero_len carries linkId & midpoint coords');
+  assert(brkProb && brkProb.linkId === 'L4' && Number.isFinite(brkProb.x) && Number.isFinite(brkProb.y), 'broken_link carries linkId & fallback endpoint coords');
+
+  ['near_gap', 'isolated_node', 'missing_gl', 'zero_len', 'broken_link', 'low_pressure'].forEach((k) => {
+    const sampleP = k === 'low_pressure' ? { kind: 'low_pressure', label: 'J-13', pressure: 12.4, gl: 98.5, minPressureM: 19 }
+      : (qaPin.problems.find((p) => p.kind === k) || { kind: k, label: 'J-13' });
+    const advHi = Layout.describeProblemAdvice(sampleP, 'hi', false);
+    const advEn = Layout.describeProblemAdvice(sampleP, 'en', false);
+    assert(advHi.title && advHi.problemText && advHi.fixText, `Hindi advice complete for ${k}`);
+    assert(advEn.title && advEn.problemText && advEn.fixText, `English advice complete for ${k}`);
+  });
+
+  // Search ranking: numeric "13" must rank J-13 ahead of J-130; "DI" must find P-2 (DI K-9 200mm)
+  const srch13 = Layout.searchNetworkFeatures(pinTestNet, '13', { limit: 10 });
+  assert(srch13.length >= 2 && srch13[0].label === 'J-13', `Numeric search "13" must rank J-13 first (got ${srch13[0] && srch13[0].label})`);
+  const srchPipe = Layout.searchNetworkFeatures(pinTestNet, 'P-2', { limit: 10 });
+  assert(srchPipe.length >= 1 && srchPipe[0].kind === 'link' && srchPipe[0].id === 'L2', 'Pipe label search finds P-2 first');
+  const srchDi = Layout.searchNetworkFeatures(pinTestNet, 'DI', { limit: 10 });
+  assert(srchDi.some((h) => h.kind === 'link' && h.id === 'L2'), 'Material search "DI" finds DI K-9 pipe');
+
+  // Verify index.html, canvas_engine.js, renderer.js & main.js Ctrl+F + Pinpoint wiring
+  const idxHtml33 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const ceSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/canvas/canvas_engine.js'), 'utf8');
+  const rnSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/canvas/renderer.js'), 'utf8');
+  const mainSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/main.js'), 'utf8');
+  assert(idxHtml33.includes('canvasSearchInput') && idxHtml33.includes('pinHoverTooltip') && idxHtml33.includes('activePinChip'), 'index.html contains Canvas Search & Pin Tooltip DOM');
+  assert(ceSrc33.includes('focusProblem') && ceSrc33.includes('focusFeature') && ceSrc33.includes('openCanvasSearch') && ceSrc33.includes('updatePinTooltip'), 'canvas_engine.js exports pinpoint focus & search APIs');
+  assert(rnSrc33.includes('st.activePin') && rnSrc33.includes('pinHovered'), 'renderer.js renders animated activePin overlay');
+  assert(mainSrc33.includes("e.key.toLowerCase() === 'f'") && mainSrc33.includes('openCanvasSearch'), 'main.js wires Ctrl+F shortcut to openCanvasSearch');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN 6 kinds) + Canvas Search Ranking & Ctrl+F Wiring verified`);
+
+  console.log('\nAll 33 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, CPHEEO 2024/2013 Rules & Pinpoint/Ctrl+F Search Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

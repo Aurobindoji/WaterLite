@@ -17,7 +17,8 @@
   'use strict';
 
   const spatialIdx = new root.WL.Spatial.SpatialViewportIndex(250);
-  let canvas, ctx, stageEl, legendEl, coordsEl, hintEl, zoneTipEl, selBarEl;
+  let canvas, ctx, stageEl, legendEl, coordsEl, hintEl, zoneTipEl, pinTipEl, selBarEl;
+  let searchBoxEl, searchInputEl, searchDropEl, searchClearEl, searchKbdEl, activePinChipEl;
   let pipWrapEl, pipCanvas, pipCtx, pipTitleEl, pipModeEl, pipFootEl, pipZoomBtn, pipSizeBtn, pipCloseBtn, pipRestoreBtn;
   let pipRafId = 0, lastPipTitle = '', lastPipMode = '', lastPipFoot = '';
   let sceneCanvas = null, sceneCtx = null;
@@ -28,12 +29,14 @@
   let gaBarEl, gaLatLngIn, gaStatusEl, gaPinBtn, gaUndoPinBtn, gaRedoPinBtn, gaLockScaleChk, gaKeepLenChk;
   let mouseWorld = { x: 0, y: 0 }, mouseInCanvas = false;
   let hoveredSnapNode = null;
+  let pinHovered = false, lastPinTipKey = '';
+  let searchMatches = [], searchActiveIdx = -1;
 
   let spatialDirty = true;
   let indexedNetRef = null, indexedNodeCount = -1, indexedLinkCount = -1;
   let sceneDirty = true;
   let rafId = 0, pendingSceneRedraw = false;
-  let antsRafId = 0, antsOffset = 0, antsLastTs = 0;
+  let antsRafId = 0, antsOffset = 0, antsLastTs = 0, animNowTs = 0;
   let lastLegendHtml = '', lastCursor = '', lastZoneTipKey = '';
 
   function S() { return root.WL.State.store; }
@@ -60,24 +63,26 @@
     }
   }
 
-  function needsMarchingAnts() {
+  function needsOverlayAnimation() {
     const st = S();
     return Boolean(
       (Array.isArray(st.lassoSelectionPoly) && st.lassoSelectionPoly.length >= 3) ||
-      (st.tool === 'lasso' && st.pendingPts && st.pendingPts.length >= 1)
+      (st.tool === 'lasso' && st.pendingPts && st.pendingPts.length >= 1) ||
+      (st.activePin && Number.isFinite(st.activePin.x) && Number.isFinite(st.activePin.y))
     );
   }
 
   function ensureAntsLoop() {
-    if (!needsMarchingAnts()) {
+    if (!needsOverlayAnimation()) {
       if (antsRafId) { cancelAnimationFrame(antsRafId); antsRafId = 0; }
       return;
     }
     if (antsRafId) return;
     const tick = (ts) => {
-      if (!needsMarchingAnts()) { antsRafId = 0; return; }
-      if (!antsLastTs || ts - antsLastTs >= 33) { // Smooth ~30 FPS Photoshop marching ants
+      if (!needsOverlayAnimation()) { antsRafId = 0; return; }
+      if (!antsLastTs || ts - antsLastTs >= 33) { // Smooth ~30 FPS marching ants & pinpoint pulse
         antsLastTs = ts;
+        animNowTs = Date.now();
         antsOffset = (antsOffset + 1.2) % 24;
         renderInternal(false);
       }
@@ -143,6 +148,524 @@
     Vp().zoomToWorld(wx, wy, stageEl.clientWidth || 800, stageEl.clientHeight || 500, targetZoom);
     updateCoordsReadout();
     render();
+  }
+
+  function zoomExact(wx, wy, targetZoom) {
+    if (!stageEl) return;
+    const w = stageEl.clientWidth || 800;
+    const h = stageEl.clientHeight || 500;
+    const v = S().view;
+    const z = Math.max(Vp().MIN_ZOOM, Math.min(Vp().MAX_ZOOM, Number(targetZoom) || 6.0));
+    v.zoom = z;
+    v.x = w * 0.5 - wx * z;
+    v.y = h * 0.5 - wy * z;
+    updateCoordsReadout();
+    render();
+  }
+
+  function hidePinTooltip() {
+    if (pinTipEl) pinTipEl.classList.add('hidden');
+    if (pinHovered) {
+      pinHovered = false;
+      lastPinTipKey = '';
+      scheduleRender(false);
+    }
+  }
+
+  function updateActivePinChip() {
+    if (!activePinChipEl) return;
+    const st = S();
+    const pin = st.activePin;
+    if (!pin) {
+      activePinChipEl.classList.add('hidden');
+      activePinChipEl.innerHTML = '';
+      return;
+    }
+    const isHi = st.lang !== 'en';
+    const sev = pin.severity || 'warn';
+    activePinChipEl.className = `active-pin-chip sev-${sev}`;
+    const icon = sev === 'error' ? '🔴' : sev === 'info' ? '📍' : '⚠️';
+    const label = pin.shortLabel || pin.title || '';
+    activePinChipEl.innerHTML = `
+      <span class="apc-txt" id="apcFocusBtn" title="${Sp().escHtml(isHi ? 'पुनः केंद्रित करें' : 'Re-center on pinpoint')}">${icon} ${Sp().escHtml(label)}</span>
+      <button type="button" class="apc-btn" id="apcZoomBtn" title="${Sp().escHtml(isHi ? 'ज़ूम करें' : 'Zoom to pin')}">⤢</button>
+      <button type="button" class="apc-btn" id="apcCloseBtn" title="${Sp().escHtml(isHi ? 'पिन हटाएँ (Esc)' : 'Dismiss pin (Esc)')}">✕</button>
+    `;
+    const recenter = () => {
+      if (pin.kind === 'issue' && pin.rawProblem) focusProblem(pin.rawProblem);
+      else if (pin.kind === 'node' && pin.nodeId) focusFeature('node', pin.nodeId);
+      else if (pin.kind === 'link' && pin.linkId) focusFeature('link', pin.linkId);
+      else zoomExact(pin.x, pin.y, pin.idealZoom || 10);
+    };
+    const fEl = activePinChipEl.querySelector('#apcFocusBtn');
+    const zEl = activePinChipEl.querySelector('#apcZoomBtn');
+    const cEl = activePinChipEl.querySelector('#apcCloseBtn');
+    if (fEl) fEl.addEventListener('click', recenter);
+    if (zEl) zEl.addEventListener('click', recenter);
+    if (cEl) cEl.addEventListener('click', clearActivePin);
+  }
+
+  function clearActivePin() {
+    const st = S();
+    if (!st.activePin) return;
+    st.activePin = null;
+    pinHovered = false;
+    lastPinTipKey = '';
+    if (pinTipEl) pinTipEl.classList.add('hidden');
+    updateActivePinChip();
+    ensureAntsLoop();
+    scheduleRender(false);
+  }
+
+  function getPolylineMidAndSpan(pts) {
+    if (!pts || !pts.length) return null;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let totalLen = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+      if (i > 0) totalLen += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
+    }
+    let mid = { x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5 };
+    if (totalLen > 1e-3) {
+      let acc = 0, half = totalLen * 0.5;
+      for (let i = 1; i < pts.length; i++) {
+        const seg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        if (acc + seg >= half && seg > 1e-6) {
+          const t = (half - acc) / seg;
+          mid = { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t };
+          break;
+        }
+        acc += seg;
+      }
+    }
+    return { x: mid.x, y: mid.y, span: Math.max(maxX - minX, maxY - minY, totalLen) };
+  }
+
+  function focusProblem(problem) {
+    if (!problem || !stageEl) return;
+    const st = S();
+    const net = st.network || {};
+    const nodes = net.nodes || [];
+    const links = net.links || [];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const w = stageEl.clientWidth || 800;
+    const h = stageEl.clientHeight || 500;
+    const minDim = Math.min(w, h);
+
+    let px = Number(problem.x);
+    let py = Number(problem.y);
+    let x1 = problem.x1, y1 = problem.y1, x2 = problem.x2, y2 = problem.y2;
+    let distM = problem.distM;
+    let targetZoom = Math.min(14, Math.max(6.5, minDim / 64));
+
+    if (problem.kind === 'near_gap') {
+      const a = problem.nodeId ? nodeMap.get(problem.nodeId) : null;
+      const b = problem.nodeId2 ? nodeMap.get(problem.nodeId2) : null;
+      if (a && b) {
+        x1 = a.x; y1 = a.y; x2 = b.x; y2 = b.y;
+        px = (a.x + b.x) * 0.5;
+        py = (a.y + b.y) * 0.5;
+        distM = Number(Math.hypot(b.x - a.x, b.y - a.y).toFixed(1));
+      }
+      const d = Number.isFinite(Number(distM)) ? Number(distM) : (Number.isFinite(x1) && Number.isFinite(x2) ? Math.hypot(x2 - x1, y2 - y1) : 5);
+      // Adaptive close-up zoom: even a 1.3m gap becomes ~20-32px wide with full surrounding street context!
+      const viewSpan = Math.max(d * 3.6, 34);
+      targetZoom = Math.min(22, Math.max(1.6, minDim / viewSpan));
+    } else if (problem.linkId) {
+      const lk = links.find((l) => l.id === problem.linkId);
+      if (lk) {
+        const pts = (Array.isArray(lk.vertices) && lk.vertices.length >= 2)
+          ? lk.vertices
+          : [nodeMap.get(lk.from), nodeMap.get(lk.to)].filter(Boolean);
+        const ms = getPolylineMidAndSpan(pts);
+        if (ms) {
+          px = ms.x; py = ms.y;
+          targetZoom = Math.min(16, Math.max(1.8, minDim / Math.max(ms.span * 2.5, 42)));
+        }
+        st.selected = { kind: 'link', id: lk.id };
+        root.WL.State.bus.emit('selection:changed', st.selected);
+      }
+    } else if (problem.nodeId) {
+      const nd = nodeMap.get(problem.nodeId);
+      if (nd) {
+        px = nd.x; py = nd.y;
+        st.selected = { kind: 'node', id: nd.id };
+        root.WL.State.bus.emit('selection:changed', st.selected);
+      }
+    }
+
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return;
+    const adv = root.WL.Layout && root.WL.Layout.describeProblemAdvice
+      ? root.WL.Layout.describeProblemAdvice(problem, st.lang, st.module === 'sewer')
+      : { severity: problem.severity || 'warn', badge: problem.kind || 'issue', title: problem.msg || 'Issue', problemText: problem.msg || '', fixText: '' };
+
+    const shortLabel = problem.kind === 'near_gap' && problem.label && problem.label2
+      ? `${problem.label} ↔ ${problem.label2} (${distM ?? '?'}m)`
+      : (problem.label ? `${problem.kind}: ${problem.label}` : (adv.badge || 'Issue'));
+
+    st.activePin = {
+      kind: 'issue',
+      issueKind: problem.kind || 'issue',
+      severity: adv.severity || problem.severity || 'warn',
+      x: px, y: py,
+      x1, y1, x2, y2, distM,
+      nodeId: problem.nodeId || null,
+      nodeId2: problem.nodeId2 || null,
+      linkId: problem.linkId || null,
+      label: problem.label || '',
+      label2: problem.label2 || '',
+      shortLabel,
+      title: adv.title,
+      idealZoom: targetZoom,
+      rawProblem: problem
+    };
+    animNowTs = Date.now();
+    hidePinTooltip();
+    updateActivePinChip();
+    zoomExact(px, py, targetZoom);
+    ensureAntsLoop();
+  }
+
+  function focusFeature(kind, id) {
+    if (!stageEl || !id) return;
+    const st = S();
+    const net = st.network || {};
+    const nodes = net.nodes || [];
+    const links = net.links || [];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const w = stageEl.clientWidth || 800;
+    const h = stageEl.clientHeight || 500;
+    const minDim = Math.min(w, h);
+
+    if (kind === 'node') {
+      const nd = nodeMap.get(id);
+      if (!nd || !Number.isFinite(nd.x) || !Number.isFinite(nd.y)) return;
+      const targetZoom = Math.min(14, Math.max(6.5, minDim / 68));
+      st.selected = { kind: 'node', id: nd.id };
+      st.activePin = {
+        kind: 'node',
+        severity: 'info',
+        x: nd.x, y: nd.y,
+        nodeId: nd.id,
+        label: nd.label || nd.id,
+        shortLabel: nd.label || nd.id,
+        title: nd.label || nd.id,
+        idealZoom: targetZoom
+      };
+      root.WL.State.bus.emit('selection:changed', st.selected);
+      animNowTs = Date.now();
+      hidePinTooltip();
+      updateActivePinChip();
+      zoomExact(nd.x, nd.y, targetZoom);
+      ensureAntsLoop();
+    } else if (kind === 'link') {
+      const lk = links.find((l) => l.id === id);
+      if (!lk) return;
+      const pts = (Array.isArray(lk.vertices) && lk.vertices.length >= 2)
+        ? lk.vertices
+        : [nodeMap.get(lk.from), nodeMap.get(lk.to)].filter(Boolean);
+      const ms = getPolylineMidAndSpan(pts);
+      if (!ms) return;
+      const targetZoom = Math.min(16, Math.max(1.5, minDim / Math.max(ms.span * 2.4, 48)));
+      st.selected = { kind: 'link', id: lk.id };
+      st.activePin = {
+        kind: 'link',
+        severity: 'info',
+        x: ms.x, y: ms.y,
+        linkId: lk.id,
+        label: lk.label || lk.id,
+        shortLabel: `${lk.label || lk.id}${lk.diameter ? ` (Ø${lk.diameter})` : ''}`,
+        title: lk.label || lk.id,
+        idealZoom: targetZoom
+      };
+      root.WL.State.bus.emit('selection:changed', st.selected);
+      animNowTs = Date.now();
+      hidePinTooltip();
+      updateActivePinChip();
+      zoomExact(ms.x, ms.y, targetZoom);
+      ensureAntsLoop();
+    }
+  }
+
+  function isCursorOverActivePin(sx, sy) {
+    const st = S();
+    const pin = st.activePin;
+    if (!pin || !Number.isFinite(pin.x) || !Number.isFinite(pin.y)) return false;
+    const w2s = Vp().worldToScreen;
+    const sp = w2s(pin.x, pin.y);
+    // Cover target ring, teardrop pin head, AND the "Hover" cue pill right above the pin!
+    if (Math.hypot(sx - sp.x, sy - sp.y) <= 38) return true;
+    if (Math.hypot(sx - sp.x, sy - (sp.y - 30)) <= 28) return true;
+    if (Math.abs(sx - sp.x) <= 95 && sy >= sp.y - 76 && sy <= sp.y - 16) return true;
+    if (Number.isFinite(pin.x1) && Number.isFinite(pin.y1) && Number.isFinite(pin.x2) && Number.isFinite(pin.y2)) {
+      const s1 = w2s(pin.x1, pin.y1);
+      const s2 = w2s(pin.x2, pin.y2);
+      if (Math.hypot(sx - s1.x, sy - s1.y) <= 22 || Math.hypot(sx - s2.x, sy - s2.y) <= 22) return true;
+      const pr = Sp().projectPointToSeg(sx, sy, s1.x, s1.y, s2.x, s2.y);
+      if (pr.dist <= 16) return true;
+    }
+    if (pin.linkId && st.network && Array.isArray(st.network.links)) {
+      const lk = st.network.links.find((l) => l.id === pin.linkId);
+      if (lk) {
+        const pts = (Array.isArray(lk.vertices) && lk.vertices.length >= 2)
+          ? lk.vertices
+          : [spatialIdx.nodeMap.get(lk.from), spatialIdx.nodeMap.get(lk.to)].filter(Boolean);
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = w2s(pts[i].x, pts[i].y);
+          const p1 = w2s(pts[i + 1].x, pts[i + 1].y);
+          const pr = Sp().projectPointToSeg(sx, sy, p0.x, p0.y, p1.x, p1.y);
+          if (pr.dist <= 14) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function buildPinTooltipHtml(pin) {
+    const st = S();
+    const isHi = st.lang !== 'en';
+    const isSewer = st.module === 'sewer';
+    const esc = Sp().escHtml;
+
+    if (pin.kind === 'issue') {
+      const adv = (root.WL.Layout && root.WL.Layout.describeProblemAdvice && pin.rawProblem)
+        ? root.WL.Layout.describeProblemAdvice(pin.rawProblem, st.lang, isSewer)
+        : { severity: pin.severity || 'warn', badge: pin.issueKind || 'issue', title: pin.title || 'Issue', problemText: '', fixText: '' };
+      const sevCls = adv.severity === 'error' ? 'err' : 'warn';
+      return `
+        <div class="pt-head">
+          <span class="badge ${sevCls}">${esc(adv.badge || pin.issueKind || 'QA')}</span>
+          <span>${esc(adv.title)}</span>
+        </div>
+        <div class="pt-problem">
+          <div class="pt-sec-lbl">⚠️ ${isHi ? 'क्या दिक्कत है?' : 'What is the issue?'}</div>
+          <div>${esc(adv.problemText)}</div>
+        </div>
+        <div class="pt-fix">
+          <div class="pt-sec-lbl">✅ ${isHi ? 'सुझाया गया उपाय' : 'Suggested Fix'}</div>
+          <div>${esc(adv.fixText)}</div>
+        </div>
+        <div class="pt-foot">
+          <span>X: ${Number(pin.x).toFixed(1)}, Y: ${Number(pin.y).toFixed(1)}</span>
+          <span>${isHi ? 'Esc दबाकर पिन हटाएँ' : 'Press Esc to dismiss'}</span>
+        </div>`;
+    }
+
+    const net = st.network || {};
+    const res = st.results;
+    if (pin.kind === 'node') {
+      const nd = (net.nodes || []).find((n) => n.id === pin.nodeId);
+      if (!nd) return '';
+      const nr = res && res.nodeResults ? res.nodeResults[nd.id] : null;
+      const deg = (net.links || []).reduce((c, l) => c + (l.from === nd.id || l.to === nd.id ? 1 : 0), 0);
+      const glStr = Number.isFinite(Number(nd.elevation)) ? `${Number(nd.elevation).toFixed(2)} m` : '—';
+      const extraRow = isSewer
+        ? `<div><span>IL:</span><b>${nd.il != null ? Number(nd.il).toFixed(2) + ' m' : '—'}</b></div><div><span>${isHi ? 'गहराई' : 'Depth'}:</span><b>${(nd.il != null && Number.isFinite(Number(nd.elevation))) ? (Number(nd.elevation) - Number(nd.il)).toFixed(2) + ' m' : '—'}</b></div>`
+        : `<div><span>${isHi ? 'मांग' : 'Demand'}:</span><b>${Number(nd.demand || 0).toFixed(3)} L/s</b></div><div><span>${isHi ? 'प्रेशर' : 'Pressure'}:</span><b>${nr && Number.isFinite(nr.pressure) ? nr.pressure.toFixed(2) + ' m' : '—'}</b></div>`;
+      return `
+        <div class="pt-head">
+          <span class="badge info">${esc(nd.type || 'junction')}</span>
+          <span>${esc(nd.label || nd.id)}</span>
+        </div>
+        <div class="zt-grid">
+          <div><span>GL:</span><b>${glStr}</b></div>
+          <div><span>${isHi ? 'ज़ोन' : 'Zone'}:</span><b>${esc(nd.zone || '—')}</b></div>
+          ${extraRow}
+          <div><span>${isHi ? 'जुड़े पाइप' : 'Connected'}:</span><b>${deg}</b></div>
+          <div><span>ID:</span><b>${esc(nd.id)}</b></div>
+        </div>
+        <div class="pt-foot">
+          <span>${isHi ? 'बाएँ Inspector से एडिट करें' : 'Edit in left Inspector'}</span>
+          <span>Esc: ${isHi ? 'हटाएँ' : 'Clear'}</span>
+        </div>`;
+    }
+
+    if (pin.kind === 'link') {
+      const lk = (net.links || []).find((l) => l.id === pin.linkId);
+      if (!lk) return '';
+      const lr = res && res.linkResults ? res.linkResults[lk.id] : null;
+      const a = spatialIdx.nodeMap.get(lk.from), b = spatialIdx.nodeMap.get(lk.to);
+      const spanLbl = `${a ? (a.label || a.id) : lk.from} → ${b ? (b.label || b.id) : lk.to}`;
+      return `
+        <div class="pt-head">
+          <span class="badge info">${esc(lk.type || 'pipe')}</span>
+          <span>${esc(lk.label || lk.id)}</span>
+        </div>
+        <div class="zt-grid">
+          <div><span>${isHi ? 'व्यास (Dia)' : 'Diameter'}:</span><b>Ø${lk.diameter ?? '—'} mm</b></div>
+          <div><span>${isHi ? 'लंबाई' : 'Length'}:</span><b>${lk.length ?? '—'} m</b></div>
+          <div><span>${isHi ? 'सामग्री' : 'Material'}:</span><b>${esc(lk.material || '—')}</b></div>
+          <div><span>${isHi ? 'बहाव' : 'Flow'}:</span><b>${lr && lr.flowLps != null ? Math.abs(lr.flowLps).toFixed(2) + ' L/s' : '—'}</b></div>
+          <div><span>${isHi ? 'वेग' : 'Velocity'}:</span><b>${lr && lr.velocity != null ? lr.velocity.toFixed(2) + ' m/s' : '—'}</b></div>
+          <div><span>${isSewer ? 'd/D' : (isHi ? 'हेडलॉस' : 'Headloss')}:</span><b>${lr ? (isSewer ? (lr.depthRatio != null ? lr.depthRatio.toFixed(2) : '—') : (lr.headloss != null ? Math.abs(lr.headloss).toFixed(2) + ' m' : '—')) : '—'}</b></div>
+        </div>
+        <div class="pt-foot">
+          <span>${esc(spanLbl)}</span>
+          <span>Esc: ${isHi ? 'हटाएँ' : 'Clear'}</span>
+        </div>`;
+    }
+    return '';
+  }
+
+  function updatePinTooltip(clientX, clientY, sx, sy) {
+    if (!pinTipEl) return false;
+    const st = S();
+    if (!st.activePin || isPanning || dragNode || isFreehandLasso || georefDrag || !mouseInCanvas) {
+      hidePinTooltip();
+      return false;
+    }
+    const over = isCursorOverActivePin(sx, sy);
+    if (!over) {
+      hidePinTooltip();
+      return false;
+    }
+    const key = `${st.activePin.kind}:${st.activePin.shortLabel}:${st.lang}:${st.networkVersion || 0}`;
+    if (!pinHovered || key !== lastPinTipKey) {
+      pinHovered = true;
+      lastPinTipKey = key;
+      pinTipEl.className = `pin-tooltip sev-${st.activePin.severity || 'warn'}`;
+      pinTipEl.innerHTML = buildPinTooltipHtml(st.activePin);
+      scheduleRender(false);
+    }
+    const pad = 16;
+    const tipW = pinTipEl.offsetWidth || 300;
+    const tipH = pinTipEl.offsetHeight || 170;
+    const left = (clientX + 22 + tipW > window.innerWidth - pad)
+      ? Math.max(pad, clientX - tipW - 20)
+      : clientX + 22;
+    const top = Math.max(pad, Math.min(window.innerHeight - tipH - pad, clientY - 18));
+    pinTipEl.style.left = left + 'px';
+    pinTipEl.style.top = top + 'px';
+    return true;
+  }
+
+  function validateActivePinAfterChange() {
+    const st = S();
+    const pin = st.activePin;
+    if (!pin || !st.network) return;
+    if (pin.kind === 'issue' && pin.rawProblem && root.WL.Layout && root.WL.Layout.inspectProblems) {
+      if (['near_gap', 'isolated_node', 'missing_gl', 'zero_len', 'broken_link'].includes(pin.issueKind)) {
+        const gapM = (st.waterCriteria && st.waterCriteria.gapWarnM) || 50;
+        const qa = root.WL.Layout.inspectProblems(st.network, gapM);
+        const stillThere = qa.problems.find((p) => p.kind === pin.issueKind && p.id === pin.rawProblem.id);
+        if (!stillThere) {
+          clearActivePin();
+          return;
+        }
+      }
+    } else if (pin.kind === 'node') {
+      const nd = (st.network.nodes || []).find((n) => n.id === pin.nodeId);
+      if (!nd) { clearActivePin(); return; }
+      pin.x = nd.x; pin.y = nd.y;
+    } else if (pin.kind === 'link') {
+      const lk = (st.network.links || []).find((l) => l.id === pin.linkId);
+      if (!lk) { clearActivePin(); return; }
+    }
+    updateActivePinChip();
+  }
+
+  function syncSearchLocale() {
+    const st = S();
+    const isHi = st.lang !== 'en';
+    const isSewer = st.module === 'sewer';
+    if (searchInputEl) {
+      searchInputEl.placeholder = isHi
+        ? (isSewer ? 'मैनहोल / सीवर खोजें (Ctrl+F)…' : 'जंक्शन / पाइप खोजें (Ctrl+F)…')
+        : (isSewer ? 'Find manhole / conduit (Ctrl+F)…' : 'Find junction / pipe (Ctrl+F)…');
+    }
+    updateActivePinChip();
+  }
+
+  function closeSearchDropdown() {
+    if (searchDropEl) searchDropEl.classList.add('hidden');
+    searchActiveIdx = -1;
+  }
+
+  function renderSearchDropdown() {
+    if (!searchDropEl || !searchInputEl) return;
+    const st = S();
+    const q = (searchInputEl.value || '').trim();
+    if (searchClearEl) searchClearEl.classList.toggle('hidden', !q);
+    if (!q) {
+      searchMatches = [];
+      closeSearchDropdown();
+      return;
+    }
+    const isHi = st.lang !== 'en';
+    const isSewer = st.module === 'sewer';
+    searchMatches = (root.WL.Layout && root.WL.Layout.searchNetworkFeatures)
+      ? root.WL.Layout.searchNetworkFeatures(st.network, q, { limit: 12, results: st.results, isSewer })
+      : [];
+    if (!searchMatches.length) {
+      searchActiveIdx = -1;
+      searchDropEl.innerHTML = `<div class="cs-empty">${isHi ? 'कोई जंक्शन या पाइप नहीं मिला' : 'No matching junction or pipe'}</div>`;
+      searchDropEl.classList.remove('hidden');
+      return;
+    }
+    if (searchActiveIdx < 0 || searchActiveIdx >= searchMatches.length) searchActiveIdx = 0;
+    const esc = Sp().escHtml;
+    searchDropEl.innerHTML = searchMatches.map((m, idx) => {
+      let icon = '⬤';
+      let kindTag = isSewer ? 'MH' : 'Node';
+      let meta = '';
+      if (m.kind === 'node') {
+        if (m.subType && m.subType !== 'junction') {
+          icon = isSewer ? '🏭' : '🏗️';
+          kindTag = String(m.subType).toUpperCase();
+        }
+        const parts = [];
+        if (m.gl != null) parts.push(`GL ${m.gl.toFixed(1)}m`);
+        if (m.pressure != null) parts.push(`${m.pressure.toFixed(1)}m`);
+        else if (m.zone) parts.push(m.zone);
+        meta = parts.join(' • ');
+      } else {
+        icon = m.subType === 'pump' ? '⚙️' : m.subType === 'valve' ? '🔧' : '╱';
+        kindTag = isSewer ? 'Conduit' : (m.subType === 'pipe' ? 'Pipe' : m.subType);
+        const parts = [];
+        if (m.diameter != null) parts.push(`Ø${m.diameter}`);
+        if (m.length != null) parts.push(`${Math.round(m.length)}m`);
+        if (m.material) parts.push(m.material);
+        meta = parts.join(' • ');
+      }
+      return `<button type="button" class="cs-item${idx === searchActiveIdx ? ' active' : ''}" data-csidx="${idx}" role="option">
+        <span class="cs-item-main">
+          <span>${icon}</span>
+          <span class="cs-item-lbl">${esc(m.label)}</span>
+          <span class="cs-item-kind">${esc(kindTag)}</span>
+        </span>
+        <span class="cs-item-meta">${esc(meta)}</span>
+      </button>`;
+    }).join('');
+    searchDropEl.classList.remove('hidden');
+    searchDropEl.querySelectorAll('[data-csidx]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const idx = Number(btn.getAttribute('data-csidx'));
+        selectSearchMatch(idx);
+      });
+    });
+  }
+
+  function selectSearchMatch(idx) {
+    const m = searchMatches[idx];
+    if (!m) return;
+    if (searchInputEl) {
+      searchInputEl.value = m.label;
+      searchInputEl.blur();
+    }
+    if (searchClearEl) searchClearEl.classList.remove('hidden');
+    closeSearchDropdown();
+    focusFeature(m.kind, m.id);
+  }
+
+  function openCanvasSearch() {
+    if (!searchInputEl) return;
+    syncSearchLocale();
+    searchInputEl.focus();
+    searchInputEl.select();
+    if (searchInputEl.value.trim()) renderSearchDropdown();
   }
 
   function zoomBy(factor) {
@@ -649,7 +1172,9 @@
       mouseWorld,
       mouseInCanvas,
       snapNode: hoveredSnapNode,
-      antsOffset
+      antsOffset,
+      animTs: animNowTs || Date.now(),
+      pinHovered
     });
 
     // Cursor state
@@ -1068,7 +1593,65 @@
     coordsEl = document.getElementById('canvasCoords');
     hintEl = document.getElementById('cursorHint');
     zoneTipEl = document.getElementById('zoneHoverTooltip');
+    pinTipEl = document.getElementById('pinHoverTooltip');
     selBarEl = document.getElementById('selectionActionBar');
+    searchBoxEl = document.getElementById('canvasSearchBox');
+    searchInputEl = document.getElementById('canvasSearchInput');
+    searchDropEl = document.getElementById('canvasSearchDrop');
+    searchClearEl = document.getElementById('canvasSearchClearBtn');
+    searchKbdEl = document.getElementById('canvasSearchKbd');
+    activePinChipEl = document.getElementById('activePinChip');
+    if (searchBoxEl) {
+      ['mousedown', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((ev) => {
+        searchBoxEl.addEventListener(ev, (e) => e.stopPropagation());
+      });
+    }
+    if (searchInputEl) {
+      syncSearchLocale();
+      searchInputEl.addEventListener('input', () => {
+        searchActiveIdx = 0;
+        renderSearchDropdown();
+      });
+      searchInputEl.addEventListener('focus', () => {
+        if (searchInputEl.value.trim()) renderSearchDropdown();
+      });
+      searchInputEl.addEventListener('blur', () => {
+        setTimeout(closeSearchDropdown, 130);
+      });
+      searchInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') {
+          if (searchMatches.length) {
+            e.preventDefault();
+            searchActiveIdx = (searchActiveIdx + 1) % searchMatches.length;
+            renderSearchDropdown();
+          }
+        } else if (e.key === 'ArrowUp') {
+          if (searchMatches.length) {
+            e.preventDefault();
+            searchActiveIdx = (searchActiveIdx - 1 + searchMatches.length) % searchMatches.length;
+            renderSearchDropdown();
+          }
+        } else if (e.key === 'Enter') {
+          if (searchMatches.length) {
+            e.preventDefault();
+            selectSearchMatch(searchActiveIdx >= 0 ? searchActiveIdx : 0);
+          }
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          closeSearchDropdown();
+          searchInputEl.blur();
+        }
+      });
+    }
+    if (searchClearEl) {
+      searchClearEl.addEventListener('click', () => {
+        if (searchInputEl) searchInputEl.value = '';
+        searchMatches = [];
+        closeSearchDropdown();
+        searchClearEl.classList.add('hidden');
+        if (S().activePin && S().activePin.kind !== 'issue') clearActivePin();
+      });
+    }
     gaBarEl = document.getElementById('georefAlignBar');
     gaLatLngIn = document.getElementById('gaLatLngInput');
     gaStatusEl = document.getElementById('gaStatusTxt');
@@ -1232,8 +1815,16 @@
       scheduleRender(true);
       updateCoordsReadout();
     });
-    root.WL.State.bus.on('network:changed', markSpatialDirty);
-    root.WL.State.bus.on('project:loaded', () => { markSpatialDirty(); clearMultiSelection(); });
+    root.WL.State.bus.on('network:changed', () => { markSpatialDirty(); validateActivePinAfterChange(); });
+    root.WL.State.bus.on('project:loaded', () => {
+      markSpatialDirty();
+      clearMultiSelection();
+      clearActivePin();
+      if (searchInputEl) searchInputEl.value = '';
+      if (searchClearEl) searchClearEl.classList.add('hidden');
+      closeSearchDropdown();
+      syncSearchLocale();
+    });
 
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -1380,14 +1971,17 @@
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
-      const overFloatingUi = Boolean(
-        (pipWrapEl && !pipWrapEl.classList.contains('hidden') && pipWrapEl.contains(e.target)) ||
-        (pipRestoreBtn && !pipRestoreBtn.classList.contains('hidden') && pipRestoreBtn.contains(e.target)) ||
-        (selBarEl && !selBarEl.classList.contains('hidden') && selBarEl.contains(e.target)) ||
-        (gaBarEl && !gaBarEl.classList.contains('hidden') && gaBarEl.contains(e.target))
-      );
+      const tgtNode = (e.target && typeof Node !== 'undefined' && e.target instanceof Node) ? e.target : null;
+      const overFloatingUi = Boolean(tgtNode && (
+        (pipWrapEl && !pipWrapEl.classList.contains('hidden') && pipWrapEl.contains(tgtNode)) ||
+        (pipRestoreBtn && !pipRestoreBtn.classList.contains('hidden') && pipRestoreBtn.contains(tgtNode)) ||
+        (selBarEl && !selBarEl.classList.contains('hidden') && selBarEl.contains(tgtNode)) ||
+        (gaBarEl && !gaBarEl.classList.contains('hidden') && gaBarEl.contains(tgtNode)) ||
+        (searchBoxEl && searchBoxEl.contains(tgtNode))
+      ));
       if (overFloatingUi && !isPanning && !dragNode && !isFreehandLasso && !georefDrag) {
         if (hintEl) hintEl.classList.add('hidden');
+        hidePinTooltip();
         return;
       }
       const inside = sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height;
@@ -1510,10 +2104,13 @@
         return;
       }
 
-      // PravaahForge-style Zone / DMA Hover Rationale Tooltip
+      // Active Issue / Search Pinpoint Hover Tooltip (takes priority over Zone tooltip when hovering pin!)
       if (inside) {
-        updateZoneTooltip(e.clientX, e.clientY, w.x, w.y);
+        const showingPinTip = updatePinTooltip(e.clientX, e.clientY, sx, sy);
+        if (showingPinTip) hideZoneTooltip();
+        else updateZoneTooltip(e.clientX, e.clientY, w.x, w.y);
       } else {
+        hidePinTooltip();
         hideZoneTooltip();
       }
 
@@ -1528,6 +2125,7 @@
     canvas.addEventListener('mouseleave', () => {
       mouseInCanvas = false;
       if (hintEl) hintEl.classList.add('hidden');
+      hidePinTooltip();
       hideZoneTooltip();
       if (S().tool !== 'select') scheduleRender(false);
       else if (S().underlay && S().underlay.pipVisible !== false) schedulePipRender();
@@ -1835,6 +2433,11 @@
     fitView,
     zoomTo,
     zoomBy,
+    focusProblem,
+    focusFeature,
+    clearActivePin,
+    openCanvasSearch,
+    syncSearchLocale,
     finishPendingShape,
     clearMultiSelection,
     deleteMultiSelection,

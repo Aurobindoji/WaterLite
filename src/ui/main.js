@@ -158,7 +158,10 @@
     if (track) track.classList.toggle('lang-en', lang === 'en');
     updateHeader();
     renderStepTabs();
-    if (root.WL.Canvas) root.WL.Canvas.render();
+    if (root.WL.Canvas) {
+      if (root.WL.Canvas.syncSearchLocale) root.WL.Canvas.syncSearchLocale();
+      root.WL.Canvas.render();
+    }
     if (root.WL.Drawer) root.WL.Drawer.render();
   }
 
@@ -695,6 +698,22 @@
 
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
+      // Ctrl+F / Cmd+F -> Focus Canvas Junction/Pipe Search (works globally unless a modal is open)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        const dxfMod = document.getElementById('dxfModal');
+        const wlMod = document.getElementById('wlModal');
+        const splash = document.getElementById('homeSplash');
+        const modalOpen = Boolean(
+          (dxfMod && !dxfMod.classList.contains('hidden')) ||
+          (wlMod && !wlMod.classList.contains('hidden')) ||
+          (splash && !splash.classList.contains('hidden'))
+        );
+        if (!modalOpen && root.WL.Canvas && root.WL.Canvas.openCanvasSearch) {
+          e.preventDefault();
+          root.WL.Canvas.openCanvasSearch();
+          return;
+        }
+      }
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -738,6 +757,8 @@
           root.WL.Canvas.render();
         } else if ((st.multiSelected && st.multiSelected.size) || st.lassoSelectionPoly) {
           root.WL.Canvas.clearMultiSelection();
+        } else if (st.activePin && root.WL.Canvas.clearActivePin) {
+          root.WL.Canvas.clearActivePin();
         } else {
           st.tool = 'select';
           root.WL.Canvas.render();

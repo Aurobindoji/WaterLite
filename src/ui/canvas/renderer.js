@@ -842,7 +842,7 @@
     const st = S();
     const net = st.network;
     const w2s = Vp().worldToScreen;
-    const { mouseWorld, mouseInCanvas, snapNode, antsOffset } = overlayState;
+    const { mouseWorld, mouseInCanvas, snapNode, antsOffset, animTs, pinHovered } = overlayState;
     const nodeMap = spatialIdx.nodeMap;
 
     // 1. Persisted Photoshop Marching-Ants Lasso Selection Polygon!
@@ -1081,7 +1081,237 @@
       }
     }
 
-    // 5. Active-Tool Crisp Cursor Reticle
+    // 5. Active Animated Issue / Search Pinpoint Highlight (Pulsing Radar Rings + Bobbing Map Pin)
+    if (st.activePin && Number.isFinite(st.activePin.x) && Number.isFinite(st.activePin.y)) {
+      const pin = st.activePin;
+      const tSec = (animTs || Date.now()) * 0.001;
+      const sev = pin.severity || 'warn';
+      const pal = sev === 'error'
+        ? { main: '#ef4444', dark: '#991b1b', rgb: '239, 68, 68', glyph: '!' }
+        : sev === 'info'
+          ? { main: '#0ea5e9', dark: '#0369a1', rgb: '14, 165, 233', glyph: '●' }
+          : { main: '#f59e0b', dark: '#b45309', rgb: '245, 158, 11', glyph: '!' };
+
+      ctx.save();
+
+      // 5A. Highlight full pipe polyline if pinned feature/issue is a pipe/conduit
+      if (pin.linkId && net && Array.isArray(net.links)) {
+        const lk = net.links.find((l) => l.id === pin.linkId);
+        if (lk) {
+          let pts = null;
+          if (Array.isArray(lk.vertices) && lk.vertices.length >= 2) {
+            pts = lk.vertices;
+          } else {
+            const a = nodeMap.get(lk.from), b = nodeMap.get(lk.to);
+            if (a && b) pts = [a, b];
+          }
+          if (pts && pts.length >= 2) {
+            const pulseW = 10 + Math.sin(tSec * 5.0) * 3.2;
+            ctx.beginPath();
+            for (let i = 0; i < pts.length; i++) {
+              const s = w2s(pts[i].x, pts[i].y);
+              if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y);
+            }
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = `rgba(${pal.rgb}, ${pinHovered ? 0.55 : 0.36})`;
+            ctx.lineWidth = pulseW;
+            ctx.stroke();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 4.2;
+            ctx.stroke();
+            ctx.strokeStyle = pal.main;
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 5B. Highlight BOTH endpoints & animated bridge for 2-node gaps (near_gap)
+      if (Number.isFinite(pin.x1) && Number.isFinite(pin.y1) && Number.isFinite(pin.x2) && Number.isFinite(pin.y2)) {
+        const s1 = w2s(pin.x1, pin.y1);
+        const s2 = w2s(pin.x2, pin.y2);
+        const dx = s2.x - s1.x, dy = s2.y - s1.y;
+        const distPx = Math.hypot(dx, dy);
+
+        // Animated glowing bridge line across the gap
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.strokeStyle = `rgba(${pal.rgb}, 0.35)`;
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.strokeStyle = pal.main;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 4]);
+        ctx.lineDashOffset = -(tSec * 24);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Pulsing endpoint rings + non-overlapping node chips
+        const epR = 8.5 + Math.sin(tSec * 5.2) * 2.0;
+        const ux = distPx > 1 ? dx / distPx : 1;
+        const uy = distPx > 1 ? dy / distPx : 0;
+        const drawEndBadge = (sp, lbl, dir) => {
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, epR, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${pal.rgb}, 0.22)`;
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.2;
+          ctx.stroke();
+          ctx.strokeStyle = pal.main;
+          ctx.lineWidth = 2.0;
+          ctx.stroke();
+          if (lbl) {
+            ctx.font = 'bold 10.5px Consolas, "Segoe UI", monospace';
+            const tw = ctx.measureText(lbl).width + 10;
+            const bx = sp.x + dir * ux * (tw * 0.5 + 14) - tw * 0.5;
+            const by = sp.y + dir * uy * 18 + (Math.abs(uy) < 0.35 ? 16 : 0) - 8;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.strokeStyle = pal.main;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(bx, by, tw, 17, 5);
+            else ctx.rect(bx, by, tw, 17);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(lbl, bx + tw * 0.5, by + 9);
+          }
+        };
+        drawEndBadge(s1, pin.label, -1);
+        drawEndBadge(s2, pin.label2, 1);
+      }
+
+      // 5C. Primary Pinpoint Center: Dual Expanding Radar Ripples + Crosshair + Bobbing Teardrop Pin
+      const sp = w2s(pin.x, pin.y);
+      for (let wIdx = 0; wIdx < 2; wIdx++) {
+        const wave = ((tSec * 0.72) + wIdx * 0.5) % 1;
+        const rad = 9 + wave * 38;
+        const alpha = (1 - wave) * (1 - wave) * (pinHovered ? 0.9 : 0.75);
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${pal.rgb}, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.1, 3.0 - wave * 1.8);
+        ctx.stroke();
+      }
+
+      // Crisp ground target ring & crosshair right on the exact coordinate
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 12, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${pal.rgb}, ${pinHovered ? 0.24 : 0.14})`;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.strokeStyle = pal.main;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.strokeStyle = pal.main;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sp.x - 16, sp.y); ctx.lineTo(sp.x - 6, sp.y);
+      ctx.moveTo(sp.x + 6, sp.y);  ctx.lineTo(sp.x + 16, sp.y);
+      ctx.moveTo(sp.x, sp.y - 16); ctx.lineTo(sp.x, sp.y - 6);
+      ctx.moveTo(sp.x, sp.y + 6);  ctx.lineTo(sp.x, sp.y + 16);
+      ctx.stroke();
+
+      // Exact center target dot
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = pal.main;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Ground shadow under bobbing teardrop pin
+      const bob = Math.abs(Math.sin(tSec * 3.4)) * 6.5;
+      const shScale = 1 - bob * 0.04;
+      ctx.beginPath();
+      ctx.ellipse(sp.x, sp.y + 1, 7.5 * shScale, 2.8 * shScale, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+      ctx.fill();
+
+      // Teardrop Map Pin hovering cleanly with tip above exact point
+      const tipY = sp.y - 6 - bob;
+      const headR = pinHovered ? 13 : 11.5;
+      const headY = tipY - headR * 1.95;
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.38)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 3;
+      ctx.beginPath();
+      ctx.moveTo(sp.x, tipY);
+      ctx.bezierCurveTo(sp.x - headR * 1.15, tipY - headR * 0.95, sp.x - headR * 1.12, headY - headR * 0.2, sp.x, headY - headR);
+      ctx.bezierCurveTo(sp.x + headR * 1.12, headY - headR * 0.2, sp.x + headR * 1.15, tipY - headR * 0.95, sp.x, tipY);
+      ctx.closePath();
+      ctx.fillStyle = pal.main;
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Inner crisp badge inside pin head
+      ctx.fillStyle = '#ffffff';
+      if (pal.glyph === '●') {
+        ctx.beginPath();
+        ctx.arc(sp.x, headY, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.font = '900 13px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pal.glyph, sp.x, headY + 0.5);
+      }
+
+      // Compact hover cue pill above the pin head (disappears cleanly once user hovers to read full card)
+      if (!pinHovered) {
+        const isHi = st.lang !== 'en';
+        const shortTag = pin.shortLabel || pin.title || '';
+        const cue = shortTag
+          ? `${shortTag} • ${isHi ? 'होवर करें' : 'Hover'}`
+          : (isHi ? 'दिक्कत व उपाय हेतु होवर करें' : 'Hover for details & fix');
+        ctx.font = 'bold 10.5px Segoe UI, sans-serif';
+        const cw = Math.min(260, ctx.measureText(cue).width + 16);
+        const cx = sp.x - cw * 0.5;
+        const cy = headY - headR - 25;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+        ctx.strokeStyle = pal.main;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(cx, cy, cw, 20, 10);
+        else ctx.rect(cx, cy, cw, 20);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(cue, sp.x, cy + 10.5, cw - 12);
+      }
+
+      ctx.restore();
+    }
+
+    // 6. Active-Tool Crisp Cursor Reticle
     if (st.tool !== 'select' && mouseInCanvas) {
       const cs = w2s(mouseWorld.x, mouseWorld.y);
       ctx.save();
