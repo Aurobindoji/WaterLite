@@ -329,10 +329,37 @@
     // 0.5 Live Elevation Contours & Hypsometric GL Tint (when ⛰️ Contours toggle is ON)
     drawContourLayer(c, w2s, net, st, isDark);
 
-    // 1. Project Boundaries, Ward Polygons & Manual Zone Loops
-    const drawPoly = (poly, stroke, fill, label) => {
+    // 1. Project Boundaries, Ward Polygons & Manual/Imported Zone Loops (2-pass: distinct colors + centered interior pill labels!)
+    const POLY_PALETTE = [
+      '#0284c7', '#16a34a', '#ea580c', '#9333ea', '#0d9488', '#dc2626',
+      '#ca8a04', '#4f46e5', '#db2777', '#059669', '#2563eb', '#b45309'
+    ];
+    const hexAlpha = (hex, alpha) => {
+      const h = String(hex || '#0284c7').replace('#', '');
+      if (h.length !== 6) return `rgba(2,132,199,${alpha})`;
+      return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${alpha})`;
+    };
+    const getVisualPt = (poly) => {
+      if (poly.labelPt && Number.isFinite(poly.labelPt.x) && Number.isFinite(poly.labelPt.y)) return poly.labelPt;
+      if (poly._labelPt && poly._labelPtN === (poly.points || []).length) return poly._labelPt;
+      const pts = poly.points || [];
+      const vc = (Sp() && Sp().polygonVisualCenter) ? Sp().polygonVisualCenter(pts) : {
+        x: pts.reduce((a, p) => a + p.x, 0) / Math.max(1, pts.length),
+        y: pts.reduce((a, p) => a + p.y, 0) / Math.max(1, pts.length),
+        radius: 0
+      };
+      poly._labelPt = vc;
+      poly._labelPtN = pts.length;
+      return vc;
+    };
+    const pendingPolyLabels = [];
+    const hasBasemap = Boolean(st.basemap && st.basemap !== 'none');
+    const polyFillAlpha = hasBasemap ? 0.22 : 0.12;
+
+    const drawPolyShape = (poly, stroke, fill, label, groupKey) => {
       const pts = poly.points || [];
       if (pts.length < 3) return;
+      c.save();
       c.beginPath();
       for (let i = 0; i < pts.length; i++) {
         const s = w2s(pts[i].x, pts[i].y);
@@ -340,18 +367,70 @@
       }
       c.closePath();
       c.fillStyle = fill; c.fill();
-      c.strokeStyle = stroke; c.lineWidth = 2; c.stroke();
+      c.strokeStyle = stroke; c.lineWidth = 2.4; c.lineJoin = 'round'; c.stroke();
+      c.restore();
       if (label) {
-        const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
-        const cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
-        const sc = w2s(cx, cy);
-        c.fillStyle = stroke; c.font = 'bold 11px Segoe UI';
-        c.fillText(label, sc.x - 24, sc.y);
+        const vc = getVisualPt(poly);
+        const sc = w2s(vc.x, vc.y);
+        const pxDiam = (vc.radius || 0) * 2 * (st.view.zoom || 1);
+        pendingPolyLabels.push({ x: sc.x, y: sc.y, stroke, label, pxDiam, groupKey: groupKey || '' });
       }
     };
-    (net.boundaries || []).forEach((b) => drawPoly(b, '#64748b', 'rgba(100,116,139,0.06)', b.name));
-    (net.wardsPoly || []).forEach((wp) => drawPoly(wp, '#16a34a', 'rgba(22,163,74,0.08)', `${wp.name} (${wp.pop || 0})`));
-    (net.zonePolys || []).forEach((zp) => drawPoly(zp, '#ad1457', 'rgba(173,20,87,0.08)', zp.name || 'Zone Loop'));
+
+    const zNameColor = new Map();
+    const resolvePolyColor = (poly, fallback) => {
+      if (poly.color && /^#[0-9a-f]{6}$/i.test(poly.color)) return poly.color;
+      const k = String(poly.name || poly.id || '').trim().toLowerCase();
+      if (!k) return fallback;
+      if (!zNameColor.has(k)) zNameColor.set(k, POLY_PALETTE[zNameColor.size % POLY_PALETTE.length]);
+      return zNameColor.get(k);
+    };
+
+    (net.boundaries || []).forEach((b) => drawPolyShape(b, '#475569', 'rgba(71,85,105,0.08)', b.name, ''));
+    (net.wardsPoly || []).forEach((wp) => {
+      const col = resolvePolyColor(wp, '#16a34a');
+      drawPolyShape(wp, col, hexAlpha(col, polyFillAlpha * 0.75), `${wp.name}${wp.pop ? ` (${wp.pop.toLocaleString()})` : ''}`, `w:${(wp.name || '').toLowerCase()}`);
+    });
+    (net.zonePolys || []).forEach((zp) => {
+      const col = resolvePolyColor(zp, '#0284c7');
+      const nm = zp.name || 'Zone Loop';
+      drawPolyShape(zp, col, hexAlpha(col, polyFillAlpha), nm, `z:${nm.trim().toLowerCase()}`);
+    });
+
+    // Pass 2: Draw centered high-contrast pill labels ON TOP of all zone/ward borders (guaranteed inside!)
+    if (pendingPolyLabels.length) {
+      // Find largest part per multi-part zone name so tiny enclaves don't duplicate labels when zoomed out
+      const maxDiamByGroup = new Map();
+      pendingPolyLabels.forEach((lb) => {
+        if (!lb.groupKey) return;
+        const prev = maxDiamByGroup.get(lb.groupKey) || 0;
+        if (lb.pxDiam > prev) maxDiamByGroup.set(lb.groupKey, lb.pxDiam);
+      });
+      c.save();
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const darkPill = isDark && !hasBasemap;
+      pendingPolyLabels.forEach((lb) => {
+        const grpMax = lb.groupKey ? (maxDiamByGroup.get(lb.groupKey) || 0) : 0;
+        // Skip tiny satellite enclave duplicate label when zoomed out (< 44px interior diameter while main part exists)
+        if (lb.groupKey && grpMax > lb.pxDiam * 1.4 && lb.pxDiam > 0 && lb.pxDiam < 44) return;
+        const fontPx = (lb.pxDiam > 0 && lb.pxDiam < 70) ? 10 : 11.5;
+        c.font = `bold ${fontPx}px Segoe UI`;
+        const tw = c.measureText(lb.label).width + 14;
+        const th = fontPx + 8;
+        c.fillStyle = darkPill ? 'rgba(15,23,42,0.90)' : 'rgba(255,255,255,0.93)';
+        c.strokeStyle = lb.stroke;
+        c.lineWidth = 1.6;
+        c.beginPath();
+        if (c.roundRect) c.roundRect(lb.x - tw * 0.5, lb.y - th * 0.5, tw, th, 5);
+        else c.rect(lb.x - tw * 0.5, lb.y - th * 0.5, tw, th);
+        c.fill();
+        c.stroke();
+        c.fillStyle = darkPill ? '#f8fafc' : lb.stroke;
+        c.fillText(lb.label, lb.x, lb.y + 0.5);
+      });
+      c.restore();
+    }
 
     // 2. Operational Zoning (OZ) & DMA Boundary Polygons + Closed Valves
     if (Zo()) Zo().drawZoneBoundaries(c, w2s, st);

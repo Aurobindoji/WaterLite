@@ -288,9 +288,55 @@
    * Core KML XML -> WaterLite map layers parser:
    * Handles <MultiGeometry>, <Polygon>, <LineString>, <Point>, <gx:Track>, exact WGS84 UTM/Anchor georef!
    */
+  const ZONE_PALETTE = [
+    '#0284c7', '#16a34a', '#ea580c', '#9333ea', '#0d9488', '#dc2626',
+    '#ca8a04', '#4f46e5', '#db2777', '#059669', '#2563eb', '#b45309'
+  ];
+
+  // Parse KML aabbggrr color -> vivid #rrggbb only if genuinely saturated & mid-tone (avoids pale/gray ArcGIS fills!)
+  function kmlAbgrToVividHex(abgr) {
+    const s = String(abgr || '').trim().replace(/^#/, '');
+    if (s.length !== 8 || !/^[0-9a-f]{8}$/i.test(s)) return null;
+    const a = parseInt(s.slice(0, 2), 16);
+    if (a < 40) return null;
+    const b = parseInt(s.slice(2, 4), 16);
+    const g = parseInt(s.slice(4, 6), 16);
+    const r = parseInt(s.slice(6, 8), 16);
+    const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255;
+    const l = (max + min) / 2;
+    const sat = max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+    // Reject neutral grays, pale pastels & bright yellows (high luminance > 160 fails contrast on white pills!)
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (sat < 0.42 || l > 0.56 || l < 0.16 || lum > 160) return null;
+    const hex = (v) => v.toString(16).padStart(2, '0');
+    return `#${hex(r)}${hex(g)}${hex(b)}`;
+  }
+
+  function extractKmlStyleColors(xmlText) {
+    const styleCol = new Map();
+    const styleRe = /<Style\b[^>]*id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/Style>/gi;
+    let m;
+    while ((m = styleRe.exec(xmlText)) !== null) {
+      const id = m[1], body = m[2];
+      const polyC = (body.match(/<PolyStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
+      const lineC = (body.match(/<LineStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
+      const vivid = kmlAbgrToVividHex(polyC) || kmlAbgrToVividHex(lineC);
+      if (vivid) styleCol.set(id, vivid);
+    }
+    const mapRe = /<StyleMap\b[^>]*id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/StyleMap>/gi;
+    while ((m = mapRe.exec(xmlText)) !== null) {
+      const id = m[1], body = m[2];
+      const normM = body.match(/<key>\s*normal\s*<\/key>[\s\S]*?<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i)
+        || body.match(/<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i);
+      if (normM && styleCol.has(normM[1])) styleCol.set(id, styleCol.get(normM[1]));
+    }
+    return styleCol;
+  }
+
   function parseKMLXml(xmlText, targetGeo, opts) {
     const o = opts || {};
     const text = String(xmlText || '').replace(/<!--[\s\S]*?-->/g, '');
+    const styleColors = extractKmlStyleColors(text);
     const placemarks = [];
     const pmRe = /<Placemark\b[^>]*>([\s\S]*?)<\/Placemark>/gi;
     let m;
@@ -300,6 +346,9 @@
       const name = nameM ? nameM[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
       const descM = body.match(/<description>([\s\S]*?)<\/description>/i);
       const desc = descM ? descM[1].replace(/<!\[CDATA\[|\]\]>/g, '').trim() : '';
+      const stUrlM = body.match(/<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i);
+      const inlinePolyC = (body.match(/<PolyStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
+      const styleHex = kmlAbgrToVividHex(inlinePolyC) || (stUrlM ? styleColors.get(stUrlM[1]) : null) || null;
 
       let foundAny = false;
       // 1. All Polygons (including inside MultiGeometry)
@@ -311,7 +360,7 @@
         const cm = src.match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
         if (!cm) continue;
         const ptsLL = parseCoordStr(cm[1]);
-        if (ptsLL.length >= 3) { placemarks.push({ name, desc, geomType: 'polygon', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 3) { placemarks.push({ name, desc, styleHex, geomType: 'polygon', ptsLL }); foundAny = true; }
       }
       // 2. All LineStrings (including inside MultiGeometry)
       const lineRe = /<LineString\b[^>]*>([\s\S]*?)<\/LineString>/gi;
@@ -319,7 +368,7 @@
         const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
         if (!cm) continue;
         const ptsLL = parseCoordStr(cm[1]);
-        if (ptsLL.length >= 2) { placemarks.push({ name, desc, geomType: 'line', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 2) { placemarks.push({ name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
       }
       // 3. All gx:Tracks (Google Earth GPS tracks)
       const trkRe = /<gx:Track\b[^>]*>([\s\S]*?)<\/gx:Track>/gi;
@@ -333,7 +382,7 @@
             ptsLL.push({ lng: parts[0], lat: parts[1], z: Number.isFinite(parts[2]) ? parts[2] : 0 });
           }
         }
-        if (ptsLL.length >= 2) { placemarks.push({ name, desc, geomType: 'line', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 2) { placemarks.push({ name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
       }
       // 4. All Points (including inside MultiGeometry)
       const ptRe = /<Point\b[^>]*>([\s\S]*?)<\/Point>/gi;
@@ -341,7 +390,7 @@
         const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
         if (!cm) continue;
         const ptsLL = parseCoordStr(cm[1]);
-        if (ptsLL.length >= 1) { placemarks.push({ name, desc, geomType: 'point', ptsLL }); foundAny = true; }
+        if (ptsLL.length >= 1) { placemarks.push({ name, desc, styleHex, geomType: 'point', ptsLL }); foundAny = true; }
       }
       // 5. Fallback for bare <LinearRing> or unclassified <coordinates>
       if (!foundAny) {
@@ -350,7 +399,7 @@
           const ptsLL = parseCoordStr(cm[1]);
           if (ptsLL.length) {
             const gType = /<LinearRing\b/i.test(body) && ptsLL.length >= 3 ? 'polygon' : ptsLL.length >= 2 ? 'line' : 'point';
-            placemarks.push({ name, desc, geomType: gType, ptsLL });
+            placemarks.push({ name, desc, styleHex, geomType: gType, ptsLL });
           }
         }
       }
@@ -402,6 +451,14 @@
       : { x: 400 + (pt.lng - avgLng) * 100000, y: 280 - (pt.lat - avgLat) * 111000 });
 
     const roads = [], boundaries = [], wardsPoly = [], zonePolys = [], spots = [], barriers = [], sources = [];
+    const zoneColorByName = new Map();
+    const getZoneColor = (nm, styleHex) => {
+      const key = String(nm || '').trim().toLowerCase() || `__z_${zoneColorByName.size}`;
+      if (zoneColorByName.has(key)) return zoneColorByName.get(key);
+      const col = styleHex || ZONE_PALETTE[zoneColorByName.size % ZONE_PALETTE.length];
+      zoneColorByName.set(key, col);
+      return col;
+    };
 
     placemarks.forEach((pm, idx) => {
       const lname = (pm.name || '').toLowerCase();
@@ -415,14 +472,17 @@
           roads.push({ id: `RD-${idx + 1}`, name: pm.name || `Road ${idx + 1}`, points: pts });
         }
       } else if (pm.geomType === 'polygon') {
+        const labelPt = Spatial && Spatial.polygonVisualCenter ? Spatial.polygonVisualCenter(pts) : null;
         if (/\b(oz|zone|dma)\b|^oz[-_\s]?\d|^sz[-_\s]?\d/.test(lname)) {
-          zonePolys.push({ id: `ZP-${idx + 1}`, name: pm.name || `OZ-Loop-${zonePolys.length + 1}`, points: pts });
+          const zName = pm.name || `OZ-Loop-${zonePolys.length + 1}`;
+          zonePolys.push({ id: `ZP-${idx + 1}`, name: zName, color: getZoneColor(zName, pm.styleHex), labelPt, points: pts });
         } else if (/\b(bound|boundary|limit|town|city|project|municipal|ulb)\b/.test(lname)) {
-          boundaries.push({ id: `BND-${idx + 1}`, name: pm.name || 'Boundary', points: pts });
+          boundaries.push({ id: `BND-${idx + 1}`, name: pm.name || 'Boundary', labelPt, points: pts });
         } else {
           const popM = (pm.name + ' ' + pm.desc).match(/(?:pop|population|आबादी)\D{0,6}(\d[\d,]*)/i);
           const popVal = popM ? parseInt(popM[1].replace(/,/g, ''), 10) : 15000;
-          wardsPoly.push({ id: `WD-${idx + 1}`, no: wardsPoly.length + 1, name: pm.name || `Ward ${wardsPoly.length + 1}`, pop: popVal, points: pts });
+          const wName = pm.name || `Ward ${wardsPoly.length + 1}`;
+          wardsPoly.push({ id: `WD-${idx + 1}`, no: wardsPoly.length + 1, name: wName, color: getZoneColor(wName, pm.styleHex), labelPt, pop: popVal, points: pts });
         }
       } else {
         const p0 = pts[0];

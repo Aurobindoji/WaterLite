@@ -1279,6 +1279,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(parsedDefKmz.boundaries.length, 1, 'KMZ town boundary extracted');
   assert.strictEqual(parsedDefKmz.sources.length, 1, 'KMZ OHT source extracted');
   assert(parsedDefKmz.geo.metersPerCanvasPx === 1.0 && parsedDefKmz.geo.canvasOriginX === 400 && parsedDefKmz.geo.zone === 44, 'KMZ auto-georef emits exact Geo keys (canvasOriginX/metersPerCanvasPx/zone)');
+  // Verify distinct zone colors & Pole-of-Inaccessibility guaranteed-inside visual center on concave L-shaped polygon!
+  assert(parsedDefKmz.zonePolys[0].color === parsedDefKmz.zonePolys[1].color && /^#[0-9a-f]{6}$/i.test(parsedDefKmz.zonePolys[0].color), 'Multi-part KMZ zone shares identical vivid color');
+  const lPoly = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 100 }, { x: 0, y: 100 }];
+  const lVis = Spatial.polygonVisualCenter(lPoly);
+  assert(Spatial.pointInPolygon(lVis.x, lVis.y, lPoly) && lVis.radius >= 8, `Concave L-polygon visual center (${lVis.x},${lVis.y}) must lie strictly INSIDE with clearance >=8m (got r=${lVis.radius}m)`);
   console.log(`  [PASS] Test 31: Upgraded Zoning (C-Shape OHT Snap ${minDistToRealJ.toFixed(1)}m, Reassign/Split/Merge 0%-Overlap, DXF/KML/GeoPDF Auto-Zone Export, Slope-Aware Sewer Watershed & DEFLATE+Bit3 KMZ Import)`);
 
   console.log('\nAll 31 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');

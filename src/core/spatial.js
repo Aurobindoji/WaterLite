@@ -399,6 +399,96 @@
     return { nodeIds, linkIds, totalLength: dist.get(endId) };
   }
 
+  /**
+   * Pole-of-Inaccessibility (guaranteed-inside visual center) for arbitrary / concave / dense GIS polygons.
+   * Immune to vertex-density bias along curved river/road edges (unlike naive vertex mean!).
+   * Returns { x, y, radius } where radius is the approximate inscribed clearance to the nearest boundary edge.
+   */
+  function polygonVisualCenter(pts) {
+    if (!Array.isArray(pts) || pts.length < 3) {
+      const p0 = (pts && pts[0]) || { x: 0, y: 0 };
+      return { x: p0.x || 0, y: p0.y || 0, radius: 0 };
+    }
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    let a2 = 0, sx = 0, sy = 0;
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      if (a.x < minX) minX = a.x; if (a.x > maxX) maxX = a.x;
+      if (a.y < minY) minY = a.y; if (a.y > maxY) maxY = a.y;
+      const cr = a.x * b.y - b.x * a.y;
+      a2 += cr;
+      sx += (a.x + b.x) * cr;
+      sy += (a.y + b.y) * cr;
+    }
+    const spanX = maxX - minX, spanY = maxY - minY;
+    if (spanX < 1e-6 && spanY < 1e-6) return { x: pts[0].x, y: pts[0].y, radius: 0 };
+    const areaCx = Math.abs(a2) > 1e-6 ? sx / (3 * a2) : (minX + maxX) * 0.5;
+    const areaCy = Math.abs(a2) > 1e-6 ? sy / (3 * a2) : (minY + maxY) * 0.5;
+
+    // Decimate vertices to <= 160 for blazing-fast distance-to-boundary queries even on 3,000+ vertex GIS polygons
+    const stride = Math.max(1, Math.floor(n / 160));
+    const edgePts = [];
+    for (let i = 0; i < n; i += stride) edgePts.push(pts[i]);
+    const en = edgePts.length;
+
+    const minDistToEdgeSq = (px, py) => {
+      let best = Infinity;
+      for (let i = 0; i < en; i++) {
+        const a = edgePts[i], b = edgePts[(i + 1) % en];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const l2 = dx * dx + dy * dy;
+        let t = l2 > 1e-12 ? ((px - a.x) * dx + (py - a.y) * dy) / l2 : 0;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const qx = a.x + t * dx - px, qy = a.y + t * dy - py;
+        const d2 = qx * qx + qy * qy;
+        if (d2 < best) best = d2;
+      }
+      return best;
+    };
+
+    let bestX = areaCx, bestY = areaCy, bestD2 = -1;
+    const tryPt = (px, py) => {
+      if (!pointInPolygon(px, py, pts)) return;
+      const d2 = minDistToEdgeSq(px, py);
+      if (d2 > bestD2) { bestD2 = d2; bestX = px; bestY = py; }
+    };
+
+    // 1. Try true Shoelace area centroid & bbox center
+    tryPt(areaCx, areaCy);
+    tryPt((minX + maxX) * 0.5, (minY + maxY) * 0.5);
+
+    // 2. Coarse 8x8 interior grid scan
+    const G = 8;
+    const cellW = spanX / G, cellH = spanY / G;
+    for (let gy = 0; gy < G; gy++) {
+      const py = minY + (gy + 0.5) * cellH;
+      for (let gx = 0; gx < G; gx++) {
+        tryPt(minX + (gx + 0.5) * cellW, py);
+      }
+    }
+
+    // 3. Two-stage local 5x5 refinement around winning interior cell
+    let stepX = cellW * 0.5, stepY = cellH * 0.5;
+    for (let pass = 0; pass < 2 && bestD2 >= 0; pass++) {
+      const cx0 = bestX, cy0 = bestY;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (!dx && !dy) continue;
+          tryPt(cx0 + dx * stepX * 0.5, cy0 + dy * stepY * 0.5);
+        }
+      }
+      stepX *= 0.35;
+      stepY *= 0.35;
+    }
+
+    return {
+      x: Number(bestX.toFixed(2)),
+      y: Number(bestY.toFixed(2)),
+      radius: Number((bestD2 > 0 ? Math.sqrt(bestD2) : 0).toFixed(2))
+    };
+  }
+
   return {
     num,
     clamp,
@@ -413,6 +503,7 @@
     polygonArea,
     computePaddedHull,
     polygonCentroid,
+    polygonVisualCenter,
     interpolateGL,
     SpatialViewportIndex,
     findGraphBridges,
