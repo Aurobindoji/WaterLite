@@ -284,7 +284,13 @@
       </div>`}
 
       <div class="card">
-        <div class="card-head"><span>🔧 ${isHi ? 'नेटवर्क रिपेयर व ऑटो-जॉइन' : 'Network Repair & Auto-Join'}</span></div>
+        <div class="card-head">
+          <span>🔧 ${isHi ? 'नेटवर्क रिपेयर व ऑटो-जॉइन' : 'Network Repair & Auto-Join'}</span>
+          <div class="field-row" style="gap:4px">
+            <button id="t2UndoBtn" class="btn-tiny" ${!(st.history && st.history.length) ? 'disabled' : ''} title="${isHi ? 'पिछला Auto-Join / Auto-Repair / बदलाव वापस लें (Ctrl+Z)' : 'Undo last Auto-Join / Auto-Repair / edit (Ctrl+Z)'}">↩ Undo${st.history && st.history.length ? ` (${st.history.length})` : ''}</button>
+            ${st.future && st.future.length ? `<button id="t2RedoBtn" class="btn-tiny" title="${isHi ? 'वापस लिया बदलाव फिर लागू करें (Ctrl+Y)' : 'Redo (Ctrl+Y)'}">↪ Redo</button>` : ''}
+          </div>
+        </div>
         <div class="field-row">
           <label style="font-size:11px">${isHi ? 'Auto-Join दूरी (m):' : 'Auto-Join (m):'}</label>
           <input id="t2AjDist" type="number" min="1" max="500" value="${Number(st.display.autoJoinDistM) || 10}" style="width:65px" />
@@ -293,6 +299,7 @@
           <button id="t2SpotCsvBtn" class="btn-sm" title="${isHi ? 'X,Y,GL Spot-Level CSV इम्पोर्ट कर जंक्शनों का GL अपडेट करें' : 'Import X,Y,GL Spot-Level CSV to update node elevations'}">📍 GL CSV</button>
           <button id="t2RenumBtn" class="btn-sm" title="${isHi ? 'स्रोत (OHT/STP) से शुरू कर सभी जंक्शनों व पाइपों की क्रमवार री-नंबरिंग करें' : 'Renumber all junctions & pipes sequentially from sources (BFS)'}">🔢 Renumber</button>
         </div>
+        ${st._lastRepairUndoNote && st.history && st.history.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:4px 8px;border-radius:6px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);font-size:11px"><span>⚡ ${esc(st._lastRepairUndoNote)}</span><button id="t2UndoLastRepairBtn" class="btn-tiny" style="white-space:nowrap">↩ ${isHi ? 'वापस लें (Undo)' : 'Undo'}</button></div>` : ''}
         ${qa.problems.length ? `<div class="tbl-wrap" style="max-height:110px"><table class="wl-tbl"><tbody>${qa.problems.slice(0, 12).map((p) => `<tr class="clickable" data-zoomx="${p.x ?? ''}" data-zoomy="${p.y ?? ''}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.kind}</span></td><td>${esc(p.msg)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="callout">${isHi ? '✅ नेटवर्क टोपोलॉजी स्वस्थ है — कोई गंभीर समस्या नहीं मिली।' : '✅ Network topology healthy — zero QA errors detected.'}</div>`}
       </div>`;
 
@@ -447,6 +454,25 @@
       st.display.autoJoinDistM = Math.max(1, Number(ajDistEl.value) || 10);
     });
 
+    const doUndo = () => {
+      if (root.WL.State.undo()) {
+        st._lastRepairUndoNote = '';
+        root.WL.UI.toast(isHi ? '↩ पिछला बदलाव वापस लिया गया (Undone)' : '↩ Last change undone');
+        ctxApi.fullRefresh(false, skipLayoutSolve());
+      }
+    };
+    const undoBtn = host.querySelector('#t2UndoBtn');
+    if (undoBtn) undoBtn.addEventListener('click', doUndo);
+    const undoLastBtn = host.querySelector('#t2UndoLastRepairBtn');
+    if (undoLastBtn) undoLastBtn.addEventListener('click', doUndo);
+    const redoBtn = host.querySelector('#t2RedoBtn');
+    if (redoBtn) redoBtn.addEventListener('click', () => {
+      if (root.WL.State.redo()) {
+        root.WL.UI.toast(isHi ? '↪ बदलाव पुनः लागू किया गया (Redone)' : '↪ Change redone');
+        ctxApi.fullRefresh(false, skipLayoutSolve());
+      }
+    });
+
     host.querySelector('#t2AjBtn').addEventListener('click', () => {
       const d = Math.max(1, Number(host.querySelector('#t2AjDist').value) || 10);
       st.display.autoJoinDistM = d;
@@ -457,6 +483,11 @@
         root.WL.UI.withBusy(isHi ? `निकटतम ${finalDist}m पाइप जोड़े जा रहे हैं…` : `Auto-joining pipes within ${finalDist}m…`, () => {
           root.WL.State.snapshotNetwork();
           const r = root.WL.Layout.autoJoinPipes(net, { maxDistM: finalDist, respectBarriers: true, allowTSnap: true });
+          if (r.joins.length > 0) {
+            st._lastRepairUndoNote = isHi ? `Auto-Join (${finalDist}m): +${r.joins.length} पाइप जुड़े` : `Auto-Join (${finalDist}m): +${r.joins.length} pipes added`;
+          } else if (st.history.length) {
+            st.history.pop();
+          }
           root.WL.UI.toast(`Auto-Join (${finalDist}m): +${r.joins.length} pipes (${r.skippedByBarrier} barrier-blocked)`);
           ctxApi.fullRefresh(false, skipLayoutSolve());
         });
@@ -472,6 +503,11 @@
       root.WL.UI.withBusy(isHi ? 'नेटवर्क ऑटो-रिपेयर चल रहा है…' : 'Running Auto-Repair…', () => {
         root.WL.State.snapshotNetwork();
         const r = root.WL.Layout.autoRepair(net, 5);
+        if (r.fixed > 0) {
+          st._lastRepairUndoNote = isHi ? `Auto-Repair: ${r.fixed} सुधार लागू` : `Auto-Repair: ${r.fixed} issues fixed`;
+        } else if (st.history.length) {
+          st.history.pop();
+        }
         root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`);
         ctxApi.fullRefresh(false, skipLayoutSolve());
       });
