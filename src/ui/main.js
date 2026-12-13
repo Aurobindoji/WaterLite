@@ -551,7 +551,7 @@
     document.getElementById('viewZonesBtn').addEventListener('click', () => setViewMode('zones'));
     document.getElementById('viewDesignBtn').addEventListener('click', () => setViewMode('design'));
     document.getElementById('bgMapSelect').addEventListener('change', (e) => { S().display.bgMap = e.target.value; root.WL.Canvas.render(); });
-    document.getElementById('hudGeorefBtn').addEventListener('click', () => root.WL.Modals.openGeorefModal());
+    document.getElementById('hudGeorefBtn').addEventListener('click', () => root.WL.Canvas.toggleGeorefAlign());
     document.getElementById('hudOfflineBtn').addEventListener('click', () => root.WL.Modals.openOfflineMapModal());
     document.getElementById('chkArrows').addEventListener('change', (e) => { S().display.showArrows = e.target.checked; root.WL.Canvas.render(); });
     document.getElementById('chkLabels').addEventListener('change', (e) => { S().display.showLabels = e.target.checked; root.WL.Canvas.render(); });
@@ -687,7 +687,9 @@
       }
       else if (e.key === 'Escape') {
         const st = S();
-        if (st.pendingFrom || (st.pendingPts && st.pendingPts.length)) {
+        if (st.georefAlign && st.georefAlign.active) {
+          root.WL.Canvas.exitGeorefAlign();
+        } else if (st.pendingFrom || (st.pendingPts && st.pendingPts.length)) {
           st.pendingPts = []; st.pendingFrom = null;
           root.WL.Canvas.render();
         } else if ((st.multiSelected && st.multiSelected.size) || st.lassoSelectionPoly) {

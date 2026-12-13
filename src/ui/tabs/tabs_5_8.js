@@ -683,7 +683,8 @@
         <div class="card-head"><span>📦 ${isHi ? 'सभी DPR, CAD व GIS आउटपुट (1 क्लिक)' : 'Unified Outputs Hub (1-Click Export)'}</span></div>
         <div class="tool-grid">
           <button id="t8DprXlsx" class="btn-primary">📑 ${isSewer ? 'Sewer DPR (.xlsx)' : 'UPJN Water DPR (.xlsx — 9 Sheets)'}</button>
-          <button id="t8PlanDxf" class="btn">📐 Design Plan DXF</button>
+          <button id="t8PlanDxf" class="btn">📐 Design Plan DXF (UTM)</button>
+          <button id="t8GeoPdfBtn" class="btn">🗺️ Georef PDF (.pdf)</button>
           <button id="t8LsecBtn" class="btn">📈 L-Section Viewer &amp; DXF</button>
           <button id="t8KmlBtn" class="btn">🌍 11-Folder KML / KMZ…</button>
           ${!isSewer ? `<button id="t8InpBtn" class="btn">💧 EPANET 2.2 (.INP)</button>` : ''}
@@ -715,6 +716,12 @@
     host.querySelector('#t8PlanDxf').addEventListener('click', () => {
       root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer }), `${root.WL.UI.safeSlug(st.projectName)}-design.dxf`, 'application/dxf');
       root.WL.State.registerOutput({ id: 'design_dxf', kind: 'DXF', title: 'Network Design DXF', detail: `${(st.network.links || []).length} links` });
+      renderTabOutputs(host, ctxApi);
+    });
+    host.querySelector('#t8GeoPdfBtn').addEventListener('click', () => {
+      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer, title: st.projectName });
+      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
+      root.WL.State.registerOutput({ id: 'georef_pdf', kind: 'GeoPDF', title: 'Georeferenced Vector GeoPDF', detail: `${(st.network.links || []).length} links` });
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8LsecBtn').addEventListener('click', () => root.WL.Modals.openLSectionModal());

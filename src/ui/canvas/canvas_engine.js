@@ -24,6 +24,8 @@
 
   let isPanning = false, dragNode = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
   let isFreehandLasso = false, lastFreehandScr = { x: 0, y: 0 };
+  let georefDrag = null; // { mode: 'move'|'rot'|'tl'|'tr'|'br'|'bl'|'t'|'r'|'b'|'l', startWorld, initAl, startAng, startDist }
+  let gaBarEl, gaLatLngIn, gaStatusEl;
   let mouseWorld = { x: 0, y: 0 }, mouseInCanvas = false;
   let hoveredSnapNode = null;
 
@@ -1031,6 +1033,56 @@
     hintEl = document.getElementById('cursorHint');
     zoneTipEl = document.getElementById('zoneHoverTooltip');
     selBarEl = document.getElementById('selectionActionBar');
+    gaBarEl = document.getElementById('georefAlignBar');
+    gaLatLngIn = document.getElementById('gaLatLngInput');
+    gaStatusEl = document.getElementById('gaStatusTxt');
+    const gaJumpBtn = document.getElementById('gaJumpBtn');
+    const gaResetBtn = document.getElementById('gaResetBtn');
+    const gaApplyBtn = document.getElementById('gaApplyBtn');
+    const gaExpKmlBtn = document.getElementById('gaExpKmlBtn');
+    const gaExpDxfBtn = document.getElementById('gaExpDxfBtn');
+    const gaExpPdfBtn = document.getElementById('gaExpPdfBtn');
+    const gaSettingsBtn = document.getElementById('gaSettingsBtn');
+    const gaCloseBtn = document.getElementById('gaCloseBtn');
+    if (gaBarEl) gaBarEl.addEventListener('mousedown', (e) => e.stopPropagation());
+    if (gaJumpBtn) gaJumpBtn.addEventListener('click', () => {
+      const raw = (gaLatLngIn && gaLatLngIn.value || '').trim();
+      const parts = raw.split(/[,\s]+/).map(Number).filter((v) => Number.isFinite(v));
+      if (parts.length < 2 || Math.abs(parts[0]) > 90 || Math.abs(parts[1]) > 180) {
+        root.WL.UI.toast('कृपया सही Lat, Lng लिखें (जैसे 26.8467, 80.9462)');
+        return;
+      }
+      const st = S();
+      root.WL.GeorefAlign.jumpToLatLng(st.network, st.georefAlign, parts[0], parts[1]);
+      if (Vp().clearTileCache) Vp().clearTileCache();
+      scheduleRender(true);
+      root.WL.UI.toast(`📍 मानचित्र ${parts[0].toFixed(5)}, ${parts[1].toFixed(5)} पर सेट हो गया`);
+    });
+    if (gaResetBtn) gaResetBtn.addEventListener('click', () => {
+      const st = S();
+      if (!st.network) return;
+      st.georefAlign = root.WL.GeorefAlign.initAlign(st.network);
+      updateGeorefAlignBar();
+      scheduleRender(true);
+    });
+    if (gaApplyBtn) gaApplyBtn.addEventListener('click', applyGeorefAlign);
+    if (gaExpKmlBtn) gaExpKmlBtn.addEventListener('click', () => {
+      const st = S();
+      const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning, {});
+      root.WL.UI.downloadText(kml, `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
+    });
+    if (gaExpDxfBtn) gaExpDxfBtn.addEventListener('click', () => {
+      const st = S();
+      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: st.module === 'sewer', georefUtm: true });
+      root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-utm-georef.dxf`, 'application/dxf');
+    });
+    if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => {
+      const st = S();
+      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer: st.module === 'sewer', title: st.projectName });
+      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
+    });
+    if (gaSettingsBtn) gaSettingsBtn.addEventListener('click', () => root.WL.Modals.openGeorefModal());
+    if (gaCloseBtn) gaCloseBtn.addEventListener('click', exitGeorefAlign);
     pipWrapEl = document.getElementById('refPipWindow');
     pipCanvas = document.getElementById('refPipCanvas');
     pipTitleEl = document.getElementById('refPipTitle');
@@ -1130,6 +1182,27 @@
       }
       if (e.button !== 0) return;
 
+      // Interactive Georef Align Gizmo Hit-Test (Rotate / Corner Scale / Edge Stretch / Move Box)
+      if (S().georefAlign && S().georefAlign.active && root.WL.GeorefAlign) {
+        const al = S().georefAlign;
+        const hitMode = hitTestGeorefGizmo(sx, sy, al);
+        if (hitMode) {
+          const ctr = { x: al.cx0 + al.tx, y: al.cy0 + al.ty };
+          georefDrag = {
+            mode: hitMode,
+            startWorld: { x: w.x, y: w.y },
+            initAl: Object.assign({}, al),
+            startAng: Math.atan2(w.y - ctr.y, w.x - ctr.x),
+            startDist: Math.max(4, Math.hypot(w.x - ctr.x, w.y - ctr.y))
+          };
+          return;
+        }
+        // Clicked outside gizmo -> pan basemap + network together smoothly
+        isPanning = true;
+        panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y };
+        return;
+      }
+
       if (S().tool === 'select') {
         const net = S().network;
         ensureSpatialIndex(net);
@@ -1181,9 +1254,10 @@
       const overFloatingUi = Boolean(
         (pipWrapEl && !pipWrapEl.classList.contains('hidden') && pipWrapEl.contains(e.target)) ||
         (pipRestoreBtn && !pipRestoreBtn.classList.contains('hidden') && pipRestoreBtn.contains(e.target)) ||
-        (selBarEl && !selBarEl.classList.contains('hidden') && selBarEl.contains(e.target))
+        (selBarEl && !selBarEl.classList.contains('hidden') && selBarEl.contains(e.target)) ||
+        (gaBarEl && !gaBarEl.classList.contains('hidden') && gaBarEl.contains(e.target))
       );
-      if (overFloatingUi && !isPanning && !dragNode && !isFreehandLasso) {
+      if (overFloatingUi && !isPanning && !dragNode && !isFreehandLasso && !georefDrag) {
         if (hintEl) hintEl.classList.add('hidden');
         return;
       }
@@ -1192,6 +1266,43 @@
       const w = Vp().screenToWorld(sx, sy);
       mouseWorld = w;
       updateCoordsReadout();
+
+      if (georefDrag && S().georefAlign && S().georefAlign.active) {
+        const al = S().georefAlign;
+        const init = georefDrag.initAl;
+        const m = georefDrag.mode;
+        if (m === 'move') {
+          al.tx = init.tx + (w.x - georefDrag.startWorld.x);
+          al.ty = init.ty + (w.y - georefDrag.startWorld.y);
+        } else if (m === 'rot') {
+          const ctr = { x: init.cx0 + init.tx, y: init.cy0 + init.ty };
+          const curAng = Math.atan2(w.y - ctr.y, w.x - ctr.x);
+          al.rotDeg = init.rotDeg + ((curAng - georefDrag.startAng) * 180) / Math.PI;
+        } else if (m === 't' || m === 'b' || m === 'l' || m === 'r') {
+          const loc = root.WL.GeorefAlign.worldToLocalStretched(w.x, w.y, init);
+          if (m === 'l' || m === 'r') {
+            al.sx = Math.max(0.05, Math.min(20, Math.abs(loc.lx) / Math.max(1, init.hx0)));
+          } else {
+            al.sy = Math.max(0.05, Math.min(20, Math.abs(loc.ly) / Math.max(1, init.hy0)));
+          }
+        } else {
+          // Corner handle: uniform scale (or independent X/Y stretch when holding Alt)
+          if (e.altKey) {
+            const loc = root.WL.GeorefAlign.worldToLocalStretched(w.x, w.y, init);
+            al.sx = Math.max(0.05, Math.min(20, Math.abs(loc.lx) / Math.max(1, init.hx0)));
+            al.sy = Math.max(0.05, Math.min(20, Math.abs(loc.ly) / Math.max(1, init.hy0)));
+          } else {
+            const ctr = { x: init.cx0 + init.tx, y: init.cy0 + init.ty };
+            const curDist = Math.max(4, Math.hypot(w.x - ctr.x, w.y - ctr.y));
+            const ratio = curDist / georefDrag.startDist;
+            al.sx = Math.max(0.05, Math.min(20, init.sx * ratio));
+            al.sy = Math.max(0.05, Math.min(20, init.sy * ratio));
+          }
+        }
+        updateGeorefAlignBar();
+        scheduleRender(true);
+        return;
+      }
 
       if (hintEl) {
         const st = S();
@@ -1295,6 +1406,7 @@
         markSpatialDirty();
         root.WL.State.bus.emit('network:changed', { reason: 'move' });
       }
+      georefDrag = null;
       isPanning = false;
     };
     window.addEventListener('mouseup', releasePointerStates);
@@ -1322,6 +1434,98 @@
     resize();
   }
 
+  function updateGeorefAlignBar() {
+    const st = S();
+    const al = st.georefAlign;
+    const active = Boolean(al && al.active);
+    if (gaBarEl) gaBarEl.classList.toggle('hidden', !active);
+    const btn = document.getElementById('hudGeorefBtn');
+    if (btn) btn.classList.toggle('active', active);
+    if (active && gaStatusEl) {
+      const lockBadge = (st.network && st.network.georef && st.network.georef.locked) ? `🔒 ${st.network.georef.zone}${st.network.georef.hemi} • ` : '';
+      gaStatusEl.textContent = `${lockBadge}Rot: ${al.rotDeg.toFixed(1)}° • Sx: ${al.sx.toFixed(2)}× • Sy: ${al.sy.toFixed(2)}×`;
+    }
+  }
+
+  function hitTestGeorefGizmo(sx, sy, al) {
+    if (!al || !root.WL.GeorefAlign) return null;
+    const z = Math.max(Vp().MIN_ZOOM, S().view.zoom || 1);
+    const gz = root.WL.GeorefAlign.getGizmoGeometry(al, 32 / z);
+    const w2s = Vp().worldToScreen;
+    const near = (pt, r = 13) => {
+      const p = w2s(pt.x, pt.y);
+      return Math.hypot(p.x - sx, p.y - sy) <= r;
+    };
+    if (near(gz.rotKnob, 15)) return 'rot';
+    for (const k of ['tl', 'tr', 'br', 'bl']) { if (near(gz.corners[k], 13)) return k; }
+    for (const k of ['t', 'r', 'b', 'l']) { if (near(gz.edges[k], 12)) return k; }
+    const wPt = Vp().screenToWorld(sx, sy);
+    const loc = root.WL.GeorefAlign.worldToLocalStretched(wPt.x, wPt.y, al);
+    if (Math.abs(loc.lx) <= gz.hx && Math.abs(loc.ly) <= gz.hy) return 'move';
+    return null;
+  }
+
+  function startGeorefAlign() {
+    const st = S();
+    if (!st.network || !(st.network.nodes || []).length) {
+      root.WL.UI.toast('पहले कोई नेटवर्क या DXF/PDF लोड करें');
+      return;
+    }
+    if (!st.network.georef || !st.network.georef.enabled) {
+      const defG = root.WaterLiteGeo.createDefaultGeo(st.network);
+      st.network.georef = defG;
+      st.network.geo = defG;
+    }
+    if (!st.display.bgMap || st.display.bgMap === 'none') {
+      st.display.bgMap = 'gmap_hybrid';
+      const sel = document.getElementById('bgMapSelect');
+      if (sel) sel.value = 'gmap_hybrid';
+    }
+    st.tool = 'select';
+    st.georefAlign = root.WL.GeorefAlign.initAlign(st.network);
+    if (gaLatLngIn && st.network.georef) {
+      const lat = st.network.georef.anchorLat;
+      const lng = st.network.georef.anchorLng;
+      if (Number.isFinite(lat) && Number.isFinite(lng)) gaLatLngIn.value = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    }
+    updateGeorefAlignBar();
+    scheduleRender(true);
+    root.WL.UI.toast('🌐 Georef Align चालू: बॉक्स खींचकर Move, ⟳ से Rotate, किनारों से Stretch करें → फिर "✅ Georef लागू करें" दबाएँ', 5200);
+  }
+
+  function exitGeorefAlign() {
+    const st = S();
+    st.georefAlign = null;
+    georefDrag = null;
+    updateGeorefAlignBar();
+    scheduleRender(true);
+  }
+
+  function toggleGeorefAlign() {
+    const st = S();
+    if (st.georefAlign && st.georefAlign.active) exitGeorefAlign();
+    else startGeorefAlign();
+  }
+
+  function applyGeorefAlign() {
+    const st = S();
+    if (!st.network || !st.georefAlign || !st.georefAlign.active) return;
+    root.WL.State.snapshotNetwork();
+    const res = root.WL.GeorefAlign.bakeGeorefAlign(st.network, st.underlay, st.georefAlign);
+    if (!res || !res.ok) {
+      root.WL.UI.toast('Georef लागू करने में त्रुटि हुई');
+      return;
+    }
+    // Reset live gizmo around newly locked network so user can verify or export KML / UTM DXF / GeoPDF directly
+    st.georefAlign = root.WL.GeorefAlign.initAlign(st.network);
+    markSpatialDirty();
+    root.WL.State.bus.emit('network:changed', { reason: 'georef' });
+    updateGeorefAlignBar();
+    scheduleRender(true);
+    if (root.WL.Drawer) root.WL.Drawer.render();
+    root.WL.UI.toast(`✅ Georef लॉक हो गया! UTM Zone ${res.utmZone} (${res.centerLat}, ${res.centerLng}) — अब KML / UTM DXF / GeoPDF एक्सपोर्ट करें`, 6000);
+  }
+
   return {
     init,
     resize,
@@ -1333,6 +1537,10 @@
     finishPendingShape,
     clearMultiSelection,
     deleteMultiSelection,
-    deleteSelectedElement
+    deleteSelectedElement,
+    startGeorefAlign,
+    exitGeorefAlign,
+    toggleGeorefAlign,
+    applyGeorefAlign
   };
 });

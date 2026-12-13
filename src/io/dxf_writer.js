@@ -4,18 +4,21 @@
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../core/spatial.js') : null);
-  const api = factory(Spatial);
+  const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
+  const api = factory(Spatial, Geo);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.DxfWriter = api;
-})(typeof self !== 'undefined' ? self : this, function (Spatial) {
+})(typeof self !== 'undefined' ? self : this, function (Spatial, Geo) {
   'use strict';
 
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
   const fmt = Spatial ? Spatial.fmt : (v, d = 2) => Number(v || 0).toFixed(d);
 
-  function dxfHeader(layers) {
-    const out = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '0', 'ENDSEC'];
+  function dxfHeader(layers, insUnits) {
+    const out = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009'];
+    if (insUnits != null) out.push('9', '$INSUNITS', '70', String(insUnits));
+    out.push('0', 'ENDSEC');
     out.push('0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', String(layers.length));
     layers.forEach(([name, aci]) => {
       out.push('0', 'LAYER', '2', name, '70', '0', '62', String(aci), '6', 'CONTINUOUS');
@@ -79,7 +82,22 @@
       }
     });
 
-    const out = dxfHeader(Array.from(layerMap.entries()));
+    const geo = (network && network.georef && network.georef.enabled) ? network.georef : null;
+    const useUtm = Boolean(Geo && geo && (o.georefUtm || geo.locked));
+    const utmZone = useUtm ? (geo.zone || 44) : 44;
+    const utmHemi = useUtm ? (geo.hemi || 'N') : 'N';
+    const toXY = (x, y) => {
+      if (useUtm) {
+        const gp = Geo.canvasToGeo(x, y, geo);
+        if (gp) {
+          const u = Geo.latLngToUtm(gp.lat, gp.lng, utmZone);
+          return { x: u.easting, y: u.northing };
+        }
+      }
+      return { x, y: -y };
+    };
+
+    const out = dxfHeader(Array.from(layerMap.entries()), useUtm ? 6 : null);
     const placedBoxes = [];
 
     const overlaps = (x, y, w, h) => placedBoxes.some((b) => Math.abs(b.x - x) < (b.w + w) * 0.5 && Math.abs(b.y - y) < (b.h + h) * 0.5);
@@ -91,11 +109,13 @@
       const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
       const sl = l.type === 'pipe' ? sizeLayer(l.diameter, l.material, isSewer) : { name: 'WL_VALVES', aci: 6 };
       for (let i = 0; i < pts.length - 1; i++) {
-        dxfLine(out, sl.name, pts[i].x, -pts[i].y, pts[i + 1].x, -pts[i + 1].y, sl.aci);
+        const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
+        dxfLine(out, sl.name, p1.x, p1.y, p2.x, p2.y, sl.aci);
       }
       const mid = pts[Math.floor(pts.length / 2)];
       const prev = pts[Math.max(0, Math.floor(pts.length / 2) - 1)];
-      const mx = (mid.x + prev.x) * 0.5, my = -(mid.y + prev.y) * 0.5;
+      const m1 = toXY(mid.x, mid.y), m0 = toXY(prev.x, prev.y);
+      const mx = (m1.x + m0.x) * 0.5, my = (m1.y + m0.y) * 0.5;
       const lr = results && results.linkResults ? results.linkResults[l.id] : null;
       const lbl = l.type === 'pipe'
         ? `${l.label} D${l.diameter} L${Math.round(l.length || 0)}${lr && lr.velocity != null ? ` V${fmt(lr.velocity, 1)}` : ''}`
@@ -111,8 +131,12 @@
     });
 
     // 2. Nodes (Junctions/Manholes + OHT/Reservoirs/STP)
+    let minOutX = Infinity, minOutY = Infinity;
     nodes.forEach((n) => {
-      const nx = n.x, ny = -n.y;
+      const pOut = toXY(n.x, n.y);
+      const nx = pOut.x, ny = pOut.y;
+      if (nx < minOutX) minOutX = nx;
+      if (ny < minOutY) minOutY = ny;
       const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
       if (n.type === 'junction') {
         dxfCircle(out, 'WL_NODES', nx, ny, 2.2, 3);
@@ -131,16 +155,21 @@
     (network.zonePolys || []).forEach((zp) => {
       const pts = zp.points || [];
       for (let i = 0; i < pts.length; i++) {
-        const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
-        dxfLine(out, 'WL_ZONES', p1.x, -p1.y, p2.x, -p2.y, 4);
+        const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[(i + 1) % pts.length].x, pts[(i + 1) % pts.length].y);
+        dxfLine(out, 'WL_ZONES', p1.x, p1.y, p2.x, p2.y, 4);
       }
     });
     (network.barriers || []).forEach((br) => {
       const pts = br.points || [];
       for (let i = 0; i < pts.length - 1; i++) {
-        dxfLine(out, 'WL_BARRIERS', pts[i].x, -pts[i].y, pts[i + 1].x, -pts[i + 1].y, 1);
+        const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
+        dxfLine(out, 'WL_BARRIERS', p1.x, p1.y, p2.x, p2.y, 1);
       }
     });
+
+    if (useUtm && Number.isFinite(minOutX)) {
+      dxfText(out, 'WL_LABELS', minOutX, minOutY - 12, 3.2, `CRS: WGS84 / UTM ZONE ${utmZone}${utmHemi} (METERS - GEOREFERENCED BY WATERLITE)`, 0, 4);
+    }
 
     return dxfEnd(out);
   }

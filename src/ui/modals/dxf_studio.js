@@ -22,7 +22,10 @@
     previewTab: 'qa',
     calibMode: false,
     calibPt1: null,
-    calibHover: null
+    calibHover: null,
+    similarMode: false,
+    similarMatch: null,
+    similarUndoStack: []
   };
 
   // DOM References
@@ -480,7 +483,81 @@
     }
   }
 
-  // --- Step 2 Interactive Network Preview Renderer ---
+  // --- Step 2 Interactive Network Preview Renderer + Similar-Cluster Bulk Cleanup ---
+  const similarBtn = document.getElementById('dxfPSimilarBtn');
+  const similarBar = document.getElementById('dxfSimilarBar');
+  const similarMsg = document.getElementById('dxfSimilarMsg');
+  const similarDelBtn = document.getElementById('dxfSimilarDelBtn');
+  const similarUndoBtn = document.getElementById('dxfSimilarUndoBtn');
+  const similarCancelBtn = document.getElementById('dxfSimilarCancelBtn');
+
+  function updateSimilarBar() {
+    if (!similarBar) return;
+    const active = dxfState.similarMode;
+    if (similarBtn) similarBtn.classList.toggle('active', active);
+    const cv = document.getElementById('dxfPreviewCanvas');
+    if (cv) cv.classList.toggle('dxf-calib-cursor', active);
+    similarBar.classList.toggle('hidden', !active && dxfState.similarUndoStack.length === 0);
+    if (similarUndoBtn) similarUndoBtn.classList.toggle('hidden', dxfState.similarUndoStack.length === 0);
+
+    const m = dxfState.similarMatch;
+    if (active && m && m.ok) {
+      const protTxt = m.protectedMatches.length > 0
+        ? ` • 🛡 ${m.protectedMatches.length} नाला/क्रॉसिंग सुरक्षित`
+        : '';
+      similarMsg.textContent = `🎯 ${m.matches.length} एक जैसे गुच्छे मिले (${m.totalDeleteNodes} नोड, ${m.totalDeleteLinks} पाइप)${protTxt}`;
+      if (similarDelBtn) {
+        similarDelBtn.textContent = `🗑 सभी ${m.matches.length} हटाएँ`;
+        similarDelBtn.classList.toggle('hidden', m.totalDeleteLinks === 0 && m.totalDeleteNodes === 0);
+      }
+    } else if (active) {
+      similarMsg.textContent = '🎯 किसी एक अनचाहे चिह्न (हैंडपंप / भवन / मंदिर / तालाब) पर क्लिक करें • पैन के लिए Shift+ड्रैग या स्क्रॉल करें';
+      if (similarDelBtn) similarDelBtn.classList.add('hidden');
+    } else {
+      similarMsg.textContent = `✔ अनचाहे गुच्छे हटाए गए (${dxfState.similarUndoStack.length} Undo उपलब्ध)`;
+      if (similarDelBtn) similarDelBtn.classList.add('hidden');
+    }
+  }
+
+  function exitSimilarMode() {
+    dxfState.similarMode = false;
+    dxfState.similarMatch = null;
+    updateSimilarBar();
+    if (netMap) netMap.draw();
+  }
+
+  function handleStep2SimilarPick(e, map) {
+    if (!dxfState.similarMode || !dxfState.extracted || e.button !== 0 || e.shiftKey) return false;
+    const ext = dxfState.extracted;
+    const rect = map.canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const comp = dxfState.compIndex;
+    const nodes = comp > 0 ? ext.nodes.filter((n) => n.component === comp) : ext.nodes;
+    let bestNode = null, bestPx = 16;
+    for (let i = 0; i < nodes.length; i++) {
+      const sp = map.worldToScreen(nodes[i].x, nodes[i].y);
+      const d = Math.hypot(sp.x - sx, sp.y - sy);
+      if (d < bestPx) { bestPx = d; bestNode = nodes[i]; }
+    }
+    if (!bestNode) {
+      similarMsg.textContent = '⚠ कोई चिह्न नहीं मिला — थोड़ा ज़ूम करके किसी अनचाहे गुच्छे (हैंडपंप/भवन/तालाब) पर क्लिक करें';
+      return true;
+    }
+    const res = window.WaterLiteDXF.findSimilarClusters(ext, bestNode.id, { tolerance: 0.34 });
+    if (!res || !res.ok) {
+      dxfState.similarMatch = null;
+      similarMsg.textContent = '⚠ यह मुख्य नेटवर्क है (छोटा चिह्न नहीं) — केवल भवन/हैंडपंप/मंदिर/तालाब पर क्लिक करें';
+      if (similarDelBtn) similarDelBtn.classList.add('hidden');
+      map.draw();
+      return true;
+    }
+    dxfState.similarMatch = res;
+    updateSimilarBar();
+    map.draw();
+    return true;
+  }
+
   const netMap = createInteractiveMap({
     canvasId: 'dxfPreviewCanvas',
     zoomValId: 'dxfPZoomVal',
@@ -489,8 +566,72 @@
     fitId: 'dxfPFit',
     expandId: 'dxfPExpand',
     splitEl: step2Split,
+    onCanvasClick: handleStep2SimilarPick,
     renderFn: drawStep2NetPreview
   });
+
+  if (similarBtn) {
+    similarBtn.addEventListener('click', () => {
+      dxfState.similarMode = !dxfState.similarMode;
+      if (!dxfState.similarMode) dxfState.similarMatch = null;
+      updateSimilarBar();
+      netMap.draw();
+    });
+  }
+  if (similarCancelBtn) {
+    similarCancelBtn.addEventListener('click', () => {
+      dxfState.similarMode = false;
+      dxfState.similarMatch = null;
+      if (similarBar) similarBar.classList.add('hidden');
+      if (similarBtn) similarBtn.classList.remove('active');
+      const cv = document.getElementById('dxfPreviewCanvas');
+      if (cv) cv.classList.remove('dxf-calib-cursor');
+      netMap.draw();
+    });
+  }
+  if (similarDelBtn) {
+    similarDelBtn.addEventListener('click', () => {
+      const ext = dxfState.extracted;
+      const m = dxfState.similarMatch;
+      if (!ext || !m || !m.ok) return;
+      const snap = window.WaterLiteDXF.deleteClustersFromExtracted(ext, m);
+      if (snap) {
+        dxfState.similarUndoStack.push(snap);
+        if (dxfState.similarUndoStack.length > 10) dxfState.similarUndoStack.shift();
+        dxfState.similarMatch = null;
+        renderPreviewStep(false);
+        updateSimilarBar();
+      }
+    });
+  }
+  if (similarUndoBtn) {
+    similarUndoBtn.addEventListener('click', () => {
+      const ext = dxfState.extracted;
+      if (!ext || dxfState.similarUndoStack.length === 0) return;
+      const snap = dxfState.similarUndoStack.pop();
+      ext.nodes = snap.nodes;
+      ext.links = snap.links;
+      // Rebuild adjacency/components/audit cleanly via empty-delete pass
+      const newAdj = new Map();
+      ext.nodes.forEach((n) => { newAdj.set(n.id, []); });
+      ext.links.forEach((l) => {
+        if (newAdj.has(l.from) && newAdj.has(l.to)) {
+          newAdj.get(l.from).push({ to: l.to, len: Math.max(l.geomLength || l.length || 1, 0.1) });
+          newAdj.get(l.to).push({ to: l.from, len: Math.max(l.geomLength || l.length || 1, 0.1) });
+        }
+      });
+      ext._adj = newAdj;
+      if (ext.stats) {
+        ext.stats.nodeCount = ext.nodes.length;
+        ext.stats.linkCount = ext.links.length;
+        ext.stats.totalLengthM = ext.links.reduce((s, l) => s + (l.length || 0), 0);
+      }
+      window.WaterLiteDXF.applyFinalizeOptions(ext, ext.finalizeChoices || {});
+      dxfState.similarMatch = null;
+      renderPreviewStep(false);
+      updateSimilarBar();
+    });
+  }
 
   function updateStep2MapBounds(resetView = true) {
     const ext = dxfState.extracted;
@@ -615,12 +756,77 @@
         ctx.fillText(lbl, lx, ly);
       }
     }
+
+    // Highlight Similar-Cluster Selection (Magenta = Safe Bulk Delete, Amber 🛡 = Protected Nala/Crossing)
+    const sm = dxfState.similarMatch;
+    if (sm && sm.ok) {
+      const delLinkSet = new Set(sm.deleteLinkIds || []);
+      const protLinkSet = new Set(sm.protectedLinkIds || []);
+      ctx.save();
+      if (delLinkSet.size > 0) {
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = Math.max(2.6, map.zoom >= 4 ? 3.2 : 2.6);
+        ctx.beginPath();
+        for (let i = 0; i < links.length; i++) {
+          if (!delLinkSet.has(links[i].id)) continue;
+          const pts = links[i].pts;
+          if (!pts || pts.length < 2) continue;
+          const s0 = map.worldToScreen(pts[0].x, pts[0].y);
+          ctx.moveTo(s0.x, s0.y);
+          for (let j = 1; j < pts.length; j++) {
+            const sj = map.worldToScreen(pts[j].x, pts[j].y);
+            ctx.lineTo(sj.x, sj.y);
+          }
+        }
+        ctx.stroke();
+      }
+      // Dashed bounding boxes around each matched safe cluster
+      ctx.strokeStyle = '#fb7185';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      (sm.matches || []).forEach((mc) => {
+        const bb = mc.sig && mc.sig.bbox;
+        if (!bb) return;
+        const p1 = map.worldToScreen(bb.minX, bb.maxY);
+        const p2 = map.worldToScreen(bb.maxX, bb.minY);
+        ctx.strokeRect(p1.x - 4, p1.y - 4, Math.max(10, p2.x - p1.x + 8), Math.max(10, p2.y - p1.y + 8));
+      });
+      // Protected Nala / Culvert Crossings in bright amber/cyan with shield icon
+      if (protLinkSet.size > 0) {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        for (let i = 0; i < links.length; i++) {
+          if (!protLinkSet.has(links[i].id)) continue;
+          const pts = links[i].pts;
+          if (!pts || pts.length < 2) continue;
+          const s0 = map.worldToScreen(pts[0].x, pts[0].y);
+          ctx.moveTo(s0.x, s0.y);
+          for (let j = 1; j < pts.length; j++) {
+            const sj = map.worldToScreen(pts[j].x, pts[j].y);
+            ctx.lineTo(sj.x, sj.y);
+          }
+        }
+        ctx.stroke();
+        ctx.font = 'bold 12px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#f59e0b';
+        (sm.protectedMatches || []).forEach((pm) => {
+          const bb = pm.sig && pm.sig.bbox;
+          if (!bb) return;
+          const sp = map.worldToScreen((bb.minX + bb.maxX) * 0.5, bb.maxY);
+          ctx.fillText('🛡', sp.x, sp.y - 6);
+        });
+      }
+      ctx.restore();
+    }
   }
 
   // --- Modal & Layer Picker Logic ---
   function openModal() { modal.classList.remove('hidden'); }
   function closeModal() {
     exitCalibMode();
+    exitSimilarMode();
     modal.classList.add('hidden');
   }
 
@@ -787,6 +993,10 @@
 
     res._buildMs = elapsed;
     dxfState.extracted = res;
+    dxfState.similarMode = false;
+    dxfState.similarMatch = null;
+    dxfState.similarUndoStack = [];
+    updateSimilarBar();
     dxfState.compIndex = res.finalizeChoices.keepLargestComp ? 1 : 0;
     dxfState.previewTab = 'qa';
 

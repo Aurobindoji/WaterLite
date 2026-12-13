@@ -377,3 +377,24 @@ table.wl-tbl input, table.wl-tbl select { padding: 2px 4px; font-size: 10.5px; }
 
 details.wl-details { border: 1px solid var(--border-soft); border-radius: 7px; padding: 6px 8px; background: var(--surface); }
 details.wl-details summary { cursor: pointer; font-weight: 700; font-size: 11.5px; color: var(--text); }
+
+/* Compact Floating Georef Align HUD (Move / Rotate / Stretch -> Lock -> KML / UTM DXF / GeoPDF) */
+.georef-align-bar {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 26;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 24px);
+  padding: 6px 10px; border-radius: 10px;
+  background: var(--surface); border: 1.5px solid var(--accent); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+  font-size: 11.5px;
+}
+.georef-align-bar.hidden { display: none; }
+.georef-align-bar .ga-title { font-weight: 800; color: var(--accent); white-space: nowrap; }
+.georef-align-bar .ga-input {
+  width: 170px; padding: 3px 6px; font-size: 11px; font-family: var(--mono);
+  border: 1px solid var(--border); border-radius: 5px; background: var(--surface-2); color: var(--text);
+}
+.georef-align-bar .ga-status {
+  font-family: var(--mono); font-size: 11px; color: var(--text-muted);
+  padding: 2px 6px; border-radius: 5px; background: var(--surface-2); white-space: nowrap;
+}
+.georef-align-bar .ga-apply { padding: 3px 9px; font-size: 11px; white-space: nowrap; }
+.georef-align-bar .ga-sep { width: 1px; height: 18px; background: var(--border); }

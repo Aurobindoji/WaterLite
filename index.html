@@ -150,7 +150,7 @@
             <option value="gmap_hybrid">Google Hybrid (Sat+Lbl)</option>
             <option value="custom">Custom XYZ URL</option>
           </select>
-          <button id="hudGeorefBtn" class="btn-tiny adv-only">🌐 Georef</button>
+          <button id="hudGeorefBtn" class="btn-tiny" title="Canvas पर Move / Rotate / Stretch करके Georef करें">🌐 Georef</button>
           <button id="hudOfflineBtn" class="btn-tiny adv-only">📡 Offline</button>
           <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkArrows" type="checkbox" checked /> <span data-i18n="hudArrows">तीर</span></label>
           <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkLabels" type="checkbox" checked /> <span data-i18n="hudLabels">लेबल</span></label>
@@ -168,6 +168,21 @@
       <div id="canvasStage" class="canvas-stage">
         <canvas id="networkCanvas"></canvas>
         <div id="selectionActionBar" class="selection-bar hidden"></div>
+        <!-- Compact Interactive Georef Align HUD (Move / Rotate / Stretch -> Lock Georef -> KML / DXF / GeoPDF) -->
+        <div id="georefAlignBar" class="georef-align-bar hidden">
+          <span class="ga-title">🌐 Georef Align</span>
+          <input id="gaLatLngInput" type="text" class="ga-input" placeholder="Lat, Lng (जैसे 26.8467, 80.9462)" title="Google Maps से Lat, Lng पेस्ट करें" />
+          <button type="button" id="gaJumpBtn" class="btn-tiny" title="इस स्थान पर जाएँ">📍</button>
+          <span id="gaStatusTxt" class="ga-status">Rot: 0.0° • Sx: 1.00× • Sy: 1.00×</span>
+          <button type="button" id="gaResetBtn" class="btn-tiny" title="रीसेट करें">↺</button>
+          <button type="button" id="gaApplyBtn" class="btn-primary ga-apply">✅ Georef लागू करें</button>
+          <span class="ga-sep"></span>
+          <button type="button" id="gaExpKmlBtn" class="btn-tiny" title="Georeferenced KML एक्सपोर्ट">🌍 KML</button>
+          <button type="button" id="gaExpDxfBtn" class="btn-tiny" title="Georeferenced UTM DXF एक्सपोर्ट">📐 DXF</button>
+          <button type="button" id="gaExpPdfBtn" class="btn-tiny" title="Georeferenced Vector GeoPDF एक्सपोर्ट">🗺️ GeoPDF</button>
+          <button type="button" id="gaSettingsBtn" class="btn-tiny" title="Custom XYZ URL / Manual Georef">⚙️</button>
+          <button type="button" id="gaCloseBtn" class="btn-tiny" title="बंद करें (Esc)">✕</button>
+        </div>
         <!-- Top-Right Live Original PDF / DXF Reference PiP Window (Real-Time Selection & Cursor Sync) -->
         <div id="refPipWindow" class="ref-pip hidden" aria-label="Original PDF/DXF Live Reference">
           <div class="ref-pip-head">
@@ -448,11 +463,20 @@
             <div class="dxf-map-box" id="dxfNetMapBox">
               <canvas id="dxfPreviewCanvas" width="380" height="250"></canvas>
               <div class="dxf-map-toolbar">
+                <button type="button" id="dxfPSimilarBtn" title="एक जैसे गुच्छे (भवन/मंदिर/हैंडपंप/तालाब) चुनें व एक साथ हटाएँ (नाला/क्रॉसिंग सुरक्षित)">🎯 एक जैसे</button>
                 <button type="button" id="dxfPZoomOut" title="Zoom Out">−</button>
                 <span id="dxfPZoomVal">100%</span>
                 <button type="button" id="dxfPZoomIn" title="Zoom In">+</button>
                 <button type="button" id="dxfPFit" data-i18n="fit">फ़िट</button>
                 <button type="button" id="dxfPExpand" title="Expand / Restore">⛶</button>
+              </div>
+            </div>
+            <div id="dxfSimilarBar" class="dxf-similar-bar hidden">
+              <span id="dxfSimilarMsg">🎯 किसी एक अनचाहे चिह्न (हैंडपंप / भवन / मंदिर / तालाब) पर क्लिक करें</span>
+              <div class="dxf-similar-actions">
+                <button type="button" id="dxfSimilarDelBtn" class="btn-danger hidden">🗑 सभी हटाएँ</button>
+                <button type="button" id="dxfSimilarUndoBtn" class="btn-ghost hidden">↩ पूर्ववत</button>
+                <button type="button" id="dxfSimilarCancelBtn" class="btn-ghost">✕</button>
               </div>
             </div>
             <div class="dxf-comp-row">
@@ -507,6 +531,7 @@
   <!-- Modular WaterLite v3.0 Scripts (Zero-Build Dual Runtime: Offline file:// + Tauri v2) -->
   <script src="src/core/spatial.js"></script>
   <script src="src/core/geo.js"></script>
+  <script src="src/core/georef_align.js"></script>
   <script src="src/core/offline_map.js"></script>
   <script src="src/core/state.js"></script>
   <script src="src/core/samples.js"></script>
@@ -520,6 +545,7 @@
   <script src="src/io/pdf_core.js"></script>
   <script src="src/io/pdf_parser.js"></script>
   <script src="src/io/dxf_writer.js"></script>
+  <script src="src/io/pdf_writer.js"></script>
   <script src="src/io/epanet_io.js"></script>
 
   <script src="src/engine/common/layout.js"></script>

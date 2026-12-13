@@ -568,8 +568,495 @@
     return out.join('\n');
   }
 
+  // =========================================================================
+  // SIMILAR SYMBOL CLUSTER DETECTOR & SAFE BULK-DELETE (NALA/CROSSING GUARD)
+  // =========================================================================
+  function _buildAdjAll(extracted) {
+    const nodeMap = new Map();
+    const adj = new Map();
+    for (let i = 0; i < extracted.nodes.length; i++) {
+      const n = extracted.nodes[i];
+      nodeMap.set(n.id, n);
+      adj.set(n.id, []);
+    }
+    for (let i = 0; i < extracted.links.length; i++) {
+      const l = extracted.links[i];
+      if (adj.has(l.from)) adj.get(l.from).push({ to: l.to, link: l });
+      if (adj.has(l.to)) adj.get(l.to).push({ to: l.from, link: l });
+    }
+    return { nodeMap, adj };
+  }
+
+  function _computeClusterSignature(cNodeIds, cLinkIds, nodeMap, linkMap) {
+    const pts = [];
+    const lens = [];
+    let totalLen = 0;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const deg = new Map();
+    cNodeIds.forEach((id) => {
+      deg.set(id, 0);
+      const n = nodeMap.get(id);
+      if (n) {
+        pts.push(n);
+        if (n.x < minX) minX = n.x; if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y; if (n.y > maxY) maxY = n.y;
+      }
+    });
+    cLinkIds.forEach((lid) => {
+      const l = linkMap.get(lid);
+      if (!l) return;
+      const gl = Number(l.geomLength ?? l.length) || 0;
+      lens.push(gl);
+      totalLen += gl;
+      deg.set(l.from, (deg.get(l.from) || 0) + 1);
+      deg.set(l.to, (deg.get(l.to) || 0) + 1);
+      if (Array.isArray(l.pts)) {
+        for (let i = 0; i < l.pts.length; i++) {
+          const p = l.pts[i];
+          pts.push(p);
+          if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+        }
+      }
+    });
+    // Rotation-invariant PCA principal extents (majorSpan, minorSpan)
+    let cx = 0, cy = 0;
+    for (let i = 0; i < pts.length; i++) { cx += pts[i].x; cy += pts[i].y; }
+    if (pts.length > 0) { cx /= pts.length; cy /= pts.length; }
+    let cxx = 0, cxy = 0, cyy = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const dx = pts[i].x - cx, dy = pts[i].y - cy;
+      cxx += dx * dx; cxy += dx * dy; cyy += dy * dy;
+    }
+    const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+    const cosT = Math.cos(theta), sinT = Math.sin(theta);
+    let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const dx = pts[i].x - cx, dy = pts[i].y - cy;
+      const u = dx * cosT + dy * sinT;
+      const v = -dx * sinT + dy * cosT;
+      if (u < uMin) uMin = u; if (u > uMax) uMax = u;
+      if (v < vMin) vMin = v; if (v > vMax) vMax = v;
+    }
+    const spanU = Number.isFinite(uMax - uMin) ? (uMax - uMin) : 0;
+    const spanV = Number.isFinite(vMax - vMin) ? (vMax - vMin) : 0;
+    const majorSpan = Math.max(spanU, spanV);
+    const minorSpan = Math.min(spanU, spanV);
+    lens.sort((a, b) => a - b);
+    const medEdge = lens.length ? lens[Math.floor(lens.length / 2)] : 0;
+    const maxEdge = lens.length ? lens[lens.length - 1] : 0;
+    const N = cNodeIds.size;
+    const E = cLinkIds.size;
+    return {
+      nodeCount: N,
+      linkCount: E,
+      cycles: Math.max(0, E - N + 1),
+      majorSpan,
+      minorSpan,
+      totalLen,
+      medEdge,
+      maxEdge,
+      cx, cy,
+      bbox: { minX, maxX, minY, maxY }
+    };
+  }
+
+  function _classifyClusterSafety(cNodeIds, cLinkIds, sig, adj, nodeMap) {
+    const anchors = new Set();
+    const extDirs = [];
+    cNodeIds.forEach((nid) => {
+      const edges = adj.get(nid) || [];
+      for (let i = 0; i < edges.length; i++) {
+        const { to, link } = edges[i];
+        if (!cLinkIds.has(link.id)) {
+          anchors.add(nid);
+          const na = nodeMap.get(nid), nb = nodeMap.get(to);
+          if (na && nb) {
+            const dx = nb.x - na.x, dy = nb.y - na.y;
+            const d = Math.hypot(dx, dy);
+            if (d > 1e-4) extDirs.push({ anchor: nid, dx: dx / d, dy: dy / d, len: Number(link.geomLength ?? link.length) || d });
+          }
+        }
+      }
+    });
+
+    const anchorList = Array.from(anchors);
+    if (anchorList.length === 0) {
+      return { safe: true, protectedCrossing: false, anchors: anchorList, deleteNodeIds: Array.from(cNodeIds), deleteLinkIds: Array.from(cLinkIds) };
+    }
+    if (anchorList.length === 1) {
+      // Hanging symbol attached at 1 junction -> keep anchor node so street pipe stays 100% continuous!
+      const keep = anchorList[0];
+      const delNodes = Array.from(cNodeIds).filter((id) => id !== keep);
+      return { safe: true, protectedCrossing: false, anchors: anchorList, deleteNodeIds: delNodes, deleteLinkIds: Array.from(cLinkIds) };
+    }
+
+    // >= 2 external anchors -> Nala / Culvert / Through-Pipe Crossing Safety Guard!
+    // Check 1: Does removing cLinkIds disconnect anchors in the remaining network (within 60 hops)?
+    let disconnects = false;
+    const startA = anchorList[0];
+    const targetSet = new Set(anchorList.slice(1));
+    const vis = new Set([startA]);
+    const q = [{ id: startA, d: 0 }];
+    let found = 0;
+    for (let qi = 0; qi < q.length; qi++) {
+      const cur = q[qi];
+      if (cur.d >= 60) continue;
+      const edges = adj.get(cur.id) || [];
+      for (let i = 0; i < edges.length; i++) {
+        const { to, link } = edges[i];
+        if (cLinkIds.has(link.id)) continue;
+        if (cNodeIds.has(to) && !anchors.has(to)) continue;
+        if (vis.has(to)) continue;
+        vis.add(to);
+        if (targetSet.has(to)) found++;
+        q.push({ id: to, d: cur.d + 1 });
+      }
+    }
+    if (found < targetSet.size) disconnects = true;
+
+    // Check 2: Even in a looped street grid, check if real street pipes enter & exit from opposite sides (culvert/bridge crossing)
+    let oppositeThroughPipe = false;
+    const minPipeLen = Math.max(sig.majorSpan * 0.75, 7.0);
+    for (let i = 0; i < extDirs.length && !oppositeThroughPipe; i++) {
+      for (let j = i + 1; j < extDirs.length; j++) {
+        if (extDirs[i].anchor === extDirs[j].anchor) continue;
+        const dot = extDirs[i].dx * extDirs[j].dx + extDirs[i].dy * extDirs[j].dy;
+        if (dot < -0.35 && extDirs[i].len >= minPipeLen && extDirs[j].len >= minPipeLen) {
+          oppositeThroughPipe = true;
+          break;
+        }
+      }
+    }
+
+    if (disconnects || oppositeThroughPipe) {
+      return { safe: false, protectedCrossing: true, anchors: anchorList, deleteNodeIds: [], deleteLinkIds: [] };
+    }
+
+    // Safe redundant side-contact: keep ALL anchor nodes intact, delete only interior symbol nodes/links
+    const delNodes = Array.from(cNodeIds).filter((id) => !anchors.has(id));
+    return { safe: true, protectedCrossing: false, anchors: anchorList, deleteNodeIds: delNodes, deleteLinkIds: Array.from(cLinkIds) };
+  }
+
+  function _signaturesMatch(tpl, cand, tol = 0.34) {
+    if (!tpl || !cand) return false;
+    if (cand.nodeCount < 2 || cand.linkCount < 1) return false;
+    const within = (a, b, rel, absFloor = 0) => Math.abs(a - b) <= Math.max(Math.max(a, b) * rel, absFloor);
+    if (!within(tpl.nodeCount, cand.nodeCount, tol, 2)) return false;
+    if (!within(tpl.linkCount, cand.linkCount, tol, 2)) return false;
+    if (!within(tpl.majorSpan, cand.majorSpan, tol, 1.5)) return false;
+    if (!within(tpl.minorSpan, cand.minorSpan, tol + 0.08, 1.5)) return false;
+    if (!within(tpl.totalLen, cand.totalLen, tol + 0.06, 2.5)) return false;
+    if (!within(tpl.medEdge, cand.medEdge, tol + 0.14, 0.8)) return false;
+    // Topology guard: closed symbol (school/temple/pond/handpump loop) must NOT match an open tree street!
+    if (tpl.cycles >= 1 && cand.cycles === 0) return false;
+    if (tpl.cycles === 0 && cand.cycles >= 3) return false;
+    return true;
+  }
+
+  function extractLocalSymbolCluster(extracted, seedNodeId, graphCtx) {
+    if (!extracted || !seedNodeId) return null;
+    const { nodeMap, adj } = graphCtx || _buildAdjAll(extracted);
+    const linkMap = new Map(extracted.links.map((l) => [l.id, l]));
+    const seed = nodeMap.get(seedNodeId);
+    if (!seed) return null;
+
+    // 1. Explore connected component up to 180 nodes to see if this is already a compact isolated symbol
+    const compNodes = new Set([seedNodeId]);
+    const compLinks = new Set();
+    const q = [seedNodeId];
+    let hitCap = false;
+    for (let qi = 0; qi < q.length; qi++) {
+      const u = q[qi];
+      const edges = adj.get(u) || [];
+      for (let i = 0; i < edges.length; i++) {
+        const { to, link } = edges[i];
+        compLinks.add(link.id);
+        if (!compNodes.has(to)) {
+          if (compNodes.size >= 180) { hitCap = true; break; }
+          compNodes.add(to);
+          q.push(to);
+        }
+      }
+      if (hitCap) break;
+    }
+
+    if (!hitCap) {
+      const sig = _computeClusterSignature(compNodes, compLinks, nodeMap, linkMap);
+      if (sig.majorSpan <= 115) {
+        return { nodeIds: compNodes, linkIds: compLinks, sig, attached: false };
+      }
+    }
+
+    // 2. Attached symbol on main network (e.g., handpump / school / temple snapped onto a street pipe!)
+    // Compute local short-edge scale within 2 hops of seed
+    const localLens = [];
+    const hopVis = new Set([seedNodeId]);
+    const hq = [{ id: seedNodeId, d: 0 }];
+    for (let qi = 0; qi < hq.length; qi++) {
+      const cur = hq[qi];
+      if (cur.d >= 2) continue;
+      const edges = adj.get(cur.id) || [];
+      for (let i = 0; i < edges.length; i++) {
+        const gl = Number(edges[i].link.geomLength ?? edges[i].link.length) || 0;
+        localLens.push(gl);
+        if (!hopVis.has(edges[i].to)) {
+          hopVis.add(edges[i].to);
+          hq.push({ id: edges[i].to, d: cur.d + 1 });
+        }
+      }
+    }
+    localLens.sort((a, b) => a - b);
+    const p55 = localLens.length ? localLens[Math.floor(localLens.length * 0.55)] : 3.0;
+    const shortCap = Math.max(1.5, Math.min(18.0, p55 * 2.15));
+    const maxRadius = Math.max(12.0, Math.min(60.0, shortCap * 5.0));
+
+    const cNodes = new Set([seedNodeId]);
+    const cLinks = new Set();
+    const bq = [seedNodeId];
+    for (let qi = 0; qi < bq.length && cNodes.size < 140; qi++) {
+      const u = bq[qi];
+      const edges = adj.get(u) || [];
+      // If u (other than seed) has a long external street pipe, treat u as a boundary anchor and do NOT flood past it
+      const isStreetAnchor = u !== seedNodeId && edges.some((e) => (Number(e.link.geomLength ?? e.link.length) || 0) > shortCap * 1.15);
+      for (let i = 0; i < edges.length; i++) {
+        const { to, link } = edges[i];
+        const gl = Number(link.geomLength ?? link.length) || 0;
+        if (gl > shortCap) continue;
+        const nb = nodeMap.get(to);
+        if (!nb || Math.hypot(nb.x - seed.x, nb.y - seed.y) > maxRadius) continue;
+        if (isStreetAnchor && !cNodes.has(to)) continue;
+        cLinks.add(link.id);
+        if (!cNodes.has(to)) {
+          cNodes.add(to);
+          bq.push(to);
+        }
+      }
+    }
+    const sig = _computeClusterSignature(cNodes, cLinks, nodeMap, linkMap);
+    return { nodeIds: cNodes, linkIds: cLinks, sig, attached: true };
+  }
+
+  /**
+   * Find ALL visually/geometrically similar symbol clusters (buildings, temples, handpumps, ponds)
+   * across extracted DXF/PDF network while strictly protecting Nala/Culvert/Through-Pipe crossings!
+   */
+  function findSimilarClusters(extracted, seedNodeId, opts = {}) {
+    if (!extracted || !seedNodeId) return { ok: false, error: 'Invalid selection' };
+    const tol = Number(opts.tolerance) || 0.34;
+    const graphCtx = _buildAdjAll(extracted);
+    const { nodeMap, adj } = graphCtx;
+    const linkMap = new Map(extracted.links.map((l) => [l.id, l]));
+
+    const tpl = extractLocalSymbolCluster(extracted, seedNodeId, graphCtx);
+    if (!tpl || tpl.nodeIds.size < 2 || tpl.linkIds.size < 1) {
+      return { ok: false, error: 'Clicked node is not part of a recognizable symbol cluster' };
+    }
+    if (tpl.sig.majorSpan > 120 || tpl.nodeIds.size > 180) {
+      return { ok: false, error: 'Selected network is too large to be a symbol icon' };
+    }
+
+    const candidates = [];
+    const seenClusterKeys = new Set();
+    const addCandidate = (cNodeIds, cLinkIds) => {
+      if (cNodeIds.size < 2 || cLinkIds.size < 1) return;
+      const key = Array.from(cNodeIds).sort().slice(0, 6).join(',') + '|' + cNodeIds.size + '|' + cLinkIds.size;
+      if (seenClusterKeys.has(key)) return;
+      seenClusterKeys.add(key);
+      const sig = _computeClusterSignature(cNodeIds, cLinkIds, nodeMap, linkMap);
+      candidates.push({ nodeIds: cNodeIds, linkIds: cLinkIds, sig });
+    };
+
+    // Always include template first
+    addCandidate(tpl.nodeIds, tpl.linkIds);
+
+    // Pass 1: Scan all compact connected components (catches isolated red/blue symbols of any rotation)
+    const compVisited = new Set();
+    const maxCompN = Math.max(180, Math.ceil(tpl.sig.nodeCount * 2.2));
+    for (let i = 0; i < extracted.nodes.length; i++) {
+      const startId = extracted.nodes[i].id;
+      if (compVisited.has(startId)) continue;
+      const cn = new Set([startId]);
+      const cl = new Set();
+      const q = [startId];
+      compVisited.add(startId);
+      let tooBig = false;
+      for (let qi = 0; qi < q.length; qi++) {
+        const u = q[qi];
+        const edges = adj.get(u) || [];
+        for (let j = 0; j < edges.length; j++) {
+          cl.add(edges[j].link.id);
+          const to = edges[j].to;
+          if (!compVisited.has(to)) {
+            compVisited.add(to);
+            cn.add(to);
+            q.push(to);
+            if (cn.size > maxCompN) tooBig = true;
+          }
+        }
+      }
+      if (!tooBig && cn.size >= 2) addCandidate(cn, cl);
+    }
+
+    // Pass 2: Scan short-edge attached sub-clusters on main network (catches pipe-snapped handpumps/schools/temples!)
+    const shortThresh = Math.max(1.5, Math.min(20.0, Math.max(tpl.sig.maxEdge * 1.3, tpl.sig.medEdge * 2.25)));
+    const shortAdj = new Map();
+    for (let i = 0; i < extracted.links.length; i++) {
+      const l = extracted.links[i];
+      const gl = Number(l.geomLength ?? l.length) || 0;
+      if (gl > shortThresh) continue;
+      if (!shortAdj.has(l.from)) shortAdj.set(l.from, []);
+      if (!shortAdj.has(l.to)) shortAdj.set(l.to, []);
+      shortAdj.get(l.from).push({ to: l.to, link: l });
+      shortAdj.get(l.to).push({ to: l.from, link: l });
+    }
+    const sVis = new Set();
+    const maxShortN = Math.max(120, Math.ceil(tpl.sig.nodeCount * 2.2));
+    shortAdj.forEach((_, startId) => {
+      if (sVis.has(startId)) return;
+      const cn = new Set([startId]);
+      const cl = new Set();
+      const q = [startId];
+      sVis.add(startId);
+      let tooBig = false;
+      for (let qi = 0; qi < q.length; qi++) {
+        const u = q[qi];
+        const edges = shortAdj.get(u) || [];
+        for (let j = 0; j < edges.length; j++) {
+          cl.add(edges[j].link.id);
+          const to = edges[j].to;
+          if (!sVis.has(to)) {
+            sVis.add(to);
+            cn.add(to);
+            q.push(to);
+            if (cn.size > maxShortN) tooBig = true;
+          }
+        }
+      }
+      if (!tooBig && cn.size >= 2) addCandidate(cn, cl);
+    });
+
+    // Filter matching candidates and run strict Nala/Culvert Crossing Safety Guard
+    const matches = [];
+    const protectedMatches = [];
+    const deleteNodeIds = new Set();
+    const deleteLinkIds = new Set();
+    const protectedNodeIds = new Set();
+    const protectedLinkIds = new Set();
+    const claimedNodes = new Set();
+
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i];
+      const isTpl = i === 0;
+      if (!isTpl && !_signaturesMatch(tpl.sig, cand.sig, tol)) continue;
+      // Avoid double-counting overlapping pass1/pass2 clusters
+      let overlap = 0;
+      cand.nodeIds.forEach((id) => { if (claimedNodes.has(id)) overlap++; });
+      if (!isTpl && overlap > cand.nodeIds.size * 0.4) continue;
+
+      const safety = _classifyClusterSafety(cand.nodeIds, cand.linkIds, cand.sig, adj, nodeMap);
+      cand.nodeIds.forEach((id) => claimedNodes.add(id));
+
+      if (safety.safe) {
+        matches.push({ nodeIds: Array.from(cand.nodeIds), linkIds: Array.from(cand.linkIds), sig: cand.sig, anchors: safety.anchors });
+        safety.deleteNodeIds.forEach((id) => deleteNodeIds.add(id));
+        safety.deleteLinkIds.forEach((id) => deleteLinkIds.add(id));
+      } else if (safety.protectedCrossing) {
+        protectedMatches.push({ nodeIds: Array.from(cand.nodeIds), linkIds: Array.from(cand.linkIds), sig: cand.sig, anchors: safety.anchors });
+        cand.nodeIds.forEach((id) => protectedNodeIds.add(id));
+        cand.linkIds.forEach((id) => protectedLinkIds.add(id));
+      }
+    }
+
+    return {
+      ok: true,
+      template: tpl,
+      matches,
+      protectedMatches,
+      deleteNodeIds: Array.from(deleteNodeIds),
+      deleteLinkIds: Array.from(deleteLinkIds),
+      protectedNodeIds: Array.from(protectedNodeIds),
+      protectedLinkIds: Array.from(protectedLinkIds),
+      totalDeleteNodes: deleteNodeIds.size,
+      totalDeleteLinks: deleteLinkIds.size
+    };
+  }
+
+  /**
+   * Delete matched safe clusters from extracted Studio network and re-compute components & finalize audit.
+   */
+  function deleteClustersFromExtracted(extracted, matchResult) {
+    if (!extracted || !matchResult || !matchResult.ok) return null;
+    const delN = new Set(matchResult.deleteNodeIds || []);
+    const delL = new Set(matchResult.deleteLinkIds || []);
+    if (delN.size === 0 && delL.size === 0) return null;
+
+    // Shallow undo snapshot of nodes/links arrays
+    const snapshot = {
+      nodes: extracted.nodes.slice(),
+      links: extracted.links.slice()
+    };
+
+    extracted.links = extracted.links.filter((l) => !delL.has(l.id) && !delN.has(l.from) && !delN.has(l.to));
+    extracted.nodes = extracted.nodes.filter((n) => !delN.has(n.id));
+
+    // Rebuild _adj & node degrees
+    const newAdj = new Map();
+    extracted.nodes.forEach((n) => { newAdj.set(n.id, []); n.degree = 0; });
+    extracted.links.forEach((l) => {
+      if (newAdj.has(l.from) && newAdj.has(l.to)) {
+        newAdj.get(l.from).push({ to: l.to, len: Math.max(l.geomLength || l.length || 1, 0.1) });
+        newAdj.get(l.to).push({ to: l.from, len: Math.max(l.geomLength || l.length || 1, 0.1) });
+      }
+    });
+    extracted.nodes.forEach((n) => { n.degree = (newAdj.get(n.id) || []).length; });
+    extracted._adj = newAdj;
+
+    // Recompute connected components sorted by size descending
+    const vis = new Set();
+    const comps = [];
+    extracted.nodes.forEach((n) => {
+      if (vis.has(n.id)) return;
+      const arr = [];
+      const q = [n.id];
+      vis.add(n.id);
+      for (let qi = 0; qi < q.length; qi++) {
+        const u = q[qi];
+        arr.push(u);
+        const edges = newAdj.get(u) || [];
+        for (let j = 0; j < edges.length; j++) {
+          if (!vis.has(edges[j].to)) { vis.add(edges[j].to); q.push(edges[j].to); }
+        }
+      }
+      comps.push(arr);
+    });
+    comps.sort((a, b) => b.length - a.length);
+    const nodeComp = new Map();
+    comps.forEach((arr, idx) => arr.forEach((id) => nodeComp.set(id, idx + 1)));
+    extracted.nodes.forEach((n) => { n.component = nodeComp.get(n.id) || 1; });
+    extracted.links.forEach((l) => { l.component = nodeComp.get(l.from) || 1; });
+    extracted.components = comps.map((arr, idx) => {
+      const cId = idx + 1;
+      const cLinks = extracted.links.filter((l) => l.component === cId);
+      const cNodes = extracted.nodes.filter((n) => n.component === cId);
+      const lengthM = cLinks.reduce((s, l) => s + (l.length || 0), 0);
+      const hasSource = cNodes.some((n) => n.type === 'reservoir' || n.type === 'tank');
+      return { index: cId, nodeCount: arr.length, linkCount: cLinks.length, lengthM, hasSource };
+    });
+    if (extracted.stats) {
+      extracted.stats.nodeCount = extracted.nodes.length;
+      extracted.stats.linkCount = extracted.links.length;
+      extracted.stats.totalLengthM = extracted.links.reduce((s, l) => s + (l.length || 0), 0);
+      extracted.stats.componentCount = extracted.components.length;
+    }
+
+    applyFinalizeOptions(extracted, extracted.finalizeChoices || {});
+    return snapshot;
+  }
+
   return {
     applyFinalizeOptions, applyAttribToNode, toWaterLiteNetwork,
-    exportNodesCSV, exportNetworkCSV
+    exportNodesCSV, exportNetworkCSV,
+    extractLocalSymbolCluster, findSimilarClusters, deleteClustersFromExtracted
   };
 });

@@ -194,7 +194,14 @@
     const net = st.network;
     const isDark = st.theme === 'dark';
     const isSewer = st.module === 'sewer';
-    const w2s = Vp().worldToScreen;
+    const baseW2s = Vp().worldToScreen;
+    const ga = (st.georefAlign && st.georefAlign.active && root.WL.GeorefAlign) ? st.georefAlign : null;
+    const w2s = ga
+      ? (wx, wy) => {
+          const t = root.WL.GeorefAlign.transformPoint(wx, wy, ga);
+          return baseW2s(t.x, t.y);
+        }
+      : baseW2s;
 
     c.clearRect(0, 0, w, h);
     c.fillStyle = isDark ? '#0f172a' : '#f8fafc';
@@ -308,10 +315,15 @@
     }
 
     if (!net) return;
-    const tl = Vp().screenToWorld(0, 0);
-    const br = Vp().screenToWorld(w, h);
-    const padW = 40 / Math.max(0.002, st.view.zoom || 1);
-    const vis = spatialIdx.queryViewport(tl.x - padW, tl.y - padW, br.x + padW, br.y + padW);
+    let vis;
+    if (ga) {
+      vis = { nodes: net.nodes || [], links: net.links || [] };
+    } else {
+      const tl = Vp().screenToWorld(0, 0);
+      const br = Vp().screenToWorld(w, h);
+      const padW = 40 / Math.max(0.002, st.view.zoom || 1);
+      vis = spatialIdx.queryViewport(tl.x - padW, tl.y - padW, br.x + padW, br.y + padW);
+    }
     const nodeMap = spatialIdx.nodeMap;
 
     // 0.5 Live Elevation Contours & Hypsometric GL Tint (when ⛰️ Contours toggle is ON)
@@ -853,7 +865,65 @@
       }
     }
 
-    // 4. Active-Tool Crisp Cursor Reticle
+    // 4. Interactive Georef Align Gizmo (Move Box, 4 Corner Scale Handles, 4 Edge Stretch Handles, Top Rotation Knob)
+    if (st.georefAlign && st.georefAlign.active && root.WL.GeorefAlign) {
+      const al = st.georefAlign;
+      const z = Math.max(Vp().MIN_ZOOM, st.view.zoom || 1);
+      const gz = root.WL.GeorefAlign.getGizmoGeometry(al, 32 / z);
+      const cTL = w2s(gz.corners.tl.x, gz.corners.tl.y);
+      const cTR = w2s(gz.corners.tr.x, gz.corners.tr.y);
+      const cBR = w2s(gz.corners.br.x, gz.corners.br.y);
+      const cBL = w2s(gz.corners.bl.x, gz.corners.bl.y);
+      const eT = w2s(gz.edges.t.x, gz.edges.t.y);
+      const eR = w2s(gz.edges.r.x, gz.edges.r.y);
+      const eB = w2s(gz.edges.b.x, gz.edges.b.y);
+      const eL = w2s(gz.edges.l.x, gz.edges.l.y);
+      const rK = w2s(gz.rotKnob.x, gz.rotKnob.y);
+      const ctr = w2s(gz.center.x, gz.center.y);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cTL.x, cTL.y); ctx.lineTo(cTR.x, cTR.y); ctx.lineTo(cBR.x, cBR.y); ctx.lineTo(cBL.x, cBL.y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.06)';
+      ctx.fill();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Stem + Rotation Knob (top-center)
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(eT.x, eT.y); ctx.lineTo(rK.x, rK.y); ctx.stroke();
+      ctx.beginPath(); ctx.arc(rK.x, rK.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#f59e0b'; ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('⟳', rK.x, rK.y + 0.5);
+
+      // Center crosshair (Move reference)
+      ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ctr.x - 8, ctr.y); ctx.lineTo(ctr.x + 8, ctr.y);
+      ctx.moveTo(ctr.x, ctr.y - 8); ctx.lineTo(ctr.x, ctr.y + 8);
+      ctx.stroke();
+
+      // 4 Edge Stretch handles (Emerald)
+      [eT, eR, eB, eL].forEach((p) => {
+        ctx.fillStyle = '#10b981'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.rect(p.x - 5.5, p.y - 5.5, 11, 11); ctx.fill(); ctx.stroke();
+      });
+      // 4 Corner Scale handles (Sky-Blue)
+      [cTL, cTR, cBR, cBL].forEach((p) => {
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.rect(p.x - 6, p.y - 6, 12, 12); ctx.fill(); ctx.stroke();
+      });
+      ctx.restore();
+    }
+
+    // 5. Active-Tool Crisp Cursor Reticle
     if (st.tool !== 'select' && mouseInCanvas) {
       const cs = w2s(mouseWorld.x, mouseWorld.y);
       ctx.save();

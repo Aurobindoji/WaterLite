@@ -979,7 +979,100 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(typeof State.clearSelection === 'function' && typeof State.resetAnalysisState === 'function', 'State exposes clean selection/analysis resetters');
   console.log(`  [PASS] Test 27: Clean Architecture Verified (0 legacy files, 0 Electron deps, 0 orphan JS across ${allSrcJs.length} src modules)`);
 
-  console.log('\nAll 27 WaterLite v3.0 Clean Modular Architecture, Unified DXF/PDF Engine, IS-Code/UPJN Intze OHT, CPHEEO/UPJN Water & Gravity Sewer Rules Tests PASSED!');
+  // =========================================================================
+  // Test 28: Studio Similar-Cluster Bulk Delete + Nala/Culvert Crossing Protection
+  // =========================================================================
+  const clNodes = [
+    // Main street pipeline M1 -> M2 -> M3 -> M4 --(culvert crossing)--> M5 -> M6
+    { id: 'M1', label: 'J1', type: 'reservoir', x: 0, y: 0, gl: 100, _rawGl: 100, _rawType: 'reservoir', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 },
+    { id: 'M2', label: 'J2', type: 'junction', x: 50, y: 0, gl: 99.5, _rawGl: 99.5, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 },
+    { id: 'M3', label: 'J3', type: 'junction', x: 100, y: 0, gl: 99.0, _rawGl: 99.0, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 },
+    { id: 'M4', label: 'J4', type: 'junction', x: 150, y: 0, gl: 98.5, _rawGl: 98.5, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 },
+    { id: 'M5', label: 'J5', type: 'junction', x: 204, y: 0, gl: 98.2, _rawGl: 98.2, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 },
+    { id: 'M6', label: 'J6', type: 'junction', x: 260, y: 0, gl: 97.8, _rawGl: 97.8, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 }
+  ];
+  const clLinks = [
+    { id: 'LP1', from: 'M1', to: 'M2', length: 50, geomLength: 50, diameter: 150, pts: [{ x: 0, y: 0 }, { x: 50, y: 0 }], component: 1 },
+    { id: 'LP2', from: 'M2', to: 'M3', length: 50, geomLength: 50, diameter: 150, pts: [{ x: 50, y: 0 }, { x: 100, y: 0 }], component: 1 },
+    { id: 'LP3', from: 'M3', to: 'M4', length: 50, geomLength: 50, diameter: 150, pts: [{ x: 100, y: 0 }, { x: 150, y: 0 }], component: 1 },
+    { id: 'LP4', from: 'M5', to: 'M6', length: 56, geomLength: 56, diameter: 150, pts: [{ x: 204, y: 0 }, { x: 260, y: 0 }], component: 1 }
+  ];
+  const addSquareIcon = (pref, ox, oy, rotDeg, attachId, secondAttachId) => {
+    const rad = (rotDeg * Math.PI) / 180;
+    const c = Math.cos(rad), s = Math.sin(rad);
+    const local = [[0, 0], [4, 0], [4, 4], [0, 4], [2, 6]];
+    const ids = local.map(([dx, dy], idx) => {
+      if (idx === 0 && attachId) return attachId;
+      if (idx === 1 && secondAttachId) return secondAttachId;
+      const id = `${pref}_${idx}`;
+      const x = ox + dx * c - dy * s, y = oy + dx * s + dy * c;
+      clNodes.push({ id, label: id, type: 'junction', x, y, gl: null, _rawGl: null, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 2 });
+      return id;
+    });
+    const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [3, 4], [4, 2]];
+    edges.forEach(([a, b], ei) => {
+      const na = clNodes.find((n) => n.id === ids[a]);
+      const nb = clNodes.find((n) => n.id === ids[b]);
+      const len = Math.hypot(nb.x - na.x, nb.y - na.y);
+      clLinks.push({ id: `${pref}_L${ei}`, from: ids[a], to: ids[b], length: len, geomLength: len, diameter: 110, pts: [{ x: na.x, y: na.y }, { x: nb.x, y: nb.y }], component: 2 });
+    });
+    return ids[0];
+  };
+  const iso1Seed = addSquareIcon('SCH1', 30, 60, 0, null, null);      // Isolated icon 1
+  addSquareIcon('SCH2', 120, 75, 90, null, null);                     // Rotated 90° isolated icon 2
+  addSquareIcon('SCH3', 50, 0, 0, 'M2', null);                        // Pipe-attached icon snapped at M2!
+  // Culvert / Nala crossing box of exact same geometry with main pipe passing THROUGH it (M4 -> M5)
+  const culvA = 'CULV_A', culvB = 'CULV_B';
+  clNodes.push({ id: culvA, label: culvA, type: 'junction', x: 175, y: 0, gl: 98.4, _rawGl: 98.4, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 });
+  clNodes.push({ id: culvB, label: culvB, type: 'junction', x: 179, y: 0, gl: 98.3, _rawGl: 98.3, _rawType: 'junction', _rawZ: null, _rawIl: null, _rawDepth: null, component: 1 });
+  clLinks.push({ id: 'LP_IN', from: 'M4', to: culvA, length: 25, geomLength: 25, diameter: 150, pts: [{ x: 150, y: 0 }, { x: 175, y: 0 }], component: 1 });
+  clLinks.push({ id: 'LP_OUT', from: culvB, to: 'M5', length: 25, geomLength: 25, diameter: 150, pts: [{ x: 179, y: 0 }, { x: 204, y: 0 }], component: 1 });
+  addSquareIcon('NALA', 175, 0, 0, culvA, culvB);
+
+  const clAdj = new Map();
+  clNodes.forEach((n) => clAdj.set(n.id, []));
+  clLinks.forEach((l) => { clAdj.get(l.from).push({ to: l.to, len: l.length }); clAdj.get(l.to).push({ to: l.from, len: l.length }); });
+  const simExtracted = {
+    nodes: clNodes, links: clLinks, _adj: clAdj,
+    _rawMeta: { spotLevels: [], observedMedGl: 99, ilOnlyCount: 0 },
+    recommended: { fillDefaultDia: false, defaultDia: 150, pipeInterpGl: true, idwSpotGl: false, ilDepthFallback: false, fillMedianGl: false, keepLargestComp: false },
+    finalizeChoices: {},
+    stats: { nodeCount: clNodes.length, linkCount: clLinks.length, totalLengthM: 300 },
+    components: []
+  };
+  const simRes = DxfParser.findSimilarClusters(simExtracted, iso1Seed, { tolerance: 0.34 });
+  assert(simRes.ok && simRes.matches.length === 3, `Expected 3 safe similar clusters (isolated + 90° rotated + pipe-attached), got ${simRes.matches.length}`);
+  assert(simRes.protectedMatches.length === 1, `Expected 1 Nala/Culvert crossing strictly protected, got ${simRes.protectedMatches.length}`);
+  assert(!simRes.deleteNodeIds.includes('M2'), 'Pipe anchor node M2 must NOT be deleted when removing attached symbol');
+  DxfParser.deleteClustersFromExtracted(simExtracted, simRes);
+  assert(simExtracted.nodes.some((n) => n.id === 'M2') && simExtracted.nodes.some((n) => n.id === culvA) && simExtracted.nodes.some((n) => n.id === culvB), 'M2 anchor & Nala crossing remain 100% intact after bulk deletion');
+  assert(!simExtracted.nodes.some((n) => n.id.startsWith('SCH1_') || n.id.startsWith('SCH2_') || n.id.startsWith('SCH3_')), 'All 3 matched symbol clusters cleanly removed');
+  console.log(`  [PASS] Test 28: Studio Similar-Cluster Cleanup (3 matched [isolated+90°+attached] deleted, M2 anchor intact, 1 Nala/Culvert crossing shielded)`);
+
+  // =========================================================================
+  // Test 29: Canvas Interactive Georef Align (Move/Rotate/Stretch) -> KML / UTM DXF / ISO GeoPDF
+  // =========================================================================
+  const GeorefAlign = require('../src/core/georef_align.js');
+  const PdfWriter = require('../src/io/pdf_writer.js');
+  const gNet = State.ensureNetworkArrays(Samples.getSample('water_gravity'));
+  const al = GeorefAlign.initAlign(gNet);
+  GeorefAlign.jumpToLatLng(gNet, al, 26.8467, 80.9462);
+  al.tx = 25; al.ty = -15; al.rotDeg = 18.5; al.sx = 1.15; al.sy = 0.92;
+  const bake = GeorefAlign.bakeGeorefAlign(gNet, null, al);
+  assert(bake.ok && gNet.georef.locked === true && gNet.georef.mode === 'utm' && gNet.georef.zone === 44, `Georef bake locked UTM 44N cleanly (${bake.utmZone})`);
+  assert(gNet.nodes.every((n) => Number.isFinite(n.lat) && n.lat > 26.5 && n.lat < 27.2 && n.worldX > 450000 && n.worldY > 2900000), 'All nodes carry real WGS84 Lat/Lng & UTM Easting/Northing');
+  const geoKml = Kml.exportKML(gNet, null, null, {});
+  assert(geoKml.includes('80.94') && geoKml.includes('26.84'), 'Georeferenced KML contains aligned WGS84 coordinates');
+  const utmDxf = DxfWriter.exportPlanDXF(gNet, null, { isSewer: false });
+  assert(utmDxf.includes('$INSUNITS\n70\n6') && utmDxf.includes('CRS: WGS84 / UTM ZONE 44N'), 'Georeferenced Plan DXF emits $INSUNITS=6 (meters) & UTM 44N CRS');
+  const geoPdfBytes = PdfWriter.exportGeoPDF(gNet, null, { isSewer: false, title: 'Georef Test Town' });
+  const geoPdfText = Buffer.from(geoPdfBytes).toString('latin1');
+  assert(geoPdfText.startsWith('%PDF-1.7') && geoPdfText.includes('/Subtype /GEO') && geoPdfText.includes('WGS 84 / UTM zone 44N') && geoPdfText.includes('/GPTS [') && geoPdfText.includes('%%EOF'), 'ISO 32000-1 Geospatial Vector GeoPDF valid');
+  const pdfCheck = await PdfParser.inspectPdf(geoPdfBytes);
+  assert(pdfCheck && pdfCheck.ok && pdfCheck.pageCount === 1, 'Generated GeoPDF cleanly re-read by WaterLite PDF engine');
+  console.log(`  [PASS] Test 29: Georef Align (Move+18.5°+Stretch -> UTM ${bake.utmZone}) + KML + UTM DXF ($INSUNITS=6) + ISO GeoPDF (${geoPdfBytes.length} bytes)`);
+
+  console.log('\nAll 29 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Georef/GeoPDF, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

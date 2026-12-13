@@ -13,7 +13,11 @@
 })(typeof self !== 'undefined' ? self : this, function (Reader, Finalize) {
   'use strict';
   const { aciToHex, cleanDxfText, normalizeMaterial, inferDiaFromLayerName, parseDXF } = Reader;
-  const { applyFinalizeOptions, applyAttribToNode, toWaterLiteNetwork, exportNodesCSV, exportNetworkCSV } = Finalize;
+  const {
+    applyFinalizeOptions, applyAttribToNode, toWaterLiteNetwork,
+    exportNodesCSV, exportNetworkCSV,
+    extractLocalSymbolCluster, findSimilarClusters, deleteClustersFromExtracted
+  } = Finalize;
 
   // --- Spatial Grid Hash for O(1) Nearest Neighbor & Endpoint Welding ---
   class SpatialGrid {
@@ -2028,6 +2032,9 @@
     toWaterLiteNetwork,
     exportNodesCSV,
     exportNetworkCSV,
+    extractLocalSymbolCluster,
+    findSimilarClusters,
+    deleteClustersFromExtracted,
     classifyTextLine,
     inferDiaFromLayerName,
     aciToHex,

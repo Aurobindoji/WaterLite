@@ -256,7 +256,8 @@
     problems: [],
     pendingPts: [],
     pendingFrom: null,
-    underlay: null
+    underlay: null,
+    georefAlign: null
   };
 
   function savePrefs() {
@@ -305,6 +306,7 @@
       store.sim.lastRun = null;
     }
     store.problems = [];
+    store.georefAlign = null;
     clearSelection();
   }
 
