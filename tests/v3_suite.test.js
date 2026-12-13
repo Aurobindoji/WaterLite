@@ -1072,7 +1072,72 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(pdfCheck && pdfCheck.ok && pdfCheck.pageCount === 1, 'Generated GeoPDF cleanly re-read by WaterLite PDF engine');
   console.log(`  [PASS] Test 29: Georef Align (Move+18.5°+Stretch -> UTM ${bake.utmZone}) + KML + UTM DXF ($INSUNITS=6) + ISO GeoPDF (${geoPdfBytes.length} bytes)`);
 
-  console.log('\nAll 29 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Georef/GeoPDF, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
+  // =========================================================================
+  // Test 30: Georef 1:1 Auto-Scale, Preserve Original Pipe Lengths & Multi-Pin Helmert / Affine / TPS Rubber-Sheeting
+  // =========================================================================
+  const pNet = State.ensureNetworkArrays(Samples.getSample('water_gravity'));
+  // Stamp known 1:1 surveyed lengths equal to geometric distance so calibrateTrueScale must compute ~1.000 m/px (not 1.25!)
+  const pNodeMap = new Map(pNet.nodes.map((n) => [n.id, n]));
+  const origLens = new Map();
+  pNet.links.forEach((l) => {
+    const a = pNodeMap.get(l.from), b = pNodeMap.get(l.to);
+    const d = Number(Math.hypot(b.x - a.x, b.y - a.y).toFixed(2));
+    l.length = d;
+    origLens.set(l.id, d);
+  });
+  const alPin = GeorefAlign.initAlign(pNet, { autoCalibrate: true, preserveLengths: true });
+  assert(Math.abs(pNet.georef.metersPerCanvasPx - 1.0) < 0.01, `Auto 1:1 scale calibrated to ${pNet.georef.metersPerCanvasPx} (expected ~1.000)`);
+
+  // 30A. 2-Pin Helmert Similarity (0.000 error) & Rigid 1:1 Lock (scaleAvg = 1.0)
+  const pins2 = [
+    { srcX: 0, srcY: 0, dstX: 100, dstY: 50 },
+    { srcX: 200, srcY: 0, dstX: 100 + 220 * Math.cos(0.3), dstY: 50 + 220 * Math.sin(0.3) }
+  ];
+  const mHelm = GeorefAlign.solvePinModel(pins2, false);
+  const mRigid = GeorefAlign.solvePinModel(pins2, true);
+  assert(mHelm.kind === 'helmert' && Math.abs(mHelm.scaleAvg - 1.1) < 1e-4, '2-Pin Helmert exact scale 1.100');
+  assert(mRigid.kind === 'helmert-rigid' && Math.abs(mRigid.scaleAvg - 1.0) < 1e-6, '2-Pin Rigid 1:1 Lock preserves exact 1.000 scale');
+  pins2.forEach((p) => {
+    const q = mHelm.evalPt(p.srcX, p.srcY);
+    assert(Math.hypot(q.x - p.dstX, q.y - p.dstY) < 1e-4, '2-Pin Helmert 0.000 error at pin');
+  });
+
+  // 30B. 3-Pin Affine (0.000 error at all 3 non-collinear corners)
+  const pins3 = [
+    { srcX: 0, srcY: 0, dstX: 15, dstY: 25 },
+    { srcX: 300, srcY: 0, dstX: 335, dstY: 48 },
+    { srcX: 0, srcY: 200, dstX: -12, dstY: 235 }
+  ];
+  const mAff = GeorefAlign.solvePinModel(pins3, false);
+  assert(mAff.kind === 'affine', '3-Pin solves exact Affine');
+  pins3.forEach((p) => {
+    const q = mAff.evalPt(p.srcX, p.srcY);
+    assert(Math.hypot(q.x - p.dstX, q.y - p.dstY) < 1e-4, '3-Pin Affine 0.000 error at pin');
+  });
+
+  // 30C. 5-Pin Thin-Plate Spline (TPS) Rubber-Sheeting with non-linear local distortion + Preserve Original Lengths!
+  const pins5 = [
+    { srcX: pNet.nodes[0].x, srcY: pNet.nodes[0].y, dstX: pNet.nodes[0].x + 12, dstY: pNet.nodes[0].y - 5 },
+    { srcX: pNet.nodes[2].x, srcY: pNet.nodes[2].y, dstX: pNet.nodes[2].x + 21, dstY: pNet.nodes[2].y + 4 },
+    { srcX: pNet.nodes[4].x, srcY: pNet.nodes[4].y, dstX: pNet.nodes[4].x + 6,  dstY: pNet.nodes[4].y + 11 },
+    { srcX: pNet.nodes[6].x, srcY: pNet.nodes[6].y, dstX: pNet.nodes[6].x - 8,  dstY: pNet.nodes[6].y - 3 },
+    { srcX: pNet.nodes[8].x, srcY: pNet.nodes[8].y, dstX: pNet.nodes[8].x + 15, dstY: pNet.nodes[8].y + 9 }
+  ];
+  alPin.pins = pins5;
+  const mTps = GeorefAlign.refreshPinModel(alPin);
+  assert(mTps && mTps.kind === 'tps', '5-Pin solves smooth TPS Rubber-Sheeting');
+  pins5.forEach((p) => {
+    const q = mTps.evalPt(p.srcX, p.srcY);
+    assert(Math.hypot(q.x - p.dstX, q.y - p.dstY) < 0.05, `TPS pin error must be <0.05m, got ${Math.hypot(q.x - p.dstX, q.y - p.dstY)}`);
+  });
+  const bakeTps = GeorefAlign.bakeGeorefAlign(pNet, null, alPin);
+  assert(bakeTps.ok && bakeTps.method === 'tps' && bakeTps.preserveLengths === true, 'TPS Georef baked cleanly with preserveLengths=true');
+  pNet.links.forEach((l) => {
+    assert.strictEqual(l.length, origLens.get(l.id), `Original surveyed pipe length ${l.id} preserved untouched (${l.length}m)`);
+  });
+  console.log(`  [PASS] Test 30: Georef Auto 1:1 Scale (${pNet.georef.metersPerCanvasPx}) + 2-Pin Helmert/Rigid + 3-Pin Affine + 5-Pin TPS (<0.05m err, original pipe lengths 100% preserved, drift ${bakeTps.scaleDriftPct}%)`);
+
+  console.log('\nAll 30 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Intze OHT & CPHEEO/UPJN Rules Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

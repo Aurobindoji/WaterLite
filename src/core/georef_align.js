@@ -1,5 +1,15 @@
 /**
- * WaterLite v3.0 — Interactive Visual Georeferencing Engine (Move / Rotate / Stretch -> Locked WGS84 UTM)
+ * WaterLite v3.0 — Interactive Visual Georeferencing Engine
+ * Supports:
+ *  - Auto 1:1 True-Scale Calibration from surveyed CAD pipe lengths (l.length / canvasDist)
+ *  - Interactive Move / Rotate / Uniform-Scale / X-Y Stretch Gizmo + Rigid 1:1 Scale Lock
+ *  - Multi-Point Ground Control Pins:
+ *      1 Pin  -> Exact Translation
+ *      2 Pins -> Exact Helmert Similarity (or Rigid 1:1 Rotation+Translation when lockScale=true)
+ *      3 Pins -> Exact 6-Parameter Affine Transform
+ *      4+ Pins -> Exact Smooth Thin-Plate Spline (TPS) Rubber-Sheeting (0.00m error at all pins!)
+ *  - Preserve Original Surveyed Pipe Lengths (default ON) + Live Scale Drift readout
+ *  - Permanent Bake into WGS84 Lat/Lng + Locked UTM Easting/Northing for KML / UTM DXF / ISO GeoPDF
  * Zero-dependency UMD module (Browser + Tauri v2 + Node.js)
  */
 (function (root, factory) {
@@ -32,7 +42,225 @@
     return { minX, maxX, minY, maxY, cx0, cy0, hx0, hy0 };
   }
 
-  function initAlign(network) {
+  /**
+   * Auto-calibrate true 1:1 metersPerCanvasPx from median(l.length / canvasGeomLength)
+   * so DXF/PDF networks appear at EXACT real-world size over Satellite/Road basemaps immediately!
+   */
+  function calibrateTrueScale(network) {
+    if (!network || !Geo) return null;
+    const nodes = network.nodes || [];
+    const links = network.links || [];
+    if (!network.georef || !network.georef.enabled) {
+      const defG = Geo.createDefaultGeo(network);
+      network.georef = defG;
+      network.geo = defG;
+    }
+    if (network.georef.locked) return network.georef;
+
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const ratios = [];
+    const step = Math.max(1, Math.floor(links.length / 400));
+    for (let i = 0; i < links.length; i += step) {
+      const l = links[i];
+      const lenM = Number(l.length);
+      if (!Number.isFinite(lenM) || lenM < 1.0) continue;
+      const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+      if (!a || !b) continue;
+      const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2) ? l.vertices : [a, b];
+      let cDist = 0;
+      for (let k = 0; k < pts.length - 1; k++) {
+        cDist += Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y);
+      }
+      if (cDist >= 0.5) {
+        const r = lenM / cDist;
+        if (r >= 0.01 && r <= 200) ratios.push(r);
+      }
+    }
+    if (ratios.length >= 3) {
+      ratios.sort((a, b) => a - b);
+      const med = ratios[Math.floor(ratios.length / 2)];
+      network.georef.metersPerCanvasPx = Number(med.toFixed(6));
+      network.geo = network.georef;
+    }
+    return network.georef;
+  }
+
+  // Gaussian elimination with partial pivoting for small dense systems (Ax = b)
+  function solveLinearSystem(A, b) {
+    const n = b.length;
+    const M = A.map((row, i) => row.concat([b[i]]));
+    for (let col = 0; col < n; col++) {
+      let piv = col, maxAbs = Math.abs(M[col][col]);
+      for (let r = col + 1; r < n; r++) {
+        const v = Math.abs(M[r][col]);
+        if (v > maxAbs) { maxAbs = v; piv = r; }
+      }
+      if (maxAbs < 1e-12) return null;
+      if (piv !== col) { const tmp = M[col]; M[col] = M[piv]; M[piv] = tmp; }
+      const diag = M[col][col];
+      for (let c = col; c <= n; c++) M[col][c] /= diag;
+      for (let r = 0; r < n; r++) {
+        if (r === col) continue;
+        const f = M[r][col];
+        if (Math.abs(f) < 1e-15) continue;
+        for (let c = col; c <= n; c++) M[r][c] -= f * M[col][c];
+      }
+    }
+    return M.map((row) => row[n]);
+  }
+
+  function tpsKernel(r2) {
+    if (r2 <= 1e-18) return 0;
+    return r2 * Math.log(r2);
+  }
+
+  /**
+   * Solve exact Ground Control Pin transform:
+   *  - 1 Pin  : Pure translation
+   *  - 2 Pins : Exact Helmert Similarity (or Rigid 1:1 when lockScale=true)
+   *  - 3 Pins : Exact 6-parameter Affine (falls back to Helmert if collinear or lockScale=true)
+   *  - 4+ Pins: Exact Smooth Thin-Plate Spline (TPS) Rubber-Sheeting (or Helmert when lockScale=true)
+   */
+  function solvePinModel(pins, lockScale = false) {
+    if (!Array.isArray(pins) || pins.length === 0) return null;
+    const k = pins.length;
+
+    // 1 Pin: exact translation
+    if (k === 1) {
+      const dx = pins[0].dstX - pins[0].srcX;
+      const dy = pins[0].dstY - pins[0].srcY;
+      return {
+        kind: 'translate',
+        pinCount: 1,
+        scaleAvg: 1.0,
+        rotDeg: 0,
+        evalPt: (x, y) => ({ x: x + dx, y: y + dy })
+      };
+    }
+
+    // Helper: Least-Squares Helmert Similarity / Rigid 1:1 (exact for 2 pins, best-fit rigid for k>=2)
+    const fitHelmert = () => {
+      let msx = 0, msy = 0, mdx = 0, mdy = 0;
+      for (let i = 0; i < k; i++) {
+        msx += pins[i].srcX; msy += pins[i].srcY;
+        mdx += pins[i].dstX; mdy += pins[i].dstY;
+      }
+      msx /= k; msy /= k; mdx /= k; mdy /= k;
+      let numA = 0, numB = 0, den = 0;
+      for (let i = 0; i < k; i++) {
+        const sx = pins[i].srcX - msx, sy = pins[i].srcY - msy;
+        const dx = pins[i].dstX - mdx, dy = pins[i].dstY - mdy;
+        numA += sx * dx + sy * dy;
+        numB += sx * dy - sy * dx;
+        den += sx * sx + sy * sy;
+      }
+      if (den < 1e-9) return null;
+      let a = numA / den;
+      let b = numB / den;
+      let sc = Math.hypot(a, b);
+      if (lockScale && sc > 1e-9) {
+        a /= sc; b /= sc; sc = 1.0;
+      }
+      const rotDeg = Math.atan2(b, a) * (180 / Math.PI);
+      return {
+        kind: lockScale ? 'helmert-rigid' : 'helmert',
+        pinCount: k,
+        scaleAvg: sc,
+        rotDeg,
+        evalPt: (x, y) => {
+          const ux = x - msx, uy = y - msy;
+          return { x: mdx + a * ux - b * uy, y: mdy + b * ux + a * uy };
+        }
+      };
+    };
+
+    if (k === 2 || lockScale) {
+      return fitHelmert();
+    }
+
+    // 3 Pins: exact 6-parameter 2D Affine
+    if (k === 3) {
+      const A = pins.map((p) => [p.srcX, p.srcY, 1]);
+      const cx = solveLinearSystem(A, pins.map((p) => p.dstX));
+      const cy = solveLinearSystem(A, pins.map((p) => p.dstY));
+      if (!cx || !cy) return fitHelmert();
+      const sX = Math.hypot(cx[0], cy[0]);
+      const sY = Math.hypot(cx[1], cy[1]);
+      const rotDeg = Math.atan2(cy[0], cx[0]) * (180 / Math.PI);
+      return {
+        kind: 'affine',
+        pinCount: 3,
+        scaleAvg: (sX + sY) * 0.5,
+        rotDeg,
+        evalPt: (x, y) => ({
+          x: cx[0] * x + cx[1] * y + cx[2],
+          y: cy[0] * x + cy[1] * y + cy[2]
+        })
+      };
+    }
+
+    // 4+ Pins: Normalized Thin-Plate Spline (TPS) Rubber-Sheeting
+    let mx = 0, my = 0;
+    for (let i = 0; i < k; i++) { mx += pins[i].srcX; my += pins[i].srcY; }
+    mx /= k; my /= k;
+    let rSum = 0;
+    for (let i = 0; i < k; i++) rSum += Math.hypot(pins[i].srcX - mx, pins[i].srcY - my);
+    const norm = Math.max(1e-3, rSum / k);
+    const U = pins.map((p) => (p.srcX - mx) / norm);
+    const V = pins.map((p) => (p.srcY - my) / norm);
+
+    const N = k + 3;
+    const L = Array.from({ length: N }, () => new Array(N).fill(0));
+    const bx = new Array(N).fill(0);
+    const by = new Array(N).fill(0);
+    const lambda = 1e-6;
+    for (let i = 0; i < k; i++) {
+      bx[i] = pins[i].dstX;
+      by[i] = pins[i].dstY;
+      L[i][k] = 1; L[i][k + 1] = U[i]; L[i][k + 2] = V[i];
+      L[k][i] = 1; L[k + 1][i] = U[i]; L[k + 2][i] = V[i];
+      for (let j = 0; j < k; j++) {
+        if (i === j) L[i][j] = lambda;
+        else {
+          const du = U[i] - U[j], dv = V[i] - V[j];
+          L[i][j] = tpsKernel(du * du + dv * dv);
+        }
+      }
+    }
+    const wx = solveLinearSystem(L, bx);
+    const wy = solveLinearSystem(L, by);
+    if (!wx || !wy) return fitHelmert();
+
+    const helm = fitHelmert();
+    return {
+      kind: 'tps',
+      pinCount: k,
+      scaleAvg: helm ? helm.scaleAvg : 1.0,
+      rotDeg: helm ? helm.rotDeg : 0,
+      evalPt: (x, y) => {
+        const u = (x - mx) / norm;
+        const v = (y - my) / norm;
+        let ox = wx[k] + wx[k + 1] * u + wx[k + 2] * v;
+        let oy = wy[k] + wy[k + 1] * u + wy[k + 2] * v;
+        for (let i = 0; i < k; i++) {
+          const du = u - U[i], dv = v - V[i];
+          const kr = tpsKernel(du * du + dv * dv);
+          ox += wx[i] * kr;
+          oy += wy[i] * kr;
+        }
+        return { x: ox, y: oy };
+      }
+    };
+  }
+
+  function refreshPinModel(al) {
+    if (!al) return null;
+    al._pinModel = (al.pins && al.pins.length > 0) ? solvePinModel(al.pins, Boolean(al.lockScale)) : null;
+    return al._pinModel;
+  }
+
+  function initAlign(network, opts = {}) {
+    if (network && opts.autoCalibrate !== false) calibrateTrueScale(network);
     const b = computeNetworkBounds(network);
     return {
       active: true,
@@ -44,20 +272,36 @@
       ty: 0,
       rotDeg: 0,
       sx: 1.0,
-      sy: 1.0
+      sy: 1.0,
+      lockScale: Boolean(opts.lockScale),
+      preserveLengths: opts.preserveLengths !== false, // DEFAULT ON: keep surveyed CAD pipe lengths!
+      pinMode: false,
+      pendingPinSrc: null, // { srcX, srcY, curX, curY }
+      pins: [],            // [{ srcX, srcY, dstX, dstY }]
+      _pinModel: null
     };
   }
 
-  function transformPoint(x, y, al) {
-    if (!al) return { x, y };
-    const ux = (x - al.cx0) * (al.sx || 1);
-    const uy = (y - al.cy0) * (al.sy || 1);
+  function transformPointGizmo(x, y, al) {
+    const sx = al.lockScale ? 1.0 : (al.sx || 1);
+    const sy = al.lockScale ? 1.0 : (al.sy || 1);
+    const ux = (x - al.cx0) * sx;
+    const uy = (y - al.cy0) * sy;
     const rad = (al.rotDeg || 0) * DEG2RAD;
     const c = Math.cos(rad), s = Math.sin(rad);
     return {
       x: al.cx0 + (al.tx || 0) + (ux * c - uy * s),
       y: al.cy0 + (al.ty || 0) + (ux * s + uy * c)
     };
+  }
+
+  function transformPoint(x, y, al) {
+    if (!al) return { x, y };
+    if (al.pins && al.pins.length > 0) {
+      if (!al._pinModel) refreshPinModel(al);
+      if (al._pinModel) return al._pinModel.evalPt(x, y);
+    }
+    return transformPointGizmo(x, y, al);
   }
 
   // Inverse maps world point -> local unrotated, stretched coordinates relative to transformed center
@@ -74,11 +318,24 @@
     };
   }
 
+  // Inverse of current Gizmo transform (used to capture original srcX/srcY when placing a Pin!)
+  function inverseGizmoPoint(wx, wy, al) {
+    const loc = worldToLocalStretched(wx, wy, al);
+    const sx = al.lockScale ? 1.0 : (al.sx || 1);
+    const sy = al.lockScale ? 1.0 : (al.sy || 1);
+    return {
+      x: al.cx0 + loc.lx / (Math.abs(sx) > 1e-6 ? sx : 1),
+      y: al.cy0 + loc.ly / (Math.abs(sy) > 1e-6 ? sy : 1)
+    };
+  }
+
   function getGizmoGeometry(al, rotKnobOffsetWorld) {
     const cx = al.cx0 + (al.tx || 0);
     const cy = al.cy0 + (al.ty || 0);
-    const hx = Math.max(4, al.hx0 * Math.abs(al.sx || 1));
-    const hy = Math.max(4, al.hy0 * Math.abs(al.sy || 1));
+    const sx = al.lockScale ? 1.0 : Math.abs(al.sx || 1);
+    const sy = al.lockScale ? 1.0 : Math.abs(al.sy || 1);
+    const hx = Math.max(4, al.hx0 * sx);
+    const hy = Math.max(4, al.hy0 * sy);
     const rad = (al.rotDeg || 0) * DEG2RAD;
     const c = Math.cos(rad), s = Math.sin(rad);
     const pt = (lx, ly) => ({ x: cx + lx * c - ly * s, y: cy + lx * s + ly * c });
@@ -86,18 +343,8 @@
     return {
       center: { x: cx, y: cy },
       hx, hy,
-      corners: {
-        tl: pt(-hx, -hy),
-        tr: pt(hx, -hy),
-        br: pt(hx, hy),
-        bl: pt(-hx, hy)
-      },
-      edges: {
-        t: pt(0, -hy),
-        r: pt(hx, 0),
-        b: pt(0, hy),
-        l: pt(-hx, 0)
-      },
+      corners: { tl: pt(-hx, -hy), tr: pt(hx, -hy), br: pt(hx, hy), bl: pt(-hx, hy) },
+      edges: { t: pt(0, -hy), r: pt(hx, 0), b: pt(0, hy), l: pt(-hx, 0) },
       rotKnob: pt(0, -hy - knobOff)
     };
   }
@@ -217,12 +464,13 @@
   }
 
   /**
-   * Permanently bake Move / Rotate / Stretch into ALL network coordinates & lock WGS84 UTM Georef.
-   * Recomputes exact real-world WGS84 (lat, lng), UTM (worldX=Easting, worldY=Northing),
-   * and geodesic/UTM pipe lengths so KML, UTM DXF & GeoPDF align 1:1 on satellite maps!
+   * Permanently bake Move/Rotate/Stretch OR Multi-Point Pin (Helmert/Affine/TPS) transform into ALL coordinates.
+   * Respects al.preserveLengths (DEFAULT ON) so surveyed CAD/hydraulic pipe lengths stay 100% intact!
    */
   function bakeGeorefAlign(network, underlay, al) {
     if (!network || !al || !Geo) return { ok: false, error: 'Invalid network or alignment state' };
+    refreshPinModel(al);
+    const preserveLengths = al.preserveLengths !== false;
     const geoBefore = (network.georef && network.georef.enabled)
       ? network.georef
       : Geo.createDefaultGeo(network);
@@ -231,7 +479,7 @@
     const links = network.links || [];
     const nodeMap = new Map();
 
-    // 1. Transform all nodes & compute true WGS84 Lat/Lng + UTM Easting/Northing
+    // 1. Transform all nodes & compute true WGS84 Lat/Lng
     let sumLat = 0, sumLng = 0, validGeo = 0;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
@@ -254,7 +502,6 @@
     const utmZone = Math.max(1, Math.min(60, Math.floor((avgLng + 180) / 6) + 1));
     const utmHemi = avgLat >= 0 ? 'N' : 'S';
 
-    // Stamp exact unified UTM Easting/Northing onto every node
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (Number.isFinite(n.lat) && Number.isFinite(n.lng)) {
@@ -264,9 +511,11 @@
       }
     }
 
-    // 2. Transform pipe vertices & update exact real-world meter lengths from UTM coordinates
+    // 2. Transform pipe vertices & measure scale drift (preserve original surveyed l.length when preserveLengths=true!)
+    const driftRatios = [];
     for (let i = 0; i < links.length; i++) {
       const l = links[i];
+      const origLen = Number(l.length);
       if (Array.isArray(l.vertices) && l.vertices.length >= 2) {
         l.vertices = l.vertices.map((p) => {
           const t = transformPoint(p.x, p.y, al);
@@ -285,9 +534,15 @@
           if (prevU) utmLen += Math.hypot(curU.easting - prevU.easting, curU.northing - prevU.northing);
           prevU = curU;
         }
-        if (utmLen >= 0.5) l.length = Number(utmLen.toFixed(2));
+        if (utmLen >= 0.5) {
+          if (Number.isFinite(origLen) && origLen >= 1.0) driftRatios.push(utmLen / origLen);
+          if (!preserveLengths) l.length = Number(utmLen.toFixed(2));
+        }
       }
     }
+    driftRatios.sort((a, b) => a - b);
+    const medDrift = driftRatios.length ? driftRatios[Math.floor(driftRatios.length / 2)] : 1.0;
+    const scaleDriftPct = Number(((medDrift - 1.0) * 100).toFixed(2));
 
     // 3. Transform auxiliary layers & underlay
     _transformPolyList(network.roads, al);
@@ -299,13 +554,12 @@
     _transformPolyList(network.zonePolys, al);
     if (underlay) _transformUnderlay(underlay, al);
 
-    // 4. Lock calibrated WGS84 UTM Georef on network (preserves exact visual alignment on Canvas!)
+    // 4. Lock calibrated WGS84 UTM Georef
     const originNode = nodes.find((n) => Number.isFinite(n.worldX) && Number.isFinite(n.worldY));
     const cOriginX = originNode ? originNode.x : (al.cx0 + (al.tx || 0));
     const cOriginY = originNode ? originNode.y : (al.cy0 + (al.ty || 0));
     const centerGeo = Geo.canvasToGeo(cOriginX, cOriginY, geoBefore);
     const centerUtm = centerGeo ? Geo.latLngToUtm(centerGeo.lat, centerGeo.lng, utmZone) : { easting: 500000, northing: 2800000 };
-    // Compute exact local meters-per-canvas-unit by probing +100 canvas X
     const probeGeo = Geo.canvasToGeo(cOriginX + 100, cOriginY, geoBefore);
     const probeUtm = probeGeo ? Geo.latLngToUtm(probeGeo.lat, probeGeo.lng, utmZone) : null;
     const mPerPx = (probeUtm && centerUtm)
@@ -335,6 +589,10 @@
     return {
       ok: true,
       georef: lockedGeo,
+      method: al._pinModel ? al._pinModel.kind : (al.lockScale ? 'gizmo-rigid' : 'gizmo'),
+      pinCount: al.pins ? al.pins.length : 0,
+      preserveLengths,
+      scaleDriftPct,
       nodeCount: nodes.length,
       linkCount: links.length,
       utmZone: `${utmZone}${utmHemi}`,
@@ -345,9 +603,13 @@
 
   return {
     computeNetworkBounds,
+    calibrateTrueScale,
+    solvePinModel,
+    refreshPinModel,
     initAlign,
     transformPoint,
     worldToLocalStretched,
+    inverseGizmoPoint,
     getGizmoGeometry,
     jumpToLatLng,
     bakeGeorefAlign

@@ -865,62 +865,108 @@
       }
     }
 
-    // 4. Interactive Georef Align Gizmo (Move Box, 4 Corner Scale Handles, 4 Edge Stretch Handles, Top Rotation Knob)
+    // 4. Interactive Georef Align Gizmo + Ground Control Pins (Helmert / Affine / TPS)
     if (st.georefAlign && st.georefAlign.active && root.WL.GeorefAlign) {
       const al = st.georefAlign;
       const z = Math.max(Vp().MIN_ZOOM, st.view.zoom || 1);
-      const gz = root.WL.GeorefAlign.getGizmoGeometry(al, 32 / z);
-      const cTL = w2s(gz.corners.tl.x, gz.corners.tl.y);
-      const cTR = w2s(gz.corners.tr.x, gz.corners.tr.y);
-      const cBR = w2s(gz.corners.br.x, gz.corners.br.y);
-      const cBL = w2s(gz.corners.bl.x, gz.corners.bl.y);
-      const eT = w2s(gz.edges.t.x, gz.edges.t.y);
-      const eR = w2s(gz.edges.r.x, gz.edges.r.y);
-      const eB = w2s(gz.edges.b.x, gz.edges.b.y);
-      const eL = w2s(gz.edges.l.x, gz.edges.l.y);
-      const rK = w2s(gz.rotKnob.x, gz.rotKnob.y);
-      const ctr = w2s(gz.center.x, gz.center.y);
+      const hasPins = Array.isArray(al.pins) && al.pins.length > 0;
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(cTL.x, cTL.y); ctx.lineTo(cTR.x, cTR.y); ctx.lineTo(cBR.x, cBR.y); ctx.lineTo(cBL.x, cBL.y);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(2, 132, 199, 0.06)';
-      ctx.fill();
-      ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([7, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      // Show Move/Rotate/Stretch Gizmo when not in Pin-Match override (0 pins)
+      if (!hasPins) {
+        const gz = root.WL.GeorefAlign.getGizmoGeometry(al, 32 / z);
+        const cTL = w2s(gz.corners.tl.x, gz.corners.tl.y);
+        const cTR = w2s(gz.corners.tr.x, gz.corners.tr.y);
+        const cBR = w2s(gz.corners.br.x, gz.corners.br.y);
+        const cBL = w2s(gz.corners.bl.x, gz.corners.bl.y);
+        const eT = w2s(gz.edges.t.x, gz.edges.t.y);
+        const eR = w2s(gz.edges.r.x, gz.edges.r.y);
+        const eB = w2s(gz.edges.b.x, gz.edges.b.y);
+        const eL = w2s(gz.edges.l.x, gz.edges.l.y);
+        const rK = w2s(gz.rotKnob.x, gz.rotKnob.y);
+        const ctr = w2s(gz.center.x, gz.center.y);
 
-      // Stem + Rotation Knob (top-center)
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(eT.x, eT.y); ctx.lineTo(rK.x, rK.y); ctx.stroke();
-      ctx.beginPath(); ctx.arc(rK.x, rK.y, 9, 0, Math.PI * 2);
-      ctx.fillStyle = '#f59e0b'; ctx.fill();
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('⟳', rK.x, rK.y + 0.5);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(cTL.x, cTL.y); ctx.lineTo(cTR.x, cTR.y); ctx.lineTo(cBR.x, cBR.y); ctx.lineTo(cBL.x, cBL.y);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(2, 132, 199, 0.05)';
+        ctx.fill();
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-      // Center crosshair (Move reference)
-      ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(ctr.x - 8, ctr.y); ctx.lineTo(ctr.x + 8, ctr.y);
-      ctx.moveTo(ctr.x, ctr.y - 8); ctx.lineTo(ctr.x, ctr.y + 8);
-      ctx.stroke();
+        // Stem + Rotation Knob (top-center)
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(eT.x, eT.y); ctx.lineTo(rK.x, rK.y); ctx.stroke();
+        ctx.beginPath(); ctx.arc(rK.x, rK.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b'; ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 11px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('⟳', rK.x, rK.y + 0.5);
 
-      // 4 Edge Stretch handles (Emerald)
-      [eT, eR, eB, eL].forEach((p) => {
-        ctx.fillStyle = '#10b981'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.rect(p.x - 5.5, p.y - 5.5, 11, 11); ctx.fill(); ctx.stroke();
-      });
-      // 4 Corner Scale handles (Sky-Blue)
-      [cTL, cTR, cBR, cBL].forEach((p) => {
-        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.4;
-        ctx.beginPath(); ctx.rect(p.x - 6, p.y - 6, 12, 12); ctx.fill(); ctx.stroke();
-      });
-      ctx.restore();
+        // Center crosshair (Move reference)
+        ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(ctr.x - 8, ctr.y); ctx.lineTo(ctr.x + 8, ctr.y);
+        ctx.moveTo(ctr.x, ctr.y - 8); ctx.lineTo(ctr.x, ctr.y + 8);
+        ctx.stroke();
+
+        // Hide Stretch / Scale handles when Rigid 1:1 Scale Lock is ON
+        if (!al.lockScale) {
+          [eT, eR, eB, eL].forEach((p) => {
+            ctx.fillStyle = '#10b981'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.rect(p.x - 5.5, p.y - 5.5, 11, 11); ctx.fill(); ctx.stroke();
+          });
+          [cTL, cTR, cBR, cBL].forEach((p) => {
+            ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 2.4;
+            ctx.beginPath(); ctx.rect(p.x - 6, p.y - 6, 12, 12); ctx.fill(); ctx.stroke();
+          });
+        }
+        ctx.restore();
+      }
+
+      // Draw placed Ground Control Pins (numbered green targets on locked street intersections)
+      if (hasPins || al.pendingPinSrc) {
+        ctx.save();
+        (al.pins || []).forEach((pin, idx) => {
+          const sp = w2s(pin.dstX, pin.dstY);
+          const curSrc = root.WL.GeorefAlign.transformPoint(pin.srcX, pin.srcY, al);
+          const spSrc = w2s(curSrc.x, curSrc.y);
+          if (Math.hypot(sp.x - spSrc.x, sp.y - spSrc.y) > 2) {
+            ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+            ctx.beginPath(); ctx.moveTo(spSrc.x, spSrc.y); ctx.lineTo(sp.x, sp.y); ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.beginPath(); ctx.arc(sp.x, sp.y, 10, 0, Math.PI * 2);
+          ctx.fillStyle = '#16a34a'; ctx.fill();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.fillStyle = '#ffffff'; ctx.font = 'bold 10px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(String(idx + 1), sp.x, sp.y + 0.5);
+        });
+
+        // Draw pending Pin Step-A -> live dashed rubber-band arrow to cursor (Step-B)
+        if (al.pendingPinSrc) {
+          const pCur = root.WL.GeorefAlign.transformPoint(al.pendingPinSrc.srcX, al.pendingPinSrc.srcY, al);
+          const sA = w2s(pCur.x, pCur.y);
+          ctx.beginPath(); ctx.arc(sA.x, sA.y, 9, 0, Math.PI * 2);
+          ctx.fillStyle = '#0284c7'; ctx.fill();
+          ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9.5px Segoe UI'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(`${(al.pins ? al.pins.length : 0) + 1}A`, sA.x, sA.y + 0.5);
+          if (mouseInCanvas) {
+            const sB = w2s(mouseWorld.x, mouseWorld.y);
+            ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.2; ctx.setLineDash([6, 4]);
+            ctx.beginPath(); ctx.moveTo(sA.x, sA.y); ctx.lineTo(sB.x, sB.y); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath(); ctx.arc(sB.x, sB.y, 7, 0, Math.PI * 2);
+            ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 2.2; ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
     }
 
     // 5. Active-Tool Crisp Cursor Reticle
