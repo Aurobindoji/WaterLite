@@ -234,19 +234,18 @@
   }
 
   /**
-   * Full-Network Surge & Water Hammer Analysis across every active pipe (optionally upgrading classes in place)
+   * Mains-Only Surge & Water Hammer Analysis (CPHEEO Sec. 6.16):
+   * Evaluates ONLY Pumped / Rising Mains (placed network.risingMains[] + pump-connected transmission pipes).
+   * Gravity distribution street pipes (HDPE PN-6 / DI K-7) are NOT over-designed by water hammer!
    */
-  function analyzeNetworkSurge(network, solveRes, opts) {
+  function analyzeMainsSurge(network, solveRes, opts) {
     const o = opts || {};
-    const enabled = o.considerSurge !== false;
-    const valveCloseSec = Math.max(0, num(o.valveCloseSec, 5));
-    const surgeSafetyLimitM = Math.max(0, num(o.surgeSafetyLimitM, 0));
     const applyUpgrades = Boolean(o.applyUpgrades);
     const out = {
-      enabled,
-      valveCloseSec,
-      surgeSafetyLimitM,
-      evaluatedPipes: 0,
+      scope: 'mains_only',
+      evaluatedMains: 0,
+      pumpedPipeCount: 0,
+      placedRisingMainCount: 0,
       classUpgradedCount: 0,
       upsizedForSurge: 0,
       overMopCount: 0,
@@ -255,84 +254,137 @@
       maxHammerHeadM: 0,
       maxTotalHeadM: 0,
       minTransientHeadM: null,
-      criticalPipes: [],
+      criticalMains: [],
       devices: []
     };
-    if (!network || !solveRes || !solveRes.ok || !solveRes.linkResults) return out;
+    if (!network) return out;
 
-    // Identify nodes directly adjacent to pumps (sudden pump power trip -> full instantaneous Joukowsky!)
-    const pumpNodes = new Set();
-    (network.links || []).forEach((l) => {
-      if (l.type === 'pump') { pumpNodes.add(l.from); pumpNodes.add(l.to); }
-    });
+    // Clear stale surge annotations on non-main distribution pipes
+    (network.links || []).forEach((l) => { if (l && l.surge) delete l.surge; });
 
     const evals = [];
-    const pipes = (network.links || []).filter((l) => l.type === 'pipe' && l.status !== 'closed');
-    for (let i = 0; i < pipes.length; i++) {
-      const p = pipes[i];
-      const lr = solveRes.linkResults[p.id];
-      if (!lr || !lr.active) continue;
-      const nrF = solveRes.nodeResults && solveRes.nodeResults[p.from];
-      const nrT = solveRes.nodeResults && solveRes.nodeResults[p.to];
-      const pF = nrF && Number.isFinite(nrF.pressure) ? nrF.pressure : 0;
-      const pT = nrT && Number.isFinite(nrT.pressure) ? nrT.pressure : 0;
-      const isPumpConnected = pumpNodes.has(p.from) || pumpNodes.has(p.to);
-      const pOpts = { valveCloseSec, surgeSafetyLimitM, isPumpConnected };
 
-      let ev;
-      if (enabled && applyUpgrades) {
-        const picked = selectSafePipeClass(p, lr, pF, pT, pOpts);
-        if (picked.upgraded) out.classUpgradedCount++;
-        p.pressureClass = picked.className;
-        if (picked.matLabel) p.material = picked.matLabel;
-        ev = picked.evalRes;
-      } else {
-        ev = evaluatePipeSurge(p, lr, pF, pT, pOpts);
+    // 1. Evaluate all placed Tubewell Rising Mains (network.risingMains[])
+    const placedRms = Array.isArray(network.risingMains) ? network.risingMains : [];
+    for (let i = 0; i < placedRms.length; i++) {
+      const rm = placedRms[i];
+      const spec = getPipeSurgeSpec(rm.diameterMm || 200, rm.material || 'DI K-7', rm.material);
+      const lenM = Math.max(15, num(rm.lengthM, 200));
+      const critTimeS = Number(((2 * lenM) / Math.max(100, spec.waveSpeedMs)).toFixed(2));
+      const vel = Math.abs(num(rm.velocityMs, 0.9));
+      const opHeadM = num(rm.tdhM, 34);
+      const surgeHeadM = num(rm.surgeHeadM, Number(((spec.waveSpeedMs * vel) / 9.81).toFixed(1)));
+      const maxTotalHeadM = num(rm.maxPressureHeadM, Number((opHeadM + surgeHeadM).toFixed(1)));
+      const minTransientHeadM = Number((Math.max(10, opHeadM - 4) - 0.65 * surgeHeadM).toFixed(1));
+      const isK9 = opHeadM > DI_K7_AOP_M || maxTotalHeadM > DI_K7_MOP_M;
+      const pipeClass = isK9 ? 'DI K-9' : 'DI K-7';
+      const mopM = isK9 ? DI_K9_MOP_M : DI_K7_MOP_M;
+      if (applyUpgrades && rm.material !== pipeClass) {
+        rm.material = pipeClass;
+        out.classUpgradedCount++;
       }
-      p.surge = ev;
-      out.evaluatedPipes++;
+      const overMop = maxTotalHeadM > mopM + 0.1;
+      const vacuumRisk = minTransientHeadM < -5.0;
+      const rec = {
+        kind: 'rising_main',
+        id: rm.id,
+        linkId: null,
+        twId: rm.twId || null,
+        label: rm.label || rm.id,
+        lengthM: Math.round(lenM),
+        diameterMm: num(rm.diameterMm, 200),
+        pipeClass,
+        waveSpeedMs: Math.round(spec.waveSpeedMs),
+        critTimeS,
+        velocityMs: Number(vel.toFixed(2)),
+        opHeadM: Number(opHeadM.toFixed(1)),
+        surgeHeadM: Number(surgeHeadM.toFixed(1)),
+        maxTotalHeadM: Number(maxTotalHeadM.toFixed(1)),
+        minTransientHeadM,
+        allowableMopM: mopM,
+        overMop,
+        vacuumRisk,
+        protectionDevice: rm.protectionDevice || (maxTotalHeadM > 140 ? 'Air Vessel + SAV + Zero-Velocity NRV' : 'Zero-Velocity NRV + Air Valve')
+      };
+      evals.push(rec);
+      out.placedRisingMainCount++;
+    }
+
+    // 2. Evaluate Pump-Connected Transmission / Rising Pipes inside network.links[] (instantaneous pump trip!)
+    const pumpNodes = new Set();
+    (network.links || []).forEach((l) => {
+      if (l.type === 'pump' && l.status !== 'closed') { pumpNodes.add(l.from); pumpNodes.add(l.to); }
+    });
+    if (pumpNodes.size > 0 && solveRes && solveRes.ok && solveRes.linkResults) {
+      const pumpedPipes = (network.links || []).filter((l) =>
+        l.type === 'pipe' && l.status !== 'closed' && (pumpNodes.has(l.from) || pumpNodes.has(l.to))
+      );
+      for (let i = 0; i < pumpedPipes.length; i++) {
+        const p = pumpedPipes[i];
+        const lr = solveRes.linkResults[p.id];
+        if (!lr || !lr.active) continue;
+        const nrF = solveRes.nodeResults && solveRes.nodeResults[p.from];
+        const nrT = solveRes.nodeResults && solveRes.nodeResults[p.to];
+        const pF = nrF && Number.isFinite(nrF.pressure) ? nrF.pressure : 0;
+        const pT = nrT && Number.isFinite(nrT.pressure) ? nrT.pressure : 0;
+        const pOpts = { valveCloseSec: 0, isPumpConnected: true };
+
+        let ev;
+        if (applyUpgrades) {
+          const picked = selectSafePipeClass(p, lr, pF, pT, pOpts);
+          if (picked.upgraded) out.classUpgradedCount++;
+          p.pressureClass = picked.className;
+          if (picked.matLabel) p.material = picked.matLabel;
+          ev = picked.evalRes;
+        } else {
+          ev = evaluatePipeSurge(p, lr, pF, pT, pOpts);
+        }
+        p.surge = ev;
+        evals.push(Object.assign({ kind: 'pumped_pipe', id: p.id, lengthM: Math.round(num(p.length, 50)) }, ev));
+        out.pumpedPipeCount++;
+      }
+    }
+
+    evals.forEach((ev) => {
+      out.evaluatedMains++;
       if (ev.waveSpeedMs > out.maxWaveSpeedMs) out.maxWaveSpeedMs = ev.waveSpeedMs;
       if (ev.surgeHeadM > out.maxHammerHeadM) out.maxHammerHeadM = ev.surgeHeadM;
       if (ev.maxTotalHeadM > out.maxTotalHeadM) out.maxTotalHeadM = ev.maxTotalHeadM;
       if (out.minTransientHeadM === null || ev.minTransientHeadM < out.minTransientHeadM) out.minTransientHeadM = ev.minTransientHeadM;
       if (ev.overMop) out.overMopCount++;
       if (ev.vacuumRisk) out.vacuumRiskCount++;
-      evals.push(ev);
-    }
+    });
 
     out.maxHammerHeadM = Number(out.maxHammerHeadM.toFixed(1));
     out.maxTotalHeadM = Number(out.maxTotalHeadM.toFixed(1));
     if (out.minTransientHeadM !== null) out.minTransientHeadM = Number(out.minTransientHeadM.toFixed(1));
 
-    // Rank top surge-critical pipes (over-MOP first, then vacuum-risk, then highest peak total head)
     evals.sort((a, b) =>
       (Number(b.overMop) - Number(a.overMop)) ||
-      (Number(b.vacuumRisk) - Number(a.vacuumRisk)) ||
       (b.maxTotalHeadM - a.maxTotalHeadM)
     );
-    out.criticalPipes = evals.slice(0, 8);
+    out.criticalMains = evals.slice(0, 8);
 
-    // Recommend practical surge protection devices based on transient envelope
-    if (pumpNodes.size > 0 || out.maxTotalHeadM > 90) {
+    if (out.evaluatedMains > 0) {
       out.devices.push({
-        code: 'air_vessel',
-        hi: 'पंप डिस्चार्ज पर Air Vessel / Air Cushion Valve + Slow-Closing NRV (Zero-Velocity Valve)',
-        en: 'Air Vessel / Air Cushion Valve + Slow-Closing Check Valve (Zero-Velocity Valve) at pump discharge'
+        code: 'zvv_nrv',
+        hi: 'पंप डिस्चार्ज पर Zero-Velocity NRV + Air Cushion Valve / Air Vessel (पंप ट्रिप सुरक्षा)',
+        en: 'Zero-Velocity Check Valve (NRV) + Air Cushion Valve / Air Vessel at pump discharge'
       });
-    }
-    if (out.maxTotalHeadM > 110 || out.overMopCount > 0) {
-      out.devices.push({
-        code: 'sav',
-        hi: 'उच्च सर्ज हेड (>110 m) पर Surge Anticipation Valve (SAV) व नियंत्रित वाल्व क्लोज़र (≥10–15 s)',
-        en: 'Surge Anticipation Valve (SAV) for >110 m transient peaks & controlled valve closure (≥10–15 s)'
-      });
-    }
-    if (out.vacuumRiskCount > 0 || (out.minTransientHeadM !== null && out.minTransientHeadM < -3.0)) {
-      out.devices.push({
-        code: 'air_vac',
-        hi: 'नेगेटिव/वैक्यूम सर्ज (<-3 m) वाले उच्च बिंदुओं पर Double-Acting Air-Vacuum Relief Valve लगाएँ',
-        en: 'Install Double-Acting Air-Vacuum Relief Valves at high points where downsurge drops below -3 m'
-      });
+      if (out.maxTotalHeadM > 120 || out.overMopCount > 0) {
+        out.devices.push({
+          code: 'sav',
+          hi: 'उच्च सर्ज (>120 m) पर Surge Anticipation Valve (SAV) लगाएँ',
+          en: 'Install Surge Anticipation Valve (SAV) for >120 m transient surge peaks'
+        });
+      }
+      if (out.vacuumRiskCount > 0 || (out.minTransientHeadM !== null && out.minTransientHeadM < -3.0)) {
+        out.devices.push({
+          code: 'air_vac',
+          hi: 'राइज़िंग मेन के उच्च बिंदुओं पर Double-Acting Air-Vacuum Relief Valve लगाएँ',
+          en: 'Install Double-Acting Air-Vacuum Relief Valves at rising main high points'
+        });
+      }
     }
     return out;
   }
@@ -650,31 +702,25 @@
       }
     }
 
-    // Pass 2B: Network-Wide Surge & Water Hammer Design Consideration (Active Pipe Class Upgrade + Severe-Surge Upsizing!)
-    const considerSurge = cr.considerSurge !== false;
-    const valveCloseSec = Math.max(0, num(cr.valveCloseSec, 5));
-    const surgeSafetyLimitM = Math.max(0, num(cr.surgeSafetyLimitM, 0));
+    // Pass 2B: Mains-Only Surge & Water Hammer Design Consideration (ONLY Pump-Connected Mains — never over-design gravity street pipes!)
     let upsizedForSurge = 0;
-    if (res.ok && considerSurge) {
-      // Iterative velocity-reduction upsizing if any pipe exceeds its max pressure-class MOP or hits severe vacuum at high velocity
+    const hasPumps = (network.links || []).some((l) => l.type === 'pump' && l.status !== 'closed');
+    if (res.ok && hasPumps) {
       for (let sPass = 0; sPass < 6; sPass++) {
-        const sChk = analyzeNetworkSurge(network, res, { considerSurge: true, valveCloseSec, surgeSafetyLimitM, applyUpgrades: true });
-        if (sChk.overMopCount === 0 && sChk.vacuumRiskCount === 0) break;
+        const sChk = analyzeMainsSurge(network, res, { applyUpgrades: true });
+        if (sChk.overMopCount === 0) break;
         let sChanged = false;
         pipes.forEach((p) => {
           const ev = p.surge;
-          if (!ev) return;
-          const needsDiaUp = ev.overMop || (ev.vacuumRisk && ev.velocityMs > 1.0);
-          if (needsDiaUp) {
-            const up = nextUp(p.diameter);
-            if (up) {
-              p.diameter = up;
-              Object.assign(p, pipeMaterialForDia(up, maxHdpe));
-              delete p.pressureClass;
-              upsized++;
-              upsizedForSurge++;
-              sChanged = true;
-            }
+          if (!ev || !ev.overMop) return;
+          const up = nextUp(p.diameter);
+          if (up) {
+            p.diameter = up;
+            Object.assign(p, pipeMaterialForDia(up, maxHdpe));
+            delete p.pressureClass;
+            upsized++;
+            upsizedForSurge++;
+            sChanged = true;
           }
         });
         if (!sChanged) break;
@@ -842,30 +888,23 @@
       risingMain = designRisingMainAndSurge(pumpLpsPerOht, 650, 28);
     }
 
-    // Final Network-Wide Surge & Water Hammer Report (attaches p.surge & upgrades pressureClass on all active pipes)
-    const surgeReport = analyzeNetworkSurge(network, res, {
-      considerSurge,
-      valveCloseSec,
-      surgeSafetyLimitM,
-      applyUpgrades: considerSurge
-    });
+    // Mains-Only Surge & Water Hammer Report (Placed Rising Mains + Pump-Connected Transmission Mains ONLY!)
+    const surgeReport = analyzeMainsSurge(network, res, { applyUpgrades: true });
     surgeReport.upsizedForSurge = upsizedForSurge;
 
-    // Checklist
+    // Checklist (Surge checked strictly on Rising / Pumped Mains per CPHEEO Sec. 6.16)
+    const govSurgeClass = surgeReport.evaluatedMains > 0 && surgeReport.criticalMains[0]
+      ? surgeReport.criticalMains[0].pipeClass
+      : risingMain.recommendedClass;
+    const govSurgePeak = surgeReport.evaluatedMains > 0
+      ? `+${surgeReport.maxHammerHeadM}m / ${surgeReport.maxTotalHeadM}m`
+      : `Ø${risingMain.diameterMm}mm • ${risingMain.maxPressureHeadM}m`;
     const checks = [
       { key: 'minP', label: `Residual Head ≥ ${minP} m (${pfMult}× Peak)`, val: `${res.ok ? res.summary.minPressure.toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
       { key: 'maxP', label: `Max Pressure ≤ ${maxP} m`, val: `${res.ok ? res.summary.maxPressure.toFixed(2) : '-'} m`, pass: res.ok && res.summary.maxPressure <= maxP },
       { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
-      { key: 'risingSurge', label: `Rising Main Surge (${risingMain.recommendedClass})`, val: `Ø${risingMain.diameterMm}mm • ${risingMain.maxPressureHeadM}m`, pass: true }
+      { key: 'surge', label: `Rising / Pumped Main Surge (${govSurgeClass})`, val: govSurgePeak, pass: surgeReport.overMopCount === 0 }
     ];
-    if (considerSurge) {
-      checks.push({
-        key: 'networkSurge',
-        label: `Water Hammer (T=${valveCloseSec}s)`,
-        val: `+${surgeReport.maxHammerHeadM}m / ${surgeReport.maxTotalHeadM}m${surgeReport.vacuumRiskCount ? ` (${surgeReport.vacuumRiskCount} Vac)` : ''}`,
-        pass: surgeReport.overMopCount === 0 && surgeReport.vacuumRiskCount === 0
-      });
-    }
     if (mainOutReport.enabled) {
       checks.push({
         key: 'mainOut',
@@ -898,7 +937,7 @@
     HDPE_CLASSES,
     getPipeSurgeSpec,
     evaluatePipeSurge,
-    analyzeNetworkSurge,
+    analyzeMainsSurge,
     suggestBridgePRVs,
     designRisingMainAndSurge,
     runWaterDesign
