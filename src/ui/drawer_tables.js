@@ -118,10 +118,18 @@
     }));
   }
 
+  function syncToggleBtn() {
+    const dr = document.getElementById('flexDrawer');
+    const btn = document.getElementById('drawerToggleBtn');
+    if (!dr || !btn) return;
+    btn.textContent = dr.classList.contains('collapsed') ? '▲ FlexTables' : '▼ FlexTables';
+  }
+
   function open(tab) {
     if (tab) activeTab = tab;
     const dr = document.getElementById('flexDrawer');
     if (dr) dr.classList.remove('collapsed');
+    syncToggleBtn();
     updateTabPills();
     render();
     root.WL.Canvas.resize();
@@ -131,6 +139,7 @@
     const dr = document.getElementById('flexDrawer');
     if (!dr) return;
     dr.classList.toggle('collapsed');
+    syncToggleBtn();
     if (!dr.classList.contains('collapsed')) render();
     root.WL.Canvas.resize();
   }
@@ -153,6 +162,7 @@
 
   function init(ctxApi) {
     ctxApiRef = ctxApi;
+    syncToggleBtn();
     document.getElementById('drawerToggleBtn').addEventListener('click', toggle);
     document.getElementById('drTabNodes').addEventListener('click', () => open('nodes'));
     document.getElementById('drTabLinks').addEventListener('click', () => open('links'));

@@ -55,15 +55,23 @@
     };
 
     const loadInfo = getForecastAndAlloc();
+    const stageDemandLabel = pop.stageUse === 'base'
+      ? (isSewer ? 'Base Sewage' : 'Base Demand')
+      : pop.stageUse === 'inter'
+        ? (isSewer ? 'Intermediate Sewage' : 'Intermediate Demand')
+        : (isSewer ? 'Ultimate Sewage' : 'Ultimate Demand');
+    const jCount = loadInfo.alloc ? loadInfo.alloc.junctionCount : 0;
     const loadAllocHtml = `
       <div class="card">
         <div class="card-head">
           <span>📍 ${isHi ? 'नोडल लोड वितरण (Nodal Load Allocation)' : 'Nodal Load Allocation'}</span>
-          <span class="badge info">${loadInfo.stageMld.toFixed(2)} MLD • ${loadInfo.alloc ? loadInfo.alloc.junctionCount : 0} J${loadInfo.alloc && loadInfo.alloc.usedWardPolygons ? ' • Ward' : ''}</span>
+        </div>
+        <div style="font-size:11.5px;font-weight:600;color:var(--accent-hi,var(--accent));background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.24);border-radius:6px;padding:4px 8px;margin-bottom:6px">
+          ${loadInfo.stageMld.toFixed(2)} MLD ${stageDemandLabel} • ${jCount.toLocaleString()} Junctions${loadInfo.alloc && loadInfo.alloc.usedWardPolygons ? ' • Ward' : ''}
         </div>
         <div class="field-row" style="align-items:flex-end;gap:6px">
           <label class="field" style="flex:1;margin:0">
-            <span>Load Alloc</span>
+            <span>Load Allocation</span>
             <select id="t5Alloc">
               <option value="pipeLength" ${pop.allocMethod === 'pipeLength' ? 'selected' : ''}>Pipe-Length</option>
               <option value="thiessen" ${pop.allocMethod === 'thiessen' ? 'selected' : ''}>Thiessen Area</option>
@@ -79,7 +87,7 @@
             </select>
           </label>
         </div>
-        <button id="t5ApplyBtn" class="btn-sm" style="width:100%;margin-top:6px;font-weight:600">✓ ${isHi ? 'जंक्शनों पर लोड लागू करें व सॉल्व करें' : 'Apply Nodal Loads & Solve Network'}</button>
+        <button id="t5ApplyBtn" class="btn-sm" style="width:100%;margin-top:6px;font-weight:600">✓ ${isHi ? 'लोड लागू करें' : 'Apply Loads'}</button>
       </div>`;
 
     const wireLoadAlloc = () => {
@@ -89,16 +97,14 @@
       if (sEl) sEl.addEventListener('change', (e) => { pop.stageUse = e.target.value; pop._lastAppliedKey = ''; renderTabDesign(host, ctxApi); });
       const applyBtn = host.querySelector('#t5ApplyBtn');
       if (applyBtn) applyBtn.addEventListener('click', () => {
-        root.WL.UI.withBusy(isHi ? 'सभी जंक्शनों पर लोड लागू व सॉल्व हो रहा है…' : 'Applying nodal loads & solving…', async () => {
-          root.WL.State.snapshotNetwork();
-          const cur = getForecastAndAlloc();
-          const cnt = cur.alloc ? P.applyNodalDemands(st.network, cur.alloc) : 0;
-          pop._lastAppliedKey = cur.loadKey;
-          st.stepDone.population = true;
-          await ctxApi.quickSolve();
-          root.WL.UI.toast(isHi ? `${cnt} जंक्शनों पर ${cur.stageMld.toFixed(2)} MLD लोड लागू हुआ (${pop.allocMethod})!` : `Applied ${cur.stageMld.toFixed(2)} MLD across ${cnt} junctions (${pop.allocMethod})!`);
-          ctxApi.renderStepTabs();
-        });
+        root.WL.State.snapshotNetwork();
+        const cur = getForecastAndAlloc();
+        const cnt = cur.alloc ? P.applyNodalDemands(st.network, cur.alloc) : 0;
+        pop._lastAppliedKey = cur.loadKey;
+        st.stepDone.population = true;
+        ctxApi.renderCanvasAndDrawer();
+        ctxApi.renderStepTabs();
+        root.WL.UI.toast(isHi ? `${cnt.toLocaleString()} जंक्शनों पर ${cur.stageMld.toFixed(2)} MLD लोड लागू हुआ (${pop.allocMethod})!` : `Applied ${cur.stageMld.toFixed(2)} MLD across ${cnt.toLocaleString()} junctions (${pop.allocMethod})!`);
       });
     };
 
@@ -189,9 +195,11 @@
           <div class="grid-3" style="margin-top:6px">
             <label class="field"><span>Min Ø (mm)</span><input id="t5MinD" type="number" value="${cr.minPipeMm}"/></label>
             <label class="field"><span>Max Ø (mm)</span><input id="t5MaxD" type="number" value="${cr.maxPipeMm}"/></label>
-            <label class="field"><span>Max HDPE</span><input id="t5Hdpe" type="number" value="${cr.maxHdpeMm}"/></label>
-            <label class="field"><span>Max hl/km</span><input id="t5HlKm" type="number" value="${cr.maxHeadlossPerKm}"/></label>
-            <label class="field"><span>Max Stag.</span><input id="t5Stag" type="number" value="${cr.maxStagingM}"/></label>
+            <label class="field"><span>Max HDPE (mm)</span><input id="t5Hdpe" type="number" value="${cr.maxHdpeMm}"/></label>
+          </div>
+          <div class="grid-2" style="margin-top:6px">
+            <label class="field"><span>Max Headloss/km</span><input id="t5HlKm" type="number" value="${cr.maxHeadlossPerKm}"/></label>
+            <label class="field"><span>Max Staging (m)</span><input id="t5Stag" type="number" value="${cr.maxStagingM}"/></label>
           </div>
         </details>
         <div class="field-row">
