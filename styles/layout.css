@@ -360,7 +360,30 @@ table.wl-tbl input, table.wl-tbl select { padding: 2px 4px; font-size: 10.5px; }
   position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
   display: flex; align-items: center; justify-content: center; z-index: 150;
 }
-#wlModal { z-index: 1200; }
+#wlModal { z-index: 1200; backdrop-filter: blur(5px); background: rgba(2, 6, 23, 0.66); }
+@keyframes warnNeonPulse {
+  0%, 100% {
+    border-color: #fbbf24;
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.85), 0 0 18px rgba(245, 158, 11, 0.75), 0 0 42px rgba(239, 68, 68, 0.48), 0 18px 48px rgba(0, 0, 0, 0.7);
+  }
+  50% {
+    border-color: #f97316;
+    box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.95), 0 0 26px rgba(249, 115, 22, 0.9), 0 0 56px rgba(239, 68, 68, 0.62), 0 18px 48px rgba(0, 0, 0, 0.72);
+  }
+}
+.modal-card.warn-glow {
+  border: 2px solid #fbbf24;
+  animation: warnNeonPulse 2.2s ease-in-out infinite;
+}
+.modal-card.warn-glow .modal-head {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.22), rgba(239, 68, 68, 0.14));
+  border-bottom-color: rgba(251, 191, 36, 0.45);
+  color: #fbbf24;
+}
+body[data-theme="light"] .modal-card.warn-glow .modal-head {
+  background: linear-gradient(90deg, #fef3c7, #fee2e2);
+  color: #9a3412;
+}
 .modal-card {
   width: min(860px, 94vw); max-height: 88vh; background: var(--surface);
   border: 1px solid var(--border); border-radius: 11px; box-shadow: var(--shadow);

@@ -749,7 +749,8 @@
             }
           },
           { label: isHi ? '🚪 बिना सेव बंद करें' : '🚪 Exit Without Saving', cls: 'btn-sm', onClick: doExit }
-        ]
+        ],
+        { warnGlow: true }
       );
     }
     window.__wlRequestClose = requestAppClose;

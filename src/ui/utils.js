@@ -97,7 +97,10 @@
     const bEl = document.getElementById('wlModalBody');
     const fEl = document.getElementById('wlModalFoot');
     if (!modal || !tEl || !bEl || !fEl) return null;
-    if (card) card.classList.toggle('wide', Boolean(opts && opts.wide));
+    if (card) {
+      card.classList.toggle('wide', Boolean(opts && opts.wide));
+      card.classList.toggle('warn-glow', Boolean(opts && opts.warnGlow));
+    }
     if (opts && typeof opts.onClose === 'function') modalCleanup = opts.onClose;
     tEl.textContent = title;
     bEl.innerHTML = bodyHtml || '';
