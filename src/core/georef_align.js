@@ -276,8 +276,10 @@
       lockScale: Boolean(opts.lockScale),
       preserveLengths: opts.preserveLengths !== false, // DEFAULT ON: keep surveyed CAD pipe lengths!
       pinMode: false,
-      pendingPinSrc: null, // { srcX, srcY, curX, curY }
+      pendingPinSrc: null, // { srcX, srcY }
       pins: [],            // [{ srcX, srcY, dstX, dstY }]
+      pinHistory: [],      // snapshots for Pin Undo (Ctrl+Z / ↩ पिन)
+      pinFuture: [],       // snapshots for Pin Redo (Ctrl+Y / ↪)
       _pinModel: null
     };
   }

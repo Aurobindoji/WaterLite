@@ -24,8 +24,8 @@
 
   let isPanning = false, dragNode = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
   let isFreehandLasso = false, lastFreehandScr = { x: 0, y: 0 };
-  let georefDrag = null; // { mode: 'move'|'rot'|'tl'|'tr'|'br'|'bl'|'t'|'r'|'b'|'l', startWorld, initAl, startAng, startDist }
-  let gaBarEl, gaLatLngIn, gaStatusEl, gaPinBtn, gaUndoPinBtn, gaLockScaleChk, gaKeepLenChk;
+  let georefDrag = null; // { mode: 'move'|'rot'|'tl'|...|'pin', pinIdx, startWorld, initAl, startAng, startDist }
+  let gaBarEl, gaLatLngIn, gaStatusEl, gaPinBtn, gaUndoPinBtn, gaRedoPinBtn, gaLockScaleChk, gaKeepLenChk;
   let mouseWorld = { x: 0, y: 0 }, mouseInCanvas = false;
   let hoveredSnapNode = null;
 
@@ -1038,6 +1038,7 @@
     gaStatusEl = document.getElementById('gaStatusTxt');
     gaPinBtn = document.getElementById('gaPinBtn');
     gaUndoPinBtn = document.getElementById('gaUndoPinBtn');
+    gaRedoPinBtn = document.getElementById('gaRedoPinBtn');
     gaLockScaleChk = document.getElementById('gaLockScaleChk');
     gaKeepLenChk = document.getElementById('gaKeepLenChk');
     const gaJumpBtn = document.getElementById('gaJumpBtn');
@@ -1060,18 +1061,8 @@
         root.WL.UI.toast('📌 पिन मोड चालू: पहले नेटवर्क के किसी जंक्शन/मोड़ पर क्लिक करें → फिर नक्शे के उसी चौराहे पर क्लिक करें (Shift+ड्रैग से पैन करें)', 5200);
       }
     });
-    if (gaUndoPinBtn) gaUndoPinBtn.addEventListener('click', () => {
-      const al = S().georefAlign;
-      if (!al || !al.active) return;
-      if (al.pendingPinSrc) {
-        al.pendingPinSrc = null;
-      } else if (al.pins && al.pins.length > 0) {
-        al.pins.pop();
-        root.WL.GeorefAlign.refreshPinModel(al);
-      }
-      updateGeorefAlignBar();
-      scheduleRender(true);
-    });
+    if (gaUndoPinBtn) gaUndoPinBtn.addEventListener('click', () => undoGeorefPin());
+    if (gaRedoPinBtn) gaRedoPinBtn.addEventListener('click', () => redoGeorefPin());
     if (gaLockScaleChk) gaLockScaleChk.addEventListener('change', () => {
       const al = S().georefAlign;
       if (!al || !al.active) return;
@@ -1204,11 +1195,26 @@
 
     canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (S().georefAlign && S().georefAlign.active && S().georefAlign.pendingPinSrc) {
-        S().georefAlign.pendingPinSrc = null;
-        updateGeorefAlignBar();
-        scheduleRender(false);
-        return;
+      if (S().georefAlign && S().georefAlign.active) {
+        const al = S().georefAlign;
+        if (al.pendingPinSrc) {
+          al.pendingPinSrc = null;
+          updateGeorefAlignBar();
+          scheduleRender(false);
+          return;
+        }
+        // Right-click on any placed numbered green Pin -> remove that specific pin cleanly (Undoable with Ctrl+Z!)
+        const rect = canvas.getBoundingClientRect();
+        const hitPinIdx = hitTestGeorefPin(e.clientX - rect.left, e.clientY - rect.top, al);
+        if (hitPinIdx >= 0) {
+          snapshotGeorefPins(al);
+          al.pins.splice(hitPinIdx, 1);
+          root.WL.GeorefAlign.refreshPinModel(al);
+          updateGeorefAlignBar();
+          scheduleRender(true);
+          root.WL.UI.toast(`🗑 पिन #${hitPinIdx + 1} हटाया गया (Ctrl+Z से वापस लाएँ)`, 3200);
+          return;
+        }
       }
       // Right-click cleanly finishes Pipe chain OR Polyline / Polygon / Lasso!
       if (S().pendingFrom || (S().pendingPts && S().pendingPts.length)) {
@@ -1229,26 +1235,40 @@
       }
       if (e.button !== 0) return;
 
-      // Interactive Georef Align: Pin-Match Mode OR Gizmo Drag (Rotate / Corner Scale / Edge Stretch / Move Box)
+      // Interactive Georef Align: Drag placed Pin OR Pin-Match Click OR Gizmo Drag
       if (S().georefAlign && S().georefAlign.active && root.WL.GeorefAlign) {
         const al = S().georefAlign;
+        // Allow left-dragging ANY placed green Pin (①..④) directly onto exact street corner!
+        if (!al.pendingPinSrc && al.pins && al.pins.length > 0) {
+          const hitPinIdx = hitTestGeorefPin(sx, sy, al);
+          if (hitPinIdx >= 0) {
+            snapshotGeorefPins(al);
+            georefDrag = { mode: 'pin', pinIdx: hitPinIdx };
+            return;
+          }
+        }
         if (al.pinMode) {
           if (!al.pendingPinSrc) {
-            // Step A: Pick exact point on network (prefer nearest junction/node in transformed screen space!)
+            // Step A: Pick exact point on network (snaps to nearest junction or pipe segment!)
             const srcPt = findNearestOriginalNetworkPoint(sx, sy, w, al);
+            if (!srcPt) {
+              root.WL.UI.toast('⚠ कृपया किसी पाइप या जंक्शन के ऊपर क्लिक करें (खाली जगह पर नहीं)', 3400);
+              return;
+            }
             al.pendingPinSrc = { srcX: srcPt.x, srcY: srcPt.y };
             updateGeorefAlignBar();
             scheduleRender(false);
-            root.WL.UI.toast(`📌 पिन #${(al.pins.length || 0) + 1}: अब नक्शे पर ठीक उसी चौराहे/मोड़ पर क्लिक करें`, 3600);
+            root.WL.UI.toast(`📌 पिन #${(al.pins.length || 0) + 1}: अब नक्शे पर ठीक उसी चौराहे/मोड़ पर क्लिक करें (रद्द: राइट-क्लिक/Ctrl+Z)`, 3800);
           } else {
             // Step B: Pick matching street intersection on Satellite/Road map -> immediately solve 1/2/3/4+ Pin fit!
+            snapshotGeorefPins(al);
             al.pins.push({ srcX: al.pendingPinSrc.srcX, srcY: al.pendingPinSrc.srcY, dstX: w.x, dstY: w.y });
             al.pendingPinSrc = null;
             const mod = root.WL.GeorefAlign.refreshPinModel(al);
             updateGeorefAlignBar();
             scheduleRender(true);
             const mLbl = mod ? (mod.kind === 'tps' ? 'Smooth TPS' : mod.kind === 'affine' ? 'Affine' : mod.kind.startsWith('helmert') ? 'Helmert' : 'Move') : '';
-            root.WL.UI.toast(`✅ पिन #${al.pins.length} लग गया (${mLbl}) — और गली मिलाने के लिए अगला पिन लगाएँ या "✅ Georef लागू करें" दबाएँ`, 4200);
+            root.WL.UI.toast(`✅ पिन #${al.pins.length} लग गया (${mLbl}) • पिन खींचकर फाइन-ट्यून या Ctrl+Z से Undo करें`, 4200);
           }
           return;
         }
@@ -1336,8 +1356,19 @@
 
       if (georefDrag && S().georefAlign && S().georefAlign.active) {
         const al = S().georefAlign;
-        const init = georefDrag.initAl;
         const m = georefDrag.mode;
+        if (m === 'pin') {
+          const pin = al.pins && al.pins[georefDrag.pinIdx];
+          if (pin) {
+            pin.dstX = w.x;
+            pin.dstY = w.y;
+            root.WL.GeorefAlign.refreshPinModel(al);
+            updateGeorefAlignBar();
+            scheduleRender(true);
+          }
+          return;
+        }
+        const init = georefDrag.initAl;
         if (m === 'move') {
           al.tx = init.tx + (w.x - georefDrag.startWorld.x);
           al.ty = init.ty + (w.y - georefDrag.startWorld.y);
@@ -1501,11 +1532,80 @@
     resize();
   }
 
+  function clonePins(pins) {
+    return (pins || []).map((p) => ({ srcX: p.srcX, srcY: p.srcY, dstX: p.dstX, dstY: p.dstY }));
+  }
+
+  function snapshotGeorefPins(al) {
+    if (!al) return;
+    al.pinHistory = al.pinHistory || [];
+    al.pinHistory.push(clonePins(al.pins));
+    if (al.pinHistory.length > 40) al.pinHistory.shift();
+    al.pinFuture = [];
+  }
+
+  function undoGeorefPin() {
+    const al = S().georefAlign;
+    if (!al || !al.active) return false;
+    if (al.pendingPinSrc) {
+      al.pendingPinSrc = null;
+      updateGeorefAlignBar();
+      scheduleRender(false);
+      return true;
+    }
+    if (al.pinHistory && al.pinHistory.length > 0) {
+      al.pinFuture = al.pinFuture || [];
+      al.pinFuture.push(clonePins(al.pins));
+      al.pins = al.pinHistory.pop();
+      root.WL.GeorefAlign.refreshPinModel(al);
+      updateGeorefAlignBar();
+      scheduleRender(true);
+      root.WL.UI.toast(`↩ पिन Undo (${al.pins.length} पिन शेष)`, 2400);
+      return true;
+    }
+    if (al.pins && al.pins.length > 0) {
+      al.pinFuture = al.pinFuture || [];
+      al.pinFuture.push(clonePins(al.pins));
+      al.pins.pop();
+      root.WL.GeorefAlign.refreshPinModel(al);
+      updateGeorefAlignBar();
+      scheduleRender(true);
+      root.WL.UI.toast(`↩ पिन Undo (${al.pins.length} पिन शेष)`, 2400);
+      return true;
+    }
+    return false;
+  }
+
+  function redoGeorefPin() {
+    const al = S().georefAlign;
+    if (!al || !al.active || !al.pinFuture || al.pinFuture.length === 0) return false;
+    al.pinHistory = al.pinHistory || [];
+    al.pinHistory.push(clonePins(al.pins));
+    al.pins = al.pinFuture.pop();
+    al.pendingPinSrc = null;
+    root.WL.GeorefAlign.refreshPinModel(al);
+    updateGeorefAlignBar();
+    scheduleRender(true);
+    root.WL.UI.toast(`↪ पिन Redo (${al.pins.length} पिन)`, 2400);
+    return true;
+  }
+
+  function hitTestGeorefPin(sx, sy, al) {
+    if (!al || !Array.isArray(al.pins) || !al.pins.length) return -1;
+    const w2s = Vp().worldToScreen;
+    for (let i = al.pins.length - 1; i >= 0; i--) {
+      const sp = w2s(al.pins[i].dstX, al.pins[i].dstY);
+      if (Math.hypot(sp.x - sx, sp.y - sy) <= 13) return i;
+    }
+    return -1;
+  }
+
   function findNearestOriginalNetworkPoint(sx, sy, fallbackWorld, al) {
     const net = S().network;
     const nodes = (net && net.nodes) || [];
+    const links = (net && net.links) || [];
     const w2s = Vp().worldToScreen;
-    let bestPt = null, bestD = 18;
+    let bestPt = null, bestD = 22;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const t = root.WL.GeorefAlign.transformPoint(n.x, n.y, al);
@@ -1514,17 +1614,31 @@
       if (d < bestD) { bestD = d; bestPt = { x: n.x, y: n.y }; }
     }
     if (bestPt) return bestPt;
-    if (!al.pins || al.pins.length === 0) return root.WL.GeorefAlign.inverseGizmoPoint(fallbackWorld.x, fallbackWorld.y, al);
-    // Fallback when pins exist: snap to closest node globally within 48px
-    bestD = 48;
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      const t = root.WL.GeorefAlign.transformPoint(n.x, n.y, al);
-      const sp = w2s(t.x, t.y);
-      const d = Math.hypot(sp.x - sx, sp.y - sy);
-      if (d < bestD) { bestD = d; bestPt = { x: n.x, y: n.y }; }
+    // Also snap accurately to any pipe segment/vertex in transformed screen space!
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    let bestSegD = 18;
+    for (let i = 0; i < links.length; i++) {
+      const l = links[i];
+      const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+      if (!a || !b) continue;
+      const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2) ? l.vertices : [a, b];
+      for (let k = 0; k < pts.length - 1; k++) {
+        const t0 = root.WL.GeorefAlign.transformPoint(pts[k].x, pts[k].y, al);
+        const t1 = root.WL.GeorefAlign.transformPoint(pts[k + 1].x, pts[k + 1].y, al);
+        const s0 = w2s(t0.x, t0.y), s1 = w2s(t1.x, t1.y);
+        const pr = Sp().projectPointToSeg(sx, sy, s0.x, s0.y, s1.x, s1.y);
+        if (pr.dist < bestSegD) {
+          bestSegD = pr.dist;
+          bestPt = {
+            x: pts[k].x + (pts[k + 1].x - pts[k].x) * pr.t,
+            y: pts[k].y + (pts[k + 1].y - pts[k].y) * pr.t
+          };
+        }
+      }
     }
-    return bestPt || fallbackWorld;
+    if (bestPt) return bestPt;
+    if (!al.pins || al.pins.length === 0) return root.WL.GeorefAlign.inverseGizmoPoint(fallbackWorld.x, fallbackWorld.y, al);
+    return null;
   }
 
   function updateGeorefAlignBar() {
@@ -1537,11 +1651,14 @@
     if (!active) return;
 
     const pCnt = (al.pins && al.pins.length) || 0;
+    const canUndo = pCnt > 0 || Boolean(al.pendingPinSrc) || (al.pinHistory && al.pinHistory.length > 0);
+    const canRedo = Boolean(al.pinFuture && al.pinFuture.length > 0);
     if (gaPinBtn) {
       gaPinBtn.classList.toggle('active', Boolean(al.pinMode));
       gaPinBtn.textContent = al.pendingPinSrc ? `📌 #${pCnt + 1} मैप पर क्लिक` : `📌 पिन (${pCnt})`;
     }
-    if (gaUndoPinBtn) gaUndoPinBtn.classList.toggle('hidden', pCnt === 0 && !al.pendingPinSrc);
+    if (gaUndoPinBtn) gaUndoPinBtn.classList.toggle('hidden', !canUndo);
+    if (gaRedoPinBtn) gaRedoPinBtn.classList.toggle('hidden', !canRedo);
     if (gaLockScaleChk) gaLockScaleChk.checked = Boolean(al.lockScale);
     if (gaKeepLenChk) gaKeepLenChk.checked = al.preserveLengths !== false;
     if (canvas) canvas.style.cursor = al.pinMode ? 'crosshair' : '';
@@ -1661,6 +1778,8 @@
     startGeorefAlign,
     exitGeorefAlign,
     toggleGeorefAlign,
-    applyGeorefAlign
+    applyGeorefAlign,
+    undoGeorefPin,
+    redoGeorefPin
   };
 });

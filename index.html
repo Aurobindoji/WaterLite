@@ -173,8 +173,9 @@
           <span class="ga-title">🌐 Georef</span>
           <input id="gaLatLngInput" type="text" class="ga-input" placeholder="Lat, Lng (26.8467, 80.9462)" title="Google Maps से Lat, Lng पेस्ट करें" />
           <button type="button" id="gaJumpBtn" class="btn-tiny" title="इस स्थान पर जाएँ">📍</button>
-          <button type="button" id="gaPinBtn" class="btn-tiny" title="पिन से चौराहा मिलाएँ: 1st क्लिक नेटवर्क पर → 2nd क्लिक मैप के चौराहे पर (2=Helmert, 3=Affine, 4+=Smooth TPS)">📌 पिन (0)</button>
-          <button type="button" id="gaUndoPinBtn" class="btn-tiny hidden" title="आख़िरी पिन हटाएँ">↩ पिन</button>
+          <button type="button" id="gaPinBtn" class="btn-tiny" title="पिन से चौराहा मिलाएँ: 1st क्लिक नेटवर्क पर → 2nd क्लिक मैप के चौराहे पर (पिन को ड्रैग करके खिसकाएँ या राइट-क्लिक से हटाएँ)">📌 पिन (0)</button>
+          <button type="button" id="gaUndoPinBtn" class="btn-tiny hidden" title="आख़िरी पिन Undo करें (Ctrl+Z)">↩ Undo पिन</button>
+          <button type="button" id="gaRedoPinBtn" class="btn-tiny hidden" title="हटाया पिन वापस लाएँ (Ctrl+Y)">↪ Redo</button>
           <label class="ga-chk" title="Rigid 1:1 स्केल लॉक (बिना खिंचाव केवल Move + Rotate)"><input id="gaLockScaleChk" type="checkbox" /> 1:1 स्केल</label>
           <label class="ga-chk" title="हाइड्रोलिक्स व DPR के लिए मूल CAD पाइप लंबाई सुरक्षित रखें"><input id="gaKeepLenChk" type="checkbox" checked /> मूल लंबाई</label>
           <span id="gaStatusTxt" class="ga-status">Rot: 0.0° • Sx: 1.00× • Sy: 1.00×</span>

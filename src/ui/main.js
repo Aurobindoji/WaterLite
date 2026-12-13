@@ -666,10 +666,18 @@
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (root.WL.State.undo()) fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
+        if (S().georefAlign && S().georefAlign.active && root.WL.Canvas.undoGeorefPin) {
+          root.WL.Canvas.undoGeorefPin();
+        } else if (root.WL.State.undo()) {
+          fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        if (root.WL.State.redo()) fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
+        if (S().georefAlign && S().georefAlign.active && root.WL.Canvas.redoGeorefPin) {
+          root.WL.Canvas.redoGeorefPin();
+        } else if (root.WL.State.redo()) {
+          fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
+        }
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); }
       else if (e.key === '1') setViewMode('layout');
       else if (e.key === '2') setViewMode('zones');
