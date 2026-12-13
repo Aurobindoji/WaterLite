@@ -963,7 +963,17 @@
       return a && b ? [{ x: a.x, y: a.y }, { x: b.x, y: b.y }] : [];
     };
 
-    for (let pass = 0; pass < 8; pass++) {
+    const orientPts = (l, startNode, endNode, nodeMap) => {
+      const raw = getPts(l, nodeMap);
+      if (raw.length >= 2 && startNode && endNode) {
+        const d0 = Math.hypot(raw[0].x - startNode.x, raw[0].y - startNode.y);
+        const dn = Math.hypot(raw[raw.length - 1].x - startNode.x, raw[raw.length - 1].y - startNode.y);
+        if (dn < d0) raw.reverse();
+      }
+      return raw;
+    };
+
+    for (let pass = 0; pass < 16; pass++) {
       const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
       const inc = new Map(network.nodes.map((n) => [n.id, []]));
       const pairSet = new Set();
@@ -986,7 +996,10 @@
         const [e1, e2] = edges;
         if (e1.type !== 'pipe' || e2.type !== 'pipe') continue;
         if (e1.status === 'closed' || e2.status === 'closed') continue;
-        if (sameDiaOnly && (num(e1.diameter, 110) !== num(e2.diameter, 110) || (e1.material || '') !== (e2.material || ''))) continue;
+        const m1 = String(e1.material || '').trim().toUpperCase();
+        const m2 = String(e2.material || '').trim().toUpperCase();
+        const matDiff = m1 && m2 && m1 !== m2;
+        if (sameDiaOnly && (num(e1.diameter, 110) !== num(e2.diameter, 110) || matDiff)) continue;
 
         const uId = e1.from === nd.id ? e1.to : e1.from;
         const vId = e2.from === nd.id ? e2.to : e2.from;
@@ -994,21 +1007,20 @@
         const pairKey = uId < vId ? `${uId}|${vId}` : `${vId}|${uId}`;
         if (pairSet.has(pairKey)) continue; // avoid parallel duplicate link
 
-        // Merge e2 into e1 while preserving full bend polyline geometry & total length + demand!
-        const p1 = getPts(e1, nodeMap);
-        const p2 = getPts(e2, nodeMap);
-        const pts1 = e1.from === uId ? p1 : p1.slice().reverse();
-        const pts2 = e2.from === nd.id ? p2 : p2.slice().reverse();
+        // Merge e2 into e1 while preserving exact oriented bend polyline geometry & total length + demand!
+        const uNode = nodeMap.get(uId), vNode = nodeMap.get(vId);
+        const pts1 = orientPts(e1, uNode, nd, nodeMap);
+        const pts2 = orientPts(e2, nd, vNode, nodeMap);
         const mergedPts = pts1.concat(pts2.slice(1));
 
         e1.from = uId;
         e1.to = vId;
+        if (!e1.material && e2.material) e1.material = e2.material;
         e1.length = Number((num(e1.length, 0) + num(e2.length, 0)).toFixed(2));
         if (mergedPts.length >= 2) e1.vertices = mergedPts;
 
         // Conserve 100% nodal demand cleanly onto endpoints
         const dSplit = num(nd.demand, 0) * 0.5;
-        const uNode = nodeMap.get(uId), vNode = nodeMap.get(vId);
         if (uNode && uNode.type === 'junction') uNode.demand = Number((num(uNode.demand, 0) + dSplit).toFixed(4));
         if (vNode && vNode.type === 'junction') vNode.demand = Number((num(vNode.demand, 0) + dSplit).toFixed(4));
 

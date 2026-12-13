@@ -298,6 +298,7 @@
           <button id="t2RepairBtn" class="btn-sm" title="${isHi ? 'टूटे/सेल्फ़-लूप पाइप हटाता है, मिसिंग GL भरता है व 5m तक के छोटे गैप जोड़ता है' : 'Removes broken/self-loop pipes, interpolates missing GLs & heals small gaps ≤5m'}">🔧 Auto-Repair</button>
           <button id="t2SpotCsvBtn" class="btn-sm" title="${isHi ? 'X,Y,GL Spot-Level CSV इम्पोर्ट कर जंक्शनों का GL अपडेट करें' : 'Import X,Y,GL Spot-Level CSV to update node elevations'}">📍 GL CSV</button>
           <button id="t2RenumBtn" class="btn-sm" title="${isHi ? 'स्रोत (OHT/STP) से शुरू कर सभी जंक्शनों व पाइपों की क्रमवार री-नंबरिंग करें' : 'Renumber all junctions & pipes sequentially from sources (BFS)'}">🔢 Renumber</button>
+          <button id="t2PruneMidBtn" class="btn-sm" title="${isHi ? 'पाइपों के बीच के अनावश्यक डिग्री-2 जंक्शन हटाकर पाइपों को एक साथ जोड़ता है (मोड़, लंबाई, व्यास बदलाव व मांग 100% सुरक्षित • Undo संभव)' : 'Removes pass-through degree-2 junctions in the middle of pipes while preserving bends, total length, diameter changes & demand (Undoable)'}">🧹 ${isHi ? 'बीच के नोड हटाएँ' : 'Clean Mid-Nodes'}</button>
         </div>
         ${st._lastRepairUndoNote && st.history && st.history.length ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;padding:4px 8px;border-radius:6px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.32);font-size:11px"><span>⚡ ${esc(st._lastRepairUndoNote)}</span><button id="t2UndoLastRepairBtn" class="btn-tiny" style="white-space:nowrap">↩ ${isHi ? 'वापस लें (Undo)' : 'Undo'}</button></div>` : ''}
         ${qa.problems.length ? `<div class="tbl-wrap" style="max-height:135px"><table class="wl-tbl"><tbody>${qa.problems.slice(0, 30).map((p, idx) => `<tr class="clickable" data-pidx="${idx}" title="${isHi ? 'क्लिक करें: ज़ूम + एनिमेटेड पिनपॉइंट (होवर पर दिक्कत व उपाय)' : 'Click: Zoom + Animated Pinpoint (Hover for issue & fix)'}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.kind}</span></td><td>📍 ${esc(p.msg)}</td></tr>`).join('')}</tbody></table></div>` : `<div class="callout">${isHi ? '✅ नेटवर्क टोपोलॉजी स्वस्थ है — कोई गंभीर समस्या नहीं मिली।' : '✅ Network topology healthy — zero QA errors detected.'}</div>`}
@@ -524,6 +525,30 @@
       const r = root.WL.Layout.autoRenumberFromSources(net, isSewer);
       root.WL.UI.toast(`Renumbered ${r.renumberedNodes} nodes & ${r.renumberedLinks} pipes from sources`);
       ctxApi.fullRefresh(false, skipLayoutSolve());
+    });
+
+    const pruneMidBtn = host.querySelector('#t2PruneMidBtn');
+    if (pruneMidBtn) pruneMidBtn.addEventListener('click', () => {
+      root.WL.UI.withBusy(isHi ? 'पाइपों के बीच के अनावश्यक नोड हटाए जा रहे हैं…' : 'Removing intermediate pass-through junctions…', () => {
+        root.WL.State.snapshotNetwork();
+        const r = root.WL.Layout.prunePassThroughJunctions(net, { sameDiaOnly: true });
+        if (r && r.prunedNodes > 0) {
+          st.selected = null;
+          if (root.WL.Canvas && root.WL.Canvas.clearActivePin) root.WL.Canvas.clearActivePin();
+          st._lastRepairUndoNote = isHi
+            ? `बीच के नोड हटाए: ${r.prunedNodes} जंक्शन हटे, ${r.mergedLinks} पाइप जुड़े`
+            : `Cleaned Mid-Nodes: ${r.prunedNodes} removed, ${r.mergedLinks} pipes merged`;
+          root.WL.UI.toast(isHi
+            ? `🧹 ${r.prunedNodes} बीच के जंक्शन हटाए गए (${r.mergedLinks} पाइप जुड़े • मोड़, लंबाई व मांग सुरक्षित)`
+            : `🧹 Removed ${r.prunedNodes} mid-pipe junction(s) (${r.mergedLinks} pipes merged • bends & demand preserved)`);
+          ctxApi.fullRefresh(false, skipLayoutSolve());
+        } else {
+          if (st.history.length) st.history.pop();
+          root.WL.UI.toast(isHi
+            ? 'कोई अनावश्यक बीच का (डिग्री-2) जंक्शन नहीं मिला'
+            : 'No unnecessary intermediate (degree-2) junctions found');
+        }
+      });
     });
 
     host.querySelectorAll('[data-pidx]').forEach((tr) => {

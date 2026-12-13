@@ -786,8 +786,8 @@
         ? (isHi ? '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align मोड अभी खुला है (लागू न किया गया बदलाव खो जाएगा)।</div>' : '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align mode is open (unbaked edits will be lost).</div>')
         : '';
       const msgHtml = isHi
-        ? `<div style="font-size:13px;line-height:1.55">क्या आप वाकई <strong>WaterLite v3.0</strong> बंद करना चाहते हैं?<br/>प्रोजेक्ट: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — यदि आपने सेव या एक्सपोर्ट नहीं किया है, तो वर्तमान कार्य खो सकता है।${georefNote}</div>`
-        : `<div style="font-size:13px;line-height:1.55">Are you sure you want to close <strong>WaterLite v3.0</strong>?<br/>Project: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — any unsaved work or unexported files will be lost.${georefNote}</div>`;
+        ? `<div style="font-size:13px;line-height:1.55">क्या आप वाकई <strong>WaterLite v3.1</strong> बंद करना चाहते हैं?<br/>प्रोजेक्ट: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — यदि आपने सेव या एक्सपोर्ट नहीं किया है, तो वर्तमान कार्य खो सकता है।${georefNote}</div>`
+        : `<div style="font-size:13px;line-height:1.55">Are you sure you want to close <strong>WaterLite v3.1</strong>?<br/>Project: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — any unsaved work or unexported files will be lost.${georefNote}</div>`;
       root.WL.UI.openModal(
         isHi ? '⚠️ WaterLite बंद करें?' : '⚠️ Exit WaterLite?',
         msgHtml,

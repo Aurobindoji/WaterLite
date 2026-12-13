@@ -1396,9 +1396,35 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(ceSrc33.includes('focusProblem') && ceSrc33.includes('focusFeature') && ceSrc33.includes('openCanvasSearch') && ceSrc33.includes('updatePinTooltip'), 'canvas_engine.js exports pinpoint focus & search APIs');
   assert(rnSrc33.includes('st.activePin') && rnSrc33.includes('pinHovered'), 'renderer.js renders animated activePin overlay');
   assert(mainSrc33.includes("e.key.toLowerCase() === 'f'") && mainSrc33.includes('openCanvasSearch'), 'main.js wires Ctrl+F shortcut to openCanvasSearch');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN 6 kinds) + Canvas Search Ranking & Ctrl+F Wiring verified`);
 
-  console.log('\nAll 33 WaterLite v3.0 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, CPHEEO 2024/2013 Rules & Pinpoint/Ctrl+F Search Tests PASSED!');
+  // Verify Clean Mid-Nodes button next to Renumber + oriented polyline pruning + clean README (no UPJN/CPHEEO)
+  const tabs14Src33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/tabs/tabs_1_4.js'), 'utf8');
+  assert(tabs14Src33.includes('t2PruneMidBtn') && tabs14Src33.includes('prunePassThroughJunctions'), 'Tab 2 has Clean Mid-Nodes button beside Renumber');
+  const midNet = {
+    nodes: [
+      { id: 'A', label: 'J-135', type: 'junction', x: 0, y: 0, elevation: 78.01, demand: 1.0 },
+      { id: 'M', label: 'J-122', type: 'junction', x: 10, y: 50, elevation: 78.00, demand: 0.6 },
+      { id: 'B', label: 'J-181', type: 'junction', x: 0, y: 100, elevation: 78.18, demand: 1.0 }
+    ],
+    links: [
+      // Intentionally reversed vertex order on L1 & blank material on L2 to verify orientation & material normalization
+      { id: 'L1', label: 'P-761', type: 'pipe', from: 'A', to: 'M', length: 51, diameter: 110, material: 'HDPE', status: 'open', vertices: [{ x: 10, y: 50 }, { x: 5, y: 25 }, { x: 0, y: 0 }] },
+      { id: 'L2', label: 'P-259', type: 'pipe', from: 'M', to: 'B', length: 51, diameter: 110, material: '', status: 'open', vertices: [{ x: 10, y: 50 }, { x: 0, y: 100 }] }
+    ]
+  };
+  const prMidRes = Layout.prunePassThroughJunctions(midNet, { sameDiaOnly: true });
+  assert.strictEqual(prMidRes.prunedNodes, 1, 'Mid-node J-122 pruned cleanly');
+  assert.strictEqual(midNet.nodes.length, 2, '2 endpoint junctions remain');
+  assert.strictEqual(midNet.links.length, 1, 'Merged into 1 continuous pipe');
+  assert(Math.abs(midNet.links[0].length - 102) < 0.01, 'Total pipe length 100% conserved');
+  assert(midNet.links[0].vertices.length === 4 && midNet.links[0].vertices[0].y === 0 && midNet.links[0].vertices[3].y === 100, 'Merged polyline vertices oriented A->M->B with zero zigzag');
+  assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
+
+  const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  assert(readmeTxt33.includes('3.1.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.1.0 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.1.0 README verified`);
+
+  console.log('\nAll 33 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search & Mid-Node Cleanup Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

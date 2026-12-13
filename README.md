@@ -1,25 +1,76 @@
-# WaterLite v3.0 — CPHEEO / UPJN Water Supply, Gravity Sewer & Intze OHT Studio
+# WaterLite v3.1 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
-A fast, offline-first, dual-runtime (**Tauri v2** desktop app + zero-bundler offline `index.html`) municipal civil engineering studio with minimal tools, clean UI, and bilingual **Hindi / English** (`हिं / EN`) interface.
+A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
+
+---
 
 ## Download & Run (Windows)
-- **Tauri v2 Setup Installer:** `WaterLite-Tauri-Setup-3.0.0.exe` (`~1.5 MB`)
-- **Tauri v2 Portable EXE:** `WaterLite-Tauri-Portable-3.0.0.exe` (`~3.4 MB`)
-- **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox.
 
-## Architecture (`src/`)
-- **`src/core/`** — Shared utilities & spatial index (`spatial.js`), WGS84/UTM georeferencing (`geo.js`), offline tile cache (`offline_map.js`), reactive store & undo/redo (`state.js`), demo networks (`samples.js`), HI/EN localization (`i18n.js`).
-- **`src/io/`** — Modular DXF & Vector/Scanned PDF Import Engines (`dxf_parser.js`, `pdf_parser.js`), size-layered DXF & L-Section writer (`dxf_writer.js`), live-formula OOXML `.xlsx` builder (`xlsx_builder.js`), Google Earth KML/KMZ (`kml_io.js`), EPANET 2.2 `.INP` (`epanet_io.js`).
+- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.1.0.exe` (`~1.6 MB`)
+- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.1.0.exe` (`~3.5 MB`)
+- **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
+
+---
+
+## Key Capabilities
+
+### 1. Smart CAD / PDF Import & Interactive Network Editing
+- **AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered & layerless AutoCAD drawings, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
+- **Live Original PDF/DXF Reference Window:** Real-time floating Picture-in-Picture reference viewer synced with your cursor, selection, and lasso boundary.
+- **Topology QA, Auto-Repair & Mid-Node Cleanup:**
+  - Animated close-up **Issue Pinpoint** on every QA alert with hover diagnosis (**What is wrong?**) and actionable **Suggested Fix**.
+  - **1-Click `Clean Mid-Nodes`** beside `Renumber` to prune redundant intermediate (degree-2) junctions along pipes while preserving exact bend geometry, total pipe length, diameter transitions, and nodal demands (full Undo/Redo).
+  - **Canvas Search (`Ctrl+F`):** Instant ranked search across all junctions, manholes, tanks, and pipes by label, number, diameter, material, or zone — zooms closely with an animated highlight and live property tooltip.
+  - Photoshop-style freehand/polygon **Lasso Select**, bent-polyline T-snap **Auto-Join** (with animated preview), **BFS Renumber**, **Spot-Level GL CSV** import, and live pipe color/thickness controls.
+
+### 2. Precision Interactive Georeferencing & GIS Export
+- **On-Canvas Align & Ground Control Pins:** Auto 1:1 true-scale calibration, Move/Rotate/Stretch gizmo, rigid `1:1` lock, original CAD pipe-length preservation, and multi-pin rubber-sheeting (`1 Pin` Move, `2 Pins` Helmert, `3 Pins` Affine, `4+ Pins` smooth Thin-Plate Spline) with live drag, right-click delete, and Undo/Redo.
+- **Georeferenced Exports:**
+  - True WGS84 UTM **AutoCAD DXF** (`$INSUNITS=6`) with size-layered pipes and zone boundaries.
+  - Zero-dependency **ISO 32000-1 Geospatial Vector PDF (`GeoPDF`)**.
+  - Selective 11-folder **Google Earth KML / KMZ** export & full DEFLATE/multi-part KMZ import with distinct zone colors and interior pill labels.
+  - Standard **EPANET 2.2 `.INP`** import/export.
+
+### 3. Pressurized Water Supply Network Engine
+- **50,000-Node Sparse Hydraulic Solver:** Fast Todini-Pilati Global Gradient Algorithm (Hazen-Williams & Darcy-Weisbach, actual HDPE internal diameter support) running in milliseconds.
+- **6-Method Population Forecast & Ward Load Allocation:** Arithmetic, Incremental, Geometric, Decreasing Rate, Logistic, and Graphical curves with interactive SVG chart, plus ward-polygon population-weighted demand allocation.
+- **Zero-Overlap Operational Zoning (OZ & DMA):** Barrier-aware and contour elevation-band zoning with smooth non-overlapping boundaries, manual Lasso zone reassignment/split/merge, mass-balance storage sizing, and automatic pump/standby scheduling.
+- **Automated Pipe Sizing & Multi-Hour EPS:** Multi-constraint hydraulic pipe optimizer, PRV-free staging tuner, economiser, steady-state & 24/48/72-hour Extended Period Simulation (EPS), weakest-node fire screening, N-1 looped main resilience sweep, and live-formula multi-sheet **Excel (`.xlsx`)** cost estimate & BOQ export.
+
+### 4. Gravity Sewerage Network Engine
+- **Slope-Aware Catchment Zoning & Manning's Hydraulics:** Graph/watershed catchment partitioning, crown-to-crown invert alignment, non-decreasing downstream diameters, bend-drop & drop-manhole flagging, self-cleansing velocity checks, and flushing analysis.
+- **L-Section Profiles & Excel Estimate:** Automated longitudinal section SVG/DXF generation and multi-sheet live-formula sewerage BOQ/estimate `.xlsx` export.
+
+### 5. Standalone Overhead Tank (Intze) Structural & CAD Suite
+- **Complete Structural Design (`50–3,000 KL`, `8–32 m` staging):** 5-band tapered cylindrical wall with crack-width verification, top/bottom shell continuity, ring girder, cracked 3D staging stiffness, two-mass seismic & sloshing wave height, wind load comparison, ductile column/brace checks, annular raft foundation, external staircase tower, and hydraulic pipe sizing.
+- **True-Scale A1 4-Sheet CAD Engine (`DRG-01` to `DRG-04`):** Generates interactive zoomable SVG previews AND multi-layer AutoCAD R12 DXF drawings alongside a 32-mark Bar Bending Schedule (`.xlsx`) and printable 7-section HTML/PDF design calculation report.
+
+---
+
+## Project Architecture (`src/`)
+
+- **`src/core/`** — Spatial indexing & geometry (`spatial.js`), WGS84/UTM projection (`geo.js`), interactive georeferencing (`georef_align.js`), offline basemap cache (`offline_map.js`), reactive store & history (`state.js`), sample networks (`samples.js`), HI/EN localization (`i18n.js`).
+- **`src/io/`** — Modular DXF reader/parser (`dxf_reader.js`, `dxf_finalize.js`, `dxf_parser.js`), zero-dependency PDF vector/raster parser (`pdf_core.js`, `pdf_parser.js`), Plan & L-Section DXF writer (`dxf_writer.js`), Geospatial Vector PDF writer (`pdf_writer.js`), pure-JS live-formula `.xlsx` builder (`xlsx_builder.js`), KML/KMZ I/O (`kml_io.js`), EPANET `.INP` I/O (`epanet_io.js`).
 - **`src/engine/`** —
-  - `common/`: Topology cleanup & T-snap (`layout.js`), zone geometry (`zone_geom.js`), contours (`contours.js`), 6-method population forecast (`population.js`).
-  - `water/`: 50k-node Sparse Todini-Pilati GGA (`hydraulics.js`), strict CPHEEO OZ/DMA & contour-band PRV-free zoning (`zoning.js`), pipe sizing & economiser (`design.js`), SSA/EPS + fire + N-1 resilience (`simulate.js`), 9-sheet live-formula UPJN/AMRUT 2.0 DPR `.xlsx` (`dpr_water.js`).
-  - `intze/`: IS 3370:2021 / IS 1893 / IS 13920 / IS 456 7-section Intze OHT structural design & 32-mark BBS (`intze.js`) + true-scale A1 4-sheet SVG/AutoCAD R12 DXF generator (`intze_drawings.js`).
-  - `sewer/`: CPHEEO 2013 gravity sewer hydraulics (`hydraulics.js`), multi-option catchment zoning (`zoning.js`), crown-to-crown auto-design & flushing (`design.js`), 6-sheet live-formula UPJN Sewerage DPR `.xlsx` (`dpr_sewer.js`).
-- **`src/ui/`** — Clean HTML5 Canvas workbench (`viewport.js`, `zone_overlay.js`, `renderer.js`, `canvas_engine.js`), 8-Tab Water / 6-Tab Sewer panels (`tabs_1_4.js`, `tabs_5_8.js`), virtual FlexTables (`drawer_tables.js`), DXF/PDF Import Studio (`modals/dxf_studio.js`), modals (`modals.js`), and main orchestrator (`main.js`).
-- **`src-tauri/`** — Minimal Rust backend for whitelisted tile proxy (`fetch_tile_bytes`), direct `Downloads` export (`save_export_file`), and window launch (`show_main_window`).
+  - `common/`: Topology builder, QA inspector, mid-node pruner & ranked search (`layout.js`), smooth Voronoi zone boundaries (`zone_geom.js`), marching-squares contours (`contours.js`), population & ward demand allocator (`population.js`).
+  - `water/`: Sparse GGA solver (`hydraulics.js`), OZ/DMA zoning (`zoning.js`), hydraulic pipe designer (`design.js`), SSA/EPS/fire simulator (`simulate.js`), live-formula Excel estimate (`dpr_water.js`).
+  - `intze/`: Structural tank engine & BBS (`intze.js`) + modular 4-sheet A1 CAD generator (`cad_primitives.js`, `sheet_ga_stair_bbs.js`, `sheet_container.js`, `intze_drawings.js`).
+  - `sewer/`: Gravity sewer solver (`hydraulics.js`), watershed zoning (`zoning.js`), crown-to-crown designer (`design.js`), live-formula Excel estimate (`dpr_sewer.js`).
+- **`src/ui/`** — 60 FPS HTML5 Canvas studio (`viewport.js`, `zone_overlay.js`, `renderer.js`, `ref_pip.js`, `canvas_engine.js`), guided step panels (`tabs_1_4.js`, `tabs_5_8.js`), editable FlexTables (`drawer_tables.js`), CAD/PDF Studio (`modals/dxf_studio.js`), dialogs (`modals.js`), and main orchestrator (`main.js`).
+- **`src-tauri/`** — Lightweight Rust backend for whitelisted basemap tile proxying (`fetch_tile_bytes`), direct `Downloads` file saving (`save_export_file`), and safe close confirmation (`force_close_app`).
 
-## Build & Test
+---
+
+## Development, Build & Test
+
 ```powershell
+# Run full automated verification suite
 npm test
+
+# Build native Windows Tauri v2 release binaries (Portable + NSIS Setup)
 npm run build:tauri
 ```
+
+## License
+
+MIT License

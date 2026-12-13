@@ -12,7 +12,7 @@
 
   const DICT = {
     hi: {
-      appTitle: 'WaterLite v3.0',
+      appTitle: 'WaterLite v3.1',
       appSub: 'पेयजल व सीवर इंजीनियरिंग स्टूडियो',
       modWater: 'पेयजल (Water)',
       modSewer: 'सीवर (Sewer)',
@@ -75,7 +75,7 @@
 
       // Splash screen
       spTagline: '100% ऑफ़लाइन • 50,000-नोड स्पार्स इंजन • TAURI v2 (3 MB)',
-      spTitle: 'WaterLite v3.0 स्टूडियो',
+      spTitle: 'WaterLite v3.1 स्टूडियो',
       spSub: 'संपूर्ण CPHEEO / UPJN पेयजल व ग्रैविटी सीवर इंजीनियरिंग वर्कबेंच',
       spWaterTitle: '💧 पेयजल आपूर्ति (8-चरण वर्कबेंच)',
       spWaterDesc: 'सड़क→लेआउट, DXF स्टूडियो, 6-विधि आबादी व वार्ड, OZ/DMA + OHT मास-बैलेंस + CWR, मल्टी-कंस्ट्रेंट डिज़ाइन + PRV + सर्ज, 24/48/72h EPS, 4-शीट Intze OHT व लाइव DPR Excel।',
@@ -209,7 +209,7 @@
       dxfRescueActiveHint: "गैप/द्वीप जुड़ाव, ब्लॉक एक्सप्लोड, बॉक्स फ़िल्टर व फ्रैगमेंट मर्ज सक्रिय"
     },
     en: {
-      appTitle: 'WaterLite v3.0',
+      appTitle: 'WaterLite v3.1',
       appSub: 'Water & Sewer Engineering Studio',
       modWater: 'Water Supply',
       modSewer: 'Gravity Sewer',
@@ -271,7 +271,7 @@
 
       // Splash screen
       spTagline: '100% OFFLINE • 50,000-NODE SPARSE ENGINE • TAURI v2 (3 MB)',
-      spTitle: 'WaterLite v3.0 Studio',
+      spTitle: 'WaterLite v3.1 Studio',
       spSub: 'Complete CPHEEO / UPJN Water Supply & Gravity Sewer Engineering Workbench',
       spWaterTitle: '💧 Water Supply (8-Step Workbench)',
       spWaterDesc: 'Roads→Layout, Messy DXF Studio, 6-Method Population + Wards, OZ/DMA + OHT Mass-Balance + CWR, Multi-Constraint Optimizer + PRV + Surge, 24/48/72h EPS, 4-Sheet Intze OHT & Live DPR Excel.',

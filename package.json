@@ -1,7 +1,7 @@
 {
   "name": "waterlite",
-  "version": "3.0.0",
-  "description": "WaterLite v3.0 — Clean Modular Offline CPHEEO/UPJN Water Supply, Gravity Sewer & Intze OHT Engineering Studio (Tauri v2 + Offline Web)",
+  "version": "3.1.0",
+  "description": "WaterLite v3.1 — Clean Modular Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio (Tauri v2 + Offline Web)",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {

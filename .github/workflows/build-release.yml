@@ -27,7 +27,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Run WaterLite v3.0 Full Test Suite
+      - name: Run WaterLite v3.1 Full Test Suite
         run: npm test
 
       - name: Build Tauri v2 Windows Binaries
@@ -37,8 +37,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item src-tauri/target/release/bundle/nsis/WaterLite_3.0.0_x64-setup.exe dist/WaterLite-Tauri-Setup-3.0.0.exe -Force
-          Copy-Item src-tauri/target/release/waterlite.exe dist/WaterLite-Tauri-Portable-3.0.0.exe -Force
+          Copy-Item src-tauri/target/release/bundle/nsis/WaterLite_3.1.0_x64-setup.exe dist/WaterLite-Tauri-Setup-3.1.0.exe -Force
+          Copy-Item src-tauri/target/release/waterlite.exe dist/WaterLite-Tauri-Portable-3.1.0.exe -Force
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
