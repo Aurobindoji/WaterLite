@@ -168,9 +168,9 @@
     tileCache.set(key, entry);
     activeTileLoads++;
 
-    const hasTauri = typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
-    if (hasTauri && S().display.bgMap !== 'custom') {
-      window.__TAURI__.core.invoke('fetch_tile_bytes', { url }).then((resp) => {
+    const invoke = root.WL && root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
+    if (invoke && S().display.bgMap !== 'custom') {
+      invoke('fetch_tile_bytes', { url }).then((resp) => {
         if (resp && resp.ok && resp.bytes && resp.bytes.length > 0) {
           const blob = new Blob([new Uint8Array(resp.bytes)], { type: resp.mime || 'image/png' });
           const blobUrl = URL.createObjectURL(blob);

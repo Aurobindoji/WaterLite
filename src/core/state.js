@@ -283,11 +283,37 @@
     } catch (_) {}
   }
 
+  function clearSelection() {
+    store.selected = null;
+    store.hovered = null;
+    store.hoveredZone = null;
+    if (store.multiSelected && typeof store.multiSelected.clear === 'function') store.multiSelected.clear();
+    if (store.multiSelectedLinks && typeof store.multiSelectedLinks.clear === 'function') store.multiSelectedLinks.clear();
+    store.lassoSelectionPoly = null;
+    store.pendingPts = [];
+    store.pendingFrom = null;
+  }
+
+  function resetAnalysisState() {
+    store.results = null;
+    store.zoning = null;
+    store.sewerSelectedOpt = null;
+    store.design = null;
+    if (store.sim) {
+      store.sim.playing = false;
+      store.sim.currentHour = 0;
+      store.sim.lastRun = null;
+    }
+    store.problems = [];
+    clearSelection();
+  }
+
   function undo() {
     if (!store.history.length) return false;
     store.future.push(JSON.stringify(store.network));
     store.network = JSON.parse(store.history.pop());
     store.results = null;
+    clearSelection();
     bus.emit('network:changed', { reason: 'undo' });
     return true;
   }
@@ -297,6 +323,7 @@
     store.history.push(JSON.stringify(store.network));
     store.network = JSON.parse(store.future.pop());
     store.results = null;
+    clearSelection();
     bus.emit('network:changed', { reason: 'redo' });
     return true;
   }
@@ -359,9 +386,7 @@
     if (rec.population) Object.assign(store.population, rec.population);
     if (rec.waterCriteria) Object.assign(store.waterCriteria, rec.waterCriteria);
     if (rec.sewerCriteria) Object.assign(store.sewerCriteria, rec.sewerCriteria);
-    store.results = null;
-    store.zoning = null;
-    store.design = null;
+    resetAnalysisState();
     bus.emit('project:loaded', rec);
     return true;
   }
@@ -400,6 +425,8 @@
     defaultSor,
     savePrefs,
     bumpNetworkVersion,
+    clearSelection,
+    resetAnalysisState,
     snapshotNetwork,
     undo,
     redo,

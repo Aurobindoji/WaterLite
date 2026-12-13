@@ -5,20 +5,17 @@
  * styled headers, yellow-highlighted used SOR rows, and pure-JS ZIP extraction (for KMZ / XLSX import).
  */
 (function (root, factory) {
-  const api = factory();
+  const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../core/spatial.js') : null);
+  const api = factory(Spatial);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.Xlsx = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Spatial) {
   'use strict';
 
-  function escXml(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
+  const escXml = Spatial && Spatial.escXml
+    ? Spatial.escXml
+    : (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   const CRC_TABLE = (() => {
     const t = new Uint32Array(256);

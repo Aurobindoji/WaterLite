@@ -8,11 +8,11 @@
  *  - Extended Period Simulation (24-Hour EPS with hourly demand pattern & tank level tracking)
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.WaterLiteSolver = factory();
-  }
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.WaterSolver = api;
+  root.WaterLiteSolver = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 

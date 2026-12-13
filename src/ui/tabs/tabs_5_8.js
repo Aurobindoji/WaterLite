@@ -588,6 +588,7 @@
             <div id="izModScroll" style="overflow:auto;height:72vh;border:1px solid #cbd5e1;border-radius:8px;background:#f1f5f9;padding:8px;cursor:grab">
               <div id="izModInner" style="width:${zoomPct}%;min-width:${Math.round(10.5 * zoomPct)}px;transition:width 0.1s ease">${root.WL.Intze.buildSheetSVG(activeDes, curSheet)}</div>
             </div>`;
+          let dragCleanup = null;
           const modalBody = root.WL.UI.openModal(
             `📐 ${activeDes.tankName} (${activeDes.inputs.capKl} KL @ ${activeDes.geometry.stagingM}m) — Construction Drawings`,
             bodyHtml,
@@ -597,7 +598,7 @@
               { label: '📊 BBS Excel (.xlsx)', cls: 'btn', onClick: doDlBbs },
               { label: '📄 Calc Report (HTML/PDF)', cls: 'btn', onClick: doDlCalc }
             ],
-            { wide: true }
+            { wide: true, onClose: () => { if (dragCleanup) { dragCleanup(); dragCleanup = null; } } }
           );
           if (!modalBody) return;
           modalBody.querySelectorAll('[data-msh]').forEach((b) => b.addEventListener('click', () => {
@@ -629,18 +630,24 @@
               }
             }, { passive: false });
             let drag = null;
+            const onMove = (ev) => {
+              if (!drag) return;
+              scrollBox.scrollLeft = drag.sl - (ev.clientX - drag.x);
+              scrollBox.scrollTop = drag.st - (ev.clientY - drag.y);
+            };
+            const onUp = () => {
+              if (drag) { drag = null; scrollBox.style.cursor = 'grab'; }
+            };
             scrollBox.addEventListener('mousedown', (ev) => {
               drag = { x: ev.clientX, y: ev.clientY, sl: scrollBox.scrollLeft, st: scrollBox.scrollTop };
               scrollBox.style.cursor = 'grabbing';
             });
-            window.addEventListener('mousemove', (ev) => {
-              if (!drag) return;
-              scrollBox.scrollLeft = drag.sl - (ev.clientX - drag.x);
-              scrollBox.scrollTop = drag.st - (ev.clientY - drag.y);
-            });
-            window.addEventListener('mouseup', () => {
-              if (drag) { drag = null; scrollBox.style.cursor = 'grab'; }
-            });
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+            dragCleanup = () => {
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            };
           }
         };
         renderModal();

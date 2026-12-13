@@ -80,7 +80,17 @@
     saveExportBytes(arr, filename, mime);
   }
 
+  let modalCleanup = null;
+
+  function runModalCleanup() {
+    if (typeof modalCleanup === 'function') {
+      try { modalCleanup(); } catch (_) {}
+      modalCleanup = null;
+    }
+  }
+
   function openModal(title, bodyHtml, footButtons, opts) {
+    runModalCleanup();
     const modal = document.getElementById('wlModal');
     const card = modal && modal.querySelector('.modal-card');
     const tEl = document.getElementById('wlModalTitle');
@@ -88,6 +98,7 @@
     const fEl = document.getElementById('wlModalFoot');
     if (!modal || !tEl || !bEl || !fEl) return null;
     if (card) card.classList.toggle('wide', Boolean(opts && opts.wide));
+    if (opts && typeof opts.onClose === 'function') modalCleanup = opts.onClose;
     tEl.textContent = title;
     bEl.innerHTML = bodyHtml || '';
     fEl.innerHTML = '';
@@ -104,6 +115,7 @@
   }
 
   function closeModal() {
+    runModalCleanup();
     const modal = document.getElementById('wlModal');
     if (modal) modal.classList.add('hidden');
   }
@@ -148,6 +160,7 @@
   }
 
   return {
+    getTauriInvoke,
     toast,
     downloadText,
     downloadBytes,

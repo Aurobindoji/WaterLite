@@ -951,7 +951,35 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(swStr.includes('Form_J_Sewer') && swStr.includes('R_SOR_Rates') && swStr.includes('MIN(E8,2500)') && swStr.includes('CPHEEO Table 3.16'), '6-sheet UPJN Form-J live-formula Sewer DPR valid');
   console.log(`  [PASS] Test 26: Phase 4 CPHEEO Gravity Sewer (Table 3.13/3.2/3.16, Non-Decreasing ${dSeq.join('->')}mm, Flush ${swDes.flushingWaterLpd}L/d, 6-Sheet Form-J DPR ₹${swDpr.costs.grandTotalLakhs}L)`);
 
-  console.log('\nAll 26 WaterLite v3.1 Modular Architecture, Unified DXF/PDF Engine, IS-Code/UPJN Intze OHT, CPHEEO/UPJN Water & Gravity Sewer Rules Tests PASSED!');
+  // =========================================================================
+  // Test 27: Clean Modular Architecture Hygiene & Zero-Legacy Guard
+  // =========================================================================
+  const rootDir = path.join(__dirname, '..');
+  const legacyRemoved = [
+    'app.js', 'styles.css', 'dxf_importer.js', 'cpheeo_tools.js', 'dpr_suite.js',
+    'electron-main.js', 'preload.js', 'solver.js', 'sewer_solver.js',
+    'src/core/core.js', 'src/core/worker_bridge.js', 'src/ui/tables.js'
+  ];
+  legacyRemoved.forEach((rel) => {
+    assert(!fs.existsSync(path.join(rootDir, rel)), `Legacy/orphan file must not exist: ${rel}`);
+  });
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  assert(!pkgJson.devDependencies || (!pkgJson.devDependencies.electron && !pkgJson.devDependencies['electron-builder']), 'package.json must be pure Tauri v2 (no Electron)');
+  const allSrcJs = [];
+  (function walkSrc(dir) {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, ent.name);
+      if (ent.isDirectory()) walkSrc(p);
+      else if (ent.name.endsWith('.js')) allSrcJs.push(path.relative(rootDir, p).replace(/\\/g, '/'));
+    }
+  })(path.join(rootDir, 'src'));
+  const scriptSet = new Set(scripts);
+  const orphanSrc = allSrcJs.filter((f) => !scriptSet.has(f) && f !== 'src/workers/compute.worker.js');
+  assert.strictEqual(orphanSrc.length, 0, `Orphan JS files in src/ not loaded by index.html: ${orphanSrc.join(', ')}`);
+  assert(typeof State.clearSelection === 'function' && typeof State.resetAnalysisState === 'function', 'State exposes clean selection/analysis resetters');
+  console.log(`  [PASS] Test 27: Clean Architecture Verified (0 legacy files, 0 Electron deps, 0 orphan JS across ${allSrcJs.length} src modules)`);
+
+  console.log('\nAll 27 WaterLite v3.0 Clean Modular Architecture, Unified DXF/PDF Engine, IS-Code/UPJN Intze OHT, CPHEEO/UPJN Water & Gravity Sewer Rules Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

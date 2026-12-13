@@ -7,13 +7,13 @@
  *  - [COORDINATES] & [VERTICES] (auto-scaled to canvas with UTM / Lat-Lng georef detection)
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('../core/geo.js'));
-  } else {
-    const api = factory(root.WaterLiteGeo);
-    root.WaterLiteEpanetImport = api;
-    root.WaterLiteEpanet = api;
-  }
+  const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
+  const api = factory(Geo);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.Epanet = api;
+  root.WaterLiteEpanetImport = api;
+  root.WaterLiteEpanet = api;
 })(typeof self !== 'undefined' ? self : this, function (Geo) {
   'use strict';
 

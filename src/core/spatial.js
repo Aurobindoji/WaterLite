@@ -15,6 +15,11 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  function clamp(v, min, max) {
+    const n = num(v, min);
+    return n < min ? min : (n > max ? max : n);
+  }
+
   function fmt(v, d = 2) {
     return Number.isFinite(Number(v)) ? Number(v).toFixed(d) : '—';
   }
@@ -396,6 +401,7 @@
 
   return {
     num,
+    clamp,
     fmt,
     escHtml,
     escXml,

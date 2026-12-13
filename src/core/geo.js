@@ -10,11 +10,11 @@
  *  - Basemap Catalog: OpenStreetMap, OpenTopoMap, CartoDB Positron, Google Maps Road/Satellite/Hybrid, Esri Satellite
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
-  } else {
-    root.WaterLiteGeo = factory();
-  }
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.Geo = api;
+  root.WaterLiteGeo = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 

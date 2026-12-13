@@ -10,9 +10,9 @@
  */
 (function (root, factory) {
   const api = factory();
-  if (typeof module === 'object' && module.exports) {
-    module.exports = api;
-  }
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.SewerSolver = api;
   root.WaterLiteSewer = api;
   root.WaterLiteSewerSolver = api;
 })(typeof self !== 'undefined' ? self : this, function () {

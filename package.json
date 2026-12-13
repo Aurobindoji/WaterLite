@@ -1,77 +1,15 @@
 {
   "name": "waterlite",
   "version": "3.0.0",
-  "description": "WaterLite v3.0 — Clean Modular Offline CPHEEO/UPJN Water Supply & Gravity Sewer Engineering Studio (8-Tab Water / 6-Tab Sewer Split Workbench, 50k Sparse Solver, 4-Sheet Intze OHT, Live DPR Excel)",
-  "main": "electron-main.js",
+  "description": "WaterLite v3.0 — Clean Modular Offline CPHEEO/UPJN Water Supply, Gravity Sewer & Intze OHT Engineering Studio (Tauri v2 + Offline Web)",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
     "test": "node tests/v3_suite.test.js",
     "prepare:web": "node scripts/prepare-web.js",
-    "build:tauri": "tauri build",
-    "build:win": "electron-builder --win nsis --x64",
-    "build:portable": "electron-builder --win portable --x64"
+    "build:tauri": "tauri build"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.6",
-    "electron": "^35.0.0",
-    "electron-builder": "^26.18.0"
-  },
-  "build": {
-    "appId": "com.waterlite.hydraulicstudio",
-    "productName": "WaterLite",
-    "copyright": "Copyright © 2026 WaterLite",
-    "electronLanguages": [
-      "en-US",
-      "hi"
-    ],
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
-    "files": [
-      "electron-main.js",
-      "preload.js",
-      "index.html",
-      "styles.css",
-      "i18n.js",
-      "geo.js",
-      "offline_map.js",
-      "solver.js",
-      "sewer_solver.js",
-      "sizing.js",
-      "cpheeo_tools.js",
-      "dpr_suite.js",
-      "intze_design.js",
-      "export_gis.js",
-      "epanet_importer.js",
-      "dxf_importer.js",
-      "dxf_ui.js",
-      "samples.js",
-      "app.js",
-      "src/**/*",
-      "build/icon.ico",
-      "build/icon.png"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "build/icon.ico",
-      "artifactName": "${productName}-Setup-${version}.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "WaterLite"
-    }
+    "@tauri-apps/cli": "^2.12.6"
   }
 }

@@ -1,4 +1,4 @@
-name: Build Windows Installer
+name: Build Windows Tauri Installer
 
 on:
   push:
@@ -21,23 +21,33 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install dependencies
         run: npm install
 
-      - name: Run Hydraulic, GIS & E2E Tests
-        run: node test_solver.js && node test_geo_export.js && node test_e2e.js
+      - name: Run WaterLite v3.0 Full Test Suite
+        run: npm test
 
-      - name: Build Windows Setup EXE
-        run: npm run build:win
+      - name: Build Tauri v2 Windows Binaries
+        run: npm run build:tauri
 
-      - name: Upload Installer Artifact
+      - name: Package Release EXEs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item src-tauri/target/release/bundle/nsis/WaterLite_3.0.0_x64-setup.exe dist/WaterLite-Tauri-Setup-3.0.0.exe -Force
+          Copy-Item src-tauri/target/release/waterlite.exe dist/WaterLite-Tauri-Portable-3.0.0.exe -Force
+
+      - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: WaterLite-Windows-Installer
-          path: dist/WaterLite-Setup-*.exe
+          name: WaterLite-Tauri-Windows
+          path: dist/WaterLite-Tauri-*.exe
 
       - name: Publish GitHub Release (on tag push)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/WaterLite-Setup-*.exe
+          files: dist/WaterLite-Tauri-*.exe

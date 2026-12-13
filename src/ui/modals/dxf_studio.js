@@ -78,10 +78,16 @@
   }
 
   function escapeHtml(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return (window.WL && window.WL.Spatial)
+      ? window.WL.Spatial.escHtml(s)
+      : String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
   function downloadFile(content, filename, mime) {
+    if (window.WL && window.WL.UI && typeof window.WL.UI.downloadText === 'function') {
+      window.WL.UI.downloadText(content, filename, mime);
+      return;
+    }
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -613,7 +619,10 @@
 
   // --- Modal & Layer Picker Logic ---
   function openModal() { modal.classList.remove('hidden'); }
-  function closeModal() { modal.classList.add('hidden'); }
+  function closeModal() {
+    exitCalibMode();
+    modal.classList.add('hidden');
+  }
 
   function renderLayerTable() {
     if (!dxfState.parsed) return;

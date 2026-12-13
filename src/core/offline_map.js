@@ -3,11 +3,12 @@
  * Allows WaterLite to run 100% offline with cached Satellite (without markings) or Hybrid/Road/OSM (with markings) tiles.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./geo.js'));
-  } else {
-    root.WaterLiteOfflineMap = factory(root.WaterLiteGeo);
-  }
+  const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('./geo.js') : null);
+  const api = factory(Geo);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.OfflineMap = api;
+  root.WaterLiteOfflineMap = api;
 })(typeof self !== 'undefined' ? self : this, function (Geo) {
   'use strict';
 
@@ -252,17 +253,16 @@
   }
 
   /**
-   * Fetch a tile cleanly using Electron's or Tauri v2's allowlisted secure IPC proxy when available,
+   * Fetch a tile cleanly using Tauri v2's allowlisted secure IPC proxy when available,
    * or standard CORS fetch in a web browser.
    */
   async function fetchTileBlobSafe(url, signal = null) {
-    if (typeof window !== 'undefined' && window.WaterLiteDesktop && typeof window.WaterLiteDesktop.fetchTileBytes === 'function') {
-      const res = await window.WaterLiteDesktop.fetchTileBytes(url);
-      if (!res || !res.ok || !res.bytes) throw new Error((res && res.error) || 'Desktop tile fetch failed');
-      return new Blob([res.bytes], { type: res.mime || 'image/png' });
-    }
-    if (typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
-      const res = await window.__TAURI__.core.invoke('fetch_tile_bytes', { url });
+    const invoke = (typeof window !== 'undefined' && window.WL && window.WL.UI && window.WL.UI.getTauriInvoke)
+      ? window.WL.UI.getTauriInvoke()
+      : (typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function'
+        ? window.__TAURI__.core.invoke : null);
+    if (invoke) {
+      const res = await invoke('fetch_tile_bytes', { url });
       if (!res || !res.ok || !res.bytes) throw new Error((res && res.error) || 'Tauri tile fetch failed');
       return new Blob([new Uint8Array(res.bytes)], { type: res.mime || 'image/png' });
     }

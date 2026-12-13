@@ -277,25 +277,13 @@
     if (shouldFit) root.WL.Canvas.fitView();
   }
 
-  function resetSelectionState(st) {
-    st.selected = null;
-    st.hoveredZone = null;
-    if (st.multiSelected) st.multiSelected.clear();
-    if (st.multiSelectedLinks) st.multiSelectedLinks.clear();
-    st.lassoSelectionPoly = null;
-    st.pendingPts = [];
-    st.pendingFrom = null;
+  function resetSelectionState() {
+    root.WL.State.clearSelection();
   }
 
   function resetProjectAnalysisState(st) {
     solveSeq++; // Invalidate any in-flight async Web Worker solve from previous project!
-    st.results = null;
-    st.zoning = null;
-    st.sewerSelectedOpt = null;
-    st.design = null;
-    st.sim.lastRun = null;
-    st.sim.playing = false;
-    st.sim.currentHour = 0;
+    root.WL.State.resetAnalysisState();
     st.sim.extraLoads = [];
     st.sim.fireNodes = [];
     st.population.lastForecast = null;
@@ -305,7 +293,6 @@
     st.display.showContours = false;
     const chkCt = document.getElementById('chkContours');
     if (chkCt) chkCt.checked = false;
-    resetSelectionState(st);
     const tip = document.getElementById('zoneHoverTooltip');
     if (tip) tip.classList.add('hidden');
   }
