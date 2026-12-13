@@ -216,11 +216,12 @@
       <div class="card">
         <div class="card-head"><span>🖼️ ${isHi ? 'मूल PDF/DXF Underlay (सत्यापन)' : 'Original PDF/DXF Underlay'}</span><span class="badge info">${esc(st.underlay.name || 'PDF/DXF')}</span></div>
         <div class="field-row" style="align-items:center;gap:5px;flex-wrap:wrap">
-          <label style="font-size:11px;display:flex;align-items:center;gap:4px;flex:1"><span>${isHi ? 'पारदर्शिता' : 'Opacity'}</span><input id="t2UlOp" type="range" min="10" max="100" value="${Math.round((st.underlay.opacity ?? 0.62) * 100)}" style="flex:1" /></label>
-          <button id="t2UlVis" class="btn-tiny">${st.underlay.visible === false ? '👁️ Show' : '🙈 Hide'}</button>
-          <button id="t2UlPip" class="btn-tiny">${st.underlay.pipVisible === false ? (isHi ? '🔍 लाइव विंडो ON' : '🔍 Live PiP ON') : (isHi ? '🔍 लाइव विंडो ✓' : '🔍 Live PiP ✓')}</button>
-          ${st.underlay.kind === 'vector' ? `<button id="t2UlTxt" class="btn-tiny">${st.underlay.showTexts === false ? '📝 टेक्स्ट ON' : '📝 टेक्स्ट ✓'}</button>` : `<button id="t2UlScale" class="btn-tiny">📏 ${isHi ? 'चौड़ाई (m)' : 'Width (m)'}</button>`}
-          <button id="t2UlDel" class="btn-danger btn-tiny">✕</button>
+          <label style="font-size:11px;display:flex;align-items:center;gap:4px;flex:1;min-width:120px"><span>${isHi ? 'पारदर्शिता' : 'Opacity'}</span><input id="t2UlOp" type="range" min="10" max="100" value="${Math.round((st.underlay.opacity ?? 0.62) * 100)}" style="flex:1" /></label>
+          <button id="t2UlVis" class="btn-tiny${st.underlay.visible !== false ? ' active' : ''}" title="${isHi ? 'मूल PDF/DXF फ़ाइल दिखाएँ / छिपाएँ' : 'Show / hide original PDF/DXF underlay'}">${st.underlay.visible !== false ? (isHi ? '🖼️ मूल फ़ाइल: ON' : '🖼️ Original: ON') : (isHi ? '🖼️ मूल फ़ाइल: OFF' : '🖼️ Original: OFF')}</button>
+          <button id="t2NetVis" class="btn-tiny${st.display.showNetwork !== false ? ' active' : ''}" title="${isHi ? 'निकाले गए नेटवर्क (पाइप/जंक्शन) को दिखाएँ / छिपाएँ' : 'Show / hide extracted network (pipes & junctions)'}">${st.display.showNetwork !== false ? (isHi ? '🔌 नेटवर्क: ON' : '🔌 Network: ON') : (isHi ? '🔌 नेटवर्क: OFF' : '🔌 Network: OFF')}</button>
+          <button id="t2UlPip" class="btn-tiny${st.underlay.pipVisible !== false ? ' active' : ''}" title="${isHi ? 'ऊपर-दाएँ लाइव रेफ़रेंस विंडो चालू / बंद करें' : 'Toggle top-right Live Reference Window'}">${st.underlay.pipVisible !== false ? (isHi ? '🔍 लाइव विंडो: ON' : '🔍 Live Window: ON') : (isHi ? '🔍 लाइव विंडो: OFF' : '🔍 Live Window: OFF')}</button>
+          ${st.underlay.kind === 'vector' ? `<button id="t2UlTxt" class="btn-tiny${st.underlay.showTexts !== false ? ' active' : ''}" title="${isHi ? 'मूल PDF/DXF के GL व नाम टेक्स्ट दिखाएँ / छिपाएँ' : 'Show / hide original PDF/DXF text labels (GL, names)'}">${st.underlay.showTexts !== false ? (isHi ? '📝 मूल टेक्स्ट: ON' : '📝 Orig Text: ON') : (isHi ? '📝 मूल टेक्स्ट: OFF' : '📝 Orig Text: OFF')}</button>` : `<button id="t2UlScale" class="btn-tiny">📏 ${isHi ? 'चौड़ाई (m)' : 'Width (m)'}</button>`}
+          <button id="t2UlDel" class="btn-danger btn-tiny" title="${isHi ? 'मूल PDF/DXF Underlay हटाएँ (निकाला गया नेटवर्क सुरक्षित रहेगा)' : 'Remove original PDF/DXF underlay (keeps extracted network)'}">✕</button>
         </div>
       </div>` : ''}
 
@@ -269,12 +270,14 @@
     if (st.underlay) {
       const ulOp = host.querySelector('#t2UlOp');
       const ulVis = host.querySelector('#t2UlVis');
+      const netVis = host.querySelector('#t2NetVis');
       const ulPip = host.querySelector('#t2UlPip');
       const ulTxt = host.querySelector('#t2UlTxt');
       const ulScale = host.querySelector('#t2UlScale');
       const ulDel = host.querySelector('#t2UlDel');
       if (ulOp) ulOp.addEventListener('input', () => { st.underlay.opacity = Number(ulOp.value) / 100; if (root.WL.Canvas) root.WL.Canvas.render(); });
       if (ulVis) ulVis.addEventListener('click', () => { st.underlay.visible = st.underlay.visible === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
+      if (netVis) netVis.addEventListener('click', () => { st.display.showNetwork = st.display.showNetwork === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
       if (ulPip) ulPip.addEventListener('click', () => { st.underlay.pipVisible = st.underlay.pipVisible === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
       if (ulTxt) ulTxt.addEventListener('click', () => { st.underlay.showTexts = st.underlay.showTexts === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
       if (ulScale) ulScale.addEventListener('click', () => {
@@ -292,7 +295,7 @@
           if (root.WL.Canvas) { root.WL.Canvas.fitToNetwork(); root.WL.Canvas.render(); }
         }
       });
-      if (ulDel) ulDel.addEventListener('click', () => { st.underlay = null; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
+      if (ulDel) ulDel.addEventListener('click', () => { st.underlay = null; st.display.showNetwork = true; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
     }
 
     // Selected inspector live updates

@@ -1212,6 +1212,7 @@
         if (!u) return;
         u.pipVisible = false;
         schedulePipRender();
+        if (root.WL.Main && root.WL.Main.ctxApi && S().activeTab === 'network') root.WL.Main.ctxApi.renderActiveTab();
       });
     }
     if (pipRestoreBtn) {
@@ -1222,6 +1223,7 @@
         if (!u) return;
         u.pipVisible = true;
         schedulePipRender();
+        if (root.WL.Main && root.WL.Main.ctxApi && S().activeTab === 'network') root.WL.Main.ctxApi.renderActiveTab();
       });
     }
 

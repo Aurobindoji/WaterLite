@@ -525,6 +525,7 @@
     const multiLinks = st.multiSelectedLinks || new Set();
     const linkLblCells = new Set();
 
+    if (st.display.showNetwork !== false) {
     if (denseNet) {
       const byCol = new Map();
       const selBatch = [];
@@ -782,6 +783,7 @@
         c.fillText(lblTxt, lx, ly);
       }
     }
+    } // end showNetwork !== false
 
     // 7. Spot Levels (GL)
     const spots = net.spots || [];

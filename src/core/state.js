@@ -242,7 +242,8 @@
       offlineOnly: false,
       showArrows: true,
       showLabels: true,
-      showContours: false
+      showContours: false,
+      showNetwork: true
     },
 
     // Undo / Redo & dirty flags
@@ -307,6 +308,7 @@
     }
     store.problems = [];
     store.georefAlign = null;
+    if (store.display) store.display.showNetwork = true;
     clearSelection();
   }
 
