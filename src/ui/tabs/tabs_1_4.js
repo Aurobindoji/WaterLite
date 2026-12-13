@@ -133,13 +133,52 @@
       if (st.selected.kind === 'node') {
         const nd = (net.nodes || []).find((n) => n.id === st.selected.id);
         if (nd) {
+          if (!isSewer && (nd.type === 'tank' || nd.type === 'reservoir')) {
+            const gGl = Number.isFinite(Number(nd.groundGl))
+              ? Number(nd.groundGl)
+              : (nd.type === 'tank' ? Number(((nd.elevation ?? 118) - (nd.stagingM ?? 18)).toFixed(2)) : Number(nd.elevation ?? 100));
+            const stg = Number.isFinite(Number(nd.stagingM)) ? Number(nd.stagingM) : 18;
+            const cap = Number.isFinite(Number(nd.ohtCapKl)) ? Number(nd.ohtCapKl) : 500;
+            const exTw = Number.isFinite(Number(nd.existingTw)) ? Number(nd.existingTw) : 0;
+            const isEx = nd.isExisting === true || (!nd.isSuggested && /^existing/i.test(nd.label || ''));
+            selHtml = `<div class="grid-3">
+              <label class="field"><span>Label</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
+              <label class="field"><span>Ground GL (m)</span><input id="selOhtGl" type="number" step="0.1" value="${gGl}" /></label>
+              <label class="field"><span>${isHi ? 'स्थिति' : 'Status'}</span><select id="selOhtStatus"><option value="existing" ${isEx ? 'selected' : ''}>${isHi ? 'मौजूदा (Existing)' : 'Existing'}</option><option value="proposed" ${!isEx ? 'selected' : ''}>${isHi ? 'प्रस्तावित (Proposed)' : 'Proposed'}</option></select></label>
+            </div>
+            <div class="grid-3" style="margin-top:4px">
+              <label class="field"><span>${isHi ? 'क्षमता (KL)' : 'Capacity (KL)'}</span><input id="selOhtCap" type="number" step="50" min="50" value="${cap}" /></label>
+              <label class="field"><span>${isHi ? 'स्टेजिंग (m)' : 'Staging (m)'}</span><input id="selOhtStg" type="number" step="0.5" min="6" max="35" value="${stg}" /></label>
+              <label class="field"><span>${isHi ? 'मौजूदा TW' : 'Existing TW'}</span><input id="selOhtExTw" type="number" step="1" min="0" value="${exTw}" /></label>
+            </div>
+            <div style="font-size:10px;color:var(--text-dim);margin-top:3px">${isHi ? '💡 मौजूदा (Existing) चुनने पर ज़ोनिंग इस टंकी का कमांड एरिया इसकी क्षमता (≤ 3× KL) के अनुसार सीमित रखेगी।' : '💡 Marking as Existing caps its OZ command area to its capacity (≤ 3× KL) during Zoning.'}</div>
+            <div class="field-row" style="margin-top:4px">
+              <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'टंकी हटाएँ (Del)' : 'Delete Tank (Del)'}</button>
+            </div>`;
+          } else {
+            selHtml = `<div class="grid-3">
+              <label class="field"><span>Label</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
+              <label class="field"><span>GL (m)</span><input id="selNGl" type="number" step="0.1" value="${nd.elevation ?? 100}" /></label>
+              <label class="field"><span>${isSewer ? 'IL (m)' : 'Demand (L/s)'}</span><input id="selNVal" type="number" step="0.1" value="${isSewer ? (nd.il ?? (nd.elevation - 1)) : (nd.demand ?? 0)}" /></label>
+            </div>
+            <div class="field-row" style="margin-top:4px">
+              <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'नोड हटाएँ (Del)' : 'Delete Node (Del)'}</button>
+            </div>`;
+          }
+        }
+      } else if (st.selected.kind === 'tubewell') {
+        const tw = (net.tubewells || []).find((t) => t.id === st.selected.id);
+        if (tw) {
+          const rm = (net.risingMains || []).find((r) => r.twId === tw.id);
           selHtml = `<div class="grid-3">
-            <label class="field"><span>Label</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
-            <label class="field"><span>GL (m)</span><input id="selNGl" type="number" step="0.1" value="${nd.elevation ?? 100}" /></label>
-            <label class="field"><span>${isSewer ? 'IL (m)' : 'Demand (L/s)'}</span><input id="selNVal" type="number" step="0.1" value="${isSewer ? (nd.il ?? (nd.elevation - 1)) : (nd.demand ?? 0)}" /></label>
+            <label class="field"><span>TW Label</span><input id="selTwLabel" type="text" value="${esc(tw.label)}" /></label>
+            <label class="field"><span>${isHi ? 'डिस्चार्ज (LPM)' : 'Discharge (LPM)'}</span><input id="selTwLpm" type="number" step="100" min="300" value="${tw.dischargeLpm ?? 1500}" /></label>
+            <label class="field"><span>GL (m)</span><input id="selTwGl" type="number" step="0.1" value="${tw.gl ?? 100}" /></label>
           </div>
+          ${rm ? `<div style="font-size:10.5px;color:var(--text-muted);margin-top:4px">⛽ <b>${tw.isCampusTw ? (isHi ? 'ESR कैंपस TW' : 'ESR Campus TW') : `${tw.distFromEsrM || rm.lengthM}m ${isHi ? 'दूर' : 'away'}`}</b> • RM: <b>Ø${rm.diameterMm}mm ${esc(rm.material)}</b> (${rm.lengthM}m) • TDH ${rm.tdhM}m • ${rm.pumpKw} kW • Surge ${rm.maxPressureHeadM}m</div>` : ''}
+          <div style="font-size:10px;color:var(--text-dim);margin-top:2px">${isHi ? '💡 नक्शे पर TW आइकन को ड्रैग कर कहीं भी खिसकाएँ — राइज़िंग मेन अपने-आप अपडेट होगी।' : '💡 Drag the TW marker on map to relocate — Rising Main updates automatically.'}</div>
           <div class="field-row" style="margin-top:4px">
-            <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'नोड हटाएँ (Del)' : 'Delete Node (Del)'}</button>
+            <button id="selTwDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'Tubewell हटाएँ' : 'Delete Tubewell'}</button>
           </div>`;
         }
       } else if (st.selected.kind === 'link') {
@@ -369,6 +408,50 @@
         wireSel('#selNLabel', (v) => { nd.label = v; });
         wireSel('#selNGl', (v) => { nd.elevation = Number(v); });
         wireSel('#selNVal', (v) => { if (isSewer) nd.il = Number(v); else nd.demand = Number(v); });
+        const syncOhtElev = () => {
+          const g = Number.isFinite(Number(nd.groundGl)) ? Number(nd.groundGl) : 100;
+          const s = Number.isFinite(Number(nd.stagingM)) ? Number(nd.stagingM) : 18;
+          if (nd.type === 'tank') nd.elevation = Number((g + s).toFixed(2));
+          else if (nd.type === 'reservoir') { nd.elevation = g; nd.head = Number((g + s + 3.5).toFixed(2)); }
+        };
+        wireSel('#selOhtGl', (v) => { nd.groundGl = Number(v); syncOhtElev(); });
+        wireSel('#selOhtStg', (v) => { nd.stagingM = Math.max(6, Number(v) || 18); syncOhtElev(); });
+        wireSel('#selOhtCap', (v) => {
+          const cap = Math.max(50, Number(v) || 500);
+          nd.ohtCapKl = cap;
+          nd.diameter = Number(Math.sqrt((cap / 4.5) * 4 / Math.PI).toFixed(2));
+        });
+        wireSel('#selOhtExTw', (v) => { nd.existingTw = Math.max(0, Math.round(Number(v) || 0)); });
+        wireSel('#selOhtStatus', (v) => {
+          nd.isExisting = (v === 'existing');
+          nd.isSuggested = (v !== 'existing');
+        });
+      }
+    } else if (st.selected && st.selected.kind === 'tubewell') {
+      const tw = (net.tubewells || []).find((t) => t.id === st.selected.id);
+      if (tw) {
+        const refreshTw = () => {
+          if (root.WL.WaterZoning && root.WL.WaterZoning.updateTubewellRisingMain) {
+            root.WL.WaterZoning.updateTubewellRisingMain(net, tw);
+          }
+          ctxApi.renderCanvasAndDrawer();
+          renderTabNetwork(host, ctxApi);
+        };
+        const twLbl = host.querySelector('#selTwLabel');
+        if (twLbl) twLbl.addEventListener('change', () => { tw.label = twLbl.value; refreshTw(); });
+        const twLpm = host.querySelector('#selTwLpm');
+        if (twLpm) twLpm.addEventListener('change', () => { tw.dischargeLpm = Math.max(300, Number(twLpm.value) || 1500); refreshTw(); });
+        const twGl = host.querySelector('#selTwGl');
+        if (twGl) twGl.addEventListener('change', () => { tw.gl = Number(twGl.value); refreshTw(); });
+        const twDel = host.querySelector('#selTwDel');
+        if (twDel) twDel.addEventListener('click', () => {
+          root.WL.State.snapshotNetwork();
+          net.tubewells = (net.tubewells || []).filter((x) => x.id !== tw.id);
+          net.risingMains = (net.risingMains || []).filter((r) => r.twId !== tw.id);
+          st.selected = null;
+          root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+          root.WL.UI.toast(isHi ? `Tubewell ${tw.label} हटाया गया` : `Deleted Tubewell ${tw.label}`);
+        });
       }
     } else if (st.selected && st.selected.kind === 'link') {
       const lk = (net.links || []).find((l) => l.id === st.selected.id);
@@ -850,7 +933,7 @@
       <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${z.color};margin-right:4px"></span><b>${z.zoneId}</b></td>
       <td>${z.pop.toLocaleString()}</td>
       <td>${z.demandMld}</td>
-      <td><b>${z.ohtKl} KL</b> @${z.stagingM}m</td>
+      <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ' <span class="badge ok">Ex</span>' : ''} @${z.stagingM}m</td>
       <td>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</td>
       <td>${z.workingTw}+${z.standbyTw}</td>
       <td>${z.dmas.length} DMA</td>
@@ -886,6 +969,7 @@
           <label class="field"><span>Fill Hours</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
           <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="80" value="${cr.targetZones}"/></label>
           <label class="field${isElevMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : 'ΔGL Warn (m)'}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
+          <label class="field"><span>${isHi ? 'TW दूरी (m)' : 'TW Dist (m)'}</span><input id="t4TwDist" type="number" min="30" max="1500" step="10" value="${cr.twSpacingM ?? 200}" title="${isHi ? '1 TW सदैव ESR कैंपस में रहेगा; बाकी नए TW इस दूरी (डिफ़ॉल्ट 200m) पर लगेंगे' : 'TW #1 stays in ESR campus; remaining new TWs placed at this spacing (default 200m)'}"/></label>
           <label class="field adv-only"><span>Gap Warn (m)</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
         </div>
         <div class="field-row" style="margin-top:4px;flex-wrap:wrap">
@@ -915,7 +999,11 @@
           <button id="t4MergeBtn" class="btn-tiny">🔗 ${isHi ? 'मर्ज करें' : 'Merge'}</button>
         </div>` : ''}
         <div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">✂️ ${isHi ? 'टिप: लैसो टूल से किसी भी गली को चुनकर दूसरे ज़ोन में भेजने पर सीमा तुरंत अपडेट होगी।' : 'Tip: Lasso any street on map to reassign it to another zone with instant boundary rebuild.'}</div>
-        ${plan.suggestedOhts.length ? `<div class="field-row"><button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT नक्शे पर लगाएँ` : `Place ${plan.suggestedOhts.length} Suggested OHTs on Map`}</button></div>` : ''}
+        <div class="field-row" style="margin-top:6px;flex-wrap:wrap">
+          ${plan.suggestedOhts.length ? `<button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT लगाएँ` : `Place ${plan.suggestedOhts.length} Proposed OHTs`}</button>` : ''}
+          <button id="t4PlaceTws" class="btn-sm" title="${isHi ? 'हर ज़ोन में 1 TW ESR कैंपस के अंदर व बाकी नए TW निर्धारित दूरी (डिफ़ॉल्ट 200m) पर राइज़िंग मेन सहित लगाएँ' : 'Place TW #1 inside each ESR campus & remaining new TWs at configured spacing (default 200m) with road-routed Rising Mains'}">⛽ ${isHi ? `नए TW व राइज़िंग मेन लगाएँ (1 कैंपस + ${cr.twSpacingM ?? 200}m)` : `Place New TWs & Rising Mains (1 Campus + ${cr.twSpacingM ?? 200}m)`}</button>
+        </div>
+        ${(st.network.tubewells && st.network.tubewells.length) ? `<div style="font-size:10.5px;color:var(--accent-hi,var(--accent));margin-top:4px">⛽ ${st.network.tubewells.length} Tubewells • ${(st.network.risingMains || []).length} Rising Mains (${Math.round((st.network.risingMains || []).reduce((a, r) => a + (Number(r.lengthM) || 0), 0))} m) — ${isHi ? 'नक्शे पर ड्रैग कर लोकेशन बदलें' : 'drag on map to relocate'}</div>` : ''}
       </div>` : ''}`;
 
     const togCnt = host.querySelector('#t4ToggleContours');
@@ -950,6 +1038,7 @@
     host.querySelector('#t4Fill').addEventListener('change', (e) => { cr.ohtFillHours = e.target.value; });
     host.querySelector('#t4Targ').addEventListener('change', (e) => { cr.targetZones = Number(e.target.value); });
     const mg = host.querySelector('#t4MaxGl'); if (mg) mg.addEventListener('change', (e) => { cr.maxElevSpreadM = Number(e.target.value); renderTabZoning(host, ctxApi); });
+    const twd = host.querySelector('#t4TwDist'); if (twd) twd.addEventListener('change', (e) => { cr.twSpacingM = Math.max(30, Number(e.target.value) || 200); renderTabZoning(host, ctxApi); });
     const gp = host.querySelector('#t4GapM'); if (gp) gp.addEventListener('change', (e) => { cr.gapWarnM = Number(e.target.value); });
     host.querySelector('#t4DrawBarrier').addEventListener('click', () => {
       st.tool = st.tool === 'barrier' ? 'select' : 'barrier';
@@ -1071,6 +1160,19 @@
       root.WL.UI.toast(isHi
         ? `${plan.suggestedOhts.length} प्रस्तावित OHT लगाए गए${isoCnt ? ` व ${isoCnt} ज़ोन-सीमा वॉल्व बंद कर प्रेशर ज़ोन पृथक किए गए!` : '!'}`
         : `Placed ${plan.suggestedOhts.length} suggested OHTs${isoCnt ? ` & isolated zones (${isoCnt} OZ boundary valves closed)` : ''}!`);
+    });
+    const pt = host.querySelector('#t4PlaceTws');
+    if (pt) pt.addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      if (plan.suggestedOhts && plan.suggestedOhts.length && !(st.network.nodes || []).some((n) => n.isSuggested)) {
+        root.WL.WaterZoning.applyZoningToNetwork(st.network, plan, true);
+      }
+      const r = root.WL.WaterZoning.placeTubewellsAndRisingMains(st.network, plan, { twSpacingM: cr.twSpacingM ?? 200 });
+      if (!r || !r.ok) { root.WL.UI.toast((r && r.error) || 'Failed to place tubewells'); return; }
+      ctxApi.fullRefresh(false);
+      root.WL.UI.toast(isHi
+        ? `⛽ ${r.placedTw} नए Tubewell लगे (${r.campusTw} ESR कैंपस + ${r.remoteTw} दूरस्थ) • कुल राइज़िंग मेन: ${r.totalRmLengthM} m`
+        : `⛽ Placed ${r.placedTw} new Tubewells (${r.campusTw} in ESR campus + ${r.remoteTw} remote) • Total Rising Main: ${r.totalRmLengthM} m`);
     });
     host.querySelectorAll('[data-zmx]').forEach((tr) => tr.addEventListener('click', () => {
       const zx = Number(tr.getAttribute('data-zmx')), zy = Number(tr.getAttribute('data-zmy'));

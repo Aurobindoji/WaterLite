@@ -833,6 +833,79 @@
       c.font = 'bold 10px Consolas';
       c.fillText(`GL ${Number(sp.gl).toFixed(2)}`, p.x + 7, p.y + 3);
     }
+
+    // 8. Rising Mains (TW -> ESR) & New Tubewells (Campus + Remote 200m+)
+    const rMains = net.risingMains || [];
+    if (rMains.length) {
+      c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      for (let i = 0; i < rMains.length; i++) {
+        const rm = rMains[i];
+        const pts = rm.points || [];
+        if (pts.length < 2) continue;
+        c.beginPath();
+        for (let k = 0; k < pts.length; k++) {
+          const s = w2s(pts[k].x, pts[k].y);
+          if (k === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+        }
+        c.strokeStyle = isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+        c.lineWidth = 4.6;
+        c.setLineDash([]);
+        c.stroke();
+        c.strokeStyle = '#a855f7';
+        c.lineWidth = 2.6;
+        c.setLineDash([8, 4]);
+        c.stroke();
+        c.setLineDash([]);
+
+        if (st.display.showLabels && (st.view.zoom || 1) >= 0.35 && rm.lengthM >= 30) {
+          const midPt = pts[Math.floor(pts.length / 2)];
+          const sm = w2s(midPt.x, midPt.y);
+          const rLbl = `RM Ø${rm.diameterMm} ${rm.material} (${rm.lengthM}m)`;
+          c.font = 'bold 9.5px Consolas, monospace';
+          c.strokeStyle = isDark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
+          c.lineWidth = 3;
+          c.strokeText(rLbl, sm.x + 5, sm.y - 5);
+          c.fillStyle = isDark ? '#d8b4fe' : '#7e22ce';
+          c.fillText(rLbl, sm.x + 5, sm.y - 5);
+        }
+      }
+      c.restore();
+    }
+
+    const tws = net.tubewells || [];
+    if (tws.length) {
+      c.save();
+      for (let i = 0; i < tws.length; i++) {
+        const tw = tws[i];
+        const p = w2s(tw.x, tw.y);
+        const isSel = st.selected && st.selected.kind === 'tubewell' && st.selected.id === tw.id;
+        const fillCol = tw.isCampusTw ? '#0284c7' : (tw.role === 'standby' ? '#6366f1' : '#9333ea');
+        if (isSel) {
+          c.beginPath(); c.arc(p.x, p.y, 11.5, 0, Math.PI * 2);
+          c.strokeStyle = '#facc15'; c.lineWidth = 2.8; c.stroke();
+        }
+        c.beginPath(); c.arc(p.x, p.y, 7.5, 0, Math.PI * 2);
+        c.fillStyle = fillCol; c.fill();
+        c.strokeStyle = '#ffffff'; c.lineWidth = 1.8; c.stroke();
+        c.fillStyle = '#ffffff';
+        c.font = 'bold 8.5px Segoe UI, sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('TW', p.x, p.y + 0.5);
+        if (st.display.showLabels) {
+          const tLbl = tw.isCampusTw ? tw.label : `${tw.label} (${tw.distFromEsrM || 200}m)`;
+          c.textAlign = 'left'; c.textBaseline = 'middle';
+          c.font = 'bold 10px Segoe UI, sans-serif';
+          c.strokeStyle = isDark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)';
+          c.lineWidth = 3;
+          c.strokeText(tLbl, p.x + 10, p.y);
+          c.fillStyle = isDark ? '#e9d5ff' : '#581c87';
+          c.fillText(tLbl, p.x + 10, p.y);
+        }
+      }
+      c.restore();
+    }
   }
 
   /**

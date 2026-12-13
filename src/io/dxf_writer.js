@@ -116,7 +116,8 @@
       ['WL_NODES', [3, 'CONTINUOUS']], ['WL_SOURCES', [5, 'CONTINUOUS']], ['WL_VALVES', [6, 'CONTINUOUS']],
       ['WL_LABELS', [7, 'CONTINUOUS']], ['WL_ZONES', [4, 'CONTINUOUS']], ['WL_OZ_BOUNDARY', [4, 'CONTINUOUS']],
       ['WL_DMA_BOUNDARY', [3, 'DASHED']], ['WL_ZONE_LABELS', [2, 'CONTINUOUS']], ['WL_ZONE_VALVES', [1, 'CONTINUOUS']],
-      ['WL_BARRIERS', [1, 'CONTINUOUS']], ['WL_LEADERS', [8, 'CONTINUOUS']]
+      ['WL_BARRIERS', [1, 'CONTINUOUS']], ['WL_LEADERS', [8, 'CONTINUOUS']],
+      ['WL_TUBEWELLS', [6, 'CONTINUOUS']], ['WL_RISING_MAIN', [6, 'DASHED']]
     ]);
     links.forEach((l) => {
       if (l.type === 'pipe') {
@@ -193,6 +194,25 @@
         dxfCircle(out, 'WL_SOURCES', nx, ny, 3.2, 5);
         dxfText(out, 'WL_SOURCES', nx + 6.5, ny + 2, 3.2, `${n.label} (${n.ohtCapKl ? n.ohtCapKl + ' KL' : n.type.toUpperCase()})`, 0, 5);
       }
+    });
+
+    // 2B. Tubewells & Rising Mains (WL_TUBEWELLS / WL_RISING_MAIN)
+    (network.risingMains || []).forEach((rm) => {
+      const pts = rm.points || [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
+        dxfLine(out, 'WL_RISING_MAIN', p1.x, p1.y, p2.x, p2.y, 6);
+      }
+      if (pts.length >= 2) {
+        const mp = toXY(pts[Math.floor(pts.length / 2)].x, pts[Math.floor(pts.length / 2)].y);
+        dxfText(out, 'WL_RISING_MAIN', mp.x + 2, mp.y + 2, 2.2, `RM D${rm.diameterMm || 200} ${rm.material || 'DI'} (${rm.lengthM || 0}m)`, 0, 6);
+      }
+    });
+    (network.tubewells || []).forEach((tw) => {
+      const tp = toXY(tw.x, tw.y);
+      dxfCircle(out, 'WL_TUBEWELLS', tp.x, tp.y, 3.8, 6);
+      dxfCircle(out, 'WL_TUBEWELLS', tp.x, tp.y, 1.8, 6);
+      dxfText(out, 'WL_TUBEWELLS', tp.x + 4.5, tp.y + 1.5, 2.5, `${tw.label} (${tw.dischargeLpm || 1500} LPM)`, 0, 6);
     });
 
     // 3. Auto-Generated OZ / DMA / Sewer Sub-Zone Boundaries, Labels & Closed Boundary Valves

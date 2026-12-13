@@ -824,10 +824,23 @@
     // Greedy PRV suggestions if enabled
     const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, res, { maxPressureM: maxP, minPressureM: minP }) : [];
 
-    // Rising Main + Surge calculation for daily average pumping flow (16 hr pumping)
+    // Rising Main + Surge calculation: use actual placed Rising Mains if present, else daily avg pumping (16 hr)
     const srcCnt = Math.max(1, (network.nodes || []).filter((n) => n.type !== 'junction').length);
     const pumpLpsPerOht = Math.max(10, (avgBaseLps * (24 / 16)) / srcCnt);
-    const risingMain = designRisingMainAndSurge(pumpLpsPerOht, 650, 28);
+    const placedRms = Array.isArray(network.risingMains) ? network.risingMains : [];
+    let risingMain;
+    if (placedRms.length > 0) {
+      const govRm = placedRms.slice().sort((a, b) => num(b.lengthM, 0) - num(a.lengthM, 0))[0];
+      const rmQ = Math.max(15, num(govRm.qLps, 25));
+      const rmLen = Math.max(50, num(govRm.lengthM, 200));
+      const rmHead = Math.max(18, num(govRm.tdhM, 34) - 4);
+      risingMain = designRisingMainAndSurge(rmQ, rmLen, rmHead);
+      risingMain.placedCount = placedRms.length;
+      risingMain.totalPlacedLengthM = Math.round(placedRms.reduce((s, r) => s + num(r.lengthM, 0), 0));
+      risingMain.governingLabel = govRm.label || govRm.id;
+    } else {
+      risingMain = designRisingMainAndSurge(pumpLpsPerOht, 650, 28);
+    }
 
     // Final Network-Wide Surge & Water Hammer Report (attaches p.surge & upgrades pressureClass on all active pipes)
     const surgeReport = analyzeNetworkSurge(network, res, {

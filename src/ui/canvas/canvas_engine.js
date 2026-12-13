@@ -23,7 +23,7 @@
   let pipRafId = 0, lastPipTitle = '', lastPipMode = '', lastPipFoot = '';
   let sceneCanvas = null, sceneCtx = null;
 
-  let isPanning = false, dragNode = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
+  let isPanning = false, dragNode = null, dragTubewell = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
   let isFreehandLasso = false, lastFreehandScr = { x: 0, y: 0 };
   let georefDrag = null; // { mode: 'move'|'rot'|'tl'|...|'pin', pinIdx, startWorld, initAl, startAng, startDist }
   let gaBarEl, gaLatLngIn, gaStatusEl, gaPinBtn, gaUndoPinBtn, gaRedoPinBtn, gaLockScaleChk, gaKeepLenChk;
@@ -137,6 +137,7 @@
       (net.zonePolys || []).forEach((z) => (z.points || []).forEach((p) => pts.push(p)));
       (net.barriers || []).forEach((b) => (b.points || []).forEach((p) => pts.push(p)));
       (net.spots || []).forEach((s) => pts.push({ x: s.x, y: s.y }));
+      (net.tubewells || []).forEach((t) => pts.push({ x: t.x, y: t.y }));
     }
     Vp().fitPoints(pts, stageEl.clientWidth || 800, stageEl.clientHeight || 500);
     updateCoordsReadout();
@@ -705,6 +706,17 @@
       const sp = spots[i];
       const d = Math.hypot(sp.x - wx, sp.y - wy);
       if (d <= bestD) { bestD = d; best = sp; }
+    }
+    return best;
+  }
+
+  function hitTestTubewell(net, wx, wy, tolWorld) {
+    const tws = (net && net.tubewells) || [];
+    let best = null, bestD = tolWorld * 1.25;
+    for (let i = 0; i < tws.length; i++) {
+      const tw = tws[i];
+      const d = Math.hypot(tw.x - wx, tw.y - wy);
+      if (d <= bestD) { bestD = d; best = tw; }
     }
     return best;
   }
@@ -1452,16 +1464,21 @@
       root.WL.State.snapshotNetwork();
       const idx = net.nodes.filter((n) => n.type !== 'junction').length + 1;
       const localGl = estimateLocalGL(net, wx, wy, 100);
-      net.nodes.push({
+      const newSrc = {
         id: `SRC_${Date.now()}`, type: isSewer ? 'reservoir' : 'tank',
-        label: isSewer ? `STP-${idx}` : `OHT-${idx}`,
+        label: isSewer ? `STP-${idx}` : `Existing OHT-${idx}`,
         x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)),
-        elevation: isSewer ? Number((localGl - 4).toFixed(2)) : Number((localGl + 16).toFixed(2)),
-        head: isSewer ? Number((localGl - 6).toFixed(2)) : Number((localGl + 20).toFixed(2)),
+        groundGl: Number(localGl.toFixed(2)),
+        elevation: isSewer ? Number((localGl - 4).toFixed(2)) : Number((localGl + 18).toFixed(2)),
+        head: isSewer ? Number((localGl - 6).toFixed(2)) : Number((localGl + 21.5).toFixed(2)),
         il: isSewer ? Number((localGl - 6).toFixed(2)) : undefined,
-        initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 14, demand: 0, ohtCapKl: 600, stagingM: 18
-      });
+        initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 13.5, demand: 0,
+        ohtCapKl: 500, stagingM: 18, isExisting: !isSewer, existingTw: 0
+      };
+      net.nodes.push(newSrc);
+      st.selected = { kind: 'node', id: newSrc.id };
       root.WL.State.bus.emit('network:changed', { reason: 'add_source' });
+      root.WL.State.bus.emit('selection:changed', st.selected);
     } else if (st.tool === 'spot') {
       root.WL.State.snapshotNetwork();
       const gl = estimateLocalGL(net, wx, wy, 100);
@@ -1538,7 +1555,15 @@
         root.WL.State.bus.emit('network:changed', { reason: 'split' });
       }
     } else if (st.tool === 'delete') {
-      if (hitSpot) {
+      const hitTwDel = hitTestTubewell(net, wx, wy, tol);
+      if (hitTwDel) {
+        root.WL.State.snapshotNetwork();
+        net.tubewells = (net.tubewells || []).filter((t) => t.id !== hitTwDel.id);
+        net.risingMains = (net.risingMains || []).filter((r) => r.twId !== hitTwDel.id);
+        if (st.selected && st.selected.kind === 'tubewell' && st.selected.id === hitTwDel.id) st.selected = null;
+        root.WL.UI.toast(`Deleted Tubewell ${hitTwDel.label}`);
+        root.WL.State.bus.emit('network:changed', { reason: 'delete' });
+      } else if (hitSpot) {
         root.WL.State.snapshotNetwork();
         net.spots = (net.spots || []).filter((s) => s.id !== hitSpot.id);
         if (st.selected && st.selected.kind === 'spot' && st.selected.id === hitSpot.id) st.selected = null;
@@ -1934,6 +1959,15 @@
         ensureSpatialIndex(net);
         const z = Math.max(Vp().MIN_ZOOM, S().view.zoom || 1);
         const tol = 14 / z;
+        const hitTw = hitTestTubewell(net, w.x, w.y, tol);
+        if (hitTw) {
+          S().selected = { kind: 'tubewell', id: hitTw.id };
+          root.WL.State.bus.emit('selection:changed', S().selected);
+          root.WL.State.snapshotNetwork();
+          dragTubewell = hitTw;
+          render();
+          return;
+        }
         const hitSpot = hitTestSpot(net, w.x, w.y, tol);
         const hitN = spatialIdx.hitTestNode(w.x, w.y, tol);
         if (hitSpot && (!hitN || Sp().dist2D(hitSpot.x, hitSpot.y, w.x, w.y) <= Sp().dist2D(hitN.x, hitN.y, w.x, w.y) + 4 / z)) {
@@ -2075,6 +2109,17 @@
         return;
       }
 
+      if (dragTubewell) {
+        dragTubewell.x = Number(w.x.toFixed(1));
+        dragTubewell.y = Number(w.y.toFixed(1));
+        const rm = (S().network && S().network.risingMains || []).find((r) => r.twId === dragTubewell.id);
+        if (rm && Array.isArray(rm.points) && rm.points.length >= 2) {
+          rm.points[0] = { x: dragTubewell.x, y: dragTubewell.y };
+        }
+        scheduleRender(true);
+        return;
+      }
+
       if (dragNode) {
         const oldX = dragNode.x, oldY = dragNode.y;
         const nx = Number(w.x.toFixed(1));
@@ -2144,6 +2189,16 @@
         if (S().tool === 'lasso' && S().pendingPts && S().pendingPts.length >= 6) {
           finishPendingShape();
         }
+      }
+      if (dragTubewell) {
+        const movedTw = dragTubewell;
+        dragTubewell = null;
+        if (root.WL.WaterZoning && root.WL.WaterZoning.updateTubewellRisingMain) {
+          root.WL.WaterZoning.updateTubewellRisingMain(S().network, movedTw);
+        }
+        markSpatialDirty();
+        root.WL.State.bus.emit('network:changed', { reason: 'move' });
+        root.WL.State.bus.emit('selection:changed', S().selected);
       }
       if (dragNode) {
         dragNode = null;

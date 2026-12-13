@@ -102,6 +102,7 @@
       maxStagingM: 25,
       ohtCapacityRoundKl: 50,
       ohtMarginPct: 10,
+      twSpacingM: 200,
       mainOutMinHeadM: 0,
       considerSurge: true,
       valveCloseSec: 5,
@@ -349,6 +350,8 @@
     net.barriers = net.barriers || [];
     net.crossings = net.crossings || [];
     net.zonePolys = net.zonePolys || [];
+    net.tubewells = net.tubewells || [];
+    net.risingMains = net.risingMains || [];
     net.settings = net.settings || { minPressure: 17, maxPressure: 35, maxVelocity: 3.0, minVelocity: 0.3 };
     return net;
   }

@@ -136,6 +136,32 @@
       rec.lengthM += len;
     });
 
+    // Include actual placed Tubewell Rising Mains (DI) in Pipe BOQ when present on map!
+    ((network && network.risingMains) || []).forEach((rm) => {
+      const d = snapDia(Math.max(150, Math.round(num(rm.diameterMm, 200))));
+      const len = Math.max(1, num(rm.lengthM, 0));
+      if (len <= 0) return;
+      const mat = rm.material && /K-?9/i.test(rm.material) ? 'DI K-9' : 'DI K-7';
+      const k = `${d}|DI`;
+      totalPipeM += len;
+      diPipeLenM += len;
+      usedDias.add(d);
+      const odM = d / 1000;
+      const trW = Math.max(0.60, odM + 0.40);
+      const trD = 1.00 + odM;
+      excavM3Exact += len * trW * trD;
+      roadAreaTotalSqm += len * trW;
+      if (!pipeMap.has(k)) {
+        pipeMap.set(k, {
+          dia: d, mat, shortMat: 'DI', isHdpe: false, count: 0, lengthM: 0,
+          supplyRate: supplyRates[d], layingRate: layingRates[d], rate: supplyRates[d] + layingRates[d]
+        });
+      }
+      const rec = pipeMap.get(k);
+      rec.count++;
+      rec.lengthM += len;
+    });
+
     const pipeRows = Array.from(pipeMap.values()).sort((a, b) => a.dia - b.dia).map((r) => {
       const len = r1(r.lengthM);
       const supplyAmt = Math.round(len * r.supplyRate);

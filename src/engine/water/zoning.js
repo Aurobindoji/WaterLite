@@ -577,13 +577,14 @@
         }
       }
 
-      // Strict CPHEEO Table 2.7 Auto-Split Pass: Guarantee EVERY auto-zone has pop <= 50,000 AND HSC <= 10,000!
+      // Strict Auto-Split Pass: Guarantee EVERY auto-zone obeys <= maxOzPop AND Existing ESR capacity cap (<= ~3x ESR KL)!
       if (userForcedK <= 0) {
         let splitsDone = 0;
         const maxSplits = 60;
         while (splitsDone < maxSplits) {
           const pieceZoneJuncs = new Map();
           const pieceZonePop = new Map();
+          const pieceZoneMld = new Map();
           for (let k = 0; k < piece.junctions.length; k++) {
             const j = piece.junctions[k];
             const zId = nodeZone.get(j.id);
@@ -592,21 +593,79 @@
             if (!arr) { arr = []; pieceZoneJuncs.set(zId, arr); }
             arr.push(j);
             pieceZonePop.set(zId, (pieceZonePop.get(zId) || 0) + (nodePop.get(j.id) || 0));
+            pieceZoneMld.set(zId, (pieceZoneMld.get(zId) || 0) + (nodeMld.get(j.id) || 0));
           }
-          // Find the most oversized zone in this piece
-          let worstZ = null, worstPop = maxOzPop;
-          pieceZonePop.forEach((pVal, zId) => {
-            const arr = pieceZoneJuncs.get(zId);
-            if (pVal > worstPop + 0.5 && arr && arr.length >= 2) {
-              worstPop = pVal; worstZ = zId;
+          // 1) Check Existing ESR capacity overload first (CPHEEO Sec. 12.11.2: cap Existing ESR command to its optimum serving MLD!)
+          let worstZ = null, capSplitMode = false, capMaxMld = Infinity;
+          let worstRatio = 1.05;
+          pieceZoneJuncs.forEach((arr, zId) => {
+            if (!arr || arr.length < 2) return;
+            const zSrcs = piece.sources.filter((s) => nodeZone.get(s.id) === zId && s.isExisting === true && num(s.ohtCapKl, 0) > 0);
+            if (!zSrcs.length) return;
+            const existKl = zSrcs.reduce((acc, s) => acc + num(s.ohtCapKl, 0), 0);
+            const maxMld = (existKl / Math.max(0.33, storageShare)) / 1000;
+            const curMld = pieceZoneMld.get(zId) || 0;
+            const ratio = maxMld > 0 ? curMld / maxMld : 0;
+            if (ratio > worstRatio) {
+              worstRatio = ratio;
+              worstZ = zId;
+              capSplitMode = true;
+              capMaxMld = maxMld;
             }
           });
+          // 2) Otherwise find the most population-oversized zone (> maxOzPop)
+          if (!worstZ) {
+            let worstPop = maxOzPop;
+            pieceZonePop.forEach((pVal, zId) => {
+              const arr = pieceZoneJuncs.get(zId);
+              if (pVal > worstPop + 0.5 && arr && arr.length >= 2) {
+                worstPop = pVal; worstZ = zId;
+              }
+            });
+          }
           if (!worstZ) break;
 
           const zJuncs = pieceZoneJuncs.get(worstZ);
           const zSrcs = piece.sources.filter((s) => nodeZone.get(s.id) === worstZ);
           const subAllowed = new Set(zJuncs.map((j) => j.id));
           zSrcs.forEach((s) => subAllowed.add(s.id));
+
+          // Existing ESR Capacity-Bounded Split: keep nearest Dijkstra junctions up to capMaxMld in Existing ESR zone,
+          // and split outer overflow junctions cleanly into a new Proposed ESR zone!
+          if (capSplitMode && zSrcs.length) {
+            const existSeed = zSrcs.find((s) => s.isExisting === true && num(s.ohtCapKl, 0) > 0) || zSrcs[0];
+            const dFromSrc = runMultiDijkstra([{ node: existSeed, zId: worstZ }], subAllowed);
+            const ordered = zJuncs.slice().sort((a, b) => {
+              const da = dFromSrc.dist.has(a.id) ? dFromSrc.dist.get(a.id) : Spatial.dist2D(existSeed.x, existSeed.y, a.x, a.y) + 1e6;
+              const db = dFromSrc.dist.has(b.id) ? dFromSrc.dist.get(b.id) : Spatial.dist2D(existSeed.x, existSeed.y, b.x, b.y) + 1e6;
+              return da - db;
+            });
+            let accMld = 0, accPop = 0, keepCnt = 0;
+            for (let i = 0; i < ordered.length; i++) {
+              const j = ordered[i];
+              const jm = nodeMld.get(j.id) || 0;
+              const jp = nodePop.get(j.id) || 0;
+              if (keepCnt === 0 || (accMld + jm <= capMaxMld * 1.02 && accPop + jp <= maxOzPop)) {
+                accMld += jm;
+                accPop += jp;
+                keepCnt++;
+              } else {
+                break;
+              }
+            }
+            if (keepCnt >= 1 && keepCnt < ordered.length) {
+              const newZId = allocOzId();
+              if (piece.barrierSeparated) barrierSplitZones.add(newZId);
+              if (elevBandMeta && piece.elevBand >= 0) elevBandByZone.set(newZId, piece.elevBand);
+              for (let i = 0; i < ordered.length; i++) {
+                nodeZone.set(ordered[i].id, i < keepCnt ? worstZ : newZId);
+              }
+              zoneRootNode.set(worstZ, existSeed.id);
+              zoneRootNode.set(newZId, ordered[Math.min(ordered.length - 1, keepCnt + Math.floor((ordered.length - keepCnt) / 2))].id);
+              splitsDone++;
+              continue;
+            }
+          }
 
           // Pick 2 maximally distant seeds inside worstZ (keeping an existing source as seed 1 if present)
           let seedA = zSrcs[0] || zJuncs[0];
@@ -753,22 +812,31 @@
       const siteGl = Number((sumGl / jList.length).toFixed(1));
       const stagingM = Math.max(12, Math.min(maxStg, Math.round(cmdLsl - siteGl)));
 
-      // W-CWR-1 (UPJN & CPHEEO 2.8.1.17 p127): Existing TWs (1200 LPM × 16h = 1.152 MLD) stay on existing structures;
+      const zoneSources = sources.filter((s) => nodeZone.get(s.id) === zId);
+      const explicitExistSrcs = zoneSources.filter((s) => s.isExisting === true && num(s.ohtCapKl, 0) > 0);
+      const isExistingEsr = explicitExistSrcs.length > 0;
+      const existingOhtKl = isExistingEsr ? Math.round(explicitExistSrcs.reduce((acc, s) => acc + num(s.ohtCapKl, 0), 0)) : 0;
+      const existingStagingM = isExistingEsr && num(explicitExistSrcs[0].stagingM, 0) > 0 ? Number(num(explicitExistSrcs[0].stagingM, 0).toFixed(1)) : 0;
+      const requiredOhtKl = ohtKl;
+      const finalOhtKl = isExistingEsr ? existingOhtKl : ohtKl;
+      const finalStagingM = (isExistingEsr && existingStagingM > 0) ? existingStagingM : stagingM;
+
+      // W-CWR-1: Existing TWs (1200 LPM × 16h = 1.152 MLD) stay on existing structures;
       // New TWs @ 1500 LPM × 16h = 1.44 MLD/TW; CWR mandatory ONLY when >3 NEW WORKING TWs fill an ESR (25% of ESR)!
       const existingTwNodes = (network.nodes || []).filter((n) => nodeZone.get(n.id) === zId && n.isExistingTw).length;
-      const existingTw = Math.max(0, Math.round(num(o.existingTwByZone && o.existingTwByZone[zId], existingTwNodes)));
+      const existingTwFromSrc = zoneSources.reduce((acc, s) => acc + Math.max(0, Math.round(num(s.existingTw, 0))), 0);
+      const existingTw = Math.max(0, Math.round(num(o.existingTwByZone && o.existingTwByZone[zId], existingTwNodes + existingTwFromSrc)));
       const existingTwMld = existingTw * 1.152;
       const netRemMld = Math.max(0, zMld - existingTwMld);
       const newWorkingTw = netRemMld > 0 ? Math.max(1, Math.ceil(netRemMld / 1.44)) : 0;
       const workingTw = newWorkingTw + existingTw;
       const standbyTw = computeStandbyTubewells(newWorkingTw, o);
-      const cwrKl = newWorkingTw > 3 ? Math.ceil((ohtKl * 0.25) / 25) * 25 : 0;
+      const cwrKl = newWorkingTw > 3 ? Math.ceil((finalOhtKl * 0.25) / 25) * 25 : 0;
 
       // Sub-partition OZ spanning tree into 1..4 balanced Subtree DMAs (<=3,000 HSC plains / <=1,500 HSC hilly!)
       const dmaCount = Math.max(1, Math.min(4, Math.ceil(hsc / maxDmaHsc)));
       const dmas = [];
       const zRoot = zoneRootNode.get(zId) || jList[0].id;
-      const zoneSources = sources.filter((s) => nodeZone.get(s.id) === zId);
 
       // Compute spanning-tree subtree cuts (mirrors PravaahForge engine/zoning.py:282-338)
       const cutSet = new Set();
@@ -964,14 +1032,17 @@
       if (hsc > ozHscLim) warnings.push(`HSC ${hsc.toLocaleString()} > ${ozHscLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
       if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (CPHEEO 2024 Table 2.7 S.No. 18, p. 84)`);
       if (isGroundwater && lossPct > 11) warnings.push(`Groundwater loss ${lossPct}% > 11% ceiling (CPHEEO 2024 Table 2.7 S.No. 6, p. 76)`);
+      if (isExistingEsr && requiredOhtKl > existingOhtKl * 1.08) warnings.push(`Existing ESR ${existingOhtKl} KL < required ${requiredOhtKl} KL — trim command area or supplement`);
+      if (isExistingEsr && existingStagingM > 0 && existingStagingM < stagingM - 1) warnings.push(`Existing ESR staging ${existingStagingM}m < required ${stagingM}m — consider booster or lower zone`);
 
       zones.push({
         zoneId: zId, color, junctions: jList.length, pop: zPop, hsc,
         areaHa: 0, densityPpha: 0,
         demandMld: Number(zMld.toFixed(2)), demandLps: Number(zLps.toFixed(2)),
         minGl: Number(minGl.toFixed(2)), maxGl: Number(maxGl.toFixed(2)), glSpread: zSpread,
-        siteGl, cmdLsl, stagingM,
-        ohtKl, cwrKl, fireKld: Number(fireKld.toFixed(1)),
+        siteGl, cmdLsl, stagingM: finalStagingM, requiredStagingM: stagingM,
+        ohtKl: finalOhtKl, requiredOhtKl, isExistingEsr, existingOhtKl, existingStagingM,
+        cwrKl, fireKld: Number(fireKld.toFixed(1)),
         existingTw, newWorkingTw, workingTw, standbyTw, totalTw: newWorkingTw + standbyTw,
         dmas, hasExistingSrc, warnings,
         rings: [], hull: [], labelPt: { x: cx, y: cy },
@@ -1356,6 +1427,333 @@
     }));
   }
 
+  /**
+   * Shortest street-pipe polyline route from a Tubewell site (twX, twY) to its ESR (esrNode)
+   * + Exact Rising Main sizing & Joukowsky Water Hammer calculation!
+   */
+  function routeAndSizeRisingMain(network, tw, esrNode, adjCache) {
+    const nodes = (network && network.nodes) || [];
+    const links = (network && network.links) || [];
+    const nodeMap = adjCache ? adjCache.nodeMap : new Map(nodes.map((n) => [n.id, n]));
+    let adj = adjCache ? adjCache.adj : null;
+    if (!adj) {
+      adj = new Map(nodes.map((n) => [n.id, []]));
+      links.forEach((l) => {
+        if (adj.has(l.from) && adj.has(l.to)) {
+          const w = Math.max(1, num(l.length, 40));
+          adj.get(l.from).push({ to: l.to, w });
+          adj.get(l.to).push({ to: l.from, w });
+        }
+      });
+    }
+
+    const nearestNode = (px, py) => {
+      let best = null, bestD = Infinity;
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const d = Spatial.dist2D(px, py, n.x, n.y);
+        if (d < bestD) { bestD = d; best = n; }
+      }
+      return { node: best, dist: bestD };
+    };
+
+    const rawDist = Spatial.dist2D(tw.x, tw.y, esrNode.x, esrNode.y);
+    let points = [{ x: tw.x, y: tw.y }, { x: esrNode.x, y: esrNode.y }];
+    let lengthM = tw.isCampusTw ? Math.max(15, Math.round(rawDist)) : Math.max(25, Math.round(rawDist * 1.12));
+
+    if (!tw.isCampusTw && rawDist > 25 && nodes.length >= 2) {
+      const sStart = nearestNode(tw.x, tw.y);
+      const sEnd = nearestNode(esrNode.x, esrNode.y);
+      if (sStart.node && sEnd.node && sStart.node.id !== sEnd.node.id && sStart.dist <= 120 && sEnd.dist <= 120) {
+        // Dijkstra along existing street pipes for realistic road-routed rising main
+        const dist = new Map([[sStart.node.id, 0]]);
+        const prev = new Map();
+        const heap = [{ id: sStart.node.id, d: 0 }];
+        const push = (it) => {
+          heap.push(it);
+          let i = heap.length - 1;
+          while (i > 0) {
+            const p = (i - 1) >> 1;
+            if (heap[p].d <= heap[i].d) break;
+            [heap[p], heap[i]] = [heap[i], heap[p]]; i = p;
+          }
+        };
+        const pop = () => {
+          const top = heap[0], last = heap.pop();
+          if (heap.length) {
+            heap[0] = last;
+            let i = 0;
+            while (true) {
+              let s = i, l = (i << 1) + 1, r = l + 1;
+              if (l < heap.length && heap[l].d < heap[s].d) s = l;
+              if (r < heap.length && heap[r].d < heap[s].d) s = r;
+              if (s === i) break;
+              [heap[i], heap[s]] = [heap[s], heap[i]]; i = s;
+            }
+          }
+          return top;
+        };
+        let found = false;
+        while (heap.length) {
+          const cur = pop();
+          if (cur.id === sEnd.node.id) { found = true; break; }
+          if (cur.d > (dist.get(cur.id) ?? Infinity)) continue;
+          const es = adj.get(cur.id) || [];
+          for (let i = 0; i < es.length; i++) {
+            const nd = cur.d + es[i].w;
+            if (nd < (dist.get(es[i].to) ?? Infinity)) {
+              dist.set(es[i].to, nd);
+              prev.set(es[i].to, cur.id);
+              push({ id: es[i].to, d: nd });
+            }
+          }
+        }
+        if (found) {
+          const chain = [];
+          let curId = sEnd.node.id;
+          while (curId) { chain.push(nodeMap.get(curId)); curId = prev.get(curId); }
+          chain.reverse();
+          const pathPts = [{ x: tw.x, y: tw.y }].concat(chain.map((n) => ({ x: n.x, y: n.y }))).concat([{ x: esrNode.x, y: esrNode.y }]);
+          let pLen = 0;
+          for (let i = 1; i < pathPts.length; i++) pLen += Spatial.dist2D(pathPts[i - 1].x, pathPts[i - 1].y, pathPts[i].x, pathPts[i].y);
+          if (pLen > 10 && pLen <= rawDist * 2.4) {
+            points = pathPts;
+            lengthM = Math.round(pLen);
+          }
+        }
+      }
+    }
+
+    const qLps = Math.max(5, num(tw.dischargeLpm, 1500) / 60); // 1500 LPM = 25 L/s
+    const esrGroundGl = num(esrNode.groundGl, esrNode.type === 'tank' ? (num(esrNode.elevation, 118) - num(esrNode.stagingM, 18)) : num(esrNode.elevation, 100));
+    const esrStaging = num(esrNode.stagingM, 18);
+    const twGl = num(tw.gl, esrGroundGl);
+    // Static lift = (ESR FTL - TW GL) + 12m pumping water level below GL
+    const staticHeadM = Math.max(15, Number(((esrGroundGl + esrStaging + 4.5 - twGl) + 12).toFixed(1)));
+    const WD = (typeof self !== 'undefined' && self.WL && self.WL.WaterDesign) || (typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.WaterDesign) || (typeof require === 'function' ? require('./design.js') : null);
+    const rmDesign = (WD && WD.designRisingMainAndSurge)
+      ? WD.designRisingMainAndSurge(qLps, lengthM, staticHeadM)
+      : { diameterMm: 200, velocityMs: 0.8, tdhM: staticHeadM + 4, pumpKw: 15, surgeHeadM: 95, maxPressureHeadM: staticHeadM + 99, recommendedClass: 'DI K-7', protectionDevice: 'Zero-Velocity NRV + Air Valve' };
+
+    return {
+      id: `RM_${tw.id}`,
+      twId: tw.id,
+      esrId: esrNode.id,
+      zoneId: tw.zoneId,
+      label: `RM-${tw.label}`,
+      isCampus: Boolean(tw.isCampusTw),
+      lengthM,
+      diameterMm: rmDesign.diameterMm,
+      material: rmDesign.recommendedClass || 'DI K-7',
+      velocityMs: rmDesign.velocityMs,
+      tdhM: rmDesign.tdhM,
+      pumpKw: rmDesign.pumpKw,
+      surgeHeadM: rmDesign.surgeHeadM,
+      maxPressureHeadM: rmDesign.maxPressureHeadM,
+      protectionDevice: rmDesign.protectionDevice || '',
+      points
+    };
+  }
+
+  /**
+   * Auto-Place New Tubewells & Road-Routed Rising Mains for EVERY Operational Zone:
+   *  - TW #1 (Working #1): ALWAYS inside the ESR Campus (~10m offset, 15m campus connection)
+   *  - TW #2..N (Additional Working + Standby): default twSpacingM (200m) away along zone roads/streets,
+   *    respecting barriers & mutual interference spacing (>= 0.85 × twSpacingM)!
+   */
+  function placeTubewellsAndRisingMains(network, plan, opts) {
+    if (!network || !plan || !Array.isArray(plan.zones)) {
+      return { ok: false, error: 'Run zoning first.', placedTw: 0, totalRmLengthM: 0 };
+    }
+    const o = opts || {};
+    const spacingM = Math.max(30, num(o.twSpacingM, 200));
+    const minMutualM = spacingM * 0.82;
+    const dischargeLpm = Math.max(300, num(o.dischargeLpm, 1500));
+    const barriers = Array.isArray(network.barriers) ? network.barriers : [];
+    const crossings = Array.isArray(network.crossings) ? network.crossings : [];
+    const segCrossesBarrier = (ax, ay, bx, by) => {
+      if (!barriers.length) return false;
+      if (Layout && Layout.crossesBarrier) return Layout.crossesBarrier(barriers, crossings, ax, ay, bx, by);
+      for (let i = 0; i < barriers.length; i++) if (Spatial.polylineCrossesSeg(barriers[i].points, ax, ay, bx, by)) return true;
+      return false;
+    };
+
+    // Keep user-manual tubewells; replace previous auto-placed tubewells & their rising mains cleanly
+    const prevManualTw = (network.tubewells || []).filter((t) => !t.isAuto);
+    const manualTwIds = new Set(prevManualTw.map((t) => t.id));
+    const prevManualRm = (network.risingMains || []).filter((r) => manualTwIds.has(r.twId));
+
+    const nodes = network.nodes || [];
+    const links = network.links || [];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const adj = new Map(nodes.map((n) => [n.id, []]));
+    links.forEach((l) => {
+      if (adj.has(l.from) && adj.has(l.to)) {
+        const w = Math.max(1, num(l.length, 40));
+        adj.get(l.from).push({ to: l.to, w });
+        adj.get(l.to).push({ to: l.from, w });
+      }
+    });
+    const adjCache = { nodeMap, adj };
+
+    const allPlaced = prevManualTw.slice();
+    const newTws = [];
+    const newRms = [];
+
+    plan.zones.forEach((z) => {
+      const zNodes = nodes.filter((n) => n.zoneId === z.zoneId || (plan.nodeZone && plan.nodeZone[n.id] === z.zoneId));
+      const zNodeIds = new Set(zNodes.map((n) => n.id));
+      const zJuncs = zNodes.filter((n) => n.type === 'junction');
+      let esrNode = zNodes.find((n) => n.type === 'tank' || n.type === 'reservoir');
+      if (!esrNode) {
+        // Also find any tank/reservoir directly linked to a junction in this zone!
+        for (let i = 0; i < links.length; i++) {
+          const l = links[i];
+          const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+          if (a && b) {
+            if ((a.type === 'tank' || a.type === 'reservoir') && zNodeIds.has(b.id)) { esrNode = a; break; }
+            if ((b.type === 'tank' || b.type === 'reservoir') && zNodeIds.has(a.id)) { esrNode = b; break; }
+          }
+        }
+      }
+      if (!esrNode && z.labelPt) {
+        // Fallback: virtual ESR anchor at z.labelPt
+        esrNode = {
+          id: `VIRTUAL_ESR_${z.zoneId}`,
+          label: `ESR-${z.zoneId}`,
+          x: z.labelPt.x, y: z.labelPt.y,
+          groundGl: z.siteGl || 100,
+          stagingM: z.stagingM || 18,
+          elevation: (z.siteGl || 100) + (z.stagingM || 18)
+        };
+      }
+      if (!esrNode) return;
+
+      const nWork = Math.max(0, Math.round(num(z.newWorkingTw, 1)));
+      const nSb = Math.max(0, Math.round(num(z.standbyTw, 0)));
+      const totalNew = nWork + nSb;
+      if (totalNew <= 0) return;
+
+      const esrGl = num(esrNode.groundGl, esrNode.type === 'tank' ? (num(esrNode.elevation, 118) - num(esrNode.stagingM, 18)) : num(esrNode.elevation, 100));
+
+      // 1) TW #1 (Working #1): ALWAYS inside the ESR Campus (~10m offset from ESR center!)
+      const tw1 = {
+        id: `TW_${z.zoneId}_1`,
+        label: `${z.zoneId}-TW1 (Campus)`,
+        zoneId: z.zoneId,
+        esrId: esrNode.id,
+        role: 'working',
+        isCampusTw: true,
+        isAuto: true,
+        dischargeLpm,
+        x: Number((esrNode.x + 10).toFixed(1)),
+        y: Number((esrNode.y + 8).toFixed(1)),
+        gl: Number(esrGl.toFixed(2)),
+        distFromEsrM: 12.8
+      };
+      newTws.push(tw1);
+      allPlaced.push(tw1);
+      newRms.push(routeAndSizeRisingMain(network, tw1, esrNode, adjCache));
+
+      // 2) TW #2..N (Additional Working + Standby): Default spacingM (200m) away inside zone!
+      for (let k = 2; k <= totalNew; k++) {
+        const isStandby = k > nWork;
+        let bestPt = null;
+        let bestScore = -Infinity;
+        for (let i = 0; i < zJuncs.length; i++) {
+          const j = zJuncs[i];
+          const dEsr = Spatial.dist2D(esrNode.x, esrNode.y, j.x, j.y);
+          if (dEsr < Math.min(40, spacingM * 0.35)) continue;
+          if (segCrossesBarrier(esrNode.x, esrNode.y, j.x, j.y)) continue;
+          let minPeer = Infinity;
+          for (let p = 0; p < allPlaced.length; p++) {
+            const dp = Spatial.dist2D(j.x, j.y, allPlaced[p].x, allPlaced[p].y);
+            if (dp < minPeer) minPeer = dp;
+          }
+          // Prefer junctions near target spacingM (200m) with >= minMutualM clearance from every other TW!
+          const distPenalty = dEsr >= spacingM ? (dEsr - spacingM) * 0.45 : (spacingM - dEsr) * 2.2;
+          const peerPenalty = minPeer < minMutualM ? (minMutualM - minPeer) * 4.5 : 0;
+          const sc = 1000 - distPenalty - peerPenalty;
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestPt = { x: j.x + 8, y: j.y - 8, gl: num(j.elevation, esrGl), dEsr };
+          }
+        }
+        // Fallback if compact zone has no junction >= 0.75 * spacingM away: radial placement at exact spacingM!
+        if (!bestPt || bestPt.dEsr < spacingM * 0.72) {
+          let chosen = null;
+          for (let aIdx = 0; aIdx < 12; aIdx++) {
+            const ang = ((k - 2) * 1.15 + aIdx * (Math.PI / 6));
+            const cx = esrNode.x + Math.cos(ang) * spacingM;
+            const cy = esrNode.y + Math.sin(ang) * spacingM;
+            if (segCrossesBarrier(esrNode.x, esrNode.y, cx, cy)) continue;
+            let minPeer = Infinity;
+            for (let p = 0; p < allPlaced.length; p++) {
+              const dp = Spatial.dist2D(cx, cy, allPlaced[p].x, allPlaced[p].y);
+              if (dp < minPeer) minPeer = dp;
+            }
+            if (!chosen || minPeer > chosen.minPeer) {
+              chosen = { x: cx, y: cy, gl: esrGl, dEsr: spacingM, minPeer };
+            }
+            if (minPeer >= minMutualM) break;
+          }
+          if (chosen) bestPt = chosen;
+        }
+        if (!bestPt) bestPt = { x: esrNode.x + spacingM, y: esrNode.y, gl: esrGl, dEsr: spacingM };
+
+        const twK = {
+          id: `TW_${z.zoneId}_${k}`,
+          label: `${z.zoneId}-TW${k}${isStandby ? ' (SB)' : ''}`,
+          zoneId: z.zoneId,
+          esrId: esrNode.id,
+          role: isStandby ? 'standby' : 'working',
+          isCampusTw: false,
+          isAuto: true,
+          dischargeLpm,
+          x: Number(bestPt.x.toFixed(1)),
+          y: Number(bestPt.y.toFixed(1)),
+          gl: Number(num(bestPt.gl, esrGl).toFixed(2)),
+          distFromEsrM: Math.round(Spatial.dist2D(esrNode.x, esrNode.y, bestPt.x, bestPt.y))
+        };
+        newTws.push(twK);
+        allPlaced.push(twK);
+        newRms.push(routeAndSizeRisingMain(network, twK, esrNode, adjCache));
+      }
+    });
+
+    network.tubewells = prevManualTw.concat(newTws);
+    network.risingMains = prevManualRm.concat(newRms);
+    const totalRmLengthM = network.risingMains.reduce((s, r) => s + num(r.lengthM, 0), 0);
+    return {
+      ok: true,
+      placedTw: newTws.length,
+      campusTw: newTws.filter((t) => t.isCampusTw).length,
+      remoteTw: newTws.filter((t) => !t.isCampusTw).length,
+      risingMainCount: newRms.length,
+      totalRmLengthM: Math.round(totalRmLengthM)
+    };
+  }
+
+  /**
+   * Re-route & re-size a single Tubewell's Rising Main live after the user drags/edits its location on canvas!
+   */
+  function updateTubewellRisingMain(network, tw) {
+    if (!network || !tw) return null;
+    const nodes = network.nodes || [];
+    let esrNode = nodes.find((n) => n.id === tw.esrId);
+    if (!esrNode) esrNode = nodes.find((n) => (n.type === 'tank' || n.type === 'reservoir') && n.zoneId === tw.zoneId);
+    if (!esrNode) esrNode = nodes.find((n) => n.type === 'tank' || n.type === 'reservoir');
+    if (!esrNode) return null;
+    tw.distFromEsrM = Math.round(Spatial.dist2D(esrNode.x, esrNode.y, tw.x, tw.y));
+    tw.isCampusTw = tw.distFromEsrM <= 25;
+    const rm = routeAndSizeRisingMain(network, tw, esrNode, null);
+    network.risingMains = network.risingMains || [];
+    const idx = network.risingMains.findIndex((r) => r.twId === tw.id);
+    if (idx >= 0) network.risingMains[idx] = rm;
+    else network.risingMains.push(rm);
+    return rm;
+  }
+
   return {
     ZONE_PALETTE,
     parseFillingWindows,
@@ -1364,6 +1762,8 @@
     runWaterZoning,
     reassignNodesToZone,
     mergeZones,
-    applyZoningToNetwork
+    applyZoningToNetwork,
+    placeTubewellsAndRisingMains,
+    updateTubewellRisingMain
   };
 });

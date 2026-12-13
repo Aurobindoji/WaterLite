@@ -1468,7 +1468,57 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(advVacEn.title && advVacEn.problemText && advVacEn.fixText, 'English vacuum_risk advice verified');
   console.log(`  [PASS] Test 34: Network-Wide Surge & Water Hammer Design (HDPE=${Math.round(spHdpe6.waveSpeedMs)}m/s, DI=${Math.round(spDi7.waveSpeedMs)}m/s, Trunk Ø${surgeNet.links[0].diameter}mm ${surgeNet.links[0].pressureClass}, Branch ${surgeNet.links[2].pressureClass}, Peak=${surgeDes.surgeReport.maxTotalHeadM}m)`);
 
-  console.log('\nAll 34 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup & Surge/Hammer Design Tests PASSED!');
+  // Test 35: Existing ESR Capacity-Bounded Command Cap + Auto-Tubewells (1 Campus + 200m Default) & Road-Routed Rising Mains
+  const capTwNet = { nodes: [], links: [], tubewells: [], risingMains: [] };
+  // 5x6 street grid (spacing 100m -> 400m x 500m) with 1 Existing 500 KL OHT at (0,0)
+  for (let gx = 0; gx < 5; gx++) {
+    for (let gy = 0; gy < 6; gy++) {
+      capTwNet.nodes.push({ id: `CN_${gx}_${gy}`, label: `J-${gx * 6 + gy + 1}`, type: 'junction', x: gx * 100, y: gy * 100, elevation: 100, demand: 1.0 });
+    }
+  }
+  for (let gx = 0; gx < 5; gx++) {
+    for (let gy = 0; gy < 6; gy++) {
+      if (gx < 4) capTwNet.links.push({ id: `CLH_${gx}_${gy}`, label: `PH-${gx}-${gy}`, type: 'pipe', from: `CN_${gx}_${gy}`, to: `CN_${gx + 1}_${gy}`, length: 100, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' });
+      if (gy < 5) capTwNet.links.push({ id: `CLV_${gx}_${gy}`, label: `PV-${gx}-${gy}`, type: 'pipe', from: `CN_${gx}_${gy}`, to: `CN_${gx}_${gy + 1}`, length: 100, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' });
+    }
+  }
+  capTwNet.nodes.push({
+    id: 'EX_OHT_1', label: 'Existing OHT-1', type: 'tank', x: 0, y: 0,
+    groundGl: 100, stagingM: 18, elevation: 118, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0,
+    diameter: 12, demand: 0, ohtCapKl: 500, isExisting: true, existingTw: 0
+  });
+  capTwNet.links.push({ id: 'EX_FEED', label: 'EX-Feed', type: 'pipe', from: 'EX_OHT_1', to: 'CN_0_0', length: 15, diameter: 250, material: 'DI K-7', roughness: 140, status: 'open' });
+
+  // Total 36,000 pop (~5.6 MLD), Existing OHT is 500 KL (serves <= ~1.5 MLD) -> MUST cap Existing OZ & split overflow into Proposed OZ(s)!
+  const capPlan = WaterZoning.runWaterZoning(capTwNet, Object.assign({}, State.defaultWaterCriteria(), {
+    totalPop: 36000, totalDemandMld: 5.6, targetZones: 0, twSpacingM: 200
+  }));
+  assert(capPlan.ok && capPlan.zoneCount >= 2, `Existing 500 KL OHT under 5.6 MLD must cap command & split into >=2 OZs (got ${capPlan.zoneCount})`);
+  const exOz = capPlan.zones.find((z) => z.isExistingEsr);
+  assert(exOz && exOz.ohtKl === 500 && exOz.demandMld <= 1.85, `Existing ESR zone capped near 500 KL optimum (ohtKl=${exOz && exOz.ohtKl}, demand=${exOz && exOz.demandMld} MLD)`);
+  assert(capPlan.suggestedOhts.length >= 1, 'Overflow outer area receives Proposed OHT(s)');
+
+  // Apply Proposed OHTs + Auto-Place New Tubewells (TW #1 in ESR campus + remaining default 200m away!)
+  WaterZoning.applyZoningToNetwork(capTwNet, capPlan, true);
+  const twPlace = WaterZoning.placeTubewellsAndRisingMains(capTwNet, capPlan, { twSpacingM: 200 });
+  assert(twPlace.ok && twPlace.placedTw >= 2 && twPlace.campusTw === capPlan.zoneCount && twPlace.remoteTw >= 1, `Placed ${twPlace.placedTw} TWs (${twPlace.campusTw} campus + ${twPlace.remoteTw} remote)`);
+  const campusTw = capTwNet.tubewells.find((t) => t.isCampusTw);
+  const remoteTw = capTwNet.tubewells.find((t) => !t.isCampusTw);
+  assert(campusTw && campusTw.distFromEsrM <= 20, `Campus TW sits inside ESR campus (${campusTw && campusTw.distFromEsrM}m)`);
+  assert(remoteTw && remoteTw.distFromEsrM >= 150, `Remote TW placed near 200m spacing (${remoteTw && remoteTw.distFromEsrM}m)`);
+  assert(capTwNet.risingMains.length === capTwNet.tubewells.length && twPlace.totalRmLengthM > 150, `Road-routed Rising Mains generated (${capTwNet.risingMains.length} mains, ${twPlace.totalRmLengthM}m)`);
+
+  // Dragging a TW updates its Rising Main live + DPR / DXF / KML include placed TWs & Rising Mains
+  remoteTw.x += 120;
+  const updRm = WaterZoning.updateTubewellRisingMain(capTwNet, remoteTw);
+  assert(updRm && updRm.lengthM > 0 && updRm.diameterMm >= 100 && updRm.surgeHeadM > 0, 'Relocating TW updates Rising Main length & Surge live');
+  const dxfTw = DxfWriter.exportPlanDXF(capTwNet, null, { isSewer: false, zoning: capPlan });
+  assert(dxfTw.includes('WL_TUBEWELLS') && dxfTw.includes('WL_RISING_MAIN'), 'Plan DXF emits WL_TUBEWELLS & WL_RISING_MAIN layers');
+  const kmlTw = Kml.exportKML(capTwNet, null, capPlan);
+  assert(kmlTw.includes('ESR Campus') && kmlTw.includes('Rising Main'), 'KML export includes Tubewell & Rising Main placemarks');
+  console.log(`  [PASS] Test 35: Existing 500 KL ESR Command Cap (${capPlan.zoneCount} OZ, Ex=${exOz.demandMld} MLD) + Auto-TWs (${twPlace.campusTw} Campus + ${twPlace.remoteTw} @~200m, RM=${twPlace.totalRmLengthM}m) + DXF/KML verified`);
+
+  console.log('\nAll 35 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer & Existing ESR/Auto-TW Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -140,7 +140,17 @@
       out.push('  <Folder><name>OHT / ESR / Reservoirs / STP</name>');
       nodes.filter((n) => n.type !== 'junction').forEach((n) => {
         const g = toLL(n.x, n.y);
-        out.push(`    <Placemark><name>${escXml(n.label)}</name><styleUrl>#pt_oht</styleUrl><description>${escXml(n.type.toUpperCase())} • GL=${Number(n.elevation || 0).toFixed(2)}m</description><Point><coordinates>${g.lng.toFixed(6)},${g.lat.toFixed(6)},${Number(n.elevation || 0).toFixed(2)}</coordinates></Point></Placemark>`);
+        out.push(`    <Placemark><name>${escXml(n.label)}</name><styleUrl>#pt_oht</styleUrl><description>${escXml(n.type.toUpperCase())}${n.ohtCapKl ? ` • ${n.ohtCapKl} KL @${n.stagingM || 18}m` : ''} • GL=${Number(n.elevation || 0).toFixed(2)}m</description><Point><coordinates>${g.lng.toFixed(6)},${g.lat.toFixed(6)},${Number(n.elevation || 0).toFixed(2)}</coordinates></Point></Placemark>`);
+      });
+      (network.tubewells || []).forEach((tw) => {
+        const g = toLL(tw.x, tw.y);
+        out.push(`    <Placemark><name>${escXml(tw.label)}</name><styleUrl>#pt_oht</styleUrl><description>Tubewell (${tw.isCampusTw ? 'ESR Campus' : `${tw.distFromEsrM || 200}m away`}) • ${tw.dischargeLpm || 1500} LPM • GL=${Number(tw.gl || 100).toFixed(2)}m</description><Point><coordinates>${g.lng.toFixed(6)},${g.lat.toFixed(6)},${Number(tw.gl || 100).toFixed(2)}</coordinates></Point></Placemark>`);
+      });
+      (network.risingMains || []).forEach((rm) => {
+        const pts = (rm.points || []).map((p) => { const g = toLL(p.x, p.y); return `${g.lng.toFixed(6)},${g.lat.toFixed(6)},0`; });
+        if (pts.length >= 2) {
+          out.push(`    <Placemark><name>${escXml(rm.label)} (Ø${rm.diameterMm || 200})</name><styleUrl>#pipe_l</styleUrl><description>Rising Main • ${escXml(rm.material || 'DI')} • L=${rm.lengthM || 0}m • TDH=${rm.tdhM || 0}m • Surge=${rm.maxPressureHeadM || 0}m</description><LineString><tessellate>1</tessellate><coordinates>${pts.join(' ')}</coordinates></LineString></Placemark>`);
+        }
       });
       out.push('  </Folder>');
     }
