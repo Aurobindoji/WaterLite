@@ -111,7 +111,10 @@
 
   function pipeColorFor(l, lr, viewMode, isSewer) {
     if (l.status === 'closed') return '#94a3b8';
-    if (viewMode === 'layout') return '#334155';
+    const st = S();
+    const customCol = st.display && st.display.customPipeColor;
+    if (customCol && customCol !== 'auto') return customCol;
+    if (viewMode === 'layout') return st.theme === 'dark' ? '#64748b' : '#334155';
     if (viewMode === 'zones') return l.zoneColor || '#0284c7';
     if (l.type === 'pump') return '#ea580c';
     if (l.type === 'valve') return '#db2777';

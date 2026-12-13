@@ -235,6 +235,7 @@
     display: {
       nodeColor: 'pressure',
       pipeColor: 'velocity',
+      customPipeColor: 'auto',
       pipeWidthMult: 1.0,
       bgMap: 'none',
       customMapUrl: '',

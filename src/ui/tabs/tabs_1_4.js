@@ -225,6 +225,32 @@
       </div>` : ''}
 
       <div class="card">
+        <div class="card-head">
+          <span>🎨 ${isHi ? 'पाइप रंग व मोटाई (Pipe Color & Thickness)' : 'Pipe Color & Thickness'}</span>
+          <span id="t2PipeThkVal" class="badge info">${Number(st.display.pipeWidthMult || 1).toFixed(2)}×</span>
+        </div>
+        <div class="field-row" style="align-items:center;gap:4px;flex-wrap:wrap">
+          ${[
+            { v: 'auto', hi: 'ऑटो', en: 'Auto', sw: 'linear-gradient(135deg,#22c55e,#38bdf8,#f59e0b)' },
+            { v: '#000000', hi: 'काला', en: 'Black', sw: '#000000' },
+            { v: '#ffffff', hi: 'सफ़ेद', en: 'White', sw: '#ffffff' },
+            { v: '#ef4444', hi: 'लाल', en: 'Red', sw: '#ef4444' },
+            { v: '#22c55e', hi: 'हरा', en: 'Green', sw: '#22c55e' },
+            { v: '#facc15', hi: 'पीला', en: 'Yellow', sw: '#facc15' },
+            { v: '#38bdf8', hi: 'नीला', en: 'Blue', sw: '#38bdf8' }
+          ].map((c) => {
+            const cur = st.display.customPipeColor || 'auto';
+            const act = cur === c.v;
+            return `<button type="button" class="btn-tiny${act ? ' active' : ''}" data-pipecol="${c.v}" style="display:inline-flex;align-items:center;gap:4px;padding:3px 6px"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${c.sw};border:1px solid rgba(148,163,184,0.8)"></span>${isHi ? c.hi : c.en}</button>`;
+          }).join('')}
+        </div>
+        <label style="font-size:11px;display:flex;align-items:center;gap:6px;margin-top:6px">
+          <span>${isHi ? 'पाइप मोटाई' : 'Thickness'}</span>
+          <input id="t2PipeThk" type="range" min="0.5" max="3.0" step="0.25" value="${Number(st.display.pipeWidthMult || 1)}" style="flex:1" />
+        </label>
+      </div>
+
+      <div class="card">
         <div class="card-head"><span>🎯 ${isHi ? 'चुना गया तत्व (Inspector)' : 'Selected Element'}</span></div>
         ${selHtml}
       </div>
@@ -294,6 +320,23 @@
         }
       });
     }
+
+    // Pipe color & thickness controls (always available in Tab 2)
+    host.querySelectorAll('[data-pipecol]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        st.display.customPipeColor = btn.getAttribute('data-pipecol') || 'auto';
+        if (root.WL.Canvas) root.WL.Canvas.render();
+        renderTabNetwork(host, ctxApi);
+      });
+    });
+    const thkEl = host.querySelector('#t2PipeThk');
+    const thkValEl = host.querySelector('#t2PipeThkVal');
+    if (thkEl) thkEl.addEventListener('input', () => {
+      const v = Number(thkEl.value) || 1.0;
+      st.display.pipeWidthMult = v;
+      if (thkValEl) thkValEl.textContent = `${v.toFixed(2)}×`;
+      if (root.WL.Canvas) root.WL.Canvas.render();
+    });
 
     // Selected inspector live updates
     const wireSel = (id, fn) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { fn(el.value); ctxApi.renderCanvasAndDrawer(); }); };
