@@ -1376,7 +1376,7 @@
       });
     }
 
-    const diaOrPipeRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b|^(?:P|CO)[-\s_]?\d+|^L\s*[:=-]?\s*\d/i;
+    const diaOrPipeRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}(?:\s*mm)?\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b|^(?:P|CO)[-\s_]?\d+|^L\s*[:=-]?\s*\d+(?:\.\d+)?\s*m?\b/i;
     const vecTexts = [];
     for (let i = 0; i < rawTexts.length; i++) {
       const tx = rawTexts[i];
@@ -1385,7 +1385,7 @@
       const s = (tx.text || '').trim();
       if (!s || s.length > 48) continue;
       const cx = mapX(wx), cy = mapY(wy);
-      const isGl = /^\d{2,3}\.\d{1,3}$/.test(s) || /^(?:G\.?L|E\.?L|I\.?L|R\.?L)/i.test(s);
+      const isGl = /^\d{2,3}\.\d{1,3}$/.test(s) || /^(?:G\.?L|E\.?L|I\.?L|R\.?L)/i.test(s) || /^E[-\s:=]\d{2,3}(?:\.\d{1,3})?\s*m?$/i.test(s);
       const isPipeLbl = !isGl && (tx.layer === 'PDF_Text_Pipes' || diaOrPipeRe.test(s));
       const isLandmark = tx.layer === 'PDF_Text_Landmarks' || /(school|temple|mandir|masjid|hospital|park|river|oht|elsr|tank|road|colony|nagar|ward|zone)/i.test(s);
       vecTexts.push({ x: cx, y: cy, text: s, isGl, isPipeLbl, isLandmark });

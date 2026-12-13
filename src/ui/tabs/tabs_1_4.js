@@ -221,7 +221,6 @@
           <button id="t2NetVis" class="btn-tiny${st.display.showNetwork !== false ? ' active' : ''}" title="${isHi ? 'निकाले गए नेटवर्क (पाइप/जंक्शन) को दिखाएँ / छिपाएँ' : 'Show / hide extracted network (pipes & junctions)'}">${st.display.showNetwork !== false ? (isHi ? '🔌 नेटवर्क: ON' : '🔌 Network: ON') : (isHi ? '🔌 नेटवर्क: OFF' : '🔌 Network: OFF')}</button>
           <button id="t2UlPip" class="btn-tiny${st.underlay.pipVisible !== false ? ' active' : ''}" title="${isHi ? 'ऊपर-दाएँ लाइव रेफ़रेंस विंडो चालू / बंद करें' : 'Toggle top-right Live Reference Window'}">${st.underlay.pipVisible !== false ? (isHi ? '🔍 लाइव विंडो: ON' : '🔍 Live Window: ON') : (isHi ? '🔍 लाइव विंडो: OFF' : '🔍 Live Window: OFF')}</button>
           ${st.underlay.kind === 'vector' ? `<button id="t2UlTxt" class="btn-tiny${st.underlay.showTexts !== false ? ' active' : ''}" title="${isHi ? 'मूल PDF/DXF के GL व नाम टेक्स्ट दिखाएँ / छिपाएँ' : 'Show / hide original PDF/DXF text labels (GL, names)'}">${st.underlay.showTexts !== false ? (isHi ? '📝 मूल टेक्स्ट: ON' : '📝 Orig Text: ON') : (isHi ? '📝 मूल टेक्स्ट: OFF' : '📝 Orig Text: OFF')}</button>` : `<button id="t2UlScale" class="btn-tiny">📏 ${isHi ? 'चौड़ाई (m)' : 'Width (m)'}</button>`}
-          <button id="t2UlDel" class="btn-danger btn-tiny" title="${isHi ? 'मूल PDF/DXF Underlay हटाएँ (निकाला गया नेटवर्क सुरक्षित रहेगा)' : 'Remove original PDF/DXF underlay (keeps extracted network)'}">✕</button>
         </div>
       </div>` : ''}
 
@@ -274,7 +273,6 @@
       const ulPip = host.querySelector('#t2UlPip');
       const ulTxt = host.querySelector('#t2UlTxt');
       const ulScale = host.querySelector('#t2UlScale');
-      const ulDel = host.querySelector('#t2UlDel');
       if (ulOp) ulOp.addEventListener('input', () => { st.underlay.opacity = Number(ulOp.value) / 100; if (root.WL.Canvas) root.WL.Canvas.render(); });
       if (ulVis) ulVis.addEventListener('click', () => { st.underlay.visible = st.underlay.visible === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
       if (netVis) netVis.addEventListener('click', () => { st.display.showNetwork = st.display.showNetwork === false; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
@@ -295,7 +293,6 @@
           if (root.WL.Canvas) { root.WL.Canvas.fitToNetwork(); root.WL.Canvas.render(); }
         }
       });
-      if (ulDel) ulDel.addEventListener('click', () => { st.underlay = null; st.display.showNetwork = true; if (root.WL.Canvas) root.WL.Canvas.render(); renderTabNetwork(host, ctxApi); });
     }
 
     // Selected inspector live updates

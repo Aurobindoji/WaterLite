@@ -1398,7 +1398,7 @@
       trimDangleChk.checked = false;
       explodeBlocksChk.checked = false;
       filterBoxesChk.checked = false;
-      mergeFragChk.checked = false;
+      mergeFragChk.checked = true;
       scanAllTextChk.checked = true;
       rescueHint.textContent = '';
     }
