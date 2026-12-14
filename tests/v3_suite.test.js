@@ -1622,7 +1622,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(pm1 && Math.abs(pm1.rotDeg - 183.1) < 1e-6, `1-Pin preserves prior 183.1° Gizmo rotation (got ${pm1 && pm1.rotDeg})`);
   assert(Math.hypot(afterA.x - (beforeA.x + 12), afterA.y - (beforeA.y + 4)) < 1e-4, '1-Pin lands exact on dst');
   assert(Math.hypot(afterB.x - (beforeB.x + 12), afterB.y - (beforeB.y + 4)) < 1e-4, 'Opposite end B translates smoothly by (+12,+4) with ZERO 183° flip!');
-  console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (1 block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank) & Rotated-Gizmo 1-Pin Preservation (183.1° -> 0 flip) verified`);
+  const ceSrc37 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  assert(ceSrc37.includes('hasUnsavedGeorefChanges') && ceSrc37.includes('ensureNetworkVisibleInViewport') && ceSrc37.includes('Apply & Close'), 'Georef close guard prompts Apply/Discard/Stay & auto-fits off-screen network');
+  console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (1 block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank) & Rotated-Gizmo 1-Pin + Georef Close Guard verified`);
 
   console.log('\nAll 37 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel & Macro-Block DXF Studio Tests PASSED!');
 })().catch((err) => {

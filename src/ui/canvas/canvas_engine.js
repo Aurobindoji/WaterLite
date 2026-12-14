@@ -1933,8 +1933,13 @@
     if (gaResetBtn) gaResetBtn.addEventListener('click', () => {
       const st = S();
       if (!st.network) return;
-      st.georefAlign = root.WL.GeorefAlign.initAlign(st.network);
+      const keepLen = st.georefAlign ? st.georefAlign.preserveLengths !== false : true;
+      const lockSc = st.georefAlign ? Boolean(st.georefAlign.lockScale) : false;
+      const origGeo = st.georefAlign ? st.georefAlign._origGeoSnapshot : null;
+      st.georefAlign = root.WL.GeorefAlign.initAlign(st.network, { autoCalibrate: false, preserveLengths: keepLen, lockScale: lockSc });
+      st.georefAlign._origGeoSnapshot = origGeo;
       updateGeorefAlignBar();
+      ensureNetworkVisibleInViewport();
       scheduleRender(true);
     });
     if (gaApplyBtn) gaApplyBtn.addEventListener('click', applyGeorefAlign);
@@ -2614,8 +2619,10 @@
       const sel = document.getElementById('bgMapSelect');
       if (sel) sel.value = 'gmap_hybrid';
     }
+    const origGeoSnap = st.network.georef ? Object.assign({}, st.network.georef) : null;
     st.tool = 'select';
     st.georefAlign = root.WL.GeorefAlign.initAlign(st.network, { autoCalibrate: true, preserveLengths: true });
+    st.georefAlign._origGeoSnapshot = origGeoSnap;
     if (gaLatLngIn && st.network.georef) {
       const lat = st.network.georef.anchorLat;
       const lng = st.network.georef.anchorLng;
@@ -2645,13 +2652,111 @@
     return true;
   }
 
-  function exitGeorefAlign() {
+  function hasUnsavedGeorefChanges(al) {
+    if (!al || !al.active) return false;
+    if (Array.isArray(al.pins) && al.pins.length > 0) return true;
+    if (Math.abs(al.tx || 0) > 0.5 || Math.abs(al.ty || 0) > 0.5) return true;
+    if (Math.abs(al.rotDeg || 0) > 0.05) return true;
+    if (Math.abs((al.sx || 1) - 1) > 0.002 || Math.abs((al.sy || 1) - 1) > 0.002) return true;
+    return false;
+  }
+
+  function ensureNetworkVisibleInViewport() {
+    if (!stageEl || !S().network) return;
+    const nodes = S().network.nodes || [];
+    if (!nodes.length) return;
+    const w = stageEl.clientWidth || 800;
+    const h = stageEl.clientHeight || 500;
+    const w2s = Vp().worldToScreen;
+    let inView = 0;
+    const step = Math.max(1, Math.floor(nodes.length / 200));
+    let tested = 0;
+    for (let i = 0; i < nodes.length; i += step) {
+      const sp = w2s(nodes[i].x, nodes[i].y);
+      tested++;
+      if (sp.x >= -20 && sp.x <= w + 20 && sp.y >= -20 && sp.y <= h + 20) inView++;
+    }
+    if (tested > 0 && inView / tested < 0.08) {
+      fitView();
+    }
+  }
+
+  function forceExitGeorefAlign(opts) {
+    const o = opts || {};
     const st = S();
+    if (o.restoreOrigGeo && st.georefAlign && st.georefAlign._origGeoSnapshot && st.network) {
+      st.network.georef = Object.assign({}, st.georefAlign._origGeoSnapshot);
+      st.network.geo = st.network.georef;
+      if (Vp().clearTileCache) Vp().clearTileCache();
+    }
     st.georefAlign = null;
     georefDrag = null;
     if (canvas) canvas.style.cursor = '';
     updateGeorefAlignBar();
+    if (o.recenterIfOffscreen !== false) ensureNetworkVisibleInViewport();
     scheduleRender(true);
+  }
+
+  function exitGeorefAlign() {
+    const st = S();
+    const al = st.georefAlign;
+    if (!al || !al.active) {
+      forceExitGeorefAlign({ recenterIfOffscreen: false });
+      return;
+    }
+    if (!hasUnsavedGeorefChanges(al)) {
+      forceExitGeorefAlign({ recenterIfOffscreen: true });
+      return;
+    }
+    const isHi = st.lang !== 'en';
+    const pinCnt = (al.pins && al.pins.length) || 0;
+    const mod = al._pinModel;
+    const rotVal = mod ? mod.rotDeg : (al.rotDeg || 0);
+    const summaryTxt = isHi
+      ? `पिन: <b>${pinCnt}</b> • रोटेशन: <b>${rotVal.toFixed(1)}°</b>`
+      : `Pins: <b>${pinCnt}</b> • Rotation: <b>${rotVal.toFixed(1)}°</b>`;
+    if (root.WL.UI && root.WL.UI.openModal) {
+      root.WL.UI.openModal(
+        isHi ? '⚠️ Georef बदलाव अभी लागू नहीं हुए' : '⚠️ Unsaved Georef Changes',
+        `<div style="font-size:13px;line-height:1.55">
+          <p style="margin:0 0 8px">${isHi
+            ? 'आपने नक्शे में Georef सुधार किए हैं लेकिन अभी <b>"✅ Georef लागू करें"</b> नहीं दबाया है।'
+            : 'You have unsaved Georef alignment edits that have not been applied yet.'}</p>
+          <div style="padding:7px 10px;border-radius:8px;background:var(--bg-subtle,rgba(148,163,184,0.12));margin-bottom:8px">${summaryTxt}</div>
+          <p style="margin:0;color:var(--text-dim,#94a3b8);font-size:12px">${isHi
+            ? 'बाहर निकलने से पहले इन्हें लागू करना चाहेंगे या रद्द करना चाहेंगे?'
+            : 'Would you like to apply these changes before closing, or discard them?'}</p>
+        </div>`,
+        [
+          {
+            label: isHi ? '✅ लागू करें और बंद करें' : '✅ Apply & Close',
+            cls: 'btn btn-primary',
+            onClick: () => {
+              root.WL.UI.closeModal();
+              applyGeorefAlign();
+              forceExitGeorefAlign({ recenterIfOffscreen: false });
+            }
+          },
+          {
+            label: isHi ? '↩ बदलाव रद्द करें' : '↩ Discard Changes',
+            cls: 'btn btn-danger',
+            onClick: () => {
+              root.WL.UI.closeModal();
+              forceExitGeorefAlign({ recenterIfOffscreen: true, restoreOrigGeo: true });
+              root.WL.UI.toast(isHi ? '↩ Georef के बिना-लागू बदलाव रद्द किए गए' : '↩ Discarded unsaved Georef changes');
+            }
+          },
+          {
+            label: isHi ? 'रुकें' : 'Stay',
+            cls: 'btn',
+            onClick: () => root.WL.UI.closeModal()
+          }
+        ],
+        { warnGlow: true }
+      );
+      return;
+    }
+    forceExitGeorefAlign({ recenterIfOffscreen: true, restoreOrigGeo: true });
   }
 
   function toggleGeorefAlign() {
@@ -2673,6 +2778,7 @@
     }
     // Reset live gizmo around newly locked network so user can verify or export KML / UTM DXF / GeoPDF directly
     st.georefAlign = root.WL.GeorefAlign.initAlign(st.network, { autoCalibrate: false, preserveLengths: keepLen, lockScale: lockSc });
+    st.georefAlign._origGeoSnapshot = st.network.georef ? Object.assign({}, st.network.georef) : null;
     if (gaLatLngIn && Number.isFinite(res.centerLat) && Number.isFinite(res.centerLng)) {
       gaLatLngIn.value = `${res.centerLat.toFixed(5)}, ${res.centerLng.toFixed(5)}`;
     }
