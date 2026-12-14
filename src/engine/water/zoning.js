@@ -418,7 +418,7 @@
       }
       if (compJuncs.length > 0) {
         const samples = [];
-        const step = Math.max(1, Math.floor(compJuncs.length / 12));
+        const step = Math.max(1, Math.floor(compJuncs.length / 28));
         for (let s = 0; s < compJuncs.length; s += step) samples.push(compJuncs[s]);
         let cMinGl = Infinity, cMaxGl = -Infinity;
         for (let s = 0; s < compJuncs.length; s++) {
@@ -440,17 +440,27 @@
     const pieces = [];
     const findNearestSameSidePiece = (comp, sameBandOnly) => {
       let bestP = null, bestScore = Infinity;
+      const cSamps = comp.samples.length > 8
+        ? comp.samples.filter((_, idx) => idx % Math.ceil(comp.samples.length / 8) === 0)
+        : comp.samples;
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i];
         if (sameBandOnly && elevBandMeta && p.elevBand !== comp.elevBand) continue;
-        let nearPt = p.anchor, minD = Infinity;
-        for (let k = 0; k < p.samples.length; k++) {
-          const d = Spatial.dist2D(comp.anchor.x, comp.anchor.y, p.samples[k].x, p.samples[k].y);
-          if (d < minD) { minD = d; nearPt = p.samples[k]; }
+        // Test unobstructed line-of-sight across multiple sample pairs (handles curved Ring Roads & L-shaped highways cleanly!)
+        let minClearD = Infinity;
+        for (let a = 0; a < cSamps.length; a++) {
+          const ca = cSamps[a];
+          for (let k = 0; k < p.samples.length; k++) {
+            const pk = p.samples[k];
+            const d = Spatial.dist2D(ca.x, ca.y, pk.x, pk.y);
+            if (d < minClearD && !segCrossesBarrier(ca.x, ca.y, pk.x, pk.y)) {
+              minClearD = d;
+            }
+          }
         }
-        if (segCrossesBarrier(comp.anchor.x, comp.anchor.y, nearPt.x, nearPt.y)) continue;
+        if (!Number.isFinite(minClearD)) continue;
         const bandPenalty = elevBandMeta ? Math.abs((p.elevBand || 0) - (comp.elevBand || 0)) * 1e4 : 0;
-        if (minD + bandPenalty < bestScore) { bestScore = minD + bandPenalty; bestP = p; }
+        if (minClearD + bandPenalty < bestScore) { bestScore = minClearD + bandPenalty; bestP = p; }
       }
       return bestP;
     };
@@ -462,7 +472,7 @@
       targetP.isolatedCount += c.junctions.length;
       if (c.minGl < targetP.minGl) targetP.minGl = c.minGl;
       if (c.maxGl > targetP.maxGl) targetP.maxGl = c.maxGl;
-      if (targetP.samples.length < 24) targetP.samples.push(c.anchor);
+      if (targetP.samples.length < 48) targetP.samples.push(c.anchor);
       if (c.junctions.length >= Math.max(25, Math.floor(targetP.junctions.length * 0.03))) {
         for (let k = 0; k < c.junctions.length; k++) targetP.majorJunctions.push(c.junctions[k]);
       }
@@ -503,6 +513,40 @@
             pieces.push(c);
           }
         }
+      }
+    }
+    // Absorb tiny 1-10 node stray highway-shoulder/median slivers trapped right on a barrier line (< 1,000 pop & <= 80m from a real piece)
+    // so WaterLite NEVER creates useless standalone 50 KL OHTs for 2 stray dead-end junctions!
+    if (pieces.length > 1) {
+      const majorPieces = pieces.filter((p) => p.sources.length > 0 || p.junctions.length > 10 || p.pop >= Math.min(1200, maxOzPop * 0.03));
+      if (majorPieces.length > 0 && majorPieces.length < pieces.length) {
+        const survivors = majorPieces.slice();
+        for (let i = 0; i < pieces.length; i++) {
+          const c = pieces[i];
+          if (majorPieces.includes(c)) continue;
+          let bestSame = null, bestSameD = Infinity;
+          let bestAny = null, bestAnyD = Infinity;
+          for (let m = 0; m < majorPieces.length; m++) {
+            const mp = majorPieces[m];
+            const pool = mp.junctions;
+            for (let k = 0; k < pool.length; k++) {
+              const d = Spatial.dist2D(c.anchor.x, c.anchor.y, pool[k].x, pool[k].y);
+              if (d < bestAnyD) { bestAnyD = d; bestAny = mp; }
+              if (d < bestSameD && !segCrossesBarrier(c.anchor.x, c.anchor.y, pool[k].x, pool[k].y)) {
+                bestSameD = d; bestSame = mp;
+              }
+            }
+          }
+          if (bestSame) {
+            mergeIntoPiece(bestSame, c);
+          } else if (bestAny && bestAnyD <= 120 && c.junctions.length <= 10 && c.pop < 1200) {
+            mergeIntoPiece(bestAny, c);
+          } else {
+            survivors.push(c);
+          }
+        }
+        pieces.length = 0;
+        for (let i = 0; i < survivors.length; i++) pieces.push(survivors[i]);
       }
     }
     if (pieces.length > 1 && hasBarriers) {
@@ -725,7 +769,123 @@
           zoneRootNode.set(newZId, seedB.id);
           splitsDone++;
         }
+
+        // Same-Piece Adjacent-OZ Coalescing Pass:
+        // After auto-splitting, merge any over-fragmented adjacent sub-zones INSIDE THIS SAME BARRIER/CONTOUR PIECE
+        // whose combined population stays <= maxOzPop (never merging Existing ESR zones or crossing any barrier!).
+        for (let cPass = 0; cPass < 40; cPass++) {
+          const zPop = new Map();
+          const zHasExist = new Set();
+          const zNodes = new Map();
+          const zMinG = new Map(), zMaxG = new Map();
+          for (let k = 0; k < piece.nodes.length; k++) {
+            const nd = piece.nodes[k];
+            const zid = nodeZone.get(nd.id);
+            if (!zid) continue;
+            if (!zNodes.has(zid)) zNodes.set(zid, []);
+            zNodes.get(zid).push(nd);
+            if (nd.type === 'junction') {
+              zPop.set(zid, (zPop.get(zid) || 0) + (nodePop.get(nd.id) || 0));
+              const g = num(nd.elevation, 100);
+              if (!zMinG.has(zid) || g < zMinG.get(zid)) zMinG.set(zid, g);
+              if (!zMaxG.has(zid) || g > zMaxG.get(zid)) zMaxG.set(zid, g);
+            } else if (nd.isExisting === true && num(nd.ohtCapKl, 0) > 0) {
+              zHasExist.add(zid);
+            }
+          }
+          if (zNodes.size <= 1) break;
+          // Find adjacent zone pairs inside this same piece: either sharing a barrier-free pipe edge OR spatially adjacent (<= 300m, unobstructed)
+          const adjPairs = new Set();
+          for (let k = 0; k < piece.nodes.length; k++) {
+            const nd = piece.nodes[k];
+            const za = nodeZone.get(nd.id);
+            if (!za) continue;
+            const es = adj.get(nd.id);
+            if (!es) continue;
+            for (let e = 0; e < es.length; e++) {
+              const zb = nodeZone.get(es[e].to);
+              if (!zb || zb === za || !zNodes.has(zb)) continue;
+              const pk = za < zb ? `${za}|${zb}` : `${zb}|${za}`;
+              adjPairs.add(pk);
+            }
+          }
+          // Also link CAD-disconnected neighboring sub-zones inside the SAME piece (unobstructed <= 350m)
+          const zIdList = Array.from(zNodes.keys());
+          if (zIdList.length >= 2 && zIdList.length <= 40) {
+            const zSamps = new Map();
+            zIdList.forEach((zid) => {
+              const arr = zNodes.get(zid);
+              const step = Math.max(1, Math.floor(arr.length / 20));
+              const s = [];
+              for (let k = 0; k < arr.length; k += step) s.push(arr[k]);
+              zSamps.set(zid, s);
+            });
+            for (let i = 0; i < zIdList.length; i++) {
+              for (let j = i + 1; j < zIdList.length; j++) {
+                const za = zIdList[i], zb = zIdList[j];
+                const pk = za < zb ? `${za}|${zb}` : `${zb}|${za}`;
+                if (adjPairs.has(pk)) continue;
+                const sa = zSamps.get(za), sb = zSamps.get(zb);
+                let linked = false;
+                for (let a = 0; a < sa.length && !linked; a++) {
+                  for (let b = 0; b < sb.length; b++) {
+                    if (Spatial.dist2D(sa[a].x, sa[a].y, sb[b].x, sb[b].y) <= 350 && !segCrossesBarrier(sa[a].x, sa[a].y, sb[b].x, sb[b].y)) {
+                      adjPairs.add(pk);
+                      linked = true;
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          }
+          // Pick the smallest-combined-population valid adjacent pair (<= maxOzPop)
+          let bestA = null, bestB = null, bestSum = Infinity;
+          adjPairs.forEach((pk) => {
+            const [za, zb] = pk.split('|');
+            if (zHasExist.has(za) || zHasExist.has(zb)) return;
+            const pa = zPop.get(za) || 0, pb = zPop.get(zb) || 0;
+            const sumP = pa + pb;
+            if (sumP > maxOzPop) return;
+            if (elevBandMeta) {
+              const sp = Math.max(zMaxG.get(za) ?? 0, zMaxG.get(zb) ?? 0) - Math.min(zMinG.get(za) ?? 0, zMinG.get(zb) ?? 0);
+              if (sp > bandWidthM + 2.5) return;
+            }
+            if (sumP < bestSum) {
+              bestSum = sumP;
+              bestA = pa >= pb ? za : zb; // keep larger
+              bestB = pa >= pb ? zb : za; // fold smaller into larger
+            }
+          });
+          if (!bestA || !bestB) break;
+          const bList = zNodes.get(bestB) || [];
+          for (let k = 0; k < bList.length; k++) nodeZone.set(bList[k].id, bestA);
+          zoneRootNode.delete(bestB);
+          barrierSplitZones.delete(bestB);
+          elevBandByZone.delete(bestB);
+        }
       }
+    }
+
+    // Renumber auto-generated OZ IDs cleanly (OZ-1..OZ-K) with no numbering gaps after coalescing!
+    if (manualZoneSet.size === 0) {
+      const seenAuto = [];
+      const seenSet = new Set();
+      junctions.forEach((j) => {
+        const z = nodeZone.get(j.id);
+        if (z && !seenSet.has(z)) { seenSet.add(z); seenAuto.push(z); }
+      });
+      const remap = new Map(seenAuto.map((oldId, idx) => [oldId, `OZ-${idx + 1}`]));
+      nodeZone.forEach((oldId, nid) => { if (remap.has(oldId)) nodeZone.set(nid, remap.get(oldId)); });
+      const newRoot = new Map();
+      zoneRootNode.forEach((rid, oldId) => { if (remap.has(oldId)) newRoot.set(remap.get(oldId), rid); });
+      zoneRootNode.clear(); newRoot.forEach((v, k) => zoneRootNode.set(k, v));
+      const newBar = new Set();
+      barrierSplitZones.forEach((oldId) => { if (remap.has(oldId)) newBar.add(remap.get(oldId)); });
+      barrierSplitZones.clear(); newBar.forEach((v) => barrierSplitZones.add(v));
+      const newElev = new Map();
+      elevBandByZone.forEach((b, oldId) => { if (remap.has(oldId)) newElev.set(remap.get(oldId), b); });
+      elevBandByZone.clear(); newElev.forEach((v, k) => elevBandByZone.set(k, v));
     }
     } // end else (auto-zoning vs customNodeZone)
 
