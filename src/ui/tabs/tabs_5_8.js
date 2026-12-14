@@ -267,6 +267,21 @@
     host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
       root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', () => {
         root.WL.State.snapshotNetwork();
+        let autoPlacedOhts = 0;
+        const hasSrcBeforeDes = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
+        if (!hasSrcBeforeDes) {
+          if (st.zoning && Array.isArray(st.zoning.suggestedOhts) && st.zoning.suggestedOhts.length && root.WL.WaterZoning) {
+            root.WL.WaterZoning.applyZoningToNetwork(st.network, st.zoning, true);
+            autoPlacedOhts = st.zoning.suggestedOhts.length;
+            root.WL.State.bumpNetworkVersion();
+            if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
+          } else {
+            root.WL.UI.toast(isHi
+              ? '⚠ नेटवर्क में कोई OHT/स्रोत नहीं है — पहले Tab ④ में ज़ोनिंग चलाकर "प्रस्तावित OHT लगाएँ" (या Tab ② में स्रोत जोड़ें)।'
+              : '⚠ No OHT/Source in network — run Tab ④ Zoning & click "Place Proposed OHTs" (or add a source in Tab ②).', 4500);
+            return;
+          }
+        }
         const cur = getForecastAndAlloc();
         const pf = cur.pf;
         let autoLoaded = false;
@@ -277,7 +292,7 @@
           autoLoaded = true;
         }
         const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, pf);
-        if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
+        if (!res.ok) { root.WL.UI.toast(res.error || (res.errors && res.errors[0]) || 'Design failed'); return; }
         st.design = res;
         st.stepDone.design = true;
         if (ctxApi.applySolveResult) ctxApi.applySolveResult(res.results, st);
@@ -287,6 +302,7 @@
         renderTabDesign(host, ctxApi);
         root.WL.UI.toast(
           `Design (${res.peakFactor}× Peak): +${res.upsized} upsized, -${res.downsized} economised` +
+          (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '') +
           (res.stagingAdjusted ? `, OHT staging adjusted` : '') +
           (autoLoaded ? ' • Pop loads auto-applied' : '')
         );
@@ -404,6 +420,22 @@
 
     host.querySelector('#t6RunSim').addEventListener('click', () => {
       root.WL.UI.withBusy(isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / EPS) चल रहा है…' : 'Running Hydraulic Simulation (SSA / EPS)…', () => {
+        let autoPlacedOhts = 0;
+        const hasSrcBeforeSim = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
+        if (!hasSrcBeforeSim) {
+          if (st.zoning && Array.isArray(st.zoning.suggestedOhts) && st.zoning.suggestedOhts.length && root.WL.WaterZoning) {
+            root.WL.State.snapshotNetwork();
+            root.WL.WaterZoning.applyZoningToNetwork(st.network, st.zoning, true);
+            autoPlacedOhts = st.zoning.suggestedOhts.length;
+            root.WL.State.bumpNetworkVersion();
+            if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
+          } else {
+            root.WL.UI.toast(isHi
+              ? '⚠ नेटवर्क में कोई OHT / स्रोत नहीं है — पहले Tab ④ (ज़ोनिंग) में "प्रस्तावित OHT लगाएँ" या Tab ② में स्रोत जोड़ें।'
+              : '⚠ No OHT / Source in network — place Proposed OHTs in Tab ④ (Zoning) or add a source in Tab ② first.', 4500);
+            return;
+          }
+        }
         const pf = st.population.lastForecast;
         const scale = sim.stage === 'base' ? (pf ? pf.designPopBase / pf.designPopUlt : 0.65) : sim.stage === 'inter' ? (pf ? pf.designPopInter / pf.designPopUlt : 0.82) : 1.0;
         const res = root.WL.WaterSim.runSimulation(st.network, {
@@ -411,7 +443,7 @@
           epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
           extraLoads: sim.extraLoads, fireNodes: sim.fireNodes
         });
-        if (!res.ok) { root.WL.UI.toast(res.error || 'Simulation error'); return; }
+        if (!res.ok) { root.WL.UI.toast(res.error || 'Simulation error', 4500); return; }
         sim.lastRun = res;
         sim.currentHour = 0;
         st.results = res.steps[0].res;
@@ -419,7 +451,7 @@
         ctxApi.setViewMode('design');
         ctxApi.renderCanvasAndDrawer();
         renderTabSimulation(host, ctxApi);
-        root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))`);
+        root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))` + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : ''));
       });
     });
 

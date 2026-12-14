@@ -130,6 +130,13 @@
    */
   function runSimulation(network, opts) {
     if (!network || !Solver) return { ok: false, error: 'Network or solver missing.' };
+    const hasSrc = (network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
+    if (!hasSrc) {
+      return {
+        ok: false,
+        error: 'नेटवर्क में कोई OHT / स्रोत नहीं है — पहले Tab ④ (ज़ोनिंग) में "प्रस्तावित OHT लगाएँ" या Tab ② में स्रोत जोड़ें। (No OHT/Source in network.)'
+      };
+    }
     const o = opts || {};
     const mode = o.mode || 'eps'; // 'ssa' | 'eps'
     const stageScale = num(o.stageScale, 1.0);

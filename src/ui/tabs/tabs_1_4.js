@@ -1142,6 +1142,9 @@
         root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
         if (hadSuggested || hadAutoValves) {
           st.design = null;
+          st.stepDone.design = false;
+          st.stepDone.simulation = false;
+          if (st.sim) st.sim.lastRun = null;
           const liveIds = new Set((st.network.nodes || []).map((n) => n.id));
           if (st.intze && st.intze.designedTanks) {
             Object.keys(st.intze.designedTanks).forEach((k) => { if (!liveIds.has(k)) delete st.intze.designedTanks[k]; });
@@ -1151,9 +1154,12 @@
           ctxApi.quickSolve();
         }
         st.stepDone.zoning = true;
+        ctxApi.renderStepTabs();
         ctxApi.setViewMode('zones');
         renderTabZoning(host, ctxApi);
-        root.WL.UI.toast(`Zoning complete: ${res.zoneCount} OZ, ${res.dmaCount} DMAs${res.barrierBlocked && res.barrierBlocked.length ? ` (${res.barrierBlocked.length} barrier-split pipes)` : ''}`);
+        root.WL.UI.toast(isHi
+          ? `ज़ोनिंग पूर्ण: ${res.zoneCount} OZ, ${res.dmaCount} DMA${res.barrierBlocked && res.barrierBlocked.length ? ` (${res.barrierBlocked.length} बैरियर-कटे पाइप)` : ''}${res.suggestedOhts && res.suggestedOhts.length ? ` — अब "${res.suggestedOhts.length} प्रस्तावित OHT लगाएँ" दबाएँ` : ''}`
+          : `Zoning complete: ${res.zoneCount} OZ, ${res.dmaCount} DMAs${res.barrierBlocked && res.barrierBlocked.length ? ` (${res.barrierBlocked.length} barrier-split pipes)` : ''}${res.suggestedOhts && res.suggestedOhts.length ? ` — click "Place ${res.suggestedOhts.length} Proposed OHTs"` : ''}`);
       });
     });
     host.querySelector('#t4ExpZoneDxf').addEventListener('click', () => {

@@ -1692,9 +1692,15 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const ceSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
   const rnSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'renderer.js'), 'utf8');
   const t4Src38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
+  const t58Src38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_5_8.js'), 'utf8');
   assert(ceSrc38.includes('dragOverlay') && ceSrc38.includes('hitOvVertex') && ceSrc38.includes('move_barrier') && rnSrc38.includes('खींचें'), 'Interactive Barrier/Crossing vertex-handle & whole-line drag verified');
   assert(t4Src38.includes('t4MaxOzPop') && t4Src38.includes('t4OzTolPct') && t4Src38.includes('t4EffCapInfo'), 'Tab 4 Max Pop/OZ (50,000) & Tolerance % (0%) boxes verified');
-  console.log(`  [PASS] Test 38: Balanced Weighted Dijkstra + Boundary Polish (default 50k+0%; +5%: 52k->1, 102k->2, 153k->3; custom 60k: 118k->2), Finite-Tip Barrier Isolation & Interactive Barrier Drag Handles verified`);
+  // Zero-source Simulation MUST return ok:false with clear message (NEVER silent 0 L/s / 0m / 0m/s) & Tab 5/6 auto-place zoned OHTs!
+  const simNoSrc = WaterSim.runSimulation({ nodes: balNodes.slice(0, 5), links: balLinks.slice(0, 4) }, { mode: 'eps', epsHours: 24 });
+  assert.strictEqual(simNoSrc.ok, false, 'Simulation on zero-source network MUST return ok:false instead of silent zeros');
+  assert(simNoSrc.error && simNoSrc.error.includes('OHT'), 'Zero-source simulation returns clear OHT/source guidance');
+  assert(t58Src38.includes('autoPlacedOhts') && t58Src38.includes('hasSrcBeforeSim') && t58Src38.includes('hasSrcBeforeDes'), 'Tab 5/6 auto-place zoned OHTs when user clicks Design/Sim directly');
+  console.log(`  [PASS] Test 38: Balanced Weighted Dijkstra + Boundary Polish (default 50k+0%; +5%: 52k->1, 102k->2, 153k->3; custom 60k: 118k->2), Finite-Tip Barrier Isolation, Barrier Drag Handles & Zero-Source Sim Guard verified`);
 
   console.log('\nAll 38 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio & Balanced Weighted Zoning Tests PASSED!');
 })().catch((err) => {
