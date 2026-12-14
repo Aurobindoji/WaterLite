@@ -533,11 +533,31 @@
       c.setLineDash([9, 5]);
       c.stroke();
       c.setLineDash([]);
+      // Subtle endpoint caps (always) + bright draggable vertex handles when selected!
+      if (isSel) {
+        for (let i = 0; i < pts.length; i++) {
+          const hs = w2s(pts[i].x, pts[i].y);
+          c.beginPath(); c.arc(hs.x, hs.y, 8.5, 0, Math.PI * 2);
+          c.fillStyle = 'rgba(250, 204, 21, 0.45)'; c.fill();
+          c.beginPath(); c.arc(hs.x, hs.y, 5.5, 0, Math.PI * 2);
+          c.fillStyle = '#ffffff'; c.fill();
+          c.strokeStyle = '#dc2626'; c.lineWidth = 2.4; c.stroke();
+        }
+      } else {
+        for (let i = 0; i < pts.length; i++) {
+          const hs = w2s(pts[i].x, pts[i].y);
+          c.beginPath(); c.arc(hs.x, hs.y, 3.2, 0, Math.PI * 2);
+          c.fillStyle = '#ffffff'; c.fill();
+          c.strokeStyle = '#dc2626'; c.lineWidth = 1.5; c.stroke();
+        }
+      }
       // Midpoint barrier badge
       const midIdx = Math.floor(pts.length / 2);
       const pA = pts[Math.max(0, midIdx - 1)], pB = pts[midIdx];
       const ms = w2s((pA.x + pB.x) * 0.5, (pA.y + pB.y) * 0.5);
-      const bLbl = `🚧 ${brObj.name || 'Barrier'}`;
+      const bLbl = isSel
+        ? `🚧 ${brObj.name || 'Barrier'} ↔ ${st.lang === 'hi' ? 'खींचें' : 'Drag'}`
+        : `🚧 ${brObj.name || 'Barrier'}`;
       c.font = 'bold 10px Segoe UI';
       const bw = c.measureText(bLbl).width + 10;
       c.fillStyle = isSel ? '#facc15' : '#dc2626';
@@ -560,6 +580,16 @@
       }
       c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p2.x, p2.y);
       c.strokeStyle = '#7c3aed'; c.lineWidth = 5; c.lineCap = 'round'; c.stroke();
+      if (isSel) {
+        for (let i = 0; i < pts.length; i++) {
+          const hs = w2s(pts[i].x, pts[i].y);
+          c.beginPath(); c.arc(hs.x, hs.y, 8, 0, Math.PI * 2);
+          c.fillStyle = 'rgba(250, 204, 21, 0.45)'; c.fill();
+          c.beginPath(); c.arc(hs.x, hs.y, 5, 0, Math.PI * 2);
+          c.fillStyle = '#ffffff'; c.fill();
+          c.strokeStyle = '#7c3aed'; c.lineWidth = 2.4; c.stroke();
+        }
+      }
       c.restore();
     });
     const nearGaps = (st.zoning && st.zoning.nearGaps) || [];

@@ -25,7 +25,7 @@
   let pipRafId = 0, lastPipTitle = '', lastPipMode = '', lastPipFoot = '';
   let sceneCanvas = null, sceneCtx = null;
 
-  let isPanning = false, dragNode = null, dragTubewell = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
+  let isPanning = false, dragNode = null, dragTubewell = null, dragOverlay = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
   let isFreehandLasso = false, lastFreehandScr = { x: 0, y: 0 };
   let georefDrag = null; // { mode: 'move'|'rot'|'tl'|...|'pin', pinIdx, startWorld, initAl, startAng, startDist }
   let gaBarEl, gaLatLngIn, gaStatusEl, gaPinBtn, gaUndoPinBtn, gaRedoPinBtn, gaLockScaleChk, gaKeepLenChk;
@@ -1349,7 +1349,7 @@
 
     // Cursor state
     let nextCursor = 'default';
-    if (isPanning) nextCursor = 'grabbing';
+    if (isPanning || dragOverlay) nextCursor = 'grabbing';
     else if (st.tool === 'select') nextCursor = 'default';
     else if (st.tool === 'delete') nextCursor = 'not-allowed';
     else nextCursor = 'crosshair';
@@ -2156,6 +2156,46 @@
         ensureSpatialIndex(net);
         const z = Math.max(Vp().MIN_ZOOM, S().view.zoom || 1);
         const tol = 14 / z;
+        const hitOvVertex = (obj, vTol) => {
+          if (!obj || !Array.isArray(obj.points)) return -1;
+          let bestIdx = -1, bestD = vTol;
+          for (let i = 0; i < obj.points.length; i++) {
+            const d = Sp().dist2D(obj.points[i].x, obj.points[i].y, w.x, w.y);
+            if (d <= bestD) { bestD = d; bestIdx = i; }
+          }
+          return bestIdx;
+        };
+        // 1) If a Barrier or Crossing is already selected, give top priority to dragging its vertex handles OR line body!
+        const curSel = S().selected;
+        if (curSel && (curSel.kind === 'barrier' || curSel.kind === 'crossing')) {
+          const list = curSel.kind === 'barrier' ? (net.barriers || []) : (net.crossings || []);
+          const selObj = list.find((item) => item.id === curSel.id);
+          if (selObj) {
+            const vIdx = hitOvVertex(selObj, 16 / z);
+            if (vIdx >= 0) {
+              dragOverlay = {
+                kind: curSel.kind, obj: selObj, mode: 'vertex', ptIdx: vIdx,
+                startWorld: { x: w.x, y: w.y },
+                origPts: (selObj.points || []).map((p) => ({ x: p.x, y: p.y })),
+                moved: false
+              };
+              canvas.style.cursor = 'grabbing';
+              render();
+              return;
+            }
+            if (hitTestPolylineList([selObj], w.x, w.y, tol * 1.25)) {
+              dragOverlay = {
+                kind: curSel.kind, obj: selObj, mode: 'whole', ptIdx: -1,
+                startWorld: { x: w.x, y: w.y },
+                origPts: (selObj.points || []).map((p) => ({ x: p.x, y: p.y })),
+                moved: false
+              };
+              canvas.style.cursor = 'grabbing';
+              render();
+              return;
+            }
+          }
+        }
         const hitTw = hitTestTubewell(net, w.x, w.y, tol);
         if (hitTw) {
           S().selected = { kind: 'tubewell', id: hitTw.id };
@@ -2165,6 +2205,9 @@
           render();
           return;
         }
+        // 2) Direct vertex-handle grab or click-drag on any unselected Barrier / Crossing (before falling back to pan)
+        const hitCr = hitTestPolylineList(net.crossings, w.x, w.y, tol * 1.15);
+        const hitBr = hitTestPolylineList(net.barriers, w.x, w.y, tol * 1.15);
         const hitSpot = hitTestSpot(net, w.x, w.y, tol);
         const hitN = spatialIdx.hitTestNode(w.x, w.y, tol);
         if (hitSpot && (!hitN || Sp().dist2D(hitSpot.x, hitSpot.y, w.x, w.y) <= Sp().dist2D(hitN.x, hitN.y, w.x, w.y) + 4 / z)) {
@@ -2172,6 +2215,24 @@
           root.WL.State.bus.emit('selection:changed', S().selected);
           render();
           return;
+        }
+        if (hitCr || hitBr) {
+          const ovObj = hitCr || hitBr;
+          const ovKind = hitCr ? 'crossing' : 'barrier';
+          const vIdx = hitOvVertex(ovObj, 14 / z);
+          if (vIdx >= 0 || !hitN) {
+            S().selected = { kind: ovKind, id: ovObj.id };
+            root.WL.State.bus.emit('selection:changed', S().selected);
+            dragOverlay = {
+              kind: ovKind, obj: ovObj, mode: vIdx >= 0 ? 'vertex' : 'whole', ptIdx: vIdx,
+              startWorld: { x: w.x, y: w.y },
+              origPts: (ovObj.points || []).map((p) => ({ x: p.x, y: p.y })),
+              moved: false
+            };
+            canvas.style.cursor = 'grabbing';
+            render();
+            return;
+          }
         }
         if (hitN) {
           S().selected = { kind: 'node', id: hitN.id };
@@ -2218,7 +2279,7 @@
         (gaBarEl && !gaBarEl.classList.contains('hidden') && gaBarEl.contains(tgtNode)) ||
         (searchBoxEl && searchBoxEl.contains(tgtNode))
       ));
-      if (overFloatingUi && !isPanning && !dragNode && !isFreehandLasso && !georefDrag) {
+      if (overFloatingUi && !isPanning && !dragNode && !dragTubewell && !dragOverlay && !isFreehandLasso && !georefDrag) {
         if (hintEl) hintEl.classList.add('hidden');
         hidePinTooltip();
         return;
@@ -2314,6 +2375,30 @@
         return;
       }
 
+      if (dragOverlay && dragOverlay.obj && Array.isArray(dragOverlay.obj.points)) {
+        const z = Math.max(Vp().MIN_ZOOM, S().view.zoom || 1);
+        const dx = w.x - dragOverlay.startWorld.x;
+        const dy = w.y - dragOverlay.startWorld.y;
+        if (!dragOverlay.moved && Math.hypot(dx, dy) > 2 / z) {
+          root.WL.State.snapshotNetwork();
+          dragOverlay.moved = true;
+        }
+        if (dragOverlay.moved) {
+          if (dragOverlay.mode === 'vertex' && dragOverlay.ptIdx >= 0 && dragOverlay.ptIdx < dragOverlay.obj.points.length) {
+            dragOverlay.obj.points[dragOverlay.ptIdx] = { x: Number(w.x.toFixed(1)), y: Number(w.y.toFixed(1)) };
+          } else {
+            for (let i = 0; i < dragOverlay.origPts.length; i++) {
+              dragOverlay.obj.points[i] = {
+                x: Number((dragOverlay.origPts[i].x + dx).toFixed(1)),
+                y: Number((dragOverlay.origPts[i].y + dy).toFixed(1))
+              };
+            }
+          }
+          scheduleRender(true);
+        }
+        return;
+      }
+
       if (dragTubewell) {
         dragTubewell.x = Number(w.x.toFixed(1));
         dragTubewell.y = Number(w.y.toFixed(1));
@@ -2393,6 +2478,21 @@
         // If user freehand-dragged a closed stroke (>5 points), finalize selection immediately on mouseup!
         if (S().tool === 'lasso' && S().pendingPts && S().pendingPts.length >= 6) {
           finishPendingShape();
+        }
+      }
+      if (dragOverlay) {
+        const ov = dragOverlay;
+        dragOverlay = null;
+        lastCursor = '';
+        if (canvas) canvas.style.cursor = 'default';
+        if (ov.moved) {
+          markSpatialDirty();
+          root.WL.State.bus.emit('network:changed', { reason: 'move_barrier' });
+          root.WL.State.bus.emit('selection:changed', S().selected);
+          const isBar = ov.kind === 'barrier';
+          root.WL.UI.toast(S().lang === 'hi'
+            ? (isBar ? '🚧 बैरियर लाइन खिसकाई गई — नई सीमा लागू करने हेतु "ऑटो ज़ोनिंग चलाएँ" दबाएँ' : '🌉 क्रॉसिंग गेट खिसकाया गया — "ऑटो ज़ोनिंग चलाएँ" दबाएँ')
+            : (isBar ? '🚧 Barrier moved — click "Run Auto-Zoning" to re-partition' : '🌉 Crossing moved — click "Run Auto-Zoning" to apply'), 3600);
         }
       }
       if (dragTubewell) {

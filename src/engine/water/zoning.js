@@ -93,6 +93,9 @@
     const maxElevSpread = Math.max(1, num(o.maxElevSpreadM, 5)); // CPHEEO 2024 Table 2.7 S.No. 18 (p. 84): 5m warning
     // CPHEEO 2024 Sec. 2.8.1.9 & Table 2.7 S.No. 20-21 (p. 28, 84-85): Plains <=50k/10k HSC & 500-3k/DMA; Hilly <=30k/6k HSC & 300-1.5k/DMA
     const maxOzPop = isHilly ? Math.min(30000, 6000 * pph) : Math.min(50000, 10000 * pph);
+    // Practical +5% engineering tolerance (e.g. 52k -> 1 OZ, 102k -> 2 OZ, 153k -> 3 OZ instead of adding an extra OHT for 2-5% excess!)
+    const ozPopTolPct = Number.isFinite(Number(o.ozPopTolPct)) ? Math.max(0, Number(o.ozPopTolPct)) : 5;
+    const effMaxOzPop = Math.min(Math.round(maxOzPop * (1 + ozPopTolPct / 100)), (isHilly ? 6000 : 10000) * pph);
     const maxDmaHsc = isHilly ? 1500 : 3000;
     const minDmaPop = (isHilly ? 300 : 500) * pph;
     const minRes = num(o.minPressureM, 19);
@@ -625,7 +628,7 @@
     } else {
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i];
-        const byPopP = Math.ceil(Math.max(1, p.pop) / (0.99 * maxOzPop));
+        const byPopP = Math.ceil(Math.max(1, p.pop) / effMaxOzPop);
         pieceKTargets[i] = Math.max(1, Math.min(80, Math.max(p.sources.length || 1, byPopP)));
       }
     }
@@ -688,7 +691,7 @@
         });
         if (!Number.isFinite(minPop)) minPop = 0;
         if (!Number.isFinite(minCnt)) minCnt = 0;
-        const maxOverflow = Math.max(0, maxPop - maxOzPop);
+        const maxOverflow = Math.max(0, maxPop - effMaxOzPop);
         const spread = maxPop - minPop;
         return { owner: locOwner, iso: locIso, zPop, zCnt, maxPop, minPop, minCnt, maxOverflow, spread, seeds: curSeeds.map((se) => ({ node: se.node, zId: se.zId })) };
       };
@@ -765,6 +768,122 @@
             }
           }
         }
+
+        // Connected Boundary Transfer Polish:
+        // If total piece pop fits inside kP * effMaxOzPop (e.g. 152,558 <= 3 * 52,500) yet discrete pipe weights left
+        // a small residual overflow (e.g. 53,229 vs 52,500), smoothly shift contiguous boundary junctions across shared
+        // pipe edges into neighboring under-capacity zones (preserving 100% pipe connectivity & zero barrier crossings!).
+        if (bestPart.maxOverflow > 0.5 && piece.pop <= kP * effMaxOzPop + 0.5) {
+          const seedIdSet = new Set(bestPart.seeds.map((se) => se.node.id));
+          const seedByZ = new Map(bestPart.seeds.map((se) => [se.zId, se.node]));
+          const bOwner = new Map(bestPart.owner);
+          const bPop = new Map(bestPart.zPop);
+          const bCnt = new Map(bestPart.zCnt);
+          const collectContiguousTransfer = (jId, zId, hiSeedId) => {
+            const es = adj.get(jId) || [];
+            const sameNbs = [];
+            for (let i = 0; i < es.length; i++) {
+              const nb = es[i].to;
+              if (allowed.has(nb) && bOwner.get(nb) === zId) sameNbs.push(nb);
+            }
+            if (sameNbs.length <= 1) return [jId];
+            // Inspect each same-zone neighbor branch when jId is removed; keep the main body (reaching hiSeed or >40 nodes)
+            // and allow moving any small dead-end side-branches together with jId so BOTH zones stay 100% contiguous!
+            const visitedGlob = new Set([jId]);
+            const smallBranches = [];
+            let mainFound = 0;
+            for (let b = 0; b < sameNbs.length; b++) {
+              const startNb = sameNbs[b];
+              if (visitedGlob.has(startNb)) continue;
+              const comp = [];
+              const q = [startNb];
+              visitedGlob.add(startNb);
+              let isMain = (startNb === hiSeedId);
+              let qi = 0;
+              while (qi < q.length) {
+                const u = q[qi++];
+                comp.push(u);
+                if (comp.length > 45 || u === hiSeedId) { isMain = true; break; }
+                const ues = adj.get(u);
+                if (!ues) continue;
+                for (let i = 0; i < ues.length; i++) {
+                  const v = ues[i].to;
+                  if (visitedGlob.has(v) || !allowed.has(v) || bOwner.get(v) !== zId) continue;
+                  visitedGlob.add(v);
+                  if (v === hiSeedId) { isMain = true; break; }
+                  q.push(v);
+                }
+                if (isMain) break;
+              }
+              if (isMain) mainFound++;
+              else smallBranches.push(comp);
+            }
+            if (mainFound > 1) return null; // True global cut-vertex splitting 2 large halves -> reject!
+            const out = [jId];
+            for (let s = 0; s < smallBranches.length; s++) {
+              for (let m = 0; m < smallBranches[s].length; m++) out.push(smallBranches[s][m]);
+            }
+            return out;
+          };
+
+          for (let step = 0; step < 300; step++) {
+            let hiZ = null, hiPop = effMaxOzPop;
+            bPop.forEach((pv, zId) => {
+              if (pv > hiPop + 0.5 && (bCnt.get(zId) || 0) > 2) { hiPop = pv; hiZ = zId; }
+            });
+            if (!hiZ) break;
+            const hiSeed = seedByZ.get(hiZ);
+            const hiSeedId = hiSeed ? hiSeed.id : null;
+            let bestMove = null, bestScore = Infinity;
+            for (let k = 0; k < piece.junctions.length; k++) {
+              const j = piece.junctions[k];
+              if (bOwner.get(j.id) !== hiZ || seedIdSet.has(j.id)) continue;
+              const es = adj.get(j.id);
+              if (!es || !es.length) continue;
+              const nbZones = new Set();
+              for (let e = 0; e < es.length; e++) {
+                const toZ = bOwner.get(es[e].to);
+                if (toZ && toZ !== hiZ && bPop.has(toZ)) nbZones.add(toZ);
+              }
+              if (!nbZones.size) continue;
+              const groupIds = collectContiguousTransfer(j.id, hiZ, hiSeedId);
+              if (!groupIds || groupIds.some((id) => seedIdSet.has(id))) continue;
+              let grpPop = 0, grpJuncCnt = 0;
+              for (let g = 0; g < groupIds.length; g++) {
+                const gn = nodeMap.get(groupIds[g]);
+                if (gn && gn.type === 'junction') { grpPop += (nodePop.get(gn.id) || 0); grpJuncCnt++; }
+              }
+              if (grpJuncCnt <= 0 || grpJuncCnt >= (bCnt.get(hiZ) || 1) - 1) continue;
+              let bestToZ = null, bestToScore = Infinity;
+              nbZones.forEach((toZ) => {
+                const toPop = bPop.get(toZ) || 0;
+                if (toPop + grpPop > effMaxOzPop - 0.5) return;
+                const toSeed = seedByZ.get(toZ);
+                const dTo = toSeed ? Spatial.dist2D(j.x, j.y, toSeed.x, toSeed.y) : 0;
+                const dHi = hiSeed ? Spatial.dist2D(j.x, j.y, hiSeed.x, hiSeed.y) : 0;
+                const sc = (dTo - dHi * 0.55) + (toPop / Math.max(1, effMaxOzPop)) * 400 + groupIds.length * 12;
+                if (sc < bestToScore) { bestToScore = sc; bestToZ = toZ; }
+              });
+              if (bestToZ && bestToScore < bestScore) {
+                bestScore = bestToScore;
+                bestMove = { groupIds, toZ: bestToZ, grpPop, grpJuncCnt };
+              }
+            }
+            if (!bestMove) break;
+            for (let g = 0; g < bestMove.groupIds.length; g++) bOwner.set(bestMove.groupIds[g], bestMove.toZ);
+            bPop.set(hiZ, (bPop.get(hiZ) || 0) - bestMove.grpPop);
+            bPop.set(bestMove.toZ, (bPop.get(bestMove.toZ) || 0) + bestMove.grpPop);
+            bCnt.set(hiZ, (bCnt.get(hiZ) || 1) - bestMove.grpJuncCnt);
+            bCnt.set(bestMove.toZ, (bCnt.get(bestMove.toZ) || 0) + bestMove.grpJuncCnt);
+          }
+
+          let newMax = 0, newMin = Infinity;
+          bPop.forEach((pv) => { if (pv > newMax) newMax = pv; if (pv < newMin) newMin = pv; });
+          const newOvf = Math.max(0, newMax - effMaxOzPop);
+          if (newOvf + 0.5 < bestPart.maxOverflow) {
+            bestPart = Object.assign({}, bestPart, { owner: bOwner, zPop: bPop, zCnt: bCnt, maxPop: newMax, minPop: newMin, maxOverflow: newOvf, spread: newMax - newMin });
+          }
+        }
       }
 
       bestPart.owner.forEach((zId, nId) => nodeZone.set(nId, zId));
@@ -807,9 +926,9 @@
               capMaxMld = maxMld;
             }
           });
-          // 2) Otherwise find the most population-oversized zone (> maxOzPop)
+          // 2) Otherwise find the most population-oversized zone (> effMaxOzPop)
           if (!worstZ) {
-            let worstPop = maxOzPop;
+            let worstPop = effMaxOzPop;
             pieceZonePop.forEach((pVal, zId) => {
               const arr = pieceZoneJuncs.get(zId);
               if (pVal > worstPop + 0.5 && arr && arr.length >= 2) {
@@ -839,7 +958,7 @@
               const j = ordered[i];
               const jm = nodeMld.get(j.id) || 0;
               const jp = nodePop.get(j.id) || 0;
-              if (keepCnt === 0 || (accMld + jm <= capMaxMld * 1.02 && accPop + jp <= maxOzPop)) {
+              if (keepCnt === 0 || (accMld + jm <= capMaxMld * 1.02 && accPop + jp <= effMaxOzPop)) {
                 accMld += jm;
                 accPop += jp;
                 keepCnt++;
@@ -996,7 +1115,7 @@
             if (zHasExist.has(za) || zHasExist.has(zb)) return;
             const pa = zPop.get(za) || 0, pb = zPop.get(zb) || 0;
             const sumP = pa + pb;
-            if (sumP > maxOzPop) return;
+            if (sumP > effMaxOzPop) return;
             if (elevBandMeta) {
               const sp = Math.max(zMaxG.get(za) ?? 0, zMaxG.get(zb) ?? 0) - Math.min(zMinG.get(za) ?? 0, zMinG.get(zb) ?? 0);
               if (sp > bandWidthM + 2.5) return;
