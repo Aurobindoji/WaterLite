@@ -488,6 +488,7 @@
           net.nodes = Array.isArray(net.nodes) ? net.nodes : [];
           net.kmlLayers = Array.isArray(net.kmlLayers) ? net.kmlLayers : [];
           net.georef = parsed.geo;
+          net.geo = parsed.geo;
           net.roads.push(...parsed.roads);
           net.boundaries.push(...parsed.boundaries);
           net.wardsPoly.push(...parsed.wardsPoly);
@@ -501,16 +502,19 @@
           fullRefresh(true);
           if (root.WL.Canvas && root.WL.Canvas.renderKmlLayersPanel) root.WL.Canvas.renderKmlLayersPanel(true);
           const parts = [];
-          if (parsed.roads.length) parts.push(`${parsed.roads.length} सड़के/पाइप`);
+          if (parsed.roads.length) parts.push(`${parsed.roads.length.toLocaleString()} लाइनें`);
           if (parsed.zonePolys && parsed.zonePolys.length) parts.push(`${parsed.zonePolys.length} ज़ोन`);
           if (parsed.wardsPoly.length) parts.push(`${parsed.wardsPoly.length} वार्ड`);
           if (parsed.boundaries.length) parts.push(`${parsed.boundaries.length} सीमा`);
           if (parsed.barriers.length) parts.push(`${parsed.barriers.length} बैरियर`);
           if (parsed.sources.length) parts.push(`${parsed.sources.length} स्रोत/OHT`);
           if (parsed.spots.length) parts.push(`${parsed.spots.length} स्पॉट`);
+          const ps = parsed.stats || {};
+          const cleanedNoteHi = ps.droppedTotal ? ` • 🧹 ${ps.droppedTotal.toLocaleString()} फालतू/समुद्री पॉइंट्स, टेक्स्ट व सिंबल हटाए गए` : '';
+          const cleanedNoteEn = ps.droppedTotal ? ` • 🧹 Cleaned ${ps.droppedTotal.toLocaleString()} outliers/clutter/symbols` : '';
           root.WL.UI.toast(S().lang === 'hi'
-            ? `🌍 KML/KMZ इम्पोर्ट सफ़ल (${parsed.count}): ${parts.join(', ')}`
-            : `🌍 Imported KML/KMZ (${parsed.count}): ${parsed.roads.length} lines, ${(parsed.zonePolys || []).length} zones, ${parsed.wardsPoly.length} wards, ${parsed.boundaries.length} bounds, ${parsed.barriers.length} barriers, ${parsed.sources.length} sources, ${parsed.spots.length} spots`);
+            ? `🌍 KML/KMZ साफ़ इम्पोर्ट (${parsed.count.toLocaleString()}): ${parts.join(', ')}${cleanedNoteHi}`
+            : `🌍 Clean KML/KMZ (${parsed.count.toLocaleString()}): ${parsed.roads.length} lines, ${(parsed.zonePolys || []).length} zones, ${parsed.wardsPoly.length} wards, ${parsed.boundaries.length} bounds, ${parsed.barriers.length} barriers, ${parsed.sources.length} sources${cleanedNoteEn}`);
         } catch (err) {
           root.WL.UI.toast(`KML/KMZ Error: ${err && err.message ? err.message : err}`);
         }

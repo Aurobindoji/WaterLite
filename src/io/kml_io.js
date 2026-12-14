@@ -347,7 +347,7 @@
     const o = opts || {};
     const text = String(xmlText || '').replace(/<!--[\s\S]*?-->/g, '');
     const styleColors = extractKmlStyleColors(text);
-    const cleanTagText = (raw) => String(raw || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '').trim();
+    const cleanTagText = (raw) => String(raw || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
     const fallbackDocName = String(o.fileName || '').replace(/\.(kml|kmz)$/i, '').trim() || 'KML Layers';
 
     // Walk <Document> / <Folder> container hierarchy so every Placemark keeps its exact Google Earth layer path!
@@ -462,17 +462,52 @@
       };
     }
 
-    // Compute geographic centroid & exact UTM zone for crisp anchor georeferencing
-    let sumLat = 0, sumLng = 0, cntLL = 0;
+    // 1. Robust Geographic Median & Spatial Outlier Rejection (prevents stray 0,0 / Indian Ocean coords!)
+    const sLats = [];
+    const sLngs = [];
+    const validLL = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+      && Math.abs(p.lat) <= 89.5 && Math.abs(p.lng) <= 180
+      && !(Math.abs(p.lat) < 1e-4 && Math.abs(p.lng) < 1e-4);
     for (let i = 0; i < placemarks.length; i++) {
       const arr = placemarks[i].ptsLL;
-      const step = Math.max(1, Math.floor(arr.length / 8));
+      const step = Math.max(1, Math.floor(arr.length / 6));
       for (let j = 0; j < arr.length; j += step) {
-        sumLat += arr[j].lat; sumLng += arr[j].lng; cntLL++;
+        if (validLL(arr[j])) { sLats.push(arr[j].lat); sLngs.push(arr[j].lng); }
       }
     }
-    const avgLat = cntLL ? sumLat / cntLL : placemarks[0].ptsLL[0].lat;
-    const avgLng = cntLL ? sumLng / cntLL : placemarks[0].ptsLL[0].lng;
+    if (!sLats.length) {
+      return {
+        ok: false,
+        error: 'KML/KMZ में कोई वैध भौगोलिक निर्देशांक (Lat/Lng) नहीं मिला।',
+        roads: [], wardsPoly: [], zonePolys: [], spots: [], boundaries: [], barriers: [], sources: [], kmlLayers: []
+      };
+    }
+    sLats.sort((a, b) => a - b);
+    sLngs.sort((a, b) => a - b);
+    const nS = sLats.length;
+    const medLat = sLats[Math.floor(nS * 0.5)];
+    const medLng = sLngs[Math.floor(nS * 0.5)];
+    const iqrLat = Math.max(0.01, sLats[Math.floor(nS * 0.75)] - sLats[Math.floor(nS * 0.25)]);
+    const iqrLng = Math.max(0.01, sLngs[Math.floor(nS * 0.75)] - sLngs[Math.floor(nS * 0.25)]);
+    // Keep everything within a generous city/district envelope (~50-280 km), drop distant ocean/corrupt garbage
+    const maxDistDeg = Math.max(0.45, Math.min(2.5, Math.max(iqrLat, iqrLng) * 18));
+    const isInlierLL = (p) => validLL(p) && Math.abs(p.lat - medLat) <= maxDistDeg && Math.abs(p.lng - medLng) <= maxDistDeg;
+
+    let droppedOutliers = 0;
+    const cleanPlacemarks = [];
+    for (let i = 0; i < placemarks.length; i++) {
+      const pm = placemarks[i];
+      const kept = pm.ptsLL.filter(isInlierLL);
+      const minNeed = pm.geomType === 'polygon' ? 3 : (pm.geomType === 'line' ? 2 : 1);
+      if (kept.length >= minNeed) {
+        cleanPlacemarks.push(kept.length === pm.ptsLL.length ? pm : Object.assign({}, pm, { ptsLL: kept }));
+      } else {
+        droppedOutliers++;
+      }
+    }
+    const activePMs = cleanPlacemarks.length ? cleanPlacemarks : placemarks;
+    const avgLat = medLat;
+    const avgLng = medLng;
     const autoUtmZone = Math.max(1, Math.min(60, Math.floor((avgLng + 180) / 6) + 1));
     const autoHemi = avgLat >= 0 ? 'N' : 'S';
 
@@ -498,6 +533,95 @@
     const toXY = (pt) => (Geo && Geo.geoToCanvas
       ? Geo.geoToCanvas(pt.lat, pt.lng, geo)
       : { x: 400 + (pt.lng - avgLng) * 100000, y: 280 - (pt.lat - avgLat) * 111000 });
+
+    // 2. Smart Universal Clutter Stripper & Polyline Simplifier (strips CAD text/symbols/hatches/nodes/title frames!)
+    const simplifyOn = o.preserveAll !== true;
+    const mPerPx = Math.max(0.01, Number(geo.metersPerCanvasPx) || 1.0);
+    const polyLenM = (pts) => {
+      let s = 0;
+      for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      return s * mPerPx;
+    };
+    const dpSimplify = (pts, tolPx) => {
+      if (pts.length <= 2) return pts;
+      const tol2 = tolPx * tolPx;
+      const keep = new Uint8Array(pts.length);
+      keep[0] = 1; keep[pts.length - 1] = 1;
+      const stack = [[0, pts.length - 1]];
+      while (stack.length) {
+        const [a, b] = stack.pop();
+        let maxD2 = 0, idx = -1;
+        const ax = pts[a].x, ay = pts[a].y, dx = pts[b].x - ax, dy = pts[b].y - ay;
+        const len2 = dx * dx + dy * dy;
+        for (let i = a + 1; i < b; i++) {
+          let t = len2 > 1e-9 ? ((pts[i].x - ax) * dx + (pts[i].y - ay) * dy) / len2 : 0;
+          if (t < 0) t = 0; else if (t > 1) t = 1;
+          const ex = pts[i].x - (ax + t * dx), ey = pts[i].y - (ay + t * dy);
+          const d2 = ex * ex + ey * ey;
+          if (d2 > maxD2) { maxD2 = d2; idx = i; }
+        }
+        if (maxD2 > tol2 && idx > a) {
+          keep[idx] = 1;
+          stack.push([a, idx], [idx, b]);
+        }
+      }
+      const out = [];
+      for (let i = 0; i < pts.length; i++) if (keep[i]) out.push(pts[i]);
+      return out.length >= 2 ? out : [pts[0], pts[pts.length - 1]];
+    };
+
+    const rawProjected = activePMs.map((pm) => {
+      const pts = pm.ptsLL.map((p) => { const c = toXY(p); return { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)), z: p.z }; });
+      return { pm, pts, lenM: pm.geomType === 'line' ? polyLenM(pts) : 0 };
+    });
+
+    let totalLines = 0, totalPolys = 0;
+    const lineLayerLens = new Map();
+    for (let i = 0; i < rawProjected.length; i++) {
+      const rp = rawProjected[i];
+      if (rp.pm.geomType === 'line') {
+        totalLines++;
+        const lk = `${(rp.pm.folderName || '').toLowerCase()}|${(rp.pm.name || '').toLowerCase()}`;
+        let arr = lineLayerLens.get(lk);
+        if (!arr) { arr = []; lineLayerLens.set(lk, arr); }
+        arr.push(rp.lenM);
+      } else if (rp.pm.geomType === 'polygon') {
+        totalPolys++;
+      }
+    }
+
+    const JUNK_LAYER_RE = /^(?:text|txt|mtext|label|labels|lbl|anno|annotation|dim|dimension|dims|hatch|ar[-_\s]?hatch|solid|fill|pattern|symbol|symbols|block|blocks|entity[-_\s]?blocks|legend|title|border|frame|north|scale|logo|stamp|node|nodes|node[-_\s]?name|junction[-_\s]?name|tbm|bm|benchmark|gl|rl|spot|spots|point|points|temple|temple[-_\s]?building|mandir|masjid|mosque|church|school|hospital|building|buildings|house|houses|hut|plot|plots|shop|park|tree|trees|pole|poles|transformer|transfermar|handpump|hp|h\.p\.|culvert|well|pond|drain\s*well(?:\s*and\s*pond)?|drain\s*and\s*pond|chamber|arrow|arrows|c)$/i;
+    const KEEP_LINE_RE = /\b(pipe|road|street|bitumen|brick|concrete|kachha|kacha|ilr|boe|er|eerr|bt|main|network|zone|bound|boundary|rail|railway|canal|river|nala|highway|nh|sh|elsr|oht|esr|tank)\b/i;
+
+    const junkLineKeys = new Set();
+    const denseMode = totalLines >= 100;
+    if (simplifyOn && totalLines >= 10) {
+      const namedLineLayers = lineLayerLens.size;
+      lineLayerLens.forEach((lens, lk) => {
+        const pmNm = lk.split('|')[1] || '';
+        const folderNm = lk.split('|')[0] || '';
+        lens.sort((a, b) => a - b);
+        const medL = lens[Math.floor(lens.length * 0.5)] || 0;
+        if (JUNK_LAYER_RE.test(pmNm) || JUNK_LAYER_RE.test(folderNm)) {
+          junkLineKeys.add(lk);
+          return;
+        }
+        // Generic AutoCAD layer "0" on dense multi-layer CAD exports is mostly symbols/blocks/text
+        if ((pmNm === '0' || pmNm === 'defpoints') && namedLineLayers >= 4 && medL < 8.0) {
+          junkLineKeys.add(lk);
+          return;
+        }
+        // Micro-stroke layer detector: vectorized text, CAD tick marks, hatches & tiny symbol strokes (medLen < 2.2m)
+        if (lens.length >= 15 && medL < 2.2) {
+          junkLineKeys.add(lk);
+          return;
+        }
+        // Giant CAD drawing border / title frame (<= 8 lines, each > 2,500m, not a named boundary/rail/road)
+        if (lens.length <= 8 && medL > 2500 && !KEEP_LINE_RE.test(pmNm) && !KEEP_LINE_RE.test(folderNm)) {
+          junkLineKeys.add(lk);
+        }
+      });
+    }
 
     const roads = [], boundaries = [], wardsPoly = [], zonePolys = [], spots = [], barriers = [], sources = [];
     const zoneColorByName = new Map();
@@ -563,21 +687,42 @@
       return { kmlLayerId: layer.id, kmlItemId: item.id };
     };
 
-    placemarks.forEach((pm, idx) => {
+    let droppedClutter = 0, droppedMicro = 0, droppedDupes = 0, droppedPoints = 0;
+    const seenSegs = denseMode ? new Set() : null;
+    const segKey = (a, b) => {
+      const ax = Math.round(a.x * 2.5), ay = Math.round(a.y * 2.5);
+      const bx = Math.round(b.x * 2.5), by = Math.round(b.y * 2.5);
+      return (ax < bx || (ax === bx && ay <= by)) ? `${ax},${ay}|${bx},${by}` : `${bx},${by}|${ax},${ay}`;
+    };
+
+    rawProjected.forEach((rp, idx) => {
+      const pm = rp.pm;
       const lname = (pm.name || '').toLowerCase();
       const ldesc = (pm.desc || '').toLowerCase();
       const lfolder = (pm.folderName || '').toLowerCase();
-      const pts = pm.ptsLL.map((p) => { const c = toXY(p); return { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)), z: p.z }; });
+      let pts = rp.pts;
 
       if (pm.geomType === 'line') {
+        const lk = `${lfolder}|${lname}`;
+        if (junkLineKeys.has(lk)) { droppedClutter++; return; }
+        if (simplifyOn && denseMode && rp.lenM < 1.2) { droppedMicro++; return; }
+        if (simplifyOn && denseMode && pts.length > 2) {
+          pts = dpSimplify(pts, 0.75 / mPerPx);
+        }
+        if (seenSegs && pts.length === 2) {
+          const sk = segKey(pts[0], pts[1]);
+          if (seenSegs.has(sk)) { droppedDupes++; return; }
+          seenSegs.add(sk);
+        }
         if (/\b(barrier|rail|railway|highway|nh|sh|canal|river|nala|nullah|drain)\b/.test(lname) || /\b(barrier|rail|canal|river|nala)\b/.test(lfolder)) {
           const bName = pm.name || `Barrier ${idx + 1}`;
           const tags = registerLayerFeature(pm, bName, pm.styleHex || '#dc2626', 'line', pts);
           barriers.push(Object.assign({ id: `BR-${batchId}-${idx + 1}`, name: bName, color: pm.styleHex || '#dc2626', points: pts }, tags));
         } else {
           const rName = pm.name || `Road ${idx + 1}`;
-          const tags = registerLayerFeature(pm, rName, pm.styleHex || '#475569', 'line', pts);
-          roads.push(Object.assign({ id: `RD-${batchId}-${idx + 1}`, name: rName, color: pm.styleHex || null, points: pts }, tags));
+          const col = pm.styleHex || (denseMode ? getZoneColor(rName, null) : null);
+          const tags = registerLayerFeature(pm, rName, col || '#475569', 'line', pts);
+          roads.push(Object.assign({ id: `RD-${batchId}-${idx + 1}`, name: rName, color: col, points: pts }, tags));
         }
       } else if (pm.geomType === 'polygon') {
         const labelPt = Spatial && Spatial.polygonVisualCenter ? Spatial.polygonVisualCenter(pts) : null;
@@ -600,7 +745,10 @@
         }
       } else {
         const p0 = pts[0];
-        if (/\b(oht|esr|elsr|tank|stp|outfall|reservoir|sps|wtp|cwr|tw|tubewell)\b/.test(lname) || /\b(oht|esr|tank|reservoir)\b/.test(ldesc) || /\b(oht|esr|tank|reservoir|stp)\b/.test(lfolder)) {
+        const isSource = /\b(oht|esr|elsr|tank|stp|outfall|reservoir|sps|wtp|cwr|tw|tubewell)\b/.test(lname)
+          || /\b(oht|esr|tank|reservoir)\b/.test(ldesc)
+          || /\b(oht|esr|tank|reservoir|stp)\b/.test(lfolder);
+        if (isSource) {
           const sName = pm.name || `OHT-${sources.length + 1}`;
           const tags = registerLayerFeature(pm, sName, pm.styleHex || '#0284c7', 'point', [p0]);
           sources.push(Object.assign({
@@ -613,6 +761,12 @@
             initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 12, demand: 0
           }, tags));
         } else {
+          // On network/map KMLs (having lines or polygons), drop clutter nodes/text/symbols/pins cleanly!
+          // Keep spots ONLY when importing a dedicated point-only Spot-Level KML (0 lines & 0 polygons).
+          if (simplifyOn && (totalLines > 0 || totalPolys > 0)) {
+            droppedPoints++;
+            return;
+          }
           const glM = (pm.name + ' ' + pm.desc).match(/(?:gl|rl|elev|elevation)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i)
             || (pm.name + ' ' + pm.desc).match(/(-?\d+(?:\.\d+)?)/);
           const glVal = p0.z > 1 ? p0.z : (glM ? parseFloat(glM[1]) : 100);
@@ -625,8 +779,25 @@
 
     const kmlLayers = Array.from(layerMap.values());
     if (kmlLayers.length > 5) kmlLayers.forEach((l) => { l.expanded = false; });
+    const keptCount = roads.length + boundaries.length + wardsPoly.length + zonePolys.length + barriers.length + sources.length + spots.length;
 
-    return { ok: true, geo, count: placemarks.length, roads, boundaries, wardsPoly, zonePolys, spots, barriers, sources, kmlLayers };
+    return {
+      ok: true,
+      geo,
+      count: keptCount,
+      rawCount: placemarks.length,
+      stats: {
+        rawCount: placemarks.length,
+        keptCount,
+        droppedOutliers,
+        droppedClutter,
+        droppedMicro,
+        droppedDupes,
+        droppedPoints,
+        droppedTotal: droppedOutliers + droppedClutter + droppedMicro + droppedDupes + droppedPoints
+      },
+      roads, boundaries, wardsPoly, zonePolys, spots, barriers, sources, kmlLayers
+    };
   }
 
   /**

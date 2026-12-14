@@ -1776,7 +1776,48 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(idx39.includes('data-act="openMatLib"') && mod39.includes('openMaterialLibraryModal'), 'File menu Material Library item & modal verified');
   console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export, Zone-Safe Batch Economiser (Ø300->Ø${ecoNet39.links[1].diameter}mm, -${ecoDes39.downsized}) & File-Menu Material Library (${defMats.length} materials) verified`);
 
-  console.log('\nAll 39 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning & Full FlexTables CSV Export Tests PASSED!');
+  // Test 40: Dense CAD-Exported KML Ocean-Outlier Rejection, Median Cluster Centering, Smart Clutter/Symbol/Node Stripping & Outlier-Proof fitPoints
+  let denseLinesXml = '';
+  for (let i = 0; i < 120; i++) {
+    const lon = (82.96 + (i % 12) * 0.002).toFixed(6);
+    const lat = (25.36 + Math.floor(i / 12) * 0.002).toFixed(6);
+    const lon2 = (82.96 + (i % 12) * 0.002 + 0.0015).toFixed(6);
+    denseLinesXml += `<LineString><coordinates>${lon},${lat},0 ${lon2},${lat},0</coordinates></LineString>`;
+  }
+  let microTextXml = '';
+  for (let i = 0; i < 25; i++) {
+    const lon = (82.97 + i * 0.0001).toFixed(6);
+    const lon2 = (82.97 + i * 0.0001 + 0.000004).toFixed(6); // ~0.4m text stroke!
+    microTextXml += `<LineString><coordinates>${lon},25.370000,0 ${lon2},25.370000,0</coordinates></LineString>`;
+  }
+  const messyKml40 = `<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Folder><name>Layers</name>
+    <Placemark><name>PIPE</name><MultiGeometry>${denseLinesXml}</MultiGeometry></Placemark>
+    <Placemark><name>NEW TANK SITES</name><MultiGeometry>${microTextXml}</MultiGeometry></Placemark>
+    <Placemark><name>AR-Hatch</name><MultiGeometry>${microTextXml}</MultiGeometry></Placemark>
+    <Placemark><name>TITLE</name><LineString><coordinates>82.90,25.30,0 82.98,25.30,0</coordinates></LineString></Placemark>
+    <Placemark><name>HANDPUMP</name><Point><coordinates>62.7300,-21.7900,0</coordinates></Point></Placemark>
+    <Placemark><name>TRANSFERMAR</name><Point><coordinates>76.1200,0.1200,0</coordinates></Point></Placemark>
+    <Placemark><name>NODE_NAME</name><Point><coordinates>82.9710,25.3710,0</coordinates></Point></Placemark>
+    <Placemark><name>OHT-1</name><Point><coordinates>82.9700,25.3700,82.5</coordinates></Point></Placemark>
+  </Folder></Document></kml>`;
+  const p40 = Kml.parseKML(messyKml40, null, { fileName: 'dense_messy.kml' });
+  assert(p40.ok, 'Dense messy KML parsed cleanly');
+  assert(Math.abs(p40.geo.anchorLat - 25.37) < 0.05 && Math.abs(p40.geo.anchorLng - 82.97) < 0.05, `Median cluster anchor stays on city (got ${p40.geo.anchorLat.toFixed(3)}, ${p40.geo.anchorLng.toFixed(3)}) — ZERO ocean drift`);
+  assert(p40.stats.droppedOutliers >= 2, `Indian Ocean / Equator stray outliers dropped (got ${p40.stats.droppedOutliers})`);
+  assert(p40.stats.droppedClutter >= 51, `Micro-stroke text, AR-Hatch & giant TITLE frame stripped (got ${p40.stats.droppedClutter})`);
+  assert.strictEqual(p40.spots.length, 0, 'Clutter node/symbol Points stripped when network lines present');
+  assert.strictEqual(p40.sources.length, 1, 'True OHT source preserved');
+  assert.strictEqual(p40.roads.length, 120, `All 120 real PIPE network lines preserved cleanly (got ${p40.roads.length})`);
+  // Verify Viewport.fitPoints ignores single far-away outlier and fits core cluster
+  const Vp40 = require('../src/ui/canvas/viewport.js');
+  const fitTestPts = [];
+  for (let i = 0; i < 60; i++) fitTestPts.push({ x: 100 + (i % 10) * 50, y: 100 + Math.floor(i / 10) * 50 });
+  fitTestPts.push({ x: -2000000, y: 5500000 }); // stray Mauritius outlier
+  Vp40.fitPoints(fitTestPts, 1000, 700);
+  assert(State.store.view.zoom > 0.5, `fitPoints stays zoomed on core cluster despite 5,500km outlier (zoom=${State.store.view.zoom.toFixed(3)})`);
+  console.log(`  [PASS] Test 40: Dense KML Ocean-Outlier Rejection (-${p40.stats.droppedOutliers}), Smart Clutter/Symbol/Node Stripping (-${p40.stats.droppedTotal}), Median Centering & Outlier-Proof fitPoints verified`);
+
+  console.log('\nAll 40 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export & Clean Dense KML Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

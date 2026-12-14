@@ -493,26 +493,97 @@
     // 2. Operational Zoning (OZ) & DMA Boundary Polygons + Closed Valves
     if (Zo()) Zo().drawZoneBoundaries(c, w2s, st);
 
-    // 3. Drawn Road Centrelines
-    (net.roads || []).forEach((rd) => {
-      if (!kmlShown(rd)) return;
-      const pts = rd.points || [];
-      if (pts.length < 2) return;
-      c.beginPath();
-      for (let i = 0; i < pts.length; i++) {
-        const s = w2s(pts[i].x, pts[i].y);
-        if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+    // 3. Drawn Road Centrelines & KML Network Lines (O(1) viewport-culled & color-batched for 60 FPS on dense 30k+ KMLs!)
+    const allRoads = net.roads || [];
+    if (allRoads.length) {
+      const rTl = Vp().screenToWorld(0, 0);
+      const rBr = Vp().screenToWorld(w, h);
+      const rPad = 30 / Math.max(0.002, st.view.zoom || 1);
+      const vx0 = rTl.x - rPad, vx1 = rBr.x + rPad, vy0 = rTl.y - rPad, vy1 = rBr.y + rPad;
+      const denseRoads = allRoads.length > 200;
+      if (denseRoads) {
+        const roadBatches = new Map();
+        const defCol = isDark ? '#38bdf8' : '#0284c7';
+        for (let i = 0; i < allRoads.length; i++) {
+          const rd = allRoads[i];
+          if (!kmlShown(rd)) continue;
+          const pts = rd.points || [];
+          if (pts.length < 2) continue;
+          if (!ga) {
+            if (!rd._bb || rd._bbN !== pts.length) {
+              let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+              for (let k = 0; k < pts.length; k++) {
+                if (pts[k].x < x0) x0 = pts[k].x; if (pts[k].x > x1) x1 = pts[k].x;
+                if (pts[k].y < y0) y0 = pts[k].y; if (pts[k].y > y1) y1 = pts[k].y;
+              }
+              rd._bb = [x0, x1, y0, y1]; rd._bbN = pts.length;
+            }
+            if (rd._bb[1] < vx0 || rd._bb[0] > vx1 || rd._bb[3] < vy0 || rd._bb[2] > vy1) continue;
+          }
+          const col = rd.color || defCol;
+          let arr = roadBatches.get(col);
+          if (!arr) { arr = []; roadBatches.set(col, arr); }
+          arr.push(pts);
+        }
+        c.save();
+        const zNow = st.view.zoom || 1;
+        c.lineWidth = zNow >= 0.6 ? 1.8 : (zNow >= 0.15 ? 1.35 : 1.05);
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.setLineDash([]);
+        roadBatches.forEach((list, col) => {
+          c.strokeStyle = col;
+          c.beginPath();
+          for (let i = 0; i < list.length; i++) {
+            const pts = list[i];
+            const s0 = w2s(pts[0].x, pts[0].y);
+            c.moveTo(s0.x, s0.y);
+            for (let k = 1; k < pts.length; k++) {
+              const sk = w2s(pts[k].x, pts[k].y);
+              c.lineTo(sk.x, sk.y);
+            }
+          }
+          c.stroke();
+        });
+        c.restore();
+      } else {
+        allRoads.forEach((rd) => {
+          if (!kmlShown(rd)) return;
+          const pts = rd.points || [];
+          if (pts.length < 2) return;
+          c.beginPath();
+          for (let i = 0; i < pts.length; i++) {
+            const s = w2s(pts[i].x, pts[i].y);
+            if (i === 0) c.moveTo(s.x, s.y); else c.lineTo(s.x, s.y);
+          }
+          c.strokeStyle = rd.color || '#94a3b8'; c.lineWidth = rd.color ? 2.6 : 4.5; c.lineCap = 'round';
+          c.setLineDash(rd.color ? [] : [6, 4]); c.stroke(); c.setLineDash([]);
+        });
       }
-      c.strokeStyle = rd.color || '#94a3b8'; c.lineWidth = rd.color ? 3.2 : 5; c.lineCap = 'round';
-      c.setLineDash(rd.color ? [] : [6, 4]); c.stroke(); c.setLineDash([]);
-    });
+    }
 
     // 4. Barriers, Crossings & Near-Gap Red Warnings
-    (net.barriers || []).forEach((brObj) => {
+    const allBarriers = net.barriers || [];
+    const manyBarriers = allBarriers.length > 25;
+    const bTl = manyBarriers ? Vp().screenToWorld(0, 0) : null;
+    const bBr = manyBarriers ? Vp().screenToWorld(w, h) : null;
+    const bPad = manyBarriers ? 40 / Math.max(0.002, st.view.zoom || 1) : 0;
+    allBarriers.forEach((brObj, bIdx) => {
       if (!kmlShown(brObj)) return;
       const pts = brObj.points || [];
       if (pts.length < 2) return;
       const isSel = st.selected && st.selected.kind === 'barrier' && st.selected.id === brObj.id;
+      if (manyBarriers && !ga && !isSel) {
+        if (!brObj._bb || brObj._bbN !== pts.length) {
+          let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+          for (let k = 0; k < pts.length; k++) {
+            if (pts[k].x < x0) x0 = pts[k].x; if (pts[k].x > x1) x1 = pts[k].x;
+            if (pts[k].y < y0) y0 = pts[k].y; if (pts[k].y > y1) y1 = pts[k].y;
+          }
+          brObj._bb = [x0, x1, y0, y1]; brObj._bbN = pts.length;
+        }
+        if (brObj._bb[1] < bTl.x - bPad || brObj._bb[0] > bBr.x + bPad || brObj._bb[3] < bTl.y - bPad || brObj._bb[2] > bBr.y + bPad) return;
+      }
       const traceBar = () => {
         c.beginPath();
         for (let i = 0; i < pts.length; i++) {
@@ -521,6 +592,16 @@
         }
       };
       c.save();
+      if (manyBarriers && !isSel) {
+        traceBar();
+        c.strokeStyle = brObj.color || '#dc2626';
+        c.lineWidth = 2.0;
+        c.setLineDash([6, 4]);
+        c.stroke();
+        c.setLineDash([]);
+        c.restore();
+        return;
+      }
       traceBar();
       c.strokeStyle = isSel ? '#facc15' : 'rgba(255, 255, 255, 0.85)';
       c.lineWidth = isSel ? 8.5 : 6.5;

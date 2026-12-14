@@ -58,6 +58,8 @@
       return;
     }
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const step = pts.length > 4000 ? Math.floor(pts.length / 4000) : 1;
+    const xs = [], ys = [];
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
@@ -65,10 +67,24 @@
       if (p.x > maxX) maxX = p.x;
       if (p.y < minY) minY = p.y;
       if (p.y > maxY) maxY = p.y;
+      if (i % step === 0) { xs.push(p.x); ys.push(p.y); }
     }
     if (!Number.isFinite(minX)) {
       S().view = { x: w * 0.15, y: h * 0.15, zoom: 1.0 };
       return;
+    }
+    // Robust outlier guard: if stray far-away coords blow up bbox >8x the P2..P98 core cluster, fit the core cluster!
+    if (xs.length >= 20) {
+      xs.sort((a, b) => a - b);
+      ys.sort((a, b) => a - b);
+      const lo = Math.floor(xs.length * 0.02);
+      const hi = Math.min(xs.length - 1, Math.floor(xs.length * 0.98));
+      const cMinX = xs[lo], cMaxX = xs[hi], cMinY = ys[lo], cMaxY = ys[hi];
+      const cSpanX = Math.max(40, cMaxX - cMinX);
+      const cSpanY = Math.max(40, cMaxY - cMinY);
+      if ((maxX - minX) > cSpanX * 8 || (maxY - minY) > cSpanY * 8) {
+        minX = cMinX; maxX = cMaxX; minY = cMinY; maxY = cMaxY;
+      }
     }
     const spanX = Math.max(40, maxX - minX);
     const spanY = Math.max(40, maxY - minY);
@@ -90,12 +106,12 @@
 
   function ensureNetworkGeo(net) {
     if (!net || !root.WaterLiteGeo) return null;
-    if (net.geo && net.geo.enabled) return net.geo;
     if (net.georef && net.georef.enabled && (net.georef.metersPerCanvasPx || net.georef.metersPerPixel)) {
       if (!net.georef.metersPerCanvasPx) net.georef.metersPerCanvasPx = net.georef.metersPerPixel || 1;
       net.geo = net.georef;
       return net.geo;
     }
+    if (net.geo && net.geo.enabled) return net.geo;
     net.geo = root.WaterLiteGeo.createDefaultGeo(net);
     return net.geo;
   }
