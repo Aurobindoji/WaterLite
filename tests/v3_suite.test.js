@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.1.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.1.0 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.1.0 README verified`);
+  assert(readmeTxt33.includes('3.2.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.2.0 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.2.0 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1702,7 +1702,54 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(t58Src38.includes('autoPlacedOhts') && t58Src38.includes('hasSrcBeforeSim') && t58Src38.includes('hasSrcBeforeDes'), 'Tab 5/6 auto-place zoned OHTs when user clicks Design/Sim directly');
   console.log(`  [PASS] Test 38: Balanced Weighted Dijkstra + Boundary Polish (default 50k+0%; +5%: 52k->1, 102k->2, 153k->3; custom 60k: 118k->2), Finite-Tip Barrier Isolation, Barrier Drag Handles & Zero-Source Sim Guard verified`);
 
-  console.log('\nAll 38 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio & Balanced Weighted Zoning Tests PASSED!');
+  // Test 39: Full Hydraulic FlexTables CSV Export (Nodes with Head/Pressure/Status, Links with Flow/Vel/HL/HL-per-km/Status & Alerts with Advice!)
+  const Drawer = require('../src/ui/drawer_tables.js');
+  const csvMockSt = {
+    module: 'water',
+    lang: 'en',
+    waterCriteria: { minPressureM: 19, maxPressureM: 28 },
+    network: {
+      nodes: [
+        { id: 'T1', label: 'OHT-1', type: 'tank', zone: 'OZ-1', dma: 'OZ-1-DMA1', x: 10, y: 20, elevation: 100, demand: 0 },
+        { id: 'J1', label: 'J-1', type: 'junction', zone: 'OZ-1', dma: 'OZ-1-DMA1', x: 110, y: 20, elevation: 80, demand: 2.5 }
+      ],
+      links: [
+        { id: 'L1', label: 'P-1', from: 'T1', to: 'J1', zone: 'OZ-1', dma: 'OZ-1-DMA1', diameter: 140, length: 100, material: 'HDPE', roughness: 145, status: 'open' }
+      ]
+    },
+    results: {
+      nodeResults: {
+        T1: { head: 118.0, pressure: 18.0, connected: true },
+        J1: { head: 102.5, pressure: 22.5, connected: true }
+      },
+      linkResults: {
+        L1: { flowLps: 2.5, velocity: 0.32, headloss: 0.45, active: true }
+      }
+    },
+    problems: [
+      { severity: 'warn', kind: 'near_gap', id: 'G1', label: 'J-1', msg: 'Disconnected parts gap 1.3 m' }
+    ]
+  };
+  const csvNodes = Drawer.buildCsvRows(csvMockSt, 'nodes');
+  const csvLinks = Drawer.buildCsvRows(csvMockSt, 'links');
+  const csvAlerts = Drawer.buildCsvRows(csvMockSt, 'alerts');
+  assert.deepStrictEqual(csvNodes[0], ['Label', 'Type', 'Zone', 'DMA', 'X', 'Y', 'GL_m', 'Demand_Lps', 'Head_m', 'Pressure_m', 'Status'], 'Nodes CSV header has full hydraulic columns');
+  assert.strictEqual(csvNodes.length, 3, 'Nodes CSV exports all nodes');
+  assert.strictEqual(csvNodes[2][8], '102.50', 'Nodes CSV includes solved Head_m');
+  assert.strictEqual(csvNodes[2][9], '22.50', 'Nodes CSV includes solved Pressure_m');
+  assert.strictEqual(csvNodes[2][10], 'OK', 'Nodes CSV includes hydraulic Status');
+  assert.deepStrictEqual(csvLinks[0], ['Label', 'From', 'To', 'Zone', 'DMA', 'Dia_mm', 'Length_m', 'Material', 'Roughness_C', 'Flow_Lps', 'Vel_ms', 'Headloss_m', 'HL_per_km', 'Status'], 'Links CSV header has full hydraulic columns');
+  assert.strictEqual(csvLinks[1][1], 'OHT-1', 'Links CSV resolves From node label');
+  assert.strictEqual(csvLinks[1][9], '2.500', 'Links CSV includes Flow_Lps');
+  assert.strictEqual(csvLinks[1][10], '0.320', 'Links CSV includes Vel_ms');
+  assert.strictEqual(csvLinks[1][11], '0.450', 'Links CSV includes Headloss_m');
+  assert.strictEqual(csvLinks[1][12], '4.50', 'Links CSV includes HL_per_km');
+  assert.strictEqual(csvLinks[1][13], 'OK', 'Links CSV includes Status');
+  assert.deepStrictEqual(csvAlerts[0], ['Severity', 'Kind', 'Element', 'Message', 'Suggestion'], 'Alerts CSV exports true QA alerts with suggestions');
+  assert.strictEqual(csvAlerts.length, 2, 'Alerts CSV has alert row');
+  console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export (Nodes: 11 cols w/ Head/Pressure/Status, Pipes: 14 cols w/ Flow/Vel/HL/HL-km/Status, Alerts w/ Suggestions) verified`);
+
+  console.log('\nAll 39 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning & Full FlexTables CSV Export Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

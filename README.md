@@ -1,4 +1,4 @@
-# WaterLite v3.1 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.2 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -6,8 +6,8 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Download & Run (Windows)
 
-- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.1.0.exe` (`~1.6 MB`)
-- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.1.0.exe` (`~3.5 MB`)
+- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.2.0.exe` (`~1.6 MB`)
+- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.2.0.exe` (`~3.5 MB`)
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
 
 ---
@@ -15,7 +15,8 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 ## Key Capabilities
 
 ### 1. Smart CAD / PDF Import & Interactive Network Editing
-- **AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered & layerless AutoCAD drawings, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
+- **AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered, layerless, and pasted macro-block (`A$C...`) AutoCAD drawings with automatic sub-drawing explosion, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
+- **KML / KMZ Layer Panel:** Imports multi-folder KML/KMZ files with a collapsible on-canvas folder checklist to toggle individual GIS layers live at 60 FPS.
 - **Live Original PDF/DXF Reference Window:** Real-time floating Picture-in-Picture reference viewer synced with your cursor, selection, and lasso boundary.
 - **Topology QA, Auto-Repair & Mid-Node Cleanup:**
   - Animated close-up **Issue Pinpoint** on every QA alert with hover diagnosis (**What is wrong?**) and actionable **Suggested Fix**.
@@ -24,7 +25,7 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
   - Photoshop-style freehand/polygon **Lasso Select**, bent-polyline T-snap **Auto-Join** (with animated preview), **BFS Renumber**, **Spot-Level GL CSV** import, and live pipe color/thickness controls.
 
 ### 2. Precision Interactive Georeferencing & GIS Export
-- **On-Canvas Align & Ground Control Pins:** Auto 1:1 true-scale calibration, Move/Rotate/Stretch gizmo, rigid `1:1` lock, original CAD pipe-length preservation, and multi-pin rubber-sheeting (`1 Pin` Move, `2 Pins` Helmert, `3 Pins` Affine, `4+ Pins` smooth Thin-Plate Spline) with live drag, right-click delete, and Undo/Redo.
+- **On-Canvas Align & Ground Control Pins:** Auto 1:1 true-scale calibration, Move/Rotate/Stretch gizmo, rigid `1:1` lock, original CAD pipe-length preservation, rotated-gizmo 1-pin stability, unsaved-changes close guard (`Apply / Discard / Stay`), and multi-pin rubber-sheeting (`1 Pin` Move, `2 Pins` Helmert, `3 Pins` Affine, `4+ Pins` smooth Thin-Plate Spline) with live drag, right-click delete, and Undo/Redo.
 - **Georeferenced Exports:**
   - True WGS84 UTM **AutoCAD DXF** (`$INSUNITS=6`) with size-layered pipes and zone boundaries.
   - Zero-dependency **ISO 32000-1 Geospatial Vector PDF (`GeoPDF`)**.
@@ -33,9 +34,9 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ### 3. Pressurized Water Supply Network Engine
 - **50,000-Node Sparse Hydraulic Solver:** Fast Todini-Pilati Global Gradient Algorithm (Hazen-Williams & Darcy-Weisbach, actual HDPE internal diameter support) running in milliseconds.
-- **6-Method Population Forecast & Ward Load Allocation:** Arithmetic, Incremental, Geometric, Decreasing Rate, Logistic, and Graphical curves with interactive SVG chart, plus ward-polygon population-weighted demand allocation.
-- **Zero-Overlap Operational Zoning (OZ & DMA):** Barrier-aware and contour elevation-band zoning with smooth non-overlapping boundaries, manual Lasso zone reassignment/split/merge, mass-balance storage sizing, and automatic pump/standby scheduling.
-- **Automated Pipe Sizing & Multi-Hour EPS:** Multi-constraint hydraulic pipe optimizer, PRV-free staging tuner, economiser, steady-state & 24/48/72-hour Extended Period Simulation (EPS), weakest-node fire screening, N-1 looped main resilience sweep, and live-formula multi-sheet **Excel (`.xlsx`)** cost estimate & BOQ export.
+- **6-Method Population Forecast, Direct Population & Ward Load Allocation:** Arithmetic, Incremental, Geometric, Decreasing Rate, Logistic, and Graphical curves with interactive SVG chart, optional direct ultimate population input, plus ward-polygon population-weighted demand allocation.
+- **Population-Balanced Operational Zoning (OZ & DMA):** Pipe-cut barrier isolation, interactive **draggable Barrier & Crossing handles** (vertex stretch + whole-line move), configurable **Max Pop / OZ** (default `50,000`) & **Tolerance %** (default `0%`), weighted multi-source Dijkstra with contiguous boundary polish, contour elevation-band zoning, existing ESR capacity-bounded command zones, auto-placed tubewells (1 campus + configurable spacing) with road-routed rising mains, and manual Lasso reassignment/split/merge.
+- **Automated Pipe Sizing, Mains Surge Check, EPS & Full Hydraulic FlexTables:** Multi-constraint hydraulic pipe optimizer, mains-only surge & water hammer analysis (`Rising / Pumped Mains`), PRV-free staging tuner, economiser, steady-state & 24/48/72-hour Extended Period Simulation (EPS) with auto-OHT placement, weakest-node fire screening, N-1 looped main resilience sweep, **complete FlexTable CSV exports** (`Nodes` with Head/Pressure/Status, `Pipes` with Flow/Velocity/Headloss/HL-per-km/Status, and `Alerts` with Suggested Fixes), and live-formula multi-sheet **Excel (`.xlsx`)** cost estimate & BOQ export.
 
 ### 4. Gravity Sewerage Network Engine
 - **Slope-Aware Catchment Zoning & Manning's Hydraulics:** Graph/watershed catchment partitioning, crown-to-crown invert alignment, non-decreasing downstream diameters, bend-drop & drop-manhole flagging, self-cleansing velocity checks, and flushing analysis.

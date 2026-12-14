@@ -163,13 +163,156 @@
     });
   }
 
+  function csvCell(v) {
+    if (v == null) return '';
+    const s = String(v);
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function buildCsvRows(st, tab, opts) {
+    const net = (st && st.network) || { nodes: [], links: [] };
+    const res = st && st.results;
+    const isSewer = st && st.module === 'sewer';
+    const onlyFail = Boolean(opts && opts.onlyFail);
+    const q = String((opts && opts.search) || '').trim().toLowerCase();
+    const minPThr = Number(st && st.waterCriteria && st.waterCriteria.minPressureM) || 19;
+    const maxPThr = Number(st && st.waterCriteria && st.waterCriteria.maxPressureM) || 28;
+    const nodeMap = new Map((net.nodes || []).map((n) => [n.id, n]));
+
+    if (tab === 'alerts') {
+      const probs = (st && st.problems) || [];
+      const header = ['Severity', 'Kind', 'Element', 'Message', 'Suggestion'];
+      const rows = probs.filter((p) => {
+        if (!q) return true;
+        return String(p.kind || '').toLowerCase().includes(q) || String(p.msg || '').toLowerCase().includes(q);
+      }).map((p) => {
+        const adv = (root.WL && root.WL.Layout && root.WL.Layout.getProblemAdvice)
+          ? root.WL.Layout.getProblemAdvice(p, (st && st.lang) || 'en')
+          : null;
+        const elem = p.label || p.nodeId || p.linkId || p.id || '';
+        return [p.severity || 'warn', p.kind || '', elem, p.msg || '', adv ? adv.fix : ''];
+      });
+      return [header].concat(rows);
+    }
+
+    if (tab === 'nodes') {
+      const filtered = (net.nodes || []).filter((n) => {
+        if (q && !String(n.label).toLowerCase().includes(q) && !String(n.zone || '').toLowerCase().includes(q) && !String(n.dma || '').toLowerCase().includes(q)) return false;
+        if (onlyFail && !isSewer && res && res.nodeResults && res.nodeResults[n.id]) {
+          const nr = res.nodeResults[n.id];
+          if (nr.connected !== false && nr.pressure != null && nr.pressure >= minPThr && nr.pressure <= maxPThr) return false;
+        }
+        return true;
+      });
+      if (isSewer) {
+        const header = ['Label', 'Type', 'Zone', 'X', 'Y', 'GL_m', 'IL_m', 'Depth_m', 'Flow_Lps'];
+        return [header].concat(filtered.map((n) => {
+          const gl = n.elevation != null ? Number(n.elevation) : '';
+          const il = n.il != null ? Number(n.il) : '';
+          const dep = (gl !== '' && il !== '') ? (gl - il).toFixed(2) : '';
+          const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
+          return [n.label || n.id, n.type, n.zone || '', n.x != null ? Number(n.x).toFixed(2) : '', n.y != null ? Number(n.y).toFixed(2) : '', gl !== '' ? gl.toFixed(2) : '', il !== '' ? il.toFixed(2) : '', dep, nr && nr.flowLps != null ? Number(nr.flowLps).toFixed(3) : ''];
+        }));
+      }
+      const header = ['Label', 'Type', 'Zone', 'DMA', 'X', 'Y', 'GL_m', 'Demand_Lps', 'Head_m', 'Pressure_m', 'Status'];
+      return [header].concat(filtered.map((n) => {
+        const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
+        const head = nr && nr.head != null ? Number(nr.head).toFixed(2) : '';
+        const pres = nr && nr.pressure != null ? Number(nr.pressure).toFixed(2) : '';
+        let status = '';
+        if (nr) {
+          if (nr.connected === false) status = 'Disconnected';
+          else if (n.type === 'junction' && nr.pressure != null && nr.pressure < minPThr) status = 'Low Pressure';
+          else if (n.type === 'junction' && nr.pressure != null && nr.pressure > maxPThr) status = 'High Pressure';
+          else status = 'OK';
+        }
+        return [
+          n.label || n.id, n.type, n.zone || '', n.dma || '',
+          n.x != null ? Number(n.x).toFixed(2) : '',
+          n.y != null ? Number(n.y).toFixed(2) : '',
+          n.elevation != null ? Number(n.elevation).toFixed(2) : '',
+          Number(n.demand || 0).toFixed(4),
+          head, pres, status
+        ];
+      }));
+    }
+
+    // Links / Pipes / Conduits
+    const filtered = (net.links || []).filter((l) => {
+      if (q && !String(l.label).toLowerCase().includes(q) && !String(l.material || '').toLowerCase().includes(q) && !String(l.zone || '').toLowerCase().includes(q)) return false;
+      if (onlyFail && res && res.linkResults && res.linkResults[l.id]) {
+        const lr = res.linkResults[l.id];
+        if (!isSewer && lr.velocity <= 3.0 && lr.velocity >= 0.3) return false;
+        if (isSewer && (lr.depthRatio || 0) <= 0.8 && (lr.velocity || 0) >= 0.6) return false;
+      }
+      return true;
+    });
+
+    if (isSewer) {
+      const header = ['Label', 'From', 'To', 'Zone', 'Dia_mm', 'Length_m', 'Material', 'Slope_1in', 'Flow_Lps', 'Vel_ms', 'd_by_D', 'Status'];
+      return [header].concat(filtered.map((l) => {
+        const fn = nodeMap.get(l.from), tn = nodeMap.get(l.to);
+        const lr = res && res.linkResults ? res.linkResults[l.id] : null;
+        const slope = lr && lr.slope > 0 ? Math.round(1 / lr.slope) : '';
+        const dd = lr && lr.depthRatio != null ? Number(lr.depthRatio).toFixed(2) : '';
+        const vel = lr && lr.velocity != null ? Number(lr.velocity).toFixed(2) : '';
+        let status = '';
+        if (lr) {
+          if ((lr.depthRatio || 0) > 0.8) status = 'Surcharged (d/D>0.8)';
+          else if ((lr.velocity || 0) < 0.6) status = 'Low Velocity';
+          else status = 'OK';
+        }
+        return [
+          l.label || l.id, (fn && fn.label) || l.from, (tn && tn.label) || l.to,
+          l.zone || (fn && fn.zone) || (tn && tn.zone) || '',
+          l.diameter ?? '', l.length != null ? Number(l.length).toFixed(1) : '',
+          l.material || '', slope,
+          lr && lr.flowLps != null ? Math.abs(Number(lr.flowLps)).toFixed(2) : '',
+          vel, dd, status
+        ];
+      }));
+    }
+
+    const header = ['Label', 'From', 'To', 'Zone', 'DMA', 'Dia_mm', 'Length_m', 'Material', 'Roughness_C', 'Flow_Lps', 'Vel_ms', 'Headloss_m', 'HL_per_km', 'Status'];
+    return [header].concat(filtered.map((l) => {
+      const fn = nodeMap.get(l.from), tn = nodeMap.get(l.to);
+      const lr = res && res.linkResults ? res.linkResults[l.id] : null;
+      const len = Number(l.length || 0);
+      const flow = lr && lr.flowLps != null ? Math.abs(Number(lr.flowLps)).toFixed(3) : '';
+      const vel = lr && lr.velocity != null ? Number(lr.velocity).toFixed(3) : '';
+      const hl = lr && lr.headloss != null ? Math.abs(Number(lr.headloss)).toFixed(3) : '';
+      const hlKm = (lr && lr.headloss != null && len > 0) ? ((Math.abs(Number(lr.headloss)) * 1000) / len).toFixed(2) : '';
+      let status = '';
+      if (l.status === 'closed') status = 'Closed';
+      else if (lr) {
+        if (lr.velocity > 3.0) status = 'High Velocity';
+        else if (lr.velocity < 0.3 && Number(l.diameter || 0) > 110) status = 'Low Velocity';
+        else status = 'OK';
+      }
+      return [
+        l.label || l.id, (fn && fn.label) || l.from, (tn && tn.label) || l.to,
+        l.zone || (fn && fn.zone) || (tn && tn.zone) || '',
+        l.dma || (fn && fn.dma) || (tn && tn.dma) || '',
+        l.diameter ?? '', len ? len.toFixed(1) : '',
+        l.material || '', l.roughness ?? '',
+        flow, vel, hl, hlKm, status
+      ];
+    }));
+  }
+
   function exportCsv() {
-    const net = S().network || { nodes: [], links: [] };
-    const rows = activeTab === 'nodes'
-      ? [['Label', 'Type', 'GL', 'Demand', 'IL', 'Zone']].concat(net.nodes.map((n) => [n.label, n.type, n.elevation, n.demand || 0, n.il || '', n.zone || '']))
-      : [['Label', 'From', 'To', 'Dia_mm', 'Length_m', 'Material']].concat(net.links.map((l) => [l.label, l.from, l.to, l.diameter, l.length, l.material || '']));
-    const csv = rows.map((r) => r.join(',')).join('\n');
-    root.WL.UI.downloadText(csv, `${root.WL.UI.safeSlug(S().projectName)}-${activeTab}.csv`, 'text/csv');
+    const st = S();
+    const onlyFail = Boolean(document.getElementById('drOnlyFail') && document.getElementById('drOnlyFail').checked);
+    const search = (document.getElementById('drSearch') ? document.getElementById('drSearch').value : '').trim();
+    const rows = buildCsvRows(st, activeTab, { onlyFail, search });
+    const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+    const fname = `${root.WL.UI.safeSlug(st.projectName)}-${activeTab}.csv`;
+    root.WL.UI.downloadText(csv, fname, 'text/csv;charset=utf-8');
+    const count = Math.max(0, rows.length - 1);
+    const isHi = st.lang === 'hi';
+    root.WL.UI.toast(isHi
+      ? `📥 ${fname} डाउनलोड (${count.toLocaleString()} पंक्तियाँ — पूर्ण हाइड्रॉलिक विवरण सहित)`
+      : `📥 Exported ${fname} (${count.toLocaleString()} rows with full hydraulic results)`, 3200);
   }
 
   function init(ctxApi) {
@@ -187,5 +330,5 @@
     });
   }
 
-  return { init, render, open, toggle };
+  return { init, render, open, toggle, buildCsvRows };
 });

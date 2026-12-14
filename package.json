@@ -1,7 +1,7 @@
 {
   "name": "waterlite",
-  "version": "3.1.0",
-  "description": "WaterLite v3.1 — Clean Modular Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio (Tauri v2 + Offline Web)",
+  "version": "3.2.0",
+  "description": "WaterLite v3.2 — Clean Modular Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio (Tauri v2 + Offline Web)",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {
