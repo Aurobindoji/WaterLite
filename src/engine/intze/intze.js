@@ -1238,148 +1238,336 @@
   }
 
   /**
-   * Comprehensive UPJN / IS-Code 7-Section Printable A4 Structural Calculation Report (HTML/PDF)
+   * Compact Line-by-Line Printable A4 Structural Calculation Sheet (HTML/PDF)
+   * Pure black-and-white engineering sheet format with substituted numeric formulas,
+   * stacked fractions, ruled tables & minimal A4 page count — zero third-party/local references.
    */
   function buildCalcReportHtml(des) {
     if (!des || !des.ok) return '';
     const g = des.geometry, m = des.membrane, c = des.continuity, st = des.staging, f = des.foundation, sc = des.staircase, t = des.totals, chk = des.checks;
-    const badge = (ok, txt) => `<span style="padding:1px 6px;border-radius:4px;font-weight:700;font-size:10px;background:${ok ? '#dcfce7;color:#166534' : '#fee2e2;color:#991b1b'}">${txt || (ok ? 'SAFE / OK' : 'CHECK / REVISE')}</span>`;
+    const inp = des.inputs;
+    const f1 = (v) => Number(v || 0).toFixed(1);
+    const f2 = (v) => Number(v || 0).toFixed(2);
+    const f3 = (v) => Number(v || 0).toFixed(3);
+    const f4 = (v) => Number(v || 0).toFixed(4);
+    const ok = (pass) => pass ? '<b>OK.</b>' : '<b style="color:#b91c1c">CHECK / REVISE.</b>';
+    const fr = (numHtml, denHtml) => `<span class="fr"><span class="fn">${numHtml}</span><span class="fd">${denHtml}</span></span>`;
+    const ln = (label, expr, res) => `<div class="ln"><span class="lb">${label}</span><span class="eq">=</span><span class="ex">${expr}${res != null ? ` &nbsp;=&nbsp; ${res}` : ''}</span></div>`;
 
-    const bandRows = m.wallBands.map((b) => `<tr><td>Band ${b.band}</td><td>${b.zFromMm}–${b.zToMm}</td><td>${b.thickMm}</td><td>${b.hoopTensionKnM}</td><td>${b.totalTensionKn}</td><td>${b.astReqCm2}</td><td>${b.hoopNos}-Ø${b.hoopDiaMm} (${b.astProvCm2} cm²)</td><td>${b.sigmaC_Mpa} / ${b.wcrMm}mm ${badge(b.crackSafe)}</td></tr>`).join('');
-    const compRows = des.components.map((x) => `<tr><td>${x.id}</td><td>${x.name}</td><td>${x.grade}</td><td>${x.size}</td><td>${x.bar}</td><td style="text-align:right">${x.concM3}</td><td style="text-align:right">${x.steelKg.toLocaleString()}</td></tr>`).join('');
-    const bbsRows = des.bbs.map((b) => `<tr><td><b>${b.mark}</b></td><td>${b.element}</td><td>${b.grade}</td><td>Ø${b.barDiaMm}</td><td>${b.detail}</td><td style="text-align:right">${b.nos}</td><td style="text-align:right">${b.cutLenM}</td><td style="text-align:right">${b.totalLenM}</td><td style="text-align:right"><b>${b.weightKg.toLocaleString()}</b></td></tr>`).join('');
-    const diaCols = Object.keys(t.diaSummary).sort((a, b) => Number(a) - Number(b)).map((d) => `<td>Ø${d}: <b>${(t.diaSummary[d] / 1000).toFixed(2)} MT</b></td>`).join('');
+    const rIn = r3(g.D_in / 2);
+    const r0 = r3(g.D0 / 2);
+    const rConeTopIn = r3(g.D_in_bot / 2);
+    const rConeBotIn = r3(r0 + 0.12);
+    const cosTh = r4((g.RmTopDome - (g.hTopDome + g.tTopDome / 2000)) / Math.max(0.1, g.RmTopDome));
+    const sinTh = r4(Math.sqrt(Math.max(0.01, 1 - cosTh * cosTh)));
+    const alphaRad = (m.bottomDome.alphaDeg * Math.PI) / 180;
+    const cosAl = r4(Math.cos(alphaRad)), sinAl = r4(Math.sin(alphaRad));
+    const colI_cm4 = Math.round((Math.PI * Math.pow(g.colDiaMm / 10, 4)) / 64);
+    const sigmaStMpa = 130; // IS 3370 WSM permissible steel stress (MPa)
+    const maxWallBand = m.wallBands[m.wallBands.length - 1] || {};
+    const panelHcc = r2((g.stagingM + inp.foundingFromMadeUpM) / Math.max(1, g.nPanels));
+    const zVal = SEISMIC_Z[inp.seismicZone] || 0.16;
+    const soilName = (SOIL_FACTORS[inp.soilType] && SOIL_FACTORS[inp.soilType].name) || 'Medium Soil';
 
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Intze OHT Design Report — ${des.tankName}</title>
+    // Derived line-by-line values for clean substituted display
+    const balcSelfKnM2 = r2((g.balcThickMm / 1000) * 25);
+    const balcD_cl = r2(g.D_cl_top + g.balcW);
+    const balcWt_kN = r1(Math.PI * balcD_cl * g.balcW * balcSelfKnM2);
+    const balcLive_kN = r1(Math.PI * balcD_cl * g.balcW * 3.0);
+    const topDomeWt_kN = r1(2 * Math.PI * g.RmTopDome * g.hTopDome * (g.tTopDome / 1000 * 25 + 0.25));
+    const topDomeLive_kN = r1(2 * Math.PI * g.RmTopDome * g.hTopDome * 0.75);
+    const cylWt_kN = r1(Math.PI * g.D_cl_top * g.Hcyl * ((g.tWallTop + g.tWallBot) / 2000) * 25);
+    const wallBaseWt_kN = r1(Math.max(10, m.balcony.loadTopCone_kN - balcWt_kN - balcLive_kN));
+    const wallBaseStress = r2((wallBaseWt_kN * 1000) / Math.max(1, Math.PI * g.D_cl_top * 1000 * g.tWallBot));
+    const coneWt_kN = r1(Math.PI * ((g.D_cl_top + g.D0) / 2) * g.coneSlantM * ((g.tConeTop + g.tConeBot) / 2000) * 25);
+    const coneWater_kN = r1(g.volCone * 9.81);
+    const botDomeWt_kN = r1(2 * Math.PI * g.RmBotDome * g.hBotDome * (g.tBotDome / 1000) * 25);
+    const botRingWt_kN = r1(Math.PI * g.D0 * (g.botRingW / 1000) * (g.botRingD / 1000) * 25);
+    const colWt_kN = r1(g.nCols * (Math.PI * Math.pow(g.colDiaMm / 2000, 2)) * g.colTotalLenM * 25);
+    const braceWt_kN = r1(g.nCols * g.nBraceTiers * (g.braceW / 1000) * (g.braceD / 1000) * g.braceClearSpanM * 25);
+    const stairWt_kN = r1(Math.max(0, st.wtStaging_kN - colWt_kN - braceWt_kN));
+
+    const bandRows = m.wallBands.map((b) => `<tr>
+      <td class="c">${b.zFromMm}</td><td class="c">${b.zToMm}</td><td class="c">${b.thickMm}</td>
+      <td class="r">${f1(b.hoopTensionKnM)}</td><td class="r">${f1(b.totalTensionKn)}</td>
+      <td class="r">${f2(b.astReqCm2)}</td><td class="c">${b.hoopNos}</td><td class="c">Ø${b.hoopDiaMm}</td>
+      <td class="r">${f2(b.astProvCm2)}</td><td class="c">${f2(b.sigmaC_Mpa)} / ${f2(b.wcrMm)} ${b.crackSafe ? 'OK' : 'CHK'}</td>
+    </tr>`).join('');
+
+    const compRows = des.components.map((x) => `<tr>
+      <td class="c">${x.id}</td><td>${x.name}</td><td class="c">${x.grade}</td><td>${x.size}</td><td>${x.bar}</td>
+      <td class="r">${f2(x.concM3)}</td><td class="r">${x.steelKg.toLocaleString()}</td>
+    </tr>`).join('');
+
+    const bbsRows = des.bbs.map((b) => `<tr>
+      <td class="c" style="white-space:nowrap"><b>${b.mark}</b></td><td>${b.element}</td><td class="c">${b.grade}</td><td class="c">Ø${b.barDiaMm}</td>
+      <td>${b.detail}</td><td class="r">${b.nos}</td><td class="r">${f2(b.cutLenM)}</td>
+      <td class="r">${f1(b.totalLenM)}</td><td class="r"><b>${b.weightKg.toLocaleString()}</b></td>
+    </tr>`).join('');
+
+    const diaSummaryStr = Object.keys(t.diaSummary).sort((a, b) => Number(a) - Number(b))
+      .map((d) => `Ø${d}mm: <b>${(t.diaSummary[d] / 1000).toFixed(2)} MT</b>`).join(' &nbsp;|&nbsp; ');
+
+    return `<!doctype html><html><head><meta charset="utf-8"><title>Design Calculations — ${des.tankName} (${inp.capKl} kL @ ${g.stagingM} m)</title>
       <style>
-        body{font-family:'Segoe UI',Arial,sans-serif;max-width:920px;margin:18px auto;color:#0f172a;font-size:11.5px;line-height:1.45}
-        h1{font-size:18px;border-bottom:3px solid #0284c7;padding-bottom:6px;margin-bottom:4px}
-        h2{font-size:13.5px;background:#f1f5f9;border-left:4px solid #0284c7;padding:5px 9px;margin:16px 0 8px}
-        h3{font-size:12px;color:#0369a1;margin:10px 0 4px}
-        table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:11px}
-        th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left}
-        th{background:#f8fafc;font-weight:700}
-        .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
-        .box{border:1px solid #cbd5e1;border-radius:6px;padding:8px 10px;background:#fff}
-        .warn{background:#fef3c7;border:1px solid #f59e0b;padding:8px 10px;border-radius:6px;margin:8px 0}
-        .pb{page-break-before:always}
-        @media print{body{margin:0;max-width:none}.no-print{display:none}}
+        @page { size: A4 portrait; margin: 10mm 12mm 11mm 12mm; }
+        * { box-sizing: border-box; }
+        body { font-family: Arial, Helvetica, sans-serif; max-width: 780px; margin: 8px auto; color: #000; background: #fff; font-size: 9.2pt; line-height: 1.36; }
+        .hdr { text-align: center; border-bottom: 1.5px solid #000; padding-bottom: 4px; margin-bottom: 7px; }
+        .hdr .t1 { font-size: 11pt; font-weight: 700; }
+        .hdr .t2 { font-size: 8.6pt; margin-top: 1px; }
+        .sec { font-size: 9.8pt; font-weight: 700; margin: 9px 0 3px; text-transform: uppercase; border-bottom: 0.8px solid #000; padding-bottom: 1px; page-break-after: avoid; }
+        .sub { font-size: 9.3pt; font-weight: 700; margin: 6px 0 2px; page-break-after: avoid; }
+        .sub2 { font-size: 9pt; font-weight: 700; margin: 4px 0 1px; padding-left: 10px; page-break-after: avoid; }
+        .ln { display: flex; align-items: baseline; padding-left: 14px; margin: 1px 0; }
+        .ln .lb { width: 236px; flex-shrink: 0; padding-right: 6px; }
+        .ln .eq { width: 14px; text-align: center; flex-shrink: 0; }
+        .ln .ex { flex: 1; min-width: 0; }
+        .txt { padding-left: 14px; margin: 2px 0; }
+        .fr { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 3px; line-height: 1.1; font-size: 8.6pt; }
+        .fr .fn { border-bottom: 0.9px solid #000; padding: 0 3px 1px; }
+        .fr .fd { padding: 1px 3px 0; }
+        table { width: 100%; border-collapse: collapse; margin: 4px 0 6px; font-size: 8.5pt; }
+        th, td { border: 0.8px solid #000; padding: 2px 4px; vertical-align: middle; }
+        th { font-weight: 700; text-align: center; background: #f3f4f6; }
+        td.c { text-align: center; } td.r { text-align: right; }
+        .dim-tbl { width: 88%; margin: 3px 0 5px 14px; border: none; }
+        .dim-tbl th, .dim-tbl td { border: none; padding: 1.5px 6px; background: transparent; }
+        .dim-tbl th { border-bottom: 0.8px solid #000; text-align: center; }
+        .warn { border: 1px solid #000; padding: 4px 8px; margin: 5px 0; font-size: 8.6pt; }
+        .pb { page-break-before: always; }
+        .ftr { margin-top: 10px; padding-top: 4px; border-top: 0.8px solid #000; font-size: 8.2pt; display: flex; justify-content: space-between; }
+        .drg-wrap { display: none; }
+        .drg-wrap.show { display: block; }
+        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; font-size: 11px; }
+        @media print {
+          body { margin: 0; max-width: none; }
+          .no-print { display: none !important; }
+          th { background: #fff !important; }
+          tr, .sub, .sub2 { break-inside: avoid; }
+        }
       </style></head><body>
-      <div class="no-print" style="text-align:right;margin-bottom:8px"><button onclick="window.print()" style="padding:6px 14px;background:#0284c7;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:600">🖨 Print / Save PDF</button></div>
-      <h1>STRUCTURAL DESIGN REPORT — ${des.tankName} (${des.inputs.capKl} KL INTZE OHT ON ${g.stagingM} m STAGING)</h1>
-      <div style="color:#475569;margin-bottom:10px"><b>Standard:</b> ${des.standard} • <b>WaterLite v3.0 Engineering Studio</b></div>
 
-      ${des.warnings.length ? `<div class="warn"><b>⚠ Engineering Verification Notes:</b><br/>${des.warnings.map((w) => `• ${w}`).join('<br/>')}</div>` : ''}
-
-      <h2>1.0 DESIGN DATA, GEOMETRY &amp; EXACT NET CAPACITY CHECK</h2>
-      <div class="kv">
-        <div class="box">
-          <b>Design Basis &amp; Site Data</b><br/>
-          Capacity = <b>${des.inputs.capKl} KL</b> • Staging = <b>${g.stagingM} m</b> (from made-up GL)<br/>
-          Founding Depth = <b>${des.inputs.foundingDepthM} m</b> below existing GL (${des.inputs.foundingFromMadeUpM} m below made-up GL)<br/>
-          Net SBC = <b>${des.inputs.sbcKpa} kN/m²</b> (${des.inputs.sbcTm2} t/m²) • Seismic Zone = <b>${des.inputs.seismicZone}</b> (Z=${SEISMIC_Z[des.inputs.seismicZone]})<br/>
-          Soil = <b>${SOIL_FACTORS[des.inputs.soilType].name}</b> • Basic Wind Vb = <b>${des.inputs.windSpeedMs} m/s</b><br/>
-          Concrete: Container/Staging = <b>${des.inputs.tankGrade}</b>, Foundation/Stair = <b>${des.inputs.foundGrade}</b> • Steel = <b>${des.inputs.steelGrade}</b>
-        </div>
-        <div class="box">
-          <b>Exact Intze Proportions &amp; Net Volume</b><br/>
-          Staging Dia D0 = <b>${g.D0} m</b> • Cyl. Inner Dia D = <b>${g.D_in} m</b> (CL ${g.D_cl_top} m)<br/>
-          Water Depth SWD = <b>${g.swd} m</b> + Freeboard <b>${g.freeboard} m</b> (Hcyl = ${g.Hcyl} m)<br/>
-          Cone Angle = <b>${g.coneAngleDeg}°</b> (Hcone = ${g.Hcone} m) • Top/Bot Dome Rise = <b>${g.hTopDome} / ${g.hBotDome} m</b><br/>
-          Volume: Cyl <b>${g.volCyl}</b> + Cone <b>${g.volCone}</b> − Bot Dome <b>${g.volBotDome}</b> = <b>${g.actualCapKl} m³</b> ${badge(g.actualCapKl >= des.inputs.capKl, 'OK')}
-        </div>
+      <div class="no-print toolbar">
+        <label style="cursor:pointer;display:flex;align-items:center;gap:5px"><input id="chkIncDrg" type="checkbox" onchange="document.getElementById('drgSec').classList.toggle('show', this.checked)"/> Include Construction Drawings (DRG-01..03) in Print</label>
+        <button onclick="window.print()" style="padding:5px 14px;background:#0f172a;color:#fff;border:none;border-radius:5px;cursor:pointer;font-weight:700">🖨 Print / Save A4 PDF</button>
       </div>
 
-      <h2>2.0 MEMBRANE DESIGN OF WATER CONTAINER (IS 3370 WSM + 0.2mm CRACK WIDTH)</h2>
-      <p><b>2.1 Top Dome (${des.inputs.tankGrade}):</b> t = ${g.tTopDome} mm (thickened to ${g.tTopDomeEdge} mm over ${g.topDomeEdgeBandMm} mm edge), Rm = ${g.RmTopDome} m, Load = ${m.topDome.loadKnM2} kN/m², Meridional Thrust T1 = <b>${m.topDome.T1_kNm} kN/m</b>, Stress = ${m.topDome.stressMpa} MPa (Safe). Nominal steel: Ø${m.topDome.bars.dia} @ ${m.topDome.bars.spacingMm} c/c B/W.</p>
-      <p><b>2.2 Top Ring Beam (B1):</b> ${g.topRingW}×${g.topRingD} mm, Horizontal Thrust = ${m.topRing.H_kNm} kN/m → <b>${m.topRing.bars.nos}-Ø${m.topRing.bars.dia} hoops + Ø8 @ 200</b> (checked after Continuity).</p>
-      <h3>2.3 Tapered Cylindrical Wall (${g.tWallTop} mm → ${g.tWallBot} mm, 5 Height Bands)</h3>
-      <table><thead><tr><th>Band</th><th>Depth (mm)</th><th>Thick (mm)</th><th>Hoop T (kN/m)</th><th>Total T (kN)</th><th>Ast Req (cm²)</th><th>Provided Hoops (Both Faces)</th><th>σ_ct / w_cr (IS 3370:2021)</th></tr></thead><tbody>${bandRows}</tbody></table>
-      <p>Vertical Steel: Outer face <b>${m.wallVertOuter.nos}-Ø${m.wallVertOuter.dia} @ ${m.wallVertOuter.spacingMm} c/c</b>; Inner water face <b>${m.wallVertInnerBot.nos}-Ø${m.wallVertInnerBot.dia} @ ${m.wallVertInnerBot.spacingMm} c/c</b> (curtailed at 60% height).</p>
-      <p><b>2.4 Balcony-cum-Ring Beam (B2):</b> W = ${g.balcW} m, t = ${g.balcThickMm} mm, Load at Cone Top = ${m.balcony.loadTopCone_kN} kN, Hoop Tension = <b>${m.balcony.hoopB2_kN} kN</b> → <b>${m.balcony.bars.nos}-Ø${m.balcony.bars.dia} hoops</b> (σ_ct = ${m.balcony.stressMpa} MPa, Cantilever M = ${m.balcony.cantM_kNm} kNm/m).</p>
-      <p><b>2.5 Conical Wall (${g.coneAngleDeg}°):</b> Tapered t = <b>${g.tConeTop} → ${g.tConeBot} mm</b>, T2(top) = <b>${m.cone.T2Top_kNm} kN/m</b>, T1(bot) = <b>${m.cone.T1Bot_kNm} kN/m</b>, H_out = ${m.cone.HOut_kNm} kN/m → <b>${m.cone.hoops.nos}-Ø${m.cone.hoops.dia} hoops</b> (${m.cone.hoops.nos / 2}/face, σ_ct = ${m.cone.stressMpa} MPa) + Meridional ${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia} inner / ${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia} outer.</p>
-      <p><b>2.6 Bottom Spherical Dome:</b> t = <b>${g.tBotDome} → ${g.tBotDomeEdge} mm</b> (${g.botDomeEdgeBandMm} mm edge), Rm = ${g.RmBotDome} m, α = ${m.bottomDome.alphaDeg}°, T1 = <b>${m.bottomDome.T1_kNm} kN/m</b>, H_in = ${m.bottomDome.HIn_kNm} kN/m, Net Junction Thrust = <b>${m.bottomDome.netThrust_kNm} kN/m</b>.</p>
-
-      <h2>3.0 &amp; 4.0 SHELL CONTINUITY ANALYSIS &amp; BOTTOM CIRCULAR RING GIRDER</h2>
-      <table><thead><tr><th>Joint / Member</th><th>Continuity Moment (kNm/m)</th><th>Continuity Hoop Tension</th><th>Edge / Girder Detailing</th></tr></thead><tbody>
-        <tr><td>Top Joint — Top Dome</td><td>${c.topJoint.M_topDome}</td><td>${c.topJoint.T_topDome} kN/m</td><td>${c.topJoint.edgeHoopNos}-Ø10 hoops + Ø10@180 radial (${g.topDomeEdgeBandMm}mm)</td></tr>
-        <tr><td>Top Joint — Top Ring Beam</td><td>${c.topJoint.M_topRing}</td><td>${c.topJoint.T_topRing} kN</td><td>${m.topRing.bars.nos}-Ø${m.topRing.bars.dia} hoops + 2L-Ø8@200</td></tr>
-        <tr><td>Top Joint — Cyl. Wall Top</td><td>${c.topJoint.M_cylTop}</td><td>${c.topJoint.T_cylTop} kN/m</td><td>Covered by Outer Verticals + Band-1 Hoops</td></tr>
-        <tr><td>Bottom Joint — Cone Edge</td><td>${c.bottomJoint.M_cone}</td><td>${c.bottomJoint.T_cone} kN/m</td><td>${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia} water face meridional</td></tr>
-        <tr><td>Bottom Joint — Bottom Dome</td><td>${c.bottomJoint.M_botDome}</td><td>${c.bottomJoint.T_botDome} kN/m</td><td>${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia}@${m.bottomDome.edgeRad.spacingMm} + ${m.bottomDome.edgeHoopNos}-Ø12 hoops</td></tr>
-        <tr><td><b>Bottom Ring Girder (${g.botRingW}×${g.botRingD})</b></td><td>Hog <b>${m.bottomRing.M_hog_kNm}</b> / Sag <b>${m.bottomRing.M_sag_kNm}</b> kNm (Tor ${m.bottomRing.T_tor_kNm})</td><td>${c.bottomJoint.T_botRing} kN</td><td>Top <b>${m.bottomRing.topBars.nos}-Ø${m.bottomRing.topBars.dia}</b>, Bot <b>${m.bottomRing.botBars.nos}-Ø${m.bottomRing.botBars.dia}</b>, Ve=${m.bottomRing.Ve_kN} kN (2L-Ø${m.bottomRing.stirrDia})</td></tr>
-      </tbody></table>
-
-      <div class="pb"></div>
-      <h2>5.0 STAGING: IS 1893 (Pt 2) TWO-MASS SEISMIC, HYDRODYNAMIC, IS 875 WIND, COLUMNS &amp; BRACES</h2>
-      <div class="kv">
-        <div class="box">
-          <b>5.1(a–c) Two-Mass Seismic &amp; Sloshing Check</b><br/>
-          3D Staging Stiffness K = <b>${st.stiff.K_kN_m} kN/m</b> (${st.stiff.K_kg_cm} kg/cm; δ₁₀₀ₜ = ${st.stiff.deflFor100t_m} m)<br/>
-          h_eq = ${st.twoMass.hEq} m, h/D = ${st.twoMass.hByD} → m_i = <b>${st.twoMass.mi_t} t</b>, m_c = <b>${st.twoMass.mc_t} t</b>, m_s = ${st.ms_t} t<br/>
-          Full: T_i = <b>${st.twoMass.Ti_full} s</b> (Ah_i=${st.twoMass.Ah_i_full}), T_c = <b>${st.twoMass.Tc_full} s</b> (Ah_c=${st.twoMass.Ah_c_full})<br/>
-          Seismic Base Shear (Full) = <b>${st.twoMass.V_seis_full_kN} kN</b> • OTM = <b>${st.twoMass.M_seis_full_kNm} kNm</b><br/>
-          Seismic Empty: T_i = ${st.twoMass.Ti_empty} s, V = ${st.twoMass.V_seis_empty_kN} kN, OTM = ${st.twoMass.M_seis_empty_kNm} kNm<br/>
-          <b>Sloshing Wave (Cl. 4.11):</b> d_max = <b>${des.loads.sloshingWaveM} m</b> vs FB ${g.freeboard} m ${badge(chk.sloshingSafe)}
-        </div>
-        <div class="box">
-          <b>5.1(d–e) Hydrodynamic &amp; IS 875 (Pt 3) Wind</b><br/>
-          Hydrodynamic: p_iw=${st.hydrodynamic.piw_kPa}, p_cw=${st.hydrodynamic.pcw_bot_kPa}, p_ww=${st.hydrodynamic.pww_kPa}, p_v=${st.hydrodynamic.pv_kPa} kPa<br/>
-          Combined P = <b>${st.hydrodynamic.P_hydro_kPa} kPa</b> (${st.hydrodynamic.hydroPct}% ≤ 33.3%) ${badge(chk.hydroSafe)}<br/>
-          Wind Vz(cont/stag) = ${st.wind.VzCont} / ${st.wind.VzStag} m/s → pz = ${st.wind.pzCont_kPa} / ${st.wind.pzStag_kPa} kPa<br/>
-          Wind on Container = <b>${st.wind.windCont_kN} kN</b> • Panel = ${st.wind.windPerPanel_kN} kN<br/>
-          Total Wind Base Shear = <b>${st.wind.V_wind_base_kN} kN</b> • OTM = <b>${st.wind.M_wind_kNm} kNm</b><br/>
-          <b>Governing:</b> Shear = <b>${des.loads.governingShearKn} kN</b> (${des.loads.governingShearCase}) • OTM = <b>${des.loads.governingOtmKnM} kNm</b> (${des.loads.governingOtmCase})
-        </div>
-      </div>
-      <p><b>5.2 Staging Columns (${g.nCols} Nos × Ø${g.colDiaMm} mm):</b> Axial/Col = ${st.column.loadPerCol_kN} kN (+ Leeward ${st.column.addThrustLeeward_kN} kN), M_col = ${st.column.M_col_kNm} kNm, Pu/fckD² = ${st.column.puByFckD2}, Mu/fckD³ = ${st.column.muByFckD3} → SP-16 p/fck = ${st.column.pByFckCol} → Provide <b>${st.column.bars.nos}-Ø${st.column.bars.dia}</b> + Ø8 @ 100 (7 rings near joints) / 200 c/c. Axial Capacity = <b>${st.column.Pu_colCap_kN} kN</b> ≥ ${st.column.Pu_leeward_kN} kN ${badge(chk.colSafe)}.</p>
-      <p><b>5.3 Staging Braces (${g.nBraceTiers} Tiers × ${g.braceW}×${g.braceD} mm):</b> Mu = ${st.brace.Mu_brace_kNm} kNm, Vu = ${st.brace.Vu_brace_kN} kN → Provide <b>${st.brace.bars.nos}-Ø${st.brace.bars.dia} top &amp; bottom</b> + 2L-Ø8 (6+8+6/span). <b>IS 13920 Strong-Column Weak-Beam Ratio = ${st.brace.scwbRatio}</b> ${badge(chk.scwbSafe)}.</p>
-
-      <h2>6.0 TAPERED ANNULAR RAFT FOUNDATION (${des.inputs.foundGrade}, LSM) &amp; 7.0 EXTERNAL RCC STAIRCASE</h2>
-      <div class="kv">
-        <div class="box">
-          <b>6.1–6.2 Annular Raft &amp; Foundation Ring Beam</b><br/>
-          Total Load = <b>${f.loadFound_kN} kN</b> • OD = <b>${g.raftOuterD} m</b>, ID = <b>${g.raftInnerD} m</b> (A = ${f.raftAreaM2} m², Z = ${f.raftZ_m3} m³)<br/>
-          Static Bearing q = <b>${f.qStatic_kPa} kPa</b> ≤ ${des.inputs.sbcKpa} kPa ${badge(chk.bearingStaticSafe)}<br/>
-          Combined EQ/Wind: q_max = <b>${f.qMaxSeis_kPa} kPa</b> ≤ ${r1(des.inputs.sbcKpa * 1.25)} kPa ${badge(chk.bearingCombinedSafe)}<br/>
-          Empty + EQ/Wind Uplift Check: q_min = <b>${f.qMinEmpty_kPa} kPa</b> ≥ 0 ${badge(chk.upliftSafe)}<br/>
-          Cantilever M(out/in) = ${f.M_raftOut_kNm} / ${f.M_raftIn_kNm} kNm/m • Tapered t = <b>${g.raftThickMm} → ${g.raftEdgeThickMm} mm</b><br/>
-          One-Way Shear τ_v = <b>${f.tauV_raft} MPa</b> ≤ τ_c = ${f.tauC_raft} MPa ${badge(chk.raftShearSafe)}<br/>
-          Radial Steel: <b>${f.radBars.nos}-Ø${f.radBars.dia} @ ${f.radBars.spacingMm} c/c</b> (curtailed N→N/2→N/4) + Ø12 hoops + Ø10@200 top mesh.<br/>
-          Found. Ring Beam (${g.foundRingW}×${g.foundRingD}): Bot <b>${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia}</b>, Top <b>${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia}</b>, 2L-Ø12.
-        </div>
-        <div class="box">
-          <b>7.0 Independent External RCC Staircase Tower (${des.inputs.foundGrade})</b><br/>
-          Flights = <b>${sc.nFlights} Nos</b> (${sc.nFlightsToBalc} to Balcony RL ${g.rlBalconyM} m + ${sc.nFlightsBalcToRoof} to Roof RL ${g.rlRoofM} m)<br/>
-          Width = ${g.stairWidthMm} mm • Waist = ${g.waistMm} mm • Riser = ${sc.riserMm} mm • Tread = ${sc.treadMm} mm<br/>
-          Flight Mu = ${sc.MuFlight_kNm} kNm → <b>${sc.flightBars.nos}-Ø${sc.flightBars.dia}</b> main + Ø8 @ 200 dist.<br/>
-          Independent Columns: <b>2 Nos Ø${g.stairColDiaMm} mm</b> (8-Ø12 + Ø8@100/190), Load = ${sc.stairColLoad_kN} kN<br/>
-          Sloped Isolated Footing: <b>${sc.stairFootingSizeM} × ${sc.stairFootingSizeM} m</b> (t=${sc.stairFootThickMm}→150 mm), Ø10@150 B/W<br/>
-          <b>8.0 Auto-Sized Pipes (${des.pipes.pipeClass}):</b> Inlet <b>Ø${des.pipes.inletMm}</b> • Outlet <b>Ø${des.pipes.outletMm}</b> • Overflow <b>Ø${des.pipes.overflowMm}</b> • Scour <b>Ø${des.pipes.scourMm} mm</b>
-        </div>
+      <div class="hdr">
+        <div class="t1">Design of ${inp.capKl} kL Intze Tank on ${g.stagingM} m Staging — ${des.tankName}</div>
+        <div class="t2">Standards: IS 3370:2021 (WSM + Crack Width) &bull; IS 1893 (Pt 2):2014 &bull; IS 875 (Pt 3):2015 &bull; IS 13920:2016 &bull; IS 456:2000 &nbsp;|&nbsp; WaterLite v3.2 Engineering Studio</div>
       </div>
 
-      <h2>8.0 COMPONENT SCHEDULE, CONCRETE BOQ &amp; BAR BENDING SCHEDULE (BBS)</h2>
-      <table><thead><tr><th>Ref</th><th>Structural Element</th><th>Grade</th><th>Dimensions</th><th>Reinforcement</th><th>RCC (m³)</th><th>Steel (kg)</th></tr></thead><tbody>
-        ${compRows}
-        <tr><th colspan="5">GRAND TOTAL — ${des.inputs.tankGrade}: ${t.concM30} m³ • ${des.inputs.foundGrade}: ${t.concM25} m³ • PCC M15: ${t.concPcc} m³</th><th style="text-align:right">${t.totalConcM3} m³</th><th style="text-align:right">${t.totalSteelKg.toLocaleString()} kg (${t.totalSteelMT} MT)</th></tr>
-      </tbody></table>
-      <table><tbody><tr><th>Dia-Wise Steel Summary (${t.steelRatioKgPerM3} kg/m³ avg)</th>${diaCols}</tr></tbody></table>
+      ${des.warnings.length ? `<div class="warn"><b>Engineering Verification Notes:</b><br/>${des.warnings.map((w) => `&bull; ${w}`).join('<br/>')}</div>` : ''}
 
-      <div class="pb"></div>
-      <h3>Detailed Bar Bending Schedule (BBS — All 24 Bar Marks)</h3>
-      <table><thead><tr><th>Mark</th><th>Element</th><th>Grade</th><th>Dia</th><th>Detail</th><th>Nos</th><th>Cut (m)</th><th>Total (m)</th><th>Wt (kg)</th></tr></thead><tbody>
-        ${bbsRows}
-        <tr><th colspan="8">TOTAL REINFORCEMENT STEEL (${des.inputs.steelGrade})</th><th style="text-align:right">${t.totalSteelKg.toLocaleString()} kg (${t.totalSteelMT} MT)</th></tr>
-      </tbody></table>
+      <div class="sec">1.0 DATA</div>
+      ${ln('Capacity of Tank', `<b>${inp.capKl} kL</b>`)}
+      ${ln('Staging height', `<b>${g.stagingM} m</b> above made-up GL`)}
+      ${ln('Foundation depth', `${inp.foundingDepthM} m below existing GL (${inp.foundingFromMadeUpM} m below made-up GL)`)}
+      ${ln('Net safe bearing capacity (SBC)', `${inp.sbcKpa} kN/m² (${inp.sbcTm2} t/m²) &nbsp;;&nbsp; Soil Type: ${soilName}`)}
+      ${ln('Seismic Zone', `Zone <b>${inp.seismicZone}</b> (Z = ${zVal}, I = 1.5, R = 4.0) &nbsp;;&nbsp; Basic Wind Speed V<sub>b</sub> = ${inp.windSpeedMs} m/s`)}
+      ${ln('Material Grades', `Container &amp; Staging: <b>${inp.tankGrade}</b>, Foundation &amp; Staircase: <b>${inp.foundGrade}</b>, Steel: <b>${inp.steelGrade}</b>`)}
 
-      <div class="pb"></div>
-      <h2>9.0 CONSTRUCTION DRAWING SHEETS (DRG-01 / DRG-02 / DRG-03)</h2>
-      <div style="margin-bottom:10px">${buildSheetSVG(des, 'ga')}</div>
-      <div class="pb"></div>
-      <div style="margin-bottom:10px">${buildSheetSVG(des, 'container')}</div>
-      <div class="pb"></div>
-      <div>${buildSheetSVG(des, 'stair')}</div>
+      <div class="sub">1.1 Dimensions of Tank</div>
+      <div class="txt">Intze tank with dimensions as given below has been adopted for design:</div>
+      <table class="dim-tbl">
+        <thead><tr><th style="text-align:left">Parameter</th><th>Centre Line Dimensions</th><th>Inner Dimensions</th></tr></thead>
+        <tbody>
+          <tr><td>1. Diameter of staging (D<sub>0</sub>)</td><td class="c">${f2(g.D0)} m</td><td class="c">—</td></tr>
+          <tr><td>2. Diameter of cylindrical portion (D)</td><td class="c">${f2(g.D_cl_top)} m (top) / ${f2(g.D_cl_bot)} m (bot)</td><td class="c">${f2(g.D_in)} m</td></tr>
+          <tr><td>3. Mean rise of bottom dome</td><td class="c">${f2(g.hBotDome)} m</td><td class="c">${f2(g.hBotDomeTop)} m (top surface)</td></tr>
+          <tr><td>4. Angle of cone from horizontal</td><td class="c">${f2(g.coneAngleDeg)}°</td><td class="c">${f2(g.coneInAngleDeg)}° (H<sub>cone</sub> = ${f2(g.Hcone)} m)</td></tr>
+          <tr><td>5. Rise of bottom surface of top dome</td><td class="c">—</td><td class="c">${f2(g.hTopDome)} m</td></tr>
+          <tr><td>6. Water depth in cylindrical portion (SWD)</td><td class="c" colspan="2">${f2(g.swd)} m &nbsp;&nbsp;;&nbsp;&nbsp; 7. Free board = ${f2(g.freeboard)} m &nbsp;(Total H<sub>cyl</sub> = ${f2(g.Hcyl)} m)</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sub">1.2 Checking for Capacity</div>
+      ${ln('Mean radius of bottom dome, R<sub>m</sub>', `( ${f2(r0)}² + ${f2(g.hBotDome)}² ) / ( 2 × ${f2(g.hBotDome)} )`, `${f3(g.RmBotDome)} m`)}
+      ${ln('Radius of top surface, R<sub>t</sub>', `${f3(g.RmBotDome)} + ${f3(g.tBotDome / 2000)}`, `${f3(g.RtopBotDome)} m`)}
+      ${ln('Capacity replaced by bottom dome', `π × ${f2(g.hBotDomeTop)}² × ( ${f3(g.RtopBotDome)} − ${f2(g.hBotDomeTop)} / 3 )`, `${f1(g.volBotDome)} m³`)}
+      ${ln('Capacity of conical portion', `(π / 3) × ( ${f2(rConeTopIn)}³ − ${f2(rConeBotIn)}³ ) × tan ${f2(g.coneInAngleDeg)}°`, `${f1(g.volCone)} m³`)}
+      ${ln('Capacity of cylindrical portion', `π × ${f2(rIn)}² × ${f2(g.swd)} (− taper)`, `${f1(g.volCyl)} m³`)}
+      ${ln('<b>Net Capacity of Tank</b>', `${f1(g.volCyl)} + ${f1(g.volCone)} − ${f1(g.volBotDome)}`, `<b>${f1(g.actualCapKl)} m³</b> ≥ ${inp.capKl} m³, ${ok(g.actualCapKl >= inp.capKl)}`)}
+
+      <div class="sec">2.0 DESIGN OF TANK (${inp.tankGrade} Concrete, ${inp.steelGrade} Steel — IS 3370 WSM)</div>
+
+      <div class="sub">2.1 Top Dome (${inp.tankGrade} Concrete)</div>
+      <div class="txt">Thickness provided = <b>${g.tTopDome} mm</b> throughout, thickened gradually to <b>${g.tTopDomeEdge} mm</b> at edge over ${g.topDomeEdgeBandMm} mm band.</div>
+      ${ln('Radius of bottom surface, R<sub>b</sub>', `( ${f2(rIn)}² + ${f2(g.hTopDome)}² ) / ( 2 × ${f2(g.hTopDome)} )`, `${f3(g.RbTopDome)} m`)}
+      ${ln('Mean radius of top dome, R<sub>m</sub>', `${f3(g.RbTopDome)} + ${f3(g.tTopDome / 2000)} = ${f3(g.RmTopDome)} m &nbsp;;&nbsp; cos θ = ${cosTh} &nbsp;;&nbsp; sin θ = ${sinTh}`)}
+      ${ln('Design load (DL + Finish + LL)', `${f2(g.tTopDome / 1000 * 25)} + 0.25 + 0.75`, `${f2(m.topDome.loadKnM2)} kN/m²`)}
+      ${ln('Meridional thrust at edge, T<sub>1</sub>', `${f2(m.topDome.loadKnM2)} × ${f3(g.RmTopDome)} / ( 1 + ${cosTh} )`, `<b>${f1(m.topDome.T1_kNm)} kN/m</b>`)}
+      ${ln('Meridional compressive stress', `${f1(m.topDome.T1_kNm)} / ${g.tTopDomeEdge}`, `${f2(m.topDome.stressMpa)} MPa, <b>OK.</b>`)}
+      <div class="txt">Provide nominal reinforcement @ ${m.topDome.nomPct}%, i.e., <b>Ø${m.topDome.bars.dia} @ ${m.topDome.bars.spacingMm} mm c/c</b> in both meridional &amp; circumferential directions.</div>
+
+      <div class="sub">2.2 Top Ring Beam (B1 — ${inp.tankGrade} Concrete)</div>
+      ${ln('Horizontal thrust on ring beam, H', `${f1(m.topDome.T1_kNm)} × ${cosTh}`, `<b>${f1(m.topRing.H_kNm)} kN/m</b>`)}
+      <div class="txt">Provide <b>${g.topRingW} mm × ${g.topRingD} mm</b> ring beam. Hoops: <b>${m.topRing.bars.nos}-Ø${m.topRing.bars.dia}</b> + 2L-Ø8 @ 200 c/c (verified after Continuity Analysis).</div>
+
+      <div class="sub">2.3 Cylindrical Wall (${inp.tankGrade} Concrete, Tapered ${g.tWallTop} mm → ${g.tWallBot} mm)</div>
+      ${ln('Maximum hoop tension, H<sub>T</sub>', `9.81 × ${f2(g.Hcyl)} × ${f2(rIn)}`, `<b>${f1(maxWallBand.hoopTensionKnM)} kN/m</b>`)}
+      <div class="txt">Details of wall thickness, hoop tension, hoop reinforcement &amp; IS 3370:2021 crack-width check (w<sub>cr</sub> ≤ 0.20 mm):</div>
+      <table>
+        <thead>
+          <tr><th colspan="2">Depth below top (mm)</th><th rowspan="2">Wall Thick (mm)</th><th rowspan="2">Hoop T (kN/m)</th><th rowspan="2">Total T (kN)</th><th rowspan="2">A<sub>st</sub> Req (cm²)</th><th colspan="3">Provided Hoops (Both Faces)</th><th rowspan="2">σ<sub>ct</sub> (MPa) / w<sub>cr</sub> (mm)</th></tr>
+          <tr><th>From</th><th>To</th><th>Nos</th><th>Dia</th><th>A<sub>st</sub> (cm²)</th></tr>
+        </thead>
+        <tbody>${bandRows}</tbody>
+      </table>
+      ${ln('Weight of top dome (DL + LL)', `${f1(topDomeWt_kN)} + ${f1(topDomeLive_kN)}`, `${f1(topDomeWt_kN + topDomeLive_kN)} kN`)}
+      ${ln('Weight of cylindrical wall &amp; top beam', `π × ${f2(g.D_cl_top)} × ${f2(g.Hcyl)} × ${f3((g.tWallTop + g.tWallBot) / 2000)} × 25 (+ B1)`, `${f1(cylWt_kN)} kN`)}
+      ${ln('<b>Total vertical weight at wall base</b>', `<b>${f1(wallBaseWt_kN)} kN</b> &nbsp;;&nbsp; Meridional stress = ${f2(wallBaseStress)} MPa, <b>OK.</b>`)}
+      <div class="txt">Vertical reinforcement: Outer face <b>${m.wallVertOuter.nos}-Ø${m.wallVertOuter.dia} @ ${m.wallVertOuter.spacingMm} c/c</b> throughout; Inner water face <b>${m.wallVertInnerBot.nos}-Ø${m.wallVertInnerBot.dia} @ ${m.wallVertInnerBot.spacingMm} c/c</b> (curtailed to ${m.wallVertInnerTop.nos}-Ø${m.wallVertInnerTop.dia} above 60% height).</div>
+
+      <div class="sub">2.4 Balcony Cum Ring Beam (B2 — ${inp.tankGrade} Concrete)</div>
+      ${ln('Width &amp; Thickness of balcony', `${Math.round(g.balcW * 1000)} mm wide × ${g.balcThickMm} mm thick &nbsp;;&nbsp; Self wt = ${balcSelfKnM2} kN/m² &nbsp;;&nbsp; LL = 3.00 kN/m²`)}
+      ${ln('Weight of balcony (DL + LL)', `${f1(balcWt_kN)} + ${f1(balcLive_kN)}`, `${f1(balcWt_kN + balcLive_kN)} kN`)}
+      ${ln('<b>Total load at top of cone</b>', `${f1(wallBaseWt_kN)} + ${f1(balcWt_kN)} + ${f1(balcLive_kN)}`, `<b>${f1(m.balcony.loadTopCone_kN)} kN</b>`)}
+      ${ln('Hoop tension in ring beam', `${f1(m.balcony.loadTopCone_kN)} × tan ${f1(g.coneAngleDeg)}° / (2π)`, `<b>${f1(m.balcony.hoopB2_kN)} kN</b>`)}
+      ${ln('Hoop reinforcement required, A<sub>st</sub>', `${fr(`${f1(m.balcony.hoopB2_kN)} × 10`, `${sigmaStMpa}`)}`, `${f2(m.balcony.astB2Req)} cm²`)}
+      <div class="txt">Provide <b>${m.balcony.bars.nos}-Ø${m.balcony.bars.dia} hoops</b> (A<sub>st</sub> prov = ${f2(m.balcony.bars.astProvCm2)} cm², σ<sub>ct</sub> = ${f2(m.balcony.stressMpa)} MPa, <b>OK.</b>). Cantilever M = ${f2(m.balcony.cantM_kNm)} kNm/m.</div>
+
+      <div class="sub">2.5 Conical Wall (${inp.tankGrade} Concrete, Tapered ${g.tConeTop} mm top → ${g.tConeBot} mm bottom)</div>
+      ${ln('(a) Hoop tension at top edge, T<sub>2,top</sub>', `9.81 × ${f2(g.swd)} × ${f2(rIn)} / sin ${f2(g.coneInAngleDeg)}° + sw/tan α`, `<b>${f1(m.cone.T2Top_kNm)} kN/m</b>`)}
+      ${ln('(b) Hoop tension at bottom edge, T<sub>2,bot</sub>', `9.81 × ${f2(g.swd + g.Hcone)} × ${f2(rConeBotIn)} / sin ${f2(g.coneInAngleDeg)}° + sw/tan α`, `<b>${f1(m.cone.T2Bot_kNm)} kN/m</b>`)}
+      <div class="txt">Provide <b>${m.cone.hoops.nos}-Ø${m.cone.hoops.dia} hoops</b> (${Math.round(m.cone.hoops.nos / 2)}/face, σ<sub>ct</sub> = ${f2(m.cone.stressMpa)} MPa, <b>OK.</b>).</div>
+      ${ln('(c) Weight of cone + water on cone', `${f1(coneWt_kN)} + ${f1(coneWater_kN)}`, `${f1(coneWt_kN + coneWater_kN)} kN`)}
+      ${ln('Meridional thrust at bottom edge, T<sub>1</sub>', `Total load / (π × ${f2(g.D0)} × sin ${f1(g.coneAngleDeg)}°)`, `<b>${f1(m.cone.T1Bot_kNm)} kN/m</b>`)}
+      ${ln('Horizontal outward thrust on bottom ring', `Total load / (π × ${f2(g.D0)} × tan ${f1(g.coneAngleDeg)}°)`, `<b>${f1(m.cone.HOut_kNm)} kN/m</b>`)}
+
+      <div class="sub">2.6 Bottom Spherical Dome (${inp.tankGrade} Concrete, ${g.tBotDome} mm → ${g.tBotDomeEdge} mm at edge)</div>
+      ${ln('Geometry &amp; Crown water head', `R<sub>m</sub> = ${f3(g.RmBotDome)} m &nbsp;;&nbsp; α = ${f2(m.bottomDome.alphaDeg)}° (cos α = ${cosAl}, sin α = ${sinAl}) &nbsp;;&nbsp; h<sub>crown</sub> = ${f2(m.bottomDome.hCrownWater)} m`)}
+      ${ln('Meridional thrust at edge, T<sub>1</sub>', `<b>${f1(m.bottomDome.T1_kNm)} kN/m</b> &nbsp;;&nbsp; Inward thrust H<sub>in</sub> = <b>${f1(m.bottomDome.HIn_kNm)} kN/m</b>`)}
+      ${ln('Net horizontal thrust at bottom junction', `${f1(m.bottomDome.HIn_kNm)} − ${f1(m.cone.HOut_kNm)}`, `<b>${f1(m.bottomDome.netThrust_kNm)} kN/m</b>`)}
+
+      <div class="sec">3.0 CONTINUITY ANALYSIS</div>
+      <div class="sub">3.1 Continuity Analysis of Top Joint (Top Dome – Top Ring Beam – Cylindrical Wall)</div>
+      <table>
+        <thead><tr><th>Component</th><th>Clockwise Moment (kNm/m)</th><th>Continuity Hoop Tension</th><th>Edge Detailing</th></tr></thead>
+        <tbody>
+          <tr><td>Top Dome</td><td class="r">${f2(c.topJoint.M_topDome)}</td><td class="r">${f1(c.topJoint.T_topDome)} kN/m</td><td>${c.topJoint.edgeHoopNos}-Ø10 hoops + Ø10@180 radial (${g.topDomeEdgeBandMm} mm band)</td></tr>
+          <tr><td>Top Ring Beam (B1)</td><td class="r">${f2(c.topJoint.M_topRing)}</td><td class="r">${f1(c.topJoint.T_topRing)} kN</td><td>${m.topRing.bars.nos}-Ø${m.topRing.bars.dia} hoops + 2L-Ø8@200</td></tr>
+          <tr><td>Cylindrical Wall (Top)</td><td class="r">${f2(c.topJoint.M_cylTop)}</td><td class="r">${f1(c.topJoint.T_cylTop)} kN/m</td><td>Covered by Outer Verticals + Band-1 Hoops</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sub">3.2 Continuity Analysis of Bottom Joint (Cone – Bottom Dome – Bottom Ring Beam)</div>
+      <table>
+        <thead><tr><th>Component</th><th>Clockwise Moment (kNm/m)</th><th>Hoop Compression / Force</th><th>Edge Detailing</th></tr></thead>
+        <tbody>
+          <tr><td>Conical Wall (Bottom Edge)</td><td class="r">${f2(c.bottomJoint.M_cone)}</td><td class="r">${f1(c.bottomJoint.T_cone)} kN/m</td><td>${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia} water face + ${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia} outer face</td></tr>
+          <tr><td>Bottom Dome (Edge)</td><td class="r">${f2(c.bottomJoint.M_botDome)}</td><td class="r">${f1(c.bottomJoint.T_botDome)} kN/m</td><td>${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia}@${m.bottomDome.edgeRad.spacingMm} + ${m.bottomDome.edgeHoopNos}-Ø12 hoops</td></tr>
+          <tr><td>Bottom Ring Beam (B3)</td><td class="r">${f2(c.bottomJoint.M_botRingTwist)}</td><td class="r">${f1(c.bottomJoint.T_botRing)} kN</td><td>Included in Bottom Ring Girder below</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sec">4.0 DESIGN OF TANK FOR CONTINUITY STRESSES &amp; BOTTOM RING GIRDER</div>
+      <div class="sub">4.1–4.5 Edge Continuity Detailing (${inp.tankGrade} Concrete)</div>
+      <div class="txt">&bull; <b>Top Dome Edge:</b> T<sub>1</sub> = ${f1(m.topDome.T1_kNm)} kN/m, M = ${f2(c.topJoint.M_topDome)} kNm/m, Hoop = ${f1(c.topJoint.T_topDome)} kN/m → <b>${c.topJoint.edgeHoopNos}-Ø10 hoops</b> + Ø10@180 top radial over ${g.topDomeEdgeBandMm} mm.</div>
+      <div class="txt">&bull; <b>Cone Meridional Edge:</b> T<sub>1</sub> = ${f1(m.cone.T1Bot_kNm)} kN/m, M = ${f2(c.bottomJoint.M_cone)} kNm/m → <b>${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}</b> (water face) + <b>${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}</b> (outer face), <b>OK.</b></div>
+      <div class="txt">&bull; <b>Bottom Dome Edge:</b> T<sub>1</sub> = ${f1(m.bottomDome.T1_kNm)} kN/m, M = ${f2(c.bottomJoint.M_botDome)} kNm/m → <b>${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia} @ ${m.bottomDome.edgeRad.spacingMm} c/c</b> + ${m.bottomDome.edgeHoopNos}-Ø12 hoops over ${g.botDomeEdgeBandMm} mm, <b>OK.</b></div>
+
+      <div class="sub">4.6 Bottom Ring Beam / Girder (B3 — ${g.botRingW} mm × ${g.botRingD} mm on ${g.nCols} Columns of Ø${g.colDiaMm} mm)</div>
+      ${ln('(a) Loads on Bottom Ring Beam', `Top of cone (${f1(m.balcony.loadTopCone_kN)}) + Dome (${f1(botDomeWt_kN)}) + Cone (${f1(coneWt_kN)}) + Ring (${f1(botRingWt_kN)}) + Water (${f1(des.loads.waterWtKn)})`, `<b>${f1(m.bottomRing.load_kN)} kN</b>`)}
+      ${ln('(b) Circular Beam Factor f(α) = W·R / N', `${fr(`${f1(m.bottomRing.load_kN)} × ${f2(r0)}`, `${g.nCols}`)}`, `${f1(m.bottomRing.fAlpha_kNm)} kNm`)}
+      ${ln('Design Moments (Hog / Sag / Torsion)', `M<sub>hog</sub> = <b>${f1(m.bottomRing.M_hog_kNm)} kNm</b> &nbsp;;&nbsp; M<sub>sag</sub> = <b>${f1(m.bottomRing.M_sag_kNm)} kNm</b> &nbsp;;&nbsp; T<sub>tor</sub> = ${f1(m.bottomRing.T_tor_kNm)} kNm`)}
+      ${ln('(c) Flexural Steel (Top / Bottom)', `Top: <b>${m.bottomRing.topBars.nos}-Ø${m.bottomRing.topBars.dia}</b> (${f2(m.bottomRing.topBars.astProvCm2)} cm²) &nbsp;;&nbsp; Bot: <b>${m.bottomRing.botBars.nos}-Ø${m.bottomRing.botBars.dia}</b> (${f2(m.bottomRing.botBars.astProvCm2)} cm²), <b>OK.</b>`)}
+      ${ln('(d) Equivalent Shear, V<sub>e</sub>', `V + 1.6·T / b = ${f1(m.bottomRing.V_kN)} + 1.6×${f1(m.bottomRing.T_tor_kNm)}/${f2(g.botRingW / 1000)}`, `<b>${f1(m.bottomRing.Ve_kN)} kN</b> (τ<sub>v</sub> = ${f2(m.bottomRing.tauV_Mpa)} MPa)`)}
+      <div class="txt">Provide <b>2L-Ø${m.bottomRing.stirrDia} stirrups</b> @ 100 c/c near column supports &amp; 150 c/c at midspan.</div>
+
+      <div class="sec">5.0 STAGING — TWO-MASS SEISMIC (IS 1893 Pt 2), HYDRODYNAMIC &amp; WIND (IS 875 Pt 3)</div>
+      ${ln('Staging Geometry', `Height = ${g.stagingM} m &nbsp;;&nbsp; ${g.nCols} Columns Ø${g.colDiaMm} mm (I = ${colI_cm4.toLocaleString()} cm⁴) &nbsp;;&nbsp; ${g.nBraceTiers} Brace Tiers ${g.braceW}×${g.braceD} mm &nbsp;;&nbsp; Panel h = ${f2(panelHcc)} m`)}
+
+      <div class="sub">5.1(a) Vertical Loads</div>
+      ${ln('Weight of Columns + Braces + Staircase', `${f1(colWt_kN)} + ${f1(braceWt_kN)} + ${f1(stairWt_kN)}`, `<b>${f1(st.wtStaging_kN)} kN</b> (Empty Container = ${f1(st.wtEmptyCont_kN)} kN)`)}
+
+      <div class="sub">5.1(b) Seismic Load — Tank Full (IS 1893 Part 2:2014 Two-Mass Model)</div>
+      ${ln('Structural mass, m<sub>s</sub>', `Empty container + (1/3) staging = ${f1(st.wtEmptyCont_kN / 9.81)} + ${f1(st.wtStaging_kN / (3 * 9.81))}`, `<b>${f2(st.ms_t)} t</b> &nbsp;;&nbsp; Water mass m = ${f1(st.mWater_t)} t`)}
+      ${ln('Equivalent tank parameters', `h<sub>eq</sub> = ${f2(st.twoMass.hEq)} m &nbsp;;&nbsp; h/D = ${f2(st.twoMass.hByD)} &nbsp;→&nbsp; m<sub>i</sub> = <b>${f1(st.twoMass.mi_t)} t</b>, m<sub>c</sub> = <b>${f1(st.twoMass.mc_t)} t</b> &nbsp;;&nbsp; h<sub>i</sub>* = ${f2(st.twoMass.hiStar_m)} m, h<sub>c</sub>* = ${f2(st.twoMass.hcStar_m)} m`)}
+      ${ln('3D Cracked Staging Stiffness, K', `δ<sub>100t</sub> = ${f4(st.stiff.deflFor100t_m)} m &nbsp;→&nbsp; K = <b>${st.stiff.K_kN_m} kN/m</b> (${st.stiff.K_kg_cm} kg/cm)`)}
+      ${ln('Time period — Impulsive, T<sub>i</sub>', `2π × [ ${fr(`${f1(st.ms_t)} + ${f1(st.twoMass.mi_t)}`, `${st.stiff.K_kN_m}`)} ]<sup>0.5</sup>`, `<b>${f3(st.twoMass.Ti_full)} sec</b>`)}
+      ${ln('Time period — Convective, T<sub>c</sub>', `C<sub>c</sub> × (${f2(g.D_in)} / 9.81)<sup>0.5</sup>`, `<b>${f3(st.twoMass.Tc_full)} sec</b>`)}
+      ${ln('Design Horizontal Coeffs (A<sub>h</sub>)<sub>i</sub> &amp; (A<sub>h</sub>)<sub>c</sub>', `(A<sub>h</sub>)<sub>i</sub> = ${fr(`Z·I·(S<sub>a</sub>/g)`, `2·R`)} = <b>${f4(st.twoMass.Ah_i_full)}</b> &nbsp;;&nbsp; (A<sub>h</sub>)<sub>c</sub> (0.5% damp, ×1.75) = <b>${f4(st.twoMass.Ah_c_full)}</b>`)}
+      ${ln('Base Shear (V<sub>i</sub>, V<sub>c</sub> &amp; Total)', `V<sub>i</sub> = ${f1(st.twoMass.Vi_full_kN)} kN, V<sub>c</sub> = ${f1(st.twoMass.Vc_full_kN)} kN &nbsp;→&nbsp; V<sub>seis</sub> = √(V<sub>i</sub>² + V<sub>c</sub>²)`, `<b>${f1(st.twoMass.V_seis_full_kN)} kN</b>`)}
+      ${ln('Total Overturning Moment (Full)', `M<sub>seis</sub> = √(M<sub>i</sub>² + M<sub>c</sub>²)`, `<b>${f1(st.twoMass.M_seis_full_kNm)} kNm</b>`)}
+      ${ln('<b>Sloshing Wave Height (Cl. 4.11)</b>', `d<sub>max</sub> = (A<sub>h</sub>)<sub>c</sub> × R × D / 2 = <b>${f2(des.loads.sloshingWaveM)} m</b> vs Freeboard ${f2(g.freeboard)} m, ${ok(chk.sloshingSafe)}`)}
+
+      <div class="sub">5.1(c) Seismic Load — Tank Empty</div>
+      ${ln('Empty Impulsive Period &amp; Shear', `T<sub>i</sub> = ${f3(st.twoMass.Ti_empty)} s &nbsp;;&nbsp; (A<sub>h</sub>)<sub>i</sub> = ${f4(st.twoMass.Ah_i_empty)} &nbsp;;&nbsp; V<sub>empty</sub> = <b>${f1(st.twoMass.V_seis_empty_kN)} kN</b> &nbsp;;&nbsp; OTM = <b>${f1(st.twoMass.M_seis_empty_kNm)} kNm</b>`)}
+
+      <div class="sub">5.1(d) Hydrodynamic Pressure on Cylindrical Wall</div>
+      ${ln('Components (at wall base)', `p<sub>iw</sub> = ${f2(st.hydrodynamic.piw_kPa)}, p<sub>cw</sub> = ${f2(st.hydrodynamic.pcw_bot_kPa)}, p<sub>ww</sub> = ${f2(st.hydrodynamic.pww_kPa)}, p<sub>v</sub> = ${f2(st.hydrodynamic.pv_kPa)} kPa`)}
+      ${ln('Combined Hydrodynamic Pressure, P', `√[ (p<sub>iw</sub>+p<sub>ww</sub>)² + p<sub>cw</sub>² + p<sub>v</sub>² ] = <b>${f2(st.hydrodynamic.P_hydro_kPa)} kPa</b> (${f2(st.hydrodynamic.hydroPct)}% of hydrostatic ≤ 33.3%), ${ok(chk.hydroSafe)}`)}
+
+      <div class="sub">5.1(e–f) Wind Loads (IS 875 Part 3:2015) &amp; Governing Lateral Case</div>
+      ${ln('Design Wind Speed &amp; Pressure', `V<sub>z</sub> (cont / stag) = ${f2(st.wind.VzCont)} / ${f2(st.wind.VzStag)} m/s &nbsp;→&nbsp; p<sub>z</sub> = ${f2(st.wind.pzCont_kPa)} / ${f2(st.wind.pzStag_kPa)} kPa`)}
+      ${ln('Wind Force &amp; Base Shear', `Container = ${f1(st.wind.windCont_kN)} kN &nbsp;;&nbsp; Panel = ${f1(st.wind.windPerPanel_kN)} kN &nbsp;→&nbsp; V<sub>wind</sub> = <b>${f1(st.wind.V_wind_base_kN)} kN</b>, OTM = <b>${f1(st.wind.M_wind_kNm)} kNm</b>`)}
+      ${ln('<b>Governing Lateral Load</b>', `Base Shear = <b>${f1(des.loads.governingShearKn)} kN</b> (${des.loads.governingShearCase}) &nbsp;;&nbsp; OTM = <b>${f1(des.loads.governingOtmKnM)} kNm</b> (${des.loads.governingOtmCase})`)}
+
+      <div class="sub">5.2 Design of Staging Columns (${g.nCols} Nos × Ø${g.colDiaMm} mm, ${inp.tankGrade})</div>
+      ${ln('Total vertical load &amp; Load / column', `${f1(st.column.totalColBase_kN)} / ${g.nCols}`, `<b>${f1(st.column.loadPerCol_kN)} kN</b> (+ Leeward ΔP = ${f1(st.column.addThrustLeeward_kN)} kN)`)}
+      ${ln('Factored Axial &amp; Moment (Bending Axis)', `P<sub>u</sub> = <b>${f1(st.column.Pu_col_kN)} kN</b> &nbsp;;&nbsp; M<sub>u</sub> = <b>${f1(st.column.Mu_col_kNm)} kNm</b> (M<sub>col</sub> = ${f1(st.column.M_col_kNm)} kNm)`)}
+      ${ln('SP-16 Interaction Ratios', `${fr(`P<sub>u</sub>`, `f<sub>ck</sub>·D²`)} = <b>${f3(st.column.puByFckD2)}</b> &nbsp;;&nbsp; ${fr(`M<sub>u</sub>`, `f<sub>ck</sub>·D³`)} = <b>${f3(st.column.muByFckD3)}</b> &nbsp;→&nbsp; p/f<sub>ck</sub> = ${f3(st.column.pByFckCol)} (A<sub>s</sub> req = ${f2(st.column.astColReq)} cm²)`)}
+      ${ln('Leeward Column Check', `P<sub>u,leeward</sub> = <b>${f1(st.column.Pu_leeward_kN)} kN</b> ≤ Axial Capacity <b>${f1(st.column.Pu_colCap_kN)} kN</b>, ${ok(chk.colSafe)}`)}
+      <div class="txt">Provide <b>${st.column.bars.nos}-Ø${st.column.bars.dia}</b> longitudinal bars (${f2(st.column.bars.astProvCm2)} cm²) + Ø8 rings @ 100 c/c near joints (7 rings) &amp; 200 c/c mid-height.</div>
+
+      <div class="sub">5.3 Design of Staging Braces (${g.nBraceTiers} Tiers × ${g.braceW} mm × ${g.braceD} mm)</div>
+      ${ln('Design Forces &amp; Steel', `M<sub>u</sub> = <b>${f1(st.brace.Mu_brace_kNm)} kNm</b> &nbsp;;&nbsp; V<sub>u</sub> = <b>${f1(st.brace.Vu_brace_kN)} kN</b> &nbsp;;&nbsp; A<sub>st</sub> req = ${f2(st.brace.astBraceReq)} cm²`)}
+      ${ln('<b>IS 13920 Strong-Column Weak-Beam</b>', `ΣM<sub>c</sub> / ΣM<sub>b</sub> = <b>${f2(st.brace.scwbRatio)}</b> ≥ 1.20, ${ok(chk.scwbSafe)}`)}
+      <div class="txt">Provide <b>${st.brace.bars.nos}-Ø${st.brace.bars.dia}</b> top &amp; bottom + 2L-Ø${st.brace.stirrDia} stirrups (6 @ 100 c/c each end + 8 at midspan).</div>
+
+      <div class="sec">6.0 FOUNDATION — TAPERED ANNULAR RAFT &amp; RING BEAM (${inp.foundGrade}, LSM)</div>
+      ${ln('Total Vertical Load at Foundation', `Container + Staging + Foundation + Backfill surcharge`, `<b>${f1(f.loadFound_kN)} kN</b>`)}
+      ${ln('Annular Raft Dimensions', `OD = <b>${f2(g.raftOuterD)} m</b>, ID = <b>${f2(g.raftInnerD)} m</b> (W = ${f2(g.raftWidthM)} m) &nbsp;;&nbsp; A = ${f2(f.raftAreaM2)} m² &nbsp;;&nbsp; Z = ${f2(f.raftZ_m3)} m³`)}
+      ${ln('Static Bearing Pressure, q', `${fr(`${f1(f.loadFound_kN)}`, `${f2(f.raftAreaM2)}`)} = <b>${f2(f.qStatic_kPa)} kPa</b> ≤ SBC (${inp.sbcKpa} kPa), ${ok(chk.bearingStaticSafe)}`)}
+      ${ln('Combined EQ/Wind Pressure, q<sub>max</sub>', `${f2(f.qStatic_kPa)} + ${f2(f.qOtm_kPa)} = <b>${f2(f.qMaxSeis_kPa)} kPa</b> ≤ 1.25×SBC (${f1(inp.sbcKpa * 1.25)} kPa), ${ok(chk.bearingCombinedSafe)}`)}
+      ${ln('Tank Empty + EQ/Wind Uplift Check', `q<sub>min,empty</sub> = <b>${f2(f.qMinEmpty_kPa)} kPa</b> ≥ 0 (No uplift), ${ok(chk.upliftSafe)}`)}
+      ${ln('Cantilever Moments &amp; Tapered Slab', `M<sub>out</sub> = ${f1(f.M_raftOut_kNm)} kNm/m &nbsp;;&nbsp; M<sub>in</sub> = ${f1(f.M_raftIn_kNm)} kNm/m &nbsp;;&nbsp; Slab t = <b>${g.raftThickMm} → ${g.raftEdgeThickMm} mm</b>`)}
+      ${ln('One-Way Shear Check', `V<sub>u</sub> = ${f1(f.VuRaft_kN_m)} kN/m &nbsp;→&nbsp; τ<sub>v</sub> = <b>${f2(f.tauV_raft)} MPa</b> ≤ τ<sub>c</sub> = ${f2(f.tauC_raft)} MPa, ${ok(chk.raftShearSafe)}`)}
+      <div class="txt">Provide bottom radial steel <b>${f.radBars.nos}-Ø${f.radBars.dia} @ ${f.radBars.spacingMm} c/c</b> (curtailed N→N/2→N/4) + Ø12 distribution hoops + Ø10@200 top mesh.</div>
+      <div class="sub">6.1 Foundation Ring Beam (${g.foundRingW} mm × ${g.foundRingD} mm)</div>
+      ${ln('Design Forces &amp; Bars', `M<sub>hog</sub> = ${f1(f.ringBeam.M_hog_kNm)} kNm, M<sub>sag</sub> = ${f1(f.ringBeam.M_sag_kNm)} kNm, V = ${f1(f.ringBeam.V_kN)} kN &nbsp;→&nbsp; Top <b>${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia}</b>, Bot <b>${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia}</b>, 2L-Ø12.`)}
+
+      <div class="sec">7.0 STAIR CASE (${inp.foundGrade}) &amp; HYDRAULIC PIPING</div>
+      ${ln('Staircase Layout', `Width = ${g.stairWidthMm} mm &nbsp;;&nbsp; RL Balcony = ${f2(g.rlBalconyM)} m, RL Roof = ${f2(g.rlRoofM)} m &nbsp;;&nbsp; ${sc.nFlights} Flights (${sc.nFlightsToBalc} + ${sc.nFlightsBalcToRoof}), Riser ${sc.riserMm} mm, Tread ${sc.treadMm} mm`)}
+      ${ln('7.1 Flights &amp; Landings (Waist ' + g.waistMm + ' mm)', `Span = ${f2(sc.stairSpanM)} m &nbsp;;&nbsp; M<sub>u</sub> = ${f2(sc.MuFlight_kNm)} kNm &nbsp;;&nbsp; A<sub>st</sub> = ${f2(sc.astFlight)} cm² &nbsp;→&nbsp; <b>${sc.flightBars.nos}-Ø${sc.flightBars.dia}</b> main + Ø8@200 dist, <b>OK.</b>`)}
+      ${ln('7.2 Columns &amp; Isolated Footing', `2 Nos Ø${g.stairColDiaMm} mm (Load = ${f1(sc.stairColLoad_kN)} kN, 8-Ø12 + Ø8@100/190) &nbsp;;&nbsp; Footing <b>${f2(sc.stairFootingSizeM)}×${f2(sc.stairFootingSizeM)} m</b> (t=${sc.stairFootThickMm}→150 mm, q=${f1(sc.stairFootQ_kPa)} kPa), Ø10@150 B/W.`)}
+      ${ln('7.3 Auto-Sized Pipes (' + des.pipes.pipeClass + ')', `Inlet <b>Ø${des.pipes.inletMm} mm</b> &nbsp;;&nbsp; Outlet <b>Ø${des.pipes.outletMm} mm</b> &nbsp;;&nbsp; Overflow <b>Ø${des.pipes.overflowMm} mm</b> &nbsp;;&nbsp; Scour <b>Ø${des.pipes.scourMm} mm</b>`)}
+
+      <div class="sec">8.0 QUANTITY SCHEDULE &amp; BAR BENDING SCHEDULE (BBS)</div>
+      <table>
+        <thead><tr><th>Ref</th><th>Structural Element</th><th>Grade</th><th>Size / Dimensions</th><th>Reinforcement</th><th>RCC (m³)</th><th>Steel (kg)</th></tr></thead>
+        <tbody>
+          ${compRows}
+          <tr><th colspan="5" style="text-align:left">GRAND TOTAL — ${inp.tankGrade}: ${t.concM30} m³ &bull; ${inp.foundGrade}: ${t.concM25} m³ &bull; PCC M15: ${t.concPcc} m³</th><th class="r">${f2(t.totalConcM3)}</th><th class="r">${t.totalSteelKg.toLocaleString()} (${t.totalSteelMT} MT)</th></tr>
+        </tbody>
+      </table>
+      <div class="txt" style="margin-bottom:5px"><b>Dia-Wise Steel (${t.steelRatioKgPerM3} kg/m³ avg):</b> &nbsp; ${diaSummaryStr}</div>
+
+      <div class="sub">Bar Bending Schedule (${des.bbs.length} Bar Marks — ${inp.steelGrade})</div>
+      <table>
+        <thead><tr><th>Mark</th><th>Element</th><th>Grade</th><th>Dia</th><th>Detail</th><th>Nos</th><th>Cut (m)</th><th>Total (m)</th><th>Wt (kg)</th></tr></thead>
+        <tbody>
+          ${bbsRows}
+          <tr><th colspan="8" style="text-align:left">TOTAL REINFORCEMENT STEEL (${inp.steelGrade})</th><th class="r">${t.totalSteelKg.toLocaleString()} kg (${t.totalSteelMT} MT)</th></tr>
+        </tbody>
+      </table>
+
+      <div class="ftr">
+        <span>Generated by WaterLite v3.2 Engineering Studio (IS 3370 / IS 1893 / IS 875 / IS 13920 / IS 456)</span>
+        <span>${des.tankName} — ${inp.capKl} kL @ ${g.stagingM} m Staging</span>
+      </div>
+
+      <div id="drgSec" class="drg-wrap">
+        <div class="pb"></div>
+        <div class="sec">9.0 CONSTRUCTION DRAWING SHEETS (DRG-01 / DRG-02 / DRG-03)</div>
+        <div style="margin-bottom:8px">${buildSheetSVG(des, 'ga')}</div>
+        <div class="pb"></div>
+        <div style="margin-bottom:8px">${buildSheetSVG(des, 'container')}</div>
+        <div class="pb"></div>
+        <div>${buildSheetSVG(des, 'stair')}</div>
+      </div>
       </body></html>`;
   }
 

@@ -818,7 +818,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const dxf4 = Intze.exportIntze4SheetDXF(z15);
   assert(dxf4.includes('REBAR') && dxf4.includes('OUTLINE') && dxf4.includes('WL-OHT/DRG-01') && dxf4.includes('WL-OHT/DRG-04') && !bannedLocalRe.test(dxf4) && dxf4.includes('CIRCLE') && dxf4.includes('\nSOLID\n') && dxf4.includes('DASHED') && dxf4.includes('CENTER') && dxf4.includes('\n72\n') && dxf4.includes('\n11\n') && !/[^\x09\x0A\x0D\x20-\x7E]/.test(dxf4) && dxf4.length > 150000, '4-Sheet Multi-Layer True-Scale A1 AutoCAD DXF (100% pure ASCII, aligned TEXT, DASHED/CENTER linetypes, SOLID dots, zero local refs) valid');
   const repHtml = Intze.buildCalcReportHtml(z15);
-  assert(repHtml.includes('CONTINUITY ANALYSIS') && repHtml.includes('TWO-MASS SEISMIC') && repHtml.includes('Sloshing Wave') && !bannedLocalRe.test(repHtml), '7-Section Calc Report complete & zero local references');
+  assert(repHtml.includes('CONTINUITY ANALYSIS') && repHtml.includes('TWO-MASS SEISMIC') && repHtml.includes('Sloshing Wave') && repHtml.includes('1.2 Checking for Capacity') && repHtml.includes('class="fr"') && repHtml.includes('class="ln"') && !repHtml.includes('undefined') && !/\bNaN\b/.test(repHtml) && !bannedLocalRe.test(repHtml), 'Compact Line-by-Line Calc Report complete, zero NaN/undefined & zero local references');
   const bbsXlsx = Intze.buildIntzeBbsXlsx(z15);
   assert(bbsXlsx instanceof Uint8Array && bbsXlsx.length > 3000 && bbsXlsx[0] === 0x50 && bbsXlsx[1] === 0x4b, '2-Sheet Live-Formula BBS Excel ZIP valid');
   console.log(`  [PASS] Test 24: IS-Code/UPJN Intze Benchmark (900/2500/2700 KL, 5-Band Wall, Continuity, Two-Mass Ti=${z15.staging.twoMass.Ti_full}s, 4-Sheet DRG-01..04 SVG/DXF, ${z15.bbs.length}-Mark BBS)`);
