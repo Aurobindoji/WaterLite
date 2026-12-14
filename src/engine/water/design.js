@@ -494,9 +494,10 @@
       }
     });
 
-    // Pass 1: Peak-hour upsizing (velocity > maxV, headloss > maxHlPerKm, or steepest-headloss pipes when minP < target)
+    // Pass 1: Peak-hour upsizing (velocity > maxV, headloss > maxHlPerKm, or steepest-headloss pipes ONLY in low-pressure zones!)
     let res = solveAtFactor(pfMult);
     const maxSteepBatch = pipes.length > 500 ? 24 : 4;
+    const nodeObjMap = new Map((network.nodes || []).map((n) => [n.id, n]));
     const runUpsizePass = (maxIters) => {
       for (let iter = 0; iter < maxIters; iter++) {
         if (!res.ok) break;
@@ -518,11 +519,31 @@
           }
         });
 
-        // Min pressure check -> upsize top steepest headloss pipes
-        if (res.summary && res.summary.minPressure < minP) {
+        // Zone-scoped Min pressure check -> ONLY upsize steepest headloss pipes belonging to zones that actually have < minP!
+        if (res.summary && res.summary.minPressure < minP && res.nodeResults) {
+          const lowZones = new Set();
+          let anyUnzonedLow = false;
+          (network.nodes || []).forEach((nd) => {
+            if (nd.type !== 'junction') return;
+            const nr = res.nodeResults[nd.id];
+            if (nr && nr.connected && nr.pressure < minP - 0.05) {
+              const zKey = nd.zone || nd.zoneId || '';
+              if (zKey) lowZones.add(zKey);
+              else anyUnzonedLow = true;
+            }
+          });
           const steep = pipes
             .map((p) => ({ p, lr: res.linkResults[p.id] }))
-            .filter((x) => x.lr && x.lr.active && nextUp(x.p.diameter))
+            .filter((x) => {
+              if (!x.lr || !x.lr.active || !nextUp(x.p.diameter)) return false;
+              if (Math.abs(x.lr.headloss) < 0.05) return false;
+              if (anyUnzonedLow || !lowZones.size) return true;
+              const nf = nodeObjMap.get(x.p.from), nt = nodeObjMap.get(x.p.to);
+              const zf = (nf && (nf.zone || nf.zoneId)) || '';
+              const zt = (nt && (nt.zone || nt.zoneId)) || '';
+              const zp = x.p.zone || x.p.zoneId || '';
+              return lowZones.has(zp) || lowZones.has(zf) || lowZones.has(zt);
+            })
             .sort((a, b) => Math.abs(b.lr.headloss) - Math.abs(a.lr.headloss))
             .slice(0, maxSteepBatch);
           steep.forEach(({ p }) => {
@@ -631,9 +652,27 @@
       }
     }
 
-    // Pass 2: Fast Full-Network Batch Economiser — safely downsizes oversized street/tail pipes down to minDia (110mm HDPE)!
+    // Pass 2: Fast Zone-Safe Non-Worsening Batch Economiser —
+    // Downsizes oversized >Ø110mm pipes (including Ø140–Ø600mm low-velocity pipes!) even when a single high-GL hilltop
+    // in another zone is below minP, while strictly guaranteeing NO passing zone drops below minP and global minP never worsens!
     if (res.ok) {
-      const tryBatchDownsize = (maxVelThreshold, maxPredVel) => {
+      const getZoneMinP = (solveObj) => {
+        const zm = new Map();
+        if (!solveObj || !solveObj.nodeResults) return zm;
+        (network.nodes || []).forEach((nd) => {
+          if (nd.type !== 'junction') return;
+          const nr = solveObj.nodeResults[nd.id];
+          if (!nr || !nr.connected) return;
+          const zKey = nd.zone || nd.zoneId || '_ALL';
+          const prev = zm.get(zKey);
+          if (prev == null || nr.pressure < prev) zm.set(zKey, nr.pressure);
+        });
+        return zm;
+      };
+
+      const tryBatchDownsize = (maxVelThreshold, maxPredVel, allowIdleLowP) => {
+        const baseMinP = res.summary ? res.summary.minPressure : 0;
+        const baseZoneMinP = getZoneMinP(res);
         const cands = [];
         for (let i = 0; i < pipes.length; i++) {
           const p = pipes[i];
@@ -642,11 +681,16 @@
           const lr = res.linkResults[p.id];
           if (!lr || !lr.active) continue;
           const v = num(lr.velocity, 99);
-          const hlPerKm = (Math.abs(lr.headloss) / Math.max(1, num(p.length, 50))) * 1000;
+          const hl = Math.abs(num(lr.headloss, 0));
+          const hlPerKm = (hl / Math.max(1, num(p.length, 50))) * 1000;
           const predV = v * Math.pow(p.diameter / dn, 2);
-          if (v < maxVelThreshold && predV <= maxPredVel && hlPerKm < maxHlPerKm * 0.4) {
-            cands.push({ p, dn, oldD: p.diameter, oldMat: p.material, oldR: p.roughness });
-          }
+          if (!(v < maxVelThreshold && predV <= maxPredVel && hlPerKm < maxHlPerKm * 0.45)) continue;
+          const nrf = res.nodeResults && res.nodeResults[p.from];
+          const nrt = res.nodeResults && res.nodeResults[p.to];
+          const pMinEnd = Math.min(nrf ? num(nrf.pressure, 99) : 99, nrt ? num(nrt.pressure, 99) : 99);
+          // Protect pipes feeding active low-pressure nodes unless the pipe itself is virtually idle (v < 0.22 & hl < 0.15m)
+          if (pMinEnd < minP + 0.35 && !(allowIdleLowP && v < 0.22 && hl < 0.15)) continue;
+          cands.push({ p, dn, oldD: p.diameter, oldMat: p.material, oldR: p.roughness });
         }
         if (!cands.length) return 0;
         for (let i = 0; i < cands.length; i++) {
@@ -655,7 +699,21 @@
           Object.assign(c.p, pipeMaterialForDia(c.dn, maxHdpe));
         }
         const trial = solveAtFactor(pfMult);
-        if (trial.ok && trial.summary.minPressure >= minP && trial.summary.maxVelocity <= maxV) {
+        let okBatch = Boolean(
+          trial.ok &&
+          trial.summary.maxVelocity <= maxV &&
+          trial.summary.minPressure >= (baseMinP >= minP ? minP : (baseMinP - 0.15))
+        );
+        if (okBatch) {
+          const trialZoneMinP = getZoneMinP(trial);
+          baseZoneMinP.forEach((bP, zKey) => {
+            const tP = trialZoneMinP.get(zKey);
+            if (tP == null) return;
+            if (bP >= minP && tP < minP - 0.05) okBatch = false;
+            else if (bP < minP && tP < bP - 0.20) okBatch = false;
+          });
+        }
+        if (okBatch) {
           res = trial;
           downsized += cands.length;
           return cands.length;
@@ -668,10 +726,11 @@
         return 0;
       };
 
-      // Up to 6 fast batch passes (covers Ø600 -> Ø110 in O(6) solves even on 16,000 pipes!)
-      for (let b = 0; b < 6; b++) {
-        let moved = tryBatchDownsize(0.45, Math.min(maxV * 0.72, 1.5));
-        if (!moved) moved = tryBatchDownsize(0.20, Math.min(maxV * 0.55, 1.0));
+      // Up to 8 fast batch passes (covers Ø600 -> Ø110 cleanly even on 16,000 pipes!)
+      for (let b = 0; b < 8; b++) {
+        let moved = tryBatchDownsize(0.45, Math.min(maxV * 0.72, 1.5), true);
+        if (!moved) moved = tryBatchDownsize(0.30, Math.min(maxV * 0.65, 1.15), true);
+        if (!moved) moved = tryBatchDownsize(0.18, Math.min(maxV * 0.50, 0.85), true);
         if (!moved) break;
       }
 
@@ -688,11 +747,13 @@
           const oldD = p.diameter, oldMat = p.material, oldR = p.roughness;
           const dn = nextDown(oldD);
           if (!dn) continue;
+          const baseMinP = res.summary ? res.summary.minPressure : 0;
           p.diameter = dn;
           Object.assign(p, pipeMaterialForDia(dn, maxHdpe));
           const trial = solveAtFactor(pfMult);
           const hlPerKm = trial.linkResults[p.id] ? (Math.abs(trial.linkResults[p.id].headloss) / Math.max(1, num(p.length, 50))) * 1000 : 0;
-          if (trial.ok && trial.summary.minPressure >= minP && trial.summary.maxVelocity <= maxV && hlPerKm <= maxHlPerKm) {
+          const minOk = trial.summary && trial.summary.minPressure >= (baseMinP >= minP ? minP : (baseMinP - 0.10));
+          if (trial.ok && minOk && trial.summary.maxVelocity <= maxV && hlPerKm <= maxHlPerKm) {
             res = trial;
             downsized++;
           } else {

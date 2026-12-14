@@ -1747,7 +1747,25 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(csvLinks[1][13], 'OK', 'Links CSV includes Status');
   assert.deepStrictEqual(csvAlerts[0], ['Severity', 'Kind', 'Element', 'Message', 'Suggestion'], 'Alerts CSV exports true QA alerts with suggestions');
   assert.strictEqual(csvAlerts.length, 2, 'Alerts CSV has alert row');
-  console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export (Nodes: 11 cols w/ Head/Pressure/Status, Pipes: 14 cols w/ Flow/Vel/HL/HL-km/Status, Alerts w/ Suggestions) verified`);
+  // Verify non-worsening batch economiser downsizes oversized Ø300mm low-V pipe in Zone A even if Zone B has a hilltop < minP!
+  const ecoNet39 = {
+    nodes: [
+      { id: 'EA', type: 'tank', label: 'OHT-A', zone: 'OZ-1', x: 0, y: 0, elevation: 118, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, stagingM: 18, groundGl: 100, demand: 0 },
+      { id: 'JA1', type: 'junction', label: 'JA-1', zone: 'OZ-1', x: 100, y: 0, elevation: 95, demand: 1.5 },
+      { id: 'JA2', type: 'junction', label: 'JA-2', zone: 'OZ-1', x: 200, y: 0, elevation: 95, demand: 1.0 },
+      { id: 'EB', type: 'tank', label: 'OHT-B', zone: 'OZ-2', x: 0, y: 300, elevation: 118, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, stagingM: 18, groundGl: 100, demand: 0 },
+      { id: 'JB1', type: 'junction', label: 'JB-1', zone: 'OZ-2', x: 100, y: 300, elevation: 112, demand: 1.0 } // high hilltop -> ~9m pressure (<19m)
+    ],
+    links: [
+      { id: 'LA1', type: 'pipe', label: 'PA-1', zone: 'OZ-1', from: 'EA', to: 'JA1', length: 100, diameter: 300, material: 'DI K-9', roughness: 140, status: 'open' },
+      { id: 'LA2', type: 'pipe', label: 'PA-2', zone: 'OZ-1', from: 'JA1', to: 'JA2', length: 100, diameter: 300, material: 'DI K-9', roughness: 140, status: 'open' },
+      { id: 'LB1', type: 'pipe', label: 'PB-1', zone: 'OZ-2', from: 'EB', to: 'JB1', length: 100, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' }
+    ]
+  };
+  const ecoDes39 = WaterDesign.runWaterDesign(ecoNet39, Object.assign({}, State.defaultWaterCriteria(), { maxStagingM: 18 }));
+  assert(ecoDes39.ok && ecoDes39.downsized >= 2, `Non-worsening economiser MUST downsize oversized Ø300mm pipes in healthy OZ-1 even when OZ-2 has a hilltop <19m (downsized=${ecoDes39.downsized})`);
+  assert(ecoNet39.links[0].diameter <= 140 && ecoNet39.links[1].diameter <= 110, `OZ-1 oversized Ø300mm pipes shrunk to Ø${ecoNet39.links[0].diameter}/Ø${ecoNet39.links[1].diameter}mm`);
+  console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export (Nodes/Pipes/Alerts) & Zone-Safe Non-Worsening Batch Economiser (Ø300->Ø${ecoNet39.links[1].diameter}mm, -${ecoDes39.downsized}) verified`);
 
   console.log('\nAll 39 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning & Full FlexTables CSV Export Tests PASSED!');
 })().catch((err) => {

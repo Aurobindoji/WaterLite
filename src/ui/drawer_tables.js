@@ -96,7 +96,7 @@
       if (q && !String(l.label).toLowerCase().includes(q) && !String(l.material || '').toLowerCase().includes(q)) return false;
       if (onlyFail && res && res.linkResults && res.linkResults[l.id]) {
         const lr = res.linkResults[l.id];
-        if (!isSewer && lr.velocity <= 3.0 && lr.velocity >= 0.3) return false;
+        if (!isSewer && lr.velocity <= 3.0 && (lr.velocity >= 0.3 || Number(l.diameter || 0) <= 110)) return false;
         if (isSewer && (lr.depthRatio || 0) <= 0.8 && (lr.velocity || 0) >= 0.6) return false;
       }
       return true;
@@ -242,7 +242,7 @@
       if (q && !String(l.label).toLowerCase().includes(q) && !String(l.material || '').toLowerCase().includes(q) && !String(l.zone || '').toLowerCase().includes(q)) return false;
       if (onlyFail && res && res.linkResults && res.linkResults[l.id]) {
         const lr = res.linkResults[l.id];
-        if (!isSewer && lr.velocity <= 3.0 && lr.velocity >= 0.3) return false;
+        if (!isSewer && lr.velocity <= 3.0 && (lr.velocity >= 0.3 || Number(l.diameter || 0) <= 110)) return false;
         if (isSewer && (lr.depthRatio || 0) <= 0.8 && (lr.velocity || 0) >= 0.6) return false;
       }
       return true;
