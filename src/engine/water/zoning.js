@@ -125,6 +125,7 @@
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
     const adj = new Map(nodes.map((n) => [n.id, []]));
     const barrierBlocked = [];
+    const barrierBlockedEdges = [];
     const barrierBlockedSet = new Set();
     const barrierBorderNodes = new Set();
     links.forEach((l) => {
@@ -133,6 +134,7 @@
       if (!a || !b) return;
       if (linkCrossesBarrier(l, a, b)) {
         barrierBlocked.push(l.id);
+        barrierBlockedEdges.push([a.id, b.id]);
         barrierBlockedSet.add(l.id);
         barrierBorderNodes.add(a.id);
         barrierBorderNodes.add(b.id);
@@ -186,8 +188,8 @@
     const byConn = Math.ceil(Math.max(1, totalPop / pph) / 10000);
     const userForcedK = Math.round(num(o.targetZones, 0));
 
-    // Binary Min-Heap helper for fast O(E log V) multi-source Dijkstra
-    const runMultiDijkstra = (seedEntries, allowedSet) => {
+    // Binary Min-Heap helper for fast O(E log V) multi-source Dijkstra (optional per-zone edge weight multipliers for pop-balanced partitioning)
+    const runMultiDijkstra = (seedEntries, allowedSet, seedWeights) => {
       const dist = new Map();
       const owner = new Map();
       const parent = new Map();
@@ -234,7 +236,8 @@
         for (let i = 0; i < edges.length; i++) {
           const e = edges[i];
           if (allowedSet && !allowedSet.has(e.to)) continue;
-          const nd = cur.d + e.w;
+          const wMul = (seedWeights && seedWeights.get(cur.zId)) || 1;
+          const nd = cur.d + e.w * wMul;
           if (nd < (dist.get(e.to) ?? Infinity)) {
             dist.set(e.to, nd);
             owner.set(e.to, cur.zId);
@@ -420,15 +423,18 @@
         const samples = [];
         const step = Math.max(1, Math.floor(compJuncs.length / 28));
         for (let s = 0; s < compJuncs.length; s += step) samples.push(compJuncs[s]);
-        let cMinGl = Infinity, cMaxGl = -Infinity;
+        let cMinGl = Infinity, cMaxGl = -Infinity, cSumX = 0, cSumY = 0;
         for (let s = 0; s < compJuncs.length; s++) {
           const g = num(compJuncs[s].elevation, 100);
           if (g < cMinGl) cMinGl = g;
           if (g > cMaxGl) cMaxGl = g;
+          cSumX += compJuncs[s].x;
+          cSumY += compJuncs[s].y;
         }
         rawComps.push({
           nodes: compNodes, junctions: compJuncs, majorJunctions: compJuncs.slice(), sources: compSrcs,
           pop: compPop, anchor: compJuncs[0], samples,
+          cx: cSumX / compJuncs.length, cy: cSumY / compJuncs.length,
           minGl: cMinGl, maxGl: cMaxGl,
           isolatedCount: 0, barrierSeparated: false, elevBand: startBand
         });
@@ -437,6 +443,34 @@
 
     // Sort largest first; merge CAD-disconnected components that share the SAME barrier side (and SAME elevation band in contour mode)!
     rawComps.sort((a, b) => b.junctions.length - a.junctions.length);
+    const nodeToRawComp = new Map();
+    for (let i = 0; i < rawComps.length; i++) {
+      rawComps[i].compId = i;
+      rawComps[i].compIds = new Set([i]);
+      const ns = rawComps[i].nodes;
+      for (let k = 0; k < ns.length; k++) nodeToRawComp.set(ns[k].id, i);
+    }
+    // Exact pipe-topology proof of barrier separation: if ANY barrier-cut pipe connects comp A <-> comp B,
+    // they are strictly on OPPOSITE sides of a user barrier and must NEVER merge around the barrier's open tip!
+    const barrierSepPairs = new Set();
+    if (hasBarriers && barrierBlockedEdges.length) {
+      for (let i = 0; i < barrierBlockedEdges.length; i++) {
+        const ca = nodeToRawComp.get(barrierBlockedEdges[i][0]);
+        const cb = nodeToRawComp.get(barrierBlockedEdges[i][1]);
+        if (ca != null && cb != null && ca !== cb) {
+          barrierSepPairs.add(ca < cb ? `${ca}|${cb}` : `${cb}|${ca}`);
+        }
+      }
+    }
+    const isCompPairBarrierSeparated = (compId, pieceCompIds) => {
+      if (!barrierSepPairs.size) return false;
+      for (const pid of pieceCompIds) {
+        const k = compId < pid ? `${compId}|${pid}` : `${pid}|${compId}`;
+        if (barrierSepPairs.has(k)) return true;
+      }
+      return false;
+    };
+
     const pieces = [];
     const findNearestSameSidePiece = (comp, sameBandOnly) => {
       let bestP = null, bestScore = Infinity;
@@ -446,25 +480,38 @@
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i];
         if (sameBandOnly && elevBandMeta && p.elevBand !== comp.elevBand) continue;
+        if (hasBarriers && isCompPairBarrierSeparated(comp.compId, p.compIds)) continue;
         // Test unobstructed line-of-sight across multiple sample pairs (handles curved Ring Roads & L-shaped highways cleanly!)
         let minClearD = Infinity;
+        let minAnyD = Infinity;
         for (let a = 0; a < cSamps.length; a++) {
           const ca = cSamps[a];
           for (let k = 0; k < p.samples.length; k++) {
             const pk = p.samples[k];
             const d = Spatial.dist2D(ca.x, ca.y, pk.x, pk.y);
+            if (d < minAnyD) minAnyD = d;
             if (d < minClearD && !segCrossesBarrier(ca.x, ca.y, pk.x, pk.y)) {
               minClearD = d;
             }
           }
         }
         if (!Number.isFinite(minClearD)) continue;
+        // Reject sneaking around the finite tip of a barrier when the closest approach or centroid line crosses a barrier!
+        if (hasBarriers) {
+          if (minAnyD < minClearD * 0.72) continue;
+          if (segCrossesBarrier(comp.cx, comp.cy, p.cx, p.cy) && minClearD > 200) continue;
+        }
         const bandPenalty = elevBandMeta ? Math.abs((p.elevBand || 0) - (comp.elevBand || 0)) * 1e4 : 0;
         if (minClearD + bandPenalty < bestScore) { bestScore = minClearD + bandPenalty; bestP = p; }
       }
       return bestP;
     };
     const mergeIntoPiece = (targetP, c) => {
+      const n1 = targetP.junctions.length || 1;
+      const n2 = c.junctions.length || 1;
+      targetP.cx = (targetP.cx * n1 + c.cx * n2) / (n1 + n2);
+      targetP.cy = (targetP.cy * n1 + c.cy * n2) / (n1 + n2);
+      if (c.compIds) c.compIds.forEach((cid) => targetP.compIds.add(cid));
       for (let k = 0; k < c.nodes.length; k++) targetP.nodes.push(c.nodes[k]);
       for (let k = 0; k < c.junctions.length; k++) targetP.junctions.push(c.junctions[k]);
       for (let k = 0; k < c.sources.length; k++) targetP.sources.push(c.sources[k]);
@@ -578,7 +625,7 @@
     } else {
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i];
-        const byPopP = Math.ceil(Math.max(1, p.pop) / (0.95 * maxOzPop));
+        const byPopP = Math.ceil(Math.max(1, p.pop) / (0.99 * maxOzPop));
         pieceKTargets[i] = Math.max(1, Math.min(80, Math.max(p.sources.length || 1, byPopP)));
       }
     }
@@ -591,6 +638,8 @@
       const kP = Math.min(piece.junctions.length, pieceKTargets[pi]);
       const seedPool = (piece.majorJunctions && piece.majorJunctions.length >= kP) ? piece.majorJunctions : piece.junctions;
       const seeds = pickFarthestSeeds(seedPool, piece.sources, kP);
+      const pieceSourceIds = new Set(piece.sources.map((s) => s.id));
+      const hasCappedExistEsr = piece.sources.some((s) => s.isExisting === true && num(s.ohtCapKl, 0) > 0);
       const seedEntries = seeds.map((s) => {
         const zId = allocOzId();
         zoneRootNode.set(zId, s.id);
@@ -599,27 +648,128 @@
         return { node: s, zId };
       });
 
-      const dRes = runMultiDijkstra(seedEntries, allowed);
-      dRes.owner.forEach((zId, nId) => nodeZone.set(nId, zId));
-
-      // Attach any unreached same-piece island nodes to their nearest seed WITHIN THIS SAME PIECE (never across barrier!)
-      for (let k = 0; k < piece.nodes.length; k++) {
-        const nd = piece.nodes[k];
-        if (!nodeZone.has(nd.id)) {
-          let bestSe = seedEntries[0], bestD = Infinity;
-          for (let s = 0; s < seedEntries.length; s++) {
-            const se = seedEntries[s];
-            const d = Spatial.dist2D(nd.x, nd.y, se.node.x, se.node.y);
-            if (d < bestD && !segCrossesBarrier(nd.x, nd.y, se.node.x, se.node.y)) {
-              bestD = d; bestSe = se;
+      const evalPiecePartition = (curSeeds, weights) => {
+        const dRes = runMultiDijkstra(curSeeds, allowed, weights);
+        const locOwner = new Map(dRes.owner);
+        const locIso = [];
+        for (let k = 0; k < piece.nodes.length; k++) {
+          const nd = piece.nodes[k];
+          if (!locOwner.has(nd.id)) {
+            let bestSe = curSeeds[0], bestD = Infinity;
+            for (let s = 0; s < curSeeds.length; s++) {
+              const se = curSeeds[s];
+              const d = Spatial.dist2D(nd.x, nd.y, se.node.x, se.node.y);
+              if (d < bestD && !segCrossesBarrier(nd.x, nd.y, se.node.x, se.node.y)) {
+                bestD = d; bestSe = se;
+              }
+            }
+            if (bestSe) {
+              locOwner.set(nd.id, bestSe.zId);
+              if (nd.type === 'junction') locIso.push(bestSe.zId);
             }
           }
-          if (bestSe) {
-            nodeZone.set(nd.id, bestSe.zId);
-            if (nd.type === 'junction') isolatedByZone.set(bestSe.zId, (isolatedByZone.get(bestSe.zId) || 0) + 1);
+        }
+        const zPop = new Map();
+        const zCnt = new Map();
+        curSeeds.forEach((se) => { zPop.set(se.zId, 0); zCnt.set(se.zId, 0); });
+        for (let k = 0; k < piece.junctions.length; k++) {
+          const j = piece.junctions[k];
+          const zId = locOwner.get(j.id);
+          if (!zId) continue;
+          zPop.set(zId, (zPop.get(zId) || 0) + (nodePop.get(j.id) || 0));
+          zCnt.set(zId, (zCnt.get(zId) || 0) + 1);
+        }
+        let maxPop = 0, minPop = Infinity, minCnt = Infinity;
+        zPop.forEach((pv, zId) => {
+          if (pv > maxPop) maxPop = pv;
+          if (pv < minPop) minPop = pv;
+          const c = zCnt.get(zId) || 0;
+          if (c < minCnt) minCnt = c;
+        });
+        if (!Number.isFinite(minPop)) minPop = 0;
+        if (!Number.isFinite(minCnt)) minCnt = 0;
+        const maxOverflow = Math.max(0, maxPop - maxOzPop);
+        const spread = maxPop - minPop;
+        return { owner: locOwner, iso: locIso, zPop, zCnt, maxPop, minPop, minCnt, maxOverflow, spread, seeds: curSeeds.map((se) => ({ node: se.node, zId: se.zId })) };
+      };
+
+      let bestPart = evalPiecePartition(seedEntries, null);
+      const targetP = piece.pop / Math.max(1, kP);
+
+      // Population-Balanced Weighted Multi-Source Dijkstra:
+      // Prevents uneven geometric corner seeds from pushing one zone > 50,000 and triggering an unnecessary extra OHT split
+      // when the sector population fits comfortably inside kP * maxOzPop (e.g. 123,759 <= 3 * 50,000)!
+      if (kP >= 2 && !hasCappedExistEsr && (bestPart.maxOverflow > 0.5 || bestPart.spread > targetP * 0.35)) {
+        let curSeeds = seedEntries.map((se) => ({ node: se.node, zId: se.zId }));
+        let weights = new Map(curSeeds.map((se) => [se.zId, 1.0]));
+        let curPart = bestPart;
+        const maxIters = bestPart.maxOverflow > 0.5 ? 14 : 6;
+        let recentered = false;
+
+        for (let iter = 1; iter <= maxIters; iter++) {
+          if (bestPart.maxOverflow <= 0.5 && bestPart.spread <= targetP * 0.22) break;
+
+          // If still overflowing halfway through, recenter non-source seeds to their zone's pop-weighted medoid junction
+          if (!recentered && iter === 7 && bestPart.maxOverflow > 0.5) {
+            recentered = true;
+            const byZ = new Map();
+            for (let k = 0; k < piece.junctions.length; k++) {
+              const j = piece.junctions[k];
+              const zId = bestPart.owner.get(j.id);
+              if (!zId) continue;
+              let arr = byZ.get(zId);
+              if (!arr) { arr = []; byZ.set(zId, arr); }
+              arr.push(j);
+            }
+            curSeeds = bestPart.seeds.map((se) => {
+              if (pieceSourceIds.has(se.node.id)) return se;
+              const arr = byZ.get(se.zId);
+              if (!arr || arr.length < 3) return se;
+              let sx = 0, sy = 0, sw = 0;
+              for (let k = 0; k < arr.length; k++) {
+                const w = Math.max(1, nodePop.get(arr[k].id) || 1);
+                sx += arr[k].x * w; sy += arr[k].y * w; sw += w;
+              }
+              const cx = sx / sw, cy = sy / sw;
+              let bestN = arr[0], bestD = Infinity;
+              for (let k = 0; k < arr.length; k++) {
+                const d = Spatial.dist2D(arr[k].x, arr[k].y, cx, cy);
+                if (d < bestD) { bestD = d; bestN = arr[k]; }
+              }
+              return { node: bestN, zId: se.zId };
+            });
+            weights = new Map(curSeeds.map((se) => [se.zId, 1.0]));
+            curPart = evalPiecePartition(curSeeds, weights);
+          } else {
+            const exp = iter <= 4 ? 0.65 : 0.45;
+            let logSum = 0;
+            const rawW = new Map();
+            curSeeds.forEach((se) => {
+              const prevW = weights.get(se.zId) || 1.0;
+              const ratio = Math.max(0.15, (curPart.zPop.get(se.zId) || 1) / Math.max(1, targetP));
+              const nw = Math.max(0.12, Math.min(8.5, prevW * Math.pow(ratio, exp)));
+              rawW.set(se.zId, nw);
+              logSum += Math.log(nw);
+            });
+            const geomMean = Math.exp(logSum / Math.max(1, curSeeds.length)) || 1.0;
+            weights = new Map();
+            rawW.forEach((v, zId) => weights.set(zId, Math.max(0.12, Math.min(8.5, v / geomMean))));
+            curPart = evalPiecePartition(curSeeds, weights);
+          }
+
+          if (curPart.minCnt >= 1) {
+            const betterOverflow = curPart.maxOverflow + 0.5 < bestPart.maxOverflow;
+            const sameOverflow = Math.abs(curPart.maxOverflow - bestPart.maxOverflow) <= 0.5;
+            if (betterOverflow || (sameOverflow && curPart.spread < bestPart.spread)) {
+              bestPart = curPart;
+            }
           }
         }
       }
+
+      bestPart.owner.forEach((zId, nId) => nodeZone.set(nId, zId));
+      bestPart.seeds.forEach((se) => zoneRootNode.set(se.zId, se.node.id));
+      bestPart.iso.forEach((zId) => isolatedByZone.set(zId, (isolatedByZone.get(zId) || 0) + 1));
 
       // Strict Auto-Split Pass: Guarantee EVERY auto-zone obeys <= maxOzPop AND Existing ESR capacity cap (<= ~3x ESR KL)!
       if (userForcedK <= 0) {

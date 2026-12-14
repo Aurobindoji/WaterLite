@@ -1626,7 +1626,59 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(ceSrc37.includes('hasUnsavedGeorefChanges') && ceSrc37.includes('ensureNetworkVisibleInViewport') && ceSrc37.includes('Apply & Close'), 'Georef close guard prompts Apply/Discard/Stay & auto-fits off-screen network');
   console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (1 block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank) & Rotated-Gizmo 1-Pin + Georef Close Guard verified`);
 
-  console.log('\nAll 37 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel & Macro-Block DXF Studio Tests PASSED!');
+  // Test 38: Population-Balanced Weighted Multi-Source Dijkstra (124k < 3×50k -> EXACTLY 3 OZs, ZERO wasted OHT!) & Finite-Tip Barrier Isolation
+  const balNodes = [], balLinks = [];
+  for (let gy = 0; gy < 10; gy++) {
+    for (let gx = 0; gx < 24; gx++) {
+      const id = `B38_${gx}_${gy}`;
+      // Strongly skewed density (dense western/center core = 5x weight, sparse eastern tail = 1x weight)
+      const dem = gx < 8 ? 0.5 : (gx < 14 ? 0.25 : 0.08);
+      balNodes.push({ id, type: 'junction', label: id, x: gx * 60, y: gy * 60, elevation: 80, demand: dem });
+      if (gx > 0) balLinks.push({ id: `B38H_${gx}_${gy}`, type: 'pipe', label: `PH_${gx}_${gy}`, from: `B38_${gx - 1}_${gy}`, to: id, length: 60, diameter: 150, roughness: 145, status: 'open' });
+      if (gy > 0) balLinks.push({ id: `B38V_${gx}_${gy}`, type: 'pipe', label: `PV_${gx}_${gy}`, from: `B38_${gx}_${gy - 1}`, to: id, length: 60, diameter: 150, roughness: 145, status: 'open' });
+    }
+  }
+  const wz38a = WaterZoning.runWaterZoning(
+    { nodes: balNodes, links: balLinks, spots: [], barriers: [], crossings: [] },
+    Object.assign({}, State.defaultWaterCriteria(), { totalPop: 124000, targetZones: 0 })
+  );
+  const maxPop38a = Math.max(...wz38a.zones.map((z) => z.pop));
+  assert.strictEqual(wz38a.zoneCount, 3, `Skewed 124k sector (< 3×50k) MUST partition into EXACTLY 3 balanced OZs without wasting a 4th OHT (got ${wz38a.zoneCount})`);
+  assert(maxPop38a <= 50000, `All 3 balanced OZs MUST obey <=50k cap (max was ${Math.round(maxPop38a)})`);
+
+  // Finite barrier stopping right at edge of pipes (y=-10..550) MUST NOT merge West & East around its open tip!
+  const finNodes = [], finLinks = [];
+  for (let gy = 0; gy < 10; gy++) {
+    for (let gx = 0; gx < 20; gx++) {
+      const id = `F38_${gx}_${gy}`;
+      finNodes.push({ id, type: 'junction', label: id, x: gx * 50, y: gy * 50, elevation: 80, demand: 0.1 });
+      if (gx > 0) finLinks.push({ id: `F38H_${gx}_${gy}`, type: 'pipe', label: `FH_${gx}_${gy}`, from: `F38_${gx - 1}_${gy}`, to: id, length: 50, diameter: 150, roughness: 145, status: 'open' });
+      if (gy > 0) finLinks.push({ id: `F38V_${gx}_${gy}`, type: 'pipe', label: `FV_${gx}_${gy}`, from: `F38_${gx}_${gy - 1}`, to: id, length: 50, diameter: 150, roughness: 145, status: 'open' });
+    }
+  }
+  // Add an L-shaped tail protruding south on BOTH sides past y=460 so diagonal sightline around tip y=465 is unobstructed!
+  for (let gy = 10; gy < 13; gy++) {
+    finNodes.push({ id: `F38_W_${gy}`, type: 'junction', label: `FW_${gy}`, x: 100, y: gy * 50, elevation: 80, demand: 0.1 });
+    finLinks.push({ id: `F38_WL_${gy}`, type: 'pipe', label: `FWL_${gy}`, from: gy === 10 ? 'F38_2_9' : `F38_W_${gy - 1}`, to: `F38_W_${gy}`, length: 50, diameter: 150, roughness: 145, status: 'open' });
+    finNodes.push({ id: `F38_E_${gy}`, type: 'junction', label: `FE_${gy}`, x: 850, y: gy * 50, elevation: 80, demand: 0.1 });
+    finLinks.push({ id: `F38_EL_${gy}`, type: 'pipe', label: `FEL_${gy}`, from: gy === 10 ? 'F38_17_9' : `F38_E_${gy - 1}`, to: `F38_E_${gy}`, length: 50, diameter: 150, roughness: 145, status: 'open' });
+  }
+  const wz38b = WaterZoning.runWaterZoning(
+    { nodes: finNodes, links: finLinks, spots: [], barriers: [{ id: 'FB1', name: 'Finite Highway', points: [{ x: 475, y: -20 }, { x: 475, y: 470 }] }], crossings: [] },
+    Object.assign({}, State.defaultWaterCriteria(), { totalPop: 240000, targetZones: 0 })
+  );
+  // Every OZ MUST stay strictly on West (x < 475) OR East (x > 475), and East (120k) & West (120k) each get 3 balanced OZs -> 6 total!
+  const sideMap38 = new Map();
+  finNodes.forEach((n) => {
+    const z = wz38b.nodeZone[n.id];
+    if (!sideMap38.has(z)) sideMap38.set(z, new Set());
+    sideMap38.get(z).add(n.x < 475 ? 'W' : 'E');
+  });
+  sideMap38.forEach((sides, zId) => assert.strictEqual(sides.size, 1, `Finite-tip barrier OZ ${zId} must NEVER leak across barrier!`));
+  assert.strictEqual(wz38b.zoneCount, 6, `240k city split evenly (120k W + 120k E) by finite barrier MUST yield 3+3=6 OZs (got ${wz38b.zoneCount})`);
+  console.log(`  [PASS] Test 38: Population-Balanced Weighted Dijkstra (124k skewed -> 3 OZs, max ${Math.round(maxPop38a).toLocaleString()} pop) & Finite-Tip Pipe-Cut Barrier Isolation (120k+120k -> 6 OZs, 0 leakage) verified`);
+
+  console.log('\nAll 38 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio & Balanced Weighted Zoning Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
