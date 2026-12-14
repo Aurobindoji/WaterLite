@@ -78,12 +78,12 @@
 
   function defaultMaterialLibrary() {
     return [
-      { id: 'HDPE',      name: 'HDPE (PE-100 PN6)',   category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 73.4,  std: 'IS 4984',  builtin: true },
+      { id: 'HDPE PN6',  name: 'HDPE (PE-100 PN6)',   category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 73.4,  std: 'IS 4984',  builtin: true },
       { id: 'HDPE PN8',  name: 'HDPE (PE-100 PN8)',   category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 97.9,  std: 'IS 4984',  builtin: true },
       { id: 'HDPE PN10', name: 'HDPE (PE-100 PN10)',  category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 122.4, std: 'IS 4984',  builtin: true },
       { id: 'DI K-7',    name: 'DI K-7 (Ductile Iron)', category: 'water', hazenC: 140, manningN: 0.011, darcyMm: 0.250, modulusGpa: 170,  mopM: 127.5, std: 'IS 8329',  builtin: true },
       { id: 'DI K-9',    name: 'DI K-9 (Ductile Iron)', category: 'water', hazenC: 140, manningN: 0.011, darcyMm: 0.250, modulusGpa: 170,  mopM: 204.0, std: 'IS 8329',  builtin: true },
-      { id: 'uPVC',      name: 'uPVC (PN6)',          category: 'water', hazenC: 150, manningN: 0.009, darcyMm: 0.005, modulusGpa: 3.0,  mopM: 73.4,  std: 'IS 4985',  builtin: true },
+      { id: 'uPVC PN6',  name: 'uPVC (PN6)',          category: 'water', hazenC: 150, manningN: 0.009, darcyMm: 0.005, modulusGpa: 3.0,  mopM: 73.4,  std: 'IS 4985',  builtin: true },
       { id: 'MS',        name: 'MS (Cement Lined)',   category: 'water', hazenC: 140, manningN: 0.012, darcyMm: 0.150, modulusGpa: 205,  mopM: 204.0, std: 'IS 3589',  builtin: true },
       { id: 'GI',        name: 'GI (Galvanized Iron)',category: 'water', hazenC: 120, manningN: 0.014, darcyMm: 0.150, modulusGpa: 200,  mopM: 150.0, std: 'IS 1239',  builtin: true },
       { id: 'CI',        name: 'CI (Cast Iron)',      category: 'water', hazenC: 100, manningN: 0.015, darcyMm: 0.260, modulusGpa: 105,  mopM: 120.0, std: 'IS 1536',  builtin: true },
@@ -97,7 +97,12 @@
 
   function loadMaterialLibrary() {
     const saved = safeStorageGet(STORAGE_KEYS.materialLib, null);
-    return Array.isArray(saved) && saved.length > 0 ? saved : defaultMaterialLibrary();
+    if (!Array.isArray(saved) || !saved.length) return defaultMaterialLibrary();
+    return saved.map((m) => {
+      if (m && m.builtin && m.id === 'HDPE') return Object.assign({}, m, { id: 'HDPE PN6' });
+      if (m && m.builtin && m.id === 'uPVC') return Object.assign({}, m, { id: 'uPVC PN6' });
+      return m;
+    });
   }
 
   function defaultWaterCriteria() {
