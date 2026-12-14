@@ -30,10 +30,28 @@
       if (x < minX) minX = x; if (x > maxX) maxX = x;
       if (y < minY) minY = y; if (y > maxY) maxY = y;
     };
+    const addPolyList = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it) continue;
+        const pts = Array.isArray(it.points) ? it.points : (Array.isArray(it.pts) ? it.pts : null);
+        if (pts) { for (let k = 0; k < pts.length; k++) add(pts[k].x, pts[k].y); }
+        else if (Number.isFinite(it.x) && Number.isFinite(it.y)) add(it.x, it.y);
+      }
+    };
     ((network && network.nodes) || []).forEach((n) => add(n.x, n.y));
     ((network && network.links) || []).forEach((l) => {
       if (Array.isArray(l.vertices)) l.vertices.forEach((p) => add(p.x, p.y));
     });
+    if (!Number.isFinite(minX) && network) {
+      addPolyList(network.roads);
+      addPolyList(network.barriers);
+      addPolyList(network.boundaries);
+      addPolyList(network.zonePolys);
+      addPolyList(network.wardsPoly);
+      addPolyList(network.spots);
+    }
     if (!Number.isFinite(minX)) return { minX: 0, maxX: 200, minY: 0, maxY: 200, cx0: 100, cy0: 100, hx0: 100, hy0: 100 };
     const cx0 = (minX + maxX) * 0.5;
     const cy0 = (minY + maxY) * 0.5;
@@ -409,11 +427,18 @@
           const t = transformPoint(p.x, p.y, al);
           return Object.assign({}, p, { x: Number(t.x.toFixed(3)), y: Number(t.y.toFixed(3)) });
         });
+        item._bb = null;
+        item._labelPt = null;
+        if (item.labelPt && Number.isFinite(item.labelPt.x) && Number.isFinite(item.labelPt.y)) {
+          const lt = transformPoint(item.labelPt.x, item.labelPt.y, al);
+          item.labelPt = Object.assign({}, item.labelPt, { x: Number(lt.x.toFixed(3)), y: Number(lt.y.toFixed(3)) });
+        }
       } else if (Array.isArray(item.pts)) {
         item.pts = item.pts.map((p) => {
           const t = transformPoint(p.x, p.y, al);
           return Object.assign({}, p, { x: Number(t.x.toFixed(3)), y: Number(t.y.toFixed(3)) });
         });
+        item._bb = null;
       } else if (Number.isFinite(item.x) && Number.isFinite(item.y)) {
         const t = transformPoint(item.x, item.y, al);
         item.x = Number(t.x.toFixed(3));
@@ -574,20 +599,45 @@
     _transformPolyList(network.barriers, al);
     _transformPolyList(network.crossings, al);
     _transformPolyList(network.zonePolys, al);
+    if (Array.isArray(network.kmlLayers) && network.kmlLayers.length) {
+      const txBox = (b) => {
+        if (!b || !Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) return;
+        const cs = [
+          transformPoint(b.minX, b.minY, al), transformPoint(b.maxX, b.minY, al),
+          transformPoint(b.maxX, b.maxY, al), transformPoint(b.minX, b.maxY, al)
+        ];
+        b.minX = Math.min(cs[0].x, cs[1].x, cs[2].x, cs[3].x);
+        b.maxX = Math.max(cs[0].x, cs[1].x, cs[2].x, cs[3].x);
+        b.minY = Math.min(cs[0].y, cs[1].y, cs[2].y, cs[3].y);
+        b.maxY = Math.max(cs[0].y, cs[1].y, cs[2].y, cs[3].y);
+      };
+      network.kmlLayers.forEach((ly) => {
+        if (!ly) return;
+        txBox(ly.bounds);
+        (ly.items || []).forEach((it) => it && txBox(it.bounds));
+      });
+    }
     if (underlay) _transformUnderlay(underlay, al);
 
+    // If network has no nodes (e.g. KML-only roads/zones), compute true baked center Lat/Lng from geometry bounds
+    let finalLat = avgLat, finalLng = avgLng, finalUtmZone = utmZone, finalUtmHemi = utmHemi;
+    if (!validGeo) {
+      const bb = computeNetworkBounds(network);
+      const cGeo = Geo.canvasToGeo(bb.cx0, bb.cy0, geoBefore);
+      if (cGeo && Number.isFinite(cGeo.lat) && Number.isFinite(cGeo.lng)) {
+        finalLat = cGeo.lat;
+        finalLng = cGeo.lng;
+        finalUtmZone = Math.max(1, Math.min(60, Math.floor((finalLng + 180) / 6) + 1));
+        finalUtmHemi = finalLat >= 0 ? 'N' : 'S';
+      }
+    }
+
     // 4. Lock calibrated Georef WITHOUT switching the active map projection!
-    // Every baked node (n.x, n.y) and pipe vertex now lives in geoBefore's exact canvas space
-    // (where every user pin matches the live basemap to 0.000m). Overwriting 'anchor' (Web Mercator
-    // True North) with 'utm' (UTM Grid North, rotationDeg=0) would introduce UTM grid convergence
-    // rotation (~0.86° = 35m+ jump over 2.4km!) the instant the user clicks "Georef लागू करें".
-    // Preserving geoBefore's exact projection guarantees 0.000m post-apply shift on canvas, KML,
-    // UTM Plan DXF (via canvasToGeo -> latLngToUtm), and ISO 32000-1 GeoPDF.
     const lockedGeo = Object.assign({}, geoBefore, {
       enabled: true,
       locked: true,
-      zone: utmZone,
-      hemi: utmHemi
+      zone: finalUtmZone,
+      hemi: finalUtmHemi
     });
     if (lockedGeo.mode !== 'utm' && lockedGeo.mode !== 'twopoint') {
       lockedGeo.mode = 'anchor';
@@ -604,9 +654,9 @@
       scaleDriftPct,
       nodeCount: nodes.length,
       linkCount: links.length,
-      utmZone: `${utmZone}${utmHemi}`,
-      centerLat: Number(avgLat.toFixed(6)),
-      centerLng: Number(avgLng.toFixed(6))
+      utmZone: `${finalUtmZone}${finalUtmHemi}`,
+      centerLat: Number(finalLat.toFixed(6)),
+      centerLng: Number(finalLng.toFixed(6))
     };
   }
 

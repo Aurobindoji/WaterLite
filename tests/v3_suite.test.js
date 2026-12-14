@@ -1815,7 +1815,14 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   fitTestPts.push({ x: -2000000, y: 5500000 }); // stray Mauritius outlier
   Vp40.fitPoints(fitTestPts, 1000, 700);
   assert(State.store.view.zoom > 0.5, `fitPoints stays zoomed on core cluster despite 5,500km outlier (zoom=${State.store.view.zoom.toFixed(3)})`);
-  console.log(`  [PASS] Test 40: Dense KML Ocean-Outlier Rejection (-${p40.stats.droppedOutliers}), Smart Clutter/Symbol/Node Stripping (-${p40.stats.droppedTotal}), Median Centering & Outlier-Proof fitPoints verified`);
+  // Verify Georef Align works directly on KML-only roads/layers with 0 nodes!
+  const kmlOnlyNet40 = { nodes: [], links: [], roads: p40.roads.slice(0, 5), barriers: [], boundaries: [], zonePolys: [], wardsPoly: [], spots: [], georef: p40.geo, kmlLayers: p40.kmlLayers };
+  const alKml40 = GeorefAlign.initAlign(kmlOnlyNet40, { autoCalibrate: false });
+  assert(Number.isFinite(alKml40.cx0) && alKml40.hx0 > 10, `GeorefAlign computes real bounds for KML-only roads with 0 nodes (hx0=${alKml40.hx0.toFixed(1)})`);
+  alKml40.tx = 25; alKml40.ty = -15;
+  const bakeKml40 = GeorefAlign.bakeGeorefAlign(kmlOnlyNet40, null, alKml40);
+  assert(bakeKml40.ok && Math.abs(bakeKml40.centerLat - 25.37) < 0.08, `GeorefAlign bakes KML-only roads cleanly (lat=${bakeKml40.centerLat})`);
+  console.log(`  [PASS] Test 40: Dense KML Ocean-Outlier Rejection (-${p40.stats.droppedOutliers}), Smart Clutter/Symbol/Node Stripping (-${p40.stats.droppedTotal}), KML-Only Georef Align & Outlier-Proof fitPoints verified`);
 
   console.log('\nAll 40 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export & Clean Dense KML Tests PASSED!');
 })().catch((err) => {

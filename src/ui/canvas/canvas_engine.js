@@ -2643,6 +2643,36 @@
       }
     }
     if (bestPt) return bestPt;
+    // Also snap to KML road / barrier / boundary / zone vertices & segments when aligning KML layers!
+    const snapPolyCollections = [net && net.roads, net && net.barriers, net && net.boundaries, net && net.zonePolys, net && net.wardsPoly];
+    const snapWorldTol = 24 / Math.max(0.002, S().view.zoom || 1);
+    const invClick = (!al.pins || al.pins.length === 0) ? root.WL.GeorefAlign.inverseGizmoPoint(fallbackWorld.x, fallbackWorld.y, al) : null;
+    for (let ci = 0; ci < snapPolyCollections.length; ci++) {
+      const col = snapPolyCollections[ci];
+      if (!Array.isArray(col) || !col.length) continue;
+      for (let i = 0; i < col.length; i++) {
+        const obj = col[i];
+        const pts = obj && obj.points;
+        if (!Array.isArray(pts) || pts.length < 2) continue;
+        if (invClick && obj._bb) {
+          if (obj._bb[1] < invClick.x - snapWorldTol || obj._bb[0] > invClick.x + snapWorldTol || obj._bb[3] < invClick.y - snapWorldTol || obj._bb[2] > invClick.y + snapWorldTol) continue;
+        }
+        for (let k = 0; k < pts.length - 1; k++) {
+          const t0 = root.WL.GeorefAlign.transformPoint(pts[k].x, pts[k].y, al);
+          const t1 = root.WL.GeorefAlign.transformPoint(pts[k + 1].x, pts[k + 1].y, al);
+          const s0 = w2s(t0.x, t0.y), s1 = w2s(t1.x, t1.y);
+          const pr = Sp().projectPointToSeg(sx, sy, s0.x, s0.y, s1.x, s1.y);
+          if (pr.dist < bestSegD) {
+            bestSegD = pr.dist;
+            bestPt = {
+              x: pts[k].x + (pts[k + 1].x - pts[k].x) * pr.t,
+              y: pts[k].y + (pts[k + 1].y - pts[k].y) * pr.t
+            };
+          }
+        }
+      }
+    }
+    if (bestPt) return bestPt;
     if (!al.pins || al.pins.length === 0) return root.WL.GeorefAlign.inverseGizmoPoint(fallbackWorld.x, fallbackWorld.y, al);
     return null;
   }
@@ -2705,8 +2735,18 @@
 
   function startGeorefAlign() {
     const st = S();
-    if (!st.network || !(st.network.nodes || []).length) {
-      root.WL.UI.toast('पहले कोई नेटवर्क या DXF/PDF लोड करें');
+    const net = st.network;
+    const hasGeoContent = Boolean(net && (
+      (net.nodes && net.nodes.length) ||
+      (net.roads && net.roads.length) ||
+      (net.barriers && net.barriers.length) ||
+      (net.boundaries && net.boundaries.length) ||
+      (net.zonePolys && net.zonePolys.length) ||
+      (net.wardsPoly && net.wardsPoly.length) ||
+      (net.spots && net.spots.length)
+    ));
+    if (!hasGeoContent) {
+      root.WL.UI.toast('पहले कोई नेटवर्क या DXF/PDF/KML लोड करें');
       return;
     }
     if (!st.network.georef || !st.network.georef.enabled) {
