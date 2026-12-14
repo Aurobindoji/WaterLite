@@ -947,6 +947,10 @@
     </tr>`;
     }).join('') : '';
 
+    const maxOzPopVal = Number.isFinite(Number(cr.maxOzPop)) && Number(cr.maxOzPop) > 0 ? Math.round(Number(cr.maxOzPop)) : 50000;
+    const ozTolPctVal = Number.isFinite(Number(cr.ozPopTolPct)) ? Math.max(0, Math.min(50, Number(cr.ozPopTolPct))) : 0;
+    const effOzCapVal = Math.round(maxOzPopVal * (1 + ozTolPctVal / 100));
+
     host.innerHTML = `
       ${elevInfo.ok ? `<div class="card">
         <div class="card-head">
@@ -967,18 +971,21 @@
         <div class="field" style="margin-bottom:5px">
           <span>${isHi ? 'ज़ोनिंग विधि (Zoning Strategy)' : 'Zoning Strategy'}</span>
           <div class="seg-pill" style="width:100%">
-            <button type="button" id="t4ModeStd" class="${!isElevMode ? 'active' : ''}" style="flex:1">${isHi ? 'मानक (≤50k + OHT)' : 'Standard (≤50k + OHT)'}</button>
+            <button type="button" id="t4ModeStd" class="${!isElevMode ? 'active' : ''}" style="flex:1">${isHi ? `मानक (≤${effOzCapVal.toLocaleString()} + OHT)` : `Standard (≤${effOzCapVal.toLocaleString()} + OHT)`}</button>
             <button type="button" id="t4ModeElev" class="${isElevMode ? 'active' : ''}" style="flex:1">⛰️ ${isHi ? 'कंटूर / GL बैंड' : 'Contour / GL Bands'}</button>
           </div>
         </div>
         <div class="grid-3">
+          <label class="field"><span>${isHi ? 'ज़ोन आबादी सीमा' : 'Max Pop / OZ'}</span><input id="t4MaxOzPop" type="number" min="1000" max="500000" step="1000" value="${maxOzPopVal}" title="${isHi ? 'प्रति ज़ोन अधिकतम आबादी सीमा (डिफ़ॉल्ट 50,000)' : 'Maximum population limit per OZ (default 50,000)'}"/></label>
+          <label class="field"><span>${isHi ? 'टॉलरेंस (%)' : 'Tolerance (%)'}</span><input id="t4OzTolPct" type="number" min="0" max="50" step="1" value="${ozTolPctVal}" title="${isHi ? 'ज़ोन आबादी सीमा में व्यावहारिक छूट प्रतिशत (डिफ़ॉल्ट 0%; जैसे 5% पर 52,500)' : 'Allowed population tolerance % above Max Pop/OZ (default 0%; e.g. 5% -> 52,500)'}"/></label>
+          <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="80" value="${cr.targetZones}"/></label>
           <label class="field"><span>Persons/HSC</span><input id="t4Pph" type="number" value="${cr.personsPerConn}"/></label>
           <label class="field"><span>Fill Hours</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
-          <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="80" value="${cr.targetZones}"/></label>
-          <label class="field${isElevMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : 'ΔGL Warn (m)'}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
           <label class="field"><span>${isHi ? 'TW दूरी (m)' : 'TW Dist (m)'}</span><input id="t4TwDist" type="number" min="30" max="1500" step="10" value="${cr.twSpacingM ?? 200}" title="${isHi ? '1 TW सदैव ESR कैंपस में रहेगा; बाकी नए TW इस दूरी (डिफ़ॉल्ट 200m) पर लगेंगे' : 'TW #1 stays in ESR campus; remaining new TWs placed at this spacing (default 200m)'}"/></label>
+          <label class="field${isElevMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : 'ΔGL Warn (m)'}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
           <label class="field adv-only"><span>Gap Warn (m)</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
         </div>
+        <div id="t4EffCapInfo" style="font-size:10.5px;color:var(--text-dim);margin-top:3px">🎯 ${isHi ? `प्रभावी ज़ोन सीमा: <b>${maxOzPopVal.toLocaleString()}</b> + <b>${ozTolPctVal}%</b> = <b>${effOzCapVal.toLocaleString()}</b> प्रति OZ` : `Effective OZ Cap: <b>${maxOzPopVal.toLocaleString()}</b> + <b>${ozTolPctVal}%</b> = <b>${effOzCapVal.toLocaleString()}</b> / OZ`}</div>
         <div class="field-row" style="margin-top:4px;flex-wrap:wrap">
           <button id="t4DrawBarrier" class="btn-sm${st.tool === 'barrier' ? ' active' : ''}">🚧 ${isHi ? 'बैरियर खींचें' : 'Draw Barrier'}${barCnt ? ` (${barCnt})` : ''}</button>
           <button id="t4DrawCrossing" class="btn-sm${st.tool === 'crossing' ? ' active' : ''}">🌉 ${isHi ? 'क्रॉसिंग' : 'Crossing'}${crsCnt ? ` (${crsCnt})` : ''}</button>
@@ -1040,6 +1047,26 @@
         if (root.WL.Canvas) root.WL.Canvas.render();
       }
       renderTabZoning(host, ctxApi);
+    });
+    const syncOzCapUi = () => {
+      const mVal = Math.max(1000, Math.round(Number(cr.maxOzPop) || 50000));
+      const tVal = Math.max(0, Math.min(50, Number(cr.ozPopTolPct) || 0));
+      const eff = Math.round(mVal * (1 + tVal / 100));
+      const info = host.querySelector('#t4EffCapInfo');
+      if (info) info.innerHTML = `🎯 ${isHi ? `प्रभावी ज़ोन सीमा: <b>${mVal.toLocaleString()}</b> + <b>${tVal}%</b> = <b>${eff.toLocaleString()}</b> प्रति OZ` : `Effective OZ Cap: <b>${mVal.toLocaleString()}</b> + <b>${tVal}%</b> = <b>${eff.toLocaleString()}</b> / OZ`}`;
+      const stdBtn = host.querySelector('#t4ModeStd');
+      if (stdBtn) stdBtn.textContent = isHi ? `मानक (≤${eff.toLocaleString()} + OHT)` : `Standard (≤${eff.toLocaleString()} + OHT)`;
+    };
+    const mPopEl = host.querySelector('#t4MaxOzPop');
+    if (mPopEl) mPopEl.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      if (Number.isFinite(v) && v >= 1000) { cr.maxOzPop = Math.round(v); syncOzCapUi(); }
+    });
+    const tolEl = host.querySelector('#t4OzTolPct');
+    if (tolEl) tolEl.addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      cr.ozPopTolPct = Number.isFinite(v) ? Math.max(0, Math.min(50, v)) : 0;
+      syncOzCapUi();
     });
     host.querySelector('#t4Pph').addEventListener('change', (e) => { cr.personsPerConn = Number(e.target.value); });
     host.querySelector('#t4Fill').addEventListener('change', (e) => { cr.ohtFillHours = e.target.value; });

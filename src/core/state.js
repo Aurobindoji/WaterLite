@@ -91,6 +91,8 @@
       ],
       gapWarnM: 50,
       targetZones: 0,
+      maxOzPop: 50000,
+      ozPopTolPct: 0,
       zoningMode: 'standard', // 'standard' | 'elevation' (GL Contour Bands)
       maxElevSpreadM: 5,
       minPressureM: 19,

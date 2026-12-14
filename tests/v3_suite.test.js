@@ -393,10 +393,10 @@ const dummyDxfNet = {
 const wzAuto = WaterZoning.runWaterZoning(dummyDxfNet, Object.assign({}, State.defaultWaterCriteria(), {
   totalPop: 720000, targetZones: 0
 }));
-assert(wzAuto.ok && wzAuto.zoneCount >= 14, `Expected >=14 OZs for 720k pop (no 12-OZ cap!), got ${wzAuto.zoneCount}`);
+assert(wzAuto.ok && wzAuto.zoneCount >= 15, `Expected >=15 OZs for 720k pop at default 50k+0% (no 12-OZ cap!), got ${wzAuto.zoneCount}`);
 const maxAutoPop = Math.max(...wzAuto.zones.map((z) => z.pop));
 const maxAutoHsc = Math.max(...wzAuto.zones.map((z) => z.hsc));
-assert(maxAutoPop <= 52500, `Every auto-zoned OZ MUST obey <=52,500 (+5% practical tolerance) limit (max was ${maxAutoPop})`);
+assert(maxAutoPop <= 50000, `Every auto-zoned OZ at default 50k+0% MUST obey <=50,000 CPHEEO limit (max was ${maxAutoPop})`);
 assert(maxAutoHsc <= 10000, `Every auto-zoned OZ MUST obey <=10,000 HSC CPHEEO limit (max was ${maxAutoHsc})`);
 assert(wzAuto.totalDemandMld < 150, `Demand (${wzAuto.totalDemandMld} MLD) must reflect 720k pop, NOT dummy 0.25 L/s × 16k = 351 MLD!`);
 assert(wzAuto.zones.every((z) => !z.why.hi.includes('35 km/OZ') && !z.why.en.includes('35 km/OZ')), 'Non-CPHEEO 35 km/OZ rationale removed');
@@ -1330,9 +1330,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const solId = WaterHyd.solveNetwork(hdpeTestNet, { useActualHdpeId: true });
   assert(solId.ok && solOd.ok && solId.linkResults.P1.headloss > solOd.linkResults.P1.headloss * 1.4, 'Actual HDPE ID 99.4mm yields higher friction headloss than 110mm OD');
 
-  // 32D: Hilly Terrain OZ/DMA limit (<=30k +5% practical tolerance = 31.5k) & Intze OHT CPHEEO SWD Cap (<=4.0m for 500 KL)
+  // 32D: Hilly Terrain OZ/DMA limit (<=30k + 0% default) & Intze OHT CPHEEO SWD Cap (<=4.0m for 500 KL)
   const wzHilly = WaterZoning.runWaterZoning(dummyDxfNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 90000, targetZones: 0, terrain: 'hilly' }));
-  assert(wzHilly.ok && Math.max(...wzHilly.zones.map((z) => z.pop)) <= 31500, `Hilly terrain OZ must obey <=31,500 (+5% practical tolerance) limit (max was ${Math.max(...wzHilly.zones.map((z) => z.pop))})`);
+  assert(wzHilly.ok && Math.max(...wzHilly.zones.map((z) => z.pop)) <= 30000, `Hilly terrain OZ at default 0% tol must obey <=30,000 limit (max was ${Math.max(...wzHilly.zones.map((z) => z.pop))})`);
   const intzeSwd = Intze.designIntzeTank({ capacityKl: 500, stagingM: 16, enforceCpheeoSwd: true });
   assert(intzeSwd.ok && intzeSwd.geometry.swd <= 4.0 && intzeSwd.checks.swdWithinCpheeo, `500 KL ESR SWD enforced <=4.0m (got ${intzeSwd.geometry.swd}m)`);
 
@@ -1643,8 +1643,10 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     Object.assign({}, State.defaultWaterCriteria(), { totalPop: 124000, targetZones: 0 })
   );
   const maxPop38a = Math.max(...wz38a.zones.map((z) => z.pop));
+  assert.strictEqual(State.defaultWaterCriteria().maxOzPop, 50000, 'Default maxOzPop is 50,000');
+  assert.strictEqual(State.defaultWaterCriteria().ozPopTolPct, 0, 'Default ozPopTolPct is 0%');
   assert.strictEqual(wz38a.zoneCount, 3, `Skewed 124k sector (< 3×50k) MUST partition into EXACTLY 3 balanced OZs without wasting a 4th OHT (got ${wz38a.zoneCount})`);
-  assert(maxPop38a <= 52500, `All 3 balanced OZs MUST obey <=52,500 practical cap (max was ${Math.round(maxPop38a)})`);
+  assert(maxPop38a <= 50000, `All 3 balanced OZs at default 50k+0% MUST obey <=50,000 cap (max was ${Math.round(maxPop38a)})`);
 
   // Finite barrier stopping right at edge of pipes (y=-10..550) MUST NOT merge West & East around its open tip!
   const finNodes = [], finLinks = [];
@@ -1676,19 +1678,23 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   });
   sideMap38.forEach((sides, zId) => assert.strictEqual(sides.size, 1, `Finite-tip barrier OZ ${zId} must NEVER leak across barrier!`));
   assert.strictEqual(wz38b.zoneCount, 6, `240k city split evenly (120k W + 120k E) by finite barrier MUST yield 3+3=6 OZs (got ${wz38b.zoneCount})`);
-  // Practical +5% engineering tolerance: 52k -> 1 OZ, 102k -> 2 OZs, 153k -> 3 OZs (NEVER waste an extra OHT for 2-5% excess!)
-  const wz52 = WaterZoning.runWaterZoning({ nodes: balNodes.map((n) => Object.assign({}, n)), links: balLinks, spots: [], barriers: [], crossings: [] }, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 52000, targetZones: 0 }));
-  const wz102 = WaterZoning.runWaterZoning({ nodes: balNodes.map((n) => Object.assign({}, n)), links: balLinks, spots: [], barriers: [], crossings: [] }, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 102000, targetZones: 0 }));
-  const wz153 = WaterZoning.runWaterZoning({ nodes: balNodes.map((n) => Object.assign({}, n)), links: balLinks, spots: [], barriers: [], crossings: [] }, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 153000, targetZones: 0 }));
-  assert.strictEqual(wz52.zoneCount, 1, `52k pop MUST yield 1 OZ (got ${wz52.zoneCount})`);
-  assert.strictEqual(wz102.zoneCount, 2, `102k pop MUST yield 2 OZs (got ${wz102.zoneCount})`);
-  assert.strictEqual(wz153.zoneCount, 3, `153k pop MUST yield 3 OZs (got ${wz153.zoneCount})`);
+  // User-configurable Tolerance (%) and Max Pop / OZ boxes: +5% -> 52k:1, 102k:2, 153k:3; custom 60k+0% -> 118k:2
+  const wz52 = WaterZoning.runWaterZoning({ nodes: balNodes.map((n) => Object.assign({}, n)), links: balLinks, spots: [], barriers: [], crossings: [] }, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 52000, ozPopTolPct: 5, targetZones: 0 }));
+  const wz102 = WaterZoning.runWaterZoning({ nodes: balNodes.map((n) => Object.assign({}, n)), links: balLinks, spots: [], barriers: [], crossings: [] }, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 102000, ozPopTolPct: 5, targetZones: 0 }));
+  const wz153 = WaterZoning.runWaterZoning({ nodes: balNodes.map((n) => Object.assign({}, n)), links: balLinks, spots: [], barriers: [], crossings: [] }, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 153000, ozPopTolPct: 5, targetZones: 0 }));
+  const wz60k = WaterZoning.runWaterZoning({ nodes: balNodes.map((n) => Object.assign({}, n)), links: balLinks, spots: [], barriers: [], crossings: [] }, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 118000, maxOzPop: 60000, ozPopTolPct: 0, targetZones: 0 }));
+  assert.strictEqual(wz52.zoneCount, 1, `52k pop @ +5% tol MUST yield 1 OZ (got ${wz52.zoneCount})`);
+  assert.strictEqual(wz102.zoneCount, 2, `102k pop @ +5% tol MUST yield 2 OZs (got ${wz102.zoneCount})`);
+  assert.strictEqual(wz153.zoneCount, 3, `153k pop @ +5% tol MUST yield 3 OZs (got ${wz153.zoneCount})`);
+  assert.strictEqual(wz60k.zoneCount, 2, `118k pop @ 60k+0% custom cap MUST yield 2 OZs (got ${wz60k.zoneCount})`);
   const max153 = Math.max(...wz153.zones.map((z) => z.pop));
-  assert(max153 <= 52500, `153k 3-OZ split must keep every OZ <=52,500 (max was ${Math.round(max153)})`);
+  assert(max153 <= 52500, `153k 3-OZ split @ +5% tol must keep every OZ <=52,500 (max was ${Math.round(max153)})`);
   const ceSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
   const rnSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'renderer.js'), 'utf8');
+  const t4Src38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
   assert(ceSrc38.includes('dragOverlay') && ceSrc38.includes('hitOvVertex') && ceSrc38.includes('move_barrier') && rnSrc38.includes('खींचें'), 'Interactive Barrier/Crossing vertex-handle & whole-line drag verified');
-  console.log(`  [PASS] Test 38: Population-Balanced Weighted Dijkstra + Boundary Polish (52k->1, 102k->2, 153k->3 OZs max ${Math.round(max153).toLocaleString()}), Finite-Tip Barrier Isolation (0 leakage) & Interactive Barrier Drag Handles verified`);
+  assert(t4Src38.includes('t4MaxOzPop') && t4Src38.includes('t4OzTolPct') && t4Src38.includes('t4EffCapInfo'), 'Tab 4 Max Pop/OZ (50,000) & Tolerance % (0%) boxes verified');
+  console.log(`  [PASS] Test 38: Balanced Weighted Dijkstra + Boundary Polish (default 50k+0%; +5%: 52k->1, 102k->2, 153k->3; custom 60k: 118k->2), Finite-Tip Barrier Isolation & Interactive Barrier Drag Handles verified`);
 
   console.log('\nAll 38 WaterLite v3.1 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio & Balanced Weighted Zoning Tests PASSED!');
 })().catch((err) => {

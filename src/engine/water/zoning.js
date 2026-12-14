@@ -92,10 +92,12 @@
     const pph = Math.max(3, num(o.personsPerConn, 6));
     const maxElevSpread = Math.max(1, num(o.maxElevSpreadM, 5)); // CPHEEO 2024 Table 2.7 S.No. 18 (p. 84): 5m warning
     // CPHEEO 2024 Sec. 2.8.1.9 & Table 2.7 S.No. 20-21 (p. 28, 84-85): Plains <=50k/10k HSC & 500-3k/DMA; Hilly <=30k/6k HSC & 300-1.5k/DMA
-    const maxOzPop = isHilly ? Math.min(30000, 6000 * pph) : Math.min(50000, 10000 * pph);
-    // Practical +5% engineering tolerance (e.g. 52k -> 1 OZ, 102k -> 2 OZ, 153k -> 3 OZ instead of adding an extra OHT for 2-5% excess!)
-    const ozPopTolPct = Number.isFinite(Number(o.ozPopTolPct)) ? Math.max(0, Number(o.ozPopTolPct)) : 5;
-    const effMaxOzPop = Math.min(Math.round(maxOzPop * (1 + ozPopTolPct / 100)), (isHilly ? 6000 : 10000) * pph);
+    // User-configurable Max Pop / OZ (default 50,000 plain / 30,000 hilly) + Tolerance % (default 0%)
+    const defaultOzCap = isHilly ? Math.min(30000, 6000 * pph) : Math.min(50000, 10000 * pph);
+    const rawUserOzCap = Number.isFinite(Number(o.maxOzPop)) && Number(o.maxOzPop) > 0 ? Math.round(Number(o.maxOzPop)) : 0;
+    const maxOzPop = (rawUserOzCap > 0 && !(isHilly && rawUserOzCap === 50000)) ? rawUserOzCap : defaultOzCap;
+    const ozPopTolPct = Number.isFinite(Number(o.ozPopTolPct)) ? Math.max(0, Math.min(50, Number(o.ozPopTolPct))) : 0;
+    const effMaxOzPop = Math.round(maxOzPop * (1 + ozPopTolPct / 100));
     const maxDmaHsc = isHilly ? 1500 : 3000;
     const minDmaPop = (isHilly ? 300 : 500) * pph;
     const minRes = num(o.minPressureM, 19);
