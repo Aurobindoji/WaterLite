@@ -663,6 +663,7 @@
     const pf = P.computeForecast({
       censusSeries: pop.census,
       projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+      directUltPop: Number(pop.directUltPop) || 0,
       selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
       baseYear: pop.baseYear,
       areaHa: effArea,
@@ -716,7 +717,7 @@
       <div class="kpi-grid">
         <div class="kpi hi"><div class="kpi-l">${isHi ? `अंतिम आबादी (${pf.ultYear})` : `Ult Pop (${pf.ultYear})`}</div><div class="kpi-v">${pf.designPopUlt.toLocaleString()}</div><div class="kpi-s">Base ${pf.designPopBase.toLocaleString()}</div></div>
         <div class="kpi"><div class="kpi-l">${isSewer ? 'Sewage MLD' : 'Gross MLD'}</div><div class="kpi-v">${stageMld.toFixed(2)} MLD</div><div class="kpi-s">+${pf.floatingPct}% Floating</div></div>
-        <div class="kpi ok"><div class="kpi-l">${isHi ? 'चयनित विधि' : 'Method'}</div><div class="kpi-v" style="font-size:13px">${esc(isHi ? selMethodObj.hi : selMethodObj.shortName)}</div><div class="kpi-s">${pop.stageUse === 'base' ? 'Base' : pop.stageUse === 'inter' ? '+15 yr' : '+30 yr'}</div></div>
+        <div class="kpi ok"><div class="kpi-l">${isHi ? 'चयनित विधि' : 'Method'}</div><div class="kpi-v" style="font-size:13px">${pf.isDirectPop ? (isHi ? 'सीधा मान' : 'Direct Pop') : esc(isHi ? selMethodObj.hi : selMethodObj.shortName)}</div><div class="kpi-s">${pop.stageUse === 'base' ? 'Base' : pop.stageUse === 'inter' ? '+15 yr' : '+30 yr'}</div></div>
       </div>
 
       <div class="card">
@@ -734,6 +735,10 @@
       <div class="card">
         <div class="card-head"><span>📊 ${isHi ? 'ULB जनगणना व पैरामीटर' : 'ULB Census & Parameters'}</span><button id="t3AddDec" class="btn-tiny">+ Decade</button></div>
         <div class="grid-2">
+          <label class="field" style="grid-column:1 / -1">
+            <span>🎯 ${isHi ? 'सीधी अंतिम आबादी (Direct Ult Pop — वैकल्पिक, 0 = ऑटो प्रक्षेपण)' : 'Direct Ultimate Pop (Optional — 0 = Auto Forecast)'}</span>
+            <input id="t3DirectPop" type="number" min="0" step="100" value="${Number(pop.directUltPop) > 0 ? Math.round(Number(pop.directUltPop)) : ''}" placeholder="${isHi ? 'जैसे 479189 (खाली = 6 विधियों से ऑटो)' : 'e.g. 479189 (blank = auto 6-method)'}"/>
+          </label>
           <label class="field"><span>Base Yr</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
           <label class="field"><span>LPCD</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
           <label class="field"><span>Floating %</span><input id="t3Float" type="number" value="${pop.floatingPct}"/></label>
@@ -779,6 +784,7 @@
       renderTabPopulation(host, ctxApi);
     });
     const bindNum = (sel, key) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { pop[key] = Number(el.value); renderTabPopulation(host, ctxApi); }); };
+    bindNum('#t3DirectPop', 'directUltPop');
     bindNum('#t3BaseYr', 'baseYear'); bindNum('#t3Lpcd', 'lpcd'); bindNum('#t3Float', 'floatingPct'); bindNum('#t3Sat', 'satDensity');
     host.querySelector('#t3Stage').addEventListener('change', (e) => { pop.stageUse = e.target.value; renderTabPopulation(host, ctxApi); });
     host.querySelectorAll('[data-pm]').forEach((tr) => tr.addEventListener('click', () => { pop.selectedMethod = tr.getAttribute('data-pm'); renderTabPopulation(host, ctxApi); }));
@@ -895,6 +901,7 @@
       const pf = P.computeForecast({
         censusSeries: pop.census,
         projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+        directUltPop: Number(pop.directUltPop) || 0,
         selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
         baseYear: pop.baseYear,
         areaHa: effArea,

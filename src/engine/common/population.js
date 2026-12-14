@@ -222,9 +222,14 @@
     const selectedKey = (p.selectedMethod && methods.some((m) => m.key === p.selectedMethod)) ? p.selectedMethod : recommendedKey;
     const chosen = methods.find((m) => m.key === selectedKey) || methods[1];
     const cap = p.capAtSaturation !== false;
-    const designPopBase = cap ? Math.min(chosen.projectBase, saturationPop) : chosen.projectBase;
-    const designPopInter = cap ? Math.min(chosen.projectInter, saturationPop) : chosen.projectInter;
-    const designPopUlt = cap ? chosen.designUltimate : chosen.projectUlt;
+    const rawBase = cap ? Math.min(chosen.projectBase, saturationPop) : chosen.projectBase;
+    const rawInter = cap ? Math.min(chosen.projectInter, saturationPop) : chosen.projectInter;
+    const rawUlt = cap ? chosen.designUltimate : chosen.projectUlt;
+    const directUlt = Math.max(0, Math.round(num(p.directUltPop, 0)));
+    const isDirectPop = directUlt > 0;
+    const designPopUlt = isDirectPop ? directUlt : rawUlt;
+    const designPopInter = isDirectPop ? Math.round(directUlt * (rawInter / Math.max(1, rawUlt))) : rawInter;
+    const designPopBase = isDirectPop ? Math.round(directUlt * (rawBase / Math.max(1, rawUlt))) : rawBase;
 
     const toMld = (pop) => {
       const floatPop = pop * (floatingPct / 100);
@@ -251,7 +256,7 @@
       lpcd, lossPct, peakFactor, floatingPct, isSewer,
       xBar, yBar, rGeomPct: rGeom * 100, sAvgChangePct: Number(sAvgChangePct.toFixed(2)),
       warnings, recommendedKey, selectedKey, chosen, methods,
-      designPopBase, designPopInter, designPopUlt,
+      designPopBase, designPopInter, designPopUlt, isDirectPop,
       baseMld, interMld, ultMld,
       ultAvgLps: ultMld * MLD_TO_LPS,
       ultPeakLps: ultMld * MLD_TO_LPS * peakFactor,
