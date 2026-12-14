@@ -14,6 +14,7 @@
     projects: 'wl3_projects_v1',
     cityWards: 'wl3_city_wards_v1',
     customSor: 'wl3_custom_sor_v1',
+    materialLib: 'wl3_material_lib_v1',
     prefs: 'wl3_prefs_v1'
   };
 
@@ -73,6 +74,30 @@
       { year: 2011, pop: 60500 },
       { year: 2021, pop: 76000 }
     ];
+  }
+
+  function defaultMaterialLibrary() {
+    return [
+      { id: 'HDPE',      name: 'HDPE (PE-100 PN6)',   category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 73.4,  std: 'IS 4984',  builtin: true },
+      { id: 'HDPE PN8',  name: 'HDPE (PE-100 PN8)',   category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 97.9,  std: 'IS 4984',  builtin: true },
+      { id: 'HDPE PN10', name: 'HDPE (PE-100 PN10)',  category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 122.4, std: 'IS 4984',  builtin: true },
+      { id: 'DI K-7',    name: 'DI K-7 (Ductile Iron)', category: 'water', hazenC: 140, manningN: 0.011, darcyMm: 0.250, modulusGpa: 170,  mopM: 127.5, std: 'IS 8329',  builtin: true },
+      { id: 'DI K-9',    name: 'DI K-9 (Ductile Iron)', category: 'water', hazenC: 140, manningN: 0.011, darcyMm: 0.250, modulusGpa: 170,  mopM: 204.0, std: 'IS 8329',  builtin: true },
+      { id: 'uPVC',      name: 'uPVC (PN6)',          category: 'water', hazenC: 150, manningN: 0.009, darcyMm: 0.005, modulusGpa: 3.0,  mopM: 73.4,  std: 'IS 4985',  builtin: true },
+      { id: 'MS',        name: 'MS (Cement Lined)',   category: 'water', hazenC: 140, manningN: 0.012, darcyMm: 0.150, modulusGpa: 205,  mopM: 204.0, std: 'IS 3589',  builtin: true },
+      { id: 'GI',        name: 'GI (Galvanized Iron)',category: 'water', hazenC: 120, manningN: 0.014, darcyMm: 0.150, modulusGpa: 200,  mopM: 150.0, std: 'IS 1239',  builtin: true },
+      { id: 'CI',        name: 'CI (Cast Iron)',      category: 'water', hazenC: 100, manningN: 0.015, darcyMm: 0.260, modulusGpa: 105,  mopM: 120.0, std: 'IS 1536',  builtin: true },
+      { id: 'AC',        name: 'AC (Asbestos Cement)',category: 'water', hazenC: 140, manningN: 0.011, darcyMm: 0.030, modulusGpa: 24,   mopM: 100.0, std: 'IS 1592',  builtin: true },
+      { id: 'RCC NP-3',  name: 'RCC NP-3',            category: 'sewer', hazenC: 130, manningN: 0.013, darcyMm: 0.300, modulusGpa: 28,   mopM: 0,     std: 'IS 458',   builtin: true },
+      { id: 'RCC NP-4',  name: 'RCC NP-4',            category: 'sewer', hazenC: 130, manningN: 0.013, darcyMm: 0.300, modulusGpa: 30,   mopM: 0,     std: 'IS 458',   builtin: true },
+      { id: 'DWC HDPE',  name: 'DWC HDPE (Sewer)',    category: 'sewer', hazenC: 145, manningN: 0.011, darcyMm: 0.015, modulusGpa: 1.0,  mopM: 0,     std: 'IS 16098', builtin: true },
+      { id: 'SWG',       name: 'Stoneware (Glazed)',  category: 'sewer', hazenC: 130, manningN: 0.012, darcyMm: 0.250, modulusGpa: 45,   mopM: 0,     std: 'IS 651',   builtin: true }
+    ];
+  }
+
+  function loadMaterialLibrary() {
+    const saved = safeStorageGet(STORAGE_KEYS.materialLib, null);
+    return Array.isArray(saved) && saved.length > 0 ? saved : defaultMaterialLibrary();
   }
 
   function defaultWaterCriteria() {
@@ -231,6 +256,7 @@
     },
     sor: Object.assign(defaultSor(), safeStorageGet(STORAGE_KEYS.customSor, {})),
     customSorLoaded: Boolean(safeStorageGet(STORAGE_KEYS.customSor, null)),
+    materials: loadMaterialLibrary(),
     outputsLog: [], // [{ id, kind, title, detail, timestamp, generator }]
 
     // Canvas viewport & visual settings
@@ -418,6 +444,42 @@
     bus.emit('sor:changed', store.sor);
   }
 
+  function saveMaterialLibrary(list) {
+    if (!Array.isArray(list) || !list.length) return store.materials;
+    store.materials = list.map((m) => ({
+      id: String(m.id || m.name || 'CUSTOM').trim(),
+      name: String(m.name || m.id || 'Custom Material').trim(),
+      category: (m.category === 'sewer' || m.category === 'both') ? m.category : 'water',
+      hazenC: Math.max(40, Math.min(180, Number(m.hazenC) || 140)),
+      manningN: Math.max(0.005, Math.min(0.05, Number(m.manningN) || 0.013)),
+      darcyMm: Math.max(0.001, Math.min(20, Number(m.darcyMm) || 0.1)),
+      modulusGpa: Math.max(0.1, Math.min(500, Number(m.modulusGpa) || 100)),
+      mopM: Math.max(0, Math.min(500, Number(m.mopM) || 0)),
+      std: String(m.std || '').trim(),
+      builtin: Boolean(m.builtin)
+    }));
+    safeStorageSet(STORAGE_KEYS.materialLib, store.materials);
+    bus.emit('materials:changed', store.materials);
+    return store.materials;
+  }
+
+  function resetMaterialLibrary() {
+    store.materials = defaultMaterialLibrary();
+    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.materialLib); } catch (_) {}
+    bus.emit('materials:changed', store.materials);
+    return store.materials;
+  }
+
+  function findMaterial(matLabel) {
+    const list = store.materials || defaultMaterialLibrary();
+    const raw = String(matLabel || '').trim().toUpperCase();
+    if (!raw) return null;
+    const exact = list.find((m) => m.id.toUpperCase() === raw || m.name.toUpperCase() === raw);
+    if (exact) return exact;
+    const partial = list.find((m) => raw.includes(m.id.toUpperCase()) || m.id.toUpperCase().includes(raw));
+    return partial || null;
+  }
+
   function registerOutput(entry) {
     const idx = store.outputsLog.findIndex((o) => o.id === entry.id);
     const rec = Object.assign({ timestamp: new Date().toLocaleTimeString() }, entry);
@@ -436,6 +498,7 @@
     defaultSewerCriteria,
     defaultDrawOffPattern,
     defaultSor,
+    defaultMaterialLibrary,
     savePrefs,
     bumpNetworkVersion,
     clearSelection,
@@ -449,6 +512,9 @@
     loadSavedProject,
     saveCustomSor,
     resetSorDefaults,
+    saveMaterialLibrary,
+    resetMaterialLibrary,
+    findMaterial,
     registerOutput
   };
 });

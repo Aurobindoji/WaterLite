@@ -384,6 +384,7 @@
       importDxf: () => root.WL.Modals.openDxfStudio(ctxApi),
       importInp: () => document.getElementById('fileInpOpen').click(),
       importKml: () => document.getElementById('fileKmlOpen').click(),
+      openMatLib: () => root.WL.Modals.openMaterialLibraryModal(ctxApi),
       exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { isSewer: S().module === 'sewer', zoning: S().zoning, sewerSelectedOpt: S().sewerSelectedOpt }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
       exportKml: () => root.WL.Modals.openKmlExportModal(),
       exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern), `${root.WL.UI.safeSlug(S().projectName)}.inp`),

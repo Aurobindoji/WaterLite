@@ -1765,7 +1765,16 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const ecoDes39 = WaterDesign.runWaterDesign(ecoNet39, Object.assign({}, State.defaultWaterCriteria(), { maxStagingM: 18 }));
   assert(ecoDes39.ok && ecoDes39.downsized >= 2, `Non-worsening economiser MUST downsize oversized Ø300mm pipes in healthy OZ-1 even when OZ-2 has a hilltop <19m (downsized=${ecoDes39.downsized})`);
   assert(ecoNet39.links[0].diameter <= 140 && ecoNet39.links[1].diameter <= 110, `OZ-1 oversized Ø300mm pipes shrunk to Ø${ecoNet39.links[0].diameter}/Ø${ecoNet39.links[1].diameter}mm`);
-  console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export (Nodes/Pipes/Alerts) & Zone-Safe Non-Worsening Batch Economiser (Ø300->Ø${ecoNet39.links[1].diameter}mm, -${ecoDes39.downsized}) verified`);
+  // Verify File-menu Material Library (14 default water/sewer materials, custom add/save/find/reset & UI wiring)
+  const defMats = State.defaultMaterialLibrary();
+  assert(defMats.length >= 14 && State.findMaterial('HDPE').hazenC === 145 && State.findMaterial('RCC NP-3').manningN === 0.013, 'Default Material Library contains Water & Sewer materials');
+  State.saveMaterialLibrary(defMats.concat([{ id: 'GRP', name: 'GRP Pipe', category: 'water', hazenC: 155, manningN: 0.009, darcyMm: 0.005, modulusGpa: 25, mopM: 160, std: 'IS 12709' }]));
+  assert.strictEqual(State.findMaterial('GRP').hazenC, 155, 'Custom Material Library entry saved & matched');
+  State.resetMaterialLibrary();
+  const idx39 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const mod39 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'modals.js'), 'utf8');
+  assert(idx39.includes('data-act="openMatLib"') && mod39.includes('openMaterialLibraryModal'), 'File menu Material Library item & modal verified');
+  console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export, Zone-Safe Batch Economiser (Ø300->Ø${ecoNet39.links[1].diameter}mm, -${ecoDes39.downsized}) & File-Menu Material Library (${defMats.length} materials) verified`);
 
   console.log('\nAll 39 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning & Full FlexTables CSV Export Tests PASSED!');
 })().catch((err) => {

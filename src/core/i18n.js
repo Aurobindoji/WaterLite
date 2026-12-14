@@ -12,7 +12,7 @@
 
   const DICT = {
     hi: {
-      appTitle: 'WaterLite v3.1',
+      appTitle: 'WaterLite v3.2',
       appSub: 'पेयजल व सीवर इंजीनियरिंग स्टूडियो',
       modWater: 'पेयजल (Water)',
       modSewer: 'सीवर (Sewer)',
@@ -37,6 +37,7 @@
       miImportDxf: '📐 AutoCAD DXF / PDF स्टूडियो…',
       miImportInp: '💧 EPANET .INP इम्पोर्ट…',
       miImportKml: '🌍 Google Earth KML/KMZ…',
+      miMatLib: '📚 मटेरियल लाइब्रेरी (Material Library)…',
       miExportDxf: '⬇ एक्सपोर्ट Plan DXF',
       miExportKml: '⬇ एक्सपोर्ट KML / KMZ…',
       miExportInp: '⬇ एक्सपोर्ट EPANET .INP',
@@ -209,7 +210,7 @@
       dxfRescueActiveHint: "गैप/द्वीप जुड़ाव, ब्लॉक एक्सप्लोड, बॉक्स फ़िल्टर व फ्रैगमेंट मर्ज सक्रिय"
     },
     en: {
-      appTitle: 'WaterLite v3.1',
+      appTitle: 'WaterLite v3.2',
       appSub: 'Water & Sewer Engineering Studio',
       modWater: 'Water Supply',
       modSewer: 'Gravity Sewer',
@@ -233,6 +234,7 @@
       miImportDxf: '📐 AutoCAD DXF / PDF Studio…',
       miImportInp: '💧 Import EPANET .INP…',
       miImportKml: '🌍 Open Google Earth KML/KMZ…',
+      miMatLib: '📚 Material Library…',
       miExportDxf: '⬇ Export Plan DXF',
       miExportKml: '⬇ Export KML / KMZ…',
       miExportInp: '⬇ Export EPANET .INP',

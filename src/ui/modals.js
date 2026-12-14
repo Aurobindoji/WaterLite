@@ -554,6 +554,165 @@
     );
   }
 
+  function openMaterialLibraryModal(ctxApi) {
+    const st = S();
+    const isHi = st.lang === 'hi';
+    let draft = (st.materials || root.WL.State.defaultMaterialLibrary()).map((m) => Object.assign({}, m));
+    let catFilter = 'all';
+    let searchQ = '';
+
+    const body = root.WL.UI.openModal(
+      isHi ? '📚 मटेरियल लाइब्रेरी (Pipe Material Library)' : '📚 Pipe Material Library (Water & Sewer)',
+      `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        <input id="mlSearch" type="text" placeholder="${isHi ? 'मटेरियल खोजें (HDPE, DI, RCC, MS...)' : 'Search material (HDPE, DI, RCC, MS...)'}" style="flex:1;min-width:160px;padding:5px 8px;font-size:12px"/>
+        <div class="seg-pill" id="mlCatBar">
+          <button type="button" data-cat="all" class="active">${isHi ? 'सभी' : 'All'}</button>
+          <button type="button" data-cat="water">${isHi ? 'पेयजल' : 'Water'}</button>
+          <button type="button" data-cat="sewer">${isHi ? 'सीवर' : 'Sewer'}</button>
+        </div>
+        <button type="button" id="mlAddBtn" class="btn-sm">+ ${isHi ? 'नया मटेरियल' : 'Add Material'}</button>
+      </div>
+      <div id="mlTableWrap" class="tbl-wrap" style="max-height:360px;overflow:auto"></div>
+      <div style="font-size:11px;color:var(--text-dim);margin-top:6px">
+        💡 ${isHi
+          ? 'Hazen-Williams <b>C</b>, Manning <b>n</b>, Darcy <b>ε (mm)</b>, Elastic Modulus <b>E (GPa)</b> व <b>MOP (m)</b> सीधे संपादित करें — "नेटवर्क पर लागू करें" से सभी मिलान पाइपों का गुणांक तुरंत अपडेट हो जाएगा (Undo समर्थित)।'
+          : 'Edit Hazen-Williams <b>C</b>, Manning <b>n</b>, Darcy <b>ε (mm)</b>, Elastic Modulus <b>E (GPa)</b> &amp; <b>MOP (m)</b> inline — click "Apply to Network" to sync roughness to matching pipes (Undoable).'}
+      </div>`,
+      [
+        {
+          label: isHi ? '↻ डिफ़ॉल्ट रीसेट' : '↻ Reset Defaults',
+          cls: 'btn',
+          onClick: () => {
+            draft = root.WL.State.resetMaterialLibrary().map((m) => Object.assign({}, m));
+            renderRows();
+            root.WL.UI.toast(isHi ? 'मटेरियल लाइब्रेरी डिफ़ॉल्ट पर रीसेट हुई' : 'Material Library reset to defaults');
+          }
+        },
+        {
+          label: isHi ? '⚡ नेटवर्क पर लागू करें' : '⚡ Apply to Network',
+          cls: 'btn',
+          onClick: () => {
+            root.WL.State.saveMaterialLibrary(draft);
+            const net = st.network;
+            if (!net || !Array.isArray(net.links) || !net.links.length) {
+              root.WL.UI.toast(isHi ? 'नेटवर्क में कोई पाइप नहीं है' : 'No pipes in active network');
+              return;
+            }
+            root.WL.State.snapshotNetwork();
+            let updated = 0;
+            const isSewer = st.module === 'sewer';
+            net.links.forEach((l) => {
+              if (l.type && l.type !== 'pipe' && l.type !== 'conduit') return;
+              const match = root.WL.State.findMaterial(l.material);
+              if (!match) return;
+              if (isSewer) {
+                if (Number(l.manningN) !== match.manningN) { l.manningN = match.manningN; updated++; }
+              } else {
+                if (Number(l.roughness) !== match.hazenC) { l.roughness = match.hazenC; updated++; }
+              }
+            });
+            root.WL.State.bus.emit('network:changed', { reason: 'material_library' });
+            if (ctxApi && ctxApi.quickSolve) ctxApi.quickSolve();
+            root.WL.UI.toast(isHi
+              ? `✅ लाइब्रेरी सेव हुई • ${updated.toLocaleString()} पाइपों पर ${isSewer ? 'Manning n' : 'Hazen-W C'} लागू`
+              : `✅ Library saved • Synced ${isSewer ? 'Manning n' : 'Hazen-W C'} to ${updated.toLocaleString()} pipe(s)`, 3600);
+          }
+        },
+        {
+          label: isHi ? '💾 सेव और बंद करें' : '💾 Save & Close',
+          cls: 'btn-primary',
+          onClick: () => {
+            root.WL.State.saveMaterialLibrary(draft);
+            root.WL.UI.closeModal();
+            root.WL.UI.toast(isHi ? '📚 मटेरियल लाइब्रेरी सेव की गई' : '📚 Material Library saved');
+          }
+        }
+      ]
+    );
+
+    const wrap = body.querySelector('#mlTableWrap');
+    const renderRows = () => {
+      const q = searchQ.trim().toLowerCase();
+      const rows = draft.map((m, idx) => ({ m, idx })).filter(({ m }) => {
+        if (catFilter !== 'all' && m.category !== catFilter && m.category !== 'both') return false;
+        if (q && !m.id.toLowerCase().includes(q) && !m.name.toLowerCase().includes(q) && !String(m.std || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
+      wrap.innerHTML = `<table class="wl-tbl" style="font-size:11.5px">
+        <thead><tr>
+          <th>${isHi ? 'कोड / नाम' : 'Code / Material'}</th>
+          <th>${isHi ? 'श्रेणी' : 'Cat'}</th>
+          <th>Hazen C</th>
+          <th>Manning n</th>
+          <th>Darcy ε (mm)</th>
+          <th>E (GPa)</th>
+          <th>MOP (m)</th>
+          <th>IS / Std</th>
+          <th></th>
+        </tr></thead>
+        <tbody>${rows.map(({ m, idx }) => `<tr data-mlidx="${idx}">
+          <td><input data-mf="id" type="text" value="${esc(m.id)}" style="width:95px;font-weight:600" title="${esc(m.name)}"/></td>
+          <td><select data-mf="category" style="padding:2px 4px;font-size:11px">
+            <option value="water" ${m.category === 'water' ? 'selected' : ''}>Water</option>
+            <option value="sewer" ${m.category === 'sewer' ? 'selected' : ''}>Sewer</option>
+            <option value="both" ${m.category === 'both' ? 'selected' : ''}>Both</option>
+          </select></td>
+          <td><input data-mf="hazenC" type="number" step="1" min="40" max="180" value="${m.hazenC}" style="width:54px"/></td>
+          <td><input data-mf="manningN" type="number" step="0.001" min="0.005" max="0.05" value="${m.manningN}" style="width:62px"/></td>
+          <td><input data-mf="darcyMm" type="number" step="0.005" min="0.001" max="20" value="${m.darcyMm}" style="width:62px"/></td>
+          <td><input data-mf="modulusGpa" type="number" step="0.5" min="0.1" max="500" value="${m.modulusGpa}" style="width:56px"/></td>
+          <td><input data-mf="mopM" type="number" step="1" min="0" max="500" value="${m.mopM}" style="width:56px"/></td>
+          <td><input data-mf="std" type="text" value="${esc(m.std || '')}" style="width:68px"/></td>
+          <td>${m.builtin ? '' : `<button type="button" class="btn-tiny btn-danger" data-mldel="${idx}" title="${isHi ? 'हटाएँ' : 'Delete'}">×</button>`}</td>
+        </tr>`).join('')}</tbody>
+      </table>`;
+
+      wrap.querySelectorAll('[data-mf]').forEach((el) => {
+        el.addEventListener('change', () => {
+          const tr = el.closest('tr');
+          const i = Number(tr.getAttribute('data-mlidx'));
+          const f = el.getAttribute('data-mf');
+          if (!draft[i]) return;
+          if (['hazenC', 'manningN', 'darcyMm', 'modulusGpa', 'mopM'].includes(f)) {
+            draft[i][f] = Number(el.value);
+          } else {
+            draft[i][f] = el.value.trim();
+            if (f === 'id') draft[i].name = el.value.trim();
+          }
+        });
+      });
+      wrap.querySelectorAll('[data-mldel]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const i = Number(btn.getAttribute('data-mldel'));
+          draft.splice(i, 1);
+          renderRows();
+        });
+      });
+    };
+
+    body.querySelector('#mlSearch').addEventListener('input', (e) => { searchQ = e.target.value; renderRows(); });
+    body.querySelectorAll('#mlCatBar [data-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        catFilter = btn.getAttribute('data-cat');
+        body.querySelectorAll('#mlCatBar [data-cat]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderRows();
+      });
+    });
+    body.querySelector('#mlAddBtn').addEventListener('click', () => {
+      const n = draft.filter((m) => !m.builtin).length + 1;
+      draft.push({
+        id: `CUSTOM-${n}`, name: `Custom Pipe ${n}`,
+        category: st.module === 'sewer' ? 'sewer' : 'water',
+        hazenC: 140, manningN: 0.012, darcyMm: 0.05, modulusGpa: 50, mopM: 100, std: 'Custom', builtin: false
+      });
+      catFilter = 'all';
+      body.querySelectorAll('#mlCatBar [data-cat]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-cat') === 'all'));
+      renderRows();
+      wrap.scrollTop = wrap.scrollHeight;
+    });
+    renderRows();
+  }
+
   return {
     openDxfStudio,
     openGeorefModal,
@@ -563,6 +722,7 @@
     openHelpModal,
     openCpheeoModal,
     openAutoJoinConfirmModal,
-    openTourModal
+    openTourModal,
+    openMaterialLibraryModal
   };
 });
