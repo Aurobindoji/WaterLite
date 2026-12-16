@@ -879,6 +879,19 @@
       });
     }
 
+    // If drawing has multiple explicit diameter-coded pipe layers (e.g. PIPE99, PIPE126, PIPE200, 110_HDPE),
+    // prefer those sized layers over generic/ambiguous draft or non-pipe layers ('0', 'NODE', 'LINEPRIMITIVE', 'Proposed Line', 'Center Line').
+    const sizedPipeLayers = layers.filter((l) => !l.isOff && !l.isFrozen && l.suggestedRole === 'pipe' && l.lines > 0 && inferDiaFromLayerName(l.name) !== null);
+    if (sizedPipeLayers.length >= 2) {
+      layers.forEach((l) => {
+        if (l.suggestedRole !== 'pipe') return;
+        if (inferDiaFromLayerName(l.name) !== null) return;
+        if (!/^pipes?$/i.test(l.name)) {
+          l.suggestedRole = 'ignore';
+        }
+      });
+    }
+
     // If no visible layer was auto-classified as 'pipe', try visible fallback first, then hidden layers as last resort
     const hasPipeLayer = layers.some((l) => l.suggestedRole === 'pipe');
     if (!hasPipeLayer) {
@@ -944,8 +957,8 @@
     const txts = st.sampleTexts.join(' ');
     const blks = Array.from(st.sampleBlocks).join(' ').toLowerCase();
 
-    // Strong clutter / non-network layers (including QC Error_* highlight layers, cart tracks & road centerlines)
-    if (/^(error[_ -]|freme|frame|title|legend|north|sheet|dim|building|school|temple|mosque|tree|well|hp|h\.p\.|electric|transformer|culvert|canal|pond|park|furniture|boundary|boundry|site boundary|house ?holds?|road text|sub division|polygon|tbm|water-dia|box|cl cart track|cart track)/i.test(n)) {
+    // Strong clutter / non-network layers (including QC Error_* highlight layers, cart tracks, text/primitive layers & road centerlines)
+    if (/^(error[_ -]|freme|frame|title|legend|north|sheet|dim|building|school|temple|mosque|tree|well|hp|h\.p\.|electric|transformer|culvert|canal|pond|park|furniture|boundary|boundry|site boundary|house ?holds?|road text|sub division|polygon|tbm|water-dia|box|cl cart track|cart track|lineprimitive|defpoints|akcon|pipe_length|pipe_dia|pipe_name|line_length|water-text|shx_text|sewer-no)/i.test(n) || /^sp$/i.test(n)) {
       return 'ignore';
     }
     if (/(house ?hold|title|legend|freme|frame|building|temple|mosque|school|tree|transformer|north|cart ?track)/i.test(n)) {

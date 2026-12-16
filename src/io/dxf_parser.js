@@ -272,7 +272,10 @@
     const bridgeComponentsDist = Math.max(0, Number(options.bridgeComponentsDist ?? 0));
     const mergeLineFragments = Boolean(options.mergeLineFragments);
     const scanAllTextLayers = options.scanAllTextLayers !== false;
-    const textSearchRadius = Math.max(Number(options.textSearchRadius ?? 12), 1);
+    const userTextSearchRadius = (options.textSearchRadius !== undefined && options.textSearchRadius !== null && options.textSearchRadius !== '')
+      ? Math.max(Number(options.textSearchRadius), 1)
+      : null;
+    let textSearchRadius = userTextSearchRadius !== null ? userTextSearchRadius : 12;
     const lengthMode = options.lengthMode || 'auto'; // 'auto' | 'geom' | 'text'
     const defaultDia = Number(options.defaultDia) || 150;
     const defaultRoughness = Number(options.defaultRoughness) || 130;
@@ -1222,30 +1225,34 @@
     const activeNodes = nodes.filter((n) => (nodeDeg.get(n.id) || 0) > 0);
     activeNodes.forEach((n) => { n.degree = nodeDeg.get(n.id) || 0; });
 
-    // Rebuild final node spatial grid
-    const finalNodeGrid = new SpatialGrid(Math.max(textSearchRadius, 5));
+    // Rebuild final node & segment-sampled link spatial grids (helper allows rebuilding if adaptive textSearchRadius widens)
     const nodeById = new Map();
-    activeNodes.forEach((n) => {
-      nodeById.set(n.id, n);
-      finalNodeGrid.insert(n.x, n.y, n);
-    });
+    activeNodes.forEach((n) => nodeById.set(n.id, n));
 
-    // Build segment-sampled spatial grid for fast pipe text/arrow matching (works on ANY pipe length, even 2-vertex 500m mains!)
-    const linkGrid = new SpatialGrid(Math.max(textSearchRadius * 2, 10));
-    const segSampleStep = Math.max(textSearchRadius * 1.2, 14);
-    links.forEach((l) => {
-      linkGrid.insert(l.mid.x, l.mid.y, l);
-      const pts = l.pts;
-      for (let k = 0; k < pts.length - 1; k++) {
-        const a = pts[k], b = pts[k + 1];
-        const segLen = Math.hypot(b.x - a.x, b.y - a.y);
-        const steps = Math.max(1, Math.min(40, Math.ceil(segLen / segSampleStep)));
-        for (let s = 0; s <= steps; s++) {
-          const frac = s / steps;
-          linkGrid.insert(a.x + (b.x - a.x) * frac, a.y + (b.y - a.y) * frac, l);
+    let finalNodeGrid = null;
+    let linkGrid = null;
+    function rebuildMatchGrids(rad) {
+      finalNodeGrid = new SpatialGrid(Math.max(rad, 5));
+      activeNodes.forEach((n) => finalNodeGrid.insert(n.x, n.y, n));
+
+      // Build segment-sampled spatial grid for fast pipe text/arrow matching (works on ANY pipe length, even 2-vertex 500m mains!)
+      linkGrid = new SpatialGrid(Math.max(rad * 2, 10));
+      const segSampleStep = Math.max(rad * 1.2, 14);
+      links.forEach((l) => {
+        linkGrid.insert(l.mid.x, l.mid.y, l);
+        const pts = l.pts;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const a = pts[k], b = pts[k + 1];
+          const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+          const steps = Math.max(1, Math.min(40, Math.ceil(segLen / segSampleStep)));
+          for (let s = 0; s <= steps; s++) {
+            const frac = s / steps;
+            linkGrid.insert(a.x + (b.x - a.x) * frac, a.y + (b.y - a.y) * frac, l);
+          }
         }
-      }
-    });
+      });
+    }
+    rebuildMatchGrids(textSearchRadius);
 
     // 6. Match Node Blocks (RESERVOIR, OHT, TRIANGLE, MH, 3D Z) & FLOWARROW blocks
     const spotPoints = []; // { x, y, z } for IDW interpolation
@@ -1365,16 +1372,79 @@
       }
     }
 
+    // 7-PRE. Adaptive Text Search Radius (derives scale-aware radius from actual junction-label-to-node spacing when not overridden!)
+    if (userTextSearchRadius === null && activeNodes.length > 0 && links.length > 0) {
+      const lenSampleStep = Math.max(1, Math.floor(links.length / 800));
+      const sampleLens = [];
+      for (let i = 0; i < links.length; i += lenSampleStep) {
+        if (links[i].geomLength > 0.1) sampleLens.push(links[i].geomLength);
+      }
+      sampleLens.sort((a, b) => a - b);
+      const medLinkLen = sampleLens.length > 0 ? sampleLens[Math.floor(sampleLens.length * 0.5)] : 30;
+      const probeR = Math.max(60, Math.min(250, medLinkLen * 2.0));
+
+      let adaptiveR = textSearchRadius;
+      if (nodeAnchors.length >= 3) {
+        const probeGrid = new SpatialGrid(Math.max(probeR * 0.5, 20));
+        for (let i = 0; i < activeNodes.length; i++) probeGrid.insert(activeNodes[i].x, activeNodes[i].y, activeNodes[i]);
+        const ancStep = Math.max(1, Math.floor(nodeAnchors.length / 300));
+        const anchorDists = [];
+        for (let i = 0; i < nodeAnchors.length; i += ancStep) {
+          const h = probeGrid.nearest(nodeAnchors[i].x, nodeAnchors[i].y, probeR);
+          if (h) anchorDists.push(h.dist);
+        }
+        if (anchorDists.length >= 3) {
+          anchorDists.sort((a, b) => a - b);
+          const dMed = anchorDists[Math.floor(anchorDists.length * 0.5)];
+          if (Number.isFinite(dMed) && dMed > 0) {
+            adaptiveR = Math.max(12, Math.min(80, Number((dMed * 3.0).toFixed(2))));
+          }
+        }
+      } else if (medLinkLen > 45) {
+        adaptiveR = Math.max(12, Math.min(48, Number((medLinkLen * 0.35).toFixed(2))));
+      }
+      if (adaptiveR > textSearchRadius) {
+        textSearchRadius = adaptiveR;
+        rebuildMatchGrids(textSearchRadius);
+      }
+    }
+
+    const stackScale = Math.max(0.75, Math.min(3.5, textSearchRadius / 12));
+
     // 7A. Bundle Node Text Stacks (MH/JN anchor + stacked GL, IL, Depth on same layer)
-    const nodeAttrGrid = new SpatialGrid(6);
+    //     + Globally Sorted One-to-One Matching (increasing distance so each label maps to at most one node and never drops on overwrite!)
+    const nodeAttrGrid = new SpatialGrid(Math.max(6 * stackScale, 6));
     for (let i = 0; i < nodeAttrs.length; i++) nodeAttrGrid.insert(nodeAttrs[i].x, nodeAttrs[i].y, nodeAttrs[i]);
 
+    // Deduplicate identical overlapping node anchors (e.g. PDF double-stroke bold text at same spot)
+    const uniqueNodeAnchors = [];
+    const seenNodeAncMap = new Map();
     for (let i = 0; i < nodeAnchors.length; i++) {
       const anc = nodeAnchors[i];
-      const bundle = { label: anc.label, nodeType: anc.nodeType, gl: null, il: null, depth: null };
-      const cands = nodeAttrGrid.queryRadius(anc.x, anc.y, 11);
+      const dupList = seenNodeAncMap.get(anc.label);
+      let isDup = false;
+      if (dupList) {
+        for (let k = 0; k < dupList.length; k++) {
+          if (Math.hypot(dupList[k].x - anc.x, dupList[k].y - anc.y) <= Math.max(2.0, snapTol * 2)) {
+            isDup = true;
+            break;
+          }
+        }
+      }
+      if (!isDup) {
+        uniqueNodeAnchors.push(anc);
+        if (!dupList) seenNodeAncMap.set(anc.label, [anc]);
+        else dupList.push(anc);
+      }
+    }
 
-      // Prefer column-aligned stacked texts (same X within 2.5m, below or near anchor)
+    const nodeBundles = [];
+    for (let i = 0; i < uniqueNodeAnchors.length; i++) {
+      const anc = uniqueNodeAnchors[i];
+      const bundle = { x: anc.x, y: anc.y, label: anc.label, nodeType: anc.nodeType, gl: null, il: null, depth: null };
+      const cands = nodeAttrGrid.queryRadius(anc.x, anc.y, 11 * stackScale);
+
+      // Prefer column-aligned stacked texts (same X within 2.5m*stackScale, below or near anchor)
       const pickAttr = (kind) => {
         let best = null, bestScore = Infinity;
         for (let c = 0; c < cands.length; c++) {
@@ -1382,8 +1452,8 @@
           if (it.used || it.kind !== kind || it.layer !== anc.layer) continue;
           const dx = Math.abs(it.x - anc.x);
           const dy = it.y - anc.y; // negative = stacked below anchor (standard CAD!)
-          if (dx > 3.5 && cands[c].dist > 4.5) continue;
-          if (dy > 3.5 || dy < -10.5) continue;
+          if (dx > 3.5 * stackScale && cands[c].dist > 4.5 * stackScale) continue;
+          if (dy > 3.5 * stackScale || dy < -10.5 * stackScale) continue;
           const score = dx * 3.0 + Math.abs(dy);
           if (score < bestScore) { bestScore = score; best = it; }
         }
@@ -1394,20 +1464,48 @@
       bundle.gl = pickAttr('gl');
       bundle.il = pickAttr('il');
       bundle.depth = pickAttr('depth');
+      nodeBundles.push(bundle);
+    }
 
-      const hit = finalNodeGrid.nearest(anc.x, anc.y, textSearchRadius);
-      if (hit) {
-        const nd = hit.item;
-        if (!nd.label || hit.dist < (nd._labelDist ?? Infinity)) {
-          nd.label = bundle.label;
-          nd._labelDist = hit.dist;
-          if (bundle.nodeType && bundle.nodeType !== 'junction') nd.type = bundle.nodeType;
-          if (bundle.gl !== null) { nd.gl = bundle.gl; nd.glSource = 'text'; nd._glDist = hit.dist; }
-          if (bundle.il !== null) { nd.il = bundle.il; nd._ilDist = hit.dist; }
-          if (bundle.depth !== null) { nd.depth = bundle.depth; nd._depthDist = hit.dist; }
-        }
-      } else if (bundle.gl !== null) {
-        spotPoints.push({ x: anc.x, y: anc.y, z: bundle.gl });
+    const nodeMatchPairs = [];
+    for (let i = 0; i < nodeBundles.length; i++) {
+      const b = nodeBundles[i];
+      const hits = finalNodeGrid.queryRadius(b.x, b.y, textSearchRadius);
+      for (let h = 0; h < hits.length; h++) {
+        nodeMatchPairs.push({ dist: hits[h].dist, bundleIdx: i, nd: hits[h].item });
+      }
+    }
+    nodeMatchPairs.sort((a, b) => (a.dist - b.dist) || (a.nd.id < b.nd.id ? -1 : a.nd.id > b.nd.id ? 1 : 0));
+
+    const usedNodeBundles = new Uint8Array(nodeBundles.length);
+    const usedLabeledNodes = new Set();
+    activeNodes.forEach((nd) => {
+      if (nd.label) {
+        nd.cadLabel = nd.cadLabel || nd.label;
+        nd.labelSource = nd.labelSource || 'attrib';
+        usedLabeledNodes.add(nd.id);
+      }
+    });
+
+    for (let i = 0; i < nodeMatchPairs.length; i++) {
+      const p = nodeMatchPairs[i];
+      if (usedNodeBundles[p.bundleIdx] || usedLabeledNodes.has(p.nd.id)) continue;
+      const b = nodeBundles[p.bundleIdx];
+      const nd = p.nd;
+      usedNodeBundles[p.bundleIdx] = 1;
+      usedLabeledNodes.add(nd.id);
+      nd.label = b.label;
+      nd.cadLabel = b.label;
+      nd.labelSource = 'text';
+      nd._labelDist = p.dist;
+      if (b.nodeType && b.nodeType !== 'junction') nd.type = b.nodeType;
+      if (b.gl !== null) { nd.gl = b.gl; nd.glSource = 'text'; nd._glDist = p.dist; }
+      if (b.il !== null) { nd.il = b.il; nd._ilDist = p.dist; }
+      if (b.depth !== null) { nd.depth = b.depth; nd._depthDist = p.dist; }
+    }
+    for (let i = 0; i < nodeBundles.length; i++) {
+      if (!usedNodeBundles[i] && nodeBundles[i].gl !== null) {
+        spotPoints.push({ x: nodeBundles[i].x, y: nodeBundles[i].y, z: nodeBundles[i].gl });
       }
     }
 
@@ -1430,42 +1528,135 @@
       }
     }
 
-    // 7B. Bundle Pipe Text Stacks (CO/P anchor + stacked Length, Dia, Slope) + Length-Aware Pipe Matching
-    const pipeAttrGrid = new SpatialGrid(8);
-    for (let i = 0; i < pipeAttrs.length; i++) pipeAttrGrid.insert(pipeAttrs[i].x, pipeAttrs[i].y, pipeAttrs[i]);
+    // 7B-0. Group Unlabeled Degree-2 Fragment Runs into Whole Junction-to-Junction Pipe Chains
+    //       so split/bent CAD pipes match their written L-..m & P-.. labels as one unit and never miscompute detectedScale!
+    const incByNode = new Map();
+    activeNodes.forEach((n) => incByNode.set(n.id, []));
+    links.forEach((l) => {
+      if (incByNode.has(l.from)) incByNode.get(l.from).push(l);
+      if (incByNode.has(l.to)) incByNode.get(l.to).push(l);
+    });
 
-    function findBestPipeForBundle(bx, by, expectedLen, layerName, preferUnlabeled) {
+    const isChainBreakNode = (nd) => {
+      if (!nd) return true;
+      const inc = incByNode.get(nd.id) || [];
+      if (inc.length !== 2) return true;
+      if (nd.type !== 'junction' || nd.label || nd.gl !== null || nd.il !== null) return true;
+      const a = inc[0], b = inc[1];
+      if (a.layer !== b.layer) return true;
+      if (a.layer === '0' && a.color !== b.color) return true;
+      return false;
+    };
+
+    const chainVisited = new Set();
+    const pipeChains = [];
+    const registerChain = (chainLinks) => {
+      let gLen = 0;
+      for (let i = 0; i < chainLinks.length; i++) gLen += chainLinks[i].geomLength;
+      const chain = {
+        id: pipeChains.length,
+        links: chainLinks,
+        layer: chainLinks[0].layer,
+        geomLength: gLen,
+        label: '',
+        textLength: null,
+        _diaScore: Infinity,
+        _lenScore: Infinity,
+        _slpScore: Infinity
+      };
+      for (let i = 0; i < chainLinks.length; i++) chainLinks[i]._chain = chain;
+      pipeChains.push(chain);
+    };
+
+    const walkFromBreak = (startNodeId, firstLink) => {
+      const seq = [];
+      let curLink = firstLink;
+      let prevNodeId = startNodeId;
+      while (curLink && !chainVisited.has(curLink)) {
+        chainVisited.add(curLink);
+        seq.push(curLink);
+        const nextNodeId = curLink.from === prevNodeId ? curLink.to : curLink.from;
+        const nextNd = nodeById.get(nextNodeId);
+        if (isChainBreakNode(nextNd)) break;
+        const inc = incByNode.get(nextNodeId) || [];
+        const nextLink = inc[0] === curLink ? inc[1] : inc[0];
+        if (!nextLink || chainVisited.has(nextLink)) break;
+        prevNodeId = nextNodeId;
+        curLink = nextLink;
+      }
+      if (seq.length > 0) registerChain(seq);
+    };
+
+    activeNodes.forEach((nd) => {
+      if (!isChainBreakNode(nd)) return;
+      const inc = incByNode.get(nd.id) || [];
+      for (let i = 0; i < inc.length; i++) {
+        if (!chainVisited.has(inc[i])) walkFromBreak(nd.id, inc[i]);
+      }
+    });
+    // Handle any pure closed degree-2 loop without break nodes
+    for (let i = 0; i < links.length; i++) {
+      if (!chainVisited.has(links[i])) walkFromBreak(links[i].from, links[i]);
+    }
+
+    function applyLengthToChain(chain, lenVal) {
+      chain.textLength = lenVal;
+      if (chain.links.length === 1) {
+        chain.links[0].textLength = lenVal;
+        return;
+      }
+      const totalG = Math.max(chain.geomLength, 1e-6);
+      let acc = 0;
+      for (let i = 0; i < chain.links.length; i++) {
+        const lk = chain.links[i];
+        if (i === chain.links.length - 1) {
+          lk.textLength = Math.max(0.05, Number((lenVal - acc).toFixed(2)));
+        } else {
+          const part = Number((lenVal * (lk.geomLength / totalG)).toFixed(2));
+          lk.textLength = Math.max(0.05, part);
+          acc += lk.textLength;
+        }
+      }
+    }
+
+    function scoreChainsNearPoint(bx, by, expectedLen, layerName) {
       const hits = linkGrid.queryRadius(bx, by, textSearchRadius * 2.0);
-      const seenLinks = new Set();
-      let bestL = null;
-      let bestScore = Infinity;
+      const seenChains = new Set();
+      const out = [];
+      const maxDist = textSearchRadius * 1.45;
       for (let h = 0; h < hits.length; h++) {
-        const l = hits[h].item;
-        if (seenLinks.has(l)) continue;
-        seenLinks.add(l);
-        const info = pointToPolylineInfo(bx, by, l.pts);
-        if (info.dist > textSearchRadius * 1.4) continue;
+        const ch = hits[h].item._chain;
+        if (!ch || seenChains.has(ch)) continue;
+        seenChains.add(ch);
+        let minDist = Infinity;
+        for (let k = 0; k < ch.links.length; k++) {
+          const info = pointToPolylineInfo(bx, by, ch.links[k].pts);
+          if (info.dist < minDist) minDist = info.dist;
+        }
+        if (minDist > maxDist) continue;
 
-        let score = info.dist;
-        if (layerName && l.layer === layerName) score -= 0.8;
-        if (preferUnlabeled && l.label) score += 4.5;
-
-        // Length-aware disambiguation: match L-6.5m to the 6.46m pipe instead of a nearby 25.3m pipe!
+        let score = minDist;
+        if (layerName && ch.layer === layerName) score -= 0.8;
+        // Whole-chain length-aware disambiguation: compares L-..m against the FULL junction-to-junction chain length!
         if (expectedLen !== null && expectedLen > 0.1) {
-          const relErr = Math.abs(l.geomLength - expectedLen) / Math.max(expectedLen, 1.0);
+          const relErr = Math.abs(ch.geomLength - expectedLen) / Math.max(expectedLen, 1.0);
           if (relErr <= 0.12) score -= 5.0;
           else if (relErr <= 0.25) score -= 2.0;
           else if (relErr > 0.6) score += 14.0;
         }
-
-        if (score < bestScore) { bestScore = score; bestL = l; }
+        out.push({ chain: ch, dist: minDist, score });
       }
-      return { link: bestL, score: bestScore };
+      return out;
     }
 
+    // 7B-1. Bundle Pipe Text Stacks (CO/P anchor + stacked Length, Dia, Slope) + Globally Sorted 1-to-1 Chain Matching
+    const pipeAttrGrid = new SpatialGrid(Math.max(8 * stackScale, 8));
+    for (let i = 0; i < pipeAttrs.length; i++) pipeAttrGrid.insert(pipeAttrs[i].x, pipeAttrs[i].y, pipeAttrs[i]);
+
+    const pipeBundles = [];
     for (let i = 0; i < pipeAnchors.length; i++) {
       const anc = pipeAnchors[i];
-      const cands = pipeAttrGrid.queryRadius(anc.x, anc.y, 10);
+      const cands = pipeAttrGrid.queryRadius(anc.x, anc.y, 10 * stackScale);
 
       const pickPipeAttr = (kind) => {
         let best = null, bestDist = Infinity;
@@ -1473,7 +1664,7 @@
           const it = cands[c].item;
           if (it.used || it.kind !== kind || it.layer !== anc.layer) continue;
           const dRot = Math.abs(((it.rot - anc.rot + 540) % 360) - 180);
-          if (dRot > 20 && Math.abs(dRot - 180) > 20 && cands[c].dist > 3.5) continue;
+          if (dRot > 20 && Math.abs(dRot - 180) > 20 && cands[c].dist > 3.5 * stackScale) continue;
           if (cands[c].dist < bestDist) { bestDist = cands[c].dist; best = it; }
         }
         if (best) { best.used = true; return best; }
@@ -1483,41 +1674,78 @@
       const lenTok = pickPipeAttr('length');
       const diaTok = pickPipeAttr('dia');
       const slpTok = pickPipeAttr('slope');
+      pipeBundles.push({ x: anc.x, y: anc.y, layer: anc.layer, label: anc.label, lenTok, diaTok, slpTok });
+    }
 
-      const match = findBestPipeForBundle(anc.x, anc.y, lenTok ? lenTok.value : null, anc.layer, true);
-      const bestL = match.link;
-      if (bestL && (!bestL.label || match.score < (bestL._lblD ?? Infinity))) {
-        bestL.label = anc.label;
-        bestL._lblD = match.score;
-        if (diaTok) {
-          bestL.diameter = diaTok.value;
-          if (diaTok.material) bestL.material = diaTok.material;
-          if (diaTok.roughness) bestL.roughness = diaTok.roughness;
-          bestL._diaD = match.score;
+    const pipeMatchPairs = [];
+    for (let i = 0; i < pipeBundles.length; i++) {
+      const b = pipeBundles[i];
+      const cands = scoreChainsNearPoint(b.x, b.y, b.lenTok ? b.lenTok.value : null, b.layer);
+      for (let c = 0; c < cands.length; c++) {
+        pipeMatchPairs.push({ score: cands[c].score, dist: cands[c].dist, bundleIdx: i, chain: cands[c].chain });
+      }
+    }
+    pipeMatchPairs.sort((a, b) => (a.score - b.score) || (a.dist - b.dist) || (a.chain.id - b.chain.id));
+
+    const usedPipeBundles = new Uint8Array(pipeBundles.length);
+    const usedPipeChains = new Set();
+    for (let i = 0; i < pipeMatchPairs.length; i++) {
+      const p = pipeMatchPairs[i];
+      if (usedPipeBundles[p.bundleIdx] || usedPipeChains.has(p.chain.id)) continue;
+      usedPipeBundles[p.bundleIdx] = 1;
+      usedPipeChains.add(p.chain.id);
+      const b = pipeBundles[p.bundleIdx];
+      const ch = p.chain;
+      ch.label = b.label;
+      for (let k = 0; k < ch.links.length; k++) {
+        const lk = ch.links[k];
+        lk.label = b.label;
+        lk.cadLabel = b.label;
+        lk.labelSource = 'text';
+        lk._lblD = p.score;
+        if (b.diaTok) {
+          lk.diameter = b.diaTok.value;
+          if (b.diaTok.material) lk.material = b.diaTok.material;
+          if (b.diaTok.roughness) lk.roughness = b.diaTok.roughness;
+          lk._diaD = p.score;
         }
-        if (lenTok) { bestL.textLength = lenTok.value; bestL._lenD = match.score; }
-        if (slpTok) { bestL.slope = slpTok.value; bestL._slpD = match.score; }
+        if (b.slpTok) { lk.slope = b.slpTok.value; lk._slpD = p.score; }
+      }
+      if (b.diaTok) ch._diaScore = p.score;
+      if (b.slpTok) ch._slpScore = p.score;
+      if (b.lenTok) {
+        applyLengthToChain(ch, b.lenTok.value);
+        ch._lenScore = p.score;
       }
     }
 
-    // Match any remaining unbundled standalone pipe Dia / Length / Slope texts (e.g. Key Plan without CO- labels!)
+    // 7B-2. Match any remaining unbundled standalone pipe Dia / Length / Slope texts against Whole Chains
     for (let i = 0; i < pipeAttrs.length; i++) {
       const it = pipeAttrs[i];
       if (it.used) continue;
-      const match = findBestPipeForBundle(it.x, it.y, it.kind === 'length' ? it.value : null, it.layer, false);
-      const bestL = match.link;
-      if (!bestL) continue;
-      if (it.kind === 'dia' && (bestL.diameter === null || match.score < (bestL._diaD ?? Infinity))) {
-        bestL.diameter = it.value;
-        if (it.material) bestL.material = it.material;
-        if (it.roughness) bestL.roughness = it.roughness;
-        bestL._diaD = match.score;
-      } else if (it.kind === 'length' && (bestL.textLength === null || match.score < (bestL._lenD ?? Infinity))) {
-        bestL.textLength = it.value;
-        bestL._lenD = match.score;
-      } else if (it.kind === 'slope' && (!bestL.slope || match.score < (bestL._slpD ?? Infinity))) {
-        bestL.slope = it.value;
-        bestL._slpD = match.score;
+      const cands = scoreChainsNearPoint(it.x, it.y, it.kind === 'length' ? it.value : null, it.layer);
+      if (cands.length === 0) continue;
+      cands.sort((a, b) => (a.score - b.score) || (a.dist - b.dist));
+      const best = cands[0];
+      const ch = best.chain;
+      if (it.kind === 'dia' && (ch.links[0].diameter === null || best.score < ch._diaScore)) {
+        ch._diaScore = best.score;
+        for (let k = 0; k < ch.links.length; k++) {
+          const lk = ch.links[k];
+          lk.diameter = it.value;
+          if (it.material) lk.material = it.material;
+          if (it.roughness) lk.roughness = it.roughness;
+          lk._diaD = best.score;
+        }
+      } else if (it.kind === 'length' && (ch.textLength === null || best.score < ch._lenScore)) {
+        ch._lenScore = best.score;
+        applyLengthToChain(ch, it.value);
+      } else if (it.kind === 'slope' && (!ch.links[0].slope || best.score < ch._slpScore)) {
+        ch._slpScore = best.score;
+        for (let k = 0; k < ch.links.length; k++) {
+          ch.links[k].slope = it.value;
+          ch.links[k]._slpD = best.score;
+        }
       }
     }
 
@@ -1724,13 +1952,39 @@
     let directZCount = 0;
     let ilRawCount = 0;
     let labelAutoCount = 0;
+    let pipeLabelAutoCount = 0;
     const knownGlValues = [];
 
     const rawTextGlCountPre = activeNodes.reduce((acc, n) => acc + (n.gl !== null ? 1 : 0), 0);
 
-    activeNodes.forEach((nd, idx) => {
+    // Collision-free auto-labeling: collect all real CAD node labels first so auto-generated J-n/T-n/R-n NEVER collide with real labels!
+    const usedNodeLabels = new Set();
+    activeNodes.forEach((nd) => {
+      if (nd.label) {
+        nd.cadLabel = nd.cadLabel || nd.label;
+        nd.labelSource = nd.labelSource || 'text';
+        usedNodeLabels.add(String(nd.label).toUpperCase());
+      }
+    });
+    const nextAutoNodeSeq = { R: 1, T: 1, J: 1 };
+    const allocNodeAutoLabel = (prefix) => {
+      let n = nextAutoNodeSeq[prefix] || 1;
+      let cand = `${prefix}-${n}`;
+      while (usedNodeLabels.has(cand.toUpperCase())) {
+        n++;
+        cand = `${prefix}-${n}`;
+      }
+      nextAutoNodeSeq[prefix] = n + 1;
+      usedNodeLabels.add(cand.toUpperCase());
+      return cand;
+    };
+
+    activeNodes.forEach((nd) => {
       if (!nd.label) {
-        nd.label = nd.type === 'reservoir' ? `R-${idx + 1}` : nd.type === 'tank' ? `T-${idx + 1}` : `J-${idx + 1}`;
+        const pfx = nd.type === 'reservoir' ? 'R' : nd.type === 'tank' ? 'T' : 'J';
+        nd.label = allocNodeAutoLabel(pfx);
+        nd.cadLabel = '';
+        nd.labelSource = 'auto';
         labelAutoCount++;
       }
 
@@ -1803,13 +2057,14 @@
       smartDefaultGl = Number(sz[Math.floor(sz.length / 2)].toFixed(2));
     }
 
-    // Detect consistent non-1:1 PDF/Paper drawing scale from matched pipe length texts (e.g., 1:3.85 PDFIMPORT!)
+    // Detect consistent non-1:1 PDF/Paper drawing scale from WHOLE junction-to-junction chains
+    // (avoids false ~2x scale suggestions caused by dividing full pipe L-..m text by a single split fragment!)
     let detectedScale = null;
     const scaleRatios = [];
-    for (let i = 0; i < links.length; i++) {
-      const l = links[i];
-      if (l.textLength !== null && l.textLength >= 3 && l.geomLength >= 1.5) {
-        const r = l.textLength / l.geomLength;
+    for (let i = 0; i < pipeChains.length; i++) {
+      const ch = pipeChains[i];
+      if (ch.textLength !== null && ch.textLength >= 3 && ch.geomLength >= 1.5) {
+        const r = ch.textLength / ch.geomLength;
         if (r > 0.05 && r < 50) scaleRatios.push(r);
       }
     }
@@ -1827,11 +2082,36 @@
       }
     }
 
-    // Snapshot raw Link observations & finalize lengths
+    // Snapshot raw Link observations & finalize lengths (collision-free auto pipe labels + explicit labelSource/cadLabel!)
+    const usedLinkLabels = new Set();
+    links.forEach((l) => {
+      if (l.label) {
+        l.cadLabel = l.cadLabel || l.label;
+        l.labelSource = l.labelSource || 'text';
+        usedLinkLabels.add(String(l.label).toUpperCase());
+      }
+    });
+    let nextAutoPipeSeq = 1;
+    const allocPipeAutoLabel = () => {
+      let cand = `P-${nextAutoPipeSeq}`;
+      while (usedLinkLabels.has(cand.toUpperCase())) {
+        nextAutoPipeSeq++;
+        cand = `P-${nextAutoPipeSeq}`;
+      }
+      nextAutoPipeSeq++;
+      usedLinkLabels.add(cand.toUpperCase());
+      return cand;
+    };
+
     let diaMatched = 0, lenTextMatched = 0, totalLengthM = 0, slopeMatched = 0, materialMatched = 0;
     const expLenRatio = detectedScale ? detectedScale.ratio : 1.0;
-    links.forEach((l, idx) => {
-      if (!l.label) l.label = `P-${idx + 1}`;
+    links.forEach((l) => {
+      if (!l.label) {
+        l.label = allocPipeAutoLabel();
+        l.cadLabel = '';
+        l.labelSource = 'auto';
+        pipeLabelAutoCount++;
+      }
       l._rawDia = l.diameter;
       if (l._rawDia !== null) diaMatched++;
       if (l.material) materialMatched++;
@@ -1848,7 +2128,7 @@
       }
       totalLengthM += l.length;
 
-      delete l._lblD; delete l._diaD; delete l._lenD; delete l._slpD;
+      delete l._lblD; delete l._diaD; delete l._lenD; delete l._slpD; delete l._chain;
     });
 
     // 9. Connected Components Analysis (BFS)
@@ -1990,6 +2270,8 @@
         slopeMatched,
         lenTextMatched,
         labelAutoCount,
+        pipeLabelAutoCount,
+        effectiveTextSearchRadius: textSearchRadius,
         totalLengthM,
         deadEnds,
         weldedCount,

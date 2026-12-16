@@ -256,7 +256,9 @@
       materialMatched: meta.materialMatched,
       slopeMatched: meta.slopeMatched,
       lenTextMatched: meta.lenTextMatched,
-      labelAutoCount: meta.labelAutoCount
+      labelAutoCount: meta.labelAutoCount,
+      pipeLabelAutoCount: meta.pipeLabelAutoCount || 0,
+      effectiveTextSearchRadius: meta.effectiveTextSearchRadius || 12
     };
 
     // Compute Network Health Score (0-100): connectivity (40) + GL coverage (30) + Dia coverage (20) + Source (10)
@@ -342,7 +344,11 @@
 
   function applyAttribToNode(nd, tag, val) {
     if (/^(mh|node|jn|id|name|label)/i.test(tag)) {
-      if (!nd.label) nd.label = val;
+      if (!nd.label) {
+        nd.label = val;
+        nd.cadLabel = val;
+        nd.labelSource = 'attrib';
+      }
     } else if (/^(gl|el|elev|rl|ground)/i.test(tag)) {
       const f = parseFloat(val);
       if (!Number.isNaN(f)) { nd.gl = f; nd.glSource = 'attrib'; }
@@ -419,6 +425,8 @@
         id: n.id,
         type,
         label: n.label,
+        cadLabel: n.cadLabel || '',
+        labelSource: n.labelSource || 'auto',
         x: Number(mapX(n.x).toFixed(2)),
         y: Number(mapY(n.y).toFixed(2)),
         worldX: Number(n.x.toFixed(3)),
@@ -455,6 +463,8 @@
         id: l.id,
         type: 'pipe',
         label: l.label,
+        cadLabel: l.cadLabel || '',
+        labelSource: l.labelSource || 'auto',
         from: l.from,
         to: l.to,
         length: Number(Math.max(l.length, 0.5).toFixed(2)),

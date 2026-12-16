@@ -1824,7 +1824,112 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(bakeKml40.ok && Math.abs(bakeKml40.centerLat - 25.37) < 0.08, `GeorefAlign bakes KML-only roads cleanly (lat=${bakeKml40.centerLat})`);
   console.log(`  [PASS] Test 40: Dense KML Ocean-Outlier Rejection (-${p40.stats.droppedOutliers}), Smart Clutter/Symbol/Node Stripping (-${p40.stats.droppedTotal}), KML-Only Georef Align & Outlier-Proof fitPoints verified`);
 
-  console.log('\nAll 40 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export & Clean Dense KML Tests PASSED!');
+  // Test 41: Parser Accuracy Hardening (Array-Form CMap, 1-to-1 Junction Labels, Whole-Chain Split Pipe Labels, Collision-Free Auto Labels + labelSource/cadLabel, Whole-Chain detectedScale, Strict PIPE<n> suggestedRole & Adaptive textSearchRadius)
+  const PdfCore41 = require('../src/io/pdf_core.js');
+  // 41A: Array-form bfrange in ToUnicode CMap must NOT corrupt codepoints via rngRe
+  const cmap41 = 'begincodespacerange\n<0000> <FFFF>\nendcodespacerange\nbeginbfrange\n<0001> <000A> [<0030> <0031> <0032> <0033> <0034> <0035> <0036> <0037> <0038> <0039>]\n<0010> <0012> <0041>\nendbfrange';
+  const cm41 = PdfCore41.parseToUnicodeCMap(cmap41);
+  assert.strictEqual(cm41.map.size, 13, `Array-form + range-form CMap must contain exact 13 entries (got ${cm41.map.size})`);
+  assert.strictEqual(cm41.map.get(0x0001), '0', 'CID 0x0001 maps to 0');
+  assert.strictEqual(cm41.map.get(0x000A), '9', 'CID 0x000A maps to 9');
+  assert.strictEqual(cm41.map.get(0x0030), undefined, 'Array-form target hex <0030> must NOT be misparsed as range start');
+  assert.strictEqual(cm41.map.get(0x0010), 'A', 'Normal range-form entry <0010> maps to A');
+  assert.strictEqual(cm41.map.get(0x0012), 'C', 'Normal range-form entry <0012> maps to C');
+
+  // 41B: 1-to-1 Junction Label Matching (no lost labels on contention, no duplicate auto-labels), Whole-Chain Split Pipe Labels & Collision-Free Auto Labels
+  const syn41 = {
+    header: { insunits: 6 },
+    suggestedScale: 1.0,
+    layers: [{ name: 'PIPE110', lines: 3, points: 0, blocks: 0, texts: 4, suggestedRole: 'pipe' }],
+    meta: {},
+    raw: {
+      lines: [
+        { layer: 'PIPE110', color: 3, isClosed: false, pts: [{ x: 0, y: 0, z: 0 }, { x: 50, y: 0, z: 0 }] },
+        { layer: 'PIPE110', color: 3, isClosed: false, pts: [{ x: 50, y: 0, z: 0 }, { x: 100, y: 0, z: 0 }] },
+        { layer: 'PIPE110', color: 3, isClosed: false, pts: [{ x: 100, y: 0, z: 0 }, { x: 106, y: 0, z: 0 }] }
+      ],
+      points: [],
+      texts: [
+        { layer: 'NODE', color: 7, x: 100, y: 1, z: 0, text: 'J-1', height: 2, rotation: 0 },
+        { layer: 'NODE', color: 7, x: 102.5, y: 1, z: 0, text: 'J-99', height: 2, rotation: 0 },
+        { layer: 'PIPE110', color: 3, x: 25, y: 2, z: 0, text: 'P-1', height: 2, rotation: 0 },
+        { layer: 'PIPE110', color: 3, x: 25, y: 0.5, z: 0, text: 'L-100m', height: 2, rotation: 0 }
+      ],
+      blocks: {}
+    }
+  };
+  const b41 = DxfParser.buildNetworkFromDXF(syn41, { pipeLayers: ['PIPE110'] });
+  const n100 = b41.nodes.find((n) => Math.abs(n.x - 100) < 0.1);
+  const n106 = b41.nodes.find((n) => Math.abs(n.x - 106) < 0.1);
+  const n0 = b41.nodes.find((n) => Math.abs(n.x - 0) < 0.1);
+  assert(n100.label === 'J-1' && n100.cadLabel === 'J-1' && n100.labelSource === 'text', 'Closer J-1 wins node at x=100');
+  assert(n106.label === 'J-99' && n106.cadLabel === 'J-99' && n106.labelSource === 'text', 'Contended J-99 cleanly falls through to node at x=106 (not dropped!)');
+  assert(n0.label !== 'J-1' && n0.cadLabel === '' && n0.labelSource === 'auto', `Unlabeled node at x=0 gets collision-free auto label (${n0.label}) & labelSource=auto`);
+  assert.strictEqual(new Set(b41.nodes.map((n) => n.label)).size, b41.nodes.length, 'All node labels are 100% unique (zero real/auto collision)');
+  const chainLinks41 = b41.links.filter((l) => l.cadLabel === 'P-1');
+  assert.strictEqual(chainLinks41.length, 2, 'Both halves of split 100m pipe receive chain label P-1');
+  assert.strictEqual(Number((chainLinks41[0].textLength + chainLinks41[1].textLength).toFixed(2)), 100, 'Split pipe chain distributes L-100m proportionally without double-counting');
+  const stub41 = b41.links.find((l) => l.geomLength < 10);
+  assert(stub41.label !== 'P-1' && stub41.cadLabel === '' && stub41.labelSource === 'auto', 'Unlabeled stub gets collision-free auto pipe label & labelSource=auto');
+  const wl41 = DxfParser.toWaterLiteNetwork(b41);
+  assert(wl41.network.nodes.some((n) => n.cadLabel === 'J-99' && n.labelSource === 'text') && wl41.network.links.some((l) => l.cadLabel === '' && l.labelSource === 'auto'), 'toWaterLiteNetwork preserves cadLabel & labelSource');
+
+  // 41C: Whole-chain detectedScale — 1:1m two-piece pipes must NOT trigger false 2x scale, while real 2x scaled pipes DO!
+  const mkScaleTest = (segLen) => {
+    const ls = [], ts = [];
+    for (let i = 0; i < 20; i++) {
+      const y = i * 40;
+      ls.push({ layer: 'PIPE110', color: 3, isClosed: false, pts: [{ x: 0, y, z: 0 }, { x: segLen, y, z: 0 }] });
+      ls.push({ layer: 'PIPE110', color: 3, isClosed: false, pts: [{ x: segLen, y, z: 0 }, { x: segLen * 2, y, z: 0 }] });
+      ts.push({ layer: 'PIPE110', color: 3, x: segLen * 0.5, y: y + 2, z: 0, text: `P-${i + 1}`, height: 2, rotation: 0 });
+      ts.push({ layer: 'PIPE110', color: 3, x: segLen * 0.5, y: y + 0.5, z: 0, text: 'L-100m', height: 2, rotation: 0 });
+    }
+    return DxfParser.buildNetworkFromDXF({ header: { insunits: 6 }, suggestedScale: 1, layers: [{ name: 'PIPE110', lines: 40, points: 0, blocks: 0, texts: 40, suggestedRole: 'pipe' }], meta: {}, raw: { lines: ls, points: [], texts: ts, blocks: {} } }, { pipeLayers: ['PIPE110'] });
+  };
+  assert.strictEqual(mkScaleTest(50)._rawMeta.detectedScale, null, '1:1m two-piece pipes (50+50m = L-100m) must NOT emit false 2x detectedScale');
+  const sc2x41 = mkScaleTest(25)._rawMeta.detectedScale;
+  assert(sc2x41 && Math.abs(sc2x41.ratio - 2.0) < 0.05, `True 2x scaled split pipes (25+25m = L-100m) still detect ~2.0x scale (got ${sc2x41 && sc2x41.ratio})`);
+
+  // 41D: Strict PDF OCG pipe-layer suggestedRole — excludes layer 0, NODE, LINEPRIMITIVE even with nearby D-/DI- texts
+  const c41 = [
+    '1 0 0 1 0 0 cm',
+    '/OC /oc1 BDC 0 1 0 RG 0 0 m 50 0 l S 50 0 m 100 0 l S EMC',
+    '/OC /oc2 BDC 0 0 1 RG 0 50 m 50 50 l S 50 50 m 100 50 l S EMC',
+    '0 0 0 RG 0 3 m 40 3 l S 50 3 m 90 3 l S',
+    '/OC /oc3 BDC 0 0 0 RG 10 2 m 20 2 l S 60 2 m 70 2 l S EMC',
+    '/OC /oc4 BDC 0 0 0 RG 10 52 m 20 52 l S 60 52 m 70 52 l S EMC',
+    '/F1 8 Tf',
+    'BT 15 2.5 Td (D-110mm) Tj ET BT 65 2.5 Td (D-110mm) Tj ET',
+    'BT 15 52.5 Td (DI-200) Tj ET BT 65 52.5 Td (DI-200) Tj ET'
+  ].join('\n');
+  const pdf41 = buildSyntheticPdf([
+    { id: 1, body: '<< /Type /Catalog /Pages 2 0 R >>' },
+    { id: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+    { id: 3, body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Properties << /oc1 5 0 R /oc2 6 0 R /oc3 7 0 R /oc4 8 0 R >> /Font << /F1 9 0 R >> >> >>' },
+    { id: 4, dict: '/Filter /FlateDecode', stream: zlib.deflateSync(Buffer.from(c41, 'latin1')) },
+    { id: 5, body: '<< /Type /OCG /Name (PIPE99) >>' },
+    { id: 6, body: '<< /Type /OCG /Name (PIPE200) >>' },
+    { id: 7, body: '<< /Type /OCG /Name (NODE) >>' },
+    { id: 8, body: '<< /Type /OCG /Name (LINEPRIMITIVE) >>' },
+    { id: 9, body: '<< /Type /Font /Subtype /Type1 /Encoding /WinAnsiEncoding >>' }
+  ]);
+  const p41 = await PdfParser.parsePDF(pdf41);
+  const pipeRoles41 = p41.layers.filter((l) => l.suggestedRole === 'pipe').map((l) => l.name).sort();
+  assert.strictEqual(pipeRoles41.join(','), 'PIPE200,PIPE99', `Only PIPE99/PIPE200 auto-selected as pipe; 0/NODE/LINEPRIMITIVE excluded (got ${pipeRoles41.join(',')})`);
+
+  // 41E: Adaptive textSearchRadius matches 10/10 junction labels at ~16.4m offset on 2x scale drawing
+  const l41s = [], t41s = [];
+  for (let i = 0; i < 10; i++) {
+    const x = i * 100;
+    l41s.push({ layer: 'PIPE110', color: 3, isClosed: false, pts: [{ x, y: 0, z: 0 }, { x: x + 100, y: 0, z: 0 }] });
+    t41s.push({ layer: 'NODE', color: 7, x: x + 10, y: 13, z: 0, text: `J-${i + 1}`, height: 4, rotation: 0 });
+  }
+  const b41s = DxfParser.buildNetworkFromDXF({ header: { insunits: 6 }, suggestedScale: 1, layers: [{ name: 'PIPE110', lines: 10, points: 0, blocks: 0, texts: 0, suggestedRole: 'pipe' }], meta: {}, raw: { lines: l41s, points: [], texts: t41s, blocks: {} } }, { pipeLayers: ['PIPE110'] });
+  const matched41s = b41s.nodes.filter((n) => n.labelSource === 'text').length;
+  assert.strictEqual(matched41s, 10, `Adaptive textSearchRadius must match all 10 junction labels at 16.4m offset (got ${matched41s}, effR=${b41s._rawMeta.effectiveTextSearchRadius})`);
+  console.log(`  [PASS] Test 41: Parser Hardening (Array-CMap 13/13, 1-to-1 Junction Labels, Whole-Chain Split Pipes, Collision-Free Auto Labels + labelSource, Whole-Chain Scale, Strict PIPE<n> Roles & Adaptive Radius=${b41s._rawMeta.effectiveTextSearchRadius}m)`);
+
+  console.log('\nAll 41 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML & Parser Accuracy Hardening Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -688,7 +688,7 @@
     while ((m = bfRangeRe.exec(cmapText)) !== null) {
       const body = m[1];
       // Array form: <start> <end> [<u1> <u2> ...]
-      const arrRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]+)\]/g;
+      const arrRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*\[([^\]]*)\]/g;
       let am;
       while ((am = arrRe.exec(body)) !== null) {
         const s = parseInt(am[1], 16), e = parseInt(am[2], 16);
@@ -698,11 +698,14 @@
         }
       }
       // Range form: <start> <end> <destStart>
+      // Strip array-form entries first so hex codes inside [...] are never misread as ranges!
+      const rngBody = body.replace(/<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\s*\[[^\]]*\]/g, ' ');
       const rngRe = /<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g;
       let rm;
-      while ((rm = rngRe.exec(body)) !== null) {
+      while ((rm = rngRe.exec(rngBody)) !== null) {
         const s = parseInt(rm[1], 16), e = parseInt(rm[2], 16);
         const base = parseInt(rm[3], 16);
+        if (e < s) continue;
         const limit = Math.min(e - s, 512);
         for (let k = 0; k <= limit; k++) {
           map.set(s + k, String.fromCharCode(base + k));

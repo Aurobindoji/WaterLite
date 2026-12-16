@@ -1087,20 +1087,45 @@
 
     // OCG Layered PDF Trunk-Main Rescue: if a visible non-clutter OCG line layer has explicit DI-200 / HD-160
     // diameter labels sitting right on its long segments (<= 8m), auto-select it as 'pipe' even with unusual CAD layer names!
+    // STRICTLY exclude layer '0' (when named pipe layers exist), node/level layers, LINEPRIMITIVE, text/clutter layers,
+    // and massive low-purity background layers (e.g., 11k background lines getting 3 stray votes).
+    const inferDiaFn = DxfRef && DxfRef.inferDiaFromLayerName ? DxfRef.inferDiaFromLayerName : null;
+    const namedPipeLayers = layers.filter((l) => !l.isOff && l.suggestedRole === 'pipe' && l.name !== '0');
+    const sizedPipeLayers = namedPipeLayers.filter((l) => l.lines > 0 && (inferDiaFn ? inferDiaFn(l.name) !== null : /(?:pipe|di|hd|hdpe|ci|pvc|dn|dia)[_\s-]?\d{2,4}/i.test(l.name)));
+    if (sizedPipeLayers.length >= 2) {
+      // When explicit diameter-coded pipe layers (PIPE99, PIPE126, PIPE200...) exist, demote generic draft/legend layers!
+      layers.forEach((l) => {
+        if (l.suggestedRole !== 'pipe') return;
+        const isSized = inferDiaFn ? inferDiaFn(l.name) !== null : /(?:pipe|di|hd|hdpe|ci|pvc|dn|dia)[_\s-]?\d{2,4}/i.test(l.name);
+        if (!isSized && !/^pipes?$/i.test(l.name) && (/propos|pipe\s*line|center\s*line/i.test(l.name) || l.name === '0')) {
+          l.suggestedRole = 'ignore';
+        }
+      });
+    }
+
     if (!isLayerlessPdf && lines.length > 0 && texts.length > 0) {
       const diaRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b/i;
       const diaTxts = texts.filter((t) => diaRe.test((t.text || '').trim()));
-      const ignoreOcgRe = /(house ?hold|titleblock|title|legend|freme|frame|building|temple|mosque|church|school|tree|transfermar|transformer|north|cart ?track|drain|pond|canal|park|furniture|railway|border|boundary|hatch|bitumen|kachha|concrete|brick|road|sub ?division|tank ?site)|^(?:cc|bt|er|eerr|boe|ilr|ep|br|hp|zone|tbm|well|text|c)$/i;
-      const candLayerSet = new Set(layers.filter((l) => !l.isOff && l.lines > 0 && !ignoreOcgRe.test(l.name)).map((l) => l.name));
+      const ignoreOcgRe = /(house ?hold|titleblock|title|legend|legends|freme|frame|building|temple|mosque|church|school|tree|transfermar|transformer|north|cart ?track|drain|pond|canal|park|furniture|railway|border|boundary|boundry|hatch|bitumen|kachha|concrete|brick|road|sub ?division|tank ?site|zoningplan|newroads)|^(?:0|defpoints|cc|bt|er|eerr|boe|ilr|ep|ep&dp|br|hp|h\.p\.|zone|tbm|well|text|text123|shx_text|water-text|c|lineprimitive|akcon|sp|node|node_name|nodes|junction|jn|mh|manhole|elsr|oht|tank|reservoir|chamber|new tank|pipe_length|pipe_dia|pipe_name|line_length|sewer-no|water-dia|sv|av|box|dim|sheet|polygon|culvert|electric)$/i;
+      const hasExplicitPipeLayers = layers.some((l) => !l.isOff && l.suggestedRole === 'pipe' && l.name !== '0');
+      const candLayerSet = new Set(
+        layers
+          .filter((l) => !l.isOff && l.lines > 0 && l.suggestedRole !== 'node' && l.suggestedRole !== 'level'
+            && !(hasExplicitPipeLayers && l.name === '0')
+            && !ignoreOcgRe.test(l.name))
+          .map((l) => l.name)
+      );
       if (diaTxts.length >= 2 && candLayerSet.size > 0) {
         const cSz = 25;
         const oGrid = new Map();
+        const longCountByOcg = new Map();
         for (let i = 0; i < lines.length; i++) {
           const ln = lines[i], pts = ln.pts;
           if (!pts || pts.length < 2 || !candLayerSet.has(ln.layer)) continue;
           let pLen = 0;
           for (let k = 0; k < pts.length - 1; k++) pLen += Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y);
           if (pLen < 1.0) continue;
+          longCountByOcg.set(ln.layer, (longCountByOcg.get(ln.layer) || 0) + 1);
           for (let k = 0; k < pts.length - 1; k++) {
             const ax = pts[k].x, ay = pts[k].y, bx = pts[k + 1].x, by = pts[k + 1].y;
             const stp = Math.max(1, Math.min(20, Math.ceil(Math.hypot(bx - ax, by - ay) / cSz)));
@@ -1140,9 +1165,13 @@
           }
         }
         layers.forEach((l) => {
-          if (l.suggestedRole === 'pipe' || l.isOff) return;
+          if (l.suggestedRole !== 'ignore' || l.isOff || !candLayerSet.has(l.name)) return;
           const v = oVotes.get(l.name) || 0;
-          if (v >= 2 && (oDist.get(l.name) / v) <= 7.5) l.suggestedRole = 'pipe';
+          const lCnt = longCountByOcg.get(l.name) || 0;
+          const purity = lCnt > 0 ? v / lCnt : 0;
+          // Require both close proximity AND meaningful purity (>=3%, or >=5% when sized PIPE<n> layers already exist)
+          const minPurity = sizedPipeLayers.length >= 2 ? 0.08 : 0.03;
+          if (v >= 2 && (oDist.get(l.name) / v) <= 7.5 && purity >= minPurity) l.suggestedRole = 'pipe';
         });
       }
     }
