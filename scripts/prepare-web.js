@@ -27,4 +27,4 @@ fs.copyFileSync(path.join(root, 'index.html'), path.join(outDir, 'index.html'));
 copyRecursive(path.join(root, 'styles'), path.join(outDir, 'styles'));
 copyRecursive(path.join(root, 'src'), path.join(outDir, 'src'));
 
-console.log('Staged WaterLite v3.2 (index.html + styles/ + src/) into web-dist/');
+console.log('Staged WaterLite v3.2.1 (index.html + styles/ + src/) into web-dist/');

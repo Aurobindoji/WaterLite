@@ -1,4 +1,4 @@
-# WaterLite v3.2 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.2.1 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -6,8 +6,8 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Download & Run (Windows)
 
-- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.2.0.exe` (`~1.6 MB`)
-- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.2.0.exe` (`~3.5 MB`)
+- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.2.1.exe` (`~1.6 MB`)
+- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.2.1.exe` (`~3.5 MB`)
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
 
 ---

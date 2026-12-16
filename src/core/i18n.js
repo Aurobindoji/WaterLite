@@ -12,7 +12,7 @@
 
   const DICT = {
     hi: {
-      appTitle: 'WaterLite v3.2',
+      appTitle: 'WaterLite v3.2.1',
       appSub: 'पेयजल व सीवर इंजीनियरिंग स्टूडियो',
       modWater: 'पेयजल (Water)',
       modSewer: 'सीवर (Sewer)',
@@ -210,7 +210,7 @@
       dxfRescueActiveHint: "गैप/द्वीप जुड़ाव, ब्लॉक एक्सप्लोड, बॉक्स फ़िल्टर व फ्रैगमेंट मर्ज सक्रिय"
     },
     en: {
-      appTitle: 'WaterLite v3.2',
+      appTitle: 'WaterLite v3.2.1',
       appSub: 'Water & Sewer Engineering Studio',
       modWater: 'Water Supply',
       modSewer: 'Gravity Sewer',
