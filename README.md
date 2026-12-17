@@ -1,4 +1,4 @@
-# WaterLite v3.2.1 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.2.2 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -6,8 +6,9 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Download & Run (Windows)
 
-- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.2.1.exe` (`~1.6 MB`)
-- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.2.1.exe` (`~3.5 MB`)
+- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.2.2.exe` (`~1.6 MB`)
+- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.2.2.exe` (`~3.5 MB`)
+- **1-Click In-App Updater:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and downloads/launches Setup or Portable updates automatically.
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
 
 ---
@@ -17,7 +18,7 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 ### 1. Smart CAD / PDF Import & Interactive Network Editing
 - **AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered, layerless, and pasted macro-block (`A$C...`) AutoCAD drawings with automatic sub-drawing explosion, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
 - **KML / KMZ Layer Panel:** Imports multi-folder KML/KMZ files with a collapsible on-canvas folder checklist to toggle individual GIS layers live at 60 FPS.
-- **Live Original PDF/DXF Reference Window:** Real-time floating Picture-in-Picture reference viewer synced with your cursor, selection, and lasso boundary.
+- **Live Original PDF/DXF Reference Window:** Real-time floating Picture-in-Picture reference viewer rendering PDFs on crisp white paper (fills, dashes, circles, rotated visible text) and DXFs on dark CAD model space, synced 1:1 with your cursor, selection, and lasso boundary.
 - **Topology QA, Auto-Repair & Mid-Node Cleanup:**
   - Animated close-up **Issue Pinpoint** on every QA alert with hover diagnosis (**What is wrong?**) and actionable **Suggested Fix**.
   - **1-Click `Clean Mid-Nodes`** beside `Renumber` to prune redundant intermediate (degree-2) junctions along pipes while preserving exact bend geometry, total pipe length, diameter transitions, and nodal demands (full Undo/Redo).

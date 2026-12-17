@@ -12,7 +12,7 @@
 
   const DICT = {
     hi: {
-      appTitle: 'WaterLite v3.2.1',
+      appTitle: 'WaterLite v3.2.2',
       appSub: 'पेयजल व सीवर इंजीनियरिंग स्टूडियो',
       modWater: 'पेयजल (Water)',
       modSewer: 'सीवर (Sewer)',
@@ -21,6 +21,7 @@
       btnHelp: 'मदद',
       btnCpheeo: 'CPHEEO मानक',
       btnTour: 'गाइड टूर',
+      btnUpdate: 'अपडेट',
       btnTheme: 'थीम',
       btnLang: 'English',
       viewLayout: 'लेआउट',
@@ -73,6 +74,7 @@
       miOpenCpheeo: '📘 CPHEEO मानक संदर्भ',
       miOpenTour: '▶ इंटरैक्टिव टूर',
       miToggleLang: '🌐 भाषा बदलें (हिन्दी ↔ English)',
+      miCheckUpdate: '🔄 अपडेट जाँचें…',
 
       // Splash screen
       spTagline: '100% ऑफ़लाइन • 50,000-नोड स्पार्स इंजन • TAURI v2 (3 MB)',
@@ -210,7 +212,7 @@
       dxfRescueActiveHint: "गैप/द्वीप जुड़ाव, ब्लॉक एक्सप्लोड, बॉक्स फ़िल्टर व फ्रैगमेंट मर्ज सक्रिय"
     },
     en: {
-      appTitle: 'WaterLite v3.2.1',
+      appTitle: 'WaterLite v3.2.2',
       appSub: 'Water & Sewer Engineering Studio',
       modWater: 'Water Supply',
       modSewer: 'Gravity Sewer',
@@ -219,6 +221,7 @@
       btnHelp: 'Help',
       btnCpheeo: 'CPHEEO Guide',
       btnTour: 'Tour',
+      btnUpdate: 'Update',
       btnTheme: 'Theme',
       btnLang: 'हिन्दी',
       viewLayout: 'Layout',
@@ -270,6 +273,7 @@
       miOpenCpheeo: '📘 CPHEEO Standards Reference',
       miOpenTour: '▶ Interactive Guided Tour',
       miToggleLang: '🌐 Switch Language (हिन्दी ↔ English)',
+      miCheckUpdate: '🔄 Check for Updates…',
 
       // Splash screen
       spTagline: '100% OFFLINE • 50,000-NODE SPARSE ENGINE • TAURI v2 (3 MB)',

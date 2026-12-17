@@ -118,6 +118,8 @@
     const points = [];
     const texts = [];
     const placedImages = [];
+    const visualFills = [];
+    const visualCircles = [];
     const ribbonSeen = new Set();
 
     // Shared graphics state across all content streams of this page!
@@ -125,7 +127,13 @@
       ctm: [1, 0, 0, 1, 0, 0],
       strokeRgb: [0, 0, 0],
       fillRgb: [0, 0, 0],
+      fillAlpha: 1,
+      strokeAlpha: 1,
       lineWidth: 1,
+      dash: null,
+      dashPhase: 0,
+      lineCap: 1,
+      lineJoin: 1,
       fontKey: '',
       fontSize: 10,
       textLeading: 0,
@@ -136,7 +144,13 @@
       ctm: s.ctm.slice(),
       strokeRgb: s.strokeRgb.slice(),
       fillRgb: s.fillRgb.slice(),
+      fillAlpha: s.fillAlpha,
+      strokeAlpha: s.strokeAlpha,
       lineWidth: s.lineWidth,
+      dash: Array.isArray(s.dash) ? s.dash.slice() : null,
+      dashPhase: s.dashPhase,
+      lineCap: s.lineCap,
+      lineJoin: s.lineJoin,
       fontKey: s.fontKey,
       fontSize: s.fontSize,
       textLeading: s.textLeading,
@@ -150,6 +164,7 @@
       if (depth > 6 || !streamText) return;
       const res = doc.resolve(resources) || {};
       const props = doc.resolve(res.Properties) || {};
+      const extGState = doc.resolve(res.ExtGState) || {};
       const xobjs = doc.resolve(res.XObject) || {};
       const fontDict = doc.resolve(res.Font) || {};
       const fontDecoders = await buildFontDecoders(doc, fontDict);
@@ -181,13 +196,44 @@
       let textLineMat = [1, 0, 0, 1, 0, 0];
       let curLayer = () => (gs.ocStack.length > 0 ? gs.ocStack[gs.ocStack.length - 1] : '0');
 
-      const flushPath = (doStroke, doFill) => {
+      const flushPath = (doStroke, doFill, isEvenOdd) => {
         if (subpaths.length === 0) return;
         const layer = curLayer();
+        const strokeRgbHex = rgbToHex(gs.strokeRgb[0], gs.strokeRgb[1], gs.strokeRgb[2]);
+        const fillRgbHex = rgbToHex(gs.fillRgb[0], gs.fillRgb[1], gs.fillRgb[2]);
         const rgb = doStroke ? gs.strokeRgb : gs.fillRgb;
         const aci = rgbToAci(rgb[0], rgb[1], rgb[2]);
-        const rgbHex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+        const rgbHex = doStroke ? strokeRgbHex : fillRgbHex;
         const lwBucket = Math.round(Math.max(0, gs.lineWidth || 0));
+        const ctmScale = (Math.hypot(gs.ctm[0], gs.ctm[1]) + Math.hypot(gs.ctm[2], gs.ctm[3])) * 0.5;
+        const lwPt = gs.lineWidth > 0 ? Math.max(0.08, gs.lineWidth * ctmScale) : 0.35;
+        const dashPt = Array.isArray(gs.dash) && gs.dash.length > 0
+          ? gs.dash.map((v) => Math.max(0.2, (Number(v) || 0) * ctmScale))
+          : null;
+
+        let extractedRibbons = null;
+        if (doFill) {
+          extractedRibbons = tryExtractRibbonCenterline(subpaths);
+          const ptsList = [];
+          for (let i = 0; i < subpaths.length; i++) {
+            const sp = subpaths[i];
+            if (!sp || !sp.pts || sp.pts.length < 3) continue;
+            ptsList.push(sp.pts.map((p) => ({ x: p.x, y: p.y })));
+          }
+          if (ptsList.length > 0) {
+            visualFills.push({
+              layer,
+              ptsList,
+              fillHex: fillRgbHex,
+              alpha: gs.fillAlpha,
+              fillRule: isEvenOdd ? 'evenodd' : 'nonzero',
+              strokeHex: doStroke ? strokeRgbHex : null,
+              lwPt: doStroke ? lwPt : 0,
+              strokeAlpha: gs.strokeAlpha,
+              isRibbonFill: Boolean(extractedRibbons && extractedRibbons.length > 0)
+            });
+          }
+        }
 
         if (doStroke) {
           for (let i = 0; i < subpaths.length; i++) {
@@ -210,12 +256,23 @@
             const isClosedLoop = sp.closed || Math.hypot(firstPt.x - lastPt.x, firstPt.y - lastPt.y) <= Math.max(0.5, Math.min(bw, bh) * 0.15);
             const isSmallCircle = sp.hasCurve && isClosedLoop && bw > 0.1 && bw < 16 && bh > 0.1 && bh < 16 && Math.abs(bw - bh) < Math.max(bw, bh) * 0.3;
             if (isSmallCircle) {
+              const cxC = (minX + maxX) * 0.5;
+              const cyC = (minY + maxY) * 0.5;
               points.push({
-                x: (minX + maxX) * 0.5,
-                y: (minY + maxY) * 0.5,
+                x: cxC,
+                y: cyC,
                 z: 0,
                 layer,
                 block: /elsr|oht|tank|res/i.test(layer) ? 'ELSR' : 'CIRCLE_NODE'
+              });
+              visualCircles.push({
+                layer,
+                x: cxC,
+                y: cyC,
+                r: (bw + bh) * 0.25,
+                rgbHex: strokeRgbHex,
+                lwPt,
+                alpha: gs.strokeAlpha
               });
               continue;
             }
@@ -226,11 +283,23 @@
                 pts.push({ x: first.x, y: first.y, z: 0 });
               }
             }
-            lines.push({ layer, color: aci, rgbHex, rgb: [rgb[0], rgb[1], rgb[2]], lw: lwBucket, pts });
+            lines.push({
+              layer,
+              color: aci,
+              rgbHex: strokeRgbHex,
+              rgb: [gs.strokeRgb[0], gs.strokeRgb[1], gs.strokeRgb[2]],
+              lw: lwBucket,
+              lwPt,
+              dashPt,
+              alpha: gs.strokeAlpha,
+              lineCap: gs.lineCap,
+              lineJoin: gs.lineJoin,
+              pts
+            });
           }
         } else if (doFill) {
           // Recover AutoCAD wide-polyline thin filled ribbons into clean single centerlines
-          const ribbons = tryExtractRibbonCenterline(subpaths);
+          const ribbons = extractedRibbons;
           if (ribbons) {
             for (let i = 0; i < ribbons.length; i++) {
               const rPts = ribbons[i];
@@ -240,7 +309,17 @@
               const key = layer + '|' + (k1 < k2 ? `${k1}_${k2}` : `${k2}_${k1}`);
               if (!ribbonSeen.has(key)) {
                 ribbonSeen.add(key);
-                lines.push({ layer, color: aci, rgbHex, rgb: [rgb[0], rgb[1], rgb[2]], lw: Math.max(1, lwBucket), isRibbon: true, pts: rPts });
+                lines.push({
+                  layer,
+                  color: aci,
+                  rgbHex,
+                  rgb: [rgb[0], rgb[1], rgb[2]],
+                  lw: Math.max(1, lwBucket),
+                  lwPt,
+                  alpha: gs.fillAlpha,
+                  isRibbon: true,
+                  pts: rPts
+                });
               }
             }
           }
@@ -257,8 +336,20 @@
         txt = txt.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').trim();
         if (!txt) return;
         const m = mulMat(gs.ctm, textMat);
-        const pt = { x: m[4], y: m[5] };
-        texts.push({ x: pt.x, y: pt.y, z: 0, text: txt, layer: curLayer() });
+        texts.push({
+          x: m[4],
+          y: m[5],
+          z: 0,
+          text: txt,
+          layer: curLayer(),
+          fontSize: Math.abs(gs.fontSize || 10),
+          renderMode: gs.textRenderMode || 0,
+          rgbHex: rgbToHex(gs.fillRgb[0], gs.fillRgb[1], gs.fillRgb[2]),
+          strokeHex: rgbToHex(gs.strokeRgb[0], gs.strokeRgb[1], gs.strokeRgb[2]),
+          alpha: gs.fillAlpha,
+          _pX: { x: m[0] + m[4], y: m[1] + m[5] },
+          _pY: { x: m[2] + m[4], y: m[3] + m[5] }
+        });
       };
 
       for (let i = 0; i < tokens.length; i++) {
@@ -288,6 +379,32 @@
               gs.lineWidth = Number.isFinite(lwVal) ? lwVal : 0;
             }
             break;
+          case 'J':
+            if (args.length >= 1) gs.lineCap = Number(args[args.length - 1]) || 0;
+            break;
+          case 'j':
+            if (args.length >= 1) gs.lineJoin = Number(args[args.length - 1]) || 0;
+            break;
+          case 'd':
+            if (args.length >= 2 && Array.isArray(args[args.length - 2])) {
+              const arr = args[args.length - 2].map(Number).filter((v) => Number.isFinite(v) && v >= 0);
+              gs.dash = arr.length > 0 ? arr : null;
+              gs.dashPhase = Number(args[args.length - 1]) || 0;
+            }
+            break;
+          case 'gs':
+            if (args.length >= 1) {
+              const gKey = String(args[args.length - 1]).replace(/^\//, '');
+              const gObj = doc.resolve(extGState[gKey]);
+              if (gObj && typeof gObj === 'object') {
+                if (gObj.ca != null && Number.isFinite(Number(gObj.ca))) gs.fillAlpha = Math.max(0, Math.min(1, Number(gObj.ca)));
+                if (gObj.CA != null && Number.isFinite(Number(gObj.CA))) gs.strokeAlpha = Math.max(0, Math.min(1, Number(gObj.CA)));
+                if (gObj.LW != null && Number.isFinite(Number(gObj.LW))) gs.lineWidth = Number(gObj.LW);
+                if (gObj.LC != null && Number.isFinite(Number(gObj.LC))) gs.lineCap = Number(gObj.LC);
+                if (gObj.LJ != null && Number.isFinite(Number(gObj.LJ))) gs.lineJoin = Number(gObj.LJ);
+              }
+            }
+            break;
           case 'RG':
             if (args.length >= 3) gs.strokeRgb = args.slice(-3).map(Number);
             break;
@@ -312,6 +429,28 @@
               gs.fillRgb = [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)];
             }
             break;
+          case 'SC':
+          case 'SCN': {
+            const nums = [];
+            for (let k = args.length - 1; k >= 0 && typeof args[k] === 'number'; k--) nums.unshift(args[k]);
+            if (nums.length >= 4) {
+              const [c, m, y, kk] = nums.slice(-4);
+              gs.strokeRgb = [(1 - c) * (1 - kk), (1 - m) * (1 - kk), (1 - y) * (1 - kk)];
+            } else if (nums.length >= 3) gs.strokeRgb = nums.slice(-3);
+            else if (nums.length === 1) gs.strokeRgb = [nums[0], nums[0], nums[0]];
+            break;
+          }
+          case 'sc':
+          case 'scn': {
+            const nums = [];
+            for (let k = args.length - 1; k >= 0 && typeof args[k] === 'number'; k--) nums.unshift(args[k]);
+            if (nums.length >= 4) {
+              const [c, m, y, kk] = nums.slice(-4);
+              gs.fillRgb = [(1 - c) * (1 - kk), (1 - m) * (1 - kk), (1 - y) * (1 - kk)];
+            } else if (nums.length >= 3) gs.fillRgb = nums.slice(-3);
+            else if (nums.length === 1) gs.fillRgb = [nums[0], nums[0], nums[0]];
+            break;
+          }
           case 'BDC': {
             const tag = args.length >= 2 ? String(args[args.length - 2]) : '';
             const prop = args.length >= 1 ? args[args.length - 1] : null;
@@ -410,29 +549,40 @@
 
           // --- Path Painting & Clipping ---
           case 'S':
-            flushPath(true, false);
+            flushPath(true, false, false);
             break;
           case 's':
             if (curSub) curSub.closed = true;
-            flushPath(true, false);
+            flushPath(true, false, false);
             break;
           case 'f':
           case 'F':
+            flushPath(false, true, false);
+            break;
           case 'f*':
-            flushPath(false, true);
+            flushPath(false, true, true);
             break;
           case 'B':
+            flushPath(true, true, false);
+            break;
           case 'B*':
-            flushPath(true, true);
+            flushPath(true, true, true);
             break;
           case 'b':
-          case 'b*':
             if (curSub) curSub.closed = true;
             // For AutoCAD ribbon pairs (`h b`), prefer ribbon extraction over raw triangle strokes!
             if (subpaths.length > 0 && subpaths.every((sp) => sp.closed && sp.pts.length <= 4)) {
-              flushPath(false, true);
+              flushPath(false, true, false);
             } else {
-              flushPath(true, true);
+              flushPath(true, true, false);
+            }
+            break;
+          case 'b*':
+            if (curSub) curSub.closed = true;
+            if (subpaths.length > 0 && subpaths.every((sp) => sp.closed && sp.pts.length <= 4)) {
+              flushPath(false, true, true);
+            } else {
+              flushPath(true, true, true);
             }
             break;
           case 'n':
@@ -526,7 +676,20 @@
               joined = joined.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').trim();
               if (joined) {
                 const m = mulMat(gs.ctm, textMat);
-                texts.push({ x: m[4], y: m[5], z: 0, text: joined, layer: curLayer() });
+                texts.push({
+                  x: m[4],
+                  y: m[5],
+                  z: 0,
+                  text: joined,
+                  layer: curLayer(),
+                  fontSize: Math.abs(gs.fontSize || 10),
+                  renderMode: gs.textRenderMode || 0,
+                  rgbHex: rgbToHex(gs.fillRgb[0], gs.fillRgb[1], gs.fillRgb[2]),
+                  strokeHex: rgbToHex(gs.strokeRgb[0], gs.strokeRgb[1], gs.strokeRgb[2]),
+                  alpha: gs.fillAlpha,
+                  _pX: { x: m[0] + m[4], y: m[1] + m[5] },
+                  _pY: { x: m[2] + m[4], y: m[3] + m[5] }
+                });
               }
             }
             break;
@@ -605,7 +768,8 @@
             y: (Number(rect[1]) + Number(rect[3])) * 0.5,
             z: 0,
             text: cont.trim(),
-            layer: 'SHX_TEXT'
+            layer: 'SHX_TEXT',
+            isAnnot: true
           });
           shxAnnotCount++;
         }
@@ -650,12 +814,35 @@
     }
 
     for (let i = 0; i < lines.length; i++) {
-      const pts = lines[i].pts;
+      const ln = lines[i];
+      const pts = ln.pts;
       for (let j = 0; j < pts.length; j++) {
         const tp = transformPt(pts[j].x, pts[j].y);
         pts[j].x = tp.x;
         pts[j].y = tp.y;
       }
+      if (ln.lwPt != null) ln.lwWorld = ln.lwPt * ptToWorld;
+      if (Array.isArray(ln.dashPt)) ln.dashWorld = ln.dashPt.map((d) => d * ptToWorld);
+    }
+    for (let i = 0; i < visualFills.length; i++) {
+      const vf = visualFills[i];
+      for (let r = 0; r < vf.ptsList.length; r++) {
+        const ring = vf.ptsList[r];
+        for (let j = 0; j < ring.length; j++) {
+          const tp = transformPt(ring[j].x, ring[j].y);
+          ring[j].x = tp.x;
+          ring[j].y = tp.y;
+        }
+      }
+      if (vf.lwPt > 0) vf.lwWorld = vf.lwPt * ptToWorld;
+    }
+    for (let i = 0; i < visualCircles.length; i++) {
+      const vc = visualCircles[i];
+      const tp = transformPt(vc.x, vc.y);
+      vc.x = tp.x;
+      vc.y = tp.y;
+      vc.r = vc.r * ptToWorld;
+      if (vc.lwPt != null) vc.lwWorld = vc.lwPt * ptToWorld;
     }
     for (let i = 0; i < points.length; i++) {
       const tp = transformPt(points[i].x, points[i].y);
@@ -663,21 +850,43 @@
       points[i].y = tp.y;
     }
     for (let i = 0; i < texts.length; i++) {
-      const tp = transformPt(texts[i].x, texts[i].y);
-      texts[i].x = tp.x;
-      texts[i].y = tp.y;
+      const tx = texts[i];
+      const tp = transformPt(tx.x, tx.y);
+      if (tx._pX && tx._pY) {
+        const tpX = transformPt(tx._pX.x, tx._pX.y);
+        const tpY = transformPt(tx._pY.x, tx._pY.y);
+        tx.rotWorld = Math.atan2(tpX.y - tp.y, tpX.x - tp.x);
+        tx.worldH = Math.hypot(tpY.x - tp.x, tpY.y - tp.y) * (tx.fontSize || 10);
+        delete tx._pX;
+        delete tx._pY;
+      }
+      tx.x = tp.x;
+      tx.y = tp.y;
       // Convert explicit OHT / ELSR / CWR / ESR text labels into source markers so WaterLite auto-detects the source!
-      const txt = texts[i].text || '';
+      const txt = tx.text || '';
       if (/^(?:ELSR|OHT|OHSR|ESR|GSR|CWR|OVERHEAD\s*TANK)\b/i.test(txt) && txt.length <= 36 && !/legend|table|summary|proposed\s+work/i.test(txt)) {
         points.push({
           x: tp.x,
           y: tp.y,
           z: 0,
-          layer: texts[i].layer,
+          layer: tx.layer,
           block: 'OHT_SOURCE'
         });
       }
     }
+
+    const mbX0 = Number(mediaBox[0]) || 0, mbY0 = Number(mediaBox[1]) || 0;
+    const mbX1 = Number(mediaBox[2]) || 612, mbY1 = Number(mediaBox[3]) || 792;
+    const mbCorners = [
+      transformPt(mbX0, mbY0), transformPt(mbX1, mbY0),
+      transformPt(mbX1, mbY1), transformPt(mbX0, mbY1)
+    ];
+    const pageBox = {
+      minX: Math.min(mbCorners[0].x, mbCorners[1].x, mbCorners[2].x, mbCorners[3].x),
+      maxX: Math.max(mbCorners[0].x, mbCorners[1].x, mbCorners[2].x, mbCorners[3].x),
+      minY: Math.min(mbCorners[0].y, mbCorners[1].y, mbCorners[2].y, mbCorners[3].y),
+      maxY: Math.max(mbCorners[0].y, mbCorners[1].y, mbCorners[2].y, mbCorners[3].y)
+    };
 
     // Detect vector-only OHT / ELSR tank symbol clusters (e.g. AutoCAD exploded 20-line ELSR blocks with no circles/texts)
     const srcLayerHasPt = new Set(points.map((p) => (p.layer || '').toLowerCase()));
@@ -718,18 +927,19 @@
       });
     }
 
-    // --- Check Scanned / Image-Only PDF Status ---
+    // --- Check Scanned / Image-Only PDF Status + Hybrid Embedded Images ---
     const isScanned = lines.length < 25 && placedImages.length > 0;
     let underlayImage = null;
-    if (isScanned || opts.extractImages) {
-      // Pick the largest placed image on the page for Calibrated Underlay
+    const visualImages = [];
+    if (isScanned || opts.extractImages || placedImages.length > 0) {
       const sortedImgs = placedImages.slice().sort((a, b) => b.area - a.area);
-      for (let i = 0; i < sortedImgs.length; i++) {
+      const maxExtract = (isScanned || opts.extractImages) ? 6 : 6;
+      for (let i = 0; i < sortedImgs.length && visualImages.length < maxExtract; i++) {
         const extracted = await extractImageDataUrl(doc, sortedImgs[i].entry);
         if (extracted) {
           const p0 = transformPt(sortedImgs[i].minX, sortedImgs[i].minY);
           const p1 = transformPt(sortedImgs[i].maxX, sortedImgs[i].maxY);
-          underlayImage = {
+          const imgObj = {
             dataUrl: extracted.dataUrl,
             pixelWidth: extracted.width,
             pixelHeight: extracted.height,
@@ -738,7 +948,9 @@
             minY: Math.min(p0.y, p1.y),
             maxY: Math.max(p0.y, p1.y)
           };
-          break;
+          if (!underlayImage && (isScanned || opts.extractImages)) underlayImage = imgObj;
+          if (!isScanned) visualImages.push(imgObj);
+          if (isScanned && underlayImage && visualImages.length === 0) break;
         }
       }
     }
@@ -1211,7 +1423,19 @@
         paperSpaceSkipped: 0,
         isMessySingleLayer
       },
-      raw: { lines, points, texts, blocks: {} }
+      raw: {
+        lines,
+        points,
+        texts,
+        blocks: {},
+        visual: {
+          fills: visualFills,
+          circles: visualCircles,
+          images: visualImages,
+          pageBox,
+          hasRibbonFills: visualFills.some((f) => f.isRibbonFill)
+        }
+      }
     };
   }
 
@@ -1332,24 +1556,39 @@
     if (!parsed || !parsed.raw) return null;
     const rawLines = parsed.raw.lines || [];
     const rawTexts = parsed.raw.texts || [];
+    const rawPoints = parsed.raw.points || [];
+    const rawBlocks = parsed.raw.blocks || {};
+    const rawVisual = parsed.raw.visual || {};
+    const rawFills = Array.isArray(rawVisual.fills) ? rawVisual.fills : [];
+    const rawCircles = Array.isArray(rawVisual.circles) ? rawVisual.circles : [];
+    const rawImages = Array.isArray(rawVisual.images) ? rawVisual.images : [];
+    const rawPageBox = rawVisual.pageBox || null;
     const unitScale = Number(opts.unitScale) || 1.0;
     const ct = opts.coordTransform;
+    const isPdf = Boolean(parsed.meta && parsed.meta.isPdf);
 
     const DxfRef = root.WaterLiteDXF || (typeof require === 'function' ? require('./dxf_parser.js') : null);
     const aciToHexFn = DxfRef && DxfRef.aciToHex ? DxfRef.aciToHex : null;
+    const aciToDarkHexFn = DxfRef && DxfRef.aciToDarkHex ? DxfRef.aciToDarkHex : null;
     const layerHexMap = new Map();
-    if (Array.isArray(parsed.layers) && aciToHexFn) {
+    const layerDarkHexMap = new Map();
+    const offLayerSet = new Set();
+    if (Array.isArray(parsed.layers)) {
       for (let i = 0; i < parsed.layers.length; i++) {
         const ly = parsed.layers[i];
-        if (ly && ly.name) layerHexMap.set(ly.name, aciToHexFn(ly.layerColor || 7));
+        if (!ly || !ly.name) continue;
+        if (ly.isOff || ly.isFrozen) offLayerSet.add(ly.name);
+        if (aciToHexFn) layerHexMap.set(ly.name, aciToHexFn(ly.layerColor || 7));
+        if (aciToDarkHexFn) layerDarkHexMap.set(ly.name, aciToDarkHexFn(ly.layerColor || 7));
       }
     }
 
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    let mapX, mapY;
+    let mapX, mapY, cScale;
     if (ct && Number.isFinite(ct.minX)) {
       mapX = (wx) => ct.offsetX + (wx - ct.minX) * ct.scale;
       mapY = (wy) => ct.offsetY + (ct.maxY - wy) * ct.scale;
+      cScale = ct.scale * unitScale;
     } else {
       // Standalone underlay (without extracted network): normalize into 0..1600 canvas space
       const xs = [], ys = [];
@@ -1365,22 +1604,42 @@
       const sc = 1600 / span;
       mapX = (wx) => 120 + (wx - bMinX) * sc;
       mapY = (wy) => 120 + (bMaxY - wy) * sc;
+      cScale = sc * unitScale;
     }
 
-    // Clip far title-block noise only if ct is supplied (keep generous 25% margin around network!)
-    const padX = ct ? Math.max(120, (ct.maxX - ct.minX) * 0.25) : Infinity;
-    const padY = ct ? Math.max(120, (ct.maxY - ct.minY) * 0.25) : Infinity;
+    // Generous clipping around ct (and keep full pageBox when PDF has paper frame!)
+    const padX = ct ? Math.max(250, (ct.maxX - ct.minX) * 0.55) : Infinity;
+    const padY = ct ? Math.max(250, (ct.maxY - ct.minY) * 0.55) : Infinity;
+    const inClip = (wx, wy) => {
+      if (!ct) return true;
+      if (isPdf && rawPageBox) {
+        return wx >= rawPageBox.minX * unitScale - 5 && wx <= rawPageBox.maxX * unitScale + 5
+          && wy >= rawPageBox.minY * unitScale - 5 && wy <= rawPageBox.maxY * unitScale + 5;
+      }
+      return wx >= ct.minX - padX && wx <= ct.maxX + padX && wy >= ct.minY - padY && wy <= ct.maxY + padY;
+    };
 
-    const maxLines = 150000;
+    const resolveColors = (hexIn, aciColor, layerName) => {
+      let light = hexIn;
+      if (!light) {
+        if (aciToHexFn && aciColor && aciColor !== 256) light = aciToHexFn(aciColor);
+        else light = layerHexMap.get(layerName) || '#64748b';
+      }
+      let dark = hexIn;
+      if (!isPdf) {
+        if (aciToDarkHexFn && aciColor && aciColor !== 256) dark = aciToDarkHexFn(aciColor);
+        else dark = layerDarkHexMap.get(layerName) || light || '#e2e8f0';
+      }
+      return { light: light || '#64748b', dark: dark || light || '#cbd5e1' };
+    };
+
+    const maxLines = 250000;
     const lineStep = rawLines.length > maxLines ? Math.ceil(rawLines.length / maxLines) : 1;
     const vecLines = [];
     for (let i = 0; i < rawLines.length; i += lineStep) {
       const ln = rawLines[i], pts = ln.pts;
       if (!pts || pts.length < 2) continue;
-      if (ct) {
-        const p0x = pts[0].x * unitScale, p0y = pts[0].y * unitScale;
-        if (p0x < ct.minX - padX || p0x > ct.maxX + padX || p0y < ct.minY - padY || p0y > ct.maxY + padY) continue;
-      }
+      if (ct && !inClip(pts[0].x * unitScale, pts[0].y * unitScale)) continue;
       let lMinX = Infinity, lMaxX = -Infinity, lMinY = Infinity, lMaxY = -Infinity;
       const cPts = new Array(pts.length);
       for (let k = 0; k < pts.length; k++) {
@@ -1392,35 +1651,267 @@
       }
       if (lMinX < minX) minX = lMinX; if (lMaxX > maxX) maxX = lMaxX;
       if (lMinY < minY) minY = lMinY; if (lMaxY > maxY) maxY = lMaxY;
-      let hex = ln.rgbHex;
-      if (!hex) {
-        if (aciToHexFn && ln.color && ln.color !== 256) hex = aciToHexFn(ln.color);
-        else hex = layerHexMap.get(ln.layer) || '#64748b';
-      }
+      const cols = resolveColors(ln.rgbHex, ln.color, ln.layer);
       vecLines.push({
         pts: cPts,
         minX: lMinX, maxX: lMaxX, minY: lMinY, maxY: lMaxY,
-        rgbHex: hex || '#64748b',
-        lw: ln.lw || 0
+        rgbHex: cols.light,
+        darkHex: cols.dark,
+        lw: ln.lw || 0,
+        lwCanvas: ln.lwWorld > 0 ? ln.lwWorld * cScale : 0,
+        dashCanvas: Array.isArray(ln.dashWorld) ? ln.dashWorld.map((d) => d * cScale) : null,
+        alpha: ln.alpha != null ? ln.alpha : 1,
+        lineCap: ln.lineCap != null ? ln.lineCap : 1,
+        lineJoin: ln.lineJoin != null ? ln.lineJoin : 1,
+        isRibbon: Boolean(ln.isRibbon),
+        isOff: offLayerSet.has(ln.layer)
       });
     }
+
+    // Filled Polygons, Ribbons, Hatches & DXF SOLIDs
+    const vecFills = [];
+    for (let i = 0; i < rawFills.length && vecFills.length < 150000; i++) {
+      const f = rawFills[i];
+      if (!f || !Array.isArray(f.ptsList) || f.ptsList.length === 0) continue;
+      const firstPt = f.ptsList[0] && f.ptsList[0][0];
+      if (ct && firstPt && !inClip(firstPt.x * unitScale, firstPt.y * unitScale)) continue;
+      let fMinX = Infinity, fMaxX = -Infinity, fMinY = Infinity, fMaxY = -Infinity;
+      const cRings = [];
+      for (let r = 0; r < f.ptsList.length; r++) {
+        const ring = f.ptsList[r];
+        if (!ring || ring.length < 3) continue;
+        const cRing = new Array(ring.length);
+        for (let k = 0; k < ring.length; k++) {
+          const cx = mapX(ring[k].x * unitScale);
+          const cy = mapY(ring[k].y * unitScale);
+          cRing[k] = { x: cx, y: cy };
+          if (cx < fMinX) fMinX = cx; if (cx > fMaxX) fMaxX = cx;
+          if (cy < fMinY) fMinY = cy; if (cy > fMaxY) fMaxY = cy;
+        }
+        cRings.push(cRing);
+      }
+      if (cRings.length === 0) continue;
+      if (fMinX < minX) minX = fMinX; if (fMaxX > maxX) maxX = fMaxX;
+      if (fMinY < minY) minY = fMinY; if (fMaxY > maxY) maxY = fMaxY;
+      const cols = resolveColors(f.fillHex, f.color, f.layer);
+      vecFills.push({
+        ptsList: cRings,
+        minX: fMinX, maxX: fMaxX, minY: fMinY, maxY: fMaxY,
+        fillHex: cols.light,
+        darkFillHex: cols.dark,
+        alpha: f.alpha != null ? f.alpha : 1,
+        fillRule: f.fillRule || 'nonzero',
+        strokeHex: f.strokeHex || null,
+        lwCanvas: f.lwWorld > 0 ? f.lwWorld * cScale : 0,
+        strokeAlpha: f.strokeAlpha != null ? f.strokeAlpha : 1,
+        isOff: offLayerSet.has(f.layer)
+      });
+    }
+
+    // True Geometric Circles (PDF small/node circles + DXF CIRCLE entities)
+    const vecCircles = [];
+    for (let i = 0; i < rawCircles.length; i++) {
+      const vc = rawCircles[i];
+      if (!vc || !(vc.r > 0)) continue;
+      if (ct && !inClip(vc.x * unitScale, vc.y * unitScale)) continue;
+      const cx = mapX(vc.x * unitScale), cy = mapY(vc.y * unitScale);
+      const rC = vc.r * cScale;
+      if (cx - rC < minX) minX = cx - rC; if (cx + rC > maxX) maxX = cx + rC;
+      if (cy - rC < minY) minY = cy - rC; if (cy + rC > maxY) maxY = cy + rC;
+      vecCircles.push({
+        x: cx, y: cy, r: rC,
+        rgbHex: vc.rgbHex || '#000000',
+        darkHex: vc.rgbHex || '#ffffff',
+        lwCanvas: vc.lwWorld > 0 ? vc.lwWorld * cScale : 0,
+        alpha: vc.alpha != null ? vc.alpha : 1,
+        isOff: offLayerSet.has(vc.layer)
+      });
+    }
+    if (!isPdf) {
+      for (let i = 0; i < rawPoints.length; i++) {
+        const pt = rawPoints[i];
+        if (!pt || pt.kind !== 'CIRCLE' || !(pt.radius > 0)) continue;
+        if (ct && !inClip(pt.x * unitScale, pt.y * unitScale)) continue;
+        const cx = mapX(pt.x * unitScale), cy = mapY(pt.y * unitScale);
+        const rC = pt.radius * cScale;
+        const cols = resolveColors(null, pt.color, pt.layer);
+        vecCircles.push({
+          x: cx, y: cy, r: rC,
+          rgbHex: cols.light,
+          darkHex: cols.dark,
+          lwCanvas: 0,
+          alpha: 1,
+          isOff: offLayerSet.has(pt.layer)
+        });
+      }
+    }
+
+    // Collect median text height so DXF texts without explicit height scale cleanly
+    const obsHeights = [];
+    for (let i = 0; i < rawTexts.length && obsHeights.length < 400; i++) {
+      const th = rawTexts[i].worldH || rawTexts[i].height;
+      if (th > 0 && th < 200) obsHeights.push(th);
+    }
+    obsHeights.sort((a, b) => a - b);
+    const fallbackWorldH = obsHeights.length > 0 ? obsHeights[Math.floor(obsHeights.length * 0.5)] : 2.2;
 
     const diaOrPipeRe = /^(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC|D|DN|Ø)[-\s_]?\d{2,4}(?:\s*mm)?\b|^\d{2,4}\s*(?:mm)?\s*[-_\s]?(?:HD|DI|HDPE|PVC|UPVC|CI|GI|MS|RCC)\b|^(?:P|CO)[-\s_]?\d+|^L\s*[:=-]?\s*\d+(?:\.\d+)?\s*m?\b/i;
     const vecTexts = [];
     for (let i = 0; i < rawTexts.length; i++) {
       const tx = rawTexts[i];
       const wx = tx.x * unitScale, wy = tx.y * unitScale;
-      if (ct && (wx < ct.minX - padX || wx > ct.maxX + padX || wy < ct.minY - padY || wy > ct.maxY + padY)) continue;
+      if (ct && !inClip(wx, wy)) continue;
       const s = (tx.text || '').trim();
-      if (!s || s.length > 48) continue;
+      if (!s || s.length > 80) continue;
       const cx = mapX(wx), cy = mapY(wy);
       const isGl = /^\d{2,3}\.\d{1,3}$/.test(s) || /^(?:G\.?L|E\.?L|I\.?L|R\.?L)/i.test(s) || /^E[-\s:=]\d{2,3}(?:\.\d{1,3})?\s*m?$/i.test(s);
       const isPipeLbl = !isGl && (tx.layer === 'PDF_Text_Pipes' || diaOrPipeRe.test(s));
       const isLandmark = tx.layer === 'PDF_Text_Landmarks' || /(school|temple|mandir|masjid|hospital|park|river|oht|elsr|tank|road|colony|nagar|ward|zone)/i.test(s);
-      vecTexts.push({ x: cx, y: cy, text: s, isGl, isPipeLbl, isLandmark });
+      const cols = resolveColors(tx.rgbHex, tx.color, tx.layer);
+      const worldH = tx.worldH > 0 ? tx.worldH : (tx.height > 0 ? tx.height : fallbackWorldH);
+      const rotCanvas = tx.rotWorld != null
+        ? -tx.rotWorld
+        : (tx.rotation ? -((tx.rotation * Math.PI) / 180) : 0);
+      const invisible = Boolean(tx.renderMode === 3 || tx.renderMode === 7 || tx.isAnnot);
+      vecTexts.push({
+        x: cx,
+        y: cy,
+        text: s,
+        isGl,
+        isPipeLbl,
+        isLandmark,
+        invisible,
+        renderMode: tx.renderMode || 0,
+        color: cols.light,
+        darkColor: cols.dark,
+        alpha: tx.alpha != null ? tx.alpha : 1,
+        canvasH: worldH * cScale,
+        rotCanvas,
+        isOff: offLayerSet.has(tx.layer)
+      });
     }
 
-    // Build fast uniform spatial grid for O(1) viewport & real-time PiP Loupe queries (even on 100k+ line files!)
+    // Visual-only expansion of non-exploded DXF INSERT block symbols (valves, arrows, buildings, fixtures)
+    if (!isPdf && rawPoints.length > 0 && rawBlocks && typeof rawBlocks === 'object') {
+      let blockEntBudget = 25000;
+      for (let i = 0; i < rawPoints.length && blockEntBudget > 0; i++) {
+        const ins = rawPoints[i];
+        if (!ins || ins.kind !== 'INSERT' || !ins.block || ins.explodedMacro) continue;
+        const bDef = rawBlocks[ins.block];
+        if (!bDef) continue;
+        if (ct && !inClip(ins.x * unitScale, ins.y * unitScale)) continue;
+        const insOff = offLayerSet.has(ins.layer);
+        const rad = ((ins.rotation || 0) * Math.PI) / 180;
+        const cosR = Math.cos(rad), sinR = Math.sin(rad);
+        const sX = ins.sx || 1, sY = ins.sy || 1;
+        const bx = bDef.baseX || 0, by = bDef.baseY || 0;
+        const xform = (pt) => {
+          const lx = ((pt.x || 0) - bx) * sX;
+          const ly = ((pt.y || 0) - by) * sY;
+          return {
+            x: (ins.x + lx * cosR - ly * sinR) * unitScale,
+            y: (ins.y + lx * sinR + ly * cosR) * unitScale
+          };
+        };
+        const bLines = bDef.lines || [];
+        for (let k = 0; k < bLines.length && blockEntBudget > 0; k++) {
+          const bl = bLines[k];
+          if (!bl || !bl.pts || bl.pts.length < 2) continue;
+          const effLayer = (bl.layer && bl.layer !== '0') ? bl.layer : ins.layer;
+          const effColor = (bl.color && bl.color !== 0 && bl.color !== 256) ? bl.color : ins.color;
+          const cols = resolveColors(null, effColor, effLayer);
+          let lMinX = Infinity, lMaxX = -Infinity, lMinY = Infinity, lMaxY = -Infinity;
+          const cPts = new Array(bl.pts.length);
+          for (let p = 0; p < bl.pts.length; p++) {
+            const wp = xform(bl.pts[p]);
+            const cx = mapX(wp.x), cy = mapY(wp.y);
+            cPts[p] = { x: cx, y: cy };
+            if (cx < lMinX) lMinX = cx; if (cx > lMaxX) lMaxX = cx;
+            if (cy < lMinY) lMinY = cy; if (cy > lMaxY) lMaxY = cy;
+          }
+          vecLines.push({
+            pts: cPts, minX: lMinX, maxX: lMaxX, minY: lMinY, maxY: lMaxY,
+            rgbHex: cols.light, darkHex: cols.dark, lw: 0, lwCanvas: 0, dashCanvas: null,
+            alpha: 1, lineCap: 1, lineJoin: 1, isRibbon: false, isOff: insOff || offLayerSet.has(effLayer)
+          });
+          blockEntBudget--;
+        }
+        const bPts = bDef.points || [];
+        for (let k = 0; k < bPts.length && blockEntBudget > 0; k++) {
+          const bp = bPts[k];
+          if (!bp || bp.kind !== 'CIRCLE' || !(bp.radius > 0)) continue;
+          const effLayer = (bp.layer && bp.layer !== '0') ? bp.layer : ins.layer;
+          const effColor = (bp.color && bp.color !== 0 && bp.color !== 256) ? bp.color : ins.color;
+          const cols = resolveColors(null, effColor, effLayer);
+          const wp = xform(bp);
+          vecCircles.push({
+            x: mapX(wp.x), y: mapY(wp.y),
+            r: bp.radius * Math.max(Math.abs(sX), Math.abs(sY)) * cScale,
+            rgbHex: cols.light, darkHex: cols.dark, lwCanvas: 0, alpha: 1,
+            isOff: insOff || offLayerSet.has(effLayer)
+          });
+          blockEntBudget--;
+        }
+        const bFills = bDef.fills || [];
+        for (let k = 0; k < bFills.length && blockEntBudget > 0; k++) {
+          const bf = bFills[k];
+          if (!bf || !Array.isArray(bf.ptsList)) continue;
+          const effLayer = (bf.layer && bf.layer !== '0') ? bf.layer : ins.layer;
+          const effColor = (bf.color && bf.color !== 0 && bf.color !== 256) ? bf.color : ins.color;
+          const cols = resolveColors(null, effColor, effLayer);
+          let fMinX = Infinity, fMaxX = -Infinity, fMinY = Infinity, fMaxY = -Infinity;
+          const cRings = bf.ptsList.map((ring) => ring.map((pt) => {
+            const wp = xform(pt);
+            const cx = mapX(wp.x), cy = mapY(wp.y);
+            if (cx < fMinX) fMinX = cx; if (cx > fMaxX) fMaxX = cx;
+            if (cy < fMinY) fMinY = cy; if (cy > fMaxY) fMaxY = cy;
+            return { x: cx, y: cy };
+          }));
+          vecFills.push({
+            ptsList: cRings, minX: fMinX, maxX: fMaxX, minY: fMinY, maxY: fMaxY,
+            fillHex: cols.light, darkFillHex: cols.dark, alpha: 1, fillRule: 'nonzero',
+            strokeHex: null, lwCanvas: 0, strokeAlpha: 1, isOff: insOff || offLayerSet.has(effLayer)
+          });
+          blockEntBudget--;
+        }
+      }
+    }
+
+    // Map PDF pageBox and hybrid embedded images into canvas coords
+    let pageBox = null;
+    if (isPdf && rawPageBox && Number.isFinite(rawPageBox.minX)) {
+      const p0x = mapX(rawPageBox.minX * unitScale), p1x = mapX(rawPageBox.maxX * unitScale);
+      const p0y = mapY(rawPageBox.minY * unitScale), p1y = mapY(rawPageBox.maxY * unitScale);
+      pageBox = {
+        minX: Math.min(p0x, p1x), maxX: Math.max(p0x, p1x),
+        minY: Math.min(p0y, p1y), maxY: Math.max(p0y, p1y)
+      };
+    }
+
+    const images = [];
+    for (let i = 0; i < rawImages.length; i++) {
+      const im = rawImages[i];
+      if (!im || !im.dataUrl) continue;
+      const x0 = mapX(im.minX * unitScale), x1 = mapX(im.maxX * unitScale);
+      const y0 = mapY(im.minY * unitScale), y1 = mapY(im.maxY * unitScale);
+      const item = {
+        dataUrl: im.dataUrl,
+        minX: Math.min(x0, x1), maxX: Math.max(x0, x1),
+        minY: Math.min(y0, y1), maxY: Math.max(y0, y1),
+        img: null
+      };
+      if (typeof Image !== 'undefined') {
+        const imgObj = new Image();
+        imgObj.onload = () => {
+          if (root.WL && root.WL.Canvas && typeof root.WL.Canvas.render === 'function') root.WL.Canvas.render();
+        };
+        imgObj.src = im.dataUrl;
+        item.img = imgObj;
+      }
+      images.push(item);
+    }
+
+    // Build fast uniform spatial grids for O(1) viewport & real-time PiP Loupe queries!
     const uMinX = Number.isFinite(minX) ? minX : 0;
     const uMaxX = Number.isFinite(maxX) ? maxX : 1000;
     const uMinY = Number.isFinite(minY) ? minY : 0;
@@ -1428,25 +1919,38 @@
     const span = Math.max(uMaxX - uMinX, uMaxY - uMinY, 100);
     const gridCell = Math.max(30, span / 48);
     const lineGrid = new Map();
+    const fillGrid = new Map();
+    const circleGrid = new Map();
     const textGrid = new Map();
 
-    for (let i = 0; i < vecLines.length; i++) {
-      const ln = vecLines[i];
-      const gx0 = Math.floor(ln.minX / gridCell), gx1 = Math.floor(ln.maxX / gridCell);
-      const gy0 = Math.floor(ln.minY / gridCell), gy1 = Math.floor(ln.maxY / gridCell);
-      // Cap huge frame spans so one giant border line doesn't fill 2,000 cells
+    const insertBbox = (grid, idx, bMinX, bMaxX, bMinY, bMaxY) => {
+      const gx0 = Math.floor(bMinX / gridCell), gx1 = Math.floor(bMaxX / gridCell);
+      const gy0 = Math.floor(bMinY / gridCell), gy1 = Math.floor(bMaxY / gridCell);
       if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) {
-        let a = lineGrid.get('__big'); if (!a) { a = []; lineGrid.set('__big', a); }
-        a.push(i);
+        let a = grid.get('__big'); if (!a) { a = []; grid.set('__big', a); }
+        a.push(idx);
       } else {
         for (let gx = gx0; gx <= gx1; gx++) {
           for (let gy = gy0; gy <= gy1; gy++) {
             const k = `${gx},${gy}`;
-            let a = lineGrid.get(k); if (!a) { a = []; lineGrid.set(k, a); }
-            a.push(i);
+            let a = grid.get(k); if (!a) { a = []; grid.set(k, a); }
+            a.push(idx);
           }
         }
       }
+    };
+
+    for (let i = 0; i < vecLines.length; i++) {
+      const ln = vecLines[i];
+      insertBbox(lineGrid, i, ln.minX, ln.maxX, ln.minY, ln.maxY);
+    }
+    for (let i = 0; i < vecFills.length; i++) {
+      const f = vecFills[i];
+      insertBbox(fillGrid, i, f.minX, f.maxX, f.minY, f.maxY);
+    }
+    for (let i = 0; i < vecCircles.length; i++) {
+      const c = vecCircles[i];
+      insertBbox(circleGrid, i, c.x - c.r, c.x + c.r, c.y - c.r, c.y + c.r);
     }
     for (let i = 0; i < vecTexts.length; i++) {
       const tx = vecTexts[i];
@@ -1457,10 +1961,18 @@
 
     return {
       kind: 'vector',
+      isPdf,
       lines: vecLines,
+      fills: vecFills,
+      circles: vecCircles,
+      images,
+      pageBox,
+      hasRibbonFills: Boolean(rawVisual.hasRibbonFills),
       texts: vecTexts,
       gridCell,
       lineGrid,
+      fillGrid,
+      circleGrid,
       textGrid,
       minX: uMinX,
       maxX: uMaxX,

@@ -1,6 +1,8 @@
 /**
- * WaterLite v3.0 — Real-Time Original PDF/DXF Reference PiP Loupe Renderer
- * Tracks Active Lasso, Persisted Multi-Selection, Single Selected Element, or Live Cursor/Viewport at 60 FPS.
+ * WaterLite v3.2.1 — Real-Time Original PDF/DXF Reference PiP Loupe Renderer
+ * Renders PDFs like a real PDF viewer (white paper sheet, exact colors, true line weights, dashes,
+ * fills/hatches, circles, embedded images & scaled/rotated visible text) and DXFs like AutoCAD
+ * Model Space (#212830 dark background + bright ACI colors) at 60 FPS with live selection sync.
  */
 (function (root, factory) {
   const api = factory(root);
@@ -16,10 +18,46 @@
     return root.WL.CanvasRenderer.drawMarchingAnts(ctx, screenPts, closePath, fillRgba, antsOffset);
   }
 
+  function queryGrid(grid, arr, vMinX, vMaxX, vMinY, vMaxY, gc, fallbackMax, cb) {
+    if (!Array.isArray(arr) || arr.length === 0) return;
+    if (grid && gc > 0) {
+      const gx0 = Math.floor(vMinX / gc), gx1 = Math.floor(vMaxX / gc);
+      const gy0 = Math.floor(vMinY / gc), gy1 = Math.floor(vMaxY / gc);
+      const cellCount = (gx1 - gx0 + 1) * (gy1 - gy0 + 1);
+      if (cellCount <= 400) {
+        const seen = new Set();
+        const big = grid.get('__big');
+        if (big) {
+          for (let i = 0; i < big.length; i++) {
+            const idx = big[i];
+            if (!seen.has(idx)) { seen.add(idx); cb(arr[idx]); }
+          }
+        }
+        for (let gx = gx0; gx <= gx1; gx++) {
+          for (let gy = gy0; gy <= gy1; gy++) {
+            const bucket = grid.get(`${gx},${gy}`);
+            if (!bucket) continue;
+            for (let i = 0; i < bucket.length; i++) {
+              const idx = bucket[i];
+              if (seen.has(idx)) continue;
+              seen.add(idx);
+              cb(arr[idx]);
+            }
+          }
+        }
+        return;
+      }
+      const step = fallbackMax > 0 && arr.length > fallbackMax ? Math.ceil(arr.length / fallbackMax) : 1;
+      for (let i = 0; i < arr.length; i += step) cb(arr[i]);
+      return;
+    }
+    for (let i = 0; i < arr.length; i++) cb(arr[i]);
+  }
+
   /**
    * Top-Right Real-Time Original PDF / DXF Reference PiP Renderer
    * Tracks Active Lasso -> Persisted Selection -> Single Selected Element -> Live Cursor / Viewport
-   * and renders the original PDF/DXF geometry + labels + synced selection outline at 60 FPS!
+   * and renders the original PDF/DXF with authentic viewer fidelity + synced selection outline at 60 FPS!
    */
   function drawRefPip(pCtx, pw, ph, spatialIdx, overlayState, mainW, mainH) {
     const st = S();
@@ -28,6 +66,7 @@
 
     const isDark = st.theme === 'dark';
     const isHi = st.lang === 'hi';
+    const isPdf = u.isPdf !== undefined ? Boolean(u.isPdf) : (u.sourceKind === 'PDF');
     const net = st.network;
     const nodeMap = spatialIdx ? spatialIdx.nodeMap : new Map();
     const { mouseWorld, mouseInCanvas, antsOffset } = overlayState || {};
@@ -153,61 +192,98 @@
     const vMinX = cx - halfW, vMaxX = cx + halfW;
     const vMinY = cy - halfH, vMaxY = cy + halfH;
 
-    // 1. Clean high-contrast CAD background
+    // 1. Authentic Document Backdrop (PDF = crisp white paper sheet; DXF = AutoCAD dark Model Space)
     pCtx.clearRect(0, 0, pw, ph);
-    pCtx.fillStyle = isDark ? '#0b1120' : '#ffffff';
-    pCtx.fillRect(0, 0, pw, ph);
+    if (isPdf) {
+      if (u.kind === 'vector' && u.pageBox && Number.isFinite(u.pageBox.minX)) {
+        pCtx.fillStyle = isDark ? '#1e293b' : '#cbd5e1';
+        pCtx.fillRect(0, 0, pw, ph);
+        const px0 = toPipX(u.pageBox.minX), py0 = toPipY(u.pageBox.minY);
+        const pwBox = toPipX(u.pageBox.maxX) - px0, phBox = toPipY(u.pageBox.maxY) - py0;
+        pCtx.fillStyle = '#ffffff';
+        pCtx.fillRect(px0, py0, pwBox, phBox);
+        if (typeof pCtx.strokeRect === 'function') {
+          pCtx.strokeStyle = '#94a3b8';
+          pCtx.lineWidth = 1;
+          pCtx.strokeRect(px0, py0, pwBox, phBox);
+        }
+      } else {
+        pCtx.fillStyle = '#ffffff';
+        pCtx.fillRect(0, 0, pw, ph);
+      }
+    } else {
+      pCtx.fillStyle = '#212830';
+      pCtx.fillRect(0, 0, pw, ph);
+    }
 
-    // 2. Render Original PDF / DXF Geometry
+    // 2. Render Original PDF / DXF Geometry with Authentic Viewer Fidelity
     if (u.kind === 'vector' && Array.isArray(u.lines)) {
       pCtx.save();
+
+      // Layer 2A: Hybrid Embedded Images (PDF logos / basemaps / insets)
+      if (Array.isArray(u.images) && u.images.length > 0 && typeof pCtx.drawImage === 'function') {
+        for (let i = 0; i < u.images.length; i++) {
+          const im = u.images[i];
+          if (!im || !im.img || !im.img.complete || !(im.img.naturalWidth > 0)) continue;
+          if (im.maxX < vMinX || im.minX > vMaxX || im.maxY < vMinY || im.minY > vMaxY) continue;
+          const ix0 = toPipX(im.minX), iy0 = toPipY(im.minY);
+          const iw = toPipX(im.maxX) - ix0, ih = toPipY(im.maxY) - iy0;
+          if (iw > 1 && ih > 1) pCtx.drawImage(im.img, ix0, iy0, iw, ih);
+        }
+      }
+
+      // Layer 2B: Filled Polygons, Ribbons, Hatches & DXF SOLIDs
+      if (Array.isArray(u.fills) && u.fills.length > 0) {
+        queryGrid(u.fillGrid, u.fills, vMinX, vMaxX, vMinY, vMaxY, u.gridCell, 25000, (f) => {
+          if (!f || f.isOff || f.maxX < vMinX || f.minX > vMaxX || f.maxY < vMinY || f.minY > vMaxY) return;
+          const fillCol = isPdf ? (f.fillHex || '#000000') : (f.darkFillHex || f.fillHex || '#ffffff');
+          pCtx.globalAlpha = f.alpha != null ? f.alpha : 1;
+          pCtx.fillStyle = fillCol;
+          pCtx.beginPath();
+          for (let r = 0; r < f.ptsList.length; r++) {
+            const ring = f.ptsList[r];
+            if (!ring || ring.length < 3) continue;
+            pCtx.moveTo(toPipX(ring[0].x), toPipY(ring[0].y));
+            for (let k = 1; k < ring.length; k++) pCtx.lineTo(toPipX(ring[k].x), toPipY(ring[k].y));
+            pCtx.closePath();
+          }
+          pCtx.fill(f.fillRule || 'nonzero');
+          if (f.strokeHex) {
+            pCtx.globalAlpha = f.strokeAlpha != null ? f.strokeAlpha : 1;
+            pCtx.strokeStyle = f.strokeHex;
+            pCtx.lineWidth = f.lwCanvas > 0 ? Math.max(0.55, Math.min(8, f.lwCanvas * pipZoom)) : 0.75;
+            pCtx.stroke();
+          }
+        });
+      }
+
+      // Layer 2C: Stroked Lines & Polylines (Batched for solid opaque strokes, individual for dashed/alpha)
       const batches = new Map();
+      const dashedLines = [];
       const pushLine = (ln) => {
-        if (!ln || ln.maxX < vMinX || ln.minX > vMaxX || ln.maxY < vMinY || ln.minY > vMaxY) return;
-        let col = ln.rgbHex || '#64748b';
-        if (isDark && (col === '#000000' || col === '#101010' || col === '#111111')) col = '#cbd5e1';
-        else if (isDark && (col === '#545454' || col === '#505050')) col = '#94a3b8';
-        else if (!isDark && (col === '#ffffff' || col === '#f8fafc')) col = '#334155';
-        const lwPx = ln.lw >= 4 ? Math.min(2.4, Math.max(1.2, 0.9 + pipZoom * 0.12)) : 1.0;
-        const k = col + '|' + lwPx.toFixed(1);
+        if (!ln || ln.isOff || ln.maxX < vMinX || ln.minX > vMaxX || ln.maxY < vMinY || ln.minY > vMaxY) return;
+        if (ln.isRibbon && u.hasRibbonFills) return;
+        const col = isPdf ? (ln.rgbHex || '#000000') : (ln.darkHex || ln.rgbHex || '#ffffff');
+        const lwPx = ln.lwCanvas > 0
+          ? Math.max(0.55, Math.min(8, ln.lwCanvas * pipZoom))
+          : (ln.lw >= 4 ? Math.min(2.2, Math.max(1.1, 0.85 + pipZoom * 0.1)) : 0.85);
+        const alpha = ln.alpha != null ? ln.alpha : 1;
+        if ((Array.isArray(ln.dashCanvas) && ln.dashCanvas.length > 0) || alpha < 0.99) {
+          dashedLines.push({ ln, col, lwPx, alpha });
+          return;
+        }
+        const k = col + '|' + lwPx.toFixed(2);
         let b = batches.get(k);
         if (!b) { b = { col, lw: lwPx, list: [] }; batches.set(k, b); }
         b.list.push(ln.pts);
       };
 
-      if (u.lineGrid && u.gridCell > 0) {
-        const gc = u.gridCell;
-        const gx0 = Math.floor(vMinX / gc), gx1 = Math.floor(vMaxX / gc);
-        const gy0 = Math.floor(vMinY / gc), gy1 = Math.floor(vMaxY / gc);
-        const cellCount = (gx1 - gx0 + 1) * (gy1 - gy0 + 1);
-        if (cellCount <= 400) {
-          const seen = new Set();
-          const big = u.lineGrid.get('__big');
-          if (big) {
-            for (let i = 0; i < big.length; i++) { seen.add(big[i]); pushLine(u.lines[big[i]]); }
-          }
-          for (let gx = gx0; gx <= gx1; gx++) {
-            for (let gy = gy0; gy <= gy1; gy++) {
-              const bucket = u.lineGrid.get(`${gx},${gy}`);
-              if (!bucket) continue;
-              for (let i = 0; i < bucket.length; i++) {
-                const idx = bucket[i];
-                if (seen.has(idx)) continue;
-                seen.add(idx);
-                pushLine(u.lines[idx]);
-              }
-            }
-          }
-        } else {
-          const step = u.lines.length > 25000 ? Math.ceil(u.lines.length / 25000) : 1;
-          for (let i = 0; i < u.lines.length; i += step) pushLine(u.lines[i]);
-        }
-      } else {
-        for (let i = 0; i < u.lines.length; i++) pushLine(u.lines[i]);
-      }
+      queryGrid(u.lineGrid, u.lines, vMinX, vMaxX, vMinY, vMaxY, u.gridCell, 30000, pushLine);
 
       pCtx.lineCap = 'round';
       pCtx.lineJoin = 'round';
+      pCtx.globalAlpha = 1;
+      if (typeof pCtx.setLineDash === 'function') pCtx.setLineDash([]);
       batches.forEach((b) => {
         pCtx.strokeStyle = b.col;
         pCtx.lineWidth = b.lw;
@@ -220,67 +296,88 @@
         pCtx.stroke();
       });
 
-      // Render Original PDF / DXF Texts (GL, Pipe Dia/Length, Landmarks, Nodes) crisply inside PiP!
-      if (Array.isArray(u.texts) && u.texts.length > 0) {
-        const fontSize = pipZoom >= 3 ? 10.5 : 9.5;
-        pCtx.font = `600 ${fontSize}px Consolas, "Segoe UI", monospace`;
-        pCtx.textAlign = 'left';
-        pCtx.textBaseline = 'middle';
-        const occ = new Set();
-        let drawn = 0;
-        const maxTexts = 160;
-        const drawTxt = (tx) => {
-          if (drawn >= maxTexts || !tx) return;
-          if (tx.x < vMinX || tx.x > vMaxX || tx.y < vMinY || tx.y > vMaxY) return;
-          const sx = toPipX(tx.x), sy = toPipY(tx.y);
-          const ck = `${Math.floor(sx / 38)},${Math.floor(sy / 12)}`;
-          if (!tx.isGl && !tx.isPipeLbl && occ.has(ck)) return;
-          occ.add(ck);
-          if (tx.isGl) {
-            const lbl = tx.text;
-            const tw = pCtx.measureText(lbl).width + 4;
-            pCtx.fillStyle = isDark ? 'rgba(120, 53, 15, 0.85)' : 'rgba(254, 243, 199, 0.92)';
-            pCtx.fillRect(sx - 1, sy - fontSize * 0.6, tw, fontSize * 1.2);
-            pCtx.fillStyle = isDark ? '#fde68a' : '#92400e';
-            pCtx.fillText(lbl, sx + 1, sy);
-          } else if (tx.isPipeLbl) {
-            pCtx.fillStyle = isDark ? '#67e8f9' : '#0369a1';
-            pCtx.fillText(tx.text, sx + 1, sy);
-          } else if (tx.isLandmark) {
-            pCtx.fillStyle = isDark ? '#93c5fd' : '#1d4ed8';
-            pCtx.fillText(tx.text, sx + 1, sy);
+      for (let i = 0; i < dashedLines.length; i++) {
+        const d = dashedLines[i];
+        const pts = d.ln.pts;
+        pCtx.globalAlpha = d.alpha;
+        pCtx.strokeStyle = d.col;
+        pCtx.lineWidth = d.lwPx;
+        if (typeof pCtx.setLineDash === 'function') {
+          if (Array.isArray(d.ln.dashCanvas) && d.ln.dashCanvas.length > 0) {
+            pCtx.setLineDash(d.ln.dashCanvas.map((v) => Math.max(1.2, Math.min(24, v * pipZoom))));
           } else {
-            pCtx.fillStyle = isDark ? '#e2e8f0' : '#334155';
-            pCtx.fillText(tx.text, sx + 1, sy);
+            pCtx.setLineDash([]);
+          }
+        }
+        pCtx.beginPath();
+        pCtx.moveTo(toPipX(pts[0].x), toPipY(pts[0].y));
+        for (let k = 1; k < pts.length; k++) pCtx.lineTo(toPipX(pts[k].x), toPipY(pts[k].y));
+        pCtx.stroke();
+      }
+      if (typeof pCtx.setLineDash === 'function') pCtx.setLineDash([]);
+      pCtx.globalAlpha = 1;
+
+      // Layer 2D: True Geometric Circles
+      if (Array.isArray(u.circles) && u.circles.length > 0) {
+        queryGrid(u.circleGrid, u.circles, vMinX, vMaxX, vMinY, vMaxY, u.gridCell, 15000, (c) => {
+          if (!c || c.isOff) return;
+          if (c.x + c.r < vMinX || c.x - c.r > vMaxX || c.y + c.r < vMinY || c.y - c.r > vMaxY) return;
+          const rPx = Math.max(0.8, c.r * pipZoom);
+          pCtx.globalAlpha = c.alpha != null ? c.alpha : 1;
+          pCtx.strokeStyle = isPdf ? (c.rgbHex || '#000000') : (c.darkHex || c.rgbHex || '#ffffff');
+          pCtx.lineWidth = c.lwCanvas > 0 ? Math.max(0.55, Math.min(8, c.lwCanvas * pipZoom)) : 0.9;
+          pCtx.beginPath();
+          pCtx.arc(toPipX(c.x), toPipY(c.y), rPx, 0, Math.PI * 2);
+          pCtx.stroke();
+        });
+        pCtx.globalAlpha = 1;
+      }
+
+      // Layer 2E: Authentic Visible Texts (skips invisible 3 Tr / SHX_TEXT & OFF layers; preserves original rotation, size & color)
+      if (Array.isArray(u.texts) && u.texts.length > 0) {
+        pCtx.textAlign = 'left';
+        pCtx.textBaseline = 'alphabetic';
+        let drawn = 0;
+        const maxTexts = 600;
+        const canXform = typeof pCtx.translate === 'function' && typeof pCtx.rotate === 'function';
+        const drawTxt = (tx) => {
+          if (drawn >= maxTexts || !tx || tx.invisible || tx.isOff) return;
+          if (tx.x < vMinX || tx.x > vMaxX || tx.y < vMinY || tx.y > vMaxY) return;
+          const rawH = tx.canvasH > 0 ? tx.canvasH * pipZoom : Math.max(5, Math.min(11, 2.2 * pipZoom));
+          if (rawH < 2.2) return;
+          const pxH = Math.min(72, rawH);
+          const sx = toPipX(tx.x), sy = toPipY(tx.y);
+          const col = isPdf ? (tx.color || '#111827') : (tx.darkColor || tx.color || '#ffffff');
+          pCtx.globalAlpha = tx.alpha != null ? tx.alpha : 1;
+          pCtx.fillStyle = col;
+          pCtx.font = `${pxH.toFixed(1)}px Arial, "Segoe UI", sans-serif`;
+          const rot = tx.rotCanvas || 0;
+          const linesTxt = String(tx.text || '').split('\n');
+          if (Math.abs(rot) > 1e-4 && canXform) {
+            pCtx.save();
+            pCtx.translate(sx, sy);
+            pCtx.rotate(rot);
+            for (let li = 0; li < linesTxt.length; li++) {
+              pCtx.fillText(linesTxt[li], 0, li * pxH * 1.18);
+            }
+            pCtx.restore();
+          } else {
+            for (let li = 0; li < linesTxt.length; li++) {
+              pCtx.fillText(linesTxt[li], sx, sy + li * pxH * 1.18);
+            }
           }
           drawn++;
         };
 
-        if (u.textGrid && u.gridCell > 0) {
-          const gc = u.gridCell;
-          const gx0 = Math.floor(vMinX / gc), gx1 = Math.floor(vMaxX / gc);
-          const gy0 = Math.floor(vMinY / gc), gy1 = Math.floor(vMaxY / gc);
-          if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) <= 400) {
-            for (let gx = gx0; gx <= gx1 && drawn < maxTexts; gx++) {
-              for (let gy = gy0; gy <= gy1 && drawn < maxTexts; gy++) {
-                const bucket = u.textGrid.get(`${gx},${gy}`);
-                if (!bucket) continue;
-                for (let i = 0; i < bucket.length && drawn < maxTexts; i++) drawTxt(u.texts[bucket[i]]);
-              }
-            }
-          } else {
-            for (let i = 0; i < u.texts.length && drawn < maxTexts; i++) drawTxt(u.texts[i]);
-          }
-        } else {
-          for (let i = 0; i < u.texts.length && drawn < maxTexts; i++) drawTxt(u.texts[i]);
-        }
+        queryGrid(u.textGrid, u.texts, vMinX, vMaxX, vMinY, vMaxY, u.gridCell, maxTexts, drawTxt);
+        pCtx.globalAlpha = 1;
       }
       pCtx.restore();
     } else if (u.img && u.img.complete && u.img.naturalWidth > 0) {
       const pTLx = toPipX(u.minX), pTLy = toPipY(u.minY);
       const pBRx = toPipX(u.maxX), pBRy = toPipY(u.maxY);
       const uw = pBRx - pTLx, uh = pBRy - pTLy;
-      if (Math.abs(uw) > 2 && Math.abs(uh) > 2) {
+      if (Math.abs(uw) > 2 && Math.abs(uh) > 2 && typeof pCtx.drawImage === 'function') {
         pCtx.drawImage(u.img, Math.min(pTLx, pBRx), Math.min(pTLy, pBRy), Math.abs(uw), Math.abs(uh));
       }
     }

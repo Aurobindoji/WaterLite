@@ -454,6 +454,11 @@
       if (x < minX) minX = x; if (x > maxX) maxX = x;
       if (y < minY) minY = y; if (y > maxY) maxY = y;
     };
+    const p0 = transformPoint(0, 0, al);
+    const p1 = transformPoint(1, 0, al);
+    const alRotRad = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+    const alScale = Math.max(0.01, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+
     if (Array.isArray(u.lines)) {
       for (let i = 0; i < u.lines.length; i++) {
         const ln = u.lines[i];
@@ -467,13 +472,60 @@
           if (t.y < lMinY) lMinY = t.y; if (t.y > lMaxY) lMaxY = t.y;
         }
         ln.minX = lMinX; ln.maxX = lMaxX; ln.minY = lMinY; ln.maxY = lMaxY;
+        if (ln.lwCanvas > 0) ln.lwCanvas *= alScale;
+        if (Array.isArray(ln.dashCanvas)) ln.dashCanvas = ln.dashCanvas.map((d) => d * alScale);
       }
+    }
+    if (Array.isArray(u.fills)) {
+      for (let i = 0; i < u.fills.length; i++) {
+        const f = u.fills[i];
+        if (!f || !Array.isArray(f.ptsList)) continue;
+        let fMinX = Infinity, fMaxX = -Infinity, fMinY = Infinity, fMaxY = -Infinity;
+        for (let r = 0; r < f.ptsList.length; r++) {
+          const ring = f.ptsList[r];
+          for (let j = 0; j < ring.length; j++) {
+            const t = transformPoint(ring[j].x, ring[j].y, al);
+            ring[j] = { x: t.x, y: t.y };
+            track(t.x, t.y);
+            if (t.x < fMinX) fMinX = t.x; if (t.x > fMaxX) fMaxX = t.x;
+            if (t.y < fMinY) fMinY = t.y; if (t.y > fMaxY) fMaxY = t.y;
+          }
+        }
+        f.minX = fMinX; f.maxX = fMaxX; f.minY = fMinY; f.maxY = fMaxY;
+        if (f.lwCanvas > 0) f.lwCanvas *= alScale;
+      }
+    }
+    if (Array.isArray(u.circles)) {
+      for (let i = 0; i < u.circles.length; i++) {
+        const c = u.circles[i];
+        const t = transformPoint(c.x, c.y, al);
+        c.x = t.x; c.y = t.y;
+        c.r *= alScale;
+        if (c.lwCanvas > 0) c.lwCanvas *= alScale;
+        track(c.x - c.r, c.y - c.r);
+        track(c.x + c.r, c.y + c.r);
+      }
+    }
+    if (u.pageBox && Number.isFinite(u.pageBox.minX)) {
+      const pb = u.pageBox;
+      const cs = [
+        transformPoint(pb.minX, pb.minY, al), transformPoint(pb.maxX, pb.minY, al),
+        transformPoint(pb.maxX, pb.maxY, al), transformPoint(pb.minX, pb.maxY, al)
+      ];
+      u.pageBox = {
+        minX: Math.min(cs[0].x, cs[1].x, cs[2].x, cs[3].x),
+        maxX: Math.max(cs[0].x, cs[1].x, cs[2].x, cs[3].x),
+        minY: Math.min(cs[0].y, cs[1].y, cs[2].y, cs[3].y),
+        maxY: Math.max(cs[0].y, cs[1].y, cs[2].y, cs[3].y)
+      };
     }
     if (Array.isArray(u.texts)) {
       for (let i = 0; i < u.texts.length; i++) {
         const tx = u.texts[i];
         const t = transformPoint(tx.x, tx.y, al);
         tx.x = t.x; tx.y = t.y;
+        if (tx.rotCanvas != null) tx.rotCanvas += alRotRad;
+        if (tx.canvasH > 0) tx.canvasH *= alScale;
         track(t.x, t.y);
       }
     }
@@ -482,19 +534,41 @@
       const cell = Math.max(8, Math.max(maxX - minX, maxY - minY) / 48);
       u.gridCell = cell;
       const lGrid = new Map();
+      const fGrid = new Map();
+      const cGrid = new Map();
       const tGrid = new Map();
-      if (Array.isArray(u.lines)) {
-        for (let i = 0; i < u.lines.length; i++) {
-          const ln = u.lines[i];
-          const gx0 = Math.floor(ln.minX / cell), gx1 = Math.floor(ln.maxX / cell);
-          const gy0 = Math.floor(ln.minY / cell), gy1 = Math.floor(ln.maxY / cell);
+      const putBbox = (grid, idx, bMinX, bMaxX, bMinY, bMaxY) => {
+        const gx0 = Math.floor(bMinX / cell), gx1 = Math.floor(bMaxX / cell);
+        const gy0 = Math.floor(bMinY / cell), gy1 = Math.floor(bMaxY / cell);
+        if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > 64) {
+          let a = grid.get('__big'); if (!a) { a = []; grid.set('__big', a); }
+          a.push(idx);
+        } else {
           for (let gx = gx0; gx <= gx1; gx++) {
             for (let gy = gy0; gy <= gy1; gy++) {
               const k = `${gx},${gy}`;
-              let a = lGrid.get(k); if (!a) { a = []; lGrid.set(k, a); }
-              a.push(i);
+              let a = grid.get(k); if (!a) { a = []; grid.set(k, a); }
+              a.push(idx);
             }
           }
+        }
+      };
+      if (Array.isArray(u.lines)) {
+        for (let i = 0; i < u.lines.length; i++) {
+          const ln = u.lines[i];
+          putBbox(lGrid, i, ln.minX, ln.maxX, ln.minY, ln.maxY);
+        }
+      }
+      if (Array.isArray(u.fills)) {
+        for (let i = 0; i < u.fills.length; i++) {
+          const f = u.fills[i];
+          putBbox(fGrid, i, f.minX, f.maxX, f.minY, f.maxY);
+        }
+      }
+      if (Array.isArray(u.circles)) {
+        for (let i = 0; i < u.circles.length; i++) {
+          const c = u.circles[i];
+          putBbox(cGrid, i, c.x - c.r, c.x + c.r, c.y - c.r, c.y + c.r);
         }
       }
       if (Array.isArray(u.texts)) {
@@ -506,6 +580,8 @@
         }
       }
       u.lineGrid = lGrid;
+      u.fillGrid = fGrid;
+      u.circleGrid = cGrid;
       u.textGrid = tGrid;
     }
   }

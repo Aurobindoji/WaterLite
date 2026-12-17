@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WaterLite v3.2.1 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
+  <title>WaterLite v3.2.2 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/layout.css" />
   <link rel="stylesheet" href="styles/dxf_splash.css" />
@@ -92,6 +92,8 @@
         <button data-act="openCpheeo"><span data-i18n="miOpenCpheeo">📘 CPHEEO मानक संदर्भ</span></button>
         <button data-act="openTour"><span data-i18n="miOpenTour">▶ इंटरैक्टिव टूर</span></button>
         <button data-act="toggleLang"><span data-i18n="miToggleLang">🌐 भाषा बदलें (हिन्दी ↔ English)</span></button>
+        <hr />
+        <button data-act="openUpdate"><span data-i18n="miCheckUpdate">🔄 अपडेट जाँचें…</span></button>
       </div>
     </div>
   </nav>
@@ -101,7 +103,7 @@
     <div id="brandHomeBtn" class="wb-brand" title="Return to Home Screen">
       <div class="wb-logo">WL</div>
       <div>
-        <div class="wb-title">WaterLite v3.2.1</div>
+        <div class="wb-title">WaterLite v3.2.2</div>
         <div id="wbProjectBadge" class="wb-sub">पेयजल व सीवर इंजीनियरिंग स्टूडियो</div>
       </div>
     </div>
@@ -118,6 +120,7 @@
       <button id="btnHelpTop" class="btn-sm">❓ <span data-i18n="btnHelp">मदद</span></button>
       <button id="btnCpheeoTop" class="btn-sm">📘 <span data-i18n="btnCpheeo">CPHEEO</span></button>
       <button id="btnTourTop" class="btn-sm adv-only">▶ <span data-i18n="btnTour">टूर</span></button>
+      <button id="btnUpdateTop" class="btn-sm" title="अपडेट जाँचें / Check for Updates">🔄 <span data-i18n="btnUpdate">अपडेट</span></button>
       <button id="btnThemeTop" class="btn-sm" title="Light / Dark Theme">🌙</button>
       <button id="btnLangTop" class="btn-sm" data-i18n="btnLang">English</button>
     </div>
@@ -270,7 +273,10 @@
     <div class="splash-ripple r1"></div>
     <div class="splash-ripple r2"></div>
     <div class="splash-card">
-      <button type="button" id="splashThemeBtn" class="splash-theme-btn" title="Light / Dark Theme">🌙 Dark</button>
+      <div class="splash-top-actions">
+        <button type="button" id="splashUpdateBtn" class="splash-update-btn" title="अपडेट जाँचें / Check for Updates">🔄 <span data-i18n="btnUpdate">अपडेट</span></button>
+        <button type="button" id="splashThemeBtn" class="splash-theme-btn" title="Light / Dark Theme">🌙 Dark</button>
+      </div>
       <div class="splash-brand">
         <div class="splash-logo-wrap">
           <svg class="splash-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -279,7 +285,7 @@
           </svg>
         </div>
         <div>
-          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.2.1</span></h1>
+          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.2.2</span></h1>
           <p class="splash-subtitle splash-fade-text" data-i18n="splashSubtitle">हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो</p>
         </div>
       </div>
@@ -566,6 +572,7 @@
   <script src="src/core/state.js"></script>
   <script src="src/core/samples.js"></script>
   <script src="src/core/i18n.js"></script>
+  <script src="src/core/updater.js"></script>
 
   <script src="src/io/xlsx_builder.js"></script>
   <script src="src/io/kml_io.js"></script>

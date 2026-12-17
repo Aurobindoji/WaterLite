@@ -12,7 +12,7 @@
   root.WaterLiteDXF = api;
 })(typeof self !== 'undefined' ? self : this, function (Reader, Finalize) {
   'use strict';
-  const { aciToHex, cleanDxfText, normalizeMaterial, inferDiaFromLayerName, parseDXF } = Reader;
+  const { aciToHex, aciToDarkHex, cleanDxfText, normalizeMaterial, inferDiaFromLayerName, parseDXF } = Reader;
   const {
     applyFinalizeOptions, applyAttribToNode, toWaterLiteNetwork,
     exportNodesCSV, exportNetworkCSV,
@@ -2320,6 +2320,7 @@
     classifyTextLine,
     inferDiaFromLayerName,
     aciToHex,
+    aciToDarkHex,
     cleanDxfText
   };
 });

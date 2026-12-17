@@ -1399,8 +1399,8 @@
     pipWrapEl.classList.remove('hidden');
     pipWrapEl.classList.toggle('expanded', Boolean(u.pipExpanded));
 
-    const pw = pipCanvas.clientWidth || (u.pipExpanded ? 456 : 312);
-    const ph = pipCanvas.clientHeight || (u.pipExpanded ? 300 : 194);
+    const pw = pipCanvas.clientWidth || (u.pipExpanded ? 516 : 340);
+    const ph = pipCanvas.clientHeight || (u.pipExpanded ? 348 : 216);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const targetW = Math.max(40, Math.round(pw * dpr));
     const targetH = Math.max(40, Math.round(ph * dpr));

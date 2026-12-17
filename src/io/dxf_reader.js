@@ -9,7 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // Standard AutoCAD ACI Color Palette (common colors for UI chips)
+  // Standard AutoCAD ACI Color Palette (light UI chips) + Dark Model-Space Palette
   const ACI_COLORS = {
     1: '#ef4444', 2: '#eab308', 3: '#22c55e', 4: '#06b6d4',
     5: '#3b82f6', 6: '#d946ef', 7: '#1e293b', 8: '#64748b',
@@ -17,6 +17,21 @@
     92: '#15803d', 128: '#0d9488', 142: '#0284c7', 178: '#6366f1',
     230: '#ec4899', 254: '#334155', 256: '#475569'
   };
+
+  const ACI_DARK_COLORS = {
+    1: '#ff3b30', 2: '#ffff00', 3: '#00ff00', 4: '#00ffff',
+    5: '#4d8dff', 6: '#ff00ff', 7: '#ffffff', 8: '#808080',
+    9: '#c0c0c0', 30: '#ff8c00', 40: '#ffc400', 82: '#4ade80',
+    92: '#22c55e', 128: '#2dd4bf', 142: '#38bdf8', 178: '#818cf8',
+    230: '#f472b6', 254: '#d4d4d4', 256: '#ffffff'
+  };
+
+  function aciToDarkHex(aci) {
+    const k = Math.abs(Number(aci) || 7);
+    if (ACI_DARK_COLORS[k]) return ACI_DARK_COLORS[k];
+    const hue = (k * 37) % 360;
+    return `hsl(${hue}, 82%, 62%)`;
+  }
 
   const INSUNITS_SCALE = {
     0: { name: 'Unitless', scale: 1.0 },
@@ -239,7 +254,8 @@
     const lines = [];   // { layer, color, pts: [{x,y,z}], isClosed }
     const points = [];  // { layer, color, x, y, z, kind: 'POINT'|'CIRCLE'|'INSERT', block, rotation, sx, sy, sz, radius, attribs }
     const texts = [];   // { layer, color, x, y, z, text, height, rotation }
-    const blocks = new Map(); // blockName -> { baseX, baseY, baseZ, lines: [], points: [], texts: [] }
+    const dxfFills = []; // { layer, color, ptsList: [[{x,y}, ...]] }
+    const blocks = new Map(); // blockName -> { baseX, baseY, baseZ, lines: [], points: [], texts: [], fills: [] }
     const layerStats = new Map();
     const layerTable = new Map(); // layerName -> { color: absAci, isOff: bool, isFrozen: bool }
     let inLayerTable = false;
@@ -283,7 +299,11 @@
     let inPaperSpace = false;
     let x1 = 0, y1 = 0, z1 = 0;
     let x2 = 0, y2 = 0, z2 = 0;
+    let x3 = 0, y3 = 0;
+    let x4 = 0, y4 = 0;
     let hasX2 = false;
+    let hasX3 = false;
+    let hasX4 = false;
     let elev = 0;
     let flags = 0;
     let radius = 0;
@@ -308,9 +328,9 @@
 
     function getTargets() {
       if (section === 'BLOCKS' && curBlock) {
-        return { isBlock: true, lines: curBlock.lines, points: curBlock.points, texts: curBlock.texts };
+        return { isBlock: true, lines: curBlock.lines, points: curBlock.points, texts: curBlock.texts, fills: curBlock.fills };
       }
-      return { isBlock: false, lines, points, texts };
+      return { isBlock: false, lines, points, texts, fills: dxfFills };
     }
 
     function flushEntity() {
@@ -454,6 +474,16 @@
           const ty = hasX2 && (Math.abs(x2) > 1e-6 || Math.abs(y2) > 1e-6) ? y2 : y1;
           tgt.texts.push({ layer, color, x: tx, y: ty, z: z1, text: cleaned, height, rotation });
         }
+      } else if (et === 'SOLID' && hasX2 && hasX3) {
+        // DXF SOLID stores corners 0, 1, 2, 3 in bowtie order (perimeter is 0 -> 1 -> 3 -> 2)
+        const p0 = { x: x1, y: y1 };
+        const p1 = { x: x2, y: y2 };
+        const p2 = { x: x3, y: y3 };
+        const p3 = hasX4 ? { x: x4, y: y4 } : p2;
+        const isQuad = hasX4 && (Math.abs(p3.x - p2.x) > 1e-6 || Math.abs(p3.y - p2.y) > 1e-6);
+        const poly = isQuad ? [p0, p1, p3, p2] : [p0, p1, p2];
+        if (st) recordColor(st, color);
+        tgt.fills.push({ layer, color, ptsList: [poly] });
       }
     }
 
@@ -491,7 +521,11 @@
       inPaperSpace = false;
       x1 = 0; y1 = 0; z1 = 0;
       x2 = 0; y2 = 0; z2 = 0;
+      x3 = 0; y3 = 0;
+      x4 = 0; y4 = 0;
       hasX2 = false;
+      hasX3 = false;
+      hasX4 = false;
       elev = 0;
       flags = 0;
       radius = 0;
@@ -586,14 +620,14 @@
         if (section === 'BLOCKS') {
           if (v === 'BLOCK') {
             flushEntity();
-            curBlock = { name: '', baseX: 0, baseY: 0, baseZ: 0, lines: [], points: [], texts: [] };
+            curBlock = { name: '', baseX: 0, baseY: 0, baseZ: 0, lines: [], points: [], texts: [], fills: [] };
             curBlockSkip = false;
             resetEntity('BLOCK_HDR');
             continue;
           }
           if (v === 'ENDBLK') {
             flushEntity();
-            if (curBlock && curBlock.name && !curBlockSkip && (curBlock.lines.length > 0 || curBlock.texts.length > 0 || curBlock.points.length > 0)) {
+            if (curBlock && curBlock.name && !curBlockSkip && (curBlock.lines.length > 0 || curBlock.texts.length > 0 || curBlock.points.length > 0 || curBlock.fills.length > 0)) {
               blocks.set(curBlock.name, curBlock);
               blockDefsCount++;
             }
@@ -702,7 +736,10 @@
         const f = parseFloat(valStr) || 0;
         if (et === 'SPLINE' && curSpF) curSpF.z = f;
         else z2 = f;
-      }
+      } else if (code === '12') { x3 = parseFloat(valStr) || 0; hasX3 = true; }
+      else if (code === '22') { y3 = parseFloat(valStr) || 0; hasX3 = true; }
+      else if (code === '13') { x4 = parseFloat(valStr) || 0; hasX4 = true; }
+      else if (code === '23') { y4 = parseFloat(valStr) || 0; hasX4 = true; }
     }
 
     // Auto-explode Macro / Sub-Drawing INSERT blocks (e.g. AutoCAD "Paste as Block" A$C... or XREF Zone blocks)
@@ -945,7 +982,7 @@
         paperSpaceSkipped,
         isMessySingleLayer
       },
-      raw: { lines, points, texts, blocks: blocksObj }
+      raw: { lines, points, texts, blocks: blocksObj, visual: { fills: dxfFills } }
     };
   }
 
@@ -1003,7 +1040,7 @@
   }
 
   return {
-    ACI_COLORS, INSUNITS_SCALE, aciToHex, cleanDxfText,
+    ACI_COLORS, ACI_DARK_COLORS, INSUNITS_SCALE, aciToHex, aciToDarkHex, cleanDxfText,
     tessellateBulge, tessellateArc, tessellateEllipse, tessellateSpline,
     normalizeMaterial, inferDiaFromLayerName, parseDXF, suggestLayerRole
   };

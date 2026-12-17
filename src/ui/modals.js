@@ -713,6 +713,228 @@
     renderRows();
   }
 
+  function syncUpdateBadge(info) {
+    if (typeof document === 'undefined') return;
+    const avail = Boolean(info && info.ok && info.updateAvailable);
+    const verLabel = avail && info.latestVersion ? ` (v${info.latestVersion})` : '';
+    ['btnUpdateTop', 'splashUpdateBtn'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.classList.toggle('has-update', avail);
+      btn.title = avail
+        ? `नया अपडेट उपलब्ध: v${info.latestVersion} / Update available`
+        : 'अपडेट जाँचें / Check for Updates';
+      const baseTitle = id === 'btnUpdateTop' ? 'अपडेट' : 'अपडेट';
+      const span = btn.querySelector('[data-i18n="btnUpdate"]');
+      if (span) {
+        const st = S();
+        const lang = (st && st.lang) || 'hi';
+        const dictTxt = root.WL.I18n ? root.WL.I18n.t('btnUpdate', lang) : baseTitle;
+        span.textContent = avail ? `${dictTxt}${verLabel}` : dictTxt;
+      }
+    });
+  }
+
+  function openUpdateModal() {
+    const st = S();
+    const isHi = st.lang === 'hi';
+    const Updater = root.WL && root.WL.Updater;
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.2.2';
+    const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
+    const closeLabel = isHi ? 'बंद करें' : 'Close';
+    const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';
+
+    const titleText = isHi ? '🔄 WaterLite सॉफ्टवेयर अपडेट' : '🔄 WaterLite Software Update';
+    const bodyEl = root.WL.UI.openModal(
+      titleText,
+      `<div class="upd-status-card">
+        <div>
+          <strong>${isHi ? 'GitHub से नवीनतम रिलीज़ जाँची जा रही है…' : 'Checking GitHub for the latest release…'}</strong>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:2px">${isHi ? 'वर्तमान संस्करण' : 'Current version'}: <code>v${esc(curVer)}</code></div>
+        </div>
+        <div class="busy-spinner" style="width:22px;height:22px;border-width:2.5px"></div>
+      </div>`,
+      [{ label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal }]
+    );
+    if (!bodyEl || !Updater) return;
+
+    const setFooterButtons = (defs) => {
+      const fEl = document.getElementById('wlModalFoot');
+      if (!fEl) return;
+      fEl.innerHTML = '';
+      defs.forEach((btnDef) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = btnDef.cls || 'btn';
+        b.textContent = btnDef.label;
+        if (btnDef.disabled) b.disabled = true;
+        b.addEventListener('click', () => btnDef.onClick && btnDef.onClick(b));
+        fEl.appendChild(b);
+      });
+    };
+
+    const runCheck = () => {
+      Updater.checkForUpdates({ force: true }).then((info) => {
+        const modal = document.getElementById('wlModal');
+        if (!modal || modal.classList.contains('hidden')) return;
+        syncUpdateBadge(info);
+
+        if (!info || !info.ok) {
+          const errMsg = (info && info.error) || (isHi ? 'इंटरनेट कनेक्शन उपलब्ध नहीं है या GitHub तक पहुँच नहीं हो पाई।' : 'Unable to reach GitHub Releases.');
+          bodyEl.innerHTML = `
+            <div class="callout warn">
+              <strong>${isHi ? 'अपडेट जाँच पूरी नहीं हो सकी' : 'Update check failed'}</strong><br/>
+              <span style="font-size:11px">${esc(errMsg)}</span>
+            </div>
+            <div class="upd-meta-grid">
+              <div class="kpi"><div class="kpi-l">${isHi ? 'वर्तमान संस्करण' : 'Current Version'}</div><div class="kpi-v">v${esc(curVer)}</div></div>
+              <div class="kpi"><div class="kpi-l">${isHi ? 'नवीनतम संस्करण' : 'Latest Version'}</div><div class="kpi-v">—</div></div>
+              <div class="kpi"><div class="kpi-l">${isHi ? 'मोड' : 'Mode'}</div><div class="kpi-v">${invoke ? 'Desktop' : 'Web'}</div></div>
+            </div>
+            <div class="callout">${isHi
+              ? 'सुझाव: इंटरनेट कनेक्शन जाँचें या नीचे "🌐 GitHub रिलीज़" बटन से ब्राउज़र में नवीनतम रिलीज़ देखें।'
+              : 'Tip: Check your internet connection or open "🌐 GitHub Releases" below to inspect releases manually.'}</div>`;
+          setFooterButtons([
+            { label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal },
+            { label: ghLabel, cls: 'btn', onClick: () => Updater.openReleasePage(Updater.RELEASES_PAGE_URL) },
+            { label: isHi ? '🔄 पुनः जाँचें' : '🔄 Retry', cls: 'btn-primary', onClick: () => openUpdateModal() }
+          ]);
+          return;
+        }
+
+        const pubDate = info.publishedAt ? String(info.publishedAt).slice(0, 10) : '—';
+        const modeLabel = invoke
+          ? (info.isPortable ? (isHi ? 'Portable EXE' : 'Portable EXE') : (isHi ? 'Installed (Setup)' : 'Installed (Setup)'))
+          : (isHi ? 'ऑफ़लाइन वेब' : 'Offline Web');
+        const notesHtml = info.releaseNotes
+          ? `<div style="font-size:11.5px;font-weight:700">${isHi ? 'रिलीज़ विवरण (Release Notes):' : 'Release Notes:'}</div><div class="upd-notes">${esc(info.releaseNotes)}</div>`
+          : '';
+
+        if (!info.updateAvailable) {
+          bodyEl.innerHTML = `
+            <div class="upd-status-card">
+              <div>
+                <strong>✅ ${isHi ? 'आपका WaterLite बिल्कुल अप-टू-डेट है!' : 'WaterLite is up to date!'}</strong>
+                <div style="font-size:11px;color:var(--text-dim);margin-top:2px">${esc(info.releaseName || `WaterLite v${info.latestVersion || curVer}`)}</div>
+              </div>
+              <span class="badge ok">${isHi ? 'नवीनतम' : 'Up to date'}</span>
+            </div>
+            <div class="upd-meta-grid">
+              <div class="kpi ok"><div class="kpi-l">${isHi ? 'वर्तमान संस्करण' : 'Current Version'}</div><div class="kpi-v">v${esc(info.currentVersion)}</div></div>
+              <div class="kpi"><div class="kpi-l">${isHi ? 'GitHub नवीनतम' : 'GitHub Latest'}</div><div class="kpi-v">v${esc(info.latestVersion || info.currentVersion)}</div></div>
+              <div class="kpi"><div class="kpi-l">${isHi ? 'रिलीज़ तिथि / मोड' : 'Date / Mode'}</div><div class="kpi-v" style="font-size:12px">${esc(pubDate)} • ${esc(modeLabel)}</div></div>
+            </div>
+            ${notesHtml}`;
+          setFooterButtons([
+            { label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal },
+            { label: ghLabel, cls: 'btn', onClick: () => Updater.openReleasePage(info.releaseUrl) },
+            { label: isHi ? '🔄 फिर जाँचें' : '🔄 Re-check', cls: 'btn-primary', onClick: () => openUpdateModal() }
+          ]);
+          return;
+        }
+
+        const primaryAsset = info.isPortable
+          ? (info.portable || info.setup)
+          : (info.setup || info.portable);
+        const assetSize = primaryAsset && primaryAsset.size ? Updater.formatBytes(primaryAsset.size) : '—';
+        const isSetupAsset = Boolean(primaryAsset && info.setup && primaryAsset.url === info.setup.url);
+
+        bodyEl.innerHTML = `
+          <div class="upd-status-card avail">
+            <div>
+              <strong>🎉 ${isHi ? `नया संस्करण उपलब्ध है: v${esc(info.latestVersion)}` : `New update available: v${esc(info.latestVersion)}`}</strong>
+              <div style="font-size:11px;margin-top:2px">${esc(info.releaseName || `WaterLite v${info.latestVersion}`)}</div>
+            </div>
+            <span class="badge ok">v${esc(info.currentVersion)} → v${esc(info.latestVersion)}</span>
+          </div>
+          <div class="upd-meta-grid">
+            <div class="kpi"><div class="kpi-l">${isHi ? 'वर्तमान → नया' : 'Current → Latest'}</div><div class="kpi-v" style="font-size:12.5px">v${esc(info.currentVersion)} → v${esc(info.latestVersion)}</div></div>
+            <div class="kpi hi"><div class="kpi-l">${isHi ? 'रनटाइम मोड' : 'Detected Mode'}</div><div class="kpi-v" style="font-size:12px">${esc(modeLabel)}</div></div>
+            <div class="kpi"><div class="kpi-l">${isHi ? 'फ़ाइल आकार / तिथि' : 'Size / Date'}</div><div class="kpi-v" style="font-size:12px">${esc(assetSize)} • ${esc(pubDate)}</div></div>
+          </div>
+          ${notesHtml}
+          <div id="updActionStatus" class="callout hidden"></div>`;
+
+        const triggerDownload = async (launchNow) => {
+          if (!primaryAsset || !primaryAsset.url) {
+            Updater.openReleasePage(info.releaseUrl);
+            return;
+          }
+          try { root.WL.State.saveCurrentProject(); } catch (_) {}
+          const statusBox = bodyEl.querySelector('#updActionStatus');
+          const fEl = document.getElementById('wlModalFoot');
+          if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          if (statusBox) {
+            statusBox.className = 'callout';
+            statusBox.classList.remove('hidden');
+            statusBox.textContent = isHi
+              ? `⬇️ ${primaryAsset.name} डाउनलोड हो रहा है… कृपया प्रतीक्षा करें।`
+              : `⬇️ Downloading ${primaryAsset.name}… Please wait.`;
+          }
+          const dlRes = await Updater.downloadUpdate({
+            url: primaryAsset.url,
+            filename: primaryAsset.name,
+            launch: launchNow
+          });
+          if (dlRes && dlRes.ok) {
+            if (dlRes.launched) {
+              if (statusBox) {
+                statusBox.textContent = isHi
+                  ? `✅ डाउनलोड पूर्ण (${dlRes.path || primaryAsset.name}) — नया संस्करण शुरू हो रहा है…`
+                  : `✅ Downloaded (${dlRes.path || primaryAsset.name}) — Launching update…`;
+              }
+            } else {
+              if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+              const savedNote = dlRes.path
+                ? (isHi ? `✅ डाउनलोड पूर्ण: ${dlRes.path}` : `✅ Saved to: ${dlRes.path}`)
+                : (isHi ? `✅ ब्राउज़र डाउनलोड शुरू: ${primaryAsset.name}` : `✅ Browser download started: ${primaryAsset.name}`);
+              if (statusBox) statusBox.textContent = savedNote;
+              root.WL.UI.toast(savedNote, 6000);
+            }
+          } else {
+            if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+            const errTxt = (dlRes && dlRes.error) || (isHi ? 'डाउनलोड विफल रहा' : 'Download failed');
+            if (statusBox) {
+              statusBox.className = 'callout err';
+              statusBox.classList.remove('hidden');
+              statusBox.textContent = `⚠ ${errTxt}`;
+            }
+          }
+        };
+
+        const footBtns = [
+          { label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal },
+          { label: ghLabel, cls: 'btn', onClick: () => Updater.openReleasePage(info.releaseUrl) }
+        ];
+        if (primaryAsset && primaryAsset.url) {
+          if (invoke) {
+            footBtns.push({
+              label: isHi ? '💾 केवल डाउनलोड करें' : '💾 Download Only',
+              cls: 'btn',
+              onClick: () => triggerDownload(false)
+            });
+            footBtns.push({
+              label: isSetupAsset
+                ? (isHi ? '⬇️ डाउनलोड व इंस्टॉल करें (Setup)' : '⬇️ Download & Install (Setup)')
+                : (isHi ? '⬇️ नया Portable डाउनलोड व खोलें' : '⬇️ Download & Launch Portable'),
+              cls: 'btn-primary',
+              onClick: () => triggerDownload(true)
+            });
+          } else {
+            footBtns.push({
+              label: isHi ? `⬇️ डाउनलोड करें (${assetSize})` : `⬇️ Download (${assetSize})`,
+              cls: 'btn-primary',
+              onClick: () => triggerDownload(false)
+            });
+          }
+        }
+        setFooterButtons(footBtns);
+      });
+    };
+
+    runCheck();
+  }
+
   return {
     openDxfStudio,
     openGeorefModal,
@@ -723,6 +945,8 @@
     openCpheeoModal,
     openAutoJoinConfirmModal,
     openTourModal,
-    openMaterialLibraryModal
+    openMaterialLibraryModal,
+    syncUpdateBadge,
+    openUpdateModal
   };
 });

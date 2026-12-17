@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.2.1') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.2.1 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.2.1 README verified`);
+  assert(readmeTxt33.includes('3.2.2') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.2.2 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.2.2 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1929,7 +1929,153 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(matched41s, 10, `Adaptive textSearchRadius must match all 10 junction labels at 16.4m offset (got ${matched41s}, effR=${b41s._rawMeta.effectiveTextSearchRadius})`);
   console.log(`  [PASS] Test 41: Parser Hardening (Array-CMap 13/13, 1-to-1 Junction Labels, Whole-Chain Split Pipes, Collision-Free Auto Labels + labelSource, Whole-Chain Scale, Strict PIPE<n> Roles & Adaptive Radius=${b41s._rawMeta.effectiveTextSearchRadius}m)`);
 
-  console.log('\nAll 41 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML & Parser Accuracy Hardening Tests PASSED!');
+  // =========================================================================
+  // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
+  // =========================================================================
+  const Updater42 = require('../src/core/updater.js');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.2.2', 'Updater CURRENT_VERSION matches v3.2.2');
+  assert.strictEqual(Updater42.compareVersions('v3.2.2', '3.2.1'), 1, 'v3.2.2 > 3.2.1');
+  assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
+  assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
+  assert.strictEqual(Updater42.compareVersions('3.2.0-beta', '3.2.1'), -1, '3.2.0-beta < 3.2.1');
+  assert.strictEqual(Updater42.formatBytes(1707557), '1.63 MB', 'formatBytes formats MB cleanly');
+
+  const fakeGh42 = {
+    tag_name: 'v3.3.0',
+    name: 'WaterLite v3.3.0',
+    body: 'Added new features',
+    html_url: 'https://github.com/Aurobindoji/WaterLite/releases/tag/v3.3.0',
+    published_at: '2026-12-20T10:00:00Z',
+    assets: [
+      { name: 'WaterLite-Tauri-Setup-3.3.0.exe', browser_download_url: 'https://github.com/Aurobindoji/WaterLite/releases/download/v3.3.0/WaterLite-Tauri-Setup-3.3.0.exe', size: 1800000 },
+      { name: 'WaterLite-Tauri-Portable-3.3.0.exe', browser_download_url: 'https://github.com/Aurobindoji/WaterLite/releases/download/v3.3.0/WaterLite-Tauri-Portable-3.3.0.exe', size: 3900000 }
+    ]
+  };
+  const normGh42 = Updater42.normalizeReleasePayload(fakeGh42, '3.2.1', false);
+  assert(normGh42.ok && normGh42.updateAvailable && normGh42.latestVersion === '3.3.0', 'GitHub REST payload normalized as updateAvailable');
+  assert(normGh42.setup && normGh42.setup.name.includes('Setup') && normGh42.portable && normGh42.portable.name.includes('Portable'), 'Both Setup & Portable assets picked cleanly');
+
+  const normRust42 = Updater42.normalizeReleasePayload({
+    ok: true, current_version: '3.2.1', latest_version: '3.2.1', update_available: false, is_portable: true,
+    release_name: 'WaterLite v3.2.1', release_url: 'https://github.com/Aurobindoji/WaterLite/releases/tag/v3.2.1',
+    setup_url: 'https://github.com/Aurobindoji/WaterLite/releases/download/v3.2.1/WaterLite-Tauri-Setup-3.2.1.exe',
+    setup_name: 'WaterLite-Tauri-Setup-3.2.1.exe', setup_size: 1707557
+  });
+  assert(normRust42.ok && !normRust42.updateAvailable && normRust42.isPortable === true && normRust42.setup.size === 1707557, 'Rust check_app_update payload normalized accurately');
+
+  const html42 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert(html42.includes('id="btnUpdateTop"') && html42.includes('id="splashUpdateBtn"') && html42.includes('data-act="openUpdate"') && html42.includes('src/core/updater.js'), 'index.html wires topbar, splash, menu update triggers & updater script');
+  const rustLib42 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  ['check_app_update', 'download_and_install_update', 'open_external_url', 'is_allowed_update_download_url', 'starts_with(b"MZ")'].forEach((tok) => {
+    assert(rustLib42.includes(tok), `src-tauri/src/lib.rs must implement & guard ${tok}`);
+  });
+  console.log('  [PASS] Test 42: Dual-Runtime Updater (Semver, Setup/Portable Asset Picker, Rust & GitHub Payload Normalization, UI Triggers & Rust Security Guards)');
+
+  // =========================================================================
+  // Test 43: Authentic PDF/DXF Document Fidelity in Top-Right PiP Preview
+  // =========================================================================
+  const c43 = [
+    '1 0 0 1 0 0 cm',
+    '/OC /ocVis BDC 2 w [4 2] 0 d 0 0.5 0 RG 20 50 m 120 50 l S EMC',
+    '/OC /ocVis BDC 0.8 0.9 1 rg 20 20 40 20 re f* EMC',
+    '/OC /ocVis BDC 1 0 0 RG 1.5 w 80 50 m 80 52.761 77.761 55 75 55 c 72.239 55 70 52.761 70 50 c 70 47.239 72.239 45 75 45 c 77.761 45 80 47.239 80 50 c h S EMC',
+    '/OC /ocVis BDC /F1 8 Tf 0 Tr 0.1 0.2 0.7 rg BT 0 1 -1 0 40 60 Tm (ROT90-PIPE) Tj ET EMC',
+    '/OC /ocVis BDC /F1 6 Tf 3 Tr 0 0 0 rg BT 1 0 0 1 60 60 Tm (HIDDEN-3TR) Tj ET EMC',
+    '/OC /ocOff BDC 0.5 w 0 0 0 RG 10 10 m 190 10 l S EMC'
+  ].join('\n');
+  const pdf43 = buildSyntheticPdf([
+    { id: 1, body: '<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << /OFF [6 0 R] >> >> >>' },
+    { id: 2, body: '<< /Type /Pages /Kids [3 0 R] /Count 1 >>' },
+    { id: 3, body: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 150] /Contents 4 0 R /Annots [8 0 R] /Resources << /Properties << /ocVis 5 0 R /ocOff 6 0 R >> /Font << /F1 7 0 R >> >> >>' },
+    { id: 4, dict: '/Filter /FlateDecode', stream: zlib.deflateSync(Buffer.from(c43, 'latin1')) },
+    { id: 5, body: '<< /Type /OCG /Name (PIPE110) >>' },
+    { id: 6, body: '<< /Type /OCG /Name (HIDDEN_LAYER) >>' },
+    { id: 7, body: '<< /Type /Font /Subtype /Type1 /Encoding /WinAnsiEncoding >>' },
+    { id: 8, body: '<< /Type /Annot /Subtype /Text /T (AutoCAD SHX Text) /Contents (SHX-COMMENT) /Rect [50 80 70 90] >>' }
+  ]);
+  const p43 = await PdfParser.parsePDF(pdf43);
+  assert(p43.raw.visual && p43.raw.visual.fills.length >= 1 && p43.raw.visual.circles.length >= 1 && p43.raw.visual.pageBox, 'PDF visual fills, circles & pageBox extracted');
+  const rotTx43 = p43.raw.texts.find((t) => t.text === 'ROT90-PIPE');
+  const hidTx43 = p43.raw.texts.find((t) => t.text === 'HIDDEN-3TR');
+  const annTx43 = p43.raw.texts.find((t) => t.text === 'SHX-COMMENT');
+  assert(rotTx43 && Math.abs(rotTx43.rotWorld - Math.PI / 2) < 0.05 && rotTx43.worldH > 4, 'Rotated visible PDF text keeps world rotation & height');
+  assert(hidTx43 && hidTx43.renderMode === 3 && annTx43 && annTx43.isAnnot === true, '3 Tr & SHX_TEXT comment flags preserved');
+
+  const vuPdf43 = PdfParserRef.buildVectorUnderlayData(p43, {
+    unitScale: 1.0,
+    coordTransform: { minX: 0, maxX: 200, minY: 0, maxY: 150, offsetX: 50, offsetY: 50, scale: 2.0 }
+  });
+  assert(vuPdf43.isPdf === true && vuPdf43.pageBox && vuPdf43.fills.length >= 1 && vuPdf43.circles.length >= 1, 'buildVectorUnderlayData preserves PDF pageBox, fills & circles');
+  assert(vuPdf43.lines.some((l) => Array.isArray(l.dashCanvas) && l.dashCanvas.length === 2 && l.lwCanvas > 2), 'PDF dashed lines & CTM-scaled widths preserved');
+  assert(vuPdf43.texts.some((t) => t.text === 'ROT90-PIPE' && !t.invisible && Math.abs(t.rotCanvas + Math.PI / 2) < 0.05), 'Visible rotated PDF text unflagged & rotated for Y-down canvas');
+  assert(vuPdf43.texts.find((t) => t.text === 'HIDDEN-3TR').invisible === true && vuPdf43.texts.find((t) => t.text === 'SHX-COMMENT').invisible === true, '3 Tr & SHX_TEXT marked invisible');
+  assert(vuPdf43.lines.find((l) => l.isOff), 'OFF OCG layer lines marked isOff');
+
+  // Spy canvas context to verify RefPip draws white paper even in Dark theme, fills, circles, dashes & skips invisible/off items
+  const drawnEvents = { bgFills: [], fillRules: [], dashes: [], arcs: 0, texts: [], rotated: false };
+  const spyCtx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '', textAlign: '', textBaseline: '', lineCap: '', lineJoin: '',
+    clearRect() {},
+    fillRect(x, y, w, h) { drawnEvents.bgFills.push({ col: this.fillStyle, x, y, w, h }); },
+    strokeRect() {},
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {},
+    stroke() {},
+    fill(rule) { drawnEvents.fillRules.push(rule || 'nonzero'); },
+    arc() { drawnEvents.arcs++; },
+    setLineDash(arr) { if (arr && arr.length) drawnEvents.dashes.push(arr.slice()); },
+    translate() {}, rotate() { drawnEvents.rotated = true; },
+    fillText(txt) { drawnEvents.texts.push({ txt, col: this.fillStyle }); },
+    measureText: (s) => ({ width: String(s || '').length * 6 })
+  };
+  const prevTheme43 = State.store.theme;
+  global.WL = Object.assign(global.WL || {}, { State, Spatial, Viewport: require('../src/ui/canvas/viewport.js') });
+  State.store.theme = 'dark';
+  State.store.underlay = Object.assign(vuPdf43, { name: 'test_doc.pdf', sourceKind: 'PDF', pipVisible: true, pipZoomMul: 1.0 });
+  State.store.network = { nodes: [{ id: 'N1', x: 250, y: 200, elevation: 100 }], links: [] };
+  State.store.view = { x: -250 + 500, y: -200 + 350, zoom: 1.0 };
+  CanvasRenderer.drawRefPip(spyCtx, 340, 216, { nodeMap: new Map([['N1', State.store.network.nodes[0]]]) }, { mouseInCanvas: false }, 1000, 700);
+  assert(drawnEvents.bgFills.some((b) => b.col === '#ffffff'), 'PDF PiP renders onto pure #ffffff paper even when app theme is dark');
+  assert(drawnEvents.fillRules.includes('evenodd'), 'PDF evenodd f* fill preserved in PiP');
+  assert(drawnEvents.dashes.length >= 1 && drawnEvents.arcs >= 1 && drawnEvents.rotated, 'PDF dashes, circles & text rotation rendered in PiP');
+  assert(drawnEvents.texts.some((t) => t.txt === 'ROT90-PIPE') && !drawnEvents.texts.some((t) => t.txt === 'HIDDEN-3TR' || t.txt === 'SHX-COMMENT'), 'PiP draws visible text & strictly suppresses 3 Tr / SHX_TEXT');
+
+  // Verify DXF SOLID + CIRCLE + BLOCK/INSERT + Dark Model Space (#212830) + Georef Bake sync
+  const dxfTxt43 = [
+    '0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n2\nPIPE110\n62\n3\n70\n0\n0\nENDTAB\n0\nENDSEC',
+    '0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nVALVE_SYM\n10\n0\n20\n0\n0\nCIRCLE\n8\n0\n62\n2\n10\n0\n20\n0\n40\n1.5\n0\nENDBLK\n0\nENDSEC',
+    '0\nSECTION\n2\nENTITIES',
+    '0\nLINE\n8\nPIPE110\n10\n0\n20\n0\n11\n100\n21\n0',
+    '0\nSOLID\n8\nPIPE110\n62\n1\n10\n10\n20\n10\n11\n20\n21\n10\n12\n10\n22\n20\n13\n20\n23\n20',
+    '0\nINSERT\n8\nPIPE110\n2\nVALVE_SYM\n10\n50\n20\n0\n50\n0',
+    '0\nTEXT\n8\nPIPE110\n62\n2\n10\n45\n20\n8\n40\n3\n50\n45\n1\nV-1',
+    '0\nENDSEC\n0\nEOF'
+  ].join('\n');
+  const pDxf43 = DxfParser.parseDXF(dxfTxt43);
+  assert(pDxf43.raw.visual && pDxf43.raw.visual.fills.length === 1, 'DXF SOLID parsed into raw.visual.fills');
+  const vuDxf43 = PdfParserRef.buildVectorUnderlayData(pDxf43, {
+    unitScale: 1.0,
+    coordTransform: { minX: 0, maxX: 100, minY: 0, maxY: 40, offsetX: 50, offsetY: 50, scale: 2.0 }
+  });
+  assert(vuDxf43.isPdf === false && vuDxf43.fills.length === 1 && vuDxf43.circles.length >= 1, 'DXF underlay includes SOLID fills & INSERT block circles');
+  drawnEvents.bgFills = []; drawnEvents.arcs = 0; drawnEvents.texts = [];
+  State.store.underlay = Object.assign(vuDxf43, { name: 'test_acad.dxf', sourceKind: 'DXF', pipVisible: true, pipZoomMul: 1.0 });
+  CanvasRenderer.drawRefPip(spyCtx, 340, 216, { nodeMap: new Map() }, { mouseInCanvas: false }, 1000, 700);
+  assert(drawnEvents.bgFills[0] && drawnEvents.bgFills[0].col === '#212830', 'DXF PiP renders on AutoCAD #212830 dark canvas');
+  assert(drawnEvents.arcs >= 1 && drawnEvents.texts.some((t) => t.txt === 'V-1' && t.col === '#ffff00'), 'DXF block circle & bright yellow ACI=2 text rendered cleanly');
+
+  const gNet43 = State.ensureNetworkArrays(Samples.getSample('water_gravity'));
+  const al43 = GeorefAlign.initAlign(gNet43, { autoCalibrate: false });
+  al43.tx = 15; al43.ty = -10; al43.rotDeg = 12;
+  const cxBefore43 = vuDxf43.circles[0].x;
+  GeorefAlign.bakeGeorefAlign(gNet43, vuDxf43, al43);
+  assert(Math.abs(vuDxf43.circles[0].x - cxBefore43) > 1 && vuDxf43.circleGrid instanceof Map && vuDxf43.fillGrid instanceof Map, 'Georef bake transforms underlay fills, circles & rebuilds spatial grids');
+
+  State.store.theme = prevTheme43;
+  State.store.underlay = null;
+  State.store.network = null;
+  console.log('  [PASS] Test 43: Authentic PDF/DXF PiP Fidelity (PDF White Paper + Fills/Dashes/Circles/Rotated Visible Text + 3 Tr Suppressed + DXF #212830 ACI + Georef Sync)');
+
+  console.log('\nAll 43 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -405,6 +405,7 @@
       openHelp: () => root.WL.Modals.openHelpModal(),
       openCpheeo: () => root.WL.Modals.openCpheeoModal(),
       openTour: () => root.WL.Modals.openTourModal(),
+      openUpdate: () => root.WL.Modals.openUpdateModal(),
       toggleLang: () => { S().lang = S().lang === 'hi' ? 'en' : 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); },
       toolRoad: () => { S().activeTab = 'network'; S().tool = 'road'; renderStepTabs(); renderActiveTab(); },
       toolSpot: () => { S().activeTab = 'network'; S().tool = 'spot'; renderStepTabs(); renderActiveTab(); },
@@ -588,6 +589,10 @@
     document.getElementById('btnHelpTop').addEventListener('click', () => root.WL.Modals.openHelpModal());
     document.getElementById('btnCpheeoTop').addEventListener('click', () => root.WL.Modals.openCpheeoModal());
     document.getElementById('btnTourTop').addEventListener('click', () => root.WL.Modals.openTourModal());
+    const updTopBtn = document.getElementById('btnUpdateTop');
+    if (updTopBtn) updTopBtn.addEventListener('click', () => root.WL.Modals.openUpdateModal());
+    const updSplashBtn = document.getElementById('splashUpdateBtn');
+    if (updSplashBtn) updSplashBtn.addEventListener('click', () => root.WL.Modals.openUpdateModal());
 
     // HUD controls
     document.getElementById('viewLayoutBtn').addEventListener('click', () => setViewMode('layout'));
@@ -824,6 +829,20 @@
         e.returnValue = '';
       });
     }
+
+    // Silent background update check (once after 4s, strictly skipped in offlineOnly / offline mode)
+    setTimeout(() => {
+      const st = S();
+      if (st && st.display && st.display.offlineOnly) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (root.WL.Updater && typeof root.WL.Updater.checkForUpdates === 'function') {
+        root.WL.Updater.checkForUpdates().then((res) => {
+          if (res && res.ok && root.WL.Modals && typeof root.WL.Modals.syncUpdateBadge === 'function') {
+            root.WL.Modals.syncUpdateBadge(res);
+          }
+        }).catch(() => {});
+      }
+    }, 4000);
   }
 
   root.WL = root.WL || {};

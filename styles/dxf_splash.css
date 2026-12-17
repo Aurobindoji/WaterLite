@@ -926,9 +926,13 @@
 /* v3.0 Instant Splash Reveal, Fixed Width, Theme Toggle & Full Light/Dark Support for Welcome + DXF Studio */
 #homeSplash.splash-ready .splash-reveal-body { opacity: 1 !important; max-height: 900px !important; transform: none !important; }
 .splash-card { width: 920px; max-width: 96vw; }
-.splash-brand { padding-right: 108px; }
-.splash-theme-btn {
+.splash-brand { padding-right: 220px; }
+.splash-top-actions {
   position: absolute; top: 20px; right: 22px; z-index: 20;
+  display: flex; align-items: center; gap: 8px;
+}
+.splash-theme-btn,
+.splash-update-btn {
   border: 1.5px solid #cbd5e1; background: #f8fafc; color: #0f172a;
   border-radius: 9px; padding: 7px 13px; min-height: 32px;
   font-size: 12px; font-weight: 700; line-height: 1;
@@ -936,8 +940,10 @@
   cursor: pointer; pointer-events: auto;
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
 }
-.splash-theme-btn:hover { border-color: #0284c7; background: #e0f2fe; transform: translateY(-1px); }
-.splash-theme-btn:active { transform: translateY(0); }
+.splash-theme-btn:hover,
+.splash-update-btn:hover { border-color: #0284c7; background: #e0f2fe; transform: translateY(-1px); }
+.splash-theme-btn:active,
+.splash-update-btn:active { transform: translateY(0); }
 
 body[data-theme="dark"] .splash-overlay {
   background: radial-gradient(circle at 22% 18%, #0f172a 0%, #0b1120 55%, #020617 100%);
@@ -960,8 +966,10 @@ body[data-theme="dark"] .splash-mode-card.water:hover { background: rgba(2, 132,
 body[data-theme="dark"] .splash-mode-card.sewer:hover { background: rgba(22, 163, 74, 0.18); border-color: #4ade80; }
 body[data-theme="dark"] .splash-mode-card.tank:hover { background: rgba(217, 119, 6, 0.18); border-color: #fbbf24; }
 body[data-theme="dark"] .splash-mode-card.tank .splash-mode-cta { color: #fbbf24; }
-body[data-theme="dark"] .splash-theme-btn { background: #1e293b; border-color: #475569; color: #f8fafc; }
-body[data-theme="dark"] .splash-theme-btn:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.22); color: #ffffff; }
+body[data-theme="dark"] .splash-theme-btn,
+body[data-theme="dark"] .splash-update-btn { background: #1e293b; border-color: #475569; color: #f8fafc; }
+body[data-theme="dark"] .splash-theme-btn:hover,
+body[data-theme="dark"] .splash-update-btn:hover { border-color: #38bdf8; background: rgba(56, 189, 248, 0.22); color: #ffffff; }
 
 /* DXF Studio Header, Footer Alignment & Crisp Light/Dark Theme Contrast */
 #dxfModal {
