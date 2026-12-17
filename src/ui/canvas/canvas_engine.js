@@ -1413,6 +1413,7 @@
     const res = Rn().drawRefPip ? Rn().drawRefPip(pipCtx, pw, ph, spatialIdx, {
       mouseWorld,
       mouseInCanvas,
+      isPanning,
       antsOffset
     }, mainW, mainH) : null;
 

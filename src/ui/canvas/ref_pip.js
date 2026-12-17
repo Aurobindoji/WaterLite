@@ -69,12 +69,21 @@
     const isPdf = u.isPdf !== undefined ? Boolean(u.isPdf) : (u.sourceKind === 'PDF');
     const net = st.network;
     const nodeMap = spatialIdx ? spatialIdx.nodeMap : new Map();
-    const { mouseWorld, mouseInCanvas, antsOffset } = overlayState || {};
+    const { mouseWorld, mouseInCanvas, isPanning, antsOffset } = overlayState || {};
     const zoomMul = Math.max(0.5, Math.min(4.0, Number(u.pipZoomMul) || 1.0));
     const mainZoom = Math.max(0.01, st.view.zoom || 1);
 
+    const vw = mainW || 800, vh = mainH || 500;
+    const tl = Vp().screenToWorld(0, 0);
+    const br = Vp().screenToWorld(vw, vh);
+    const mMinX = Math.min(tl.x, br.x), mMaxX = Math.max(tl.x, br.x);
+    const mMinY = Math.min(tl.y, br.y), mMaxY = Math.max(tl.y, br.y);
+    const mc = Vp().screenToWorld(vw * 0.5, vh * 0.5);
+    const ptInMainView = (x, y) => x >= mMinX && x <= mMaxX && y >= mMinY && y <= mMaxY;
+    const boxInMainView = (x0, x1, y0, y1) => x1 >= mMinX && x0 <= mMaxX && y1 >= mMinY && y0 <= mMaxY;
+
     // Determine tracked world center (cx, cy) & effective scale (pipZoom px/world-unit)
-    let cx = 0, cy = 0, pipZoom = mainZoom * zoomMul;
+    let cx = mc.x, cy = mc.y, pipZoom = mainZoom * zoomMul;
     let modeLabel = isHi ? 'व्यू सिंक' : 'VIEW';
     let footerHint = '';
 
@@ -107,82 +116,85 @@
       fitBox(x0, x1, y0, y1, 0.45);
       modeLabel = isHi ? 'लैसो लाइव' : 'LASSO';
       footerHint = isHi ? 'मूल फ़ाइल में लैसो क्षेत्र' : 'Live Lasso on Original';
-    } else if (hasLassoPoly || multiN > 0 || multiL > 0) {
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      if (hasLassoPoly) {
-        for (let i = 0; i < st.lassoSelectionPoly.length; i++) {
-          const p = st.lassoSelectionPoly[i];
-          if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
-          if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
-        }
-      }
-      if (multiN > 0 && net) {
-        st.multiSelected.forEach((nid) => {
-          const nd = nodeMap.get(nid);
-          if (nd) {
-            if (nd.x < x0) x0 = nd.x; if (nd.x > x1) x1 = nd.x;
-            if (nd.y < y0) y0 = nd.y; if (nd.y > y1) y1 = nd.y;
-          }
-        });
-      }
-      if (Number.isFinite(x0)) {
-        fitBox(x0, x1, y0, y1, 0.38);
-      } else {
-        const mc = Vp().screenToWorld((mainW || 800) * 0.5, (mainH || 500) * 0.5);
-        cx = mc.x; cy = mc.y;
-      }
-      modeLabel = isHi ? 'चयनित क्षेत्र' : 'SELECTED';
-      footerHint = isHi
-        ? `चयन: ${multiN} नोड्स, ${multiL} पाइप (मूल दृश्य)`
-        : `Selection: ${multiN} nodes, ${multiL} pipes`;
-    } else if (st.selected && net) {
-      let found = false;
-      if (st.selected.kind === 'node') {
-        const nd = nodeMap.get(st.selected.id) || (net.nodes || []).find((n) => n.id === st.selected.id);
-        if (nd) {
-          cx = nd.x; cy = nd.y;
-          pipZoom = Math.max(mainZoom, 1.8) * zoomMul;
-          modeLabel = isHi ? 'चुना नोड' : 'NODE';
-          footerHint = `${nd.label || nd.id} • GL:${Number(nd.elevation || 0).toFixed(1)}m`;
-          found = true;
-        }
-      } else if (st.selected.kind === 'link') {
-        const lk = (net.links || []).find((l) => l.id === st.selected.id);
-        if (lk) {
-          const a = nodeMap.get(lk.from), b = nodeMap.get(lk.to);
-          if (a && b) {
-            fitBox(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y), 0.7);
-            modeLabel = isHi ? 'चुना पाइप' : 'PIPE';
-            footerHint = `${lk.label || lk.id} • Ø${lk.diameter || 110}mm • ${Math.round(lk.length || 0)}m`;
-            found = true;
-          }
-        }
-      } else if (st.selected.kind === 'spot') {
-        const sp = (net.spots || []).find((s) => s.id === st.selected.id);
-        if (sp) {
-          cx = sp.x; cy = sp.y;
-          pipZoom = Math.max(mainZoom, 2.0) * zoomMul;
-          modeLabel = 'SPOT GL';
-          footerHint = `GL: ${Number(sp.gl || 0).toFixed(2)} m`;
-          found = true;
-        }
-      }
-      if (!found) {
-        const mc = Vp().screenToWorld((mainW || 800) * 0.5, (mainH || 500) * 0.5);
-        cx = mc.x; cy = mc.y;
-      }
-    } else if (mouseInCanvas && mouseWorld) {
-      cx = mouseWorld.x;
-      cy = mouseWorld.y;
-      pipZoom = Math.max(mainZoom, 1.35) * zoomMul;
-      modeLabel = isHi ? 'कर्सर लाइव' : 'CURSOR';
-      footerHint = `X:${cx.toFixed(1)} Y:${cy.toFixed(1)}`;
-    } else {
-      const mc = Vp().screenToWorld((mainW || 800) * 0.5, (mainH || 500) * 0.5);
-      cx = mc.x; cy = mc.y;
+    } else if (isPanning) {
+      cx = mc.x;
+      cy = mc.y;
       pipZoom = mainZoom * zoomMul;
       modeLabel = isHi ? 'व्यू सिंक' : 'VIEW';
       footerHint = `${Math.round(pipZoom * 100)}%`;
+    } else if (mouseInCanvas && mouseWorld) {
+      cx = mouseWorld.x;
+      cy = mouseWorld.y;
+      pipZoom = Math.max(mainZoom, 1.0) * zoomMul;
+      modeLabel = isHi ? 'कर्सर लाइव' : 'CURSOR';
+      footerHint = `X:${cx.toFixed(1)} Y:${cy.toFixed(1)}`;
+    } else {
+      let handledSel = false;
+      if (hasLassoPoly || multiN > 0 || multiL > 0) {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        if (hasLassoPoly) {
+          for (let i = 0; i < st.lassoSelectionPoly.length; i++) {
+            const p = st.lassoSelectionPoly[i];
+            if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
+            if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+          }
+        }
+        if (multiN > 0 && net) {
+          st.multiSelected.forEach((nid) => {
+            const nd = nodeMap.get(nid);
+            if (nd) {
+              if (nd.x < x0) x0 = nd.x; if (nd.x > x1) x1 = nd.x;
+              if (nd.y < y0) y0 = nd.y; if (nd.y > y1) y1 = nd.y;
+            }
+          });
+        }
+        if (Number.isFinite(x0) && boxInMainView(x0, x1, y0, y1)) {
+          fitBox(x0, x1, y0, y1, 0.38);
+          modeLabel = isHi ? 'चयनित क्षेत्र' : 'SELECTED';
+          footerHint = isHi
+            ? `चयन: ${multiN} नोड्स, ${multiL} पाइप (मूल दृश्य)`
+            : `Selection: ${multiN} nodes, ${multiL} pipes`;
+          handledSel = true;
+        }
+      }
+      if (!handledSel && st.selected && net) {
+        if (st.selected.kind === 'node') {
+          const nd = nodeMap.get(st.selected.id) || (net.nodes || []).find((n) => n.id === st.selected.id);
+          if (nd && ptInMainView(nd.x, nd.y)) {
+            cx = nd.x; cy = nd.y;
+            pipZoom = Math.max(mainZoom, 1.8) * zoomMul;
+            modeLabel = isHi ? 'चुना नोड' : 'NODE';
+            footerHint = `${nd.label || nd.id} • GL:${Number(nd.elevation || 0).toFixed(1)}m`;
+            handledSel = true;
+          }
+        } else if (st.selected.kind === 'link') {
+          const lk = (net.links || []).find((l) => l.id === st.selected.id);
+          if (lk) {
+            const a = nodeMap.get(lk.from), b = nodeMap.get(lk.to);
+            if (a && b && boxInMainView(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y))) {
+              fitBox(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y), 0.7);
+              modeLabel = isHi ? 'चुना पाइप' : 'PIPE';
+              footerHint = `${lk.label || lk.id} • Ø${lk.diameter || 110}mm • ${Math.round(lk.length || 0)}m`;
+              handledSel = true;
+            }
+          }
+        } else if (st.selected.kind === 'spot') {
+          const sp = (net.spots || []).find((s) => s.id === st.selected.id);
+          if (sp && ptInMainView(sp.x, sp.y)) {
+            cx = sp.x; cy = sp.y;
+            pipZoom = Math.max(mainZoom, 2.0) * zoomMul;
+            modeLabel = 'SPOT GL';
+            footerHint = `GL: ${Number(sp.gl || 0).toFixed(2)} m`;
+            handledSel = true;
+          }
+        }
+      }
+      if (!handledSel) {
+        cx = mc.x; cy = mc.y;
+        pipZoom = mainZoom * zoomMul;
+        modeLabel = isHi ? 'व्यू सिंक' : 'VIEW';
+        footerHint = `${Math.round(pipZoom * 100)}%`;
+      }
     }
 
     const toPipX = (wx) => pw * 0.5 + (wx - cx) * pipZoom;

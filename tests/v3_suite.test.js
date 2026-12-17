@@ -2063,6 +2063,21 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(drawnEvents.bgFills[0] && drawnEvents.bgFills[0].col === '#212830', 'DXF PiP renders on AutoCAD #212830 dark canvas');
   assert(drawnEvents.arcs >= 1 && drawnEvents.texts.some((t) => t.txt === 'V-1' && t.col === '#ffff00'), 'DXF block circle & bright yellow ACI=2 text rendered cleanly');
 
+  // Verify Live PiP Sync never freezes on stale st.selected (e.g. after clicking a QA alert like J-519)
+  State.store.network = { nodes: [{ id: 'N1', label: 'J-519', x: 250, y: 200, elevation: 77.9 }], links: [] };
+  State.store.selected = { kind: 'node', id: 'N1' };
+  State.store.view = { x: -250 + 500, y: -200 + 350, zoom: 1.0 }; // N1 is inside main viewport
+  const syncNodeRes = CanvasRenderer.drawRefPip(spyCtx, 340, 216, { nodeMap: new Map([['N1', State.store.network.nodes[0]]]) }, { mouseInCanvas: false, isPanning: false }, 1000, 700);
+  assert(syncNodeRes && /NODE|चुना नोड/.test(syncNodeRes.modeLabel), `When mouse outside & N1 visible, PiP focuses selected node (got ${syncNodeRes && syncNodeRes.modeLabel})`);
+  const syncCursorRes = CanvasRenderer.drawRefPip(spyCtx, 340, 216, { nodeMap: new Map([['N1', State.store.network.nodes[0]]]) }, { mouseInCanvas: true, mouseWorld: { x: 320, y: 240 }, isPanning: false }, 1000, 700);
+  assert(syncCursorRes && /CURSOR|कर्सर/.test(syncCursorRes.modeLabel) && syncCursorRes.footerHint.includes('320.0'), `Mouse inside canvas overrides stale st.selected & tracks live cursor (got ${syncCursorRes && syncCursorRes.modeLabel} / ${syncCursorRes && syncCursorRes.footerHint})`);
+  const syncPanRes = CanvasRenderer.drawRefPip(spyCtx, 340, 216, { nodeMap: new Map([['N1', State.store.network.nodes[0]]]) }, { mouseInCanvas: true, mouseWorld: { x: 320, y: 240 }, isPanning: true }, 1000, 700);
+  assert(syncPanRes && /VIEW|व्यू/.test(syncPanRes.modeLabel), `Actively panning main canvas syncs PiP 1:1 with viewport (got ${syncPanRes && syncPanRes.modeLabel})`);
+  State.store.view = { x: -2000 + 500, y: -2000 + 350, zoom: 1.0 }; // Panned far away so N1 is off-screen
+  const syncOffRes = CanvasRenderer.drawRefPip(spyCtx, 340, 216, { nodeMap: new Map([['N1', State.store.network.nodes[0]]]) }, { mouseInCanvas: false, isPanning: false }, 1000, 700);
+  assert(syncOffRes && /VIEW|व्यू/.test(syncOffRes.modeLabel), `When panned away so N1 is off-screen, PiP unlocks & syncs to main viewport (got ${syncOffRes && syncOffRes.modeLabel})`);
+  State.store.selected = null;
+
   const gNet43 = State.ensureNetworkArrays(Samples.getSample('water_gravity'));
   const al43 = GeorefAlign.initAlign(gNet43, { autoCalibrate: false });
   al43.tx = 15; al43.ty = -10; al43.rotDeg = 12;

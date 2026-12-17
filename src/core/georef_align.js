@@ -519,6 +519,22 @@
         maxY: Math.max(cs[0].y, cs[1].y, cs[2].y, cs[3].y)
       };
     }
+    if (Array.isArray(u.images)) {
+      for (let i = 0; i < u.images.length; i++) {
+        const im = u.images[i];
+        if (!im || !Number.isFinite(im.minX)) continue;
+        const cs = [
+          transformPoint(im.minX, im.minY, al), transformPoint(im.maxX, im.minY, al),
+          transformPoint(im.maxX, im.maxY, al), transformPoint(im.minX, im.maxY, al)
+        ];
+        im.minX = Math.min(cs[0].x, cs[1].x, cs[2].x, cs[3].x);
+        im.maxX = Math.max(cs[0].x, cs[1].x, cs[2].x, cs[3].x);
+        im.minY = Math.min(cs[0].y, cs[1].y, cs[2].y, cs[3].y);
+        im.maxY = Math.max(cs[0].y, cs[1].y, cs[2].y, cs[3].y);
+        track(im.minX, im.minY);
+        track(im.maxX, im.maxY);
+      }
+    }
     if (Array.isArray(u.texts)) {
       for (let i = 0; i < u.texts.length; i++) {
         const tx = u.texts[i];
