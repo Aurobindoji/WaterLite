@@ -40,12 +40,15 @@ def _get_engine():
     if not st["available"]:
         return None
     if _OCR_ENGINE is None:
-        if _OCR_BACKEND == "rapidocr_onnxruntime":
-            from rapidocr_onnxruntime import RapidOCR
-            _OCR_ENGINE = RapidOCR()
-        else:
-            from rapidocr import RapidOCR
-            _OCR_ENGINE = RapidOCR()
+        import contextlib
+        import sys
+        with contextlib.redirect_stdout(sys.stderr):
+            if _OCR_BACKEND == "rapidocr_onnxruntime":
+                from rapidocr_onnxruntime import RapidOCR
+                _OCR_ENGINE = RapidOCR()
+            else:
+                from rapidocr import RapidOCR
+                _OCR_ENGINE = RapidOCR()
     return _OCR_ENGINE
 
 
@@ -54,7 +57,10 @@ def _run_ocr_on_rgb(img_rgb):
     eng = _get_engine()
     if eng is None:
         return []
-    res = eng(img_rgb)
+    import contextlib
+    import sys
+    with contextlib.redirect_stdout(sys.stderr):
+        res = eng(img_rgb)
     # RapidOCR v1 returns (list_of_[box, text, score], elapse); v2+ returns RapidOCROutput object
     out = []
     if isinstance(res, tuple):

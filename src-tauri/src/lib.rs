@@ -10,7 +10,7 @@ const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
 const UPDATE_REPO_OWNER: &str = "Aurobindoji";
 const UPDATE_REPO_NAME: &str = "WaterLite";
 const UPDATE_API_URL: &str = "https://api.github.com/repos/Aurobindoji/WaterLite/releases/latest";
-const MAX_UPDATE_BYTES: usize = 64 * 1024 * 1024; // 64 MB hard safety cap for installer/portable exe
+const MAX_UPDATE_BYTES: usize = 512 * 1024 * 1024; // 512 MB hard safety cap for full self-contained offline installer
 const MIN_UPDATE_BYTES: usize = 262_144; // 256 KB minimum plausible Windows PE executable size
 const ALLOWED_UPDATE_HOSTS: &[&str] = &[
     "github.com",
@@ -488,7 +488,7 @@ async fn download_and_install_update(
     }
 
     let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(120))
+        .timeout(Duration::from_secs(600))
         .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
         .build()
     {
@@ -515,7 +515,7 @@ async fn download_and_install_update(
     };
 
     if data.len() > MAX_UPDATE_BYTES {
-        return err_resp("Update binary exceeds 64 MB safety cap".into());
+        return err_resp("Update binary exceeds 512 MB safety cap".into());
     }
     if data.len() < MIN_UPDATE_BYTES || !data.starts_with(b"MZ") {
         return err_resp("Downloaded file is not a valid Windows executable".into());
@@ -772,16 +772,55 @@ fn python_candidates(root: &std::path::Path) -> Vec<(String, Vec<String>)> {
     out
 }
 
-fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBuf>, &'static str), String> {
+fn find_bundled_u4_binary() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let bundled = dir.join("universal_extractor.exe");
-            if bundled.is_file() {
-                return Ok((bundled.to_string_lossy().to_string(), vec![], Some(dir.to_path_buf()), "binary"));
+            dirs.push(dir.to_path_buf());
+            if let Some(p1) = dir.parent() {
+                dirs.push(p1.to_path_buf());
+                if let Some(p2) = p1.parent() {
+                    dirs.push(p2.to_path_buf());
+                }
             }
         }
     }
+    if let Ok(cwd) = std::env::current_dir() {
+        dirs.push(cwd);
+    }
+    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    dirs.push(manifest_dir);
 
+    for d in dirs {
+        for rel in [
+            "sidecar/universal_extractor/universal_extractor.exe",
+            "resources/sidecar/universal_extractor/universal_extractor.exe",
+            "universal_extractor/universal_extractor.exe",
+            "universal_extractor.exe",
+            "src-tauri/sidecar/universal_extractor/universal_extractor.exe",
+        ] {
+            let cand = d.join(rel);
+            if cand.is_file() {
+                let work = cand.parent().unwrap_or(&d).to_path_buf();
+                return Some((cand, work));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBuf>, &'static str), String> {
+    // 1. Prefer bundled self-contained offline sidecar (own Python 3.12 + PyMuPDF + SciPy + ezdxf + RapidOCR ONNX)
+    if let Some((bundled, work_dir)) = find_bundled_u4_binary() {
+        return Ok((
+            bundled.to_string_lossy().to_string(),
+            vec![],
+            Some(work_dir),
+            "bundled-offline",
+        ));
+    }
+
+    // 2. Dev / source fallback: use embedded Python modules with local Python
     let root = find_u4_script_root()?;
     let cands = python_candidates(&root);
     let mut last_err = String::from("Python 3.10+ with pymupdf/scipy/ezdxf not found");
@@ -792,7 +831,7 @@ fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBu
         let mut args = pre_args.clone();
         args.push("-m".into());
         args.push("universal_extractor.cli".into());
-        let mut cmd = configure_u4_cmd(&py_bin, &args, &Some(root.clone()));
+        let mut cmd = configure_u4_cmd(&py_bin, &args, &Some(root.clone()), false);
         cmd.arg("status");
         if let Ok(out) = cmd.output() {
             if out.status.success() {
@@ -816,10 +855,22 @@ fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBu
     Err(last_err)
 }
 
-fn configure_u4_cmd(bin: &str, base_args: &[String], work_root: &Option<std::path::PathBuf>) -> std::process::Command {
+fn configure_u4_cmd(
+    bin: &str,
+    base_args: &[String],
+    work_root: &Option<std::path::PathBuf>,
+    is_bundled_binary: bool,
+) -> std::process::Command {
     let mut cmd = std::process::Command::new(bin);
     cmd.args(base_args);
-    if let Some(root) = work_root {
+    if is_bundled_binary {
+        // Isolate frozen self-contained Python runtime from any external system Python env vars
+        cmd.env_remove("PYTHONPATH");
+        cmd.env_remove("PYTHONHOME");
+        if let Some(root) = work_root {
+            cmd.current_dir(root);
+        }
+    } else if let Some(root) = work_root {
         cmd.current_dir(root);
         cmd.env("PYTHONPATH", root);
     }
@@ -830,6 +881,15 @@ fn configure_u4_cmd(bin: &str, base_args: &[String], work_root: &Option<std::pat
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     cmd
+}
+
+fn extract_last_json_line(raw: &str) -> String {
+    raw.lines()
+        .rev()
+        .map(|l| l.trim())
+        .find(|l| l.starts_with('{') && l.ends_with('}'))
+        .unwrap_or_else(|| raw.trim())
+        .to_string()
 }
 
 #[tauri::command]
@@ -847,11 +907,11 @@ async fn check_universal_extractor() -> UniversalStatusResponse {
                 };
             }
         };
-        let mut cmd = configure_u4_cmd(&bin, &base_args, &root);
+        let mut cmd = configure_u4_cmd(&bin, &base_args, &root, mode == "bundled-offline");
         cmd.arg("status");
         match cmd.output() {
             Ok(out) if out.status.success() => {
-                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let s = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
                 let parsed_ok = serde_json::from_str::<serde_json::Value>(&s)
                     .ok()
                     .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
@@ -911,7 +971,7 @@ async fn run_universal_extract(
     };
 
     tauri::async_runtime::spawn_blocking(move || {
-        let (bin, base_args, root, _mode) = match resolve_u4_command() {
+        let (bin, base_args, root, mode) = match resolve_u4_command() {
             Ok(v) => v,
             Err(e) => return err_out(e),
         };
@@ -947,7 +1007,7 @@ async fn run_universal_extract(
         let ocr = ocr_mode.unwrap_or_else(|| "auto".into());
         let p_idx = page_index.unwrap_or(0).to_string();
 
-        let mut cmd = configure_u4_cmd(&bin, &base_args, &root);
+        let mut cmd = configure_u4_cmd(&bin, &base_args, &root, mode == "bundled-offline");
         cmd.args([
             "extract",
             in_path.to_string_lossy().as_ref(),
@@ -986,7 +1046,7 @@ async fn run_universal_extract(
             return err_out(if !stderr.is_empty() { stderr } else { stdout });
         }
 
-        let summary_json = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let summary_json = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
         let wl_json = match std::fs::read_to_string(&wl_json_path) {
             Ok(s) => s,
             Err(e) => return err_out(format!("Missing extracted JSON output: {e}")),

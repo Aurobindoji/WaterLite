@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.3.1') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.3.1 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.3.1 README verified`);
+  assert(readmeTxt33.includes('3.4.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.4.0 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.4.0 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.3.1', 'Updater CURRENT_VERSION matches v3.3.1');
-  assert.strictEqual(Updater42.compareVersions('v3.3.1', '3.3.0'), 1, 'v3.3.1 > 3.3.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.4.0', 'Updater CURRENT_VERSION matches v3.4.0');
+  assert.strictEqual(Updater42.compareVersions('v3.4.0', '3.3.1'), 1, 'v3.4.0 > 3.3.1');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
   assert.strictEqual(Updater42.compareVersions('3.2.0-beta', '3.2.1'), -1, '3.2.0-beta < 3.2.1');
@@ -2116,13 +2116,13 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const certHtml44 = UniversalBridge44.renderCertificationBanner(sampleU4, true);
   assert(certHtml44.includes('CERTIFIED A+') && certHtml44.includes('G1 Topology Purity'), '5-Gate certification banner renders cleanly');
   const rustSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
-  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('open_local_qa_report') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar embeds Universal v4 modules & exposes commands with strict temp-dir confinement');
+  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('open_local_qa_report') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, 512MB updater cap, embedded fallback & strict temp-dir confinement');
   const tabs14Src44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
-  assert(tabs14Src44.includes('t1U4Btn') && tabs14Src44.includes('t1U4Status'), 'Project Tab 1 prominently displays Universal v4 engine button & live status');
-  assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')), 'universal_extractor/cli.py packaged in workspace');
-  console.log('  [PASS] Test 44: Universal v4 Extractor Bridge, 5-Gate Cert Banner, EPANET/SWMM Exporters & Rust Sidecar Security Guards verified');
+  assert(tabs14Src44.includes('t1U4Btn') && tabs14Src44.includes('t1U4Status') && tabs14Src44.includes('bundled-offline'), 'Project Tab 1 prominently displays Universal v4 engine button & bundled-offline live status');
+  assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'entry_sidecar.py')) && fs.existsSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1')), 'Universal v4 CLI, frozen sidecar entrypoint & offline build script packaged in workspace');
+  console.log('  [PASS] Test 44: Universal v4 Extractor Bridge, Bundled-Offline Sidecar, 5-Gate Cert Banner, EPANET/SWMM Exporters & Rust Security Guards verified');
 
-  console.log('\nAll 44 WaterLite v3.3 Clean Modular Architecture, Universal v4 PDF/DXF Extractor, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
+  console.log('\nAll 44 WaterLite v3.4 Full Offline Standalone, Universal v4 PDF/DXF Extractor, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -27,4 +27,11 @@ fs.copyFileSync(path.join(root, 'index.html'), path.join(outDir, 'index.html'));
 copyRecursive(path.join(root, 'styles'), path.join(outDir, 'styles'));
 copyRecursive(path.join(root, 'src'), path.join(outDir, 'src'));
 
-console.log('Staged WaterLite v3.3.1 (index.html + styles/ + src/) into web-dist/');
+// Ensure sidecar resource folder exists for local dev/cargo-check when PyInstaller hasn't built it yet
+const sidecarDir = path.join(root, 'src-tauri', 'sidecar', 'universal_extractor');
+if (!fs.existsSync(sidecarDir)) {
+  fs.mkdirSync(sidecarDir, { recursive: true });
+  fs.writeFileSync(path.join(sidecarDir, '.placeholder'), 'Run scripts/build-sidecar.ps1 to bundle full offline Python + RapidOCR sidecar.\n');
+}
+
+console.log('Staged WaterLite v3.4.0 (index.html + styles/ + src/) into web-dist/');

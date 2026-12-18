@@ -1,14 +1,14 @@
-# WaterLite v3.3.1 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.4.0 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
 ---
 
-## Download & Run (Windows)
+## Download & Run (Windows — 100% Full Offline Standalone)
 
-- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.3.1.exe` (`~1.8 MB`)
-- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.3.1.exe` (`~3.7 MB`)
-- **1-Click In-App Updater:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and downloads/launches Setup or Portable updates automatically.
+- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.4.0.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
+- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.4.0.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4 + Offline OCR sidecar ready immediately.
+- **1-Click In-App Updater:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and downloads/launches full offline updates automatically (512 MB safety cap).
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
 
 ---
@@ -60,7 +60,7 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
   - `intze/`: Structural tank engine & BBS (`intze.js`) + modular 4-sheet A1 CAD generator (`cad_primitives.js`, `sheet_ga_stair_bbs.js`, `sheet_container.js`, `intze_drawings.js`).
   - `sewer/`: Gravity sewer solver (`hydraulics.js`), watershed zoning (`zoning.js`), crown-to-crown designer (`design.js`), live-formula Excel estimate (`dpr_sewer.js`).
 - **`src/ui/`** — 60 FPS HTML5 Canvas studio (`viewport.js`, `zone_overlay.js`, `renderer.js`, `ref_pip.js`, `canvas_engine.js`), guided step panels (`tabs_1_4.js`, `tabs_5_8.js`), editable FlexTables (`drawer_tables.js`), CAD/PDF Studio (`modals/dxf_studio.js`), dialogs (`modals.js`), and main orchestrator (`main.js`).
-- **`universal_extractor/`** — Modular Python Universal v4 PDF/DXF Hydraulic Network Extraction & Certification Engine (`geometry.py`, `matching.py`, `pdf_extractor.py`, `dxf_extractor.py`, `ocr_fallback.py`, `certifier.py`, `exporters.py`, `schema.py`, `cli.py`).
+- **`universal_extractor/`** — Modular Python Universal v4 PDF/DXF Hydraulic Network Extraction & Certification Engine (`geometry.py`, `matching.py`, `pdf_extractor.py`, `dxf_extractor.py`, `ocr_fallback.py`, `certifier.py`, `exporters.py`, `schema.py`, `cli.py`, `entry_sidecar.py`), packaged into a self-contained offline PyInstaller sidecar (`scripts/build-sidecar.ps1`).
 - **`src-tauri/`** — Lightweight Rust backend for Universal v4 sidecar invocation (`check_universal_extractor`, `run_universal_extract`, `open_local_qa_report`, `save_session_artifact`), whitelisted basemap tile proxying (`fetch_tile_bytes`), direct `Downloads` file saving (`save_export_file`), and safe close confirmation (`force_close_app`).
 
 ---

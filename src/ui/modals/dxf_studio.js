@@ -842,10 +842,11 @@
           universalWrap.style.background = '#ecfdf5';
           universalWrap.style.borderColor = '#16a34a';
           universalWrap.style.color = '#14532d';
-          universalWrap.title = `Universal v4 Active (Python ${st.python || '3.x'}${st.ocrAvailable ? ' + RapidOCR' : ''})`;
+          universalWrap.title = `Universal v4 Active (${st.mode === 'bundled-offline' ? 'Self-Contained Built-In Python ' : 'Python '}${st.python || '3.x'}${st.ocrAvailable ? ' + Offline RapidOCR' : ''})`;
           if (universalLbl) {
             const ocrTag = st.ocrAvailable ? ' + OCR' : '';
-            universalLbl.textContent = isHi ? `⚡ Universal v4 इंजन सक्रिय${ocrTag}` : `⚡ Universal v4 Active${ocrTag}`;
+            const modeTag = st.mode === 'bundled-offline' ? (isHi ? ' ऑफ़लाइन' : ' Offline') : '';
+            universalLbl.textContent = isHi ? `⚡ Universal v4${modeTag} सक्रिय${ocrTag}` : `⚡ Universal v4${modeTag} Active${ocrTag}`;
           }
         } else {
           if (useUniversalChk) { useUniversalChk.checked = false; useUniversalChk.disabled = true; }

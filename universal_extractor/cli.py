@@ -55,7 +55,7 @@ def extract_network(
     return canonical
 
 
-def cmd_status():
+def cmd_status(verify_ocr=False):
     mods = {}
     for m in ("pymupdf", "numpy", "scipy", "ezdxf", "PIL"):
         try:
@@ -63,10 +63,19 @@ def cmd_status():
             mods[m] = getattr(mod, "__version__", "ok")
         except Exception:
             mods[m] = None
-    ocr = check_ocr_status()
+    ocr = dict(check_ocr_status())
+    if verify_ocr and ocr.get("available"):
+        try:
+            from .ocr_fallback import _get_engine
+            eng = _get_engine()
+            ocr["initialized"] = eng is not None
+        except Exception as e:
+            ocr["initialized"] = False
+            ocr["initError"] = str(e)
     payload = {
         "ok": all(mods[m] is not None for m in ("pymupdf", "numpy", "scipy", "ezdxf")),
         "engine": "WaterLite Universal Extractor v4.0",
+        "frozen": bool(getattr(sys, "frozen", False)),
         "python": sys.version.split()[0],
         "modules": mods,
         "ocr": ocr,
@@ -154,7 +163,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="universal_extractor", description="WaterLite Universal v4 Hydraulic Network Extractor")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("status", help="Check Python engine & RapidOCR status")
+    p_st = sub.add_parser("status", help="Check Python engine & RapidOCR status")
+    p_st.add_argument("--verify-ocr", action="store_true", dest="verify_ocr", help="Instantiate RapidOCR ONNX models to verify offline bundle")
 
     p_ext = sub.add_parser("extract", help="Extract & certify network from PDF or DXF")
     p_ext.add_argument("input", help="Path to input .pdf or .dxf file")
@@ -174,7 +184,7 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     if args.cmd == "status":
-        return cmd_status()
+        return cmd_status(verify_ocr=getattr(args, "verify_ocr", False))
     if args.cmd == "extract":
         return cmd_extract(args)
     return 1
