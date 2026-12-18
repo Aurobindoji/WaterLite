@@ -74,8 +74,8 @@ def _create_server_ocr_engine(pack_info):
         return RapidOCR(
             det_model_path=pack_info["paths"]["ocr_det"],
             rec_model_path=pack_info["paths"]["ocr_rec"],
-            det_limit_side_len=1920,
-            det_thresh=0.22,
+            det_limit_side_len=960,
+            det_thresh=0.25,
             det_box_thresh=0.35,
             rec_score_thresh=0.35,
         )
@@ -189,10 +189,10 @@ class LocalQwenVLSession:
         self.close()
         return self
 
-    def ask_json(self, pil_img, prompt, max_tokens=512, timeout_s=120.0):
+    def ask_json(self, pil_img, prompt, max_tokens=512, timeout_s=120.0, max_side=768):
         if not self.ready or not self.base_url:
             return None
-        data_url = _pil_to_jpeg_data_url(pil_img, max_side=1024, quality=88)
+        data_url = _pil_to_jpeg_data_url(pil_img, max_side=max_side, quality=86)
         payload = {
             "model": "qwen2.5-vl-3b",
             "temperature": 0.0,
@@ -260,7 +260,7 @@ def analyze_title_and_legend_vlm(vlm_session, title_img):
         "- upside_down: true if the printed text in this crop is upside-down (180 degrees rotated), else false.\n"
         "- color_legend: JSON map of color name to integer diameter in mm ONLY if an explicit pipe color-vs-diameter legend table is visible in this image; otherwise return {}."
     )
-    return vlm_session.ask_json(title_img, prompt, max_tokens=360, timeout_s=90.0)
+    return vlm_session.ask_json(title_img, prompt, max_tokens=320, timeout_s=90.0, max_side=1440)
 
 
 def analyze_network_crop_vlm(vlm_session, crop_img, domain="water"):
@@ -279,7 +279,7 @@ def analyze_network_crop_vlm(vlm_session, crop_img, domain="water"):
         "Item formats when visible: oht_tanks=[\"string\"], zones=[\"string\"], "
         "junctions=[{\"label\":\"string\",\"gl\":number}], pipes=[{\"label\":\"string\",\"dia_mm\":integer,\"length_m\":number,\"material\":\"string\"}]."
     )
-    return vlm_session.ask_json(crop_img, prompt, max_tokens=512, timeout_s=110.0)
+    return vlm_session.ask_json(crop_img, prompt, max_tokens=320, timeout_s=90.0, max_side=576)
 
 
 _STANDARD_PIPE_DIAS = {

@@ -413,12 +413,21 @@
         ? `<button type="button" id="dxfInlineQaBtn" class="dxf-preset-btn" style="font-size:11px">🔍 ${isHi ? 'Visual QA खोलें' : 'Open Visual QA'}</button>`
         : '';
       const vpControls = isInst
-        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center">
-            <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn active" style="font-size:11px;background:#7c3aed;border-color:#7c3aed;color:#fff">🧠 ${isHi ? 'Qwen2.5-VL Heavy Vision AI से पुनः निकालें' : 'Re-Extract with Qwen2.5-VL Vision AI'}</button>
-            <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
-            ${qaBtn}
-          </div>
-          <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'Vision AI Pack की स्थिति देखने या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To manage or remove the downloaded Vision AI Pack, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`
+        ? (isVlm
+          ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center">
+              <span style="background:#059669;color:#fff;padding:3px 9px;border-radius:6px;font-weight:700;font-size:11px">✅ ${isHi ? 'Qwen2.5-VL विश्लेषण पूर्ण' : 'Qwen2.5-VL Analysis Complete'}</span>
+              <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn" style="font-size:11px">🔄 ${isHi ? 'पुनः चलाएँ' : 'Re-run Qwen'}</button>
+              <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
+              ${qaBtn}
+            </div>
+            ${sd.vlmTitle ? `<div style="font-size:10.5px;color:#065f46;margin-top:4px">📋 <b>${isHi ? 'शीर्षक (Qwen2.5-VL):' : 'Title (Qwen2.5-VL):'}</b> ${sd.vlmTitle}</div>` : ''}
+            <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'Vision AI Pack की स्थिति देखने या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To manage or remove the downloaded Vision AI Pack, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`
+          : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center">
+              <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn active" style="font-size:11px;background:#7c3aed;border-color:#7c3aed;color:#fff">🧠 ${isHi ? 'Qwen2.5-VL Heavy Vision AI से निकालें (~45s)' : 'Extract with Qwen2.5-VL Vision AI (~45s)'}</button>
+              <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
+              ${qaBtn}
+            </div>
+            <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'Vision AI Pack की स्थिति देखने या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To manage or remove the downloaded Vision AI Pack, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`)
         : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
             <button type="button" id="dxfVpDownloadBtn" class="dxf-preset-btn active" style="font-size:11px;background:linear-gradient(135deg,#7c3aed,#2563eb);border-color:#6d28d9;color:#fff">⬇️ ${isHi ? 'वैकल्पिक Heavy Vision AI Pack डाउनलोड करें (~2.8 GB • 1 बार, फिर ऑफ़लाइन)' : 'Download Optional Heavy Vision AI Pack (~2.8 GB • 1-time, offline forever)'}</button>
             <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>

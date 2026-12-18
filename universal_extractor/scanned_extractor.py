@@ -163,29 +163,32 @@ def _classify_color_family(r, g, b):
 
 
 def _detect_border_cuts(val, h, w):
-    """Auto-detect outer scanner frame lines and top/bottom title strips."""
+    """Auto-detect outer scanner frame lines and top/bottom title strips (handles ~1° scanner skew!)."""
     dark_any = val < 0.72
-    row_fill = dark_any.mean(axis=1)
-    col_fill = dark_any.mean(axis=0)
+    # Banded dilation along perpendicular axis catches slightly tilted (~1°) sheet divider bars
+    h_band = ndimage.maximum_filter(dark_any, size=(9, 1))
+    v_band = ndimage.maximum_filter(dark_any, size=(1, 9))
+    row_fill = h_band.mean(axis=1)
+    col_fill = v_band.mean(axis=0)
 
-    top_cut = max(10, int(h * 0.015))
-    bot_cut = h - max(10, int(h * 0.015))
-    left_cut = max(10, int(w * 0.015))
-    right_cut = w - max(10, int(w * 0.015))
+    top_cut = max(12, int(h * 0.018))
+    bot_cut = h - max(12, int(h * 0.018))
+    left_cut = max(12, int(w * 0.018))
+    right_cut = w - max(12, int(w * 0.018))
 
-    top_lines = np.where(row_fill[: int(h * 0.14)] > 0.42)[0]
+    top_lines = np.where(row_fill[: int(h * 0.14)] > 0.38)[0]
     if len(top_lines) > 0:
-        top_cut = max(top_cut, int(top_lines[-1]) + 6)
-    bot_lines = np.where(row_fill[int(h * 0.88) :] > 0.42)[0]
+        top_cut = max(top_cut, int(top_lines[-1]) + 8)
+    bot_lines = np.where(row_fill[int(h * 0.88) :] > 0.38)[0]
     if len(bot_lines) > 0:
-        bot_cut = min(bot_cut, int(h * 0.88) + int(bot_lines[0]) - 6)
+        bot_cut = min(bot_cut, int(h * 0.88) + int(bot_lines[0]) - 8)
 
-    left_lines = np.where(col_fill[: int(w * 0.06)] > 0.42)[0]
+    left_lines = np.where(col_fill[: int(w * 0.065)] > 0.38)[0]
     if len(left_lines) > 0:
-        left_cut = max(left_cut, int(left_lines[-1]) + 6)
-    right_lines = np.where(col_fill[int(w * 0.94) :] > 0.42)[0]
+        left_cut = max(left_cut, int(left_lines[-1]) + 8)
+    right_lines = np.where(col_fill[int(w * 0.935) :] > 0.38)[0]
     if len(right_lines) > 0:
-        right_cut = min(right_cut, int(w * 0.94) + int(right_lines[0]) - 6)
+        right_cut = min(right_cut, int(w * 0.935) + int(right_lines[0]) - 8)
 
     return top_cut, bot_cut, left_cut, right_cut
 
@@ -440,6 +443,9 @@ def _skeleton_to_planar_graph(skel, norm_rgb, use_color_mode):
     # 3. Degree-2 Collinear Chain Merging (merges segmented straight pipes into single clean pipes!)
     edges = _merge_degree2_chains(edges, node_xy)
 
+    # 3B. Reject tilted outer sheet-border frame lines hugging the page perimeter!
+    edges = _prune_outer_border_frame_edges(edges, node_xy, w, h)
+
     # 4. Reindex active nodes & deduplicate parallel micro-edges
     active_nids = sorted({nid for e in edges for nid in (e["u"], e["v"])})
     nid_to_idx = {nid: idx for idx, nid in enumerate(active_nids)}
@@ -524,6 +530,70 @@ def _merge_degree2_chains(edges, node_xy):
     return list(active.values())
 
 
+def _prune_outer_border_frame_edges(edges, node_xy, w, h):
+    """Reject tilted outer sheet-border frame lines & detached title-margin fragments hugging page edges."""
+    if not edges:
+        return edges
+    mx = w * 0.065
+    my = h * 0.085
+    min_frame_len = min(w, h) * 0.06
+
+    def _is_frame_edge(e):
+        pts = e["pts"]
+        if len(pts) < 2:
+            return False
+        x0, y0 = pts[0]
+        x1, y1 = pts[-1]
+        dx = abs(x1 - x0)
+        dy = abs(y1 - y0)
+        chord = math.hypot(dx, dy)
+        straight = chord / max(e["len_px"], 1e-6)
+        if e["len_px"] >= min_frame_len and straight >= 0.93:
+            # Nearly vertical line hugging left or right sheet edge
+            if dx <= dy * 0.12 and ((x0 < mx and x1 < mx) or (x0 > w - mx and x1 > w - mx)):
+                return True
+            # Nearly horizontal line hugging top or bottom sheet/title edge
+            if dy <= dx * 0.12 and ((y0 < my and y1 < my) or (y0 > h - my and y1 > h - my)):
+                return True
+        return False
+
+    kept = [e for e in edges if not _is_frame_edge(e)]
+
+    # Also drop tiny disconnected border-margin fragments (<= 4 edges all sitting inside outer 6% strip)
+    adj = defaultdict(list)
+    for i, e in enumerate(kept):
+        adj[e["u"]].append((e["v"], i))
+        adj[e["v"]].append((e["u"], i))
+    visited = set()
+    drop_eids = set()
+    for i, e in enumerate(kept):
+        if e["u"] in visited:
+            continue
+        stack = [e["u"]]
+        comp_nodes = set()
+        comp_eids = set()
+        while stack:
+            cur = stack.pop()
+            if cur in comp_nodes:
+                continue
+            comp_nodes.add(cur)
+            visited.add(cur)
+            for nb, eid in adj[cur]:
+                comp_eids.add(eid)
+                if nb not in comp_nodes:
+                    stack.append(nb)
+        if len(comp_eids) <= 4:
+            all_in_margin = all(
+                (node_xy[n][0] < mx or node_xy[n][0] > w - mx or node_xy[n][1] < my or node_xy[n][1] > h - my)
+                for n in comp_nodes
+                if n in node_xy
+            )
+            if all_in_margin:
+                drop_eids.update(comp_eids)
+
+    return [e for i, e in enumerate(kept) if i not in drop_eids]
+
+
 # =============================================================================
 # STAGE S4–S5: MULTI-ORIENTATION OCR + OPTIONAL HEAVY VISION AI (QWEN2.5-VL)
 # =============================================================================
@@ -535,9 +605,12 @@ _DIA_RE = re.compile(r"(?:Ø|DIA|HD|HDPE|DI|PVC|RCC|CI|GI)[-_:\s]*(\d{2,4})\b|\b
 _OHT_RE = re.compile(r"\b(?:OHT|ESR|OHSR|CWR|TANK|T)[-_]?\d{0,3}\b", re.I)
 
 
-def _get_ocr_engine_for_scan(pack_info):
-    """Prefer PP-OCRv4 Server ONNX when downloaded; otherwise use built-in RapidOCR Mobile."""
-    if pack_info and pack_info.get("ocrServerReady"):
+def _get_ocr_engine_for_scan(pack_info, prefer_server=False):
+    """
+    Use fast built-in RapidOCR Mobile (~0.5s/tile) by default so scanned PDFs open in ~20s!
+    Only instantiate heavy 194 MB PP-OCRv4 Server ONNX when explicitly requested (`prefer_server=True`).
+    """
+    if prefer_server and pack_info and pack_info.get("ocrServerReady"):
         srv = _create_server_ocr_engine(pack_info)
         if srv is not None:
             return srv, "vision-pack-server-hq"
@@ -577,21 +650,20 @@ def _run_ocr_on_pil(engine, pil_img):
     return out
 
 
-def _probe_title_and_tiles_ocr(page, engine, w_pt, h_pt, cuts_norm, active_nodes_pdf, use_heavy_tiles=False):
+def _probe_title_and_tiles_ocr(page, engine, w_pt, h_pt, cuts_norm, active_nodes_pdf, for_vlm=False):
     """
-    Probe title block (0° & 180° auto-flip detection!) + representative high-DPI network tiles.
-    Returns scale_denom, upside_down, domain_hint, tokens_summary, median_text_h_px, title_crop_pil, sample_crops.
+    Fast title block probe (0° & 180° auto-flip detection!) + representative high-DPI network crops.
+    When `for_vlm=True`, skips redundant heavy tile OCR because Qwen2.5-VL reads the 4 crops directly (~40s total!).
     """
     top_f, bot_f = cuts_norm[0], cuts_norm[1]
-    # Build title strip crop (whichever edge had a title block, else top 10% + bottom 10%)
     if top_f > 0.03:
-        title_rect = pymupdf.Rect(0, 0, w_pt, h_pt * min(0.15, top_f + 0.02))
+        title_rect = pymupdf.Rect(0, 0, w_pt, h_pt * min(0.14, top_f + 0.02))
     elif bot_f < 0.96:
-        title_rect = pymupdf.Rect(0, h_pt * max(0.84, bot_f - 0.02), w_pt, h_pt)
+        title_rect = pymupdf.Rect(0, h_pt * max(0.85, bot_f - 0.02), w_pt, h_pt)
     else:
         title_rect = pymupdf.Rect(w_pt * 0.55, h_pt * 0.80, w_pt, h_pt)
 
-    sc_t = min(1800.0 / max(title_rect.width, 1.0), 900.0 / max(title_rect.height, 1.0), 3.0)
+    sc_t = min(1536.0 / max(title_rect.width, 1.0), 720.0 / max(title_rect.height, 1.0), 3.0)
     pix_t = page.get_pixmap(matrix=pymupdf.Matrix(sc_t, sc_t), clip=title_rect, alpha=False)
     title_img = Image.frombytes("RGB", [pix_t.width, pix_t.height], pix_t.samples)
 
@@ -623,7 +695,7 @@ def _probe_title_and_tiles_ocr(page, engine, w_pt, h_pt, cuts_norm, active_nodes
         elif re.search(r"\b(WATER\s*SUPPLY|OHT|DMA|DISTRIBUTION|ZONING|INDEX\s*PLAN)\b", joined_t, re.I):
             domain_hint = "water"
 
-    # Select representative high-density crops across active network nodes for OCR & optional VLM
+    # Select representative high-density crops across active network nodes (2 quick tiles for fast pass, 4 for VLM)
     sample_crops = []
     text_heights = []
     found_juncs = []
@@ -634,14 +706,12 @@ def _probe_title_and_tiles_ocr(page, engine, w_pt, h_pt, cuts_norm, active_nodes
     if active_nodes_pdf:
         xs = np.array([p[0] for p in active_nodes_pdf], dtype=np.float64)
         ys = np.array([p[1] for p in active_nodes_pdf], dtype=np.float64)
-        # Pick 3x3 quantile grid centers with highest node density
-        n_tiles = 6 if use_heavy_tiles else 4
+        n_tiles = 4 if for_vlm else 2
         q_pts = [
             (float(np.percentile(xs, qx)), float(np.percentile(ys, qy)))
             for qx in (25, 50, 75)
             for qy in (25, 55, 80)
         ]
-        # Score each grid cell by nearby node count
         tree = cKDTree(np.column_stack([xs, ys]))
         tile_span_pt = max(140.0, min(w_pt, h_pt) * 0.14)
         scored_tiles = []
@@ -651,20 +721,21 @@ def _probe_title_and_tiles_ocr(page, engine, w_pt, h_pt, cuts_norm, active_nodes
                 scored_tiles.append((cnt, cx, cy))
         scored_tiles.sort(reverse=True)
 
+        tile_max_px = 768.0 if for_vlm else 900.0
         for _, cx, cy in scored_tiles[:n_tiles]:
             rx0 = max(0.0, cx - tile_span_pt * 0.5)
             ry0 = max(0.0, cy - tile_span_pt * 0.5)
             rx1 = min(w_pt, cx + tile_span_pt * 0.5)
             ry1 = min(h_pt, cy + tile_span_pt * 0.5)
             rect = pymupdf.Rect(rx0, ry0, rx1, ry1)
-            sc_c = min(1400.0 / max(rect.width, 1.0), 1400.0 / max(rect.height, 1.0), 4.0)
+            sc_c = min(tile_max_px / max(rect.width, 1.0), tile_max_px / max(rect.height, 1.0), 4.0)
             pix_c = page.get_pixmap(matrix=pymupdf.Matrix(sc_c, sc_c), clip=rect, alpha=False)
             cim = Image.frombytes("RGB", [pix_c.width, pix_c.height], pix_c.samples)
             if upside_down:
                 cim = cim.rotate(180)
             sample_crops.append((rect, cim, sc_c))
 
-            if engine is not None:
+            if engine is not None and not for_vlm:
                 toks = _run_ocr_on_pil(engine, cim)
                 for txt, _, bh, tx, ty in toks:
                     text_heights.append(bh)
@@ -756,10 +827,10 @@ def extract_scanned_pdf_network(
     px_to_pt_y = h_pt / float(h_px)
     active_nodes_pdf = [(n["px"] * px_to_pt_x, n["py"] * px_to_pt_y) for n in raw_nodes]
 
-    # Stage S4: Multi-Orientation Local OCR (Built-in Mobile OR Installed PP-OCRv4 Server)
+    # Stage S4: Fast Multi-Orientation Local OCR (Built-in RapidOCR Mobile ~1-2s; never blocks 10+ min on Server ONNX!)
     ocr_engine, ocr_backend_lbl = (None, "none")
     if ocr_mode != "off":
-        ocr_engine, ocr_backend_lbl = _get_ocr_engine_for_scan(pack_info)
+        ocr_engine, ocr_backend_lbl = _get_ocr_engine_for_scan(pack_info, prefer_server=False)
 
     cuts_norm = (cuts[0] / float(h_px), cuts[1] / float(h_px))
     ocr_probe = _probe_title_and_tiles_ocr(
@@ -769,7 +840,7 @@ def extract_scanned_pdf_network(
         h_pt,
         cuts_norm,
         active_nodes_pdf,
-        use_heavy_tiles=bool(pack_info.get("ocrServerReady")),
+        for_vlm=bool(use_vision_ai and pack_info.get("vlmReady")),
     )
 
     scale_denom = ocr_probe["scale_denom"]
@@ -821,8 +892,8 @@ def extract_scanned_pdf_network(
                             except Exception:
                                 pass
 
-                # Analyze top 4 dense network crops with Qwen2.5-VL for degraded labels / OHTs
-                for rect, cim, _ in ocr_probe["sample_crops"][:4]:
+                # Analyze top 3 dense network crops with Qwen2.5-VL for degraded labels / OHTs (~55s total!)
+                for rect, cim, _ in ocr_probe["sample_crops"][:3]:
                     crop_for_vlm = cim.rotate(180) if vlm_flipped_crops else cim
                     c_res = analyze_network_crop_vlm(vlm, crop_for_vlm, domain=domain)
                     if not c_res:
