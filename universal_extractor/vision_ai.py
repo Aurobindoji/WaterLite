@@ -280,3 +280,385 @@ def analyze_network_crop_vlm(vlm_session, crop_img, domain="water"):
         "junctions=[{\"label\":\"string\",\"gl\":number}], pipes=[{\"label\":\"string\",\"dia_mm\":integer,\"length_m\":number,\"material\":\"string\"}]."
     )
     return vlm_session.ask_json(crop_img, prompt, max_tokens=512, timeout_s=110.0)
+
+
+_STANDARD_PIPE_DIAS = {
+    63, 75, 80, 90, 100, 110, 125, 140, 150, 160, 180, 200, 225, 250, 280,
+    300, 315, 350, 355, 400, 450, 500, 560, 600, 630, 700, 750, 800, 900,
+    1000, 1100, 1200, 1400, 1500, 1600, 1800, 2000,
+}
+_VALID_MATERIALS = {"HDPE", "DI", "PVC", "UPVC", "CI", "GI", "MS", "RCC", "SW", "AC", "PSC"}
+
+
+def _normalize_material(raw_mat):
+    if not raw_mat:
+        return ""
+    s = str(raw_mat).strip().upper()
+    if s in ("HD", "HDPE", "PE", "PE100", "PE80"):
+        return "HDPE"
+    if s in ("DI", "DI-K7", "DI-K9", "DI K7", "DI K9", "DUCTILE"):
+        return "DI"
+    if s in ("PVC", "UPVC", "U-PVC"):
+        return "PVC"
+    for k in _VALID_MATERIALS:
+        if s == k or s.startswith(k + " ") or s.startswith(k + "-"):
+            return k
+    return ""
+
+
+def _hazen_c_for_mat(mat):
+    m = (mat or "").upper()
+    if m in ("HDPE", "PVC", "UPVC"):
+        return 145
+    if m in ("DI", "MS"):
+        return 140
+    if m in ("RCC", "PSC"):
+        return 130
+    return 120
+
+
+def analyze_missing_node_crop_vlm(vlm_session, crop_img, node_label, domain="water", gl_hint_range=None):
+    """Ask Qwen2.5-VL-3B to read ONLY the GL & junction ID belonging directly to the red-circled junction."""
+    hint = ""
+    if gl_hint_range:
+        hint = f" Expected Ground Level values in this drawing are around {gl_hint_range[0]:.1f} to {gl_hint_range[1]:.1f} meters (do NOT confuse pipe length or diameter with GL)."
+    prompt = (
+        f"A RED target ring and crosshair mark ONE specific junction (currently named {node_label}) in this {domain} CAD drawing crop.{hint} "
+        "Read ONLY the Ground Level (GL / RL / EL numeric elevation in meters) and junction ID printed right next to the RED-marked junction. "
+        "If NO elevation is printed next to the RED-marked junction, return null. NEVER copy an elevation from a distant neighboring junction or guess.\n"
+        "Return ONLY valid JSON matching this exact schema:\n"
+        '{"label": null, "gl": null, "il": null}'
+    )
+    return vlm_session.ask_json(crop_img, prompt, max_tokens=120, timeout_s=60.0)
+
+
+def analyze_missing_pipe_crop_vlm(vlm_session, crop_img, pipe_label, domain="water"):
+    """Ask Qwen2.5-VL-3B to read ONLY the Diameter, Material & Length along the magenta-highlighted pipe."""
+    prompt = (
+        f"A MAGENTA translucent highlight line marks ONE specific pipe segment (currently named {pipe_label}) in this {domain} CAD drawing crop. "
+        "Read ONLY the pipe Diameter in mm (standard municipal sizes like 110, 150, 200, 250, 300), Material (HDPE, DI, PVC, RCC, CI, GI), "
+        "and Length in meters printed directly alongside the MAGENTA-highlighted pipe. "
+        "If an attribute is NOT clearly printed next to the highlighted pipe, return null. Do NOT copy from unrelated neighboring pipes.\n"
+        "Return ONLY valid JSON matching this exact schema:\n"
+        '{"dia_mm": null, "material": null, "length_m": null}'
+    )
+    return vlm_session.ask_json(crop_img, prompt, max_tokens=120, timeout_s=60.0)
+
+
+def recover_missing_elements_with_vlm(
+    pdf_path,
+    wl_ext,
+    page_index=0,
+    vision_pack_dir=None,
+    max_items=40,
+    cancel_flag_path=None,
+    progress_cb=None,
+):
+    """
+    Surgical Qwen2.5-VL-3B recovery for missing direct GL nodes & missing Dia pipes on a Vector/Scanned PDF.
+    Draws exact visual grounding markers (red crosshair ring / magenta pipe highlight) on high-DPI crops,
+    validates every returned value against hydraulic neighborhood physics, and updates `wl_ext` in place.
+    """
+    import math
+    from collections import defaultdict
+    import numpy as np
+    import pymupdf
+    from PIL import ImageDraw
+
+    pack_info = inspect_vision_pack(vision_pack_dir)
+    if not pack_info.get("vlmReady"):
+        return {"ok": False, "error": "Heavy Vision AI Pack (Qwen2.5-VL-3B) is not installed."}
+
+    nodes = wl_ext.get("nodes") or []
+    links = wl_ext.get("links") or []
+    domain = wl_ext.get("domain") or "water"
+    sc = float(wl_ext.get("scaleMetersPerUnit") or 1.0)
+    metrics = wl_ext.get("metrics") or {}
+    if sc <= 1e-9:
+        sc = 1.0
+
+    doc = pymupdf.open(pdf_path)
+    pidx = page_index if 0 <= page_index < len(doc) else 0
+    page = doc[pidx]
+    pdf_w = float(metrics.get("pageWidthPt") or page.rect.width)
+    pdf_h = float(metrics.get("pageHeightPt") or page.rect.height)
+
+    # Build adjacency & compute valid hydraulic GL statistics for anti-hallucination guard
+    node_by_id = {n["id"]: n for n in nodes}
+    adj = defaultdict(list)
+    pipe_lens_pt = []
+    for l in links:
+        adj[l["from"]].append(l["to"])
+        adj[l["to"]].append(l["from"])
+        pts = l.get("pts") or []
+        if len(pts) >= 2:
+            lp = sum(math.hypot(pts[i + 1]["x"] - pts[i]["x"], pts[i + 1]["y"] - pts[i]["y"]) / sc for i in range(len(pts) - 1))
+            if lp > 1.0:
+                pipe_lens_pt.append(lp)
+
+    med_pipe_pt = float(np.median(pipe_lens_pt)) if pipe_lens_pt else 28.0
+    crop_half_x = max(24.0, min(65.0, med_pipe_pt * 1.45))
+    crop_half_y = crop_half_x * 0.78
+
+    known_gls = [float(n["_rawGl"]) for n in nodes if n.get("_rawGl") is not None]
+    if len(known_gls) >= 5:
+        q01, q99 = float(np.percentile(known_gls, 1)), float(np.percentile(known_gls, 99))
+        gl_lo, gl_hi = max(0.0, q01 - 12.0), q99 + 12.0
+        gl_hint = (q01, q99)
+    else:
+        gl_lo, gl_hi = 5.0, 2500.0
+        gl_hint = None
+
+    # Compute dominant text reading angle on the upright page (so upside-down CAD text rotates 180° upright for VLM!)
+    rot_m = page.rotation_matrix if page.rotation else None
+    text_dirs = []
+    try:
+        td = page.get_text("dict")
+        for blk in td.get("blocks", []):
+            if blk.get("type") != 0:
+                continue
+            for ln in blk.get("lines", []):
+                dv = ln.get("dir", (1.0, 0.0))
+                if rot_m is not None:
+                    dx = float(dv[0]) * float(rot_m.a) + float(dv[1]) * float(rot_m.c)
+                    dy = float(dv[0]) * float(rot_m.b) + float(dv[1]) * float(rot_m.d)
+                else:
+                    dx, dy = float(dv[0]), float(dv[1])
+                ang = math.degrees(math.atan2(dy, dx))
+                # Snap to nearest 90-degree bucket (0, 90, 180, -90)
+                if -45.0 <= ang <= 45.0:
+                    text_dirs.append(0)
+                elif 45.0 < ang <= 135.0:
+                    text_dirs.append(90)
+                elif -135.0 <= ang < -45.0:
+                    text_dirs.append(270)
+                else:
+                    text_dirs.append(180)
+    except Exception:
+        pass
+    dom_text_rot = 0
+    if text_dirs:
+        from collections import Counter
+        top_rot, top_cnt = Counter(text_dirs).most_common(1)[0]
+        if top_rot == 180 and top_cnt >= len(text_dirs) * 0.35:
+            dom_text_rot = 180
+
+    # Gather missing targets in high-value engineering order:
+    # 1. Missing GL nodes (named junctions first) -> 2. Named Missing-Dia pipes -> 3. Auto-stub pipes
+    missing_nodes = [n for n in nodes if n.get("_rawGl") is None]
+    missing_pipes = [l for l in links if l.get("_rawDia") is None]
+    missing_nodes.sort(key=lambda n: (0 if n.get("labelSource") != "auto" else 1, n.get("component", 99), -int(n.get("degree", 0))))
+    missing_pipes.sort(key=lambda l: (0 if not str(l.get("label", "")).startswith("P-AUTO") else 1, l.get("component", 99), -float(l.get("length", 0))))
+
+    tasks = []
+    for n in missing_nodes:
+        tasks.append(("node", n))
+    for l in missing_pipes:
+        tasks.append(("pipe", l))
+
+    total_missing = len(tasks)
+    cap = max(1, min(int(max_items or 40), 120))
+    selected_tasks = tasks[:cap]
+    if not selected_tasks:
+        doc.close()
+        return {
+            "ok": True,
+            "checked": 0,
+            "totalMissing": 0,
+            "recoveredGl": 0,
+            "recoveredDia": 0,
+            "recoveredLabels": 0,
+            "cancelled": False,
+        }
+
+    rec_gl = 0
+    rec_dia = 0
+    rec_lbl = 0
+    checked = 0
+    cancelled = False
+    t0 = time.time()
+
+    with LocalQwenVLSession(pack_info, startup_timeout_s=90.0) as vlm:
+        if not vlm.ready:
+            doc.close()
+            return {"ok": False, "error": vlm.error or "Failed starting local Qwen2.5-VL server"}
+
+        for idx, (kind, item) in enumerate(selected_tasks, start=1):
+            if cancel_flag_path and os.path.exists(cancel_flag_path):
+                cancelled = True
+                break
+
+            item_recovered = False
+            detail_msg = ""
+
+            if kind == "node":
+                n = item
+                nx_pt = float(n["x"]) / sc
+                ny_pt = pdf_h - (float(n["y"]) / sc)
+                rx0 = max(0.0, nx_pt - crop_half_x)
+                ry0 = max(0.0, ny_pt - crop_half_y)
+                rx1 = min(pdf_w, nx_pt + crop_half_x)
+                ry1 = min(pdf_h, ny_pt + crop_half_y)
+                if (rx1 - rx0) > 2.0 and (ry1 - ry0) > 2.0:
+                    clip = pymupdf.Rect(rx0, ry0, rx1, ry1)
+                    zoom = min(448.0 / max(clip.width, clip.height, 1.0), 18.0)
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+                    im = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                    px = (nx_pt - rx0) * (im.width / clip.width)
+                    py = (ny_pt - ry0) * (im.height / clip.height)
+                    dr = ImageDraw.Draw(im)
+                    dr.ellipse((px - 11, py - 11, px + 11, py + 11), outline=(235, 25, 25), width=2)
+                    dr.line((px - 18, py, px - 12, py), fill=(235, 25, 25), width=2)
+                    dr.line((px + 12, py, px + 18, py), fill=(235, 25, 25), width=2)
+                    dr.line((px, py - 18, px, py - 12), fill=(235, 25, 25), width=2)
+                    dr.line((px, py + 12, px, py + 18), fill=(235, 25, 25), width=2)
+                    if dom_text_rot == 180:
+                        im = im.rotate(180)
+
+                    ans = analyze_missing_node_crop_vlm(vlm, im, n.get("label", n["id"]), domain=domain, gl_hint_range=gl_hint)
+                    if isinstance(ans, dict):
+                        raw_g = ans.get("gl")
+                        if isinstance(raw_g, (int, float)) and not isinstance(raw_g, bool):
+                            gv = float(raw_g)
+                            # Neighborhood hydraulic sanity check (prevents copying pipe lengths / diameters!)
+                            nbr_gls = [
+                                float(node_by_id[nb]["_rawGl"])
+                                for nb in adj.get(n["id"], [])
+                                if nb in node_by_id and node_by_id[nb].get("_rawGl") is not None
+                            ]
+                            nbr_ok = True
+                            if nbr_gls:
+                                nbr_med = float(np.median(nbr_gls))
+                                if abs(gv - nbr_med) > 12.0:
+                                    nbr_ok = False
+                            if gl_lo <= gv <= gl_hi and nbr_ok:
+                                n["_rawGl"] = round(gv, 3)
+                                n["gl"] = round(gv, 3)
+                                n["_rawGlSrc"] = "vision_ai"
+                                n["glSource"] = "vision_ai"
+                                rec_gl += 1
+                                item_recovered = True
+                                detail_msg = f"GL={gv:.2f}m"
+                        raw_lbl = ans.get("label")
+                        if isinstance(raw_lbl, str):
+                            clean_l = raw_lbl.strip()
+                            if (
+                                clean_l
+                                and n.get("labelSource") == "auto"
+                                and re.match(r"^(?:J|JN|MH|N|T|OHT|ESR)[-_]?\d{1,5}$", clean_l, re.I)
+                            ):
+                                n["label"] = clean_l
+                                n["_rawLabel"] = clean_l
+                                n["labelSource"] = "vision_ai"
+                                rec_lbl += 1
+                                detail_msg = (detail_msg + " " if detail_msg else "") + f"ID={clean_l}"
+            else:
+                l = item
+                pts_m = l.get("pts") or []
+                if len(pts_m) >= 2:
+                    pts_pt = [(float(p["x"]) / sc, pdf_h - (float(p["y"]) / sc)) for p in pts_m]
+                    xs_p = [p[0] for p in pts_pt]
+                    ys_p = [p[1] for p in pts_pt]
+                    pad = max(18.0, min(48.0, med_pipe_pt * 1.1))
+                    rx0 = max(0.0, min(xs_p) - pad)
+                    ry0 = max(0.0, min(ys_p) - pad)
+                    rx1 = min(pdf_w, max(xs_p) + pad)
+                    ry1 = min(pdf_h, max(ys_p) + pad)
+                    if (rx1 - rx0) > 2.0 and (ry1 - ry0) > 2.0:
+                        clip = pymupdf.Rect(rx0, ry0, rx1, ry1)
+                        zoom = min(460.0 / max(clip.width, clip.height, 1.0), 18.0)
+                        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+                        base_im = Image.frombytes("RGB", [pix.width, pix.height], pix.samples).convert("RGBA")
+                        ov = Image.new("RGBA", base_im.size, (0, 0, 0, 0))
+                        dr = ImageDraw.Draw(ov)
+                        spts = [((px - rx0) * (base_im.width / clip.width), (py - ry0) * (base_im.height / clip.height)) for px, py in pts_pt]
+                        dr.line(spts, fill=(225, 0, 190, 115), width=6)
+                        im = Image.alpha_composite(base_im, ov).convert("RGB")
+                        if dom_text_rot == 180:
+                            im = im.rotate(180)
+
+                        ans = analyze_missing_pipe_crop_vlm(vlm, im, l.get("label", l["id"]), domain=domain)
+                        if isinstance(ans, dict):
+                            raw_d = ans.get("dia_mm")
+                            if isinstance(raw_d, (int, float)) and not isinstance(raw_d, bool):
+                                dv = int(round(float(raw_d)))
+                                if dv in _STANDARD_PIPE_DIAS:
+                                    l["_rawDia"] = dv
+                                    l["diameter"] = dv
+                                    l["diaSource"] = "vision_ai"
+                                    mat = _normalize_material(ans.get("material"))
+                                    if mat:
+                                        l["_rawMaterial"] = mat
+                                        l["material"] = mat
+                                        l["roughness"] = _hazen_c_for_mat(mat)
+                                    rec_dia += 1
+                                    item_recovered = True
+                                    detail_msg = f"Ø{dv}mm" + (f" {mat}" if mat else "")
+                            raw_len = ans.get("length_m")
+                            if isinstance(raw_len, (int, float)) and not isinstance(raw_len, bool):
+                                lv = float(raw_len)
+                                glen = float(l.get("geomLength") or 0.0)
+                                if lv >= 0.5 and (glen <= 0.5 or abs(lv - glen) / max(glen, 2.0) <= 0.35):
+                                    l["textLength"] = round(lv, 2)
+                                    l["length"] = round(lv, 2)
+
+            checked = idx
+            if callable(progress_cb):
+                progress_cb({
+                    "progress": True,
+                    "done": idx,
+                    "total": len(selected_tasks),
+                    "totalMissing": total_missing,
+                    "kind": kind,
+                    "label": item.get("label", item.get("id", "")),
+                    "recovered": item_recovered,
+                    "detail": detail_msg,
+                    "recoveredGl": rec_gl,
+                    "recoveredDia": rec_dia,
+                })
+
+    doc.close()
+
+    # Refresh _rawMeta & certification G2 counts cleanly
+    raw_meta = wl_ext.get("_rawMeta")
+    if isinstance(raw_meta, dict):
+        raw_meta["directGlCount"] = sum(1 for n in nodes if n.get("_rawGl") is not None)
+        raw_meta["diaMatched"] = sum(1 for l in links if l.get("_rawDia") is not None)
+        raw_meta["materialMatched"] = sum(1 for l in links if l.get("_rawMaterial"))
+    cert = wl_ext.get("certification")
+    if isinstance(cert, dict) and isinstance(cert.get("gates"), list):
+        direct_gl_now = sum(1 for n in nodes if n.get("_rawGl") is not None)
+        dia_now = sum(1 for l in links if l.get("_rawDia") is not None)
+        tlen_now = sum(1 for l in links if l.get("textLength") is not None)
+        gl_pct = (100.0 * direct_gl_now / max(len(nodes), 1))
+        for g in cert["gates"]:
+            if g.get("id") == "G2":
+                g["detail"] = f"Direct GL {direct_gl_now}/{len(nodes)} ({gl_pct:.2f}%), Pipe Dia {dia_now}/{len(links)}, Pipe Len {tlen_now}/{len(links)} (+Qwen2.5-VL: +{rec_gl} GL, +{rec_dia} Dia)"
+                if gl_pct >= 95.0 and dia_now >= len(links) * 0.95:
+                    g["passed"] = True
+        if isinstance(cert.get("summary"), dict):
+            cert["summary"]["directGlPct"] = round(gl_pct, 2)
+            cert["summary"]["diaCoveragePct"] = round(100.0 * dia_now / max(len(links), 1), 2)
+
+    wl_ext["qwenRecovery"] = {
+        "ran": True,
+        "checked": checked,
+        "totalMissing": total_missing,
+        "recoveredGl": rec_gl,
+        "recoveredDia": rec_dia,
+        "recoveredLabels": rec_lbl,
+        "cancelled": cancelled,
+        "elapsedSec": round(time.time() - t0, 1),
+    }
+
+    return {
+        "ok": True,
+        "checked": checked,
+        "totalMissing": total_missing,
+        "recoveredGl": rec_gl,
+        "recoveredDia": rec_dia,
+        "recoveredLabels": rec_lbl,
+        "cancelled": cancelled,
+        "elapsedSec": round(time.time() - t0, 1),
+    }
+

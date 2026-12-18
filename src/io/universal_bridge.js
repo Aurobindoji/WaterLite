@@ -199,6 +199,69 @@
     }
   }
 
+  /**
+   * Run local Qwen2.5-VL-3B surgical crop recovery on missing GL nodes & missing Dia pipes of a Vector/Scanned PDF.
+   */
+  async function recoverMissingElements(ext, opts = {}) {
+    const invoke = getTauriInvoke();
+    const pdfPath = ext && ext._u4Artifacts && ext._u4Artifacts.sourcePdfPath;
+    if (!invoke || !pdfPath) {
+      return { ok: false, error: 'Source PDF session not available for Qwen2.5-VL recovery.' };
+    }
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    let unlisten = null;
+    const listen = getTauriListen();
+    if (listen && onProgress) {
+      try {
+        unlisten = await listen('qwen-recover-progress', (ev) => {
+          if (ev && ev.payload) onProgress(ev.payload);
+        });
+      } catch (_) { /* ignore */ }
+    }
+    // Strip non-serializable _adj / _u4Artifacts before sending JSON to Python
+    const cleanPayload = Object.assign({}, ext);
+    delete cleanPayload._adj;
+    delete cleanPayload._u4Artifacts;
+    try {
+      const res = await invoke('run_qwen_recover_missing', {
+        pdfPath,
+        waterliteJson: JSON.stringify(cleanPayload),
+        pageIndex: Number((ext.metrics && ext.metrics.pageIndex) || 0),
+        maxItems: Number(opts.maxItems || 40)
+      });
+      if (!res || !res.ok || !res.waterlite_json) {
+        return { ok: false, error: (res && res.error) || 'Qwen2.5-VL recovery failed.' };
+      }
+      const updated = hydrateExtracted(JSON.parse(res.waterlite_json));
+      updated._u4Artifacts = ext._u4Artifacts;
+      updated._buildMs = ext._buildMs;
+      if (typeof window !== 'undefined' && window.WaterLiteDXF && window.WaterLiteDXF.applyFinalizeOptions) {
+        window.WaterLiteDXF.applyFinalizeOptions(updated, ext.finalizeChoices || updated.recommended || {});
+      }
+      let summary = null;
+      if (res.summary_json) {
+        try { summary = JSON.parse(res.summary_json); } catch (_) { /* ignore */ }
+      }
+      return { ok: true, extracted: updated, summary };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    } finally {
+      if (typeof unlisten === 'function') {
+        try { unlisten(); } catch (_) { /* ignore */ }
+      }
+    }
+  }
+
+  async function cancelRecoverMissing() {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false };
+    try {
+      return await invoke('cancel_qwen_recover');
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
   async function renderPdfTile(opts) {
     const invoke = getTauriInvoke();
     if (!invoke || !opts || !opts.pdfPath) return { ok: false, error: 'PDF tile renderer unavailable' };
@@ -402,16 +465,44 @@
       `<div style="font-size:11px;margin-top:3px"><b>${g.passed ? '✅' : '⚠️'} ${g.id} ${g.name} (${g.score}%):</b> <span style="color:#475569">${g.detail}</span></div>`
     ).join('');
     const qaBtn = (ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath)
-      ? `<button type="button" id="dxfInlineQaBtn" class="dxf-preset-btn active" style="margin-top:6px">🔍 ${isHi ? 'इंटरैक्टिव Visual QA Overlay खोलें' : 'Open Interactive Visual QA Overlay'}</button>`
+      ? `<button type="button" id="dxfInlineQaBtn" class="dxf-preset-btn active">🔍 ${isHi ? 'इंटरैक्टिव Visual QA Overlay खोलें' : 'Open Interactive Visual QA Overlay'}</button>`
+      : '';
+    const missGl = (ext.nodes || []).filter((n) => n._rawGl === null || n._rawGl === undefined).length;
+    const missDia = (ext.links || []).filter((l) => l._rawDia === null || l._rawDia === undefined).length;
+    const hasSrcPdf = Boolean(ext.sourceKind === 'pdf' && ext._u4Artifacts && ext._u4Artifacts.sourcePdfPath);
+    const vpReady = Boolean(_cachedStatus && _cachedStatus.visionPack && _cachedStatus.visionPack.vlmReady);
+    const qwenBtn = (hasSrcPdf && (missGl > 0 || missDia > 0))
+      ? (vpReady
+          ? `<button type="button" id="dxfQwenRecoverBtn" class="dxf-preset-btn active" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);border-color:#6d28d9;color:#fff">🧠 ${isHi ? `छूटे तत्वों (${missGl} GL, ${missDia} Dia) पर Qwen2.5-VL चलाएँ` : `Recover Missing (${missGl} GL, ${missDia} Dia) with Qwen2.5-VL`}</button>`
+          : `<button type="button" id="dxfQwenOpenMgrBtn" class="dxf-preset-btn" style="border-color:#8b5cf6;color:#6d28d9">🧠 ${isHi ? `छूटे तत्वों (${missGl} GL, ${missDia} Dia) हेतु Qwen Vision Pack…` : `Get Qwen Vision Pack for Missing (${missGl} GL, ${missDia} Dia)…`}</button>`)
+      : '';
+    const qr = ext.qwenRecovery;
+    const qrBadge = (qr && qr.ran)
+      ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#f5f3ff;border:1px solid #c4b5fd;font-size:11px;color:#4c1d95">🧠 <b>Qwen2.5-VL:</b> ${isHi
+          ? `${qr.checked} छूटे तत्वों के क्रॉप जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले${qr.cancelled ? ' (रोका गया)' : ''}`
+          : `Inspected ${qr.checked} missing crops (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b>${qr.cancelled ? ' (cancelled)' : ''}`}</div>`
+      : '';
+    const qrProgHtml = (hasSrcPdf && (missGl > 0 || missDia > 0) && vpReady)
+      ? `<div id="dxfQrProgWrap" class="hidden" style="margin-top:6px;padding:7px 9px;background:#fff;border:1px solid #c4b5fd;border-radius:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#312e81">
+            <span id="dxfQrProgTxt">${isHi ? 'Qwen2.5-VL शुरू हो रहा है…' : 'Starting Qwen2.5-VL…'}</span>
+            <button type="button" id="dxfQrCancelBtn" class="dxf-preset-btn" style="font-size:10px;padding:1px 7px;color:#b91c1c;border-color:#fca5a5">${isHi ? 'रोकें (मिले डेटा रखें)' : 'Stop (Keep Recovered)'}</button>
+          </div>
+          <div style="height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:5px">
+            <div id="dxfQrBar" style="height:100%;width:2%;background:linear-gradient(90deg,#7c3aed,#4f46e5);transition:width 0.2s"></div>
+          </div>
+        </div>`
       : '';
     return `
       <div class="dxf-u4-cert" style="background:${bg};border:1px solid ${bdr};border-left:4px solid ${bdr};border-radius:7px;padding:9px 11px;margin-bottom:9px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <strong style="font-size:12.5px;color:#0f172a">⚡ Universal v4 Engine • ${domLbl} (${ext.elapsedSec || 0}s)</strong>
+          <strong style="font-size:12.5px;color:#0f172a">⚡ Universal v4.6 Engine • ${domLbl} (${ext.elapsedSec || 0}s)</strong>
           <span style="background:${badgeBg};color:#fff;padding:2px 9px;border-radius:99px;font-weight:700;font-size:11px">${cert.grade} (${cert.overallScore}/100)</span>
         </div>
         <div style="margin-top:5px">${gatesHtml}</div>
-        ${qaBtn}
+        ${qrBadge}
+        ${(qaBtn || qwenBtn) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${qaBtn}${qwenBtn}</div>` : ''}
+        ${qrProgHtml}
       </div>
     `;
   }
@@ -428,6 +519,8 @@
     downloadVisionPack,
     cancelVisionPackDownload,
     removeVisionPack,
+    recoverMissingElements,
+    cancelRecoverMissing,
     exportEpanetInpJS,
     exportSwmmInpJS,
     renderCertificationBanner

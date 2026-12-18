@@ -1425,6 +1425,60 @@
       inlineQaBtn.addEventListener('click', () => window.WaterLiteUniversal.openQaOverlay(ext._u4Artifacts.qaHtmlPath));
     }
 
+    // Surgical Qwen2.5-VL crop recovery for missing GL nodes & missing Dia pipes on Vector PDFs!
+    const qwenRecBtn = previewTableBody.querySelector('#dxfQwenRecoverBtn');
+    const qrProgWrap = previewTableBody.querySelector('#dxfQrProgWrap');
+    const qrProgTxt = previewTableBody.querySelector('#dxfQrProgTxt');
+    const qrBar = previewTableBody.querySelector('#dxfQrBar');
+    const qrCancelBtn = previewTableBody.querySelector('#dxfQrCancelBtn');
+    if (qwenRecBtn && window.WaterLiteUniversal && window.WaterLiteUniversal.recoverMissingElements) {
+      qwenRecBtn.addEventListener('click', async () => {
+        qwenRecBtn.disabled = true;
+        if (qrProgWrap) qrProgWrap.classList.remove('hidden');
+        if (qrProgTxt) qrProgTxt.textContent = isHi ? '🧠 स्थानीय Qwen2.5-VL-3B शुरू हो रहा है…' : '🧠 Starting local Qwen2.5-VL-3B…';
+        const res = await window.WaterLiteUniversal.recoverMissingElements(dxfState.extracted, {
+          maxItems: 40,
+          onProgress: (p) => {
+            const pct = p.total > 0 ? Math.max(2, Math.min(100, (p.done / p.total) * 100)) : 5;
+            if (qrBar) qrBar.style.width = `${pct.toFixed(1)}%`;
+            if (qrProgTxt) {
+              const hit = p.recovered ? ` ✅ ${p.detail}` : '';
+              qrProgTxt.textContent = isHi
+                ? `[${p.done}/${p.total}] ${p.label}${hit} • मिले: +${p.recoveredGl} GL, +${p.recoveredDia} Dia`
+                : `[${p.done}/${p.total}] ${p.label}${hit} • Recovered: +${p.recoveredGl} GL, +${p.recoveredDia} Dia`;
+            }
+          }
+        });
+        if (res && res.ok && res.extracted) {
+          dxfState.extracted = res.extracted;
+          const sm = res.summary || res.extracted.qwenRecovery || {};
+          if (window.WL && window.WL.UI) {
+            window.WL.UI.toast(
+              isHi
+                ? `🧠 Qwen2.5-VL रिकवरी पूर्ण (${sm.checked || 0} जाँचे गए): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia मिले!`
+                : `🧠 Qwen2.5-VL recovery done (${sm.checked || 0} checked): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia!`,
+              6500
+            );
+          }
+          renderPreviewStep(false);
+        } else {
+          qwenRecBtn.disabled = false;
+          if (qrProgTxt) qrProgTxt.textContent = (res && res.error) || (isHi ? 'Qwen2.5-VL रिकवरी विफल रही' : 'Qwen2.5-VL recovery failed');
+        }
+      });
+    }
+    if (qrCancelBtn && window.WaterLiteUniversal && window.WaterLiteUniversal.cancelRecoverMissing) {
+      qrCancelBtn.addEventListener('click', () => {
+        qrCancelBtn.disabled = true;
+        window.WaterLiteUniversal.cancelRecoverMissing();
+        if (qrProgTxt) qrProgTxt.textContent = isHi ? 'वर्तमान क्रॉप के बाद रोक कर मिला डेटा सेव हो रहा है…' : 'Stopping after current crop & saving recovered data…';
+      });
+    }
+    const qwenOpenMgrBtn = previewTableBody.querySelector('#dxfQwenOpenMgrBtn');
+    if (qwenOpenMgrBtn && window.WL && window.WL.Modals && window.WL.Modals.openVisionPackModal) {
+      qwenOpenMgrBtn.addEventListener('click', () => window.WL.Modals.openVisionPackModal());
+    }
+
     // Optional Heavy Vision AI Pack controls for Scanned PDFs (1-click download, cancel, re-extract, remove, manual underlay)
     const vpDlBtn = previewTableBody.querySelector('#dxfVpDownloadBtn');
     const vpProgWrap = previewTableBody.querySelector('#dxfVpProgressWrap');

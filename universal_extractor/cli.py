@@ -12,7 +12,7 @@ import sys
 from .pdf_extractor import extract_pdf_network
 from .dxf_extractor import extract_dxf_network
 from .scanned_extractor import extract_scanned_pdf_network
-from .vision_ai import inspect_vision_pack
+from .vision_ai import inspect_vision_pack, recover_missing_elements_with_vlm
 from .certifier import certify_network
 from .schema import to_waterlite_extracted
 from .ocr_fallback import check_ocr_status
@@ -270,6 +270,32 @@ def cmd_extract_zip(args):
     return 0
 
 
+def cmd_recover_missing(args):
+    """Run local Qwen2.5-VL-3B on targeted high-DPI crops of missing GL nodes & missing Dia pipes."""
+    with open(args.waterlite_json, "r", encoding="utf-8") as f:
+        wl_ext = json.load(f)
+
+    def _emit_progress(p):
+        print(json.dumps(p), flush=True)
+
+    res = recover_missing_elements_with_vlm(
+        pdf_path=args.input,
+        wl_ext=wl_ext,
+        page_index=args.page,
+        vision_pack_dir=getattr(args, "vision_pack_dir", None),
+        max_items=getattr(args, "max_items", 40),
+        cancel_flag_path=getattr(args, "cancel_flag", None),
+        progress_cb=_emit_progress,
+    )
+    if res.get("ok"):
+        out_path = args.out_json or args.waterlite_json
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(wl_ext, f, separators=(",", ":"))
+        res["waterliteJson"] = out_path
+    print(json.dumps(res), flush=True)
+    return 0 if res.get("ok") else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="universal_extractor", description="WaterLite Universal v4 Hydraulic Network Extractor")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -309,6 +335,15 @@ def main(argv=None):
     p_zip.add_argument("zip_path", help="Path to downloaded .zip archive")
     p_zip.add_argument("dest_dir", help="Destination folder for .exe/.dll files")
 
+    p_rec = sub.add_parser("recover-missing", help="Use local Qwen2.5-VL-3B to recover missing GL nodes & missing Dia pipes from targeted PDF crops")
+    p_rec.add_argument("input", help="Path to source PDF file")
+    p_rec.add_argument("--waterlite-json", dest="waterlite_json", required=True, help="Input WaterLite extracted JSON")
+    p_rec.add_argument("--out-json", dest="out_json", help="Output updated WaterLite JSON (defaults to overwrite input)")
+    p_rec.add_argument("--page", type=int, default=0, help="PDF page index (0-based)")
+    p_rec.add_argument("--vision-pack-dir", dest="vision_pack_dir", help="Heavy Vision AI Pack directory")
+    p_rec.add_argument("--max-items", dest="max_items", type=int, default=40, help="Maximum missing elements to inspect (default 40)")
+    p_rec.add_argument("--cancel-flag", dest="cancel_flag", help="Optional sentinel file path for graceful cancellation")
+
     args = parser.parse_args(argv)
     if args.cmd == "status":
         return cmd_status(verify_ocr=getattr(args, "verify_ocr", False), vision_pack_dir=getattr(args, "vision_pack_dir", None))
@@ -318,6 +353,8 @@ def main(argv=None):
         return cmd_render_tile(args)
     if args.cmd == "extract-zip":
         return cmd_extract_zip(args)
+    if args.cmd == "recover-missing":
+        return cmd_recover_missing(args)
     return 1
 
 

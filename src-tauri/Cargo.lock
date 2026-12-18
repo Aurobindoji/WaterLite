@@ -3952,7 +3952,7 @@ dependencies = [
 
 [[package]]
 name = "waterlite"
-version = "3.6.2"
+version = "3.7.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",

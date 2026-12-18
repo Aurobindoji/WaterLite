@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.6.2') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.6.2 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.6.2 README verified`);
+  assert(readmeTxt33.includes('3.7.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.7.0 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.7.0 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.6.2', 'Updater CURRENT_VERSION matches v3.6.2');
-  assert.strictEqual(Updater42.compareVersions('v3.6.2', '3.6.1'), 1, 'v3.6.2 > 3.6.1');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.7.0', 'Updater CURRENT_VERSION matches v3.7.0');
+  assert.strictEqual(Updater42.compareVersions('v3.7.0', '3.6.2'), 1, 'v3.7.0 > 3.6.2');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -2147,7 +2147,15 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const certHtml44 = UniversalBridge44.renderCertificationBanner(sampleU4, true);
   assert(certHtml44.includes('CERTIFIED A+') && certHtml44.includes('G1 Topology Purity'), '5-Gate certification banner renders cleanly');
   assert(typeof UniversalBridge44.renderPdfTile === 'function', 'Universal bridge exports renderPdfTile for on-demand deep-zoom PiP tiles');
-  assert(typeof UniversalBridge44.checkVisionPack === 'function' && typeof UniversalBridge44.downloadVisionPack === 'function' && typeof UniversalBridge44.cancelVisionPackDownload === 'function' && typeof UniversalBridge44.removeVisionPack === 'function', 'Universal bridge exports full Optional Heavy Vision AI Pack manager APIs');
+  assert(typeof UniversalBridge44.checkVisionPack === 'function' && typeof UniversalBridge44.downloadVisionPack === 'function' && typeof UniversalBridge44.cancelVisionPackDownload === 'function' && typeof UniversalBridge44.removeVisionPack === 'function' && typeof UniversalBridge44.recoverMissingElements === 'function' && typeof UniversalBridge44.cancelRecoverMissing === 'function', 'Universal bridge exports Vision AI Pack manager & surgical Qwen2.5-VL missing-element recovery APIs');
+  const vecMissBanner44 = UniversalBridge44.renderCertificationBanner({
+    sourceKind: 'pdf', domain: 'water', elapsedSec: 4.1,
+    _u4Artifacts: { sourcePdfPath: 'C:/tmp/s/test.pdf', qaHtmlPath: 'C:/tmp/s/qa.html' },
+    nodes: [{ id: 'N1', _rawGl: null }, { id: 'N2', _rawGl: 80.5 }],
+    links: [{ id: 'P1', _rawDia: null }, { id: 'P2', _rawDia: 110 }],
+    certification: { grade: 'CERTIFIED A+', overallScore: 99.1, gates: [{ id: 'G1', name: 'Topology', passed: true, score: 100, detail: 'ok' }] }
+  }, true);
+  assert(vecMissBanner44.includes('dxfQwenOpenMgrBtn') || vecMissBanner44.includes('dxfQwenRecoverBtn'), 'Vector PDF certification banner exposes Qwen2.5-VL recovery action when GL/Dia elements are missing');
   const scannedBannerNoPack = UniversalBridge44.renderCertificationBanner({
     elapsedSec: 12.4,
     scannedDiagnostics: {
@@ -2172,7 +2180,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const mainSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'main.js'), 'utf8');
   assert(modalsSrc44.includes('openVisionPackModal') && modalsSrc44.includes('vpModalDelConfirmChk') && modalsSrc44.includes('vpModalRemoveBtn') && modalsSrc44.includes('updProgBar') && modalsSrc44.includes('updCancelBtn') && mainSrc44.includes('openVisionPack'), 'Help menu Vision AI Pack Manager (with warning/checkbox gate) & live Update Progress Bar verified');
   const rustSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
-  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('scanned_extractor.py') && rustSrc44.includes('vision_ai.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('update-download-progress') && rustSrc44.includes('cancel_update_download') && rustSrc44.includes('is_vision_asset_installed') && rustSrc44.includes('llama-server-impl.dll') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('render_u4_pdf_tile') && rustSrc44.includes('check_vision_pack_status') && rustSrc44.includes('download_vision_pack') && rustSrc44.includes('cancel_vision_pack_download') && rustSrc44.includes('remove_vision_pack') && rustSrc44.includes('is_allowed_vision_url') && rustSrc44.includes('Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') && rustSrc44.includes('ch_PP-OCRv4_det_server_infer.onnx') && rustSrc44.includes('llama-b13435-bin-win-cpu-x64.zip') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, llama-server stub+DLL detection, live streaming updater progress, Vision AI Pack downloader & strict security guards');
+  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('scanned_extractor.py') && rustSrc44.includes('vision_ai.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('update-download-progress') && rustSrc44.includes('cancel_update_download') && rustSrc44.includes('run_qwen_recover_missing') && rustSrc44.includes('cancel_qwen_recover') && rustSrc44.includes('qwen-recover-progress') && rustSrc44.includes('is_vision_asset_installed') && rustSrc44.includes('llama-server-impl.dll') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('render_u4_pdf_tile') && rustSrc44.includes('check_vision_pack_status') && rustSrc44.includes('download_vision_pack') && rustSrc44.includes('cancel_vision_pack_download') && rustSrc44.includes('remove_vision_pack') && rustSrc44.includes('is_allowed_vision_url') && rustSrc44.includes('Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') && rustSrc44.includes('ch_PP-OCRv4_det_server_infer.onnx') && rustSrc44.includes('llama-b13435-bin-win-cpu-x64.zip') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, Qwen2.5-VL missing-element streaming recovery, llama-server stub+DLL detection, live streaming updater progress & strict security guards');
   const sidecarPs44 = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1'), 'utf8');
   assert(sidecarPs44.includes('scipy.ndimage') && sidecarPs44.includes('universal_extractor.scanned_extractor') && sidecarPs44.includes('universal_extractor.vision_ai'), 'PyInstaller build script packages scipy.ndimage, scanned_extractor & vision_ai into offline sidecar');
   const htmlSrc44 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');

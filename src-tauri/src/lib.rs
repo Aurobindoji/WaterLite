@@ -1,6 +1,7 @@
 use serde::Serialize;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 use url::Url;
@@ -9,6 +10,7 @@ static ALLOW_CLOSE: AtomicBool = AtomicBool::new(false);
 static VISION_DL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static VISION_DL_CANCEL: AtomicBool = AtomicBool::new(false);
 static UPDATE_DL_CANCEL: AtomicBool = AtomicBool::new(false);
+static RECOVER_CANCEL_FLAG: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
 const UPDATE_REPO_OWNER: &str = "Aurobindoji";
@@ -1827,6 +1829,160 @@ async fn render_u4_pdf_tile(
     .unwrap_or_else(|e| err_tile(format!("Tile worker failed: {e}")))
 }
 
+#[derive(Serialize)]
+struct QwenRecoverResponse {
+    ok: bool,
+    waterlite_json: Option<String>,
+    summary_json: Option<String>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+fn cancel_qwen_recover() -> SaveFileResponse {
+    if let Ok(guard) = RECOVER_CANCEL_FLAG.lock() {
+        if let Some(ref p) = *guard {
+            let _ = std::fs::write(p, b"cancel");
+        }
+    }
+    SaveFileResponse {
+        ok: true,
+        path: None,
+        error: None,
+    }
+}
+
+#[tauri::command]
+async fn run_qwen_recover_missing(
+    app: tauri::AppHandle,
+    pdf_path: String,
+    waterlite_json: String,
+    page_index: u32,
+    max_items: Option<u32>,
+) -> QwenRecoverResponse {
+    let err_rec = |msg: String| QwenRecoverResponse {
+        ok: false,
+        waterlite_json: None,
+        summary_json: None,
+        error: Some(msg),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let root_dir = match u4_session_root().canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_rec("No extraction session dir".into()),
+        };
+        let target = match std::path::PathBuf::from(&pdf_path).canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_rec("Source PDF not found".into()),
+        };
+        let is_pdf = target
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("pdf"))
+            .unwrap_or(false);
+        if !target.starts_with(&root_dir) || !is_pdf || !target.is_file() {
+            return err_rec("Disallowed PDF path for Qwen recovery".into());
+        }
+        let sess_dir = match target.parent() {
+            Some(d) => d.to_path_buf(),
+            None => return err_rec("Invalid session directory".into()),
+        };
+        let in_json = sess_dir.join("recover_in.json");
+        let out_json = sess_dir.join("recover_out.json");
+        let cancel_flag = sess_dir.join("cancel_recover.flag");
+        let _ = std::fs::remove_file(&cancel_flag);
+        let _ = std::fs::remove_file(&out_json);
+        if let Err(e) = std::fs::write(&in_json, waterlite_json.as_bytes()) {
+            return err_rec(format!("Failed writing recovery input JSON: {e}"));
+        }
+
+        if let Ok(mut g) = RECOVER_CANCEL_FLAG.lock() {
+            *g = Some(cancel_flag.clone());
+        }
+        struct FlagGuard(std::path::PathBuf);
+        impl Drop for FlagGuard {
+            fn drop(&mut self) {
+                if let Ok(mut g) = RECOVER_CANCEL_FLAG.lock() {
+                    *g = None;
+                }
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _guard = FlagGuard(cancel_flag.clone());
+
+        let (bin, base_args, work_root, mode) = match resolve_u4_command() {
+            Ok(v) => v,
+            Err(e) => return err_rec(e),
+        };
+        let vp_dir = vision_pack_root();
+        let p_str = page_index.to_string();
+        let max_str = max_items.unwrap_or(40).clamp(1, 120).to_string();
+        let mut cmd = configure_u4_cmd(&bin, &base_args, &work_root, mode == "bundled-offline");
+        cmd.args([
+            "recover-missing",
+            target.to_string_lossy().as_ref(),
+            "--waterlite-json",
+            in_json.to_string_lossy().as_ref(),
+            "--out-json",
+            out_json.to_string_lossy().as_ref(),
+            "--page",
+            &p_str,
+            "--vision-pack-dir",
+            vp_dir.to_string_lossy().as_ref(),
+            "--max-items",
+            &max_str,
+            "--cancel-flag",
+            cancel_flag.to_string_lossy().as_ref(),
+        ]);
+        cmd.stdout(std::process::Stdio::piped());
+        cmd.stderr(std::process::Stdio::piped());
+
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return err_rec(format!("Failed spawning Qwen recovery worker: {e}")),
+        };
+
+        let mut last_summary = String::new();
+        if let Some(stdout) = child.stdout.take() {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().flatten() {
+                let trimmed = line.trim();
+                if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
+                    continue;
+                }
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                    if val.get("progress").and_then(|b| b.as_bool()).unwrap_or(false) {
+                        let _ = app.emit("qwen-recover-progress", val);
+                    } else {
+                        last_summary = trimmed.to_string();
+                    }
+                }
+            }
+        }
+
+        let status = match child.wait_with_output() {
+            Ok(o) => o,
+            Err(e) => return err_rec(format!("Qwen recovery process wait failed: {e}")),
+        };
+        if !status.status.success() {
+            let stderr = String::from_utf8_lossy(&status.stderr).trim().to_string();
+            return err_rec(if !stderr.is_empty() { stderr } else if !last_summary.is_empty() { last_summary } else { "Qwen recovery failed".into() });
+        }
+
+        let updated_json = match std::fs::read_to_string(&out_json) {
+            Ok(s) => s,
+            Err(e) => return err_rec(format!("Missing updated recovery JSON: {e}")),
+        };
+        QwenRecoverResponse {
+            ok: true,
+            waterlite_json: Some(updated_json),
+            summary_json: if last_summary.is_empty() { None } else { Some(last_summary) },
+            error: None,
+        }
+    })
+    .await
+    .unwrap_or_else(|e| err_rec(format!("Qwen recovery worker failed: {e}")))
+}
+
 #[tauri::command]
 fn open_local_qa_report(path: String) -> SaveFileResponse {
     let root = match u4_session_root().canonicalize() {
@@ -1911,6 +2067,8 @@ pub fn run() {
             check_universal_extractor,
             run_universal_extract,
             render_u4_pdf_tile,
+            run_qwen_recover_missing,
+            cancel_qwen_recover,
             open_local_qa_report,
             save_session_artifact,
             check_vision_pack_status,
