@@ -27,7 +27,7 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Run WaterLite v3.2 Full Test Suite
+      - name: Run WaterLite v3.3 Full Test Suite
         run: npm test
 
       - name: Build Tauri v2 Windows Binaries
@@ -36,9 +36,10 @@ jobs:
       - name: Package Release EXEs
         shell: pwsh
         run: |
+          $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item src-tauri/target/release/bundle/nsis/WaterLite_3.2.2_x64-setup.exe dist/WaterLite-Tauri-Setup-3.2.2.exe -Force
-          Copy-Item src-tauri/target/release/waterlite.exe dist/WaterLite-Tauri-Portable-3.2.2.exe -Force
+          Copy-Item "src-tauri/target/release/bundle/nsis/WaterLite_${ver}_x64-setup.exe" "dist/WaterLite-Tauri-Setup-${ver}.exe" -Force
+          Copy-Item "src-tauri/target/release/waterlite.exe" "dist/WaterLite-Tauri-Portable-${ver}.exe" -Force
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
@@ -50,4 +51,5 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          generate_release_notes: true
           files: dist/WaterLite-Tauri-*.exe

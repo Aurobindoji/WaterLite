@@ -609,6 +609,353 @@ fn open_external_url(url: String) -> SaveFileResponse {
     }
 }
 
+// ============================================================================
+// Universal v4 Hydraulic Network Extraction Sidecar (PDF + DXF + Local OCR)
+// ============================================================================
+
+#[derive(Serialize)]
+struct UniversalStatusResponse {
+    ok: bool,
+    available: bool,
+    mode: Option<String>,
+    status_json: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct UniversalExtractResponse {
+    ok: bool,
+    waterlite_json: Option<String>,
+    summary_json: Option<String>,
+    qa_html_path: Option<String>,
+    epanet_path: Option<String>,
+    swmm_path: Option<String>,
+    clean_dxf_path: Option<String>,
+    geojson_path: Option<String>,
+    error: Option<String>,
+}
+
+fn decode_base64_bytes(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => break,
+            b' ' | b'\n' | b'\r' | b'\t' => continue,
+            _ => return Err("Invalid base64 character in input bytes".into()),
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+fn u4_session_root() -> std::path::PathBuf {
+    std::env::temp_dir().join("waterlite_u4")
+}
+
+fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBuf>, &'static str), String> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // 1. Bundled standalone sidecar binary next to WaterLite.exe
+            let bundled = dir.join("universal_extractor.exe");
+            if bundled.is_file() {
+                return Ok((bundled.to_string_lossy().to_string(), vec![], Some(dir.to_path_buf()), "binary"));
+            }
+            candidates.push(dir.to_path_buf());
+            if let Some(p1) = dir.parent() {
+                candidates.push(p1.to_path_buf());
+                if let Some(p2) = p1.parent() {
+                    candidates.push(p2.to_path_buf());
+                }
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.clone());
+        if let Some(p) = cwd.parent() {
+            candidates.push(p.to_path_buf());
+        }
+    }
+    // Compile-time project root fallback (dev runs inside WaterLite workspace)
+    if let Some(manifest_parent) = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
+        candidates.push(manifest_parent.to_path_buf());
+    }
+
+    for root in candidates {
+        if root.join("universal_extractor").join("cli.py").is_file() {
+            let embed_py = root.join("python_embed").join("python.exe");
+            let py_bin = if embed_py.is_file() {
+                embed_py.to_string_lossy().to_string()
+            } else {
+                "python".to_string()
+            };
+            return Ok((
+                py_bin,
+                vec!["-m".into(), "universal_extractor.cli".into()],
+                Some(root),
+                "python",
+            ));
+        }
+    }
+    Err("universal_extractor/cli.py not found next to app or workspace".into())
+}
+
+fn configure_u4_cmd(bin: &str, base_args: &[String], work_root: &Option<std::path::PathBuf>) -> std::process::Command {
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(base_args);
+    if let Some(root) = work_root {
+        cmd.current_dir(root);
+        cmd.env("PYTHONPATH", root);
+    }
+    cmd.env("PYTHONUTF8", "1");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+#[tauri::command]
+async fn check_universal_extractor() -> UniversalStatusResponse {
+    tauri::async_runtime::spawn_blocking(|| {
+        let (bin, base_args, root, mode) = match resolve_u4_command() {
+            Ok(v) => v,
+            Err(e) => {
+                return UniversalStatusResponse {
+                    ok: false,
+                    available: false,
+                    mode: None,
+                    status_json: None,
+                    error: Some(e),
+                };
+            }
+        };
+        let mut cmd = configure_u4_cmd(&bin, &base_args, &root);
+        cmd.arg("status");
+        match cmd.output() {
+            Ok(out) if out.status.success() => {
+                let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let parsed_ok = serde_json::from_str::<serde_json::Value>(&s)
+                    .ok()
+                    .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
+                    .unwrap_or(false);
+                UniversalStatusResponse {
+                    ok: parsed_ok,
+                    available: parsed_ok,
+                    mode: Some(mode.to_string()),
+                    status_json: Some(s),
+                    error: if parsed_ok { None } else { Some("Required Python libraries missing".into()) },
+                }
+            }
+            Ok(out) => UniversalStatusResponse {
+                ok: false,
+                available: false,
+                mode: Some(mode.to_string()),
+                status_json: None,
+                error: Some(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+            },
+            Err(e) => UniversalStatusResponse {
+                ok: false,
+                available: false,
+                mode: None,
+                status_json: None,
+                error: Some(format!("Cannot launch Python sidecar: {e}")),
+            },
+        }
+    })
+    .await
+    .unwrap_or_else(|e| UniversalStatusResponse {
+        ok: false,
+        available: false,
+        mode: None,
+        status_json: None,
+        error: Some(format!("Task join error: {e}")),
+    })
+}
+
+#[tauri::command]
+async fn run_universal_extract(
+    filename: String,
+    bytes_b64: String,
+    page_index: Option<u32>,
+    domain: Option<String>,
+    ocr_mode: Option<String>,
+) -> UniversalExtractResponse {
+    let err_out = |msg: String| UniversalExtractResponse {
+        ok: false,
+        waterlite_json: None,
+        summary_json: None,
+        qa_html_path: None,
+        epanet_path: None,
+        swmm_path: None,
+        clean_dxf_path: None,
+        geojson_path: None,
+        error: Some(msg),
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let (bin, base_args, root, _mode) = match resolve_u4_command() {
+            Ok(v) => v,
+            Err(e) => return err_out(e),
+        };
+        let raw_bytes = match decode_base64_bytes(&bytes_b64) {
+            Ok(b) if !b.is_empty() => b,
+            Ok(_) => return err_out("Empty input file".into()),
+            Err(e) => return err_out(e),
+        };
+
+        let safe_name = sanitize_filename(&filename, "drawing.pdf");
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let sess_dir = u4_session_root().join(format!("s_{ts}"));
+        if let Err(e) = std::fs::create_dir_all(&sess_dir) {
+            return err_out(format!("Failed creating temp session dir: {e}"));
+        }
+
+        let in_path = sess_dir.join(&safe_name);
+        if let Err(e) = std::fs::write(&in_path, &raw_bytes) {
+            return err_out(format!("Failed writing temp input file: {e}"));
+        }
+
+        let wl_json_path = sess_dir.join("waterlite_extracted.json");
+        let qa_html_path = sess_dir.join("visual_qa_overlay.html");
+        let epanet_path = sess_dir.join("network_epanet.inp");
+        let swmm_path = sess_dir.join("network_swmm.inp");
+        let clean_dxf_path = sess_dir.join("network_clean.dxf");
+        let geojson_path = sess_dir.join("network.geojson");
+
+        let dom = domain.unwrap_or_else(|| "auto".into());
+        let ocr = ocr_mode.unwrap_or_else(|| "auto".into());
+        let p_idx = page_index.unwrap_or(0).to_string();
+
+        let mut cmd = configure_u4_cmd(&bin, &base_args, &root);
+        cmd.args([
+            "extract",
+            in_path.to_string_lossy().as_ref(),
+            "--page",
+            &p_idx,
+            "--domain",
+            &dom,
+            "--ocr",
+            &ocr,
+            "--waterlite-json",
+            wl_json_path.to_string_lossy().as_ref(),
+            "--qa-html",
+            qa_html_path.to_string_lossy().as_ref(),
+            "--epanet",
+            epanet_path.to_string_lossy().as_ref(),
+            "--swmm",
+            swmm_path.to_string_lossy().as_ref(),
+            "--clean-dxf",
+            clean_dxf_path.to_string_lossy().as_ref(),
+            "--geojson",
+            geojson_path.to_string_lossy().as_ref(),
+        ]);
+
+        let out = match cmd.output() {
+            Ok(o) => o,
+            Err(e) => {
+                let _ = std::fs::remove_file(&in_path);
+                return err_out(format!("Failed running universal_extractor: {e}"));
+            }
+        };
+        let _ = std::fs::remove_file(&in_path);
+
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            return err_out(if !stderr.is_empty() { stderr } else { stdout });
+        }
+
+        let summary_json = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let wl_json = match std::fs::read_to_string(&wl_json_path) {
+            Ok(s) => s,
+            Err(e) => return err_out(format!("Missing extracted JSON output: {e}")),
+        };
+
+        UniversalExtractResponse {
+            ok: true,
+            waterlite_json: Some(wl_json),
+            summary_json: Some(summary_json),
+            qa_html_path: if qa_html_path.is_file() { Some(qa_html_path.to_string_lossy().to_string()) } else { None },
+            epanet_path: if epanet_path.is_file() { Some(epanet_path.to_string_lossy().to_string()) } else { None },
+            swmm_path: if swmm_path.is_file() { Some(swmm_path.to_string_lossy().to_string()) } else { None },
+            clean_dxf_path: if clean_dxf_path.is_file() { Some(clean_dxf_path.to_string_lossy().to_string()) } else { None },
+            geojson_path: if geojson_path.is_file() { Some(geojson_path.to_string_lossy().to_string()) } else { None },
+            error: None,
+        }
+    })
+    .await
+    .unwrap_or_else(|e| err_out(format!("Extraction worker failed: {e}")))
+}
+
+#[tauri::command]
+fn open_local_qa_report(path: String) -> SaveFileResponse {
+    let root = match u4_session_root().canonicalize() {
+        Ok(p) => p,
+        Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("No QA session directory".into()) },
+    };
+    let target = match std::path::PathBuf::from(&path).canonicalize() {
+        Ok(p) => p,
+        Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("QA report file not found".into()) },
+    };
+    let is_html = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("html"))
+        .unwrap_or(false);
+    if !target.starts_with(&root) || !is_html {
+        return SaveFileResponse { ok: false, path: None, error: Some("Disallowed QA report path".into()) };
+    }
+    let target_str = target.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    let res = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &target_str])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let res = std::process::Command::new("open").arg(&target_str).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let res = std::process::Command::new("xdg-open").arg(&target_str).spawn();
+    match res {
+        Ok(_) => SaveFileResponse { ok: true, path: Some(target_str), error: None },
+        Err(e) => SaveFileResponse { ok: false, path: None, error: Some(format!("Failed opening QA report: {e}")) },
+    }
+}
+
+#[tauri::command]
+fn save_session_artifact(app: tauri::AppHandle, src_path: String, filename: String) -> SaveFileResponse {
+    let root = match u4_session_root().canonicalize() {
+        Ok(p) => p,
+        Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("No extraction session found".into()) },
+    };
+    let src = match std::path::PathBuf::from(&src_path).canonicalize() {
+        Ok(p) => p,
+        Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("Artifact file not found".into()) },
+    };
+    if !src.starts_with(&root) || !src.is_file() {
+        return SaveFileResponse { ok: false, path: None, error: Some("Disallowed artifact path".into()) };
+    }
+    match std::fs::read(&src) {
+        Ok(bytes) => save_export_file(app, filename, bytes),
+        Err(e) => SaveFileResponse { ok: false, path: None, error: Some(format!("Cannot read artifact: {e}")) },
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -636,7 +983,11 @@ pub fn run() {
             force_close_app,
             check_app_update,
             download_and_install_update,
-            open_external_url
+            open_external_url,
+            check_universal_extractor,
+            run_universal_extract,
+            open_local_qa_report,
+            save_session_artifact
         ])
         .run(tauri::generate_context!())
         .expect("error while running WaterLite Tauri application");

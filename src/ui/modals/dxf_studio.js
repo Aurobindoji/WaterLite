@@ -37,6 +37,13 @@
   const cancelBtn1 = document.getElementById('dxfCancelBtn1');
   const fileInput = document.getElementById('dxfFileInput');
   const chooseFileBtn = document.getElementById('dxfChooseFileBtn');
+  const universalWrap = document.getElementById('dxfUniversalWrap');
+  const useUniversalChk = document.getElementById('dxfUseUniversalChk');
+  const universalLbl = document.getElementById('dxfUniversalLbl');
+  const openQaBtn = document.getElementById('dxfOpenQaBtn');
+  const exportEpanetBtn = document.getElementById('dxfExportEpanetBtn');
+  const exportSwmmBtn = document.getElementById('dxfExportSwmmBtn');
+  const exportCleanDxfBtn = document.getElementById('dxfExportCleanDxfBtn');
   const pdfPageWrap = document.getElementById('dxfPdfPageWrap');
   const pdfPageSelect = document.getElementById('dxfPdfPageSelect');
   const scannedBanner = document.getElementById('dxfScannedBanner');
@@ -823,7 +830,23 @@
   }
 
   // --- Modal & Layer Picker Logic ---
-  function openModal() { modal.classList.remove('hidden'); }
+  function openModal() {
+    modal.classList.remove('hidden');
+    if (window.WaterLiteUniversal && universalWrap) {
+      window.WaterLiteUniversal.checkAvailable().then((st) => {
+        if (st && st.available) {
+          universalWrap.classList.remove('hidden');
+          if (universalLbl) {
+            const isHi = document.documentElement.lang === 'hi';
+            const ocrTag = st.ocrAvailable ? ' + OCR' : '';
+            universalLbl.textContent = isHi ? `⚡ Universal v4 इंजन${ocrTag}` : `⚡ Universal v4 Engine${ocrTag}`;
+          }
+        } else {
+          universalWrap.classList.add('hidden');
+        }
+      });
+    }
+  }
   function closeModal() {
     exitCalibMode();
     exitSimilarMode();
@@ -1014,7 +1037,9 @@
     const resolvedGl = s.nodeCount - (s.glFromDefault + s.glMissing);
     const glPct = Math.round((resolvedGl / Math.max(s.nodeCount, 1)) * 100);
     const diaPct = Math.round((s.diaMatched / Math.max(s.linkCount, 1)) * 100);
-    const health = s.healthScore ?? 0;
+    const health = (ext.certification && typeof ext.certification.overallScore === 'number')
+      ? Math.round(ext.certification.overallScore)
+      : (s.healthScore ?? 0);
     const healthCol = health >= 80 ? '#16a34a' : health >= 55 ? '#d97706' : '#dc2626';
 
     const glLabel = s.isIlOnly
@@ -1036,6 +1061,10 @@
     });
     compSelect.innerHTML = compOpts.join('');
     compSelect.value = String(dxfState.compIndex);
+
+    const u4Art = ext._u4Artifacts || null;
+    if (openQaBtn) openQaBtn.classList.toggle('hidden', !(u4Art && u4Art.qaHtmlPath));
+    if (exportCleanDxfBtn) exportCleanDxfBtn.classList.toggle('hidden', !(u4Art && u4Art.cleanDxfPath));
 
     updateStep2MapBounds(resetMapZoom);
     renderPreviewTable();
@@ -1163,8 +1192,13 @@
           : 'This is a layerless PDF (pipes auto-separated by color+width). Keep <b>"Attach Original PDF as Background Underlay"</b> checked so the extracted network overlays directly on top of the original PDF for visual verification!'}</div>
       </div>` : '';
 
+    const u4CertBanner = (window.WaterLiteUniversal && ext.certification)
+      ? window.WaterLiteUniversal.renderCertificationBanner(ext, isHi)
+      : '';
+
     previewTableBody.innerHTML = `
       <div class="dxf-audit-wrap">
+        ${u4CertBanner}
         ${layerlessSuggestBanner}
         ${ilOnlyBanner}
         ${scaleBanner}
@@ -1369,6 +1403,11 @@
         renderPreviewStep(true);
       });
     }
+
+    const inlineQaBtn = previewTableBody.querySelector('#dxfInlineQaBtn');
+    if (inlineQaBtn && ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath && window.WaterLiteUniversal) {
+      inlineQaBtn.addEventListener('click', () => window.WaterLiteUniversal.openQaOverlay(ext._u4Artifacts.qaHtmlPath));
+    }
   }
 
   function applyHealPreset(mode) {
@@ -1498,35 +1537,87 @@
     }
   }
 
+  async function runUniversalExtractFile(file, rawBytes) {
+    if (!window.WaterLiteUniversal) return false;
+    const st = await window.WaterLiteUniversal.checkAvailable();
+    if (!st || !st.available || !useUniversalChk || !useUniversalChk.checked) return false;
+
+    const isHi = document.documentElement.lang === 'hi';
+    if (window.WL && window.WL.UI) {
+      window.WL.UI.showBusy(
+        isHi ? `⚡ Universal v4 इंजन से ${file.name} निकाला जा रहा है…` : `⚡ Extracting ${file.name} with Universal v4 Engine…`,
+        isHi ? 'लेयरलेस ज्यामिति, रिबन डिकोडिंग, 5-Gate सर्टिफिकेशन व Visual QA तैयार हो रहा है' : 'Running layerless geometry, ribbon decoding, 5-Gate certification & Visual QA'
+      );
+    }
+    try {
+      const t0 = performance.now();
+      const res = await window.WaterLiteUniversal.extractFile(file.name, rawBytes, { pageIndex: 0 });
+      if (!res || !res.ok || !res.extracted) {
+        console.warn('Universal v4 fallback to JS parser:', res && res.error);
+        return false;
+      }
+      const ext = res.extracted;
+      ext._buildMs = Math.round(performance.now() - t0);
+      dxfState.parsed = null;
+      dxfState.rawFileBytes = rawBytes;
+      dxfState.extracted = ext;
+      dxfState.similarMode = false;
+      dxfState.similarMatch = null;
+      dxfState.similarUndoStack = [];
+      updateSimilarBar();
+      dxfState.compIndex = 0;
+      dxfState.previewTab = 'qa';
+      const grade = (ext.certification && ext.certification.grade) || 'CERTIFIED';
+      const score = (ext.certification && ext.certification.overallScore) || 100;
+      fileMeta.textContent = `⚡ Universal v4 (${grade} • ${score}/100) • ${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${ext.nodes.length.toLocaleString()} nodes • ${ext.links.length.toLocaleString()} pipes (${ext.elapsedSec}s)`;
+      document.querySelectorAll('.dxf-ptab').forEach((b) => b.classList.toggle('active', b.dataset.ptab === 'qa'));
+      step1.classList.add('hidden');
+      step2.classList.remove('hidden');
+      step2Split.classList.remove('expanded');
+      renderPreviewStep(true);
+      return true;
+    } catch (err) {
+      console.warn('Universal v4 error, falling back to JS parser:', err);
+      return false;
+    } finally {
+      if (window.WL && window.WL.UI) window.WL.UI.hideBusy();
+    }
+  }
+
   function handleDxfFile(file) {
     if (!file) return;
     dxfState.fileName = file.name;
     dxfState.fileSizeMb = file.size / (1024 * 1024);
     dxfState.isPdf = /\.pdf$/i.test(file.name);
     dxfState.pdfBuffer = null;
+    dxfState.rawFileBytes = null;
     dxfState.pdfPageIndex = 0;
     if (scannedBanner) scannedBanner.classList.add('hidden');
     if (pdfPageWrap) pdfPageWrap.classList.add('hidden');
     fileMeta.textContent = `Parsing ${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB)...`;
 
     const reader = new FileReader();
-    if (dxfState.isPdf) {
-      reader.onload = async () => {
-        dxfState.pdfBuffer = new Uint8Array(reader.result);
-        await parseActivePdfPage(0);
-      };
-      reader.readAsArrayBuffer(file);
-      return;
-    }
-
     reader.onload = async () => {
+      const rawBytes = new Uint8Array(reader.result);
+      dxfState.rawFileBytes = rawBytes;
+      if (dxfState.isPdf) dxfState.pdfBuffer = rawBytes;
+
+      // Try Universal v4 Sovereign Engine first when running in Tauri Desktop & enabled!
+      if (await runUniversalExtractFile(file, rawBytes)) return;
+
+      if (dxfState.isPdf) {
+        await parseActivePdfPage(0);
+        return;
+      }
+
       if (window.WL && window.WL.UI) window.WL.UI.showBusy(`${file.name} पढ़ा जा रहा है…`, `${dxfState.fileSizeMb.toFixed(2)} MB DXF लेयर्स व टेक्स्ट पार्स हो रहे हैं`);
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 24)));
       try {
         const t0 = performance.now();
+        const text = new TextDecoder('iso-8859-1').decode(rawBytes);
         const parsed = window.WaterLiteCompute
-          ? await window.WaterLiteCompute.parseDxfAsync(reader.result)
-          : window.WaterLiteDXF.parseDXF(reader.result);
+          ? await window.WaterLiteCompute.parseDxfAsync(text)
+          : window.WaterLiteDXF.parseDXF(text);
         applyParsedDrawing(parsed, Math.round(performance.now() - t0));
       } catch (err) {
         fileMeta.textContent = 'Error parsing DXF: ' + err.message;
@@ -1534,7 +1625,7 @@
         if (window.WL && window.WL.UI) window.WL.UI.hideBusy();
       }
     };
-    reader.readAsText(file, 'ISO-8859-1');
+    reader.readAsArrayBuffer(file);
   }
 
   if (pdfPageSelect) {
@@ -1656,7 +1747,21 @@
   layerSearch.addEventListener('input', renderLayerTable);
   clipOutChk.addEventListener('change', () => refreshLayerPreviewData(!layerMap.bounds));
   buildBtn.addEventListener('click', runBuild);
-  backBtn.addEventListener('click', () => {
+  backBtn.addEventListener('click', async () => {
+    if (!dxfState.parsed && dxfState.rawFileBytes) {
+      // User came straight via Universal v4 and wants manual JS layer-picker inspection
+      if (dxfState.isPdf) {
+        await parseActivePdfPage(dxfState.pdfPageIndex || 0);
+        return;
+      }
+      const text = new TextDecoder('iso-8859-1').decode(dxfState.rawFileBytes);
+      const t0 = performance.now();
+      const parsed = window.WaterLiteCompute
+        ? await window.WaterLiteCompute.parseDxfAsync(text)
+        : window.WaterLiteDXF.parseDXF(text);
+      applyParsedDrawing(parsed, Math.round(performance.now() - t0));
+      return;
+    }
     step2.classList.add('hidden');
     step1.classList.remove('hidden');
     setTimeout(() => layerMap.draw(), 20);
@@ -1690,6 +1795,51 @@
     const base = dxfState.fileName.replace(/\.(dxf|pdf)$/i, '') || 'cad-network';
     downloadFile(csv, `${base}-network.csv`, 'text/csv');
   });
+
+  if (openQaBtn) {
+    openQaBtn.addEventListener('click', () => {
+      const p = dxfState.extracted && dxfState.extracted._u4Artifacts && dxfState.extracted._u4Artifacts.qaHtmlPath;
+      if (p && window.WaterLiteUniversal) window.WaterLiteUniversal.openQaOverlay(p);
+    });
+  }
+
+  if (exportEpanetBtn) {
+    exportEpanetBtn.addEventListener('click', async () => {
+      if (!dxfState.extracted || !window.WaterLiteUniversal) return;
+      const base = dxfState.fileName.replace(/\.(dxf|pdf)$/i, '') || 'cad-network';
+      const u4Path = dxfState.compIndex === 0 && dxfState.extracted._u4Artifacts && dxfState.extracted._u4Artifacts.epanetPath;
+      if (u4Path) {
+        const r = await window.WaterLiteUniversal.saveSessionArtifact(u4Path, `${base}-epanet.inp`);
+        if (r && r.ok && window.WL && window.WL.UI) { window.WL.UI.toast(`EPANET .inp सेव हुआ: ${r.path}`); return; }
+      }
+      const inp = window.WaterLiteUniversal.exportEpanetInpJS(dxfState.extracted, dxfState.compIndex);
+      downloadFile(inp, `${base}-epanet.inp`, 'text/plain');
+    });
+  }
+
+  if (exportSwmmBtn) {
+    exportSwmmBtn.addEventListener('click', async () => {
+      if (!dxfState.extracted || !window.WaterLiteUniversal) return;
+      const base = dxfState.fileName.replace(/\.(dxf|pdf)$/i, '') || 'cad-network';
+      const u4Path = dxfState.compIndex === 0 && dxfState.extracted._u4Artifacts && dxfState.extracted._u4Artifacts.swmmPath;
+      if (u4Path) {
+        const r = await window.WaterLiteUniversal.saveSessionArtifact(u4Path, `${base}-swmm.inp`);
+        if (r && r.ok && window.WL && window.WL.UI) { window.WL.UI.toast(`SWMM .inp सेव हुआ: ${r.path}`); return; }
+      }
+      const inp = window.WaterLiteUniversal.exportSwmmInpJS(dxfState.extracted, dxfState.compIndex);
+      downloadFile(inp, `${base}-swmm.inp`, 'text/plain');
+    });
+  }
+
+  if (exportCleanDxfBtn) {
+    exportCleanDxfBtn.addEventListener('click', async () => {
+      const p = dxfState.extracted && dxfState.extracted._u4Artifacts && dxfState.extracted._u4Artifacts.cleanDxfPath;
+      if (!p || !window.WaterLiteUniversal) return;
+      const base = dxfState.fileName.replace(/\.(dxf|pdf)$/i, '') || 'cad-network';
+      const r = await window.WaterLiteUniversal.saveSessionArtifact(p, `${base}-clean.dxf`);
+      if (r && r.ok && window.WL && window.WL.UI) window.WL.UI.toast(`Clean DXF सेव हुआ: ${r.path}`);
+    });
+  }
 
   document.getElementById('dxfExportJsonBtn').addEventListener('click', () => {
     if (!dxfState.extracted) return;

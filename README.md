@@ -1,4 +1,4 @@
-# WaterLite v3.2.2 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.3.0 — Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -6,8 +6,8 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Download & Run (Windows)
 
-- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.2.2.exe` (`~1.6 MB`)
-- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.2.2.exe` (`~3.5 MB`)
+- **Desktop Installer (Tauri v2 NSIS):** `WaterLite-Tauri-Setup-3.3.0.exe` (`~1.7 MB`)
+- **Portable Desktop EXE (No Install):** `WaterLite-Tauri-Portable-3.3.0.exe` (`~3.6 MB`)
 - **1-Click In-App Updater:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and downloads/launches Setup or Portable updates automatically.
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
 
@@ -15,8 +15,9 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Key Capabilities
 
-### 1. Smart CAD / PDF Import & Interactive Network Editing
-- **AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered, layerless, and pasted macro-block (`A$C...`) AutoCAD drawings with automatic sub-drawing explosion, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
+### 1. Universal v4 CAD / PDF Network Extractor & Interactive Editing
+- **Universal v4 Extraction & Certification Sidecar (`universal_extractor/`):** Sovereign Python + Tauri v2 engine supporting BOTH **Water Supply** and **Gravity Sewer** drawings across AutoCAD PDFs, BricsCAD filled-ribbon PDFs, 0-layer `Microsoft Print to PDF` sheets (polygonized concentric manholes & paired-triangle conduits), and native AutoCAD DXFs (`INSERT` block decoding & `FLOWARROW` gravity orientation) with **100% blind layerless accuracy**, optional local offline **RapidOCR** (`PP-OCRv4 ONNX`) fallback, **5-Gate Engineering Certification** (`GL - IL = Depth`, gravity slope & length audits), **Interactive HTML5 Visual QA Overlay**, and 1-click **EPANET 2.2 `.inp`**, **EPA SWMM 5 `.inp`**, **Clean Layered DXF**, and **GeoJSON** exports.
+- **Built-In AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered, layerless, and pasted macro-block (`A$C...`) AutoCAD drawings with automatic sub-drawing explosion, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
 - **KML / KMZ Layer Panel:** Imports multi-folder KML/KMZ files with a collapsible on-canvas folder checklist to toggle individual GIS layers live at 60 FPS.
 - **Live Original PDF/DXF Reference Window:** Real-time floating Picture-in-Picture reference viewer rendering PDFs on crisp white paper (fills, dashes, circles, rotated visible text) and DXFs on dark CAD model space, synced 1:1 with your cursor, selection, and lasso boundary.
 - **Topology QA, Auto-Repair & Mid-Node Cleanup:**
@@ -59,7 +60,8 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
   - `intze/`: Structural tank engine & BBS (`intze.js`) + modular 4-sheet A1 CAD generator (`cad_primitives.js`, `sheet_ga_stair_bbs.js`, `sheet_container.js`, `intze_drawings.js`).
   - `sewer/`: Gravity sewer solver (`hydraulics.js`), watershed zoning (`zoning.js`), crown-to-crown designer (`design.js`), live-formula Excel estimate (`dpr_sewer.js`).
 - **`src/ui/`** — 60 FPS HTML5 Canvas studio (`viewport.js`, `zone_overlay.js`, `renderer.js`, `ref_pip.js`, `canvas_engine.js`), guided step panels (`tabs_1_4.js`, `tabs_5_8.js`), editable FlexTables (`drawer_tables.js`), CAD/PDF Studio (`modals/dxf_studio.js`), dialogs (`modals.js`), and main orchestrator (`main.js`).
-- **`src-tauri/`** — Lightweight Rust backend for whitelisted basemap tile proxying (`fetch_tile_bytes`), direct `Downloads` file saving (`save_export_file`), and safe close confirmation (`force_close_app`).
+- **`universal_extractor/`** — Modular Python Universal v4 PDF/DXF Hydraulic Network Extraction & Certification Engine (`geometry.py`, `matching.py`, `pdf_extractor.py`, `dxf_extractor.py`, `ocr_fallback.py`, `certifier.py`, `exporters.py`, `schema.py`, `cli.py`).
+- **`src-tauri/`** — Lightweight Rust backend for Universal v4 sidecar invocation (`check_universal_extractor`, `run_universal_extract`, `open_local_qa_report`, `save_session_artifact`), whitelisted basemap tile proxying (`fetch_tile_bytes`), direct `Downloads` file saving (`save_export_file`), and safe close confirmation (`force_close_app`).
 
 ---
 

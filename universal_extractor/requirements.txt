@@ -1,0 +1,7 @@
+pymupdf>=1.24.0
+numpy>=1.24.0
+scipy>=1.10.0
+ezdxf>=1.3.0
+Pillow>=10.0.0
+# Optional Local Offline OCR for SHX fonts & Scanned PDFs (~25-35 MB):
+rapidocr-onnxruntime>=1.3.24

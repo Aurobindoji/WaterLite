@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.2.2') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.2.2 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.2.2 README verified`);
+  assert(readmeTxt33.includes('3.3.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.3.0 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.3.0 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.2.2', 'Updater CURRENT_VERSION matches v3.2.2');
-  assert.strictEqual(Updater42.compareVersions('v3.2.2', '3.2.1'), 1, 'v3.2.2 > 3.2.1');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.3.0', 'Updater CURRENT_VERSION matches v3.3.0');
+  assert.strictEqual(Updater42.compareVersions('v3.3.0', '3.2.2'), 1, 'v3.3.0 > 3.2.2');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
   assert.strictEqual(Updater42.compareVersions('3.2.0-beta', '3.2.1'), -1, '3.2.0-beta < 3.2.1');
@@ -2090,7 +2090,37 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   State.store.network = null;
   console.log('  [PASS] Test 43: Authentic PDF/DXF PiP Fidelity (PDF White Paper + Fills/Dashes/Circles/Rotated Visible Text + 3 Tr Suppressed + DXF #212830 ACI + Georef Sync)');
 
-  console.log('\nAll 43 WaterLite v3.2 Clean Modular Architecture, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
+  // =========================================================================
+  // Test 44: Universal v4 Extractor Bridge, 5-Gate Certification Banner, EPANET/SWMM JS Exporters & Rust Sidecar Security
+  // =========================================================================
+  const UniversalBridge44 = require('../src/io/universal_bridge.js');
+  const sampleU4 = UniversalBridge44.hydrateExtracted({
+    ok: true, domain: 'sewer', sourceKind: 'pdf', elapsedSec: 1.2,
+    nodes: [
+      { id: 'N1', type: 'junction', domainType: 'manhole', label: 'MH-1', _rawLabel: 'MH-1', x: 0, y: 100, gl: 85.0, _rawGl: 85.0, il: 83.5, _rawIl: 83.5, depth: 1.5, _rawDepth: 1.5, _rawType: 'junction', glSource: 'text', degree: 1, component: 1 },
+      { id: 'N2', type: 'reservoir', domainType: 'outfall', label: 'OF-1', _rawLabel: 'OF-1', x: 100, y: 100, gl: 84.5, _rawGl: 84.5, il: 82.0, _rawIl: 82.0, depth: 2.5, _rawDepth: 2.5, _rawType: 'reservoir', glSource: 'text', degree: 1, component: 1 }
+    ],
+    links: [
+      { id: 'P1', label: 'CO-1', _rawLabel: 'CO-1', from: 'N1', to: 'N2', length: 100, geomLength: 100, textLength: 100, diameter: 250, _rawDia: 250, material: 'RCC', roughness: 130, slope: '1:100', component: 1, pts: [{ x: 0, y: 100 }, { x: 100, y: 100 }] }
+    ],
+    components: [{ index: 1, nodeCount: 2, linkCount: 1, lengthM: 100, hasSource: true, isTree: true }],
+    recommended: { usePipeInterp: false, useIdw: false, useIlFallback: false, fillDefaultGl: false, defaultGlValue: 85, fillDefaultDia: false, defaultDiaValue: 250, defaultMaterialMode: 'auto', keepLargestComp: false, autoAssignSource: false, highlightEstimatedGl: true, nodePrefixMode: 'keep', pipePrefixMode: 'keep', renameStartNum: 1 },
+    _rawMeta: { totalLengthM: 100, rawSourcesCount: 1, deadEnds: 2, weldedCount: 0, tJunctionSplits: 0, duplicatesRemoved: 0, danglesRemoved: 0, outliersRemoved: 0, directGlCount: 2, directZCount: 0, spotPointsCount: 0, ilRawCount: 2, diaMatched: 1, materialMatched: 1, slopeMatched: 1, lenTextMatched: 1, labelAutoCount: 0, smartDefaultGl: 85, defaultDia: 250 },
+    certification: { grade: 'CERTIFIED A+', overallScore: 99.8, gates: [{ id: 'G1', name: 'Topology Purity', passed: true, score: 100, detail: '1 tree' }] }
+  });
+  assert(sampleU4._adj instanceof Map && sampleU4._adj.get('N1').length === 1, 'Universal bridge hydrates _adj adjacency Map cleanly');
+  const swmmTxt44 = UniversalBridge44.exportSwmmInpJS(sampleU4, 0);
+  const epanetTxt44 = UniversalBridge44.exportEpanetInpJS(sampleU4, 0);
+  assert(swmmTxt44.includes('[CONDUITS]') && swmmTxt44.includes('[OUTFALLS]') && swmmTxt44.includes('0.2500'), 'SWMM 5 .inp exporter outputs conduits, outfalls & meter xsection');
+  assert(epanetTxt44.includes('[PIPES]') && epanetTxt44.includes('[COORDINATES]'), 'EPANET 2.2 .inp exporter outputs valid pipes & coordinates');
+  const certHtml44 = UniversalBridge44.renderCertificationBanner(sampleU4, true);
+  assert(certHtml44.includes('CERTIFIED A+') && certHtml44.includes('G1 Topology Purity'), '5-Gate certification banner renders cleanly');
+  const rustSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('open_local_qa_report') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar exposes Universal v4 commands with strict temp-dir confinement');
+  assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')), 'universal_extractor/cli.py packaged in workspace');
+  console.log('  [PASS] Test 44: Universal v4 Extractor Bridge, 5-Gate Cert Banner, EPANET/SWMM Exporters & Rust Sidecar Security Guards verified');
+
+  console.log('\nAll 44 WaterLite v3.3 Clean Modular Architecture, Universal v4 PDF/DXF Extractor, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

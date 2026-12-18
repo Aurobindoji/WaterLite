@@ -1,0 +1,312 @@
+"""
+Universal Geometric Primitives & CAD-to-PDF Decoders (Encodings A, B, C, D + Arrows + Circles).
+Zero drawing/city/layer hardcoding — pure computational geometry.
+"""
+import math
+import numpy as np
+
+
+def rgb_hex(c):
+    """Normalize PyMuPDF color tuple/float/None to lowercase '#rrggbb' or 'none'."""
+    if not c:
+        return "none"
+    if isinstance(c, (int, float)):
+        v = max(0, min(255, round(c * 255)))
+        return f"#{v:02x}{v:02x}{v:02x}"
+    r, g, b = [max(0, min(255, round(x * 255))) for x in c[:3]]
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def poly_len(pts):
+    """Total Euclidean length of a polyline [(x, y), ...]."""
+    total = 0.0
+    for i in range(len(pts) - 1):
+        total += math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+    return total
+
+
+def poly_midpoint_and_tangent(pts):
+    """Exact arc-length midpoint (mx, my) and unit tangent (tx, ty) along a polyline."""
+    L = poly_len(pts)
+    if L < 1e-9:
+        return pts[0], (1.0, 0.0)
+    half = L * 0.5
+    acc = 0.0
+    for i in range(len(pts) - 1):
+        dx = pts[i + 1][0] - pts[i][0]
+        dy = pts[i + 1][1] - pts[i][1]
+        d = math.hypot(dx, dy)
+        if acc + d >= half and d > 1e-9:
+            f = (half - acc) / d
+            return (pts[i][0] + f * dx, pts[i][1] + f * dy), (dx / d, dy / d)
+        acc += d
+    dx = pts[-1][0] - pts[0][0]
+    dy = pts[-1][1] - pts[0][1]
+    d = math.hypot(dx, dy) or 1.0
+    return pts[len(pts) // 2], (dx / d, dy / d)
+
+
+def poly_midpoint(pts):
+    return poly_midpoint_and_tangent(pts)[0]
+
+
+def pt_to_seg_dist_and_ang(px, py, ax, ay, bx, by):
+    """Distance from point (px, py) to segment (a, b) and segment angle in radians."""
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    if l2 < 1e-12:
+        return math.hypot(px - ax, py - ay), 0.0
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy)), math.atan2(dy, dx)
+
+
+def pt_to_poly_dist_and_ang(px, py, pts):
+    """Minimum distance from point (px, py) to polyline and local segment angle."""
+    best_d = 1e18
+    best_ang = 0.0
+    for i in range(len(pts) - 1):
+        d, ang = pt_to_seg_dist_and_ang(px, py, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])
+        if d < best_d:
+            best_d = d
+            best_ang = ang
+    return best_d, best_ang
+
+
+def extract_open_polyline(items):
+    """Encoding A: Standard stroked open polyline ('s', all 'l'). Rejects zero-area A->B->A flecks."""
+    pts = []
+    for it in items:
+        if it[0] == "l":
+            p0 = (it[1].x, it[1].y)
+            p1 = (it[2].x, it[2].y)
+            if not pts or math.hypot(pts[-1][0] - p0[0], pts[-1][1] - p0[1]) > 1e-4:
+                pts.append(p0)
+            if math.hypot(pts[-1][0] - p1[0], pts[-1][1] - p1[1]) > 1e-4:
+                pts.append(p1)
+    if len(pts) == 3 and math.hypot(pts[0][0] - pts[2][0], pts[0][1] - pts[2][1]) < 1e-3:
+        return []
+    return pts
+
+
+def check_concave_dart_4pts(pts, color):
+    """Detect concave dart / flow-arrow chevron (3 same-sign turns + 1 reflex turn)."""
+    crosses = []
+    for i in range(4):
+        a, b, c = pts[(i - 1) % 4], pts[i], pts[(i + 1) % 4]
+        crosses.append((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]))
+    pos = [i for i, v in enumerate(crosses) if v > 1e-6]
+    neg = [i for i, v in enumerate(crosses) if v < -1e-6]
+    if (len(pos) == 3 and len(neg) == 1) or (len(neg) == 3 and len(pos) == 1):
+        notch_idx = neg[0] if len(neg) == 1 else pos[0]
+        tip_idx = (notch_idx + 2) % 4
+        cx = sum(p[0] for p in pts) * 0.25
+        cy = sum(p[1] for p in pts) * 0.25
+        tx, ty = pts[tip_idx]
+        nx, ny = pts[notch_idx]
+        vx, vy = tx - nx, ty - ny
+        vn = math.hypot(vx, vy) or 1.0
+        perim = sum(math.hypot(pts[(i + 1) % 4][0] - pts[i][0], pts[(i + 1) % 4][1] - pts[i][1]) for i in range(4))
+        if perim <= 15.0:
+            return {"cx": cx, "cy": cy, "dx": vx / vn, "dy": vy / vn, "perim": perim, "color": color}
+    return None
+
+
+def detect_flow_chevron(d):
+    """Detects BOTH AutoCAD ('qu', 1) AND BricsCAD ('l','l','l','l') concave dart flow chevrons."""
+    items = d.get("items", [])
+    col = rgb_hex(d.get("color") or d.get("fill"))
+    if len(items) == 1 and items[0][0] == "qu":
+        q = items[0][1]
+        pts = [(q.ul.x, q.ul.y), (q.ur.x, q.ur.y), (q.lr.x, q.lr.y), (q.ll.x, q.ll.y)]
+        return check_concave_dart_4pts(pts, col)
+    if len(items) == 4 and all(it[0] == "l" for it in items) and d.get("type") == "s":
+        r = d["rect"]
+        if r.width < 6.0 and r.height < 6.0:
+            p0 = (items[0][1].x, items[0][1].y)
+            p_end = (items[3][2].x, items[3][2].y)
+            if math.hypot(p0[0] - p_end[0], p0[1] - p_end[1]) < 0.05:
+                pts = [(it[1].x, it[1].y) for it in items]
+                return check_concave_dart_4pts(pts, col)
+    return None
+
+
+def check_regular_polygon_circle(items, rect):
+    """
+    Node Anchor Encoding 2: Polygonized circles (6-gon, 8-gon, 12..40-gon from Microsoft Print to PDF / CAD).
+    Returns (cx, cy, radius, n_sides) or None.
+    """
+    n = len(items)
+    if n < 6 or n > 40 or not all(it[0] == "l" for it in items):
+        return None
+    bw, bh = rect.width, rect.height
+    if bw < 0.12 or bw > 12.0 or bh < 0.12 or bh > 12.0:
+        return None
+    if abs(bw - bh) > max(bw, bh) * 0.25:
+        return None
+    p0 = (items[0][1].x, items[0][1].y)
+    pe = (items[-1][2].x, items[-1][2].y)
+    if math.hypot(p0[0] - pe[0], p0[1] - pe[1]) > 0.05:
+        return None
+    cx, cy = (rect.x0 + rect.x1) * 0.5, (rect.y0 + rect.y1) * 0.5
+    rs = [math.hypot(it[1].x - cx, it[1].y - cy) for it in items]
+    rm = sum(rs) / len(rs)
+    if rm < 0.05:
+        return None
+    if max(abs(r - rm) for r in rs) / rm > 0.25:
+        return None
+    return cx, cy, rm, n
+
+
+def extract_quad_ribbon_segment(d):
+    """
+    Encoding B: BricsCAD / QGIS / Civil3D filled quad or rect ribbon segment ('fs'/'f', 4 lines or 're').
+    Returns (p0, p1, width, length) or None.
+    """
+    items = d.get("items", [])
+    if len(items) == 4 and all(it[0] == "l" for it in items):
+        lens = [math.hypot(it[2].x - it[1].x, it[2].y - it[1].y) for it in items]
+        s02 = (lens[0] + lens[2]) * 0.5
+        s13 = (lens[1] + lens[3]) * 0.5
+        w = min(s02, s13)
+        L = max(s02, s13)
+        if w < 1e-5 or w > 0.45 or L < 0.03:
+            return None
+        if s02 < s13:
+            if abs(lens[0] - lens[2]) > max(w * 0.8, 0.08):
+                return None
+            p0 = ((items[0][1].x + items[0][2].x) * 0.5, (items[0][1].y + items[0][2].y) * 0.5)
+            p1 = ((items[2][1].x + items[2][2].x) * 0.5, (items[2][1].y + items[2][2].y) * 0.5)
+        else:
+            if abs(lens[1] - lens[3]) > max(w * 0.8, 0.08):
+                return None
+            p0 = ((items[1][1].x + items[1][2].x) * 0.5, (items[1][1].y + items[1][2].y) * 0.5)
+            p1 = ((items[3][1].x + items[3][2].x) * 0.5, (items[3][1].y + items[3][2].y) * 0.5)
+        return p0, p1, w, L
+    if len(items) == 1 and items[0][0] == "re":
+        rc = items[0][1]
+        w = min(rc.width, rc.height)
+        L = max(rc.width, rc.height)
+        if w < 1e-5 or w > 0.45 or L < 0.03:
+            return None
+        if rc.width < rc.height:
+            p0 = ((rc.x0 + rc.x1) * 0.5, rc.y0)
+            p1 = ((rc.x0 + rc.x1) * 0.5, rc.y1)
+        else:
+            p0 = (rc.x0, (rc.y0 + rc.y1) * 0.5)
+            p1 = (rc.x1, (rc.y0 + rc.y1) * 0.5)
+        return p0, p1, w, L
+    return None
+
+
+def extract_triangulated_ribbon_polyline(items):
+    """
+    Encoding C: AutoCAD pdfplot thick LWPOLYLINE tessellated as 2*k consecutive triangles (6*k lines) in 1 path.
+    Returns (centerline_pts, median_width) or None.
+    """
+    n = len(items)
+    if n < 6 or n % 6 != 0 or not all(it[0] == "l" for it in items):
+        return None
+    pts_center = []
+    widths = []
+    for k in range(0, n, 6):
+        t1 = [(items[k + i][1].x, items[k + i][1].y) for i in range(3)]
+        t1_end = (items[k + 2][2].x, items[k + 2][2].y)
+        if math.hypot(t1[0][0] - t1_end[0], t1[0][1] - t1_end[1]) > 0.05:
+            return None
+        t2 = [(items[k + 3 + i][1].x, items[k + 3 + i][1].y) for i in range(3)]
+        t2_end = (items[k + 5][2].x, items[k + 5][2].y)
+        if math.hypot(t2[0][0] - t2_end[0], t2[0][1] - t2_end[1]) > 0.05:
+            return None
+        e1 = [(t1[i], t1[(i + 1) % 3], math.hypot(t1[(i + 1) % 3][0] - t1[i][0], t1[(i + 1) % 3][1] - t1[i][1])) for i in range(3)]
+        e2 = [(t2[i], t2[(i + 1) % 3], math.hypot(t2[(i + 1) % 3][0] - t2[i][0], t2[(i + 1) % 3][1] - t2[i][1])) for i in range(3)]
+        cap0 = min(e1, key=lambda x: x[2])
+        cap1 = min(e2, key=lambda x: x[2])
+        if cap0[2] > 4.0 or cap1[2] > 4.0:
+            return None
+        m0 = ((cap0[0][0] + cap0[1][0]) * 0.5, (cap0[0][1] + cap0[1][1]) * 0.5)
+        m1 = ((cap1[0][0] + cap1[1][0]) * 0.5, (cap1[0][1] + cap1[1][1]) * 0.5)
+        widths.append((cap0[2] + cap1[2]) * 0.5)
+        if not pts_center:
+            pts_center.append(m0)
+        elif math.hypot(pts_center[-1][0] - m0[0], pts_center[-1][1] - m0[1]) > 0.3:
+            pts_center.append(m0)
+        pts_center.append(m1)
+    if len(pts_center) < 2:
+        return None
+    L = poly_len(pts_center)
+    w_med = float(np.median(widths))
+    if L < w_med * 1.2:
+        return None
+    return pts_center, w_med
+
+
+def pair_two_triangles_to_ribbon(v1, v2, expected_w=0.24):
+    """
+    Encoding D: Microsoft Print to PDF / GDI separate 3-line 'f' triangles sharing a diagonal (dA, dB).
+    Reconstructs cyclic quad [u1, dA, u2, dB] and picks the opposite edge pair closest to expected_w,
+    handling ultra-short conduits (even L < w) accurately.
+    Returns (m0, m1, width, length) or None.
+    """
+    s1, s2 = set(v1), set(v2)
+    shared = list(s1 & s2)
+    if len(shared) != 2:
+        return None
+    u1_list = list(s1 - s2)
+    u2_list = list(s2 - s1)
+    if len(u1_list) != 1 or len(u2_list) != 1:
+        return None
+    dA, dB = shared[0], shared[1]
+    u1, u2 = u1_list[0], u2_list[0]
+    e_a1 = math.hypot(dA[0] - u1[0], dA[1] - u1[1])
+    e_a2 = math.hypot(dB[0] - u2[0], dB[1] - u2[1])
+    e_b1 = math.hypot(u2[0] - dA[0], u2[1] - dA[1])
+    e_b2 = math.hypot(u1[0] - dB[0], u1[1] - dB[1])
+    wA = (e_a1 + e_a2) * 0.5
+    wB = (e_b1 + e_b2) * 0.5
+    if abs(wA - expected_w) <= abs(wB - expected_w):
+        m0 = ((u1[0] + dA[0]) * 0.5, (u1[1] + dA[1]) * 0.5)
+        m1 = ((u2[0] + dB[0]) * 0.5, (u2[1] + dB[1]) * 0.5)
+        return m0, m1, wA, wB
+    m0 = ((dA[0] + u2[0]) * 0.5, (dA[1] + u2[1]) * 0.5)
+    m1 = ((dB[0] + u1[0]) * 0.5, (dB[1] + u1[1]) * 0.5)
+    return m0, m1, wB, wA
+
+
+def normalize_diameter_mm(raw_val, domain="water"):
+    """Normalize known HDPE inner-dia CAD truncations (99->110, 126->140, 144->160) for water."""
+    if domain == "water":
+        if 98.0 <= raw_val <= 101.0:
+            return 110
+        if 125.0 <= raw_val <= 127.0:
+            return 140
+        if 143.0 <= raw_val <= 146.0:
+            return 160
+    return int(round(raw_val))
+
+
+def infer_material(dia_mm, raw_mat=None, domain="water"):
+    """Normalize pipe material code cleanly for Water or Gravity Sewer."""
+    if raw_mat:
+        m = raw_mat.upper().strip()
+        if m in ("HD", "HDPE", "PE"):
+            return "HDPE"
+        if m in ("DI", "D.I.", "DUCTILE"):
+            return "DI"
+        if m in ("CI", "C.I."):
+            return "CI"
+        if m in ("PVC", "UPVC", "U-PVC"):
+            return "uPVC" if "U" in m else "PVC"
+        if m in ("MS", "M.S."):
+            return "MS"
+        if m in ("RCC", "NP2", "NP3", "NP4"):
+            return "RCC"
+        if m in ("DWC", "SWG", "SW"):
+            return m
+        return m
+    if domain == "sewer":
+        if dia_mm is None:
+            return "RCC"
+        return "HDPE" if dia_mm <= 200 else "RCC"
+    if dia_mm is None:
+        return "HDPE"
+    return "HDPE" if dia_mm <= 160 else "DI"

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WaterLite v3.2.2 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
+  <title>WaterLite v3.3.0 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/layout.css" />
   <link rel="stylesheet" href="styles/dxf_splash.css" />
@@ -103,7 +103,7 @@
     <div id="brandHomeBtn" class="wb-brand" title="Return to Home Screen">
       <div class="wb-logo">WL</div>
       <div>
-        <div class="wb-title">WaterLite v3.2.2</div>
+        <div class="wb-title">WaterLite v3.3.0</div>
         <div id="wbProjectBadge" class="wb-sub">पेयजल व सीवर इंजीनियरिंग स्टूडियो</div>
       </div>
     </div>
@@ -285,7 +285,7 @@
           </svg>
         </div>
         <div>
-          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.2.2</span></h1>
+          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.3.0</span></h1>
           <p class="splash-subtitle splash-fade-text" data-i18n="splashSubtitle">हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो</p>
         </div>
       </div>
@@ -368,6 +368,10 @@
       <div class="dxf-file-bar">
         <input id="dxfFileInput" type="file" accept=".dxf,.pdf" hidden />
         <button id="dxfChooseFileBtn" class="btn-primary" data-i18n="dxfChooseFile">DXF / PDF चुनें</button>
+        <label id="dxfUniversalWrap" class="hidden" title="Universal v4 Python AI/Geometry Engine (Water & Gravity Sewer, Layerless PDF + DXF)" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:4px 9px;border-radius:6px;background:#ecfdf5;border:1px solid #16a34a;color:#14532d;cursor:pointer">
+          <input type="checkbox" id="dxfUseUniversalChk" checked />
+          <span id="dxfUniversalLbl">⚡ Universal v4 इंजन</span>
+        </label>
         <div id="dxfPdfPageWrap" class="dxf-pdf-page-wrap hidden">
           <label><span>पेज:</span><select id="dxfPdfPageSelect"></select></label>
         </div>
@@ -536,8 +540,12 @@
         <div class="modal-footer dxf-footer-between">
           <button id="dxfBackBtn" class="btn-ghost" data-i18n="dxfBackBtn">← लेयर्स बदलें</button>
           <div class="dxf-export-group">
+            <button id="dxfOpenQaBtn" class="btn-ghost hidden" title="Interactive HTML5 Visual QA Overlay">🔍 Visual QA</button>
             <button id="dxfExportNodesBtn" class="btn-ghost" data-i18n="dxfExportNodes">Nodes CSV</button>
             <button id="dxfExportNetBtn" class="btn-ghost" data-i18n="dxfExportNetwork">Network CSV</button>
+            <button id="dxfExportEpanetBtn" class="btn-ghost" title="Export EPANET 2.2 .inp">EPANET .inp</button>
+            <button id="dxfExportSwmmBtn" class="btn-ghost" title="Export EPA SWMM 5 .inp">SWMM .inp</button>
+            <button id="dxfExportCleanDxfBtn" class="btn-ghost hidden" title="Export Clean Layered DXF">Clean DXF</button>
             <button id="dxfExportJsonBtn" class="btn-ghost" data-i18n="dxfExportJson">JSON सेव</button>
             <button id="dxfLoadBtn" class="btn-primary" data-i18n="dxfFinalizeLoad">फ़ाइनल करें व WaterLite में लोड करें</button>
           </div>
@@ -581,6 +589,7 @@
   <script src="src/io/dxf_parser.js"></script>
   <script src="src/io/pdf_core.js"></script>
   <script src="src/io/pdf_parser.js"></script>
+  <script src="src/io/universal_bridge.js"></script>
   <script src="src/io/dxf_writer.js"></script>
   <script src="src/io/pdf_writer.js"></script>
   <script src="src/io/epanet_io.js"></script>
