@@ -1,4 +1,4 @@
-# WaterLite v3.7.1 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.7.2 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -6,8 +6,8 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Download & Run (Windows — 100% Full Offline Standalone)
 
-- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.7.1.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
-- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.7.1.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4.6 + Offline OCR sidecar ready immediately.
+- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.7.2.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
+- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.7.2.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4.6 + Offline OCR sidecar ready immediately.
 - **Optional Heavy Vision AI Pack (`~2.8 GB`, 1-Click In-App Download & Help-Menu Manager):** Works for BOTH **Scanned/Photocopied PDFs** AND **1-Click Surgical Missing-Element Recovery (missing GL nodes & missing Dia pipes) on Vector PDFs** using local **`Qwen2.5-VL-3B-Instruct` + `PP-OCRv4 Server ONNX` + `llama.cpp`** (with red-ring/magenta-highlight visual crop grounding, upright rotation, hydraulic sanity guards, live progress streaming, and Stop-keeping-recovered-data; stored persistently in `%LOCALAPPDATA%\WaterLite\vision_pack\` and safely managed from **Help → Manage Heavy Vision AI Pack**).
 - **1-Click In-App Updater with Live Progress Bar:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and streams updates with live `MB / MB`, `%`, `MB/s` speed, and Cancel support (512 MB safety cap).
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).

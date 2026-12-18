@@ -345,12 +345,54 @@ def analyze_missing_pipe_crop_vlm(vlm_session, crop_img, pipe_label, domain="wat
     return vlm_session.ask_json(crop_img, prompt, max_tokens=120, timeout_s=60.0)
 
 
+def _select_balanced_recovery_tasks(missing_nodes, missing_pipes, cap):
+    """
+    Build a balanced, proportionally interleaved recovery batch of `(kind, item)` tuples.
+    Guarantees missing Dia pipes are NEVER starved behind long lists of missing GL nodes,
+    and interleaves both types so even early user cancellation recovers both GL and Dia!
+    """
+    cap = max(1, int(cap or 60))
+    n_cnt, p_cnt = len(missing_nodes), len(missing_pipes)
+    if n_cnt + p_cnt <= cap:
+        sel_nodes, sel_pipes = list(missing_nodes), list(missing_pipes)
+    elif n_cnt == 0:
+        sel_nodes, sel_pipes = [], list(missing_pipes[:cap])
+    elif p_cnt == 0:
+        sel_nodes, sel_pipes = list(missing_nodes[:cap]), []
+    else:
+        min_pipe_share = min(p_cnt, max(1, cap // 3))
+        prop_pipe_share = int(round(cap * p_cnt / float(n_cnt + p_cnt)))
+        pipe_quota = min(p_cnt, max(min_pipe_share, prop_pipe_share))
+        node_quota = min(n_cnt, cap - pipe_quota)
+        rem = cap - (node_quota + pipe_quota)
+        if rem > 0 and p_cnt > pipe_quota:
+            add_p = min(rem, p_cnt - pipe_quota)
+            pipe_quota += add_p
+            rem -= add_p
+        if rem > 0 and n_cnt > node_quota:
+            node_quota += min(rem, n_cnt - node_quota)
+        sel_nodes = list(missing_nodes[:node_quota])
+        sel_pipes = list(missing_pipes[:pipe_quota])
+
+    selected = []
+    ni, pi = 0, 0
+    sn, sp = len(sel_nodes), len(sel_pipes)
+    while ni < sn or pi < sp:
+        if ni < sn and (pi >= sp or (ni * max(sp, 1)) <= (pi * max(sn, 1))):
+            selected.append(("node", sel_nodes[ni]))
+            ni += 1
+        elif pi < sp:
+            selected.append(("pipe", sel_pipes[pi]))
+            pi += 1
+    return selected
+
+
 def recover_missing_elements_with_vlm(
     pdf_path,
     wl_ext,
     page_index=0,
     vision_pack_dir=None,
-    max_items=40,
+    max_items=60,
     cancel_flag_path=None,
     progress_cb=None,
 ):
@@ -443,31 +485,47 @@ def recover_missing_elements_with_vlm(
         if top_rot == 180 and top_cnt >= len(text_dirs) * 0.35:
             dom_text_rot = 180
 
-    # Gather missing targets in high-value engineering order:
-    # 1. Missing GL nodes (named junctions first) -> 2. Named Missing-Dia pipes -> 3. Auto-stub pipes
-    missing_nodes = [n for n in nodes if n.get("_rawGl") is None]
-    missing_pipes = [l for l in links if l.get("_rawDia") is None]
+    # Gather ONLY unchecked missing targets so repeated runs never waste time re-checking empty crops!
+    missing_nodes = [n for n in nodes if n.get("_rawGl") is None and not n.get("_qwenChecked")]
+    missing_pipes = [l for l in links if l.get("_rawDia") is None and not l.get("_qwenChecked")]
     missing_nodes.sort(key=lambda n: (0 if n.get("labelSource") != "auto" else 1, n.get("component", 99), -int(n.get("degree", 0))))
     missing_pipes.sort(key=lambda l: (0 if not str(l.get("label", "")).startswith("P-AUTO") else 1, l.get("component", 99), -float(l.get("length", 0))))
 
-    tasks = []
-    for n in missing_nodes:
-        tasks.append(("node", n))
-    for l in missing_pipes:
-        tasks.append(("pipe", l))
-
-    total_missing = len(tasks)
-    cap = max(1, min(int(max_items or 40), 120))
-    selected_tasks = tasks[:cap]
+    total_missing = len(missing_nodes) + len(missing_pipes)
+    cap = max(1, min(int(max_items or 60), 120))
+    selected_tasks = _select_balanced_recovery_tasks(missing_nodes, missing_pipes, cap)
+    prev_qr = wl_ext.get("qwenRecovery") if isinstance(wl_ext.get("qwenRecovery"), dict) else {}
     if not selected_tasks:
         doc.close()
+        rem_gl = sum(1 for n in nodes if n.get("_rawGl") is None and not n.get("_qwenChecked"))
+        rem_dia = sum(1 for l in links if l.get("_rawDia") is None and not l.get("_qwenChecked"))
+        wl_ext["qwenRecovery"] = {
+            "ran": True,
+            "checked": int(prev_qr.get("checked") or 0),
+            "batchChecked": 0,
+            "totalMissing": 0,
+            "recoveredGl": int(prev_qr.get("recoveredGl") or 0),
+            "recoveredDia": int(prev_qr.get("recoveredDia") or 0),
+            "recoveredLabels": int(prev_qr.get("recoveredLabels") or 0),
+            "batchRecoveredGl": 0,
+            "batchRecoveredDia": 0,
+            "remainingUncheckedGl": rem_gl,
+            "remainingUncheckedDia": rem_dia,
+            "allChecked": (rem_gl == 0 and rem_dia == 0),
+            "cancelled": False,
+            "elapsedSec": float(prev_qr.get("elapsedSec") or 0.0),
+        }
         return {
             "ok": True,
             "checked": 0,
+            "totalChecked": int(prev_qr.get("checked") or 0),
             "totalMissing": 0,
             "recoveredGl": 0,
             "recoveredDia": 0,
             "recoveredLabels": 0,
+            "remainingUncheckedGl": rem_gl,
+            "remainingUncheckedDia": rem_dia,
+            "allChecked": (rem_gl == 0 and rem_dia == 0),
             "cancelled": False,
         }
 
@@ -518,6 +576,7 @@ def recover_missing_elements_with_vlm(
                     ans = analyze_missing_node_crop_vlm(vlm, im, n.get("label", n["id"]), domain=domain, gl_hint_range=gl_hint)
                     if isinstance(ans, dict):
                         raw_g = ans.get("gl")
+                        accepted_gl = None
                         if isinstance(raw_g, (int, float)) and not isinstance(raw_g, bool):
                             gv = float(raw_g)
                             # Neighborhood hydraulic sanity check (prevents copying pipe lengths / diameters!)
@@ -532,13 +591,23 @@ def recover_missing_elements_with_vlm(
                                 if abs(gv - nbr_med) > 12.0:
                                     nbr_ok = False
                             if gl_lo <= gv <= gl_hi and nbr_ok:
-                                n["_rawGl"] = round(gv, 3)
-                                n["gl"] = round(gv, 3)
+                                accepted_gl = round(gv, 3)
+                                n["_rawGl"] = accepted_gl
+                                n["gl"] = accepted_gl
                                 n["_rawGlSrc"] = "vision_ai"
                                 n["glSource"] = "vision_ai"
                                 rec_gl += 1
                                 item_recovered = True
                                 detail_msg = f"GL={gv:.2f}m"
+                        if domain == "sewer" and accepted_gl is not None and n.get("_rawIl") is None:
+                            raw_il = ans.get("il")
+                            if isinstance(raw_il, (int, float)) and not isinstance(raw_il, bool):
+                                ilv = float(raw_il)
+                                if (accepted_gl - 12.0) <= ilv <= (accepted_gl - 0.3):
+                                    n["_rawIl"] = round(ilv, 3)
+                                    n["il"] = round(ilv, 3)
+                                    n["_rawDepth"] = round(accepted_gl - ilv, 3)
+                                    n["depth"] = round(accepted_gl - ilv, 3)
                         raw_lbl = ans.get("label")
                         if isinstance(raw_lbl, str):
                             clean_l = raw_lbl.strip()
@@ -552,6 +621,7 @@ def recover_missing_elements_with_vlm(
                                 n["labelSource"] = "vision_ai"
                                 rec_lbl += 1
                                 detail_msg = (detail_msg + " " if detail_msg else "") + f"ID={clean_l}"
+                n["_qwenChecked"] = True
             else:
                 l = item
                 pts_m = l.get("pts") or []
@@ -601,6 +671,7 @@ def recover_missing_elements_with_vlm(
                                 if lv >= 0.5 and (glen <= 0.5 or abs(lv - glen) / max(glen, 2.0) <= 0.35):
                                     l["textLength"] = round(lv, 2)
                                     l["length"] = round(lv, 2)
+                l["_qwenChecked"] = True
 
             checked = idx
             if callable(progress_cb):
@@ -619,7 +690,17 @@ def recover_missing_elements_with_vlm(
 
     doc.close()
 
-    # Refresh _rawMeta & certification G2 counts cleanly
+    elapsed_batch = round(time.time() - t0, 1)
+    cum_checked = int(prev_qr.get("checked") or 0) + checked
+    cum_gl = int(prev_qr.get("recoveredGl") or 0) + rec_gl
+    cum_dia = int(prev_qr.get("recoveredDia") or 0) + rec_dia
+    cum_lbl = int(prev_qr.get("recoveredLabels") or 0) + rec_lbl
+    cum_elapsed = round(float(prev_qr.get("elapsedSec") or 0.0) + elapsed_batch, 1)
+    rem_gl = sum(1 for n in nodes if n.get("_rawGl") is None and not n.get("_qwenChecked"))
+    rem_dia = sum(1 for l in links if l.get("_rawDia") is None and not l.get("_qwenChecked"))
+    all_checked = (rem_gl == 0 and rem_dia == 0)
+
+    # Refresh _rawMeta & certification G2 / G5 counts cleanly
     raw_meta = wl_ext.get("_rawMeta")
     if isinstance(raw_meta, dict):
         raw_meta["directGlCount"] = sum(1 for n in nodes if n.get("_rawGl") is not None)
@@ -633,32 +714,46 @@ def recover_missing_elements_with_vlm(
         gl_pct = (100.0 * direct_gl_now / max(len(nodes), 1))
         for g in cert["gates"]:
             if g.get("id") == "G2":
-                g["detail"] = f"Direct GL {direct_gl_now}/{len(nodes)} ({gl_pct:.2f}%), Pipe Dia {dia_now}/{len(links)}, Pipe Len {tlen_now}/{len(links)} (+Qwen2.5-VL: +{rec_gl} GL, +{rec_dia} Dia)"
+                g["detail"] = f"Direct GL {direct_gl_now}/{len(nodes)} ({gl_pct:.2f}%), Pipe Dia {dia_now}/{len(links)}, Pipe Len {tlen_now}/{len(links)} (+Qwen2.5-VL: +{cum_gl} GL, +{cum_dia} Dia)"
                 if gl_pct >= 95.0 and dia_now >= len(links) * 0.95:
                     g["passed"] = True
+            elif g.get("id") == "G5" and isinstance(g.get("detail"), str):
+                g["detail"] = re.sub(r"out of \d+ elevations", f"out of {direct_gl_now} elevations", g["detail"])
         if isinstance(cert.get("summary"), dict):
             cert["summary"]["directGlPct"] = round(gl_pct, 2)
             cert["summary"]["diaCoveragePct"] = round(100.0 * dia_now / max(len(links), 1), 2)
 
     wl_ext["qwenRecovery"] = {
         "ran": True,
-        "checked": checked,
+        "checked": cum_checked,
+        "batchChecked": checked,
         "totalMissing": total_missing,
-        "recoveredGl": rec_gl,
-        "recoveredDia": rec_dia,
-        "recoveredLabels": rec_lbl,
+        "recoveredGl": cum_gl,
+        "recoveredDia": cum_dia,
+        "recoveredLabels": cum_lbl,
+        "batchRecoveredGl": rec_gl,
+        "batchRecoveredDia": rec_dia,
+        "remainingUncheckedGl": rem_gl,
+        "remainingUncheckedDia": rem_dia,
+        "allChecked": all_checked,
         "cancelled": cancelled,
-        "elapsedSec": round(time.time() - t0, 1),
+        "elapsedSec": cum_elapsed,
     }
 
     return {
         "ok": True,
         "checked": checked,
+        "totalChecked": cum_checked,
         "totalMissing": total_missing,
         "recoveredGl": rec_gl,
         "recoveredDia": rec_dia,
         "recoveredLabels": rec_lbl,
+        "cumRecoveredGl": cum_gl,
+        "cumRecoveredDia": cum_dia,
+        "remainingUncheckedGl": rem_gl,
+        "remainingUncheckedDia": rem_dia,
+        "allChecked": all_checked,
         "cancelled": cancelled,
-        "elapsedSec": round(time.time() - t0, 1),
+        "elapsedSec": elapsed_batch,
     }
 

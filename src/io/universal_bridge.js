@@ -227,7 +227,7 @@
         pdfPath,
         waterliteJson: JSON.stringify(cleanPayload),
         pageIndex: Number((ext.metrics && ext.metrics.pageIndex) || 0),
-        maxItems: Number(opts.maxItems || 40)
+        maxItems: Number(opts.maxItems || 60)
       });
       if (!res || !res.ok || !res.waterlite_json) {
         return { ok: false, error: (res && res.error) || 'Qwen2.5-VL recovery failed.' };
@@ -478,20 +478,29 @@
       : '';
     const missGl = (ext.nodes || []).filter((n) => n._rawGl === null || n._rawGl === undefined).length;
     const missDia = (ext.links || []).filter((l) => l._rawDia === null || l._rawDia === undefined).length;
+    const unchkGl = (ext.nodes || []).filter((n) => (n._rawGl === null || n._rawGl === undefined) && !n._qwenChecked).length;
+    const unchkDia = (ext.links || []).filter((l) => (l._rawDia === null || l._rawDia === undefined) && !l._qwenChecked).length;
+    const hasUnchecked = (unchkGl > 0 || unchkDia > 0);
     const hasSrcPdf = Boolean(ext.sourceKind === 'pdf' && ext._u4Artifacts && ext._u4Artifacts.sourcePdfPath);
     const vpReady = Boolean(_cachedStatus && _cachedStatus.visionPack && _cachedStatus.visionPack.vlmReady);
-    const qwenBtn = (hasSrcPdf && (missGl > 0 || missDia > 0))
-      ? (vpReady
-          ? `<button type="button" id="dxfQwenRecoverBtn" class="dxf-preset-btn active" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);border-color:#6d28d9;color:#fff">🧠 ${isHi ? `छूटे तत्वों (${missGl} GL, ${missDia} Dia) पर Qwen2.5-VL चलाएँ` : `Recover Missing (${missGl} GL, ${missDia} Dia) with Qwen2.5-VL`}</button>`
-          : `<button type="button" id="dxfQwenOpenMgrBtn" class="dxf-preset-btn" style="border-color:#8b5cf6;color:#6d28d9">🧠 ${isHi ? `छूटे तत्वों (${missGl} GL, ${missDia} Dia) हेतु Qwen Vision Pack…` : `Get Qwen Vision Pack for Missing (${missGl} GL, ${missDia} Dia)…`}</button>`)
-      : '';
     const qr = ext.qwenRecovery;
-    const qrBadge = (qr && qr.ran)
-      ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#f5f3ff;border:1px solid #c4b5fd;font-size:11px;color:#4c1d95">🧠 <b>Qwen2.5-VL:</b> ${isHi
-          ? `${qr.checked} छूटे तत्वों के क्रॉप जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले${qr.cancelled ? ' (रोका गया)' : ''}`
-          : `Inspected ${qr.checked} missing crops (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b>${qr.cancelled ? ' (cancelled)' : ''}`}</div>`
+    const qwenBtn = (hasSrcPdf && hasUnchecked)
+      ? (vpReady
+          ? `<button type="button" id="dxfQwenRecoverBtn" class="dxf-preset-btn active" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);border-color:#6d28d9;color:#fff">🧠 ${isHi
+              ? ((qr && qr.ran) ? `बचे अनजाँचे (${unchkGl} GL, ${unchkDia} Dia) पर Qwen2.5-VL चलाएँ` : `छूटे तत्वों (${unchkGl} GL, ${unchkDia} Dia) पर Qwen2.5-VL चलाएँ`)
+              : ((qr && qr.ran) ? `Check Remaining Unchecked (${unchkGl} GL, ${unchkDia} Dia) with Qwen2.5-VL` : `Recover Missing (${unchkGl} GL, ${unchkDia} Dia) with Qwen2.5-VL`)}</button>`
+          : `<button type="button" id="dxfQwenOpenMgrBtn" class="dxf-preset-btn" style="border-color:#8b5cf6;color:#6d28d9">🧠 ${isHi ? `छूटे तत्वों (${unchkGl} GL, ${unchkDia} Dia) हेतु Qwen Vision Pack…` : `Get Qwen Vision Pack for Missing (${unchkGl} GL, ${unchkDia} Dia)…`}</button>`)
       : '';
-    const qrProgHtml = (hasSrcPdf && (missGl > 0 || missDia > 0) && vpReady)
+    const qrBadge = (qr && qr.ran)
+      ? (!hasUnchecked
+          ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#ecfdf5;border:1px solid #86efac;font-size:11px;color:#065f46">✅ <b>${isHi ? 'Qwen2.5-VL जाँच पूर्ण:' : 'Qwen2.5-VL Complete:'}</b> ${isHi
+              ? `सभी ${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले${(missGl > 0 || missDia > 0) ? ' • शेष पर मूल ड्राइंग में टेक्स्ट नहीं मिला' : ' • 100% पूर्ण!'}`
+              : `All ${qr.checked} missing crops inspected (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b>${(missGl > 0 || missDia > 0) ? ' • remaining have no label in CAD PDF' : ' • 100% complete!'}`}</div>`
+          : `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#f5f3ff;border:1px solid #c4b5fd;font-size:11px;color:#4c1d95">🧠 <b>Qwen2.5-VL:</b> ${isHi
+              ? `${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले • अभी <b>${unchkGl} GL, ${unchkDia} Dia</b> अनजाँचे बचे हैं${qr.cancelled ? ' (रोका गया)' : ''}`
+              : `Inspected ${qr.checked} missing crops (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> • <b>${unchkGl} GL, ${unchkDia} Dia</b> unchecked left${qr.cancelled ? ' (cancelled)' : ''}`}</div>`)
+      : '';
+    const qrProgHtml = (hasSrcPdf && hasUnchecked && vpReady)
       ? `<div id="dxfQrProgWrap" class="hidden" style="margin-top:6px;padding:7px 9px;background:#fff;border:1px solid #c4b5fd;border-radius:6px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#312e81">
             <span id="dxfQrProgTxt">${isHi ? 'Qwen2.5-VL शुरू हो रहा है…' : 'Starting Qwen2.5-VL…'}</span>

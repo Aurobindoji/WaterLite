@@ -371,9 +371,49 @@ def test_case_f_scanned_color_and_bw_tracing(tmp_dir):
     print(f"  [PASS] Adv Case F2 (B&W Photocopy + Fold Shadow + Gap Heal): N={len(res_b['nodes'])} P={len(res_b['links'])} C={sd_b['componentsCount']} VisionPackCheck=OK")
 
 
+def test_case_g_qwen_balanced_recovery_batching():
+    """Case G: Balanced GL+Dia Qwen batch selection + interleaving (no Dia starvation!)."""
+    from universal_extractor.vision_ai import _select_balanced_recovery_tasks
+
+    nodes_47 = [{"id": f"N{i}", "_rawGl": None} for i in range(47)]
+    pipes_9 = [{"id": f"P{i}", "_rawDia": None} for i in range(9)]
+
+    # With cap=60 (new default): all 47 GL + all 9 Dia included & interleaved
+    batch_60 = _select_balanced_recovery_tasks(nodes_47, pipes_9, cap=60)
+    assert len(batch_60) == 56
+    assert sum(1 for k, _ in batch_60 if k == "node") == 47
+    assert sum(1 for k, _ in batch_60 if k == "pipe") == 9
+    # Even if stopped halfway (first 28 items), BOTH nodes and pipes were inspected!
+    assert sum(1 for k, _ in batch_60[:28] if k == "pipe") >= 4
+    assert sum(1 for k, _ in batch_60[:28] if k == "node") >= 20
+
+    # With cap=40: ALL 9 Dia pipes must be included (not 0/9!) alongside 31 GL nodes
+    batch_40 = _select_balanced_recovery_tasks(nodes_47, pipes_9, cap=40)
+    assert len(batch_40) == 40
+    assert sum(1 for k, _ in batch_40 if k == "pipe") == 9
+    assert sum(1 for k, _ in batch_40 if k == "node") == 31
+
+    # Simulate _qwenChecked after batch_40 -> batch 2 gets ONLY the remaining 16 unchecked GL nodes!
+    for _, it in batch_40:
+        it["_qwenChecked"] = True
+    rem_nodes = [n for n in nodes_47 if n.get("_rawGl") is None and not n.get("_qwenChecked")]
+    rem_pipes = [p for p in pipes_9 if p.get("_rawDia") is None and not p.get("_qwenChecked")]
+    batch_rem = _select_balanced_recovery_tasks(rem_nodes, rem_pipes, cap=40)
+    assert len(batch_rem) == 16 and all(k == "node" for k, _ in batch_rem)
+
+    # Heavy pipe-skew case (20 GL + 52 Dia, cap=60): both GL & Dia represented fairly
+    n20 = [{"id": f"N{i}"} for i in range(20)]
+    p52 = [{"id": f"P{i}"} for i in range(52)]
+    b_skew = _select_balanced_recovery_tasks(n20, p52, cap=60)
+    assert len(b_skew) == 60
+    assert sum(1 for k, _ in b_skew if k == "node") >= 15
+    assert sum(1 for k, _ in b_skew if k == "pipe") >= 40
+    print("  [PASS] Adv Case G (Qwen Balanced GL+Dia Interleaving & _qwenChecked Deduplication): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 6-CASE ADVERSARIAL VECTOR & SCANNED-PDF SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 7-CASE ADVERSARIAL VECTOR & SCANNED-PDF SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -382,8 +422,9 @@ def run_all():
         test_case_d_rotated_megapoly_osnap_black_arrows_tank(tmp)
         test_case_e_scanned_raster_detection(tmp)
         test_case_f_scanned_color_and_bw_tracing(tmp)
+        test_case_g_qwen_balanced_recovery_batching()
     print("=" * 96)
-    print("ALL 6/6 ADVERSARIAL VECTOR & SCANNED-PDF CASES PASSED!")
+    print("ALL 7/7 ADVERSARIAL VECTOR & SCANNED-PDF CASES PASSED!")
 
 
 if __name__ == "__main__":

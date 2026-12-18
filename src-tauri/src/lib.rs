@@ -1915,7 +1915,7 @@ async fn run_qwen_recover_missing(
         };
         let vp_dir = vision_pack_root();
         let p_str = page_index.to_string();
-        let max_str = max_items.unwrap_or(40).clamp(1, 120).to_string();
+        let max_str = max_items.unwrap_or(60).clamp(1, 120).to_string();
         let mut cmd = configure_u4_cmd(&bin, &base_args, &work_root, mode == "bundled-offline");
         cmd.args([
             "recover-missing",

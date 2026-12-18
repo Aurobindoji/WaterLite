@@ -283,7 +283,7 @@ def cmd_recover_missing(args):
         wl_ext=wl_ext,
         page_index=args.page,
         vision_pack_dir=getattr(args, "vision_pack_dir", None),
-        max_items=getattr(args, "max_items", 40),
+        max_items=getattr(args, "max_items", 60),
         cancel_flag_path=getattr(args, "cancel_flag", None),
         progress_cb=_emit_progress,
     )
@@ -341,7 +341,7 @@ def main(argv=None):
     p_rec.add_argument("--out-json", dest="out_json", help="Output updated WaterLite JSON (defaults to overwrite input)")
     p_rec.add_argument("--page", type=int, default=0, help="PDF page index (0-based)")
     p_rec.add_argument("--vision-pack-dir", dest="vision_pack_dir", help="Heavy Vision AI Pack directory")
-    p_rec.add_argument("--max-items", dest="max_items", type=int, default=40, help="Maximum missing elements to inspect (default 40)")
+    p_rec.add_argument("--max-items", dest="max_items", type=int, default=60, help="Maximum unchecked missing elements to inspect per batch (default 60)")
     p_rec.add_argument("--cancel-flag", dest="cancel_flag", help="Optional sentinel file path for graceful cancellation")
 
     args = parser.parse_args(argv)

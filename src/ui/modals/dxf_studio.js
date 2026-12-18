@@ -1437,7 +1437,7 @@
         if (qrProgWrap) qrProgWrap.classList.remove('hidden');
         if (qrProgTxt) qrProgTxt.textContent = isHi ? '🧠 स्थानीय Qwen2.5-VL-3B शुरू हो रहा है…' : '🧠 Starting local Qwen2.5-VL-3B…';
         const res = await window.WaterLiteUniversal.recoverMissingElements(dxfState.extracted, {
-          maxItems: 40,
+          maxItems: 60,
           onProgress: (p) => {
             const pct = p.total > 0 ? Math.max(2, Math.min(100, (p.done / p.total) * 100)) : 5;
             if (qrBar) qrBar.style.width = `${pct.toFixed(1)}%`;
@@ -1452,11 +1452,12 @@
         if (res && res.ok && res.extracted) {
           dxfState.extracted = res.extracted;
           const sm = res.summary || res.extracted.qwenRecovery || {};
+          const remLeft = (sm.remainingUncheckedGl || 0) + (sm.remainingUncheckedDia || 0);
           if (window.WL && window.WL.UI) {
             window.WL.UI.toast(
               isHi
-                ? `🧠 Qwen2.5-VL रिकवरी पूर्ण (${sm.checked || 0} जाँचे गए): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia मिले!`
-                : `🧠 Qwen2.5-VL recovery done (${sm.checked || 0} checked): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia!`,
+                ? `🧠 Qwen2.5-VL बैच पूर्ण (${sm.checked || 0} जाँचे गए): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia मिले${remLeft > 0 ? ` • ${remLeft} अनजाँचे बचे` : ' • सभी जाँच पूर्ण!'}`
+                : `🧠 Qwen2.5-VL batch done (${sm.checked || 0} checked): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia${remLeft > 0 ? ` • ${remLeft} unchecked left` : ' • all checked!'}`,
               6500
             );
           }
