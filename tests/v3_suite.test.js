@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.7.2') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.7.2 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.7.2 README verified`);
+  assert(readmeTxt33.includes('3.8.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.8.0 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.8.0 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.7.2', 'Updater CURRENT_VERSION matches v3.7.2');
-  assert.strictEqual(Updater42.compareVersions('v3.7.2', '3.7.1'), 1, 'v3.7.2 > 3.7.1');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.8.0', 'Updater CURRENT_VERSION matches v3.8.0');
+  assert.strictEqual(Updater42.compareVersions('v3.8.0', '3.7.2'), 1, 'v3.8.0 > 3.7.2');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -2190,7 +2190,94 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'planar_graph.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'scanned_extractor.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'vision_ai.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'entry_sidecar.py')) && fs.existsSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1')) && fs.existsSync(path.join(__dirname, '..', 'tests', 'test_universal_adversarial.py')), 'Universal v4.6 CLI, planar_graph, scanned_extractor, vision_ai, adversarial suite & offline build script packaged in workspace');
   console.log('  [PASS] Test 44: Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server), High-DPI PDF PiP & Rust Security Guards verified');
 
-  console.log('\nAll 44 WaterLite v3.6.0 Full Offline Standalone, Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server), Live High-DPI PDF/DXF PiP Window, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
+  // =========================================================================
+  // Test 45: P0/P1 Security Hardening & Functional Regression Suite (XSS, Excel/CSV Formula, Portable ZIP, DW Round-Trip, Undo Isolation, Rust/CI Guards)
+  // =========================================================================
+  // 1. Universal bridge XSS escaping (hostile VLM title & certification detail)
+  const xssBanner45 = UniversalBridge44.renderCertificationBanner({
+    elapsedSec: 5.0,
+    scannedDiagnostics: {
+      isScanned: true, isColor: true, imageWidth: 1200, imageHeight: 900, megapixels: 1.1, effectiveDpi: 300,
+      tracedNodes: 10, tracedLinks: 9, totalLengthKm: 0.5, gapsBridged: 0,
+      detectedScale: '<img src=x onerror=alert(1)>', upsideDownDetected: false,
+      visionPackInstalled: true, vlmUsed: true, vlmTitle: '<script>alert("xss")</script>',
+      colorFamilies: { '<b>red</b>': 4 }, recommendationReasonEn: '<svg onload=alert(1)>'
+    }
+  }, false);
+  assert(!xssBanner45.includes('<script>alert') && !xssBanner45.includes('<img src=x') && !xssBanner45.includes('<svg onload'), 'renderCertificationBanner escapes VLM title, scale, colorFamilies & diagnosis');
+
+  // 2. Intze HTML Report XSS escaping + CSP meta
+  const intze45 = Intze.designIntzeTank({ capacityKl: 500, stagingM: 15, tankName: '<script>evil()</script>OHT-1' });
+  const intzeHtml45 = Intze.buildCalcReportHtml(intze45);
+  assert(intzeHtml45.includes('Content-Security-Policy') && !intzeHtml45.includes('<script>evil()</script>'), 'Intze calculation HTML escapes tankName & sets CSP');
+
+  // 3. L-Section SVG XML escaping
+  const lsecSvg45 = DxfWriter.buildLSectionSVG({
+    ok: true, totalLengthM: 100, datum: 75, maxZ: 85,
+    stations: [
+      { chainage: 0, gl: 80, il: 78.5, hgl: null, label: 'MH-1<script>x</script>' },
+      { chainage: 100, gl: 79, il: 77.5, hgl: null, label: 'MH-2' }
+    ]
+  });
+  assert(!lsecSvg45.includes('<script>x</script>') && lsecSvg45.includes('&lt;script&gt;'), 'buildLSectionSVG XML-escapes station labels');
+
+  // 4. XLSX plain-string formula injection neutralized (explicit `{ f: ... }` still works!)
+  const XlsxBuilder45 = require('../src/io/xlsx_builder.js');
+  const wb45 = XlsxBuilder45.buildWorkbook([{
+    name: 'SecCheck',
+    rows: [
+      ['=HYPERLINK("http://evil.example","Click")', { f: 'SUM(B2:B3)', v: 30 }]
+    ]
+  }]);
+  const wb45Entries = XlsxBuilder45.readStoredZipEntries(wb45);
+  const sh1Xml45 = Buffer.from(wb45Entries.get('xl/worksheets/sheet1.xml')).toString('utf8');
+  assert(!sh1Xml45.includes('<f>HYPERLINK'), 'Plain string starting with "=" must NOT become live Excel <f> formula');
+  assert(sh1Xml45.includes('<f>SUM(B2:B3)</f>'), 'Explicit { f: ... } live formula objects continue working');
+
+  // 5. Portable ZIP asset picker + Rust HTTPS URL validation in Updater
+  const portGh45 = Updater42.normalizeReleasePayload({
+    tag_name: 'v3.8.0',
+    html_url: 'https://github.com/Aurobindoji/WaterLite/releases/tag/v3.8.0',
+    assets: [
+      { name: 'WaterLite-Tauri-Setup-3.8.0.exe', browser_download_url: 'https://github.com/Aurobindoji/WaterLite/releases/download/v3.8.0/WaterLite-Tauri-Setup-3.8.0.exe', size: 160000000 },
+      { name: 'WaterLite-Full-Offline-Portable-3.8.0.zip', browser_download_url: 'https://github.com/Aurobindoji/WaterLite/releases/download/v3.8.0/WaterLite-Full-Offline-Portable-3.8.0.zip', size: 220000000 }
+    ]
+  }, '3.7.2', true);
+  assert(portGh45.portable && portGh45.portable.name.endsWith('.zip') && portGh45.setup && portGh45.setup.name.endsWith('.exe'), 'Updater picks Portable .zip alongside Setup .exe');
+  const badSchemeRust45 = Updater42.normalizeReleasePayload({
+    ok: true, current_version: '3.7.2', latest_version: '3.8.0', update_available: true, is_portable: false,
+    setup_url: 'javascript:alert(1)', portable_url: 'http://insecure.example/p.zip'
+  });
+  assert(badSchemeRust45.setup === null && badSchemeRust45.portable === null, 'Updater rejects non-HTTPS URLs from any source');
+
+  // 6. Darcy-Weisbach formula round-trip & Water->Sewer Undo isolation
+  const dwNet45 = {
+    name: 'DW_Check',
+    settings: { formula: 'DW' },
+    nodes: [{ id: 'R1', label: 'R1', type: 'reservoir', x: 0, y: 0, elevation: 100, head: 120 }, { id: 'J1', label: 'J1', type: 'junction', x: 100, y: 0, elevation: 95, demand: 2 }],
+    links: [{ id: 'P1', label: 'P1', type: 'pipe', from: 'R1', to: 'J1', length: 100, diameter: 150, roughness: 0.1 }]
+  };
+  const EpanetIO45 = require('../src/io/epanet_io.js');
+  const dwInp45 = EpanetIO45.exportToEPANET(dwNet45);
+  assert(dwInp45.includes('Headloss') && dwInp45.includes('D-W'), 'EPANET export preserves Darcy-Weisbach from network.settings.formula');
+  State.store.network = dwNet45;
+  State.snapshotNetwork();
+  assert(State.store.history.length >= 1, 'History snapshot captured');
+  State.resetAnalysisState({ clearHistory: true, clearUnderlay: true });
+  assert.strictEqual(State.store.history.length, 0, 'resetAnalysisState clears cross-module undo history');
+  State.store.network = null;
+
+  // 7. Rust & Tauri v2 P0 Security Config Guards (least-privilege capabilities, strict CSP, SHA-256, Job Object)
+  const cap45 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'capabilities', 'default.json'), 'utf8');
+  assert(!cap45.includes('core:default') && cap45.includes('core:event:allow-listen'), 'Tauri capabilities drop broad core:default for least-privilege event permissions');
+  const conf45 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'tauri.conf.json'), 'utf8');
+  assert(conf45.includes("object-src 'none'") && conf45.includes("frame-ancestors 'none'") && !conf45.includes('*.google.com'), 'Tauri CSP enforces object-src/frame-ancestors none & exact tile hosts');
+  assert(rustSrc44.includes('JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE') && rustSrc44.includes('expected_sha256') && rustSrc44.includes('is_allowed_export_ext') && rustSrc44.includes('update_staging_dir') && rustSrc44.includes('strip_windows_verbatim_prefix'), 'Rust backend enforces Windows Job Object, SHA-256 verification, export allowlist, isolated update staging & verbatim prefix strip');
+  const ci45 = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'build-release.yml'), 'utf8');
+  assert(ci45.includes('npm ci') && ci45.includes('cargo test') && ci45.includes('SHA256SUMS.txt'), 'CI workflow enforces npm ci, cargo test & SHA256SUMS.txt release manifest');
+  console.log('  [PASS] Test 45: P0/P1 Security Hardening & Regressions (XSS/CSP, Excel/CSV Formula, Portable ZIP Updater, DW Round-Trip, Undo Isolation, Rust SHA-256/JobObject/Least-Privilege & CI)');
+
+  console.log('\nAll 45 WaterLite v3.8.0 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

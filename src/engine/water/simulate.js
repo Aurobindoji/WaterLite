@@ -182,9 +182,9 @@
           mult: 1.0,
           ok: r.ok,
           totalLps: r.ok ? Number((r.summary.totalDemandLps ?? r.summary.totalDemand ?? 0).toFixed(2)) : 0,
-          minP: r.ok ? Number(r.summary.minPressure.toFixed(2)) : 0,
-          maxP: r.ok ? Number(r.summary.maxPressure.toFixed(2)) : 0,
-          maxV: r.ok ? Number(r.summary.maxVelocity.toFixed(2)) : 0,
+          minP: (r.ok && Number.isFinite(Number(r.summary.minPressure))) ? Number(Number(r.summary.minPressure).toFixed(2)) : 0,
+          maxP: (r.ok && Number.isFinite(Number(r.summary.maxPressure))) ? Number(Number(r.summary.maxPressure).toFixed(2)) : 0,
+          maxV: (r.ok && Number.isFinite(Number(r.summary.maxVelocity))) ? Number(Number(r.summary.maxVelocity).toFixed(2)) : 0,
           res: r
         });
       }

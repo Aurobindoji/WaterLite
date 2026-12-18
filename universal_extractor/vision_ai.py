@@ -9,17 +9,28 @@ Integrates TWO optional user-downloaded local AI components stored in
      — reads rotated/degraded title blocks, exact drawing scale (1:xxxx), color-to-diameter legends,
        OHT/ESR tanks, and low-confidence junction/GL/pipe crops with true multimodal comprehension.
 """
+import atexit
 import base64
 import io
 import json
+import math
 import os
 import re
+import secrets
 import socket
 import subprocess
 import time
 import urllib.request
 
 from PIL import Image
+
+Image.MAX_IMAGE_PIXELS = 150_000_000
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _sanitize_prompt_label(raw, max_len=28):
+    s = re.sub(r"[^A-Za-z0-9._/\-\s]", "", str(raw or "")).strip()
+    return s[:max_len] if s else "UNKNOWN"
 
 PACK_FILES = {
     "ocr_det": "ch_PP-OCRv4_det_server_infer.onnx",
@@ -33,14 +44,14 @@ PACK_FILES = {
 def default_vision_pack_dir():
     env_dir = os.environ.get("WATERLITE_VISION_PACK_DIR", "").strip()
     if env_dir:
-        return env_dir
+        return os.path.abspath(env_dir)
     local_app = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    return os.path.join(local_app, "WaterLite", "vision_pack")
+    return os.path.abspath(os.path.join(local_app, "WaterLite", "vision_pack"))
 
 
 def inspect_vision_pack(pack_dir=None):
     """Inspect whether the optional Heavy Vision AI Pack is installed locally."""
-    pdir = pack_dir or default_vision_pack_dir()
+    pdir = os.path.abspath(pack_dir) if pack_dir else default_vision_pack_dir()
     paths = {k: os.path.join(pdir, rel) for k, rel in PACK_FILES.items()}
     exists = {k: os.path.isfile(p) and os.path.getsize(p) > 1024 for k, p in paths.items()}
     ocr_server_ready = bool(exists["ocr_det"] and exists["ocr_rec"])
@@ -132,6 +143,8 @@ class LocalQwenVLSession:
         self.proc = None
         self.port = None
         self.base_url = None
+        self.api_key = secrets.token_hex(24)
+        self.last_transport_error = False
         self.ready = False
         self.error = None
 
@@ -139,9 +152,9 @@ class LocalQwenVLSession:
         if not self.pack_info or not self.pack_info.get("vlmReady"):
             self.error = "Qwen2.5-VL Vision Pack files not installed."
             return self
-        exe = self.pack_info["paths"]["llama_server"]
-        model = self.pack_info["paths"]["vlm_model"]
-        mmproj = self.pack_info["paths"]["vlm_mmproj"]
+        exe = os.path.abspath(self.pack_info["paths"]["llama_server"])
+        model = os.path.abspath(self.pack_info["paths"]["vlm_model"])
+        mmproj = os.path.abspath(self.pack_info["paths"]["vlm_mmproj"])
         self.port = _pick_free_port()
         self.base_url = f"http://127.0.0.1:{self.port}"
         threads = max(2, min(8, (os.cpu_count() or 4) // 2))
@@ -151,6 +164,8 @@ class LocalQwenVLSession:
             "--mmproj", mmproj,
             "--host", "127.0.0.1",
             "--port", str(self.port),
+            "--api-key", self.api_key,
+            "--no-webui",
             "-c", "4096",
             "-t", str(threads),
             "--parallel", "1",
@@ -164,6 +179,7 @@ class LocalQwenVLSession:
                 stderr=subprocess.DEVNULL,
                 creationflags=creationflags,
             )
+            atexit.register(self.close)
         except Exception as e:
             self.error = f"Failed to launch llama-server: {e}"
             return self
@@ -174,8 +190,11 @@ class LocalQwenVLSession:
                 self.error = f"llama-server exited early (code {self.proc.returncode})"
                 return self
             try:
-                req = urllib.request.Request(f"{self.base_url}/health")
-                with urllib.request.urlopen(req, timeout=2.0) as resp:
+                req = urllib.request.Request(
+                    f"{self.base_url}/health",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                )
+                with _NO_PROXY_OPENER.open(req, timeout=2.0) as resp:
                     if resp.status == 200:
                         body = resp.read().decode("utf-8", errors="ignore")
                         if '"ok"' in body or "ok" in body.lower():
@@ -190,7 +209,9 @@ class LocalQwenVLSession:
         return self
 
     def ask_json(self, pil_img, prompt, max_tokens=512, timeout_s=120.0, max_side=768):
+        self.last_transport_error = False
         if not self.ready or not self.base_url:
+            self.last_transport_error = True
             return None
         data_url = _pil_to_jpeg_data_url(pil_img, max_side=max_side, quality=86)
         payload = {
@@ -211,15 +232,19 @@ class LocalQwenVLSession:
         req = urllib.request.Request(
             f"{self.base_url}/v1/chat/completions",
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            with _NO_PROXY_OPENER.open(req, timeout=timeout_s) as resp:
                 raw = json.loads(resp.read().decode("utf-8", errors="ignore"))
             content = raw["choices"][0]["message"]["content"]
             return _parse_json_object(content)
         except Exception:
+            self.last_transport_error = True
             return None
 
     def close(self):
@@ -310,20 +335,24 @@ def _hazen_c_for_mat(mat):
     m = (mat or "").upper()
     if m in ("HDPE", "PVC", "UPVC"):
         return 145
-    if m in ("DI", "MS"):
+    if m == "DI":
         return 140
-    if m in ("RCC", "PSC"):
+    if m in ("MS", "RCC", "PSC"):
         return 130
-    return 120
+    if m in ("CI", "GI"):
+        return 110
+    return 140
 
 
 def analyze_missing_node_crop_vlm(vlm_session, crop_img, node_label, domain="water", gl_hint_range=None):
     """Ask Qwen2.5-VL-3B to read ONLY the GL & junction ID belonging directly to the red-circled junction."""
+    safe_lbl = _sanitize_prompt_label(node_label)
+    safe_dom = "sewer" if domain == "sewer" else "water"
     hint = ""
     if gl_hint_range:
         hint = f" Expected Ground Level values in this drawing are around {gl_hint_range[0]:.1f} to {gl_hint_range[1]:.1f} meters (do NOT confuse pipe length or diameter with GL)."
     prompt = (
-        f"A RED target ring and crosshair mark ONE specific junction (currently named {node_label}) in this {domain} CAD drawing crop.{hint} "
+        f"A RED target ring and crosshair mark ONE specific junction (currently named {safe_lbl}) in this {safe_dom} CAD drawing crop.{hint} "
         "Read ONLY the Ground Level (GL / RL / EL numeric elevation in meters) and junction ID printed right next to the RED-marked junction. "
         "If NO elevation is printed next to the RED-marked junction, return null. NEVER copy an elevation from a distant neighboring junction or guess.\n"
         "Return ONLY valid JSON matching this exact schema:\n"
@@ -334,8 +363,10 @@ def analyze_missing_node_crop_vlm(vlm_session, crop_img, node_label, domain="wat
 
 def analyze_missing_pipe_crop_vlm(vlm_session, crop_img, pipe_label, domain="water"):
     """Ask Qwen2.5-VL-3B to read ONLY the Diameter, Material & Length along the magenta-highlighted pipe."""
+    safe_lbl = _sanitize_prompt_label(pipe_label)
+    safe_dom = "sewer" if domain == "sewer" else "water"
     prompt = (
-        f"A MAGENTA translucent highlight line marks ONE specific pipe segment (currently named {pipe_label}) in this {domain} CAD drawing crop. "
+        f"A MAGENTA translucent highlight line marks ONE specific pipe segment (currently named {safe_lbl}) in this {safe_dom} CAD drawing crop. "
         "Read ONLY the pipe Diameter in mm (standard municipal sizes like 110, 150, 200, 250, 300), Material (HDPE, DI, PVC, RCC, CI, GI), "
         "and Length in meters printed directly alongside the MAGENTA-highlighted pipe. "
         "If an attribute is NOT clearly printed next to the highlighted pipe, return null. Do NOT copy from unrelated neighboring pipes.\n"
@@ -621,7 +652,8 @@ def recover_missing_elements_with_vlm(
                                 n["labelSource"] = "vision_ai"
                                 rec_lbl += 1
                                 detail_msg = (detail_msg + " " if detail_msg else "") + f"ID={clean_l}"
-                n["_qwenChecked"] = True
+                if not getattr(vlm, "last_transport_error", False):
+                    n["_qwenChecked"] = True
             else:
                 l = item
                 pts_m = l.get("pts") or []
@@ -668,10 +700,11 @@ def recover_missing_elements_with_vlm(
                             if isinstance(raw_len, (int, float)) and not isinstance(raw_len, bool):
                                 lv = float(raw_len)
                                 glen = float(l.get("geomLength") or 0.0)
-                                if lv >= 0.5 and (glen <= 0.5 or abs(lv - glen) / max(glen, 2.0) <= 0.35):
+                                if math.isfinite(lv) and 0.5 <= lv <= 50000.0 and (glen <= 0.5 or abs(lv - glen) / max(glen, 2.0) <= 0.35):
                                     l["textLength"] = round(lv, 2)
                                     l["length"] = round(lv, 2)
-                l["_qwenChecked"] = True
+                if not getattr(vlm, "last_transport_error", False):
+                    l["_qwenChecked"] = True
 
             checked = idx
             if callable(progress_cb):

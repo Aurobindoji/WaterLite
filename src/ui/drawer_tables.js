@@ -34,7 +34,7 @@
 
     if (activeTab === 'alerts') {
       body.innerHTML = probs.length
-        ? `<table class="wl-tbl"><thead><tr><th>Severity</th><th>Kind</th><th>Details</th></tr></thead><tbody>${probs.map((p, idx) => `<tr class="clickable" data-pidx="${idx}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${p.severity}</span></td><td>${esc(p.kind)}</td><td>📍 ${esc(p.msg)}</td></tr>`).join('')}</tbody></table>`
+        ? `<table class="wl-tbl"><thead><tr><th>Severity</th><th>Kind</th><th>Details</th></tr></thead><tbody>${probs.map((p, idx) => `<tr class="clickable" data-pidx="${idx}"><td><span class="badge ${p.severity === 'error' ? 'err' : 'warn'}">${esc(p.severity)}</span></td><td>${esc(p.kind)}</td><td>📍 ${esc(p.msg)}</td></tr>`).join('')}</tbody></table>`
         : `<div style="padding:12px;color:var(--text-dim)">No QA problems detected.</div>`;
       body.querySelectorAll('[data-pidx]').forEach((tr) => tr.addEventListener('click', () => {
         const prob = probs[Number(tr.getAttribute('data-pidx'))];
@@ -63,10 +63,14 @@
         const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
         const pVal = !isSewer && nr && nr.pressure != null ? nr.pressure.toFixed(2) : (isSewer && n.il != null ? (n.elevation - n.il).toFixed(2) : '—');
         const bad = !isSewer && nr && nr.pressure != null && (nr.pressure < minPThr || nr.pressure > maxPThr);
-        return `<tr class="clickable" data-nid="${n.id}">
-          <td><b>${esc(n.label)}</b></td><td>${n.type}</td><td>${esc(n.zone || '—')}</td>
-          <td><input data-nf="elevation" type="number" step="0.1" value="${n.elevation ?? 100}" style="width:68px"/></td>
-          <td><input data-nf="${isSewer ? 'il' : 'demand'}" type="number" step="0.1" value="${isSewer ? (n.il ?? (n.elevation - 1)) : (n.demand ?? 0)}" style="width:68px"/></td>
+        const elvNum = Number.isFinite(Number(n.elevation)) ? Number(n.elevation) : 100;
+        const secNum = isSewer
+          ? (Number.isFinite(Number(n.il)) ? Number(n.il) : (elvNum - 1))
+          : (Number.isFinite(Number(n.demand)) ? Number(n.demand) : 0);
+        return `<tr class="clickable" data-nid="${esc(n.id)}">
+          <td><b>${esc(n.label)}</b></td><td>${esc(n.type)}</td><td>${esc(n.zone || '—')}</td>
+          <td><input data-nf="elevation" type="number" step="0.1" value="${elvNum}" style="width:68px"/></td>
+          <td><input data-nf="${isSewer ? 'il' : 'demand'}" type="number" step="0.1" value="${secNum}" style="width:68px"/></td>
           <td${bad ? ' style="color:var(--err);font-weight:700"' : ''}>${pVal}</td>
         </tr>`;
       }).join('')}</tbody></table>`;
@@ -105,10 +109,12 @@
     body.innerHTML = `<table class="wl-tbl"><thead><tr><th>Label</th><th>Dia (mm)</th><th>Length (m)</th><th>Material</th><th>Flow (L/s)</th><th>Vel (m/s)</th><th>${isSewer ? 'd/D' : 'Headloss (m)'}</th></tr></thead><tbody>${list.map((l) => {
       const lr = res && res.linkResults ? res.linkResults[l.id] : null;
       const fail = lr && (!isSewer ? (lr.velocity > 3.0) : ((lr.depthRatio || 0) > 0.8));
-      return `<tr class="clickable" data-lid="${l.id}">
+      const diaNum = Number.isFinite(Number(l.diameter)) ? Number(l.diameter) : 150;
+      const lenNum = Number.isFinite(Number(l.length)) ? Number(l.length) : 50;
+      return `<tr class="clickable" data-lid="${esc(l.id)}">
         <td><b>${esc(l.label)}</b></td>
-        <td><input data-lf="diameter" type="number" step="10" value="${l.diameter ?? 150}" style="width:62px"/></td>
-        <td><input data-lf="length" type="number" step="1" value="${l.length ?? 50}" style="width:62px"/></td>
+        <td><input data-lf="diameter" type="number" step="10" value="${diaNum}" style="width:62px"/></td>
+        <td><input data-lf="length" type="number" step="1" value="${lenNum}" style="width:62px"/></td>
         <td>${esc(l.material || '—')}</td>
         <td>${lr && lr.flowLps != null ? Math.abs(lr.flowLps).toFixed(2) : '—'}</td>
         <td${fail ? ' style="color:var(--err);font-weight:700"' : ''}>${lr && lr.velocity != null ? lr.velocity.toFixed(2) : '—'}</td>
@@ -165,7 +171,8 @@
 
   function csvCell(v) {
     if (v == null) return '';
-    const s = String(v);
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 

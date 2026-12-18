@@ -185,10 +185,10 @@
           return `<c r="${ref}" s="${st}"><v>${val}</v></c>`;
         }
         const str = String(val);
-        if (str.startsWith('=')) {
-          return `<c r="${ref}" s="${rowStyle || 5}"><f>${escXml(str.slice(1))}</f></c>`;
-        }
-        return `<c r="${ref}" t="inlineStr" s="${rowStyle}"><is><t>${escXml(str)}</t></is></c>`;
+        // Security: NEVER auto-convert untrusted plain strings starting with '=' into executable Excel formulas
+        // (explicit live formulas must use `{ f: '...' }` objects above!). Also neutralize leading formula triggers.
+        const safeStr = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+        return `<c r="${ref}" t="inlineStr" s="${rowStyle}"><is><t>${escXml(safeStr)}</t></is></c>`;
       }).join('');
       return `<row r="${rNum}">${cXml}</row>`;
     }).join('');
@@ -346,12 +346,20 @@
       writer.write(input).catch(() => {});
       writer.close().catch(() => {});
       const reader = ds.readable.getReader();
+      const MAX_INFLATE_BYTES = 64 * 1024 * 1024;
       const chunks = [];
       let total = 0;
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value) { chunks.push(value); total += value.length; }
+        if (value) {
+          total += value.length;
+          if (total > MAX_INFLATE_BYTES) {
+            try { reader.cancel(); } catch (_) {}
+            throw new Error('Compressed entry exceeds 64 MB decompression safety limit');
+          }
+          chunks.push(value);
+        }
       }
       const res = new Uint8Array(total);
       let off = 0;

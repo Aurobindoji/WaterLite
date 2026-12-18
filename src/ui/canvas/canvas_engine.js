@@ -752,6 +752,7 @@
 
     const esc = Sp().escHtml;
     const kindIcon = (k) => k === 'polygon' ? '⬠' : k === 'line' ? '〰' : '📍';
+    const safeHex = (c, fb = '#0284c7') => (/^#[0-9a-f]{3,8}$/i.test(String(c || '').trim()) ? String(c).trim() : fb);
     kmlBodyEl.innerHTML = layers.map((ly, li) => {
       const items = ly.items || [];
       const hasMultiItems = items.length > 1;
@@ -760,7 +761,7 @@
         ? `<div class="kl-items">${items.map((it, ii) => `
             <div class="kl-item">
               <input type="checkbox" data-kltogitem="${li}:${ii}" ${it.visible !== false && ly.visible !== false ? 'checked' : ''} />
-              <span class="kl-dot" style="background:${esc(it.color || ly.color || '#0284c7')}"></span>
+              <span class="kl-dot" style="background:${safeHex(it.color || ly.color)}"></span>
               <span class="kl-item-name" data-klzoomitem="${li}:${ii}" title="${esc(it.name)}">${kindIcon(it.kind)} ${esc(it.name)}</span>
               <button type="button" class="kl-act" data-klzoomitem="${li}:${ii}" title="${isHi ? 'ज़ूम' : 'Zoom'}">⤢</button>
             </div>`).join('')}</div>`
@@ -769,7 +770,7 @@
         <div class="kl-row">
           ${hasMultiItems ? `<button type="button" class="kl-exp" data-klexp="${li}">${exp ? '▾' : '▸'}</button>` : '<span style="width:14px;flex-shrink:0"></span>'}
           <input type="checkbox" data-kltog="${li}" ${ly.visible !== false ? 'checked' : ''} />
-          <span class="kl-dot" style="background:${esc(ly.color || '#0284c7')}"></span>
+          <span class="kl-dot" style="background:${safeHex(ly.color)}"></span>
           <span class="kl-name" data-klzoom="${li}" title="${esc(ly.parentPath ? `${ly.parentPath} / ${ly.name}` : ly.name)}">${esc(ly.name)}</span>
           <span class="kl-cnt">(${items.length || ly.count})</span>
           <button type="button" class="kl-act" data-klzoom="${li}" title="${isHi ? 'ज़ूम करें' : 'Zoom to layer'}">⤢</button>
@@ -947,7 +948,10 @@
       const zs = model ? model.zones : [];
       html = `<strong>${isHi ? 'ज़ोन व DMA सीमाएँ (होवर = कारण)' : 'OZ & DMA Boundaries (Hover = Why)'}</strong>` +
         (zs.length
-          ? zs.slice(0, 6).map((z) => `<div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${z.color};margin-right:4px"></span>${z.zoneId} ${z.ohtKl ? `(${z.ohtKl} KL • ${(z.dmas || []).length} DMA)` : `(${z.outfallType || ''})`}</div>`).join('')
+          ? zs.slice(0, 6).map((z) => {
+            const zc = /^#[0-9a-f]{3,8}$/i.test(String(z.color || '').trim()) ? z.color : '#0284c7';
+            return `<div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${zc};margin-right:4px"></span>${esc(z.zoneId)} ${z.ohtKl ? `(${Number(z.ohtKl) || 0} KL • ${(z.dmas || []).length} DMA)` : `(${esc(z.outfallType || '')})`}</div>`;
+          }).join('')
           : `<div style="color:var(--text-dim)">${isHi ? 'टैब ④ में ज़ोनिंग चलाएँ' : 'Run Zoning in Tab ④'}</div>`);
     } else if (st.viewMode === 'layout') {
       html = `<strong>${isHi ? 'लेआउट व्यू' : 'Layout View'}</strong><div>— ${isHi ? 'सड़कें / पाइप / स्पॉट GL' : 'Roads / Pipes / Spot GLs'}</div>`;

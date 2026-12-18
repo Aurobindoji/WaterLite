@@ -1,7 +1,9 @@
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 use url::Url;
@@ -9,21 +11,199 @@ use url::Url;
 static ALLOW_CLOSE: AtomicBool = AtomicBool::new(false);
 static VISION_DL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static VISION_DL_CANCEL: AtomicBool = AtomicBool::new(false);
+static UPDATE_DL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static UPDATE_DL_CANCEL: AtomicBool = AtomicBool::new(false);
+static RECOVER_ACTIVE: AtomicBool = AtomicBool::new(false);
+static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
 static RECOVER_CANCEL_FLAG: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+static VERIFIED_RELEASE_ASSETS: OnceLock<Mutex<HashMap<String, VerifiedReleaseAsset>>> = OnceLock::new();
+
+#[derive(Clone)]
+struct VerifiedReleaseAsset {
+    expected_sha256: Option<String>,
+    is_zip: bool,
+}
 
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
+const MAX_EXPORT_BYTES: usize = 256 * 1024 * 1024; // 256 MB hard safety cap per exported file
+const MAX_INPUT_EXTRACT_BYTES: usize = 200 * 1024 * 1024; // 200 MB hard cap for PDF/DXF sidecar input
 const UPDATE_REPO_OWNER: &str = "Aurobindoji";
 const UPDATE_REPO_NAME: &str = "WaterLite";
 const UPDATE_API_URL: &str = "https://api.github.com/repos/Aurobindoji/WaterLite/releases/latest";
 const MAX_UPDATE_BYTES: usize = 512 * 1024 * 1024; // 512 MB hard safety cap for full self-contained offline installer
-const MIN_UPDATE_BYTES: usize = 262_144; // 256 KB minimum plausible Windows PE executable size
-const ALLOWED_UPDATE_HOSTS: &[&str] = &[
+const MIN_UPDATE_BYTES: usize = 262_144; // 256 KB minimum plausible Windows PE executable / archive size
+const ALLOWED_UPDATE_REDIRECT_HOSTS: &[&str] = &[
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "github-releases.githubusercontent.com",
 ];
+const ALLOWED_EXPORT_EXTS: &[&str] = &[
+    "dxf", "pdf", "xlsx", "csv", "inp", "kml", "kmz", "geojson", "json", "html", "svg", "png",
+    "jpg", "jpeg", "txt",
+];
+const RESERVED_WINDOWS_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+fn hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+fn strip_windows_verbatim_prefix(path: &std::path::Path) -> String {
+    let s = path.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{rest}");
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return rest.to_string();
+        }
+    }
+    s
+}
+
+fn is_in_u4_session_subdir(root: &std::path::Path, target: &std::path::Path) -> bool {
+    if !target.starts_with(root) {
+        return false;
+    }
+    let rel = match target.strip_prefix(root) {
+        Ok(r) => r,
+        Err(_) => return false,
+    };
+    let mut comps = rel.components();
+    let first = match comps.next() {
+        Some(std::path::Component::Normal(os)) => os.to_string_lossy(),
+        _ => return false,
+    };
+    first.starts_with("s_") && comps.next().is_some()
+}
+
+fn verified_assets_map() -> &'static Mutex<HashMap<String, VerifiedReleaseAsset>> {
+    VERIFIED_RELEASE_ASSETS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(target_os = "windows")]
+mod win_job {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::OnceLock;
+
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectBasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct JobObjectExtendedLimitInformation {
+        basic_limit_information: JobObjectBasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(lp_job_attributes: *mut c_void, lp_name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            h_job: *mut c_void,
+            job_object_information_class: u32,
+            lp_job_object_information: *const c_void,
+            cb_job_object_information_length: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(h_job: *mut c_void, h_process: *mut c_void) -> i32;
+        fn CloseHandle(h_object: *mut c_void) -> i32;
+    }
+
+    struct JobHandle(*mut c_void);
+    unsafe impl Send for JobHandle {}
+    unsafe impl Sync for JobHandle {}
+
+    static KILL_JOB: OnceLock<Option<JobHandle>> = OnceLock::new();
+
+    pub(crate) fn ensure_job_ready() -> bool {
+        KILL_JOB
+            .get_or_init(|| unsafe {
+                let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+                if job.is_null() {
+                    return None;
+                }
+                let mut info = JobObjectExtendedLimitInformation::default();
+                info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    (&info as *const JobObjectExtendedLimitInformation).cast::<c_void>(),
+                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+                );
+                if ok == 0 {
+                    let _ = CloseHandle(job);
+                    return None;
+                }
+                Some(JobHandle(job))
+            })
+            .is_some()
+    }
+
+    pub(crate) fn assign_child(child: &std::process::Child) {
+        if ensure_job_ready() {
+            if let Some(Some(job)) = KILL_JOB.get() {
+                unsafe {
+                    let _ = AssignProcessToJobObject(job.0, child.as_raw_handle().cast::<c_void>());
+                }
+            }
+        }
+    }
+}
+
+fn assign_child_to_kill_job(child: &std::process::Child) {
+    #[cfg(target_os = "windows")]
+    win_job::assign_child(child);
+    #[cfg(not(target_os = "windows"))]
+    let _ = child;
+}
+
+fn run_cmd_managed(cmd: &mut std::process::Command) -> std::io::Result<std::process::Output> {
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let child = cmd.spawn()?;
+    assign_child_to_kill_job(&child);
+    child.wait_with_output()
+}
 
 const ALLOWED_TILE_HOSTS: &[&str] = &[
     "tile.openstreetmap.org",
@@ -67,6 +247,42 @@ fn is_allowed_tile_url(raw: &str) -> bool {
     }
 }
 
+fn tile_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            attempt.error("Too many redirects")
+        } else if is_allowed_tile_url(attempt.url().as_str()) {
+            attempt.follow()
+        } else {
+            attempt.error("Disallowed tile redirect host")
+        }
+    })
+}
+
+fn update_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 8 {
+            attempt.error("Too many redirects")
+        } else if is_allowed_update_redirect_url(attempt.url().as_str()) {
+            attempt.follow()
+        } else {
+            attempt.error("Disallowed update redirect host")
+        }
+    })
+}
+
+fn vision_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            attempt.error("Too many redirects")
+        } else if is_allowed_vision_url(attempt.url().as_str()) {
+            attempt.follow()
+        } else {
+            attempt.error("Disallowed vision model redirect host")
+        }
+    })
+}
+
 #[tauri::command]
 async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
     if !is_allowed_tile_url(&url) {
@@ -80,7 +296,8 @@ async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
 
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(12))
-        .user_agent("WaterLite/2.1 (Hydraulic Network Studio)")
+        .redirect(tile_redirect_policy())
+        .user_agent(format!("WaterLite/{} (Hydraulic Network Studio)", env!("CARGO_PKG_VERSION")))
         .build()
     {
         Ok(c) => c,
@@ -95,13 +312,29 @@ async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
     };
 
     match client.get(&url).send().await {
-        Ok(resp) => {
+        Ok(mut resp) => {
             if !resp.status().is_success() {
                 return TileFetchResponse {
                     ok: false,
                     mime: None,
                     bytes: None,
                     error: Some(format!("HTTP {}", resp.status().as_u16())),
+                };
+            }
+            if !is_allowed_tile_url(resp.url().as_str()) {
+                return TileFetchResponse {
+                    ok: false,
+                    mime: None,
+                    bytes: None,
+                    error: Some("Redirected to disallowed tile host".into()),
+                };
+            }
+            if resp.content_length().unwrap_or(0) > MAX_TILE_BYTES as u64 {
+                return TileFetchResponse {
+                    ok: false,
+                    mime: None,
+                    bytes: None,
+                    error: Some("Tile exceeds max size limit".into()),
                 };
             }
             let mime = resp
@@ -111,29 +344,36 @@ async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
                 .unwrap_or("image/png")
                 .to_string();
 
-            match resp.bytes().await {
-                Ok(data) => {
-                    if data.len() > MAX_TILE_BYTES {
+            let mut buf: Vec<u8> = Vec::with_capacity(32 * 1024);
+            loop {
+                match resp.chunk().await {
+                    Ok(Some(chunk)) => {
+                        if buf.len() + chunk.len() > MAX_TILE_BYTES {
+                            return TileFetchResponse {
+                                ok: false,
+                                mime: None,
+                                bytes: None,
+                                error: Some("Tile exceeds max size limit".into()),
+                            };
+                        }
+                        buf.extend_from_slice(&chunk);
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
                         return TileFetchResponse {
                             ok: false,
                             mime: None,
                             bytes: None,
-                            error: Some("Tile exceeds max size limit".into()),
+                            error: Some(format!("Read error: {e}")),
                         };
                     }
-                    TileFetchResponse {
-                        ok: true,
-                        mime: Some(mime),
-                        bytes: Some(data.to_vec()),
-                        error: None,
-                    }
                 }
-                Err(e) => TileFetchResponse {
-                    ok: false,
-                    mime: None,
-                    bytes: None,
-                    error: Some(format!("Read error: {e}")),
-                },
+            }
+            TileFetchResponse {
+                ok: true,
+                mime: Some(mime),
+                bytes: Some(buf),
+                error: None,
             }
         }
         Err(e) => TileFetchResponse {
@@ -161,12 +401,68 @@ fn sanitize_filename(filename: &str, fallback: &str) -> String {
             _ => c,
         })
         .collect();
-    let base = clean.trim().trim_matches('.').to_string();
+    let mut base = clean.trim().trim_matches('.').to_string();
     if base.is_empty() {
-        fallback.to_string()
-    } else {
-        base
+        return fallback.to_string();
     }
+    // Enforce safe length while preserving extension
+    if base.chars().count() > 160 {
+        if let Some(dot) = base.rfind('.') {
+            let ext = &base[dot..];
+            if ext.len() <= 12 {
+                let stem: String = base[..dot].chars().take(145).collect();
+                base = format!("{stem}{ext}");
+            } else {
+                base = base.chars().take(160).collect();
+            }
+        } else {
+            base = base.chars().take(160).collect();
+        }
+    }
+    // Guard Windows reserved device names (CON, NUL, PRN, AUX, COM1..9, LPT1..9)
+    let stem_upper = base
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    if RESERVED_WINDOWS_NAMES.iter().any(|r| *r == stem_upper) {
+        base = format!("_{base}");
+    }
+    base
+}
+
+fn is_allowed_export_ext(filename: &str) -> bool {
+    std::path::Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| {
+            let lower = e.to_ascii_lowercase();
+            ALLOWED_EXPORT_EXTS.iter().any(|allowed| *allowed == lower)
+        })
+        .unwrap_or(false)
+}
+
+fn unique_dest_path(dir: &std::path::Path, safe_name: &str) -> std::path::PathBuf {
+    let candidate = dir.join(safe_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let p = std::path::Path::new(safe_name);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("waterlite-export");
+    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("");
+    for idx in 1..=999 {
+        let numbered = if ext.is_empty() {
+            format!("{stem} ({idx})")
+        } else {
+            format!("{stem} ({idx}).{ext}")
+        };
+        let next = dir.join(numbered);
+        if !next.exists() {
+            return next;
+        }
+    }
+    candidate
 }
 
 fn parse_semver_tuple(raw: &str) -> (u64, u64, u64) {
@@ -192,6 +488,7 @@ fn is_newer_version(latest: &str, current: &str) -> bool {
     parse_semver_tuple(latest) > parse_semver_tuple(current)
 }
 
+/// Strictly validates the initial release download URL — MUST belong to Aurobindoji/WaterLite releases!
 fn is_allowed_update_download_url(raw: &str) -> bool {
     let parsed = match Url::parse(raw) {
         Ok(u) => u,
@@ -204,7 +501,31 @@ fn is_allowed_update_download_url(raw: &str) -> bool {
         Some(h) => h.to_ascii_lowercase(),
         None => return false,
     };
-    if !ALLOWED_UPDATE_HOSTS.iter().any(|allowed| *allowed == host) {
+    if host != "github.com" {
+        return false;
+    }
+    let expected_prefix = format!(
+        "/{}/{}/releases/download/",
+        UPDATE_REPO_OWNER.to_ascii_lowercase(),
+        UPDATE_REPO_NAME.to_ascii_lowercase()
+    );
+    parsed.path().to_ascii_lowercase().starts_with(&expected_prefix)
+}
+
+/// Validates redirect hops during a GitHub Release download (repo URL or signed GitHub CDN).
+fn is_allowed_update_redirect_url(raw: &str) -> bool {
+    let parsed = match Url::parse(raw) {
+        Ok(u) => u,
+        Err(_) => return false,
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    let host = match parsed.host_str() {
+        Some(h) => h.to_ascii_lowercase(),
+        None => return false,
+    };
+    if !ALLOWED_UPDATE_REDIRECT_HOSTS.iter().any(|allowed| *allowed == host) {
         return false;
     }
     if host == "github.com" {
@@ -285,10 +606,73 @@ struct UpdateInstallResponse {
     error: Option<String>,
 }
 
+fn parse_sha256_manifest(raw: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let hash = match parts.next() {
+            Some(h) if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) => {
+                h.to_ascii_lowercase()
+            }
+            _ => continue,
+        };
+        let fname_raw = match parts.next() {
+            Some(f) => f.trim_start_matches('*'),
+            None => continue,
+        };
+        let fname = std::path::Path::new(fname_raw)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(fname_raw)
+            .to_ascii_lowercase();
+        if !fname.is_empty() {
+            map.insert(fname, hash);
+        }
+    }
+    map
+}
+
+fn update_staging_dir() -> std::path::PathBuf {
+    let base = if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let trimmed = local_app.trim();
+        if !trimmed.is_empty() {
+            std::path::PathBuf::from(trimmed).join("WaterLite").join("updates")
+        } else {
+            std::env::temp_dir().join("waterlite_updates")
+        }
+    } else {
+        std::env::temp_dir().join("waterlite_updates")
+    };
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let seq = SESSION_SEQ.fetch_add(1, Ordering::Relaxed);
+    base.join(format!("u_{ts}_{seq}"))
+}
+
 #[tauri::command]
-fn save_export_file(app: tauri::AppHandle, filename: String, bytes: Vec<u8>) -> SaveFileResponse {
-    // Sanitize to single safe filename (strip directory traversal & invalid Windows chars)
-    let safe_name = sanitize_filename(&filename, "waterlite-export.dat");
+async fn save_export_file(app: tauri::AppHandle, filename: String, bytes: Vec<u8>) -> SaveFileResponse {
+    if bytes.len() > MAX_EXPORT_BYTES {
+        return SaveFileResponse {
+            ok: false,
+            path: None,
+            error: Some("Export file exceeds 256 MB safety cap".into()),
+        };
+    }
+    // Sanitize to single safe filename (strip directory traversal, reserved names & invalid Windows chars)
+    let safe_name = sanitize_filename(&filename, "waterlite-export.txt");
+    if !is_allowed_export_ext(&safe_name) {
+        return SaveFileResponse {
+            ok: false,
+            path: None,
+            error: Some("Disallowed export file extension".into()),
+        };
+    }
 
     let dir = app
         .path()
@@ -297,27 +681,34 @@ fn save_export_file(app: tauri::AppHandle, filename: String, bytes: Vec<u8>) -> 
         .or_else(|_| app.path().home_dir())
         .unwrap_or_else(|_| std::env::temp_dir());
 
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        return SaveFileResponse {
-            ok: false,
-            path: None,
-            error: Some(format!("Cannot create export dir: {e}")),
-        };
-    }
-
-    let out_path = dir.join(&safe_name);
-    match std::fs::write(&out_path, &bytes) {
-        Ok(_) => SaveFileResponse {
-            ok: true,
-            path: Some(out_path.to_string_lossy().to_string()),
-            error: None,
-        },
-        Err(e) => SaveFileResponse {
-            ok: false,
-            path: None,
-            error: Some(format!("File write error: {e}")),
-        },
-    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return SaveFileResponse {
+                ok: false,
+                path: None,
+                error: Some(format!("Cannot create export dir: {e}")),
+            };
+        }
+        let out_path = unique_dest_path(&dir, &safe_name);
+        match std::fs::write(&out_path, &bytes) {
+            Ok(_) => SaveFileResponse {
+                ok: true,
+                path: Some(out_path.to_string_lossy().to_string()),
+                error: None,
+            },
+            Err(e) => SaveFileResponse {
+                ok: false,
+                path: None,
+                error: Some(format!("File write error: {e}")),
+            },
+        }
+    })
+    .await
+    .unwrap_or_else(|e| SaveFileResponse {
+        ok: false,
+        path: None,
+        error: Some(format!("Export write worker failed: {e}")),
+    })
 }
 
 #[tauri::command]
@@ -358,6 +749,7 @@ async fn check_app_update() -> UpdateCheckResponse {
 
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
+        .redirect(update_redirect_policy())
         .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
         .build()
     {
@@ -429,6 +821,7 @@ async fn check_app_update() -> UpdateCheckResponse {
     let mut portable_url = None;
     let mut portable_name = None;
     let mut portable_size = None;
+    let mut sha256_url: Option<String> = None;
 
     if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
         for asset in assets {
@@ -439,18 +832,75 @@ async fn check_app_update() -> UpdateCheckResponse {
                 .unwrap_or("");
             let size = asset.get("size").and_then(|v| v.as_u64());
             let lower = name.to_ascii_lowercase();
-            if !lower.ends_with(".exe") || !is_allowed_update_download_url(dl_url) {
+            if !is_allowed_update_download_url(dl_url) {
                 continue;
             }
-            if setup_url.is_none() && lower.contains("setup") {
+            if lower == "sha256sums.txt" {
+                sha256_url = Some(dl_url.to_string());
+                continue;
+            }
+            if lower.ends_with(".exe") && setup_url.is_none() && lower.contains("setup") {
                 setup_url = Some(dl_url.to_string());
                 setup_name = Some(name.to_string());
                 setup_size = size;
-            } else if portable_url.is_none() && lower.contains("portable") {
-                portable_url = Some(dl_url.to_string());
-                portable_name = Some(name.to_string());
-                portable_size = size;
+            } else if (lower.ends_with(".zip") || lower.ends_with(".exe")) && lower.contains("portable") {
+                // Prefer Portable ZIP (current full-offline package) over legacy Portable EXE
+                let replace = portable_url.is_none()
+                    || (lower.ends_with(".zip")
+                        && !portable_name
+                            .as_deref()
+                            .unwrap_or("")
+                            .to_ascii_lowercase()
+                            .ends_with(".zip"));
+                if replace {
+                    portable_url = Some(dl_url.to_string());
+                    portable_name = Some(name.to_string());
+                    portable_size = size;
+                }
             }
+        }
+    }
+
+    // Fetch optional SHA256SUMS.txt from the same release for cryptographic integrity checks
+    let mut checksums: HashMap<String, String> = HashMap::new();
+    if let Some(sum_url) = sha256_url {
+        if let Ok(sum_resp) = client.get(&sum_url).send().await {
+            if sum_resp.status().is_success()
+                && is_allowed_update_redirect_url(sum_resp.url().as_str())
+                && sum_resp.content_length().unwrap_or(0) <= 256 * 1024
+            {
+                if let Ok(sum_bytes) = sum_resp.bytes().await {
+                    if sum_bytes.len() <= 256 * 1024 {
+                        checksums = parse_sha256_manifest(&String::from_utf8_lossy(&sum_bytes));
+                    }
+                }
+            }
+        }
+    }
+
+    // Cache verified assets server-side so download_and_install_update enforces checksum & repo provenance
+    {
+        let mut guard = verified_assets_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.clear();
+        if let (Some(ref u), Some(ref n)) = (&setup_url, &setup_name) {
+            guard.insert(
+                u.clone(),
+                VerifiedReleaseAsset {
+                    expected_sha256: checksums.get(&n.to_ascii_lowercase()).cloned(),
+                    is_zip: false,
+                },
+            );
+        }
+        if let (Some(ref u), Some(ref n)) = (&portable_url, &portable_name) {
+            guard.insert(
+                u.clone(),
+                VerifiedReleaseAsset {
+                    expected_sha256: checksums.get(&n.to_ascii_lowercase()).cloned(),
+                    is_zip: n.to_ascii_lowercase().ends_with(".zip"),
+                },
+            );
         }
     }
 
@@ -510,10 +960,39 @@ async fn download_and_install_update(
     if !is_allowed_update_download_url(&url) {
         return err_resp("Disallowed update download URL".into());
     }
+    if UPDATE_DL_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return err_resp("An update download is already in progress".into());
+    }
     UPDATE_DL_CANCEL.store(false, Ordering::SeqCst);
+    struct UpdGuard;
+    impl Drop for UpdGuard {
+        fn drop(&mut self) {
+            UPDATE_DL_ACTIVE.store(false, Ordering::SeqCst);
+        }
+    }
+    let _upd_guard = UpdGuard;
+
+    let verified_meta = {
+        let guard = verified_assets_map()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.get(&url).cloned()
+    };
+
+    let url_lower = url.to_ascii_lowercase();
+    let is_zip = verified_meta
+        .as_ref()
+        .map(|m| m.is_zip)
+        .unwrap_or_else(|| url_lower.ends_with(".zip") || filename.to_ascii_lowercase().ends_with(".zip"));
+    let expected_sha256 = verified_meta.and_then(|m| m.expected_sha256);
 
     let client = match reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(60))
+        .redirect(update_redirect_policy())
         .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
         .build()
     {
@@ -530,7 +1009,7 @@ async fn download_and_install_update(
         return err_resp(format!("Download HTTP {}", resp.status().as_u16()));
     }
 
-    if !is_allowed_update_download_url(resp.url().as_str()) {
+    if !is_allowed_update_redirect_url(resp.url().as_str()) {
         return err_resp("Redirected to disallowed update host".into());
     }
 
@@ -539,22 +1018,41 @@ async fn download_and_install_update(
         return err_resp("Update binary exceeds 512 MB safety cap".into());
     }
 
-    let mut safe_name = sanitize_filename(&filename, "WaterLite-Update.exe");
-    if !safe_name.to_ascii_lowercase().ends_with(".exe") {
+    let fallback_name = if is_zip {
+        "WaterLite-Portable-Update.zip"
+    } else {
+        "WaterLite-Update.exe"
+    };
+    let mut safe_name = sanitize_filename(&filename, fallback_name);
+    if is_zip {
+        if !safe_name.to_ascii_lowercase().ends_with(".zip") {
+            safe_name.push_str(".zip");
+        }
+    } else if !safe_name.to_ascii_lowercase().ends_with(".exe") {
         safe_name.push_str(".exe");
     }
 
-    let dir = app
-        .path()
-        .download_dir()
-        .or_else(|_| app.path().temp_dir())
-        .unwrap_or_else(|_| std::env::temp_dir());
+    // Security: NEVER launch an installer executable directly from the shared Downloads folder
+    // (prevents Windows DLL Search Order Hijacking & TOCTOU swap). Stage launched EXEs in private LOCALAPPDATA!
+    let will_launch_exe = launch && !is_zip;
+    let dir = if will_launch_exe {
+        update_staging_dir()
+    } else {
+        app.path()
+            .download_dir()
+            .or_else(|_| app.path().temp_dir())
+            .unwrap_or_else(|_| std::env::temp_dir())
+    };
 
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return err_resp(format!("Cannot prepare download folder: {e}"));
     }
 
-    let out_path = dir.join(&safe_name);
+    let out_path = if will_launch_exe {
+        dir.join(&safe_name)
+    } else {
+        unique_dest_path(&dir, &safe_name)
+    };
     let part_path = dir.join(format!("{safe_name}.part"));
     let mut file = match std::fs::File::create(&part_path) {
         Ok(f) => f,
@@ -564,7 +1062,8 @@ async fn download_and_install_update(
     let started = Instant::now();
     let mut last_emit = Instant::now();
     let mut dl_bytes: u64 = 0;
-    let mut header_buf: Vec<u8> = Vec::with_capacity(2);
+    let mut header_buf: Vec<u8> = Vec::with_capacity(4);
+    let mut hasher = Sha256::new();
 
     loop {
         if UPDATE_DL_CANCEL.load(Ordering::SeqCst) {
@@ -574,13 +1073,18 @@ async fn download_and_install_update(
         }
         match resp.chunk().await {
             Ok(Some(chunk)) => {
-                if header_buf.len() < 2 {
-                    let take = (2 - header_buf.len()).min(chunk.len());
+                if header_buf.len() < 4 {
+                    let take = (4 - header_buf.len()).min(chunk.len());
                     header_buf.extend_from_slice(&chunk[..take]);
-                    if header_buf.len() == 2 && !header_buf.starts_with(b"MZ") {
+                    if !is_zip && header_buf.len() >= 2 && !header_buf.starts_with(b"MZ") {
                         drop(file);
                         let _ = std::fs::remove_file(&part_path);
                         return err_resp("Downloaded file is not a valid Windows executable".into());
+                    }
+                    if is_zip && header_buf.len() >= 4 && !header_buf.starts_with(b"PK\x03\x04") {
+                        drop(file);
+                        let _ = std::fs::remove_file(&part_path);
+                        return err_resp("Downloaded file is not a valid Portable ZIP archive".into());
                     }
                 }
                 dl_bytes += chunk.len() as u64;
@@ -589,6 +1093,7 @@ async fn download_and_install_update(
                     let _ = std::fs::remove_file(&part_path);
                     return err_resp("Update binary exceeds 512 MB safety cap".into());
                 }
+                hasher.update(&chunk);
                 if let Err(e) = file.write_all(&chunk) {
                     drop(file);
                     let _ = std::fs::remove_file(&part_path);
@@ -625,9 +1130,31 @@ async fn download_and_install_update(
     let _ = file.flush();
     drop(file);
 
-    if (dl_bytes as usize) < MIN_UPDATE_BYTES || !header_buf.starts_with(b"MZ") {
+    if total_bytes > 0 && dl_bytes != total_bytes {
         let _ = std::fs::remove_file(&part_path);
-        return err_resp("Downloaded file is not a valid Windows executable".into());
+        return err_resp(format!(
+            "Incomplete update download ({dl_bytes} of {total_bytes} bytes)"
+        ));
+    }
+    let magic_ok = if is_zip {
+        header_buf.starts_with(b"PK\x03\x04")
+    } else {
+        header_buf.starts_with(b"MZ")
+    };
+    if (dl_bytes as usize) < MIN_UPDATE_BYTES || !magic_ok {
+        let _ = std::fs::remove_file(&part_path);
+        return err_resp(if is_zip {
+            "Downloaded file is not a valid Portable ZIP archive".into()
+        } else {
+            "Downloaded file is not a valid Windows executable".into()
+        });
+    }
+    if let Some(exp_hash) = expected_sha256 {
+        let actual_hash = hex_lower(&hasher.finalize());
+        if actual_hash != exp_hash {
+            let _ = std::fs::remove_file(&part_path);
+            return err_resp("SHA-256 checksum mismatch — download rejected for security".into());
+        }
     }
 
     let _ = std::fs::remove_file(&out_path);
@@ -648,7 +1175,7 @@ async fn download_and_install_update(
     );
 
     let path_str = out_path.to_string_lossy().to_string();
-    if launch {
+    if will_launch_exe {
         match std::process::Command::new(&out_path).spawn() {
             Ok(_) => {
                 let app_handle = app.clone();
@@ -692,19 +1219,29 @@ fn open_external_url(url: String) -> SaveFileResponse {
             error: Some("Disallowed external URL".into()),
         };
     }
+    let normalized = match Url::parse(&url) {
+        Ok(u) => u.as_str().to_string(),
+        Err(_) => {
+            return SaveFileResponse {
+                ok: false,
+                path: None,
+                error: Some("Invalid external URL".into()),
+            }
+        }
+    };
     #[cfg(target_os = "windows")]
     let spawn_res = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", &url])
+        .args(["url.dll,FileProtocolHandler", &normalized])
         .spawn();
     #[cfg(target_os = "macos")]
-    let spawn_res = std::process::Command::new("open").arg(&url).spawn();
+    let spawn_res = std::process::Command::new("open").arg(&normalized).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
-    let spawn_res = std::process::Command::new("xdg-open").arg(&url).spawn();
+    let spawn_res = std::process::Command::new("xdg-open").arg(&normalized).spawn();
 
     match spawn_res {
         Ok(_) => SaveFileResponse {
             ok: true,
-            path: Some(url),
+            path: Some(normalized),
             error: None,
         },
         Err(e) => SaveFileResponse {
@@ -881,8 +1418,10 @@ struct VisionAssetSpec {
     rel_path: &'static str,
     url: &'static str,
     min_dl_bytes: u64,
+    max_dl_bytes: u64,
     min_installed_bytes: u64,
     approx_bytes: u64,
+    expected_sha256: &'static str,
     is_llama_zip: bool,
 }
 
@@ -892,8 +1431,10 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         rel_path: "ch_PP-OCRv4_det_server_infer.onnx",
         url: "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_server_infer.onnx",
         min_dl_bytes: 50_000_000,
+        max_dl_bytes: 160_000_000,
         min_installed_bytes: 50_000_000,
         approx_bytes: 113_352_104,
+        expected_sha256: "cfa39a3f298f6d3fc71789834d15da36d11a6c59b489fc16ea4733728012f786",
         is_llama_zip: false,
     },
     VisionAssetSpec {
@@ -901,8 +1442,10 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         rel_path: "ch_PP-OCRv4_rec_server_infer.onnx",
         url: "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_rec_server_infer.onnx",
         min_dl_bytes: 40_000_000,
+        max_dl_bytes: 140_000_000,
         min_installed_bytes: 40_000_000,
         approx_bytes: 90_530_732,
+        expected_sha256: "6a2676219be9907c7fc9cf61ebaa843bf2898777def567925b78886fcd90c07a",
         is_llama_zip: false,
     },
     VisionAssetSpec {
@@ -910,8 +1453,10 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         rel_path: "llama/llama-server.exe",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-win-cpu-x64.zip",
         min_dl_bytes: 5_000_000,
+        max_dl_bytes: 80_000_000,
         min_installed_bytes: 4_096, // llama.cpp b13435 ships a 10 KB launcher stub + llama-server-impl.dll (10.5 MB)
         approx_bytes: 27_614_131,
+        expected_sha256: "370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c",
         is_llama_zip: true,
     },
     VisionAssetSpec {
@@ -919,8 +1464,10 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         rel_path: "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
         url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
         min_dl_bytes: 400_000_000,
+        max_dl_bytes: 1_100_000_000,
         min_installed_bytes: 400_000_000,
         approx_bytes: 844_757_728,
+        expected_sha256: "980c9b2f78c04e6cff93d277ada09e768394f112d75db3b4e9dea8a69f9fb904",
         is_llama_zip: false,
     },
     VisionAssetSpec {
@@ -928,8 +1475,10 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         rel_path: "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
         url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
         min_dl_bytes: 1_000_000_000,
+        max_dl_bytes: 2_600_000_000,
         min_installed_bytes: 1_000_000_000,
         approx_bytes: 1_929_901_056,
+        expected_sha256: "d02fe9b69ad8cadbbd228e387667af66612c44bed29ffc8eb1e7caf9ac486c12",
         is_llama_zip: false,
     },
 ];
@@ -1019,8 +1568,21 @@ fn inspect_vision_pack_local() -> VisionPackStatusResponse {
 }
 
 #[tauri::command]
-fn check_vision_pack_status() -> VisionPackStatusResponse {
-    inspect_vision_pack_local()
+async fn check_vision_pack_status() -> VisionPackStatusResponse {
+    tauri::async_runtime::spawn_blocking(inspect_vision_pack_local)
+        .await
+        .unwrap_or_else(|e| VisionPackStatusResponse {
+            ok: false,
+            dir: vision_pack_root().to_string_lossy().to_string(),
+            installed: false,
+            ocr_server_ready: false,
+            vlm_ready: false,
+            downloading: VISION_DL_ACTIVE.load(Ordering::SeqCst),
+            total_bytes: 0,
+            total_mb: 0.0,
+            expected_mb: 0.0,
+            error: Some(format!("Status worker failed: {e}")),
+        })
 }
 
 #[tauri::command]
@@ -1034,23 +1596,49 @@ fn cancel_vision_pack_download() -> SaveFileResponse {
 }
 
 #[tauri::command]
-fn remove_vision_pack() -> VisionPackStatusResponse {
-    if VISION_DL_ACTIVE.load(Ordering::SeqCst) {
+async fn remove_vision_pack() -> VisionPackStatusResponse {
+    if RECOVER_ACTIVE.load(Ordering::SeqCst) {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some("Stop active Qwen2.5-VL analysis before removing Vision AI Pack".into());
+        return st;
+    }
+    if VISION_DL_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
         let mut st = inspect_vision_pack_local();
         st.ok = false;
         st.error = Some("Cancel active download before removing Vision AI Pack".into());
         return st;
     }
-    let root = vision_pack_root();
-    if root.exists() {
-        if let Err(e) = std::fs::remove_dir_all(&root) {
-            let mut st = inspect_vision_pack_local();
-            st.ok = false;
-            st.error = Some(format!("Failed removing Vision AI Pack: {e}"));
-            return st;
+    struct RmGuard;
+    impl Drop for RmGuard {
+        fn drop(&mut self) {
+            VISION_DL_ACTIVE.store(false, Ordering::SeqCst);
         }
     }
-    inspect_vision_pack_local()
+    let _rm_guard = RmGuard;
+
+    tauri::async_runtime::spawn_blocking(|| {
+        let root = vision_pack_root();
+        if root.exists() {
+            if let Err(e) = std::fs::remove_dir_all(&root) {
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!("Failed removing Vision AI Pack: {e}"));
+                return st;
+            }
+        }
+        inspect_vision_pack_local()
+    })
+    .await
+    .unwrap_or_else(|e| {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some(format!("Remove worker failed: {e}"));
+        st
+    })
 }
 
 #[tauri::command]
@@ -1084,6 +1672,8 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
 
     let client = match reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(90))
+        .redirect(vision_redirect_policy())
         .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
         .build()
     {
@@ -1158,7 +1748,16 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
             return st;
         }
 
-        let file_total = resp.content_length().unwrap_or(spec.approx_bytes);
+        let expected_cl = resp.content_length();
+        if let Some(cl) = expected_cl {
+            if cl > spec.max_dl_bytes {
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!("Model file {} exceeds max safety size cap", spec.name));
+                return st;
+            }
+        }
+        let file_total = expected_cl.unwrap_or(spec.approx_bytes);
         let dl_dest = if spec.is_llama_zip {
             root.join("llama_runtime.zip.part")
         } else {
@@ -1179,6 +1778,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
         };
 
         let mut dl_bytes: u64 = 0;
+        let mut hasher = Sha256::new();
         let mut last_emit = Instant::now();
         loop {
             if VISION_DL_CANCEL.load(Ordering::SeqCst) {
@@ -1191,6 +1791,16 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
             }
             match resp.chunk().await {
                 Ok(Some(chunk)) => {
+                    dl_bytes += chunk.len() as u64;
+                    if dl_bytes > spec.max_dl_bytes {
+                        drop(file);
+                        let _ = std::fs::remove_file(&dl_dest);
+                        let mut st = inspect_vision_pack_local();
+                        st.ok = false;
+                        st.error = Some(format!("Model file {} exceeded safety size limit", spec.name));
+                        return st;
+                    }
+                    hasher.update(&chunk);
                     if let Err(e) = file.write_all(&chunk) {
                         drop(file);
                         let _ = std::fs::remove_file(&dl_dest);
@@ -1199,7 +1809,6 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                         st.error = Some(format!("Disk write error ({}): {e}", spec.name));
                         return st;
                     }
-                    dl_bytes += chunk.len() as u64;
                     if last_emit.elapsed() >= Duration::from_millis(250) {
                         last_emit = Instant::now();
                         let ov_dl = completed_before + dl_bytes.min(spec.approx_bytes);
@@ -1234,12 +1843,25 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
         let _ = file.flush();
         drop(file);
 
-        if dl_bytes < spec.min_dl_bytes {
+        if dl_bytes < spec.min_dl_bytes || expected_cl.map(|cl| cl > 0 && dl_bytes != cl).unwrap_or(false) {
             let _ = std::fs::remove_file(&dl_dest);
             let mut st = inspect_vision_pack_local();
             st.ok = false;
             st.error = Some(format!("Downloaded file {} is incomplete ({} bytes)", spec.name, dl_bytes));
             return st;
+        }
+        if !spec.expected_sha256.is_empty() {
+            let actual_hash = hex_lower(&hasher.finalize());
+            if actual_hash != spec.expected_sha256 {
+                let _ = std::fs::remove_file(&dl_dest);
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!(
+                    "SHA-256 verification failed for {} — corrupted or modified download rejected",
+                    spec.name
+                ));
+                return st;
+            }
         }
 
         if spec.is_llama_zip {
@@ -1268,7 +1890,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                     zip_path_clone.to_string_lossy().as_ref(),
                     llama_dir_clone.to_string_lossy().as_ref(),
                 ]);
-                let out = cmd.output().map_err(|e| format!("Failed extracting llama runtime: {e}"))?;
+                let out = run_cmd_managed(&mut cmd).map_err(|e| format!("Failed extracting llama runtime: {e}"))?;
                 if !out.status.success() {
                     return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
                 }
@@ -1283,12 +1905,15 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                 st.error = Some(e);
                 return st;
             }
-        } else if let Err(e) = std::fs::rename(&dl_dest, &target_path) {
-            let _ = std::fs::remove_file(&dl_dest);
-            let mut st = inspect_vision_pack_local();
-            st.ok = false;
-            st.error = Some(format!("Failed finalizing {}: {e}", spec.name));
-            return st;
+        } else {
+            let _ = std::fs::remove_file(&target_path);
+            if let Err(e) = std::fs::rename(&dl_dest, &target_path) {
+                let _ = std::fs::remove_file(&dl_dest);
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!("Failed finalizing {}: {e}", spec.name));
+                return st;
+            }
         }
 
         completed_before += spec.approx_bytes;
@@ -1312,13 +1937,23 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
 }
 
 fn ensure_embedded_u4_extracted() -> Result<std::path::PathBuf, String> {
-    let base = u4_session_root().join(format!("engine_{}", env!("CARGO_PKG_VERSION")));
+    let base_root = if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let trimmed = local_app.trim();
+        if !trimmed.is_empty() {
+            std::path::PathBuf::from(trimmed).join("WaterLite").join("engine_cache")
+        } else {
+            u4_session_root()
+        }
+    } else {
+        u4_session_root()
+    };
+    let base = base_root.join(format!("engine_{}", env!("CARGO_PKG_VERSION")));
     let pkg_dir = base.join("universal_extractor");
     std::fs::create_dir_all(&pkg_dir).map_err(|e| format!("Cannot create embedded engine dir: {e}"))?;
     for (name, content) in EMBEDDED_U4_FILES {
         let dst = pkg_dir.join(name);
-        let need_write = match std::fs::metadata(&dst) {
-            Ok(m) => m.len() != content.len() as u64,
+        let need_write = match std::fs::read(&dst) {
+            Ok(existing) => existing.as_slice() != content.as_bytes(),
             Err(_) => true,
         };
         if need_write {
@@ -1334,6 +1969,7 @@ fn find_u4_script_root() -> Result<std::path::PathBuf, String> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.to_path_buf());
+            #[cfg(debug_assertions)]
             if let Some(p1) = dir.parent() {
                 candidates.push(p1.to_path_buf());
                 if let Some(p2) = p1.parent() {
@@ -1342,14 +1978,17 @@ fn find_u4_script_root() -> Result<std::path::PathBuf, String> {
             }
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.clone());
-        if let Some(p) = cwd.parent() {
-            candidates.push(p.to_path_buf());
+    #[cfg(debug_assertions)]
+    {
+        if let Ok(cwd) = std::env::current_dir() {
+            candidates.push(cwd.clone());
+            if let Some(p) = cwd.parent() {
+                candidates.push(p.to_path_buf());
+            }
         }
-    }
-    if let Some(manifest_parent) = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
-        candidates.push(manifest_parent.to_path_buf());
+        if let Some(manifest_parent) = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
+            candidates.push(manifest_parent.to_path_buf());
+        }
     }
     for root in candidates {
         if root.join("universal_extractor").join("cli.py").is_file() {
@@ -1408,6 +2047,7 @@ fn find_bundled_u4_binary() -> Option<(std::path::PathBuf, std::path::PathBuf)> 
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             dirs.push(dir.to_path_buf());
+            #[cfg(debug_assertions)]
             if let Some(p1) = dir.parent() {
                 dirs.push(p1.to_path_buf());
                 if let Some(p2) = p1.parent() {
@@ -1416,11 +2056,14 @@ fn find_bundled_u4_binary() -> Option<(std::path::PathBuf, std::path::PathBuf)> 
             }
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        dirs.push(cwd);
+    #[cfg(debug_assertions)]
+    {
+        if let Ok(cwd) = std::env::current_dir() {
+            dirs.push(cwd);
+        }
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        dirs.push(manifest_dir);
     }
-    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    dirs.push(manifest_dir);
 
     for d in dirs {
         for rel in [
@@ -1428,6 +2071,7 @@ fn find_bundled_u4_binary() -> Option<(std::path::PathBuf, std::path::PathBuf)> 
             "resources/sidecar/universal_extractor/universal_extractor.exe",
             "universal_extractor/universal_extractor.exe",
             "universal_extractor.exe",
+            #[cfg(debug_assertions)]
             "src-tauri/sidecar/universal_extractor/universal_extractor.exe",
         ] {
             let cand = d.join(rel);
@@ -1607,6 +2251,30 @@ async fn run_universal_extract(
     };
 
     tauri::async_runtime::spawn_blocking(move || {
+        // Pre-validate size, extension & CLI flags before allocating/writing temp files
+        if bytes_b64.len() > (MAX_INPUT_EXTRACT_BYTES / 3 + 1) * 4 + 64 {
+            return err_out("Input file exceeds 200 MB safety limit".into());
+        }
+        let safe_name = sanitize_filename(&filename, "drawing.pdf");
+        let name_lower = safe_name.to_ascii_lowercase();
+        let is_pdf = name_lower.ends_with(".pdf");
+        let is_dxf = name_lower.ends_with(".dxf");
+        if !is_pdf && !is_dxf {
+            return err_out("Only .pdf and .dxf files are supported".into());
+        }
+        let dom = match domain.as_deref().unwrap_or("auto") {
+            "auto" | "water" | "sewer" => domain.unwrap_or_else(|| "auto".into()),
+            _ => "auto".into(),
+        };
+        let ocr = match ocr_mode.as_deref().unwrap_or("auto") {
+            "auto" | "on" | "off" => ocr_mode.unwrap_or_else(|| "auto".into()),
+            _ => "auto".into(),
+        };
+        let smode = match scan_mode.as_deref().unwrap_or("auto") {
+            "auto" | "off" => scan_mode.unwrap_or_else(|| "auto".into()),
+            _ => "auto".into(),
+        };
+
         let (bin, base_args, root, mode) = match resolve_u4_command() {
             Ok(v) => v,
             Err(e) => return err_out(e),
@@ -1616,21 +2284,28 @@ async fn run_universal_extract(
             Ok(_) => return err_out("Empty input file".into()),
             Err(e) => return err_out(e),
         };
+        drop(bytes_b64);
+        if raw_bytes.len() > MAX_INPUT_EXTRACT_BYTES {
+            return err_out("Input file exceeds 200 MB safety limit".into());
+        }
 
-        let safe_name = sanitize_filename(&filename, "drawing.pdf");
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis())
             .unwrap_or(0);
-        let sess_dir = u4_session_root().join(format!("s_{ts}"));
+        let seq = SESSION_SEQ.fetch_add(1, Ordering::Relaxed);
+        let sess_dir = u4_session_root().join(format!("s_{ts}_{seq}"));
         if let Err(e) = std::fs::create_dir_all(&sess_dir) {
             return err_out(format!("Failed creating temp session dir: {e}"));
         }
 
         let in_path = sess_dir.join(&safe_name);
         if let Err(e) = std::fs::write(&in_path, &raw_bytes) {
+            let _ = std::fs::remove_dir_all(&sess_dir);
             return err_out(format!("Failed writing temp input file: {e}"));
         }
+        // Release raw PDF/DXF buffer immediately before launching Python sidecar!
+        drop(raw_bytes);
 
         let wl_json_path = sess_dir.join("waterlite_extracted.json");
         let qa_html_path = sess_dir.join("visual_qa_overlay.html");
@@ -1639,11 +2314,7 @@ async fn run_universal_extract(
         let clean_dxf_path = sess_dir.join("network_clean.dxf");
         let geojson_path = sess_dir.join("network.geojson");
         let pip_img_path = sess_dir.join("pip_full.jpg");
-        let is_pdf = safe_name.to_ascii_lowercase().ends_with(".pdf");
 
-        let dom = domain.unwrap_or_else(|| "auto".into());
-        let ocr = ocr_mode.unwrap_or_else(|| "auto".into());
-        let smode = scan_mode.unwrap_or_else(|| "auto".into());
         let use_vlm = use_vision_ai.unwrap_or(false);
         let vp_dir = vision_pack_root();
         let p_idx = page_index.unwrap_or(0).to_string();
@@ -1682,10 +2353,10 @@ async fn run_universal_extract(
             cmd.args(["--pip-image", pip_img_path.to_string_lossy().as_ref()]);
         }
 
-        let out = match cmd.output() {
+        let out = match run_cmd_managed(&mut cmd) {
             Ok(o) => o,
             Err(e) => {
-                let _ = std::fs::remove_file(&in_path);
+                let _ = std::fs::remove_dir_all(&sess_dir);
                 return err_out(format!("Failed running universal_extractor: {e}"));
             }
         };
@@ -1694,7 +2365,7 @@ async fn run_universal_extract(
         }
 
         if !out.status.success() {
-            let _ = std::fs::remove_file(&in_path);
+            let _ = std::fs::remove_dir_all(&sess_dir);
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
             let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
             return err_out(if !stderr.is_empty() { stderr } else { stdout });
@@ -1703,7 +2374,10 @@ async fn run_universal_extract(
         let summary_json = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
         let wl_json = match std::fs::read_to_string(&wl_json_path) {
             Ok(s) => s,
-            Err(e) => return err_out(format!("Missing extracted JSON output: {e}")),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&sess_dir);
+                return err_out(format!("Missing extracted JSON output: {e}"));
+            }
         };
         let pip_image_data_url = if pip_img_path.is_file() {
             std::fs::read(&pip_img_path)
@@ -1771,14 +2445,24 @@ async fn render_u4_pdf_tile(
             .and_then(|e| e.to_str())
             .map(|e| e.eq_ignore_ascii_case("pdf"))
             .unwrap_or(false);
-        if !target.starts_with(&root_dir) || !is_pdf || !target.is_file() {
+        if !is_in_u4_session_subdir(&root_dir, &target) || !is_pdf || !target.is_file() {
             return err_tile("Disallowed PDF tile path".into());
+        }
+        if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
+            return err_tile("Non-finite PDF tile clip coordinates".into());
+        }
+        let cx0 = x0.max(0.0);
+        let cy0 = y0.max(0.0);
+        let cx1 = x1.max(0.0);
+        let cy1 = y1.max(0.0);
+        if (cx1 - cx0) < 0.2 || (cy1 - cy0) < 0.2 {
+            return err_tile("Clip region too small".into());
         }
         let (bin, base_args, work_root, mode) = match resolve_u4_command() {
             Ok(v) => v,
             Err(e) => return err_tile(e),
         };
-        let clip_arg = format!("{x0:.3},{y0:.3},{x1:.3},{y1:.3}");
+        let clip_flag = format!("--clip={cx0:.3},{cy0:.3},{cx1:.3},{cy1:.3}");
         let p_str = page_index.to_string();
         let w_str = width.clamp(64, 1800).to_string();
         let h_str = height.clamp(64, 1400).to_string();
@@ -1788,14 +2472,13 @@ async fn render_u4_pdf_tile(
             target.to_string_lossy().as_ref(),
             "--page",
             &p_str,
-            "--clip",
-            &clip_arg,
+            &clip_flag,
             "--width",
             &w_str,
             "--height",
             &h_str,
         ]);
-        match cmd.output() {
+        match run_cmd_managed(&mut cmd) {
             Ok(out) if out.status.success() => {
                 let s = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
                 match serde_json::from_str::<serde_json::Value>(&s) {
@@ -1839,10 +2522,9 @@ struct QwenRecoverResponse {
 
 #[tauri::command]
 fn cancel_qwen_recover() -> SaveFileResponse {
-    if let Ok(guard) = RECOVER_CANCEL_FLAG.lock() {
-        if let Some(ref p) = *guard {
-            let _ = std::fs::write(p, b"cancel");
-        }
+    let guard = RECOVER_CANCEL_FLAG.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ref p) = *guard {
+        let _ = std::fs::write(p, b"cancel");
     }
     SaveFileResponse {
         ok: true,
@@ -1865,7 +2547,21 @@ async fn run_qwen_recover_missing(
         summary_json: None,
         error: Some(msg),
     };
+    if RECOVER_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return err_rec("A Qwen2.5-VL recovery task is already running".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
+        struct ActiveGuard;
+        impl Drop for ActiveGuard {
+            fn drop(&mut self) {
+                RECOVER_ACTIVE.store(false, Ordering::SeqCst);
+            }
+        }
+        let _active_guard = ActiveGuard;
+
         let root_dir = match u4_session_root().canonicalize() {
             Ok(p) => p,
             Err(_) => return err_rec("No extraction session dir".into()),
@@ -1879,7 +2575,7 @@ async fn run_qwen_recover_missing(
             .and_then(|e| e.to_str())
             .map(|e| e.eq_ignore_ascii_case("pdf"))
             .unwrap_or(false);
-        if !target.starts_with(&root_dir) || !is_pdf || !target.is_file() {
+        if !is_in_u4_session_subdir(&root_dir, &target) || !is_pdf || !target.is_file() {
             return err_rec("Disallowed PDF path for Qwen recovery".into());
         }
         let sess_dir = match target.parent() {
@@ -1894,16 +2590,17 @@ async fn run_qwen_recover_missing(
         if let Err(e) = std::fs::write(&in_json, waterlite_json.as_bytes()) {
             return err_rec(format!("Failed writing recovery input JSON: {e}"));
         }
+        drop(waterlite_json);
 
-        if let Ok(mut g) = RECOVER_CANCEL_FLAG.lock() {
+        {
+            let mut g = RECOVER_CANCEL_FLAG.lock().unwrap_or_else(|e| e.into_inner());
             *g = Some(cancel_flag.clone());
         }
         struct FlagGuard(std::path::PathBuf);
         impl Drop for FlagGuard {
             fn drop(&mut self) {
-                if let Ok(mut g) = RECOVER_CANCEL_FLAG.lock() {
-                    *g = None;
-                }
+                let mut g = RECOVER_CANCEL_FLAG.lock().unwrap_or_else(|e| e.into_inner());
+                *g = None;
                 let _ = std::fs::remove_file(&self.0);
             }
         }
@@ -1940,6 +2637,17 @@ async fn run_qwen_recover_missing(
             Ok(c) => c,
             Err(e) => return err_rec(format!("Failed spawning Qwen recovery worker: {e}")),
         };
+        assign_child_to_kill_job(&child);
+
+        // Drain stderr concurrently on a dedicated thread to prevent Windows pipe buffer deadlocks!
+        let stderr_handle = child.stderr.take().map(|err_pipe| {
+            std::thread::spawn(move || {
+                let mut buf = String::new();
+                let mut rdr = BufReader::new(err_pipe);
+                let _ = std::io::Read::read_to_string(&mut rdr, &mut buf);
+                buf
+            })
+        });
 
         let mut last_summary = String::new();
         if let Some(stdout) = child.stdout.take() {
@@ -1959,12 +2667,15 @@ async fn run_qwen_recover_missing(
             }
         }
 
-        let status = match child.wait_with_output() {
-            Ok(o) => o,
+        let exit_status = match child.wait() {
+            Ok(s) => s,
             Err(e) => return err_rec(format!("Qwen recovery process wait failed: {e}")),
         };
-        if !status.status.success() {
-            let stderr = String::from_utf8_lossy(&status.stderr).trim().to_string();
+        let stderr_txt = stderr_handle
+            .and_then(|h| h.join().ok())
+            .unwrap_or_default();
+        if !exit_status.success() {
+            let stderr = stderr_txt.trim().to_string();
             return err_rec(if !stderr.is_empty() { stderr } else if !last_summary.is_empty() { last_summary } else { "Qwen recovery failed".into() });
         }
 
@@ -1998,10 +2709,10 @@ fn open_local_qa_report(path: String) -> SaveFileResponse {
         .and_then(|e| e.to_str())
         .map(|e| e.eq_ignore_ascii_case("html"))
         .unwrap_or(false);
-    if !target.starts_with(&root) || !is_html {
+    if !target.starts_with(&root) || !is_in_u4_session_subdir(&root, &target) || !is_html || !target.is_file() {
         return SaveFileResponse { ok: false, path: None, error: Some("Disallowed QA report path".into()) };
     }
-    let target_str = target.to_string_lossy().to_string();
+    let target_str = strip_windows_verbatim_prefix(&target);
     #[cfg(target_os = "windows")]
     let res = std::process::Command::new("rundll32")
         .args(["url.dll,FileProtocolHandler", &target_str])
@@ -2017,22 +2728,56 @@ fn open_local_qa_report(path: String) -> SaveFileResponse {
 }
 
 #[tauri::command]
-fn save_session_artifact(app: tauri::AppHandle, src_path: String, filename: String) -> SaveFileResponse {
-    let root = match u4_session_root().canonicalize() {
-        Ok(p) => p,
-        Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("No extraction session found".into()) },
-    };
-    let src = match std::path::PathBuf::from(&src_path).canonicalize() {
-        Ok(p) => p,
-        Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("Artifact file not found".into()) },
-    };
-    if !src.starts_with(&root) || !src.is_file() {
-        return SaveFileResponse { ok: false, path: None, error: Some("Disallowed artifact path".into()) };
+async fn save_session_artifact(app: tauri::AppHandle, src_path: String, filename: String) -> SaveFileResponse {
+    let safe_name = sanitize_filename(&filename, "waterlite-artifact.txt");
+    if !is_allowed_export_ext(&safe_name) {
+        return SaveFileResponse {
+            ok: false,
+            path: None,
+            error: Some("Disallowed export file extension".into()),
+        };
     }
-    match std::fs::read(&src) {
-        Ok(bytes) => save_export_file(app, filename, bytes),
-        Err(e) => SaveFileResponse { ok: false, path: None, error: Some(format!("Cannot read artifact: {e}")) },
-    }
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().desktop_dir())
+        .or_else(|_| app.path().home_dir())
+        .unwrap_or_else(|_| std::env::temp_dir());
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = match u4_session_root().canonicalize() {
+            Ok(p) => p,
+            Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("No extraction session found".into()) },
+        };
+        let src = match std::path::PathBuf::from(&src_path).canonicalize() {
+            Ok(p) => p,
+            Err(_) => return SaveFileResponse { ok: false, path: None, error: Some("Artifact file not found".into()) },
+        };
+        if !is_in_u4_session_subdir(&root, &src) || !src.is_file() {
+            return SaveFileResponse { ok: false, path: None, error: Some("Disallowed artifact path".into()) };
+        }
+        let meta = match std::fs::metadata(&src) {
+            Ok(m) => m,
+            Err(e) => return SaveFileResponse { ok: false, path: None, error: Some(format!("Cannot stat artifact: {e}")) },
+        };
+        if meta.len() > MAX_EXPORT_BYTES as u64 {
+            return SaveFileResponse { ok: false, path: None, error: Some("Artifact exceeds 256 MB safety cap".into()) };
+        }
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return SaveFileResponse { ok: false, path: None, error: Some(format!("Cannot create export dir: {e}")) };
+        }
+        let out_path = unique_dest_path(&dir, &safe_name);
+        match std::fs::copy(&src, &out_path) {
+            Ok(_) => SaveFileResponse { ok: true, path: Some(out_path.to_string_lossy().to_string()), error: None },
+            Err(e) => SaveFileResponse { ok: false, path: None, error: Some(format!("Artifact copy failed: {e}")) },
+        }
+    })
+    .await
+    .unwrap_or_else(|e| SaveFileResponse {
+        ok: false,
+        path: None,
+        error: Some(format!("Artifact save worker failed: {e}")),
+    })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2078,4 +2823,103 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running WaterLite Tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_update_url_strict_repo_scoping() {
+        assert!(is_allowed_update_download_url(
+            "https://github.com/Aurobindoji/WaterLite/releases/download/v3.7.2/WaterLite-Tauri-Setup-3.7.2.exe"
+        ));
+        assert!(is_allowed_update_download_url(
+            "https://github.com/Aurobindoji/WaterLite/releases/download/v3.7.2/WaterLite-Full-Offline-Portable-3.7.2.zip"
+        ));
+        // Arbitrary third-party GitHub repo or direct CDN URL MUST be rejected as initial URL!
+        assert!(!is_allowed_update_download_url(
+            "https://objects.githubusercontent.com/attacker-asset/evil.exe"
+        ));
+        assert!(!is_allowed_update_download_url(
+            "https://github.com/evil/repo/releases/download/v1.0/evil.exe"
+        ));
+        assert!(!is_allowed_update_download_url(
+            "http://github.com/Aurobindoji/WaterLite/releases/download/v3.7.2/setup.exe"
+        ));
+        // Redirect helper allows signed GitHub CDN over HTTPS only
+        assert!(is_allowed_update_redirect_url(
+            "https://objects.githubusercontent.com/github-production-release-asset-2e65be/abc"
+        ));
+        assert!(!is_allowed_update_redirect_url(
+            "http://objects.githubusercontent.com/github-production-release-asset-2e65be/abc"
+        ));
+        assert!(!is_allowed_update_redirect_url("https://evil.example.com/a.exe"));
+    }
+
+    #[test]
+    fn test_export_extension_and_filename_sanitization() {
+        assert!(is_allowed_export_ext("network.dxf"));
+        assert!(is_allowed_export_ext("report.xlsx"));
+        assert!(is_allowed_export_ext("QA.HTML"));
+        assert!(!is_allowed_export_ext("evil.dll"));
+        assert!(!is_allowed_export_ext("payload.exe"));
+        assert!(!is_allowed_export_ext("run.bat"));
+        assert!(!is_allowed_export_ext("shortcut.lnk"));
+        assert!(!is_allowed_export_ext("noext"));
+
+        assert_eq!(sanitize_filename("../../evil.dxf", "f.txt"), "_.._evil.dxf");
+        assert_eq!(sanitize_filename("CON.txt", "f.txt"), "_CON.txt");
+        assert_eq!(sanitize_filename("nul.dxf", "f.txt"), "_nul.dxf");
+        assert!(sanitize_filename(&format!("{}.dxf", "a".repeat(250)), "f.txt").len() <= 160);
+    }
+
+    #[test]
+    fn test_sha256_manifest_and_vision_manifest() {
+        let manifest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  WaterLite-Tauri-Setup-3.8.0.exe\n\
+                        370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c *dist/WaterLite-Full-Offline-Portable-3.8.0.zip\n\
+                        badhash ignored.exe\n";
+        let m = parse_sha256_manifest(manifest);
+        assert_eq!(
+            m.get("waterlite-tauri-setup-3.8.0.exe").map(String::as_str),
+            Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        );
+        assert_eq!(
+            m.get("waterlite-full-offline-portable-3.8.0.zip").map(String::as_str),
+            Some("370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c")
+        );
+        assert!(!m.contains_key("ignored.exe"));
+        // Every Vision Pack asset must carry a valid 64-char hex SHA-256 & max_dl_bytes > min_dl_bytes
+        for spec in VISION_PACK_MANIFEST {
+            assert_eq!(spec.expected_sha256.len(), 64);
+            assert!(spec.expected_sha256.chars().all(|c| c.is_ascii_hexdigit()));
+            assert!(spec.max_dl_bytes > spec.min_dl_bytes);
+            assert!(is_allowed_vision_url(spec.url));
+        }
+    }
+
+    #[test]
+    fn test_session_subdir_and_verbatim_strip() {
+        let root = std::path::PathBuf::from("C:/tmp/waterlite_u4");
+        assert!(is_in_u4_session_subdir(&root, &root.join("s_1234_1/qa.html")));
+        assert!(!is_in_u4_session_subdir(&root, &root.join("engine_3.7.2/universal_extractor/cli.py")));
+        assert!(!is_in_u4_session_subdir(&root, &root.join("outside.html")));
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(
+                strip_windows_verbatim_prefix(std::path::Path::new(r"\\?\C:\Temp\qa.html")),
+                r"C:\Temp\qa.html"
+            );
+            assert!(win_job::ensure_job_ready());
+        }
+    }
+
+    #[test]
+    fn test_tile_url_and_semver() {
+        assert!(is_allowed_tile_url("https://a.tile.openstreetmap.org/12/2990/1720.png"));
+        assert!(!is_allowed_tile_url("http://a.tile.openstreetmap.org/12/2990/1720.png"));
+        assert!(!is_allowed_tile_url("https://169.254.169.254/latest/meta-data/"));
+        assert!(is_newer_version("v3.8.0", "3.7.2"));
+        assert!(!is_newer_version("3.7.2", "3.7.2"));
+    }
 }

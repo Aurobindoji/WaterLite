@@ -739,7 +739,7 @@
     const st = S();
     const isHi = st.lang === 'hi';
     const Updater = root.WL && root.WL.Updater;
-    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.2.2';
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.8.0';
     const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
     const closeLabel = isHi ? 'बंद करें' : 'Close';
     const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';
@@ -804,7 +804,7 @@
 
         const pubDate = info.publishedAt ? String(info.publishedAt).slice(0, 10) : '—';
         const modeLabel = invoke
-          ? (info.isPortable ? (isHi ? 'Portable EXE' : 'Portable EXE') : (isHi ? 'Installed (Setup)' : 'Installed (Setup)'))
+          ? (info.isPortable ? (isHi ? 'Portable ZIP' : 'Portable ZIP') : (isHi ? 'Installed (Setup)' : 'Installed (Setup)'))
           : (isHi ? 'ऑफ़लाइन वेब' : 'Offline Web');
         const notesHtml = info.releaseNotes
           ? `<div style="font-size:11.5px;font-weight:700">${isHi ? 'रिलीज़ विवरण (Release Notes):' : 'Release Notes:'}</div><div class="upd-notes">${esc(info.releaseNotes)}</div>`

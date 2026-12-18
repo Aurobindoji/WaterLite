@@ -44,8 +44,14 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     Extract a topologically pure, flow-oriented Water or Gravity Sewer network from an AutoCAD/BricsCAD DXF.
     """
     t0 = time.time()
-    dxf = ezdxf.readfile(dxf_path)
+    try:
+        dxf = ezdxf.readfile(dxf_path)
+    except Exception as e:
+        raise ValueError(f"Invalid or unreadable DXF file: {e}") from e
     msp = dxf.modelspace()
+    # Read DXF $INSUNITS to normalize millimeter/centimeter/feet drawings cleanly to meters
+    insunits = int(dxf.header.get("$INSUNITS", 0) or 0)
+    unit_to_m = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0}.get(insunits, 1.0)
 
     # 1. Pure Geometric Block Classification (ZERO reliance on block names when blind_mode=True!)
     block_geom_type = {}
@@ -67,6 +73,10 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     raw_texts = []
     blocks_decoded = 0
 
+    u_s = unit_to_m
+    def _ok_xy(x, y):
+        return math.isfinite(x) and math.isfinite(y)
+
     for e in msp:
         et = e.dxftype()
         lyr = "0" if blind_mode else (e.dxf.layer or "0")
@@ -74,9 +84,10 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             bn = e.dxf.name
             gtype = block_geom_type.get(bn)
             p = e.dxf.insert
-            if gtype:
+            px, py = float(p.x) * u_s, float(p.y) * u_s
+            if gtype and _ok_xy(px, py):
                 key = (gtype, "BLIND" if blind_mode else bn)
-                inserts_by_sig[key].append({"x": float(p.x), "y": float(p.y), "rot": float(e.dxf.rotation or 0.0), "lyr": lyr, "bn": bn})
+                inserts_by_sig[key].append({"x": px, "y": py, "rot": float(e.dxf.rotation or 0.0), "lyr": lyr, "bn": bn})
                 blocks_decoded += 1
             # Also collect block ATTRIBs if any
             if hasattr(e, "attribs"):
@@ -84,39 +95,49 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                     val = (att.dxf.text or "").strip()
                     if val:
                         ap = att.dxf.insert
-                        raw_texts.append({"text": val, "x": float(ap.x), "y": float(ap.y), "ang": 0.0, "lyr": lyr, "tag": att.dxf.tag})
+                        ax, ay = float(ap.x) * u_s, float(ap.y) * u_s
+                        if _ok_xy(ax, ay):
+                            raw_texts.append({"text": val, "x": ax, "y": ay, "ang": 0.0, "lyr": lyr, "tag": att.dxf.tag})
         elif et == "CIRCLE":
             p = e.dxf.center
-            r = float(e.dxf.radius or 0.0)
-            if 0.02 <= r <= 20.0:
-                raw_circles.append({"x": float(p.x), "y": float(p.y), "r": r, "lyr": lyr})
+            cx, cy = float(p.x) * u_s, float(p.y) * u_s
+            r = float(e.dxf.radius or 0.0) * u_s
+            if _ok_xy(cx, cy) and 0.02 <= r <= 20.0:
+                raw_circles.append({"x": cx, "y": cy, "r": r, "lyr": lyr})
         elif et == "LWPOLYLINE":
-            pts = [(float(pt[0]), float(pt[1])) for pt in e.get_points("xy")]
+            pts = [(float(pt[0]) * u_s, float(pt[1]) * u_s) for pt in e.get_points("xy") if _ok_xy(float(pt[0]), float(pt[1]))]
             if len(pts) >= 2:
                 L = poly_len(pts)
                 if L >= 0.05:
                     all_polylines.append({"pts": pts, "len": L, "lyr": lyr})
         elif et == "POLYLINE":
-            pts = [(float(v.dxf.location.x), float(v.dxf.location.y)) for v in e.vertices]
+            pts = [(float(v.dxf.location.x) * u_s, float(v.dxf.location.y) * u_s) for v in e.vertices if _ok_xy(float(v.dxf.location.x), float(v.dxf.location.y))]
             if len(pts) >= 2:
                 L = poly_len(pts)
                 if L >= 0.05:
                     all_polylines.append({"pts": pts, "len": L, "lyr": lyr})
         elif et == "LINE":
-            pts = [(float(e.dxf.start.x), float(e.dxf.start.y)), (float(e.dxf.end.x), float(e.dxf.end.y))]
-            L = poly_len(pts)
-            if L >= 0.05:
-                all_polylines.append({"pts": pts, "len": L, "lyr": lyr})
+            sx, sy = float(e.dxf.start.x) * u_s, float(e.dxf.start.y) * u_s
+            ex, ey = float(e.dxf.end.x) * u_s, float(e.dxf.end.y) * u_s
+            if _ok_xy(sx, sy) and _ok_xy(ex, ey):
+                pts = [(sx, sy), (ex, ey)]
+                L = poly_len(pts)
+                if L >= 0.05:
+                    all_polylines.append({"pts": pts, "len": L, "lyr": lyr})
         elif et == "TEXT":
             txt = (e.dxf.text or "").strip()
             if txt:
                 p = e.dxf.insert
-                raw_texts.append({"text": txt, "x": float(p.x), "y": float(p.y), "ang": math.radians(float(e.dxf.rotation or 0.0)), "lyr": lyr})
+                tx, ty = float(p.x) * u_s, float(p.y) * u_s
+                if _ok_xy(tx, ty):
+                    raw_texts.append({"text": txt, "x": tx, "y": ty, "ang": math.radians(float(e.dxf.rotation or 0.0)), "lyr": lyr})
         elif et == "MTEXT":
             txt = _clean_mtext(e.plain_text() if hasattr(e, "plain_text") else e.text)
             if txt:
                 p = e.dxf.insert
-                raw_texts.append({"text": txt, "x": float(p.x), "y": float(p.y), "ang": math.radians(float(getattr(e.dxf, "rotation", 0.0) or 0.0)), "lyr": lyr})
+                tx, ty = float(p.x) * u_s, float(p.y) * u_s
+                if _ok_xy(tx, ty):
+                    raw_texts.append({"text": txt, "x": tx, "y": ty, "ang": math.radians(float(getattr(e.dxf, "rotation", 0.0) or 0.0)), "lyr": lyr})
 
     # 2. Auto-detect Domain (Sewer vs Water) & Parse Text Tokens
     mh_hits = sum(1 for t in raw_texts if re.match(r"^MH[-_]?\d+$", t["text"], re.I))
@@ -152,7 +173,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         elif re.match(r"^(?:P|CO|FM|RM)[-_]\d+$", txt, re.I):
             p_toks.append({"val": txt, "x": x, "y": y, "ang": ang})
         elif re.match(r"^([\d,]+)\s*1/S$", txt, re.I):
-            v = float(re.sub(r"[^0-9.]", "", txt.split("1/S")[0]))
+            lhs = re.split(r"1/s", txt, flags=re.I)[0]
+            v = float(re.sub(r"[^0-9.]", "", lhs))
             slope_toks.append({"val": v, "str": f"1:{int(round(v))}", "x": x, "y": y, "ang": ang})
         elif re.match(r"^1\s*[:/]\s*([\d,]+)$", txt, re.I):
             v = float(re.sub(r"[^0-9.]", "", re.split(r"[:/]", txt)[1]))

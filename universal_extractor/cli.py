@@ -210,61 +210,102 @@ def cmd_render_tile(args):
     import pymupdf
 
     doc = pymupdf.open(args.input)
-    pidx = args.page if 0 <= args.page < len(doc) else 0
-    page = doc[pidx]
-    rect = page.rect
-    parts = [float(v) for v in args.clip.split(",")]
-    if len(parts) != 4:
-        doc.close()
-        print(json.dumps({"ok": False, "error": "clip must be x0,y0,x1,y1"}))
-        return 0
-    x0 = max(float(rect.x0), min(float(rect.x1), parts[0]))
-    y0 = max(float(rect.y0), min(float(rect.y1), parts[1]))
-    x1 = max(float(rect.x0), min(float(rect.x1), parts[2]))
-    y1 = max(float(rect.y0), min(float(rect.y1), parts[3]))
-    if (x1 - x0) < 0.2 or (y1 - y0) < 0.2:
-        doc.close()
-        print(json.dumps({"ok": False, "error": "clip region too small"}))
-        return 0
+    try:
+        if doc.is_encrypted or len(doc) == 0:
+            print(json.dumps({"ok": False, "error": "PDF is encrypted or has 0 pages"}))
+            return 1
+        pidx = args.page if 0 <= args.page < len(doc) else 0
+        page = doc[pidx]
+        rect = page.rect
+        parts = [float(v) for v in args.clip.split(",")]
+        if len(parts) != 4 or not all(v == v for v in parts):
+            print(json.dumps({"ok": False, "error": "clip must be 4 finite floats x0,y0,x1,y1"}))
+            return 1
+        x0 = max(float(rect.x0), min(float(rect.x1), parts[0]))
+        y0 = max(float(rect.y0), min(float(rect.y1), parts[1]))
+        x1 = max(float(rect.x0), min(float(rect.x1), parts[2]))
+        y1 = max(float(rect.y0), min(float(rect.y1), parts[3]))
+        if (x1 - x0) < 0.2 or (y1 - y0) < 0.2:
+            print(json.dumps({"ok": False, "error": "clip region too small"}))
+            return 1
 
-    clip = pymupdf.Rect(x0, y0, x1, y1)
-    out_w = max(64, min(1800, int(args.width)))
-    out_h = max(64, min(1400, int(args.height)))
-    scale = min(out_w / clip.width, out_h / clip.height, 24.0)
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
-    jpg = pix.tobytes("jpeg", jpg_quality=90)
-    doc.close()
-    print(json.dumps({
-        "ok": True,
-        "clip": [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)],
-        "width": pix.width,
-        "height": pix.height,
-        "dataUrl": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii"),
-    }))
-    return 0
+        clip = pymupdf.Rect(x0, y0, x1, y1)
+        out_w = max(64, min(1800, int(args.width)))
+        out_h = max(64, min(1400, int(args.height)))
+        scale = min(out_w / clip.width, out_h / clip.height, 24.0)
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+        jpg = pix.tobytes("jpeg", jpg_quality=90)
+        print(json.dumps({
+            "ok": True,
+            "clip": [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)],
+            "width": pix.width,
+            "height": pix.height,
+            "dataUrl": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii"),
+        }))
+        return 0
+    finally:
+        doc.close()
 
 
 def cmd_extract_zip(args):
-    """Safely extract runtime .exe/.dll binaries from a downloaded llama.cpp ZIP into destination dir."""
+    """Safely extract runtime .exe/.dll binaries from a downloaded llama.cpp ZIP with Zip-Bomb/Slip/ADS/Symlink guards."""
+    import stat
     import zipfile
 
+    MAX_FILES = 120
+    MAX_ENTRY_BYTES = 120 * 1024 * 1024
+    MAX_TOTAL_BYTES = 300 * 1024 * 1024
+
     src = os.path.abspath(args.zip_path)
-    dst = os.path.abspath(args.dest_dir)
+    dst = os.path.realpath(os.path.abspath(args.dest_dir))
     os.makedirs(dst, exist_ok=True)
     extracted = []
+    seen_names = set()
+    total_written = 0
+
     with zipfile.ZipFile(src, "r") as zf:
         for info in zf.infolist():
             if info.is_dir():
                 continue
-            base = os.path.basename(info.filename)
-            if not base or ".." in info.filename:
-                continue
+            # Reject ZIP symlink entries (POSIX mode 0o120000)
+            if stat.S_ISLNK((info.external_attr >> 16) & 0o170000):
+                raise ValueError(f"Refusing symlink entry in archive: {info.filename}")
+            if ".." in info.filename or "\x00" in info.filename:
+                raise ValueError(f"Unsafe archive entry path: {info.filename}")
+            norm_name = info.filename.replace("\\", "/")
+            base = os.path.basename(norm_name)
+            # Reject Windows ADS (':'), hidden/control chars, or unsafe names
+            if not base or ":" in base or any(ord(ch) < 32 for ch in base):
+                raise ValueError(f"Unsafe archive filename: {info.filename}")
             low = base.lower()
             if not (low.endswith(".exe") or low.endswith(".dll")):
                 continue
+            if low in seen_names:
+                raise ValueError(f"Duplicate binary basename in archive: {base}")
+            if len(extracted) >= MAX_FILES:
+                raise ValueError("Archive exceeds maximum binary file count limit")
+            if info.file_size > MAX_ENTRY_BYTES:
+                raise ValueError(f"Archive entry exceeds 120 MB safety limit: {base}")
+
             target = os.path.join(dst, base)
+            if os.path.islink(target):
+                raise ValueError(f"Refusing overwrite of symlink target: {base}")
+            real_target = os.path.realpath(target)
+            if os.path.commonpath([dst, real_target]) != dst:
+                raise ValueError(f"Target path escapes destination directory: {base}")
+
+            entry_written = 0
             with zf.open(info, "r") as rf, open(target, "wb") as wf:
-                wf.write(rf.read())
+                while True:
+                    chunk = rf.read(65536)
+                    if not chunk:
+                        break
+                    entry_written += len(chunk)
+                    total_written += len(chunk)
+                    if entry_written > MAX_ENTRY_BYTES or total_written > MAX_TOTAL_BYTES:
+                        raise ValueError("Archive decompression exceeded safety byte cap (possible zip bomb)")
+                    wf.write(chunk)
+            seen_names.add(low)
             extracted.append(base)
     print(json.dumps({"ok": True, "count": len(extracted), "files": extracted}))
     return 0

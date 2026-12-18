@@ -411,9 +411,119 @@ def test_case_g_qwen_balanced_recovery_batching():
     print("  [PASS] Adv Case G (Qwen Balanced GL+Dia Interleaving & _qwenChecked Deduplication): OK")
 
 
+def test_case_h_security_and_functional_hardening(tmp_dir):
+    """Case H: Security & functional regressions (QA HTML XSS, Zip Slip/ADS/Bomb, DXF 1/s slope, encrypted/0-page PDF)."""
+    import zipfile
+    import pymupdf
+    import ezdxf
+    from universal_extractor.exporters import export_qa_html, export_nodes_csv, export_epanet_inp
+    from universal_extractor.cli import cmd_extract_zip
+    from universal_extractor.dxf_extractor import extract_dxf_network
+    from universal_extractor.pdf_extractor import extract_pdf_network
+
+    # 1. QA HTML XSS breakout & CSV/INP formula/newline injection protection
+    hostile_canonical = {
+        "sourceFile": 'evil"</script><img src=x onerror=alert(1)>\n[PIPES]',
+        "domain": "water",
+        "elapsedSec": 0.5,
+        "smartDefaultGl": 80.0,
+        "defaultDia": 110,
+        "nodes": [
+            {"id": "N1", "type": "tank", "label": "=CMD|'/C calc'!A0</script><svg onload=alert(1)>", "x": 0.0, "y": 0.0, "gl": 80.0, "il": None, "depth": None, "degree": 1, "component": 1, "zone": "+SUM(A1)", "gl_source": "text"},
+            {"id": "N2", "type": "junction", "label": "J-2", "x": 50.0, "y": 0.0, "gl": 79.5, "il": None, "depth": None, "degree": 1, "component": 1, "zone": "", "gl_source": "text"},
+        ],
+        "links": [
+            {"id": "P1", "u": 0, "v": 1, "label": "P-1", "length_m": 50.0, "geom_len_m": 50.0, "text_len_m": 50.0, "dia_mm": 110, "material": "HDPE", "slope_str": "", "flow_oriented": True, "pts": [(0.0, 0.0), (50.0, 0.0)], "component": 1, "zone": ""},
+        ],
+        "certification": {
+            "grade": "CERTIFIED A+",
+            "overallScore": 99.0,
+            "summary": {"nodes": 2, "links": 1, "totalGeomKm": 0.05, "directGlPct": 100.0, "components": 1, "lenWithin15Pct": 100.0},
+            "gates": [{"id": "G1", "name": "Topo", "passed": True, "score": 100.0, "detail": "<script>alert(2)</script>"}],
+            "anomalies": [{"gate": "G2", "label": "<img src=x>", "message": "<b>bad</b>", "x": 0, "y": 0}],
+            "anomalyCount": 1,
+        },
+        "metrics": {},
+    }
+    qa_out = os.path.join(tmp_dir, "qa_xss_test.html")
+    export_qa_html(hostile_canonical, qa_out)
+    qa_txt = open(qa_out, "r", encoding="utf-8").read()
+    assert "Content-Security-Policy" in qa_txt, "QA HTML must include CSP meta tag"
+    assert "</script><img" not in qa_txt and "</script><svg" not in qa_txt, "QA HTML must escape </script> inside JSON & HTML"
+    assert "function esc(v)" in qa_txt and "esc(g.detail)" in qa_txt and "esc(a.message)" in qa_txt, "QA HTML must escape dynamic DOM sinks"
+
+    csv_txt = export_nodes_csv(hostile_canonical)
+    assert "'=CMD" in csv_txt and "'+SUM(A1)" in csv_txt, f"CSV export must neutralize formula cells: {csv_txt}"
+    inp_txt = export_epanet_inp(hostile_canonical)
+    assert "\n[PIPES]\n; Grade" not in inp_txt, "EPANET [TITLE] must strip newlines to block section injection"
+
+    # 2. cmd_extract_zip rejects traversal, NTFS ADS (':'), and duplicate basenames
+    class _Args:
+        def __init__(self, zp, dst):
+            self.zip_path = zp
+            self.dest_dir = dst
+
+    bad_ads_zip = os.path.join(tmp_dir, "bad_ads.zip")
+    with zipfile.ZipFile(bad_ads_zip, "w") as zf:
+        zf.writestr("evil:ads.dll", b"MZ" + b"\x00" * 32)
+    ads_blocked = False
+    try:
+        cmd_extract_zip(_Args(bad_ads_zip, os.path.join(tmp_dir, "out_ads")))
+    except ValueError:
+        ads_blocked = True
+    assert ads_blocked, "cmd_extract_zip must reject NTFS ADS ':' filenames"
+
+    bad_dup_zip = os.path.join(tmp_dir, "bad_dup.zip")
+    with zipfile.ZipFile(bad_dup_zip, "w") as zf:
+        zf.writestr("a/llama.dll", b"one")
+        zf.writestr("b/llama.dll", b"two")
+    dup_blocked = False
+    try:
+        cmd_extract_zip(_Args(bad_dup_zip, os.path.join(tmp_dir, "out_dup")))
+    except ValueError:
+        dup_blocked = True
+    assert dup_blocked, "cmd_extract_zip must reject duplicate basenames"
+
+    # 3. DXF lowercase "1/s" slope parsing & $INSUNITS=4 (mm -> m)
+    dxf_path = os.path.join(tmp_dir, "slope_mm.dxf")
+    d = ezdxf.new("R2010")
+    d.header["$INSUNITS"] = 4  # millimeters!
+    msp = d.modelspace()
+    for i in range(6):
+        x_mm = i * 50000
+        msp.add_circle((x_mm, 0), radius=500)  # 0.5 m radius
+        msp.add_text(f"MH-{i + 1}", dxfattribs={"insert": (x_mm, 2000)})
+        msp.add_text(f"GL {82.0 - i * 0.25:.2f}", dxfattribs={"insert": (x_mm, -2000)})
+        if i < 5:
+            msp.add_line((x_mm, 0), (x_mm + 50000, 0))
+            msp.add_text(f"P-{i + 1}", dxfattribs={"insert": (x_mm + 25000, 2000)})
+            msp.add_text("200 1/s", dxfattribs={"insert": (x_mm + 25000, 1000)})
+            msp.add_text("250 mm", dxfattribs={"insert": (x_mm + 25000, -1000)})
+    d.saveas(dxf_path)
+    dxf_res = extract_dxf_network(dxf_path)
+    assert len(dxf_res["links"]) == 5, f"MM DXF should yield 5 links, got {len(dxf_res['links'])}"
+    assert abs(dxf_res["links"][0]["geom_len_m"] - 50.0) < 1.0, f"$INSUNITS=4 mm scaling failed: {dxf_res['links'][0]}"
+    assert all(l.get("slope_str") == "1:200" for l in dxf_res["links"]), f"Lowercase '200 1/s' corrupted: {dxf_res['links']}"
+
+    # 4. Encrypted PDF raises clean ValueError (not silent crash)
+    enc_pdf = os.path.join(tmp_dir, "enc.pdf")
+    dp = pymupdf.open()
+    dp.new_page(width=200, height=200)
+    dp.save(enc_pdf, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret", owner_pw="owner")
+    dp.close()
+    enc_blocked = False
+    try:
+        extract_pdf_network(enc_pdf, ocr_mode="off")
+    except ValueError as ve:
+        enc_blocked = "encrypted" in str(ve).lower()
+    assert enc_blocked, "Encrypted PDF must raise clean ValueError"
+
+    print("  [PASS] Adv Case H (QA HTML XSS/CSP, CSV/INP Injection, ZIP ADS/Dup Guards, DXF mm+$INSUNITS+1/s Slope, Encrypted PDF): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 7-CASE ADVERSARIAL VECTOR & SCANNED-PDF SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 8-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -423,8 +533,9 @@ def run_all():
         test_case_e_scanned_raster_detection(tmp)
         test_case_f_scanned_color_and_bw_tracing(tmp)
         test_case_g_qwen_balanced_recovery_batching()
+        test_case_h_security_and_functional_hardening(tmp)
     print("=" * 96)
-    print("ALL 7/7 ADVERSARIAL VECTOR & SCANNED-PDF CASES PASSED!")
+    print("ALL 8/8 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

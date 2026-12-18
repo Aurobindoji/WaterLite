@@ -95,12 +95,15 @@ def tiled_page_ocr(page, dpi=220, tile_pt=450.0, overlap_pt=40.0):
     scale = dpi / 72.0
     spans = []
     seen = set()
+    max_tiles = 64
+    tiles_run = 0
 
     y = rect.y0
-    while y < rect.y1:
+    while y < rect.y1 and tiles_run < max_tiles:
         y_end = min(y + tile_pt, rect.y1)
         x = rect.x0
-        while x < rect.x1:
+        while x < rect.x1 and tiles_run < max_tiles:
+            tiles_run += 1
             x_end = min(x + tile_pt, rect.x1)
             clip = pymupdf.Rect(x, y, x_end, y_end)
             pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)

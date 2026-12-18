@@ -423,9 +423,12 @@
     const hglSts = prof.stations.filter((s) => s.hgl != null);
     const hglPts = hglSts.length >= 2 ? hglSts.map((s) => `${sx(s.chainage).toFixed(1)},${sy(s.hgl).toFixed(1)}`).join(' ') : '';
 
+    const escSvg = (v) => String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     const verticals = prof.stations.map((s) => `
       <line x1="${sx(s.chainage).toFixed(1)}" y1="${sy(s.gl).toFixed(1)}" x2="${sx(s.chainage).toFixed(1)}" y2="${(pT + plotH).toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="2,2"/>
-      <text x="${sx(s.chainage).toFixed(1)}" y="${H - 24}" text-anchor="middle" font-size="8.5" fill="#0f172a">${s.label}</text>
+      <text x="${sx(s.chainage).toFixed(1)}" y="${H - 24}" text-anchor="middle" font-size="8.5" fill="#0f172a">${escSvg(s.label)}</text>
       <text x="${sx(s.chainage).toFixed(1)}" y="${H - 11}" text-anchor="middle" font-size="8" fill="#64748b">${Math.round(s.chainage)}m</text>
     `).join('');
 

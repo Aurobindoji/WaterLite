@@ -95,29 +95,39 @@ def _zhang_suen_thin(binary, max_iters=36):
 
 
 def _rdp_simplify(pts, eps):
-    if len(pts) <= 2:
+    """Iterative Ramer-Douglas-Peucker simplification (prevents RecursionError on long contours)."""
+    n = len(pts)
+    if n <= 2:
         return pts
-    x0, y0 = pts[0]
-    x1, y1 = pts[-1]
-    dx, dy = x1 - x0, y1 - y0
-    seg_l2 = dx * dx + dy * dy
-    max_d = -1.0
-    idx = 0
-    for i in range(1, len(pts) - 1):
-        px, py = pts[i]
-        if seg_l2 < 1e-9:
-            d = math.hypot(px - x0, py - y0)
-        else:
-            t = max(0.0, min(1.0, ((px - x0) * dx + (py - y0) * dy) / seg_l2))
-            d = math.hypot(px - (x0 + t * dx), py - (y0 + t * dy))
-        if d > max_d:
-            max_d = d
-            idx = i
-    if max_d > eps:
-        left = _rdp_simplify(pts[: idx + 1], eps)
-        right = _rdp_simplify(pts[idx:], eps)
-        return left[:-1] + right
-    return [pts[0], pts[-1]]
+    keep = [False] * n
+    keep[0] = True
+    keep[n - 1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        s_idx, e_idx = stack.pop()
+        if e_idx <= s_idx + 1:
+            continue
+        x0, y0 = pts[s_idx]
+        x1, y1 = pts[e_idx]
+        dx, dy = x1 - x0, y1 - y0
+        seg_l2 = dx * dx + dy * dy
+        max_d = -1.0
+        far_i = -1
+        for i in range(s_idx + 1, e_idx):
+            px, py = pts[i]
+            if seg_l2 < 1e-9:
+                d = math.hypot(px - x0, py - y0)
+            else:
+                t = max(0.0, min(1.0, ((px - x0) * dx + (py - y0) * dy) / seg_l2))
+                d = math.hypot(px - (x0 + t * dx), py - (y0 + t * dy))
+            if d > max_d:
+                max_d = d
+                far_i = i
+        if max_d > eps and far_i > s_idx:
+            keep[far_i] = True
+            stack.append((s_idx, far_i))
+            stack.append((far_i, e_idx))
+    return [pts[i] for i in range(n) if keep[i]]
 
 
 def _normalize_illumination(rgb):
@@ -627,26 +637,38 @@ def _get_ocr_engine_for_scan(pack_info, prefer_server=False):
 
 
 def _run_ocr_on_pil(engine, pil_img):
-    """Run RapidOCR on a PIL image and return list of (text, score, box_h_px, cx, cy)."""
+    """Run RapidOCR (v1 tuple or v2+ result object) on a PIL image and return (text, score, box_h_px, cx, cy)."""
     if engine is None:
         return []
     arr = np.asarray(pil_img.convert("RGB"))
     try:
-        res, _ = engine(arr)
+        raw = engine(arr)
     except Exception:
         return []
     out = []
-    if not res:
+    if not raw:
         return out
-    for item in res:
-        box, txt, score = item[0], str(item[1]).strip(), float(item[2])
-        if not txt or score < 0.35:
-            continue
-        xs = [float(pt[0]) for pt in box]
-        ys = [float(pt[1]) for pt in box]
-        bh = max(ys) - min(ys)
-        bw = max(xs) - min(xs)
-        out.append((txt, score, min(bh, bw), 0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys))))
+    # Support both RapidOCR v1 `(res_list, elapse)` and v2+ `RapidOCROutput(boxes, txts, scores)`
+    if isinstance(raw, tuple):
+        res = raw[0] or []
+        for item in res:
+            box, txt, score = item[0], str(item[1]).strip(), float(item[2])
+            if not txt or score < 0.35:
+                continue
+            xs = [float(pt[0]) for pt in box]
+            ys = [float(pt[1]) for pt in box]
+            out.append((txt, score, min(max(ys) - min(ys), max(xs) - min(xs)), 0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys))))
+    elif hasattr(raw, "txts") and raw.txts is not None:
+        boxes = getattr(raw, "boxes", None) or []
+        scores = getattr(raw, "scores", None) or []
+        for box, txt, score in zip(boxes, raw.txts, scores):
+            t = str(txt).strip()
+            sc = float(score)
+            if not t or sc < 0.35:
+                continue
+            xs = [float(pt[0]) for pt in box]
+            ys = [float(pt[1]) for pt in box]
+            out.append((t, sc, min(max(ys) - min(ys), max(xs) - min(xs)), 0.5 * (min(xs) + max(xs)), 0.5 * (min(ys) + max(ys))))
     return out
 
 
@@ -792,6 +814,12 @@ def extract_scanned_pdf_network(
     """
     t0 = time.time()
     doc = pymupdf.open(pdf_path)
+    if doc.is_encrypted:
+        doc.close()
+        raise ValueError("PDF is password-protected / encrypted and cannot be extracted.")
+    if len(doc) == 0:
+        doc.close()
+        raise ValueError("PDF contains 0 pages.")
     if page_index < 0 or page_index >= len(doc):
         page_index = 0
     page = doc[page_index]
@@ -876,7 +904,9 @@ def extract_scanned_pdf_network(
                             upside_down = True
                             vlm_flipped_crops = True
                 if t_res:
-                    vlm_title = t_res.get("title")
+                    raw_t = t_res.get("title")
+                    if isinstance(raw_t, str):
+                        vlm_title = re.sub(r"[<>\"'\r\n\t]+", " ", raw_t).strip()[:160] or None
                     if isinstance(t_res.get("scale_denom"), (int, float)) and 100 <= int(t_res["scale_denom"]) <= 25000:
                         scale_denom = int(t_res["scale_denom"])
                     if domain_override not in ("water", "sewer") and t_res.get("domain") in ("water", "sewer"):
@@ -887,8 +917,9 @@ def extract_scanned_pdf_network(
                         for ck, dv in t_res["color_legend"].items():
                             try:
                                 d_int = int(dv)
-                                if 50 <= d_int <= 2000:
-                                    color_legend_dia[str(ck).strip().lower()] = d_int
+                                clean_ck = re.sub(r"[^a-z0-9_\- ]", "", str(ck).strip().lower())[:20]
+                                if clean_ck and 50 <= d_int <= 2000:
+                                    color_legend_dia[clean_ck] = d_int
                             except Exception:
                                 pass
 
@@ -900,7 +931,9 @@ def extract_scanned_pdf_network(
                         continue
                     for oht_name in (c_res.get("oht_tanks") or []):
                         if oht_name:
-                            vlm_extra_ohts.append((str(oht_name), 0.5 * (rect.x0 + rect.x1), 0.5 * (rect.y0 + rect.y1)))
+                            clean_oht = re.sub(r"[^A-Za-z0-9._/\-\s]", "", str(oht_name)).strip()[:18]
+                            if clean_oht:
+                                vlm_extra_ohts.append((clean_oht, 0.5 * (rect.x0 + rect.x1), 0.5 * (rect.y0 + rect.y1)))
                     for j_obj in (c_res.get("junctions") or []):
                         if isinstance(j_obj, dict) and j_obj.get("gl") is not None:
                             try:
@@ -1016,8 +1049,8 @@ def extract_scanned_pdf_network(
     recommend_pack = (not pack_info["installed"]) and (readable_cnt < 25 or not scale_denom or not use_color_mode or upside_down)
 
     if pack_info["installed"] and vlm_used:
-        reason_hi = f"Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server) सक्रिय रूप से चला — {len(nodes):,} नोड्स, {len(edges):,} पाइप ({total_km} km), स्केल={'1:' + str(scale_denom) if scale_denom else 'अनुमानित'}।"
-        reason_en = f"Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server) ran locally — {len(nodes):,} nodes, {len(edges):,} pipes ({total_km} km), scale={'1:' + str(scale_denom) if scale_denom else 'estimated'}."
+        reason_hi = f"Qwen2.5-VL-3B स्थानीय Vision AI सक्रिय रूप से चला — {len(nodes):,} नोड्स, {len(edges):,} पाइप ({total_km} km), स्केल={'1:' + str(scale_denom) if scale_denom else 'अनुमानित'}।"
+        reason_en = f"Local Qwen2.5-VL-3B Vision AI ran locally — {len(nodes):,} nodes, {len(edges):,} pipes ({total_km} km), scale={'1:' + str(scale_denom) if scale_denom else 'estimated'}."
     elif pack_info["installed"] and not vlm_used:
         reason_hi = "आपका Heavy Vision AI Pack ऑफ़लाइन तैयार है — धुंधले टेक्स्ट, स्केल, लेजेंड रंग→डाया मैपिंग व OHT पहचान के लिए नीचे 'Qwen2.5-VL Vision AI से पुनः निकालें' दबाएँ।"
         reason_en = "Your Heavy Vision AI Pack is installed offline — click 'Re-Extract with Qwen2.5-VL Vision AI' below for scale, legend color-to-diameter mapping, OHTs & degraded text."

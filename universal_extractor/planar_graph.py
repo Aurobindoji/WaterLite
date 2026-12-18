@@ -114,24 +114,25 @@ def inspect_scanned_raster_pdf(doc, page, raw_drawings_count, raw_spans_count):
     if not imgs:
         return None
 
-    # Inspect largest embedded image on page
-    best_im = None
+    # Inspect largest embedded image using zero-decompression PDF image metadata tuple (im[2]=width, im[3]=height)
+    best_w, best_h, best_cs = 0, 0, 3
     best_px = 0
-    for im in imgs[:6]:
+    for im in imgs[:12]:
         try:
-            info = doc.extract_image(im[0])
-            px = int(info.get("width", 0)) * int(info.get("height", 0))
+            iw_m = int(im[2]) if len(im) > 3 else 0
+            ih_m = int(im[3]) if len(im) > 3 else 0
+            px = iw_m * ih_m
             if px > best_px:
                 best_px = px
-                best_im = info
+                best_w, best_h = iw_m, ih_m
+                best_cs = 3 if (len(im) > 5 and str(im[5] or "").lower() not in ("devicegray", "calgray", "indexed")) else 1
         except Exception:
             continue
 
-    if best_im is None or best_px < 100_000:
+    if best_px < 100_000 or best_w <= 0 or best_h <= 0:
         return None
 
-    iw = int(best_im["width"])
-    ih = int(best_im["height"])
+    iw, ih = best_w, best_h
     dpi_x = round(iw / max(page.rect.width / 72.0, 0.1), 1)
     dpi_y = round(ih / max(page.rect.height / 72.0, 0.1), 1)
 
@@ -148,7 +149,7 @@ def inspect_scanned_raster_pdf(doc, page, raw_drawings_count, raw_spans_count):
         colored_ink_pct = round(100.0 * float(np.sum((sat > 30) & ink)) / ink_cnt, 1)
         is_color = colored_ink_pct >= 5.0
     except Exception:
-        is_color = int(best_im.get("colorspace", 1)) >= 3
+        is_color = best_cs >= 3
 
     return {
         "isScannedRaster": True,
@@ -649,7 +650,7 @@ def extract_unified_stroked_graph(
             pts = pl["pts"]
             for a, b in zip(pts, pts[1:]):
                 sl = math.hypot(b[0] - a[0], b[1] - a[1])
-                n_st = max(2, int(math.ceil(sl / 2.5)) + 1)
+                n_st = min(512, max(2, int(math.ceil(sl / 2.5)) + 1))
                 for k in range(n_st):
                     t = k / (n_st - 1)
                     sp_pts.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
@@ -719,7 +720,7 @@ def extract_unified_stroked_graph(
             pts = stroked_polylines[pi]["pts"]
             for a, b in zip(pts, pts[1:]):
                 sl = math.hypot(b[0] - a[0], b[1] - a[1])
-                n_st = max(2, int(math.ceil(sl / 1.5)) + 1)
+                n_st = min(512, max(2, int(math.ceil(sl / 1.5)) + 1))
                 for k in range(n_st):
                     t = k / (n_st - 1)
                     g_pts.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))

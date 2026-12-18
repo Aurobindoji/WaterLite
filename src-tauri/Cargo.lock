@@ -3952,11 +3952,12 @@ dependencies = [
 
 [[package]]
 name = "waterlite"
-version = "3.7.2"
+version = "3.8.0"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "url",

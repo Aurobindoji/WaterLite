@@ -115,6 +115,12 @@ def extract_pdf_network(
     """
     t0 = time.time()
     doc = pymupdf.open(pdf_path)
+    if doc.is_encrypted:
+        doc.close()
+        raise ValueError("PDF is password-protected / encrypted and cannot be extracted.")
+    if len(doc) == 0:
+        doc.close()
+        raise ValueError("PDF contains 0 pages.")
     if page_index < 0 or page_index >= len(doc):
         page_index = 0
     page = doc[page_index]

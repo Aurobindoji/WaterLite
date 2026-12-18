@@ -313,7 +313,7 @@
   function solveNetwork(network, options = {}) {
     const nodes = network.nodes || [];
     const links = network.links || [];
-    const formula = (network.settings && network.settings.formula) || 'HW';
+    const formula = (network.settings && network.settings.formula) || network.formula || 'HW';
     const demandMult = options.demandMultiplier !== undefined ? options.demandMultiplier : 1.0;
     const tankLevelsOverride = options.tankLevels || null;
     const warnings = [];
@@ -671,6 +671,15 @@
       if (!statusChanged) break;
     }
 
+    if (!finalSolve) {
+      return {
+        ok: false,
+        errors: ['Hydraulic solver could not converge to a non-singular network state. Check valves and source connectivity.'],
+        warnings,
+        nodeResults: {},
+        linkResults: {}
+      };
+    }
     const { reachable, solvableLinks, Q, H, unknownIndex, converged, iterations, maxBalanceErr } = finalSolve;
 
     const disconnectedNodes = nodes.filter((n) => !reachable.has(n.id));

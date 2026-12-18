@@ -33,7 +33,10 @@
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(key, JSON.stringify(val));
       }
-    } catch (_) {}
+      return { ok: true, error: null };
+    } catch (e) {
+      return { ok: false, error: (e && e.name === 'QuotaExceededError') ? 'quota_exceeded' : String((e && e.message) || e) };
+    }
   }
 
   function createEventBus() {
@@ -332,7 +335,7 @@
     store.pendingFrom = null;
   }
 
-  function resetAnalysisState() {
+  function resetAnalysisState(opts = {}) {
     store.results = null;
     store.zoning = null;
     store.sewerSelectedOpt = null;
@@ -345,13 +348,24 @@
     store.problems = [];
     store.activePin = null;
     store.georefAlign = null;
+    // Prevent cross-project / Water<->Sewer Undo & Underlay state leaks!
+    if (opts.clearHistory !== false) {
+      store.history = [];
+      store.future = [];
+    }
+    if (opts.clearUnderlay) {
+      store.underlay = null;
+    }
     if (store.display) store.display.showNetwork = true;
     clearSelection();
+    bus.emit('analysis:reset', opts);
   }
 
   function undo() {
     if (!store.history.length) return false;
+    const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
     store.future.push(JSON.stringify(store.network));
+    while (store.future.length > maxHist) store.future.shift();
     store.network = JSON.parse(store.history.pop());
     store.results = null;
     clearSelection();
@@ -361,7 +375,9 @@
 
   function redo() {
     if (!store.future.length) return false;
+    const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
     store.history.push(JSON.stringify(store.network));
+    while (store.history.length > maxHist) store.history.shift();
     store.network = JSON.parse(store.future.pop());
     store.results = null;
     clearSelection();
@@ -370,29 +386,40 @@
   }
 
   function ensureNetworkArrays(net) {
-    if (!net) return net;
-    net.nodes = net.nodes || [];
-    net.links = net.links || [];
-    net.roads = net.roads || [];
-    net.boundaries = net.boundaries || [];
-    net.wardsPoly = net.wardsPoly || [];
-    net.spots = net.spots || [];
-    net.barriers = net.barriers || [];
-    net.crossings = net.crossings || [];
-    net.zonePolys = net.zonePolys || [];
-    net.tubewells = net.tubewells || [];
-    net.risingMains = net.risingMains || [];
-    net.kmlLayers = net.kmlLayers || [];
-    net.settings = net.settings || { minPressure: 17, maxPressure: 35, maxVelocity: 3.0, minVelocity: 0.3 };
+    if (!net || typeof net !== 'object') return net;
+    net.nodes = Array.isArray(net.nodes) ? net.nodes : [];
+    net.links = Array.isArray(net.links) ? net.links : [];
+    net.roads = Array.isArray(net.roads) ? net.roads : [];
+    net.boundaries = Array.isArray(net.boundaries) ? net.boundaries : [];
+    net.wardsPoly = Array.isArray(net.wardsPoly) ? net.wardsPoly : [];
+    net.spots = Array.isArray(net.spots) ? net.spots : [];
+    net.barriers = Array.isArray(net.barriers) ? net.barriers : [];
+    net.crossings = Array.isArray(net.crossings) ? net.crossings : [];
+    net.zonePolys = Array.isArray(net.zonePolys) ? net.zonePolys : [];
+    net.tubewells = Array.isArray(net.tubewells) ? net.tubewells : [];
+    net.risingMains = Array.isArray(net.risingMains) ? net.risingMains : [];
+    net.kmlLayers = Array.isArray(net.kmlLayers) ? net.kmlLayers : [];
+    net.settings = (net.settings && typeof net.settings === 'object') ? net.settings : { minPressure: 17, maxPressure: 35, maxVelocity: 3.0, minVelocity: 0.3 };
     return net;
   }
 
   function listSavedProjects() {
-    return safeStorageGet(STORAGE_KEYS.projects, {});
+    const raw = safeStorageGet(STORAGE_KEYS.projects, {});
+    const safe = Object.create(null);
+    if (raw && typeof raw === 'object') {
+      Object.keys(raw).forEach((k) => {
+        if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+        safe[k] = raw[k];
+      });
+    }
+    return safe;
   }
 
   function saveCurrentProject(name) {
-    const projName = (name || store.projectName || 'waterlite_project').trim();
+    const rawName = String(name || store.projectName || 'waterlite_project').trim();
+    const projName = (rawName === '__proto__' || rawName === 'constructor' || rawName === 'prototype' || !rawName)
+      ? 'waterlite_project'
+      : rawName;
     store.projectName = projName;
     const all = listSavedProjects();
     all[projName] = {
@@ -415,14 +442,17 @@
       waterCriteria: store.waterCriteria,
       sewerCriteria: store.sewerCriteria
     };
-    safeStorageSet(STORAGE_KEYS.projects, all);
-    bus.emit('projects:changed', all);
+    const res = safeStorageSet(STORAGE_KEYS.projects, all);
+    store.lastSaveOk = res.ok;
+    store.lastSaveError = res.error;
+    if (res.ok) bus.emit('projects:changed', all);
+    else bus.emit('projects:save_failed', { name: projName, error: res.error });
     return projName;
   }
 
   function loadSavedProject(name) {
     const all = listSavedProjects();
-    const rec = all[name];
+    const rec = Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null;
     if (!rec || !rec.network) return false;
     store.projectName = rec.projectName || name;
     store.module = rec.module || store.module;
@@ -430,7 +460,7 @@
     if (rec.population) Object.assign(store.population, rec.population);
     if (rec.waterCriteria) Object.assign(store.waterCriteria, rec.waterCriteria);
     if (rec.sewerCriteria) Object.assign(store.sewerCriteria, rec.sewerCriteria);
-    resetAnalysisState();
+    resetAnalysisState({ clearHistory: true, clearUnderlay: true });
     bus.emit('project:loaded', rec);
     return true;
   }

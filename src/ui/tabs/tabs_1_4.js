@@ -414,7 +414,7 @@
           const halfH = ((st.underlay.maxY - st.underlay.minY) * ratio) * 0.5;
           st.underlay.minX = cx - halfW; st.underlay.maxX = cx + halfW;
           st.underlay.minY = cy - halfH; st.underlay.maxY = cy + halfH;
-          if (root.WL.Canvas) { root.WL.Canvas.fitToNetwork(); root.WL.Canvas.render(); }
+          if (root.WL.Canvas) { root.WL.Canvas.fitView(); root.WL.Canvas.render(); }
         }
       });
     }
@@ -806,7 +806,12 @@
     host.querySelector('#t3AddWard').addEventListener('click', () => { pop.wards.push({ no: pop.wards.length + 1, name: `Ward ${pop.wards.length + 1}`, character: 'medium', pop: 12000, pctCovered: 100, households: 2400, areaHa: 60 }); renderTabPopulation(host, ctxApi); });
     host.querySelector('#t3AutoChar').addEventListener('click', () => { pop.wards = P.autoClassifyWardsByDensity(pop.wards); renderTabPopulation(host, ctxApi); });
     host.querySelector('#t3ExpWard').addEventListener('click', () => {
-      const csv = ['WardNo,Name,Character,Pop,AreaHa'].concat(pop.wards.map((w) => `${w.no},"${w.name}",${w.character},${w.pop},${w.areaHa}`)).join('\n');
+      const safeCsv = (v) => {
+        let s = String(v == null ? '' : v);
+        if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const csv = ['WardNo,Name,Character,Pop,AreaHa'].concat(pop.wards.map((w) => [w.no, w.name, w.character, w.pop, w.areaHa].map(safeCsv).join(','))).join('\n');
       root.WL.UI.downloadText(csv, `${root.WL.UI.safeSlug(st.projectName)}-wards.csv`, 'text/csv');
     });
     host.querySelectorAll('[data-cf]').forEach((el) => el.addEventListener('change', () => {
@@ -972,8 +977,9 @@
       const tip = z.why ? (isHi ? z.why.hi : z.why.en) : '';
       const zx = z.labelPt ? z.labelPt.x : '';
       const zy = z.labelPt ? z.labelPt.y : '';
+      const safeZCol = /^#[0-9a-f]{3,8}$/i.test(String(z.color || '')) ? z.color : '#0284c7';
       return `<tr class="clickable" data-zmx="${zx}" data-zmy="${zy}" title="${esc(tip)}">
-      <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${z.color};margin-right:4px"></span><b>${z.zoneId}</b></td>
+      <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${safeZCol};margin-right:4px"></span><b>${esc(z.zoneId)}</b></td>
       <td>${z.pop.toLocaleString()}</td>
       <td>${z.demandMld}</td>
       <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ' <span class="badge ok">Ex</span>' : ''} @${z.stagingM}m</td>

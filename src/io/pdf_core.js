@@ -136,13 +136,20 @@
       writer.write(input).catch(() => {});
       writer.close().catch(() => {});
       const reader = ds.readable.getReader();
+      const MAX_INFLATE_BYTES = 64 * 1024 * 1024;
       const chunks = [];
       let total = 0;
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        chunks.push(value);
-        total += value.length;
+        if (value) {
+          total += value.length;
+          if (total > MAX_INFLATE_BYTES) {
+            try { reader.cancel(); } catch (_) {}
+            throw new Error('PDF FlateDecode stream exceeded 64 MB safety cap');
+          }
+          chunks.push(value);
+        }
       }
       const out = new Uint8Array(total);
       let off = 0;

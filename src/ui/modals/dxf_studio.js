@@ -866,6 +866,9 @@
   function closeModal() {
     exitCalibMode();
     exitSimilarMode();
+    // Release large raw upload/PDF buffers when closing DXF/PDF Studio to reclaim RAM
+    dxfState.rawFileBytes = null;
+    dxfState.pdfBuffer = null;
     modal.classList.add('hidden');
   }
 
@@ -1572,7 +1575,7 @@
           window.WL.State.store.underlay = uObj;
           img.onload = () => {
             if (window.WL.State.store.underlay === uObj && window.WL.Canvas) {
-              if (window.WL.Canvas.fitToView) window.WL.Canvas.fitToView();
+              if (window.WL.Canvas.fitView) window.WL.Canvas.fitView();
               window.WL.Canvas.render();
             }
           };

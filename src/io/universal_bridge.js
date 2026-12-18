@@ -392,6 +392,15 @@
     return out.join('\n');
   }
 
+  function escHtml(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   function renderCertificationBanner(ext, isHi) {
     const sd = ext && (ext.scannedDiagnostics || (ext.metrics && ext.metrics.scannedDiagnostics));
     if (sd && sd.isScanned) {
@@ -403,11 +412,11 @@
       const modeLbl = sd.isColor
         ? (isHi ? 'रंगीन स्कैन कॉरिडोर' : 'Color Scan Corridor')
         : (isHi ? 'B&W फोटोकॉपी ट्रेसर' : 'B&W Photocopy Tracer');
-      const scaleLbl = sd.detectedScale || (isHi ? 'अनुमानित (स्केल कैलिब्रेट करें)' : 'Estimated (calibrate scale)');
-      const reasonTxt = isHi ? (sd.recommendationReasonHi || '') : (sd.recommendationReasonEn || '');
+      const scaleLbl = escHtml(sd.detectedScale || (isHi ? 'अनुमानित (स्केल कैलिब्रेट करें)' : 'Estimated (calibrate scale)'));
+      const reasonTxt = escHtml(isHi ? (sd.recommendationReasonHi || '') : (sd.recommendationReasonEn || ''));
       const colorChips = Object.entries(sd.colorFamilies || {})
         .slice(0, 5)
-        .map(([k, v]) => `${k}:${v}`)
+        .map(([k, v]) => `${escHtml(k)}:${Number(v) || 0}`)
         .join(' • ');
       const qaBtn = (ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath)
         ? `<button type="button" id="dxfInlineQaBtn" class="dxf-preset-btn" style="font-size:11px">🔍 ${isHi ? 'Visual QA खोलें' : 'Open Visual QA'}</button>`
@@ -420,7 +429,7 @@
               <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
               ${qaBtn}
             </div>
-            ${sd.vlmTitle ? `<div style="font-size:10.5px;color:#065f46;margin-top:4px">📋 <b>${isHi ? 'शीर्षक (Qwen2.5-VL):' : 'Title (Qwen2.5-VL):'}</b> ${sd.vlmTitle}</div>` : ''}
+            ${sd.vlmTitle ? `<div style="font-size:10.5px;color:#065f46;margin-top:4px">📋 <b>${isHi ? 'शीर्षक (Qwen2.5-VL):' : 'Title (Qwen2.5-VL):'}</b> ${escHtml(sd.vlmTitle)}</div>` : ''}
             <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'Vision AI Pack की स्थिति देखने या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To manage or remove the downloaded Vision AI Pack, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`
           : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center">
               <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn active" style="font-size:11px;background:#7c3aed;border-color:#7c3aed;color:#fff">🧠 ${isHi ? 'Qwen2.5-VL Heavy Vision AI से निकालें (~45s)' : 'Extract with Qwen2.5-VL Vision AI (~45s)'}</button>
@@ -445,12 +454,12 @@
       return `
         <div class="dxf-u4-cert dxf-u4-scanned" style="background:${bg};border:1px solid ${bdr};border-left:4px solid ${bdr};border-radius:7px;padding:10px 12px;margin-bottom:9px;color:#0f172a">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <strong style="font-size:12.5px">🖼️ ${isHi ? 'स्कैन्ड PDF इंजन (Universal v4.6)' : 'Scanned PDF Engine (Universal v4.6)'} • ${modeLbl} (${ext.elapsedSec || 0}s)</strong>
+            <strong style="font-size:12.5px">🖼️ ${isHi ? 'स्कैन्ड PDF इंजन (Universal v4.6)' : 'Scanned PDF Engine (Universal v4.6)'} • ${modeLbl} (${Number(ext.elapsedSec) || 0}s)</strong>
             <span style="background:${badgeBg};color:#fff;padding:2px 9px;border-radius:99px;font-weight:700;font-size:11px">${isVlm ? '🧠 SCANNED VISION AI' : '⚡ BUILT-IN SCAN TRACE'}</span>
           </div>
           <div style="font-size:11px;margin-top:5px;color:#334155;display:flex;flex-wrap:wrap;gap:10px">
-            <span>📐 <b>${sd.imageWidth}×${sd.imageHeight} px</b> (${sd.megapixels} MP • ${sd.effectiveDpi} DPI)</span>
-            <span>🔗 <b>${(sd.tracedNodes || 0).toLocaleString()} N / ${(sd.tracedLinks || 0).toLocaleString()} P</b> (${sd.totalLengthKm} km • +${sd.gapsBridged || 0} gaps healed)</span>
+            <span>📐 <b>${Number(sd.imageWidth) || 0}×${Number(sd.imageHeight) || 0} px</b> (${Number(sd.megapixels) || 0} MP • ${Number(sd.effectiveDpi) || 0} DPI)</span>
+            <span>🔗 <b>${(Number(sd.tracedNodes) || 0).toLocaleString()} N / ${(Number(sd.tracedLinks) || 0).toLocaleString()} P</b> (${Number(sd.totalLengthKm) || 0} km • +${Number(sd.gapsBridged) || 0} gaps healed)</span>
             <span>📏 ${isHi ? 'स्केल' : 'Scale'}: <b>${scaleLbl}</b></span>
             ${sd.upsideDownDetected ? `<span>🔄 <b>${isHi ? 'उल्टा स्कैन (180°)' : 'Upside-Down (180°)'}</b></span>` : ''}
           </div>
@@ -471,7 +480,7 @@
     const badgeBg = isPass ? '#16a34a' : '#d97706';
     const domLbl = ext.domain === 'sewer' ? (isHi ? 'ग्रैविटी सीवर' : 'Gravity Sewer') : (isHi ? 'पेयजल (Water)' : 'Water Supply');
     const gatesHtml = (cert.gates || []).map((g) =>
-      `<div style="font-size:11px;margin-top:3px"><b>${g.passed ? '✅' : '⚠️'} ${g.id} ${g.name} (${g.score}%):</b> <span style="color:#475569">${g.detail}</span></div>`
+      `<div style="font-size:11px;margin-top:3px"><b>${g.passed ? '✅' : '⚠️'} ${escHtml(g.id)} ${escHtml(g.name)} (${Number(g.score) || 0}%):</b> <span style="color:#475569">${escHtml(g.detail)}</span></div>`
     ).join('');
     const qaBtn = (ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath)
       ? `<button type="button" id="dxfInlineQaBtn" class="dxf-preset-btn active">🔍 ${isHi ? 'इंटरैक्टिव Visual QA Overlay खोलें' : 'Open Interactive Visual QA Overlay'}</button>`
@@ -514,8 +523,8 @@
     return `
       <div class="dxf-u4-cert" style="background:${bg};border:1px solid ${bdr};border-left:4px solid ${bdr};border-radius:7px;padding:9px 11px;margin-bottom:9px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-          <strong style="font-size:12.5px;color:#0f172a">⚡ Universal v4.6 Engine • ${domLbl} (${ext.elapsedSec || 0}s)</strong>
-          <span style="background:${badgeBg};color:#fff;padding:2px 9px;border-radius:99px;font-weight:700;font-size:11px">${cert.grade} (${cert.overallScore}/100)</span>
+          <strong style="font-size:12.5px;color:#0f172a">⚡ Universal v4.6 Engine • ${domLbl} (${Number(ext.elapsedSec) || 0}s)</strong>
+          <span style="background:${badgeBg};color:#fff;padding:2px 9px;border-radius:99px;font-weight:700;font-size:11px">${escHtml(cert.grade)} (${Number(cert.overallScore) || 0}/100)</span>
         </div>
         <div style="margin-top:5px">${gatesHtml}</div>
         ${qrBadge}

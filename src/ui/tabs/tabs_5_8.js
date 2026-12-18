@@ -15,6 +15,15 @@
   let simPlayTimer = null;
   let activeIntzeTankId = null;
   let activeIntzeSheet = 'ga';
+  function stopSimPlayback() {
+    if (simPlayTimer) { clearInterval(simPlayTimer); simPlayTimer = null; }
+    const st = S();
+    if (st && st.sim) st.sim.playing = false;
+  }
+  if (root.WL && root.WL.State && root.WL.State.bus) {
+    root.WL.State.bus.on('analysis:reset', stopSimPlayback);
+    root.WL.State.bus.on('project:loaded', stopSimPlayback);
+  }
 
   // =========================================================================
   // TAB 5: NETWORK DESIGN (Water Multi-Constraint Optimizer | Sewer Auto-Designer)
@@ -35,6 +44,7 @@
         pf = P.computeForecast({
           censusSeries: pop.census,
           projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+          directUltPop: pop.directUltPop || 0,
           selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
           baseYear: pop.baseYear,
           areaHa: effArea,
@@ -470,6 +480,11 @@
         if (simPlayTimer) { clearInterval(simPlayTimer); simPlayTimer = null; }
         if (sim.playing) {
           simPlayTimer = setInterval(() => {
+            const curSt = S();
+            if (!curSt || !curSt.sim || !curSt.sim.playing || curSt.sim.lastRun !== last || curSt.activeTab !== 'simulate') {
+              stopSimPlayback();
+              return;
+            }
             const nxt = (sim.currentHour + 1) % last.steps.length;
             slider.value = nxt;
             setHr(nxt);

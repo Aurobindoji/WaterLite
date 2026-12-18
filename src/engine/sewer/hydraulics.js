@@ -317,10 +317,15 @@
     });
 
     const pipeFlowLps = new Map();
+    const processedNodes = new Set();
     topoOrder.forEach((nid) => {
+      processedNodes.add(nid);
       const qTotal = nodeCumFlow.get(nid) || 0;
-      const outs = outgoing.get(nid) || [];
-      if (outs.length === 0) return;
+      const allOuts = outgoing.get(nid) || [];
+      if (allOuts.length === 0) return;
+      // Prefer forward (unprocessed) edges to prevent flat-slope cycle mass-loss
+      const fwdOuts = allOuts.filter((m) => !processedNodes.has(m.downId));
+      const outs = fwdOuts.length > 0 ? fwdOuts : allOuts;
 
       // Conveyance-weighted split if multiple outgoing pipes leave a manhole
       let sumK = 0;
@@ -330,8 +335,9 @@
         const frac = sumK > 0 ? m.kFull / sumK : 1 / outs.length;
         const qBranch = qTotal * frac;
         pipeFlowLps.set(m.link.id, qBranch);
-        // Only propagate forward if downstream isn't already processed (prevents cycle blow-up)
-        nodeCumFlow.set(m.downId, (nodeCumFlow.get(m.downId) || 0) + qBranch);
+        if (!processedNodes.has(m.downId)) {
+          nodeCumFlow.set(m.downId, (nodeCumFlow.get(m.downId) || 0) + qBranch);
+        }
       }
     });
 

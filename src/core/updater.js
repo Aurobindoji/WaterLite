@@ -1,5 +1,5 @@
 /**
- * WaterLite v3.7.2 — Dual-Runtime GitHub Releases Updater (Tauri v2 + Offline Web)
+ * WaterLite v3.8.0 — Dual-Runtime GitHub Releases Updater (Tauri v2 + Offline Web)
  */
 (function (root, factory) {
   const api = factory(root);
@@ -9,7 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  const CURRENT_VERSION = '3.7.2';
+  const CURRENT_VERSION = '3.8.0';
   const REPO_OWNER = 'Aurobindoji';
   const REPO_NAME = 'WaterLite';
   const RELEASES_API_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
@@ -71,14 +71,18 @@
       const name = String(a.name || '');
       const url = String(a.browser_download_url || a.url || '');
       const lower = name.toLowerCase();
-      if (!lower.endsWith('.exe') || !/^https:\/\//i.test(url)) continue;
+      if (!(lower.endsWith('.exe') || lower.endsWith('.zip')) || !/^https:\/\//i.test(url)) continue;
       const item = {
         name,
         url,
         size: Number.isFinite(Number(a.size)) ? Number(a.size) : null
       };
-      if (!setup && lower.includes('setup')) setup = item;
-      else if (!portable && lower.includes('portable')) portable = item;
+      if (!setup && lower.endsWith('.exe') && lower.includes('setup')) setup = item;
+      else if (lower.includes('portable')) {
+        if (!portable || (lower.endsWith('.zip') && !portable.name.toLowerCase().endsWith('.zip'))) {
+          portable = item;
+        }
+      }
     }
     return { setup, portable };
   }
@@ -105,11 +109,14 @@
     // Rust Tauri check_app_update payload shape
     if ('current_version' in raw || 'update_available' in raw) {
       const latest = raw.latest_version ? cleanVersionStr(raw.latest_version) : null;
-      const setup = raw.setup_url
-        ? { name: raw.setup_name || 'WaterLite-Setup.exe', url: raw.setup_url, size: raw.setup_size ?? null }
+      const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : null);
+      const sUrl = safeUrl(raw.setup_url);
+      const pUrl = safeUrl(raw.portable_url);
+      const setup = sUrl
+        ? { name: raw.setup_name || 'WaterLite-Setup.exe', url: sUrl, size: raw.setup_size ?? null }
         : null;
-      const portable = raw.portable_url
-        ? { name: raw.portable_name || 'WaterLite-Portable.exe', url: raw.portable_url, size: raw.portable_size ?? null }
+      const portable = pUrl
+        ? { name: raw.portable_name || 'WaterLite-Portable.zip', url: pUrl, size: raw.portable_size ?? null }
         : null;
       const cur = cleanVersionStr(raw.current_version || curVer) || curVer;
       const updateAvail = Boolean(raw.ok && latest && (raw.update_available || compareVersions(latest, cur) > 0));

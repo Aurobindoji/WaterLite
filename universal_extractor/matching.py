@@ -115,7 +115,9 @@ def build_polyline_sample_tree(edges, step=10.0, pts_key="pts"):
             ax, ay = pts[k]
             bx, by = pts[k + 1]
             seg_len = math.hypot(bx - ax, by - ay)
-            n_st = max(1, int(seg_len / max(step, 1e-3)))
+            if not math.isfinite(seg_len):
+                continue
+            n_st = min(2000, max(1, int(seg_len / max(step, 1e-3))))
             for s_i in range(n_st + 1):
                 f = s_i / n_st
                 pts_all.append((ax + f * (bx - ax), ay + f * (by - ay)))

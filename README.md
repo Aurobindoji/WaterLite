@@ -1,81 +1,130 @@
-# WaterLite v3.7.2 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.8.0 — 100% Free, Open-Source & 100% Offline Hydraulic Engineering Desktop Studio
 
-A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
+**WaterLite** is a **100% free**, **100% offline**, standalone **Windows Desktop** engineering workbench (built on **Tauri v2** + a self-contained **Universal v4.6** Python/OCR sidecar) for municipal **Water Supply**, **Gravity Sewer**, and **Overhead Tank (Intze)** network extraction, zoning, hydraulic design, simulation, and CAD/GIS/DPR delivery — with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
----
-
-## Download & Run (Windows — 100% Full Offline Standalone)
-
-- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.7.2.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
-- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.7.2.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4.6 + Offline OCR sidecar ready immediately.
-- **Optional Heavy Vision AI Pack (`~2.8 GB`, 1-Click In-App Download & Help-Menu Manager):** Works for BOTH **Scanned/Photocopied PDFs** AND **1-Click Surgical Missing-Element Recovery (missing GL nodes & missing Dia pipes) on Vector PDFs** using local **`Qwen2.5-VL-3B-Instruct` + `PP-OCRv4 Server ONNX` + `llama.cpp`** (with red-ring/magenta-highlight visual crop grounding, upright rotation, hydraulic sanity guards, live progress streaming, and Stop-keeping-recovered-data; stored persistently in `%LOCALAPPDATA%\WaterLite\vision_pack\` and safely managed from **Help → Manage Heavy Vision AI Pack**).
-- **1-Click In-App Updater with Live Progress Bar:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and streams updates with live `MB / MB`, `%`, `MB/s` speed, and Cancel support (512 MB safety cap).
-- **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
+> **100% Free & Local Forever:** No subscriptions, no license keys, no sign-in, no cloud uploads, no telemetry, and no external Python installation required. All drawings, hydraulic models, and optional local Vision AI inference run strictly on your own Windows PC.
 
 ---
 
-## Key Capabilities
+## Download & Run (Windows 64-bit — Setup or Portable)
 
-### 1. Universal v4 CAD / PDF Network Extractor & Interactive Editing
-- **Universal v4.6 Vector + Scanned PDF Extraction & Certification Sidecar (`universal_extractor/`):** Sovereign Python + Tauri v2 engine supporting BOTH **Water Supply** and **Gravity Sewer** drawings across AutoCAD PDFs, BricsCAD filled-ribbon PDFs, 0-layer `Microsoft Print to PDF` sheets, native AutoCAD DXFs, **AND Scanned/Photocopied Raster PDFs** (built-in illumination-normalized Color-Corridor & B&W Photocopy skeleton tracer + optional local **Qwen2.5-VL-3B-Instruct + PP-OCRv4 Server** Heavy Vision AI Pack), with **5-Gate Engineering Certification**, **Interactive HTML5 Visual QA Overlay**, and 1-click **EPANET 2.2 `.inp`**, **EPA SWMM 5 `.inp`**, **Clean Layered DXF**, and **GeoJSON** exports.
-- **Built-In AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered, layerless, and pasted macro-block (`A$C...`) AutoCAD drawings with automatic sub-drawing explosion, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
-- **KML / KMZ Layer Panel:** Imports multi-folder KML/KMZ files with a collapsible on-canvas folder checklist to toggle individual GIS layers live at 60 FPS.
-- **Live Original PDF/DXF Reference Window (Top-Right High-DPI PiP):** Real-time floating Picture-in-Picture reference viewer for ALL Universal v4.5 and built-in CAD imports — renders original PDFs on crisp white paper with instant full-page 60 FPS panning plus on-demand high-DPI deep-zoom PDF tiles (up to `25×` with `−` / `1×` / `+`, wheel zoom, and 3-step window size toggle) and DXFs on dark CAD model space, synced 1:1 with your cursor, selection, and lasso boundary.
-- **Topology QA, Auto-Repair & Mid-Node Cleanup:**
-  - Animated close-up **Issue Pinpoint** on every QA alert with hover diagnosis (**What is wrong?**) and actionable **Suggested Fix**.
-  - **1-Click `Clean Mid-Nodes`** beside `Renumber` to prune redundant intermediate (degree-2) junctions along pipes while preserving exact bend geometry, total pipe length, diameter transitions, and nodal demands (full Undo/Redo).
-  - **Canvas Search (`Ctrl+F`):** Instant ranked search across all junctions, manholes, tanks, and pipes by label, number, diameter, material, or zone — zooms closely with an animated highlight and live property tooltip.
-  - Photoshop-style freehand/polygon **Lasso Select**, bent-polyline T-snap **Auto-Join** (with animated preview), **BFS Renumber**, **Spot-Level GL CSV** import, and live pipe color/thickness controls.
+Every GitHub Release ships two **100% self-contained offline packages** plus a cryptographic **`SHA256SUMS.txt`** verification manifest:
 
-### 2. Precision Interactive Georeferencing & GIS Export
-- **On-Canvas Align & Ground Control Pins:** Auto 1:1 true-scale calibration, Move/Rotate/Stretch gizmo, rigid `1:1` lock, original CAD pipe-length preservation, rotated-gizmo 1-pin stability, unsaved-changes close guard (`Apply / Discard / Stay`), and multi-pin rubber-sheeting (`1 Pin` Move, `2 Pins` Helmert, `3 Pins` Affine, `4+ Pins` smooth Thin-Plate Spline) with live drag, right-click delete, and Undo/Redo.
-- **Georeferenced Exports:**
-  - True WGS84 UTM **AutoCAD DXF** (`$INSUNITS=6`) with size-layered pipes and zone boundaries.
-  - Zero-dependency **ISO 32000-1 Geospatial Vector PDF (`GeoPDF`)**.
-  - Selective 11-folder **Google Earth KML / KMZ** export & full DEFLATE/multi-part KMZ import with distinct zone colors and interior pill labels.
-  - Standard **EPANET 2.2 `.INP`** import/export.
+| Package | File Name | Best For |
+|---|---|---|
+| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.8.0.exe` | Standard per-user installation with Start Menu / Desktop shortcut and 1-click in-app updates |
+| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.8.0.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` directly |
+| **Integrity Manifest** | `SHA256SUMS.txt` | Cryptographic SHA-256 hashes verified automatically by WaterLite's built-in updater |
 
-### 3. Pressurized Water Supply Network Engine
-- **50,000-Node Sparse Hydraulic Solver:** Fast Todini-Pilati Global Gradient Algorithm (Hazen-Williams & Darcy-Weisbach, actual HDPE internal diameter support) running in milliseconds.
-- **6-Method Population Forecast, Direct Population & Ward Load Allocation:** Arithmetic, Incremental, Geometric, Decreasing Rate, Logistic, and Graphical curves with interactive SVG chart, optional direct ultimate population input, plus ward-polygon population-weighted demand allocation.
-- **Population-Balanced Operational Zoning (OZ & DMA):** Pipe-cut barrier isolation, interactive **draggable Barrier & Crossing handles** (vertex stretch + whole-line move), configurable **Max Pop / OZ** (default `50,000`) & **Tolerance %** (default `0%`), weighted multi-source Dijkstra with contiguous boundary polish, contour elevation-band zoning, existing ESR capacity-bounded command zones, auto-placed tubewells (1 campus + configurable spacing) with road-routed rising mains, and manual Lasso reassignment/split/merge.
-- **Automated Pipe Sizing, Mains Surge Check, EPS & Full Hydraulic FlexTables:** Multi-constraint hydraulic pipe optimizer, mains-only surge & water hammer analysis (`Rising / Pumped Mains`), PRV-free staging tuner, economiser, steady-state & 24/48/72-hour Extended Period Simulation (EPS) with auto-OHT placement, weakest-node fire screening, N-1 looped main resilience sweep, **complete FlexTable CSV exports** (`Nodes` with Head/Pressure/Status, `Pipes` with Flow/Velocity/Headloss/HL-per-km/Status, and `Alerts` with Suggested Fixes), and live-formula multi-sheet **Excel (`.xlsx`)** cost estimate & BOQ export.
-
-### 4. Gravity Sewerage Network Engine
-- **Slope-Aware Catchment Zoning & Manning's Hydraulics:** Graph/watershed catchment partitioning, crown-to-crown invert alignment, non-decreasing downstream diameters, bend-drop & drop-manhole flagging, self-cleansing velocity checks, and flushing analysis.
-- **L-Section Profiles & Excel Estimate:** Automated longitudinal section SVG/DXF generation and multi-sheet live-formula sewerage BOQ/estimate `.xlsx` export.
-
-### 5. Standalone Overhead Tank (Intze) Structural & CAD Suite
-- **Complete Structural Design (`50–3,000 KL`, `8–32 m` staging):** 5-band tapered cylindrical wall with crack-width verification, top/bottom shell continuity, ring girder, cracked 3D staging stiffness, two-mass seismic & sloshing wave height, wind load comparison, ductile column/brace checks, annular raft foundation, external staircase tower, and hydraulic pipe sizing.
-- **True-Scale A1 4-Sheet CAD Engine (`DRG-01` to `DRG-04`):** Generates interactive zoomable SVG previews AND multi-layer AutoCAD R12 DXF drawings alongside a 32-mark Bar Bending Schedule (`.xlsx`) and printable 7-section HTML/PDF design calculation report.
+### What Is Bundled Inside the App (Zero Extra Downloads Required)
+- Native **Tauri v2 (Rust + WebView2)** Windows desktop runtime
+- Isolated frozen **Python 3.12** sidecar with **PyMuPDF**, **NumPy**, **SciPy**, **ezdxf**, **Pillow**, and **RapidOCR (`PP-OCRv4 ONNX`)** models built straight into `sidecar/universal_extractor/`
+- **Optional Heavy Vision AI Pack (`~2.8 GB`, 1-click download, then 100% offline forever):**
+  - Downloads SHA-256-verified local **`Qwen2.5-VL-3B-Instruct` (`Q4_K_M` + `Q8_0 mmproj`)**, **`PP-OCRv4 Server ONNX`**, and portable **`llama.cpp`** runtime into `%LOCALAPPDATA%\WaterLite\vision_pack\` (persists across app updates; safely managed or removed from **Help → 🧠 Manage Heavy Vision AI Pack…**).
+  - Powers **Scanned/Photocopied PDF** title/scale/legend/OHT comprehension AND **1-click surgical missing GL & Pipe Diameter crop recovery** on Vector PDFs.
 
 ---
 
-## Project Architecture (`src/`)
+## Core Engineering Capabilities
 
-- **`src/core/`** — Spatial indexing & geometry (`spatial.js`), WGS84/UTM projection (`geo.js`), interactive georeferencing (`georef_align.js`), offline basemap cache (`offline_map.js`), reactive store & history (`state.js`), sample networks (`samples.js`), HI/EN localization (`i18n.js`).
-- **`src/io/`** — Modular DXF reader/parser (`dxf_reader.js`, `dxf_finalize.js`, `dxf_parser.js`), zero-dependency PDF vector/raster parser (`pdf_core.js`, `pdf_parser.js`), Plan & L-Section DXF writer (`dxf_writer.js`), Geospatial Vector PDF writer (`pdf_writer.js`), pure-JS live-formula `.xlsx` builder (`xlsx_builder.js`), KML/KMZ I/O (`kml_io.js`), EPANET `.INP` I/O (`epanet_io.js`).
-- **`src/engine/`** —
-  - `common/`: Topology builder, QA inspector, mid-node pruner & ranked search (`layout.js`), smooth Voronoi zone boundaries (`zone_geom.js`), marching-squares contours (`contours.js`), population & ward demand allocator (`population.js`).
-  - `water/`: Sparse GGA solver (`hydraulics.js`), OZ/DMA zoning (`zoning.js`), hydraulic pipe designer (`design.js`), SSA/EPS/fire simulator (`simulate.js`), live-formula Excel estimate (`dpr_water.js`).
-  - `intze/`: Structural tank engine & BBS (`intze.js`) + modular 4-sheet A1 CAD generator (`cad_primitives.js`, `sheet_ga_stair_bbs.js`, `sheet_container.js`, `intze_drawings.js`).
-  - `sewer/`: Gravity sewer solver (`hydraulics.js`), watershed zoning (`zoning.js`), crown-to-crown designer (`design.js`), live-formula Excel estimate (`dpr_sewer.js`).
-- **`src/ui/`** — 60 FPS HTML5 Canvas studio (`viewport.js`, `zone_overlay.js`, `renderer.js`, `ref_pip.js`, `canvas_engine.js`), guided step panels (`tabs_1_4.js`, `tabs_5_8.js`), editable FlexTables (`drawer_tables.js`), CAD/PDF Studio (`modals/dxf_studio.js`), dialogs (`modals.js`), and main orchestrator (`main.js`).
-- **`universal_extractor/`** — Modular Python Universal v4.5 PDF/DXF Hydraulic Network Extraction & Certification Engine (`planar_graph.py`, `geometry.py`, `matching.py`, `pdf_extractor.py`, `dxf_extractor.py`, `ocr_fallback.py`, `certifier.py`, `exporters.py`, `schema.py`, `cli.py`, `entry_sidecar.py`) with 6 drafter-independent invariants (Stage 0 upright rotation normalization, unified multi-junction planarization & T-snap chaining, geometric parallel-pair road-curb rejection, no-circle topological fallback, flexible naming + integer GLs, and collinear dashed-pipe stitching), packaged into a self-contained offline PyInstaller sidecar (`scripts/build-sidecar.ps1`).
-- **`src-tauri/`** — Lightweight Rust backend for Universal v4 sidecar invocation (`check_universal_extractor`, `run_universal_extract`, `open_local_qa_report`, `save_session_artifact`), whitelisted basemap tile proxying (`fetch_tile_bytes`), direct `Downloads` file saving (`save_export_file`), and safe close confirmation (`force_close_app`).
+### 1. Universal v4.6 CAD / Vector PDF / Scanned PDF Extractor
+- **Multi-Source Network Ingestion:** Extracts clean, topologically certified **Water Supply** and **Gravity Sewer** networks from AutoCAD/BricsCAD Vector PDFs, 0-layer `Microsoft Print to PDF` sheets, native `.dxf` files (`$INSUNITS`-aware), and **Scanned/Photocopied Raster PDFs** (illumination-normalized Color-Corridor & B&W skeleton tracer).
+- **5-Gate Engineering Certification & Visual QA:** Automatically grades Topology Purity (`G1`), Attribute Completeness (`G2`), Length & Scale Integrity (`G3`), Hydraulic/Sewer Physics (`G4`), and Outlier & Symbol Hygiene (`G5`), with a standalone zoomable **HTML5 Visual QA Overlay**.
+- **Surgical Qwen2.5-VL Crop Recovery:** Balanced, interleaved GL + Diameter crop batching (up to 60 unchecked elements per click, red-ring / magenta-highlight visual grounding, upright auto-rotation, hydraulic neighborhood sanity checks, `_qwenChecked` deduplication, live progress bar, and safe Stop).
+- **Top-Right Live High-DPI Original PDF/DXF PiP Window:** Instant full-page 60 FPS panning + on-demand PyMuPDF clipped deep-zoom tiles up to `25×` (`−` / `1×` / `+`, wheel zoom, 3-step window size toggle), locked 1:1 with cursor, selection, and lasso edits.
+- **Interactive Topology Editing:** Animated **Issue Pinpoint** with hover advice, **1-Click `Clean Mid-Nodes`**, **Canvas Search (`Ctrl+F`)**, freehand **Lasso Select**, bent-polyline T-snap **Auto-Join**, **BFS Renumber**, **Spot-Level GL CSV**, and **Similar-Cluster Cleanup**.
+
+### 2. Water Supply Design, Zoning & Simulation
+- **Sparse GGA Hydraulic Solver (Web Worker):** Solves 16,000–50,000+ node networks in milliseconds using Hazen-Williams or Darcy-Weisbach (Swamee-Jain), actual HDPE inner diameters, pumps, active/open/closed PRVs, and FCVs.
+- **Non-Overlapping OZ / DMA Zoning:** Weighted Dijkstra + boundary polishing, elevation contour-band pressure zoning, strict barrier/crossing isolation, existing ESR command-cap honoring, and automatic OHT/CWR/Tubewell sizing.
+- **Optimization, Surge & 48h EPS:** Pressure/velocity pipe economizer, greedy PRV bridge placement, Joukowsky water-hammer surge screening, 48-hour Extended Period Simulation with load cases and fire-flow screening, plus **Multi-Sheet Live-Formula DPR `.xlsx`** and custom SOR management.
+
+### 3. Gravity Sewer Network Design
+- Exact circular Manning partial-flow hydraulics (`d/D`, velocity, tractive shear), crown-level matching, bend drop allowances, non-decreasing downstream diameters, flushing manhole screening, multi-option watershed pumping-station cost comparison, depth-band trench earthwork BOQ, and **EPA SWMM 5 `.inp`** export.
+
+### 4. Overhead Tank (Intze) Structural Design & 4-Sheet A1 CAD
+- Working-stress & crack-width design (`IS 3370:2021`), Two-Mass seismic & sloshing wave freeboard (`IS 1893 Pt 2`), wind (`IS 875 Pt 3`), ductile detailing (`IS 13920`), annular raft, staircase, **Bar Bending Schedule (BBS)**, calculation sheet HTML/Excel, and true-scale **4-Sheet A1 SVG + AutoCAD R12 DXF** drawings.
+
+### 5. Precision Georeferencing & Industry-Standard Exports
+- Interactive **1-Pin Translate**, **2-Pin Helmert/Rigid**, **3-Pin Affine**, and **4+-Pin Thin-Plate Spline (TPS)** alignment with automatic 1:1 true-scale pipe-length lock and multi-folder **KML / KMZ Layer Panel**.
+- Direct offline exports: **EPANET 2.2 `.inp`**, **EPA SWMM 5 `.inp`**, **AutoCAD Plan & L-Section `.dxf`**, **ISO 32000-1 Vector GeoPDF**, **KML / KMZ**, **GeoJSON**, **Nodes/Pipes/FlexTables `.csv`**, and **Live-Formula `.xlsx`**.
 
 ---
 
-## Development, Build & Test
+## Security, Privacy & Integrity Architecture
+
+WaterLite is designed around a **100% local, zero-cloud security model**:
+- **Zero Telemetry & Zero Cloud Processing:** All CAD/PDF parsing, hydraulic solving, and optional local Qwen2.5-VL inference execute strictly on your PC.
+- **Cryptographically Verified Downloads:**
+  - **In-App Updater** restricts initial URLs strictly to `https://github.com/Aurobindoji/WaterLite/releases/download/...`, enforces per-hop HTTPS redirect policies, verifies **SHA-256 checksums** against `SHA256SUMS.txt` + exact byte length + PE/ZIP headers, and launches setup installers from an isolated `%LOCALAPPDATA%\WaterLite\updates\` directory (never executing from the shared `Downloads` folder).
+  - **Optional Vision AI Pack** pins and verifies **SHA-256 digests** for all 5 downloaded model/runtime assets before extraction, with streaming Zip-Bomb, Zip-Slip, NTFS ADS, and symlink guards.
+- **Least-Privilege Desktop Sandbox:** Strict Content Security Policy (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, explicit tile hosts), minimal Tauri v2 event capabilities, strict export file extension allowlist, HTML/SVG/JSON XSS escaping, Excel/CSV formula-injection neutralization, proxy-free authenticated (`--api-key` + `--no-webui`) loopback `llama-server.exe`, and **Windows Job Object (`KILL_ON_JOB_CLOSE`)** lifecycle management so no orphan background processes survive exit.
+
+---
+
+## Transparent Capabilities & Real-World Limits
+
+| Input Type | What Works Out-of-the-Box (Offline) | Notes |
+|---|---|---|
+| **Vector CAD PDF / Native DXF** | 95–99.8% automated topology + GL/IL/Dia/Length + 5-Gate Certification | Optional Qwen2.5-VL button recovers remaining occluded/non-standard GL & Dia crops |
+| **Color Scanned PDF (300–600 DPI)** | Fast ~10–15s color-corridor tracing of pipes/junctions; optional Qwen2.5-VL reads title, scale (`1:xxxx`), legend & OHTs | Faint/tiny scanned text on huge sheets may still need manual GL CSV or single-zone scan |
+| **Pure B&W Photocopy Scan** | Illumination-normalized dark-ink skeleton tracing + Scan Underlay for manual tracing | Because pipes, road curbs, and plot walls share identical black ink, manual cleanup or underlay tracing is expected |
+
+---
+
+## Project Structure & Developer Commands
+
+```text
+WaterLite/
+├── index.html                        # Main Tauri desktop UI shell
+├── styles/                           # Light/Dark themes, layout & Studio CSS
+├── src/
+│   ├── core/                         # state, i18n (HI/EN), spatial, geo, georef_align, updater, samples
+│   ├── engine/
+│   │   ├── common/                   # population, layout, contours, zone_geom
+│   │   ├── water/                    # sparse GGA hydraulics, zoning, design, simulate, dpr_water
+│   │   ├── sewer/                    # Manning hydraulics, zoning, design, dpr_sewer
+│   │   └── intze/                    # IS-code Intze solver + 4-sheet A1 SVG/DXF CAD emitters
+│   ├── io/                           # universal_bridge, epanet_io, dxf/pdf/kml/xlsx/geopdf I/O
+│   ├── ui/                           # main, modals, drawer_tables, utils, canvas/, tabs/, modals/dxf_studio
+│   └── workers/                      # compute.worker.js (async solver worker)
+├── universal_extractor/              # Sovereign Python 3.12 Universal v4.6 + Vision AI sidecar
+│   ├── cli.py, entry_sidecar.py      # CLI commands: status, extract, render-tile, extract-zip, recover-missing
+│   ├── pdf_extractor.py              # Multi-encoding Vector PDF extractor
+│   ├── dxf_extractor.py              # Native AutoCAD/BricsCAD DXF extractor ($INSUNITS-aware)
+│   ├── scanned_extractor.py          # Color-corridor & B&W photocopy raster tracer
+│   ├── planar_graph.py, matching.py  # Dashed stitching, road-pair filtering, sparse bipartite matching
+│   ├── ocr_fallback.py, vision_ai.py # RapidOCR offline fallback & authenticated local Qwen2.5-VL session
+│   └── schema.py, certifier.py, exporters.py, geometry.py
+├── src-tauri/                        # Tauri v2 Rust desktop backend (19 hardened IPC commands + unit tests)
+├── scripts/                          # build-sidecar.ps1 (PyInstaller offline bundle), prepare-web.js
+├── tests/                            # JS modular suite (v3_suite.test.js) & Python adversarial/security suite
+└── .github/workflows/build-release.yml  # Locked Windows CI: Setup + Portable ZIP + SHA256SUMS.txt
+```
+
+### Build & Test Locally (Windows PowerShell)
 
 ```powershell
-# Run full automated verification suite
-npm test
+# 1. Install locked JS dependencies & Python sidecar dependencies
+npm ci
+pip install -r universal_extractor/requirements.txt pyinstaller
 
-# Build native Windows Tauri v2 release binaries (Portable + NSIS Setup)
+# 2. Build self-contained offline Python + RapidOCR sidecar
+pwsh -File scripts/build-sidecar.ps1
+
+# 3. Run ALL 3 automated test suites (JS + Python + Rust)
+npm test
+python tests/test_universal_adversarial.py
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+# 4. Build Windows NSIS Full Offline Setup Installer
 npm run build:tauri
 ```
 
+*(Full Offline Portable ZIP + `SHA256SUMS.txt` are packaged automatically on every tagged release in `.github/workflows/build-release.yml`.)*
+
+---
+
 ## License
 
-MIT License
+**100% Free & Open-Source Software** — free to download, use offline, study, and adapt for engineering projects.

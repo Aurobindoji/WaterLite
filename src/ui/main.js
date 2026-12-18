@@ -119,10 +119,13 @@
     const pill = document.getElementById('hudStatusPill');
     if (pill) {
       pill.className = `badge ${res && res.ok ? 'ok' : 'err'}`;
+      const minPVal = res && res.summary && Number.isFinite(Number(res.summary.minPressure))
+        ? `${Number(res.summary.minPressure).toFixed(1)}m`
+        : '—';
       pill.textContent = res && res.ok
         ? (st.module === 'sewer'
           ? `Sewer OK (${Number(res.summary && (res.summary.totalDemandLps ?? res.summary.totalInflow) || 0).toFixed(1)} L/s)`
-          : `Balanced (MinP ${res.summary.minPressure.toFixed(1)}m)`)
+          : `Balanced (MinP ${minPVal})`)
         : 'Check Network';
     }
     renderCanvasAndDrawer();
@@ -728,7 +731,8 @@
           return;
         }
       }
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      const actTag = document.activeElement && document.activeElement.tagName;
+      if (actTag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(actTag)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (S().georefAlign && S().georefAlign.active && root.WL.Canvas.undoGeorefPin) {
@@ -743,7 +747,17 @@
         } else if (root.WL.State.redo()) {
           fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
         }
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        const nm = root.WL.State.saveCurrentProject();
+        if (S().lastSaveOk === false) {
+          root.WL.UI.toast(S().lang === 'hi'
+            ? '⚠ प्रोजेक्ट बहुत बड़ा है (localStorage कोटा पूर्ण) — कृपया फ़ाइल → JSON एक्सपोर्ट से सेव करें!'
+            : '⚠ Project exceeds browser localStorage quota — please use File → Export JSON to save safely!', 7000);
+        } else {
+          root.WL.UI.toast(`Saved "${nm}"`);
+        }
+      }
       else if (e.key === '1') setViewMode('layout');
       else if (e.key === '2') setViewMode('zones');
       else if (e.key === '3') setViewMode('design');
@@ -799,9 +813,10 @@
       const georefNote = (st.georefAlign && st.georefAlign.active)
         ? (isHi ? '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align मोड अभी खुला है (लागू न किया गया बदलाव खो जाएगा)।</div>' : '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align mode is open (unbaked edits will be lost).</div>')
         : '';
+      const verTxt = (root.WL.Updater && root.WL.Updater.CURRENT_VERSION) ? `v${root.WL.Updater.CURRENT_VERSION}` : '';
       const msgHtml = isHi
-        ? `<div style="font-size:13px;line-height:1.55">क्या आप वाकई <strong>WaterLite v3.1</strong> बंद करना चाहते हैं?<br/>प्रोजेक्ट: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — यदि आपने सेव या एक्सपोर्ट नहीं किया है, तो वर्तमान कार्य खो सकता है।${georefNote}</div>`
-        : `<div style="font-size:13px;line-height:1.55">Are you sure you want to close <strong>WaterLite v3.1</strong>?<br/>Project: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — any unsaved work or unexported files will be lost.${georefNote}</div>`;
+        ? `<div style="font-size:13px;line-height:1.55">क्या आप वाकई <strong>WaterLite ${root.WL.Spatial.escHtml(verTxt)}</strong> बंद करना चाहते हैं?<br/>प्रोजेक्ट: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — यदि आपने सेव या एक्सपोर्ट नहीं किया है, तो वर्तमान कार्य खो सकता है।${georefNote}</div>`
+        : `<div style="font-size:13px;line-height:1.55">Are you sure you want to close <strong>WaterLite ${root.WL.Spatial.escHtml(verTxt)}</strong>?<br/>Project: <code>${root.WL.Spatial.escHtml(st.projectName || 'waterlite')}</code> — any unsaved work or unexported files will be lost.${georefNote}</div>`;
       root.WL.UI.openModal(
         isHi ? '⚠️ WaterLite बंद करें?' : '⚠️ Exit WaterLite?',
         msgHtml,
@@ -812,6 +827,12 @@
             cls: 'btn-primary',
             onClick: () => {
               try { root.WL.State.saveCurrentProject(); } catch (_) {}
+              if (S().lastSaveOk === false) {
+                root.WL.UI.toast(isHi
+                  ? '⚠ प्रोजेक्ट localStorage में सेव नहीं हो सका (कोटा पूर्ण) — पहले JSON एक्सपोर्ट करें!'
+                  : '⚠ Could not save project to localStorage (quota exceeded) — export JSON before closing!', 7000);
+                return;
+              }
               doExit();
             }
           },

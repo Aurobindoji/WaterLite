@@ -648,7 +648,7 @@
   function exportToEPANET(network, pattern24) {
     const nodes = (network && network.nodes) || [];
     const links = (network && network.links) || [];
-    const isDW = network && network.formula === 'DW';
+    const isDW = Boolean(network && (((network.settings && network.settings.formula) || network.formula) === 'DW'));
     const fmt = (v, d = 2) => Number(v || 0).toFixed(d);
     const san = (s, fb) => String(s || fb).replace(/\s+/g, '_').replace(/;/g, '') || fb;
     const nodeId = new Map();

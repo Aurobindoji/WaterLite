@@ -8,10 +8,35 @@ Design-Grade Hydraulic Exporters + Self-Contained Interactive HTML5 Visual QA Ov
   - Interactive HTML5 Visual QA Overlay (zoomable up to 80x, PDF background toggle, click-to-inspect, 5-Gate Certificate)
 """
 import base64
+import csv
+import html
+import io
 import json
 import math
 import re
 import ezdxf
+
+
+def _safe_inp_line(val):
+    return re.sub(r"[\r\n]+", " ", str(val or "")).strip()
+
+
+def _safe_csv_cell(val):
+    s = re.sub(r"[\r\n]+", " ", str(val if val is not None else ""))
+    if s and s[0] in ("=", "+", "-", "@", "\t"):
+        return "'" + s
+    return s
+
+
+def _safe_json_for_script(obj):
+    raw = json.dumps(obj, separators=(",", ":"))
+    return (
+        raw.replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
 
 
 def _safe_id(raw, fallback):
@@ -47,8 +72,8 @@ def export_epanet_inp(canonical):
 
     lines = [
         "[TITLE]",
-        f"WaterLite Universal v4 Certified Network — {canonical.get('sourceFile', '')}",
-        f"; Grade: {canonical.get('certification', {}).get('grade', 'N/A')} | Nodes: {len(nodes)} | Pipes: {len(links)}",
+        f"WaterLite Universal v4 Certified Network — {_safe_inp_line(canonical.get('sourceFile', ''))}",
+        f"; Grade: {_safe_inp_line(canonical.get('certification', {}).get('grade', 'N/A'))} | Nodes: {len(nodes)} | Pipes: {len(links)}",
         "",
         "[JUNCTIONS]",
         ";ID              Elev        Demand      Pattern",
@@ -120,7 +145,7 @@ def export_swmm_inp(canonical):
 
     lines = [
         "[TITLE]",
-        f"WaterLite Universal v4 Certified Sewer Network — {canonical.get('sourceFile', '')}",
+        f"WaterLite Universal v4 Certified Sewer Network — {_safe_inp_line(canonical.get('sourceFile', ''))}",
         "",
         "[OPTIONS]",
         "FLOW_UNITS           LPS",
@@ -172,12 +197,14 @@ def export_swmm_inp(canonical):
 
 
 def export_nodes_csv(canonical):
-    rows = ["Node_ID,Label,Type,X_m,Y_m,GL_m,IL_m,Depth_m,Degree,Component,Zone,GL_Source"]
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["Node_ID", "Label", "Type", "X_m", "Y_m", "GL_m", "IL_m", "Depth_m", "Degree", "Component", "Zone", "GL_Source"])
     for n in canonical["nodes"]:
-        rows.append(",".join([
-            n["id"],
-            f'"{str(n["label"]).replace(chr(34), chr(39))}"',
-            n["type"],
+        w.writerow([
+            _safe_csv_cell(n["id"]),
+            _safe_csv_cell(n["label"]),
+            _safe_csv_cell(n["type"]),
             f"{n['x']:.3f}",
             f"{n['y']:.3f}",
             f"{n['gl']:.3f}" if n.get("gl") is not None else "",
@@ -185,36 +212,38 @@ def export_nodes_csv(canonical):
             f"{n['depth']:.3f}" if n.get("depth") is not None else "",
             str(n.get("degree", 0)),
             str(n.get("component", 1)),
-            f'"{n.get("zone") or ""}"',
-            n.get("gl_source", ""),
-        ]))
-    return "\n".join(rows)
+            _safe_csv_cell(n.get("zone") or ""),
+            _safe_csv_cell(n.get("gl_source", "")),
+        ])
+    return buf.getvalue().rstrip("\n")
 
 
 def export_pipes_csv(canonical):
     nodes = canonical["nodes"]
-    rows = ["Pipe_ID,Label,From_ID,From_Label,To_ID,To_Label,Design_Len_m,Geom_Len_m,Text_Len_m,Dia_mm,Material,Slope,Flow_Oriented,Bends,Component,Zone"]
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["Pipe_ID", "Label", "From_ID", "From_Label", "To_ID", "To_Label", "Design_Len_m", "Geom_Len_m", "Text_Len_m", "Dia_mm", "Material", "Slope", "Flow_Oriented", "Bends", "Component", "Zone"])
     for l in canonical["links"]:
         nu, nv = nodes[l["u"]], nodes[l["v"]]
-        rows.append(",".join([
-            l["id"],
-            f'"{str(l["label"]).replace(chr(34), chr(39))}"',
-            nu["id"],
-            f'"{str(nu["label"]).replace(chr(34), chr(39))}"',
-            nv["id"],
-            f'"{str(nv["label"]).replace(chr(34), chr(39))}"',
+        w.writerow([
+            _safe_csv_cell(l["id"]),
+            _safe_csv_cell(l["label"]),
+            _safe_csv_cell(nu["id"]),
+            _safe_csv_cell(nu["label"]),
+            _safe_csv_cell(nv["id"]),
+            _safe_csv_cell(nv["label"]),
             f"{l.get('length_m', 0):.2f}",
             f"{l.get('geom_len_m', 0):.2f}",
             f"{l['text_len_m']:.2f}" if l.get("text_len_m") is not None else "",
             str(l.get("dia_mm") or ""),
-            l.get("material", ""),
-            f'"{l.get("slope_str") or ""}"',
+            _safe_csv_cell(l.get("material", "")),
+            _safe_csv_cell(l.get("slope_str") or ""),
             "1" if l.get("flow_oriented") else "0",
             str(max(0, len(l.get("pts", [])) - 2)),
             str(l.get("component", 1)),
-            f'"{l.get("zone") or ""}"',
-        ]))
-    return "\n".join(rows)
+            _safe_csv_cell(l.get("zone") or ""),
+        ])
+    return buf.getvalue().rstrip("\n")
 
 
 def export_geojson(canonical):
@@ -339,11 +368,14 @@ def export_qa_html(canonical, out_path, source_pdf_path=None):
         "bgBounds": bg_bounds,
     }
 
-    html = f"""<!DOCTYPE html>
+    safe_src_html = html.escape(str(canonical.get("sourceFile", "")), quote=True)
+    safe_dom_html = html.escape(str(domain).upper(), quote=True)
+    qa_html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>WaterLite Universal v4 QA Overlay — {canonical['sourceFile']}</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; object-src 'none'; base-uri 'none';" />
+<title>WaterLite Universal v4 QA Overlay — {safe_src_html}</title>
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }}
   body {{ display: flex; height: 100vh; overflow: hidden; background: #0f172a; color: #e2e8f0; }}
@@ -378,7 +410,7 @@ def export_qa_html(canonical, out_path, source_pdf_path=None):
 <div id="sidebar">
   <div class="head">
     <h2>WaterLite Universal v4 — Visual QA</h2>
-    <div style="font-size:11px;color:#94a3b8;margin-bottom:6px;word-break:break-all">{canonical['sourceFile']} ({domain.upper()})</div>
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:6px;word-break:break-all">{safe_src_html} ({safe_dom_html})</div>
     <span id="gradeBadge" class="badge"></span>
     <span id="scoreText" style="margin-left:8px;font-weight:700;font-size:13px"></span>
   </div>
@@ -404,8 +436,13 @@ def export_qa_html(canonical, out_path, source_pdf_path=None):
   <div id="inspect"></div>
 </div>
 <script>
-const DATA = {json.dumps(payload, separators=(',', ':'))};
-const BG_SRC = {json.dumps(bg_data_url)};
+function esc(v) {{
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}}
+const DATA = {_safe_json_for_script(payload)};
+const BG_SRC = {_safe_json_for_script(bg_data_url)};
 const cert = DATA.cert || {{}};
 const sum = cert.summary || {{}};
 const gb = document.getElementById('gradeBadge');
@@ -421,19 +458,19 @@ document.getElementById('kpis').innerHTML = [
   ['Direct GL', (sum.directGlPct || 0) + '%'],
   ['Components', sum.components || 1],
   ['Geom vs Text ≤15%', (sum.lenWithin15Pct || 0) + '%']
-].map(([k,v]) => `<div class="kpi"><span>${{k}}</span><strong>${{v}}</strong></div>`).join('');
+].map(([k,v]) => `<div class="kpi"><span>${{esc(k)}}</span><strong>${{esc(v)}}</strong></div>`).join('');
 
 document.getElementById('gates').innerHTML = (cert.gates || []).map(g => `
   <div class="gate ${{g.passed ? '' : 'fail'}}">
-    <b>${{g.passed ? '✅' : '⚠️'}} ${{g.id}}: ${{g.name}} (${{g.score}}%)</b>
-    <p>${{g.detail}}</p>
+    <b>${{g.passed ? '✅' : '⚠️'}} ${{esc(g.id)}}: ${{esc(g.name)}} (${{esc(g.score)}}%)</b>
+    <p>${{esc(g.detail)}}</p>
   </div>
 `).join('');
 
 const anoms = cert.anomalies || [];
 document.getElementById('anomTitle').textContent = `Flagged Anomalies (${{cert.anomalyCount || 0}}) — Click to Zoom`;
 document.getElementById('anoms').innerHTML = anoms.length
-  ? anoms.slice(0, 80).map((a, idx) => `<div class="anom" data-idx="${{idx}}"><b>[${{a.gate}}] ${{a.label}}</b>: ${{a.message}}</div>`).join('')
+  ? anoms.slice(0, 80).map((a, idx) => `<div class="anom" data-idx="${{idx}}"><b>[${{esc(a.gate)}}] ${{esc(a.label)}}</b>: ${{esc(a.message)}}</div>`).join('')
   : '<div style="color:#4ade80;font-size:11px">Zero anomalies detected across all 5 gates!</div>';
 
 // Canvas Renderer
@@ -540,7 +577,7 @@ window.addEventListener('mouseup', e => {{
     const box = document.getElementById('inspect');
     if (best && bd * baseS * zoom <= 18) {{
       box.style.display='block';
-      box.innerHTML = `<b style="color:#38bdf8">${{best[1]}} (${{best[2]}})</b><br>ID: ${{best[0]}} | Comp: #${{best[9]}}<br>X: ${{best[3]}} m | Y: ${{best[4]}} m<br>GL: <b>${{best[5]??'—'}} m</b> (${{best[8]}})<br>IL: ${{best[6]??'—'}} m | Depth: ${{best[7]??'—'}} m`;
+      box.innerHTML = `<b style="color:#38bdf8">${{esc(best[1])}} (${{esc(best[2])}})</b><br>ID: ${{esc(best[0])}} | Comp: #${{esc(best[9])}}<br>X: ${{esc(best[3])}} m | Y: ${{esc(best[4])}} m<br>GL: <b>${{esc(best[5]??'—')}} m</b> (${{esc(best[8])}})<br>IL: ${{esc(best[6]??'—')}} m | Depth: ${{esc(best[7]??'—')}} m`;
     }} else {{ box.style.display='none'; }}
   }}
 }});
@@ -560,5 +597,5 @@ fit();
 </html>"""
 
     with open(out_path, "w", encoding="utf-8") as f:
-        f.write(html)
+        f.write(qa_html)
     return out_path
