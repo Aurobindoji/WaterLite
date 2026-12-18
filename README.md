@@ -115,6 +115,7 @@ pwsh -File scripts/build-sidecar.ps1
 # 3. Run ALL 3 automated test suites (JS + Python + Rust)
 npm test
 python tests/test_universal_adversarial.py
+node scripts/prepare-web.js
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 
 # 4. Build Windows NSIS Full Offline Setup Installer

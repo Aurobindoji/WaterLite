@@ -46,8 +46,11 @@ jobs:
         shell: pwsh
         run: python tests/test_universal_adversarial.py
 
-      - name: Run Tauri Rust Backend Security & Unit Tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Stage Web Frontend & Run Tauri Rust Backend Security & Unit Tests
+        shell: pwsh
+        run: |
+          node scripts/prepare-web.js
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
 
       - name: Run WaterLite Full Modular & Security Test Suite (JS)
         run: npm test
