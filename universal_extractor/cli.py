@@ -139,6 +139,22 @@ def cmd_extract(args):
         export_qa_html(canonical, args.qa_html, source_pdf_path=src_pdf)
         out_files["qaHtml"] = args.qa_html
 
+    if getattr(args, "pip_image", None) and args.input.lower().endswith(".pdf"):
+        try:
+            import pymupdf
+            doc = pymupdf.open(args.input)
+            pidx = args.page if 0 <= args.page < len(doc) else 0
+            page = doc[pidx]
+            long_side = max(page.rect.width, page.rect.height, 1.0)
+            zoom = min(5600.0 / long_side, 4.0)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+            with open(args.pip_image, "wb") as f:
+                f.write(pix.tobytes("jpeg", jpg_quality=88))
+            doc.close()
+            out_files["pipImage"] = args.pip_image
+        except Exception:
+            pass
+
     summary = {
         "ok": True,
         "engine": canonical["engine"],
@@ -156,6 +172,46 @@ def cmd_extract(args):
         "outputs": out_files,
     }
     print(json.dumps(summary))
+    return 0
+
+
+def cmd_render_tile(args):
+    """Render an ultra-sharp clipped region of an upright PDF page for deep-zoom PiP inspection."""
+    import base64
+    import pymupdf
+
+    doc = pymupdf.open(args.input)
+    pidx = args.page if 0 <= args.page < len(doc) else 0
+    page = doc[pidx]
+    rect = page.rect
+    parts = [float(v) for v in args.clip.split(",")]
+    if len(parts) != 4:
+        doc.close()
+        print(json.dumps({"ok": False, "error": "clip must be x0,y0,x1,y1"}))
+        return 0
+    x0 = max(float(rect.x0), min(float(rect.x1), parts[0]))
+    y0 = max(float(rect.y0), min(float(rect.y1), parts[1]))
+    x1 = max(float(rect.x0), min(float(rect.x1), parts[2]))
+    y1 = max(float(rect.y0), min(float(rect.y1), parts[3]))
+    if (x1 - x0) < 0.2 or (y1 - y0) < 0.2:
+        doc.close()
+        print(json.dumps({"ok": False, "error": "clip region too small"}))
+        return 0
+
+    clip = pymupdf.Rect(x0, y0, x1, y1)
+    out_w = max(64, min(1800, int(args.width)))
+    out_h = max(64, min(1400, int(args.height)))
+    scale = min(out_w / clip.width, out_h / clip.height, 24.0)
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+    jpg = pix.tobytes("jpeg", jpg_quality=90)
+    doc.close()
+    print(json.dumps({
+        "ok": True,
+        "clip": [round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)],
+        "width": pix.width,
+        "height": pix.height,
+        "dataUrl": "data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii"),
+    }))
     return 0
 
 
@@ -181,12 +237,22 @@ def main(argv=None):
     p_ext.add_argument("--geojson", help="Write GeoJSON")
     p_ext.add_argument("--clean-dxf", dest="clean_dxf", help="Write Clean Layered DXF")
     p_ext.add_argument("--qa-html", dest="qa_html", help="Write Interactive HTML5 Visual QA Overlay")
+    p_ext.add_argument("--pip-image", dest="pip_image", help="Write high-res upright full-page JPEG for Live PiP window")
+
+    p_tile = sub.add_parser("render-tile", help="Render high-DPI clipped PDF tile for deep-zoom Live PiP")
+    p_tile.add_argument("input", help="Path to PDF file")
+    p_tile.add_argument("--page", type=int, default=0, help="PDF page index (0-based)")
+    p_tile.add_argument("--clip", required=True, help="Upright PDF clip rect x0,y0,x1,y1 in pt")
+    p_tile.add_argument("--width", type=int, default=960, help="Target max width in px")
+    p_tile.add_argument("--height", type=int, default=700, help="Target max height in px")
 
     args = parser.parse_args(argv)
     if args.cmd == "status":
         return cmd_status(verify_ocr=getattr(args, "verify_ocr", False))
     if args.cmd == "extract":
         return cmd_extract(args)
+    if args.cmd == "render-tile":
+        return cmd_render_tile(args)
     return 1
 
 

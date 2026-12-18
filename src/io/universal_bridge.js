@@ -108,7 +108,9 @@
       epanetPath: res.epanet_path || null,
       swmmPath: res.swmm_path || null,
       cleanDxfPath: res.clean_dxf_path || null,
-      geojsonPath: res.geojson_path || null
+      geojsonPath: res.geojson_path || null,
+      sourcePdfPath: res.source_pdf_path || null,
+      pipImageDataUrl: res.pip_image_data_url || null
     };
     if (typeof window !== 'undefined' && window.WaterLiteDXF && window.WaterLiteDXF.applyFinalizeOptions) {
       window.WaterLiteDXF.applyFinalizeOptions(wlExt, wlExt.recommended || {});
@@ -129,6 +131,33 @@
     const invoke = getTauriInvoke();
     if (!invoke || !srcPath) return { ok: false, error: 'Artifact not available' };
     return invoke('save_session_artifact', { srcPath, filename });
+  }
+
+  async function renderPdfTile(opts) {
+    const invoke = getTauriInvoke();
+    if (!invoke || !opts || !opts.pdfPath) return { ok: false, error: 'PDF tile renderer unavailable' };
+    try {
+      const res = await invoke('render_u4_pdf_tile', {
+        pdfPath: opts.pdfPath,
+        pageIndex: opts.pageIndex || 0,
+        x0: Number(opts.x0) || 0,
+        y0: Number(opts.y0) || 0,
+        x1: Number(opts.x1) || 100,
+        y1: Number(opts.y1) || 100,
+        width: Math.round(opts.width || 960),
+        height: Math.round(opts.height || 700)
+      });
+      if (!res || !res.ok || !res.data_url) return { ok: false, error: (res && res.error) || 'Tile failed' };
+      return {
+        ok: true,
+        dataUrl: res.data_url,
+        clip: res.clip || null,
+        width: res.width || 0,
+        height: res.height || 0
+      };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
   }
 
   // --- Pure-JS Fallback Exporters (work in browser mode OR when exporting filtered component!) ---
@@ -267,6 +296,7 @@
     extractFile,
     openQaOverlay,
     saveSessionArtifact,
+    renderPdfTile,
     exportEpanetInpJS,
     exportSwmmInpJS,
     renderCertificationBanner

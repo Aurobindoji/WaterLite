@@ -18,6 +18,82 @@
     return root.WL.CanvasRenderer.drawMarchingAnts(ctx, screenPts, closePath, fillRgba, antsOffset);
   }
 
+  let _tileTimer = 0;
+  let _tileSeq = 0;
+  let _tilePendingKey = '';
+
+  function scheduleSharpPdfTile(u, vMinX, vMaxX, vMinY, vMaxY, pw, ph, dpr, onTileReady) {
+    const uApi = (root.WL && root.WL.Universal) || root.WaterLiteUniversal;
+    if (!uApi || typeof uApi.renderPdfTile !== 'function' || !u || !u.u4PdfPath || u._georefRotated) return;
+    const wSpanX = u.maxX - u.minX;
+    const wSpanY = u.maxY - u.minY;
+    if (!(wSpanX > 1e-6 && wSpanY > 1e-6 && u.u4PageW > 0 && u.u4PageH > 0)) return;
+
+    const padX = (vMaxX - vMinX) * 0.35;
+    const padY = (vMaxY - vMinY) * 0.35;
+    const rMinX = Math.max(u.minX, vMinX - padX);
+    const rMaxX = Math.min(u.maxX, vMaxX + padX);
+    const rMinY = Math.max(u.minY, vMinY - padY);
+    const rMaxY = Math.min(u.maxY, vMaxY + padY);
+    if (!(rMaxX - rMinX > 1e-4 && rMaxY - rMinY > 1e-4)) return;
+
+    const pdfX0 = ((rMinX - u.minX) / wSpanX) * u.u4PageW;
+    const pdfX1 = ((rMaxX - u.minX) / wSpanX) * u.u4PageW;
+    const pdfY0 = ((rMinY - u.minY) / wSpanY) * u.u4PageH;
+    const pdfY1 = ((rMaxY - u.minY) / wSpanY) * u.u4PageH;
+    const reqW = Math.max(320, Math.min(1600, Math.round(pw * dpr * 1.45)));
+    const reqH = Math.max(240, Math.min(1200, Math.round(ph * dpr * 1.45)));
+    const key = `${u.u4PdfPath}|${pdfX0.toFixed(1)},${pdfY0.toFixed(1)},${pdfX1.toFixed(1)},${pdfY1.toFixed(1)}|${reqW}x${reqH}`;
+    if (_tilePendingKey === key) return;
+
+    _tilePendingKey = key;
+    if (_tileTimer) clearTimeout(_tileTimer);
+    const seq = ++_tileSeq;
+    const pdfPathSnap = u.u4PdfPath;
+    _tileTimer = setTimeout(async () => {
+      _tileTimer = 0;
+      if (seq !== _tileSeq) return;
+      try {
+        const res = await uApi.renderPdfTile({
+          pdfPath: pdfPathSnap,
+          pageIndex: u.u4PageIndex || 0,
+          x0: pdfX0,
+          y0: pdfY0,
+          x1: pdfX1,
+          y1: pdfY1,
+          width: reqW,
+          height: reqH
+        });
+        if (seq !== _tileSeq) return;
+        _tilePendingKey = '';
+        if (!res || !res.ok || !res.dataUrl || !Array.isArray(res.clip) || res.clip.length !== 4) return;
+        const [cx0, cy0, cx1, cy1] = res.clip;
+        const tMinX = u.minX + (cx0 / u.u4PageW) * wSpanX;
+        const tMaxX = u.minX + (cx1 / u.u4PageW) * wSpanX;
+        const tMinY = u.minY + (cy0 / u.u4PageH) * wSpanY;
+        const tMaxY = u.minY + (cy1 / u.u4PageH) * wSpanY;
+        if (typeof Image === 'undefined') return;
+        const tImg = new Image();
+        tImg.onload = () => {
+          if (u.u4PdfPath !== pdfPathSnap) return;
+          u._pipTile = {
+            img: tImg,
+            minX: tMinX,
+            maxX: tMaxX,
+            minY: tMinY,
+            maxY: tMaxY,
+            pxPerWorld: (res.width || tImg.naturalWidth || reqW) / Math.max(1e-6, tMaxX - tMinX),
+            pdfPath: pdfPathSnap
+          };
+          if (typeof onTileReady === 'function') onTileReady();
+        };
+        tImg.src = res.dataUrl;
+      } catch (_) {
+        if (seq === _tileSeq) _tilePendingKey = '';
+      }
+    }, 140);
+  }
+
   function queryGrid(grid, arr, vMinX, vMaxX, vMinY, vMaxY, gc, fallbackMax, cb) {
     if (!Array.isArray(arr) || arr.length === 0) return;
     if (grid && gc > 0) {
@@ -70,7 +146,7 @@
     const net = st.network;
     const nodeMap = spatialIdx ? spatialIdx.nodeMap : new Map();
     const { mouseWorld, mouseInCanvas, isPanning, antsOffset } = overlayState || {};
-    const zoomMul = Math.max(0.5, Math.min(4.0, Number(u.pipZoomMul) || 1.0));
+    const zoomMul = Math.max(0.5, Math.min(25.0, Number(u.pipZoomMul) || 1.0));
     const mainZoom = Math.max(0.01, st.view.zoom || 1);
 
     const vw = mainW || 800, vh = mainH || 500;
@@ -94,7 +170,7 @@
       const fitZ = Math.min(pw / (bw * pad), ph / (bh * pad));
       cx = (bMinX + bMaxX) * 0.5;
       cy = (bMinY + bMaxY) * 0.5;
-      pipZoom = Math.max(0.05, Math.min(40, fitZ * zoomMul));
+      pipZoom = Math.max(0.05, Math.min(80, fitZ * zoomMul));
     };
 
     const hasActiveLasso = st.tool === 'lasso' && Array.isArray(st.pendingPts) && st.pendingPts.length >= 2;
@@ -207,11 +283,14 @@
     // 1. Authentic Document Backdrop (PDF = crisp white paper sheet; DXF = AutoCAD dark Model Space)
     pCtx.clearRect(0, 0, pw, ph);
     if (isPdf) {
-      if (u.kind === 'vector' && u.pageBox && Number.isFinite(u.pageBox.minX)) {
+      const sheetBox = (u.kind === 'vector' && u.pageBox && Number.isFinite(u.pageBox.minX))
+        ? u.pageBox
+        : (u.kind === 'raster' && Number.isFinite(u.minX) && Number.isFinite(u.maxX) ? u : null);
+      if (sheetBox) {
         pCtx.fillStyle = isDark ? '#1e293b' : '#cbd5e1';
         pCtx.fillRect(0, 0, pw, ph);
-        const px0 = toPipX(u.pageBox.minX), py0 = toPipY(u.pageBox.minY);
-        const pwBox = toPipX(u.pageBox.maxX) - px0, phBox = toPipY(u.pageBox.maxY) - py0;
+        const px0 = toPipX(sheetBox.minX), py0 = toPipY(sheetBox.minY);
+        const pwBox = toPipX(sheetBox.maxX) - px0, phBox = toPipY(sheetBox.maxY) - py0;
         pCtx.fillStyle = '#ffffff';
         pCtx.fillRect(px0, py0, pwBox, phBox);
         if (typeof pCtx.strokeRect === 'function') {
@@ -390,8 +469,54 @@
       const pBRx = toPipX(u.maxX), pBRy = toPipY(u.maxY);
       const uw = pBRx - pTLx, uh = pBRy - pTLy;
       if (Math.abs(uw) > 2 && Math.abs(uh) > 2 && typeof pCtx.drawImage === 'function') {
+        pCtx.save();
+        if ('imageSmoothingEnabled' in pCtx) pCtx.imageSmoothingEnabled = true;
+        if ('imageSmoothingQuality' in pCtx) pCtx.imageSmoothingQuality = 'high';
         pCtx.drawImage(u.img, Math.min(pTLx, pBRx), Math.min(pTLy, pBRy), Math.abs(uw), Math.abs(uh));
+
+        // Overlay ultra-sharp on-demand PyMuPDF tile when zoomed deep into A0 PDFs (MaapLekh-grade clarity!)
+        const t = u._pipTile;
+        if (t && t.img && t.img.complete && t.img.naturalWidth > 0 && t.pdfPath === u.u4PdfPath && !u._georefRotated) {
+          const tTLx = toPipX(t.minX), tTLy = toPipY(t.minY);
+          const tBRx = toPipX(t.maxX), tBRy = toPipY(t.maxY);
+          const tw = tBRx - tTLx, th = tBRy - tTLy;
+          if (Math.abs(tw) > 2 && Math.abs(th) > 2) {
+            pCtx.drawImage(t.img, Math.min(tTLx, tBRx), Math.min(tTLy, tBRy), Math.abs(tw), Math.abs(th));
+          }
+        }
+        pCtx.restore();
+
+        const uApi = (root.WL && root.WL.Universal) || root.WaterLiteUniversal;
+        if (isPdf && u.u4PdfPath && !u._georefRotated && u.u4PageW > 0 && u.u4PageH > 0 && uApi && typeof uApi.renderPdfTile === 'function') {
+          const oMinX = Math.max(vMinX, u.minX), oMaxX = Math.min(vMaxX, u.maxX);
+          const oMinY = Math.max(vMinY, u.minY), oMaxY = Math.min(vMaxY, u.maxY);
+          if (oMaxX > oMinX && oMaxY > oMinY) {
+            const dpr = Math.max(1, Number(overlayState && overlayState.dpr) || 1.5);
+            const imgPxPerWorld = u.img.naturalWidth / Math.max(1e-6, Math.abs(u.maxX - u.minX));
+            const needPxPerWorld = pipZoom * dpr;
+            const tileCovers = Boolean(
+              t && t.pdfPath === u.u4PdfPath && t.img && t.img.complete &&
+              t.minX <= oMinX + 0.5 && t.maxX >= oMaxX - 0.5 &&
+              t.minY <= oMinY + 0.5 && t.maxY >= oMaxY - 0.5 &&
+              t.pxPerWorld >= needPxPerWorld * 0.78
+            );
+            let pdfTag = 'PDF';
+            if (needPxPerWorld > imgPxPerWorld * 1.25 && !tileCovers) {
+              scheduleSharpPdfTile(u, vMinX, vMaxX, vMinY, vMaxY, pw, ph, dpr, overlayState && overlayState.onTileReady);
+              pdfTag = 'PDF…';
+            } else if (tileCovers) {
+              pdfTag = 'PDF HD';
+            }
+            footerHint = footerHint ? `${footerHint} • ${pdfTag}` : pdfTag;
+          }
+        }
       }
+    } else if (u.kind === 'raster' && u.img) {
+      pCtx.fillStyle = '#64748b';
+      pCtx.font = '600 11px "Segoe UI", sans-serif';
+      pCtx.textAlign = 'center';
+      pCtx.textBaseline = 'middle';
+      pCtx.fillText(isHi ? 'मूल PDF लोड हो रहा है…' : 'Loading original PDF…', pw * 0.5, ph * 0.5);
     }
 
     // 3. Real-Time Synced Selection / Lasso Overlay on Top of Original PDF/DXF!

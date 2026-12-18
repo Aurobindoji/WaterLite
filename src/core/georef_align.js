@@ -448,7 +448,25 @@
   }
 
   function _transformUnderlay(u, al) {
-    if (!u || u.kind !== 'vector') return;
+    if (!u) return;
+    if (u.kind === 'raster') {
+      if (!Number.isFinite(u.minX) || !Number.isFinite(u.maxX) || !Number.isFinite(u.minY) || !Number.isFinite(u.maxY)) return;
+      const p0 = transformPoint(0, 0, al);
+      const p1 = transformPoint(1, 0, al);
+      const alRotRad = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      const cs = [
+        transformPoint(u.minX, u.minY, al), transformPoint(u.maxX, u.minY, al),
+        transformPoint(u.maxX, u.maxY, al), transformPoint(u.minX, u.maxY, al)
+      ];
+      u.minX = Math.min(cs[0].x, cs[1].x, cs[2].x, cs[3].x);
+      u.maxX = Math.max(cs[0].x, cs[1].x, cs[2].x, cs[3].x);
+      u.minY = Math.min(cs[0].y, cs[1].y, cs[2].y, cs[3].y);
+      u.maxY = Math.max(cs[0].y, cs[1].y, cs[2].y, cs[3].y);
+      u._pipTile = null;
+      if (Math.abs(alRotRad) > 1e-3) u._georefRotated = true;
+      return;
+    }
+    if (u.kind !== 'vector') return;
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     const track = (x, y) => {
       if (x < minX) minX = x; if (x > maxX) maxX = x;

@@ -21,7 +21,7 @@
   let searchBoxEl, searchInputEl, searchDropEl, searchClearEl, searchKbdEl, activePinChipEl;
   let kmlPanelEl, kmlTitleEl, kmlBodyEl, kmlShowAllBtn, kmlHideAllBtn, kmlMinBtn, kmlRestoreBtn;
   let kmlPanelMinimized = false, lastKmlPanelKey = '';
-  let pipWrapEl, pipCanvas, pipCtx, pipTitleEl, pipModeEl, pipFootEl, pipZoomBtn, pipSizeBtn, pipCloseBtn, pipRestoreBtn;
+  let pipWrapEl, pipCanvas, pipCtx, pipTitleEl, pipModeEl, pipFootEl, pipZoomOutBtn, pipZoomBtn, pipZoomInBtn, pipSizeBtn, pipCloseBtn, pipRestoreBtn;
   let pipRafId = 0, lastPipTitle = '', lastPipMode = '', lastPipFoot = '';
   let sceneCanvas = null, sceneCtx = null;
 
@@ -1397,10 +1397,14 @@
     }
     if (pipRestoreBtn) pipRestoreBtn.classList.add('hidden');
     pipWrapEl.classList.remove('hidden');
-    pipWrapEl.classList.toggle('expanded', Boolean(u.pipExpanded));
+    const szMode = (u.pipSizeMode === 0 || u.pipSizeMode === 1 || u.pipSizeMode === 2)
+      ? u.pipSizeMode
+      : (u.pipExpanded ? 1 : 0);
+    pipWrapEl.classList.toggle('expanded', szMode === 1);
+    pipWrapEl.classList.toggle('expanded-lg', szMode === 2);
 
-    const pw = pipCanvas.clientWidth || (u.pipExpanded ? 516 : 340);
-    const ph = pipCanvas.clientHeight || (u.pipExpanded ? 348 : 216);
+    const pw = pipCanvas.clientWidth || (szMode === 2 ? 660 : szMode === 1 ? 516 : 340);
+    const ph = pipCanvas.clientHeight || (szMode === 2 ? 470 : szMode === 1 ? 348 : 216);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const targetW = Math.max(40, Math.round(pw * dpr));
     const targetH = Math.max(40, Math.round(ph * dpr));
@@ -1414,10 +1418,12 @@
       mouseWorld,
       mouseInCanvas,
       isPanning,
-      antsOffset
+      antsOffset,
+      dpr,
+      onTileReady: () => schedulePipRender()
     }, mainW, mainH) : null;
 
-    const cleanName = (u.name || srcTag).replace(/\s*\(Live Vector PDF\)|\s*\(Live DXF\)|\s*\(Vector PDF\)/gi, '');
+    const cleanName = (u.name || srcTag).replace(/\s*\(Live Vector PDF\)|\s*\(Live DXF\)|\s*\(Vector PDF\)|\s*\(Original PDF\)/gi, '');
     const titleStr = isHi ? `🔍 मूल ${srcTag}: ${cleanName}` : `🔍 Orig ${srcTag}: ${cleanName}`;
     if (pipTitleEl && titleStr !== lastPipTitle) {
       pipTitleEl.textContent = titleStr;
@@ -1436,7 +1442,7 @@
     }
     if (pipZoomBtn) {
       const zm = Number(u.pipZoomMul) || 1;
-      const zTxt = `${Number.isInteger(zm) ? zm : zm.toFixed(1)}×`;
+      const zTxt = `${zm >= 10 || Number.isInteger(zm) ? Math.round(zm) : zm.toFixed(1)}×`;
       if (pipZoomBtn.textContent !== zTxt) pipZoomBtn.textContent = zTxt;
     }
   }
@@ -1970,7 +1976,9 @@
     pipTitleEl = document.getElementById('refPipTitle');
     pipModeEl = document.getElementById('refPipMode');
     pipFootEl = document.getElementById('refPipFoot');
+    pipZoomOutBtn = document.getElementById('refPipZoomOutBtn');
     pipZoomBtn = document.getElementById('refPipZoomBtn');
+    pipZoomInBtn = document.getElementById('refPipZoomInBtn');
     pipSizeBtn = document.getElementById('refPipSizeBtn');
     pipCloseBtn = document.getElementById('refPipCloseBtn');
     pipRestoreBtn = document.getElementById('refPipRestoreBtn');
@@ -1978,7 +1986,7 @@
     if (!canvas || !stageEl) return;
     ctx = canvas.getContext('2d');
 
-    // Bind Top-Right Live PDF/DXF PiP controls (never bubble clicks/scrolls to main canvas)
+    // Bind Top-Right Live PDF/DXF PiP controls (MaapLekh-style − / 1× / + / 3-step size + wheel up to 25×)
     if (pipWrapEl) {
       ['mousedown', 'click', 'dblclick', 'contextmenu'].forEach((ev) => {
         pipWrapEl.addEventListener(ev, (e) => e.stopPropagation());
@@ -1989,10 +1997,30 @@
         const u = S().underlay;
         if (!u) return;
         const cur = Number(u.pipZoomMul) || 1;
-        const next = Math.max(0.6, Math.min(4.0, cur * (e.deltaY < 0 ? 1.18 : 1 / 1.18)));
+        const next = Math.max(0.5, Math.min(25.0, cur * (e.deltaY < 0 ? 1.22 : 1 / 1.22)));
         u.pipZoomMul = Number(next.toFixed(2));
         schedulePipRender();
       }, { passive: false });
+    }
+    if (pipZoomOutBtn) {
+      pipZoomOutBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const u = S().underlay;
+        if (!u) return;
+        const cur = Number(u.pipZoomMul) || 1;
+        u.pipZoomMul = Number(Math.max(0.5, cur / 1.45).toFixed(2));
+        schedulePipRender();
+      });
+    }
+    if (pipZoomInBtn) {
+      pipZoomInBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const u = S().underlay;
+        if (!u) return;
+        const cur = Number(u.pipZoomMul) || 1;
+        u.pipZoomMul = Number(Math.min(25.0, cur * 1.45).toFixed(2));
+        schedulePipRender();
+      });
     }
     if (pipZoomBtn) {
       pipZoomBtn.addEventListener('click', (e) => {
@@ -2000,7 +2028,7 @@
         const u = S().underlay;
         if (!u) return;
         const cur = Number(u.pipZoomMul) || 1;
-        u.pipZoomMul = cur < 1.35 ? 1.5 : cur < 1.85 ? 2.0 : 1.0;
+        u.pipZoomMul = Math.abs(cur - 1.0) > 0.05 ? 1.0 : 2.0;
         schedulePipRender();
       });
     }
@@ -2009,8 +2037,14 @@
         e.stopPropagation();
         const u = S().underlay;
         if (!u) return;
-        u.pipExpanded = !u.pipExpanded;
-        pipWrapEl.classList.toggle('expanded', Boolean(u.pipExpanded));
+        const curSz = (u.pipSizeMode === 0 || u.pipSizeMode === 1 || u.pipSizeMode === 2)
+          ? u.pipSizeMode
+          : (u.pipExpanded ? 1 : 0);
+        const nextSz = (curSz + 1) % 3;
+        u.pipSizeMode = nextSz;
+        u.pipExpanded = nextSz > 0;
+        pipWrapEl.classList.toggle('expanded', nextSz === 1);
+        pipWrapEl.classList.toggle('expanded-lg', nextSz === 2);
         setTimeout(() => schedulePipRender(), 180);
         schedulePipRender();
       });

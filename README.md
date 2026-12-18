@@ -1,4 +1,4 @@
-# WaterLite v3.5.0 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.5.1 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -6,8 +6,8 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Download & Run (Windows — 100% Full Offline Standalone)
 
-- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.5.0.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
-- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.5.0.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4.5 + Offline OCR sidecar ready immediately.
+- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.5.1.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
+- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.5.1.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4.5 + Offline OCR sidecar ready immediately.
 - **1-Click In-App Updater:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and downloads/launches full offline updates automatically (512 MB safety cap).
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
 
@@ -19,7 +19,7 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 - **Universal v4 Extraction & Certification Sidecar (`universal_extractor/`):** Sovereign Python + Tauri v2 engine supporting BOTH **Water Supply** and **Gravity Sewer** drawings across AutoCAD PDFs, BricsCAD filled-ribbon PDFs, 0-layer `Microsoft Print to PDF` sheets (polygonized concentric manholes & paired-triangle conduits), and native AutoCAD DXFs (`INSERT` block decoding & `FLOWARROW` gravity orientation) with **100% blind layerless accuracy**, optional local offline **RapidOCR** (`PP-OCRv4 ONNX`) fallback, **5-Gate Engineering Certification** (`GL - IL = Depth`, gravity slope & length audits), **Interactive HTML5 Visual QA Overlay**, and 1-click **EPANET 2.2 `.inp`**, **EPA SWMM 5 `.inp`**, **Clean Layered DXF**, and **GeoJSON** exports.
 - **Built-In AutoCAD DXF & Vector/Scanned PDF Studio:** Zero-dependency CAD/PDF parser supporting layered, layerless, and pasted macro-block (`A$C...`) AutoCAD drawings with automatic sub-drawing explosion, multi-viewport PDFs, 2-point scale calibration, automatic pipe-fragment merging, similar-cluster icon cleanup (with culvert/crossing shields), and infinite-zoom live vector or scanned PDF underlays.
 - **KML / KMZ Layer Panel:** Imports multi-folder KML/KMZ files with a collapsible on-canvas folder checklist to toggle individual GIS layers live at 60 FPS.
-- **Live Original PDF/DXF Reference Window:** Real-time floating Picture-in-Picture reference viewer rendering PDFs on crisp white paper (fills, dashes, circles, rotated visible text) and DXFs on dark CAD model space, synced 1:1 with your cursor, selection, and lasso boundary.
+- **Live Original PDF/DXF Reference Window (Top-Right High-DPI PiP):** Real-time floating Picture-in-Picture reference viewer for ALL Universal v4.5 and built-in CAD imports — renders original PDFs on crisp white paper with instant full-page 60 FPS panning plus on-demand high-DPI deep-zoom PDF tiles (up to `25×` with `−` / `1×` / `+`, wheel zoom, and 3-step window size toggle) and DXFs on dark CAD model space, synced 1:1 with your cursor, selection, and lasso boundary.
 - **Topology QA, Auto-Repair & Mid-Node Cleanup:**
   - Animated close-up **Issue Pinpoint** on every QA alert with hover diagnosis (**What is wrong?**) and actionable **Suggested Fix**.
   - **1-Click `Clean Mid-Nodes`** beside `Renumber` to prune redundant intermediate (degree-2) junctions along pipes while preserving exact bend geometry, total pipe length, diameter transitions, and nodal demands (full Undo/Redo).

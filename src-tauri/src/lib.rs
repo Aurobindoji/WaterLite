@@ -632,7 +632,60 @@ struct UniversalExtractResponse {
     swmm_path: Option<String>,
     clean_dxf_path: Option<String>,
     geojson_path: Option<String>,
+    source_pdf_path: Option<String>,
+    pip_image_data_url: Option<String>,
     error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PdfTileResponse {
+    ok: bool,
+    data_url: Option<String>,
+    clip: Option<[f64; 4]>,
+    width: Option<u32>,
+    height: Option<u32>,
+    error: Option<String>,
+}
+
+fn encode_base64_bytes(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((bytes.len() + 2) / 3) * 4);
+    let mut i = 0;
+    while i < bytes.len() {
+        let b0 = bytes[i] as u32;
+        let b1 = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
+        let b2 = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if i + 1 < bytes.len() { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if i + 2 < bytes.len() { TABLE[(n & 63) as usize] as char } else { '=' });
+        i += 3;
+    }
+    out
+}
+
+fn prune_old_u4_sessions(keep_latest: usize) {
+    let root = u4_session_root();
+    if let Ok(entries) = std::fs::read_dir(&root) {
+        let mut sessions: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_dir()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|s| s.starts_with("s_"))
+                        .unwrap_or(false)
+            })
+            .collect();
+        sessions.sort();
+        if sessions.len() > keep_latest {
+            for old in &sessions[..sessions.len() - keep_latest] {
+                let _ = std::fs::remove_dir_all(old);
+            }
+        }
+    }
 }
 
 fn decode_base64_bytes(input: &str) -> Result<Vec<u8>, String> {
@@ -968,6 +1021,8 @@ async fn run_universal_extract(
         swmm_path: None,
         clean_dxf_path: None,
         geojson_path: None,
+        source_pdf_path: None,
+        pip_image_data_url: None,
         error: Some(msg),
     };
 
@@ -1003,6 +1058,8 @@ async fn run_universal_extract(
         let swmm_path = sess_dir.join("network_swmm.inp");
         let clean_dxf_path = sess_dir.join("network_clean.dxf");
         let geojson_path = sess_dir.join("network.geojson");
+        let pip_img_path = sess_dir.join("pip_full.jpg");
+        let is_pdf = safe_name.to_ascii_lowercase().ends_with(".pdf");
 
         let dom = domain.unwrap_or_else(|| "auto".into());
         let ocr = ocr_mode.unwrap_or_else(|| "auto".into());
@@ -1031,6 +1088,9 @@ async fn run_universal_extract(
             "--geojson",
             geojson_path.to_string_lossy().as_ref(),
         ]);
+        if is_pdf {
+            cmd.args(["--pip-image", pip_img_path.to_string_lossy().as_ref()]);
+        }
 
         let out = match cmd.output() {
             Ok(o) => o,
@@ -1039,9 +1099,12 @@ async fn run_universal_extract(
                 return err_out(format!("Failed running universal_extractor: {e}"));
             }
         };
-        let _ = std::fs::remove_file(&in_path);
+        if !is_pdf {
+            let _ = std::fs::remove_file(&in_path);
+        }
 
         if !out.status.success() {
+            let _ = std::fs::remove_file(&in_path);
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
             let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
             return err_out(if !stderr.is_empty() { stderr } else { stdout });
@@ -1052,6 +1115,20 @@ async fn run_universal_extract(
             Ok(s) => s,
             Err(e) => return err_out(format!("Missing extracted JSON output: {e}")),
         };
+        let pip_image_data_url = if pip_img_path.is_file() {
+            std::fs::read(&pip_img_path)
+                .ok()
+                .filter(|b| !b.is_empty())
+                .map(|b| format!("data:image/jpeg;base64,{}", encode_base64_bytes(&b)))
+        } else {
+            None
+        };
+        let kept_pdf = if is_pdf && in_path.is_file() {
+            Some(in_path.to_string_lossy().to_string())
+        } else {
+            None
+        };
+        prune_old_u4_sessions(3);
 
         UniversalExtractResponse {
             ok: true,
@@ -1062,11 +1139,104 @@ async fn run_universal_extract(
             swmm_path: if swmm_path.is_file() { Some(swmm_path.to_string_lossy().to_string()) } else { None },
             clean_dxf_path: if clean_dxf_path.is_file() { Some(clean_dxf_path.to_string_lossy().to_string()) } else { None },
             geojson_path: if geojson_path.is_file() { Some(geojson_path.to_string_lossy().to_string()) } else { None },
+            source_pdf_path: kept_pdf,
+            pip_image_data_url,
             error: None,
         }
     })
     .await
     .unwrap_or_else(|e| err_out(format!("Extraction worker failed: {e}")))
+}
+
+#[tauri::command]
+async fn render_u4_pdf_tile(
+    pdf_path: String,
+    page_index: u32,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    width: u32,
+    height: u32,
+) -> PdfTileResponse {
+    let err_tile = |msg: String| PdfTileResponse {
+        ok: false,
+        data_url: None,
+        clip: None,
+        width: None,
+        height: None,
+        error: Some(msg),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let root_dir = match u4_session_root().canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_tile("No extraction session dir".into()),
+        };
+        let target = match std::path::PathBuf::from(&pdf_path).canonicalize() {
+            Ok(p) => p,
+            Err(_) => return err_tile("Source PDF not found".into()),
+        };
+        let is_pdf = target
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("pdf"))
+            .unwrap_or(false);
+        if !target.starts_with(&root_dir) || !is_pdf || !target.is_file() {
+            return err_tile("Disallowed PDF tile path".into());
+        }
+        let (bin, base_args, work_root, mode) = match resolve_u4_command() {
+            Ok(v) => v,
+            Err(e) => return err_tile(e),
+        };
+        let clip_arg = format!("{x0:.3},{y0:.3},{x1:.3},{y1:.3}");
+        let p_str = page_index.to_string();
+        let w_str = width.clamp(64, 1800).to_string();
+        let h_str = height.clamp(64, 1400).to_string();
+        let mut cmd = configure_u4_cmd(&bin, &base_args, &work_root, mode == "bundled-offline");
+        cmd.args([
+            "render-tile",
+            target.to_string_lossy().as_ref(),
+            "--page",
+            &p_str,
+            "--clip",
+            &clip_arg,
+            "--width",
+            &w_str,
+            "--height",
+            &h_str,
+        ]);
+        match cmd.output() {
+            Ok(out) if out.status.success() => {
+                let s = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
+                match serde_json::from_str::<serde_json::Value>(&s) {
+                    Ok(v) if v.get("ok").and_then(|b| b.as_bool()).unwrap_or(false) => {
+                        let data_url = v.get("dataUrl").and_then(|x| x.as_str()).map(|x| x.to_string());
+                        let clip = v.get("clip").and_then(|a| a.as_array()).and_then(|arr| {
+                            if arr.len() == 4 {
+                                Some([
+                                    arr[0].as_f64()?,
+                                    arr[1].as_f64()?,
+                                    arr[2].as_f64()?,
+                                    arr[3].as_f64()?,
+                                ])
+                            } else {
+                                None
+                            }
+                        });
+                        let tw = v.get("width").and_then(|x| x.as_u64()).map(|x| x as u32);
+                        let th = v.get("height").and_then(|x| x.as_u64()).map(|x| x as u32);
+                        PdfTileResponse { ok: data_url.is_some(), data_url, clip, width: tw, height: th, error: None }
+                    }
+                    Ok(v) => err_tile(v.get("error").and_then(|e| e.as_str()).unwrap_or("Tile render failed").into()),
+                    Err(e) => err_tile(format!("Invalid tile JSON: {e}")),
+                }
+            }
+            Ok(out) => err_tile(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+            Err(e) => err_tile(format!("Tile render spawn failed: {e}")),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| err_tile(format!("Tile worker failed: {e}")))
 }
 
 #[tauri::command]
@@ -1151,6 +1321,7 @@ pub fn run() {
             open_external_url,
             check_universal_extractor,
             run_universal_extract,
+            render_u4_pdf_tile,
             open_local_qa_report,
             save_session_artifact
         ])

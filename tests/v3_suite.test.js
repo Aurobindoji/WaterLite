@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.5.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.5.0 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.5.0 README verified`);
+  assert(readmeTxt33.includes('3.5.1') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.5.1 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.5.1 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.5.0', 'Updater CURRENT_VERSION matches v3.5.0');
-  assert.strictEqual(Updater42.compareVersions('v3.5.0', '3.4.0'), 1, 'v3.5.0 > 3.4.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.5.1', 'Updater CURRENT_VERSION matches v3.5.1');
+  assert.strictEqual(Updater42.compareVersions('v3.5.1', '3.5.0'), 1, 'v3.5.1 > 3.5.0');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
   assert.strictEqual(Updater42.compareVersions('3.2.0-beta', '3.2.1'), -1, '3.2.0-beta < 3.2.1');
@@ -2085,10 +2085,40 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   GeorefAlign.bakeGeorefAlign(gNet43, vuDxf43, al43);
   assert(Math.abs(vuDxf43.circles[0].x - cxBefore43) > 1 && vuDxf43.circleGrid instanceof Map && vuDxf43.fillGrid instanceof Map, 'Georef bake transforms underlay fills, circles & rebuilds spatial grids');
 
+  // Verify Universal v4.5 Raster PDF PiP (white sheet + full-page raster + HD tile overlay + 25x zoom + Georef raster guard)
+  const drawnImgs43 = [];
+  const spyImgCtx43 = Object.assign({}, spyCtx, {
+    imageSmoothingEnabled: false,
+    imageSmoothingQuality: 'low',
+    drawImage(im, x, y, w, h) { drawnImgs43.push({ id: im.id, x, y, w, h }); }
+  });
+  const u4Raster43 = {
+    kind: 'raster', isPdf: true, sourceKind: 'PDF', name: 'FINAL ZONE 05.pdf (Original PDF)',
+    img: { id: 'full_page', complete: true, naturalWidth: 4000, naturalHeight: 2800 },
+    minX: 0, maxX: 2000, minY: 0, maxY: 1400,
+    u4PdfPath: 'C:/tmp/session/FINAL ZONE 05.pdf', u4PageIndex: 0, u4PageW: 2384, u4PageH: 1684,
+    pipVisible: true, pipZoomMul: 12.0,
+    _pipTile: {
+      img: { id: 'hd_tile', complete: true, naturalWidth: 1200, naturalHeight: 900 },
+      minX: 150, maxX: 350, minY: 120, maxY: 280, pxPerWorld: 30, pdfPath: 'C:/tmp/session/FINAL ZONE 05.pdf'
+    }
+  };
+  const prevU4Global = global.WL.Universal;
+  global.WL.Universal = { renderPdfTile: async () => ({ ok: false }) };
+  State.store.underlay = u4Raster43;
+  State.store.network = { nodes: [{ id: 'N1', x: 250, y: 200, elevation: 81 }], links: [] };
+  State.store.view = { x: -250 + 500, y: -200 + 350, zoom: 1.0 };
+  const u4PipRes43 = CanvasRenderer.drawRefPip(spyImgCtx43, 516, 348, { nodeMap: new Map([['N1', State.store.network.nodes[0]]]) }, { mouseInCanvas: false, dpr: 1.5 }, 1000, 700);
+  assert(drawnImgs43.some((d) => d.id === 'full_page') && drawnImgs43.some((d) => d.id === 'hd_tile'), 'Universal v4.5 PDF PiP draws full-page base image + sharp HD tile overlay');
+  assert(u4PipRes43 && /PDF HD/.test(u4PipRes43.footerHint), `Universal v4.5 PDF PiP reports PDF HD status when tile covers deep zoom (got ${u4PipRes43 && u4PipRes43.footerHint})`);
+  GeorefAlign.bakeGeorefAlign(gNet43, u4Raster43, al43);
+  assert(u4Raster43._georefRotated === true && u4Raster43._pipTile === null, 'Georef bake with rotation flags raster underlay & clears stale axis-aligned PDF tile');
+  global.WL.Universal = prevU4Global;
+
   State.store.theme = prevTheme43;
   State.store.underlay = null;
   State.store.network = null;
-  console.log('  [PASS] Test 43: Authentic PDF/DXF PiP Fidelity (PDF White Paper + Fills/Dashes/Circles/Rotated Visible Text + 3 Tr Suppressed + DXF #212830 ACI + Georef Sync)');
+  console.log('  [PASS] Test 43: Authentic PDF/DXF PiP Fidelity + Universal v4.5 High-DPI PDF Tile PiP (25x Zoom + HD Tile Overlay + Georef Sync)');
 
   // =========================================================================
   // Test 44: Universal v4 Extractor Bridge, 5-Gate Certification Banner, EPANET/SWMM JS Exporters & Rust Sidecar Security
@@ -2115,14 +2145,17 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(epanetTxt44.includes('[PIPES]') && epanetTxt44.includes('[COORDINATES]'), 'EPANET 2.2 .inp exporter outputs valid pipes & coordinates');
   const certHtml44 = UniversalBridge44.renderCertificationBanner(sampleU4, true);
   assert(certHtml44.includes('CERTIFIED A+') && certHtml44.includes('G1 Topology Purity'), '5-Gate certification banner renders cleanly');
+  assert(typeof UniversalBridge44.renderPdfTile === 'function', 'Universal bridge exports renderPdfTile for on-demand deep-zoom PiP tiles');
   const rustSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
-  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('open_local_qa_report') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, planar_graph.py embed, 512MB updater cap & strict temp-dir confinement');
+  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('render_u4_pdf_tile') && rustSrc44.includes('pip_image_data_url') && rustSrc44.includes('source_pdf_path') && rustSrc44.includes('open_local_qa_report') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, planar_graph.py embed, high-DPI PiP tile rendering, 512MB updater cap & strict temp-dir confinement');
+  const htmlSrc44 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert(htmlSrc44.includes('refPipZoomOutBtn') && htmlSrc44.includes('refPipZoomInBtn') && htmlSrc44.includes('refPipSizeBtn'), 'Top-right Live PDF/DXF PiP header includes MaapLekh-style − / 1× / + / 3-step size controls');
   const tabs14Src44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
   assert(tabs14Src44.includes('t1U4Btn') && tabs14Src44.includes('t1U4Status') && tabs14Src44.includes('bundled-offline'), 'Project Tab 1 prominently displays Universal v4 engine button & bundled-offline live status');
   assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'planar_graph.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'entry_sidecar.py')) && fs.existsSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1')) && fs.existsSync(path.join(__dirname, '..', 'tests', 'test_universal_adversarial.py')), 'Universal v4.5 CLI, planar_graph core, adversarial suite, frozen sidecar entrypoint & offline build script packaged in workspace');
-  console.log('  [PASS] Test 44: Universal v4.5 Planar Graph Core, Bundled-Offline Sidecar, 5-Gate Cert Banner, EPANET/SWMM Exporters & Rust Security Guards verified');
+  console.log('  [PASS] Test 44: Universal v4.5 Planar Graph Core, High-DPI PDF PiP Tile Sidecar, Bundled-Offline Runtime, 5-Gate Cert Banner & Rust Security Guards verified');
 
-  console.log('\nAll 44 WaterLite v3.5 Full Offline Standalone, Universal v4.5 Planar Graph Core, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
+  console.log('\nAll 44 WaterLite v3.5.1 Full Offline Standalone, Universal v4.5 Planar Graph Core, Live High-DPI PDF/DXF PiP Window, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

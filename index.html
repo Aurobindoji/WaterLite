@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WaterLite v3.5.0 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
+  <title>WaterLite v3.5.1 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/layout.css" />
   <link rel="stylesheet" href="styles/dxf_splash.css" />
@@ -103,7 +103,7 @@
     <div id="brandHomeBtn" class="wb-brand" title="Return to Home Screen">
       <div class="wb-logo">WL</div>
       <div>
-        <div class="wb-title">WaterLite v3.5.0</div>
+        <div class="wb-title">WaterLite v3.5.1</div>
         <div id="wbProjectBadge" class="wb-sub">पेयजल व सीवर इंजीनियरिंग स्टूडियो</div>
       </div>
     </div>
@@ -204,13 +204,15 @@
           <button type="button" id="gaSettingsBtn" class="btn-tiny" title="Custom XYZ URL / Manual Georef">⚙️</button>
           <button type="button" id="gaCloseBtn" class="btn-tiny" title="Georef मोड बंद करें">✕</button>
         </div>
-        <!-- Top-Right Live Original PDF / DXF Reference PiP Window (Real-Time Selection & Cursor Sync) -->
+        <!-- Top-Right Live Original PDF / DXF Reference PiP Window (MaapLekh-Style High-DPI Sync) -->
         <div id="refPipWindow" class="ref-pip hidden" aria-label="Original PDF/DXF Live Reference">
           <div class="ref-pip-head">
             <span class="ref-pip-title" id="refPipTitle">🔍 मूल PDF/DXF</span>
             <span class="ref-pip-mode" id="refPipMode">LIVE</span>
-            <button type="button" id="refPipZoomBtn" class="ref-pip-btn" title="Zoom (1× / 1.5× / 2×)">1×</button>
-            <button type="button" id="refPipSizeBtn" class="ref-pip-btn" title="Expand / Compact">⤢</button>
+            <button type="button" id="refPipZoomOutBtn" class="ref-pip-btn" title="Zoom Out (−)">−</button>
+            <button type="button" id="refPipZoomBtn" class="ref-pip-btn" title="Reset / Cycle Zoom">1×</button>
+            <button type="button" id="refPipZoomInBtn" class="ref-pip-btn" title="Zoom In (+)">+</button>
+            <button type="button" id="refPipSizeBtn" class="ref-pip-btn" title="Window Size (Compact / Medium / Large)">⤢</button>
             <button type="button" id="refPipCloseBtn" class="ref-pip-btn" title="Minimize">✕</button>
           </div>
           <canvas id="refPipCanvas"></canvas>
@@ -285,7 +287,7 @@
           </svg>
         </div>
         <div>
-          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.5.0</span></h1>
+          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.5.1</span></h1>
           <p class="splash-subtitle splash-fade-text" data-i18n="splashSubtitle">हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो</p>
         </div>
       </div>

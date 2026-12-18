@@ -1921,11 +1921,96 @@
             visible: Boolean(isPdfFile && cfg.attachPdfUnderlay),
             pipVisible: true,
             pipZoomMul: 1.0,
-            pipExpanded: false,
+            pipSizeMode: 1,
+            pipExpanded: true,
             showTexts: true
           });
           if (window.WL.Canvas) window.WL.Canvas.render();
           if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
+        }
+      } else if (window.WL && window.WL.State && conv.coordTransform) {
+        // Universal v4.5 Engine: attach 1:1 Original PDF (full-page crisp raster + on-demand deep-zoom PyMuPDF tiles)
+        // OR deferred Live DXF Vector Reference so Top-Right Live Reference Window works for EVERY file!
+        const ext = dxfState.extracted;
+        const u4Art = ext && ext._u4Artifacts;
+        const m = (ext && ext.metrics) || {};
+        const ct = conv.coordTransform;
+        const scU = Number(ext && ext.scaleMetersPerUnit) || 1.0;
+        if (u4Art && u4Art.pipImageDataUrl && Number(m.pageWidthPt) > 0 && Number(m.pageHeightPt) > 0) {
+          const pgW = Number(m.pageWidthPt) * scU;
+          const pgH = Number(m.pageHeightPt) * scU;
+          const uMinX = ct.offsetX + (0 - ct.minX) * ct.scale;
+          const uMaxX = ct.offsetX + (pgW - ct.minX) * ct.scale;
+          const uMinY = ct.offsetY + (ct.maxY - pgH) * ct.scale;
+          const uMaxY = ct.offsetY + (ct.maxY - 0) * ct.scale;
+          const img = new Image();
+          const uObj = {
+            kind: 'raster',
+            isPdf: true,
+            sourceKind: 'PDF',
+            name: dxfState.fileName + ' (Original PDF)',
+            img,
+            dataUrl: u4Art.pipImageDataUrl,
+            minX: uMinX,
+            maxX: uMaxX,
+            minY: uMinY,
+            maxY: uMaxY,
+            u4PdfPath: u4Art.sourcePdfPath || null,
+            u4PageIndex: Number(m.pageIndex) || 0,
+            u4PageW: Number(m.pageWidthPt),
+            u4PageH: Number(m.pageHeightPt),
+            opacity: 0.62,
+            visible: Boolean(cfg.attachPdfUnderlay),
+            pipVisible: true,
+            pipZoomMul: 1.0,
+            pipSizeMode: 1,
+            pipExpanded: true
+          };
+          window.WL.State.store.underlay = uObj;
+          img.onload = () => {
+            if (window.WL.State.store.underlay === uObj && window.WL.Canvas) window.WL.Canvas.render();
+          };
+          img.src = u4Art.pipImageDataUrl;
+          if (window.WL.Canvas) window.WL.Canvas.render();
+          if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
+        } else if (!dxfState.isPdf && dxfState.rawFileBytes && window.WaterLiteDXF && window.WaterLitePDF && window.WaterLitePDF.buildVectorUnderlayData) {
+          const rawBytesSnap = dxfState.rawFileBytes;
+          const fileNameSnap = dxfState.fileName;
+          const ctSnap = Object.assign({}, ct);
+          const uScaleSnap = scU;
+          const netSnap = window.WL.State.store.network;
+          if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
+          setTimeout(() => {
+            try {
+              if (window.WL.State.store.network !== netSnap) return;
+              const dxfText = new TextDecoder('iso-8859-1').decode(rawBytesSnap);
+              const parsedDxf = window.WaterLiteDXF.parseDXF(dxfText);
+              const vu = window.WaterLitePDF.buildVectorUnderlayData(parsedDxf, {
+                unitScale: uScaleSnap,
+                coordTransform: ctSnap
+              });
+              if (vu && window.WL.State.store.network === netSnap) {
+                window.WL.State.store.underlay = Object.assign(vu, {
+                  name: fileNameSnap + ' (Live DXF)',
+                  sourceKind: 'DXF',
+                  isPdf: false,
+                  opacity: 0.62,
+                  visible: false,
+                  pipVisible: true,
+                  pipZoomMul: 1.0,
+                  pipSizeMode: 1,
+                  pipExpanded: true,
+                  showTexts: true
+                });
+                if (window.WL.Canvas) window.WL.Canvas.render();
+                if (window.WL.Main && window.WL.Main.ctxApi && window.WL.State.store.activeTab === 'network') {
+                  window.WL.Main.ctxApi.renderActiveTab();
+                }
+              }
+            } catch (e) {
+              console.warn('Deferred DXF Live PiP underlay skipped:', e);
+            }
+          }, 40);
         }
       }
     };

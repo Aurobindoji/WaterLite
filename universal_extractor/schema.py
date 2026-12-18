@@ -250,7 +250,7 @@ def to_waterlite_extracted(canonical):
         "keepLargestComp": False,
         "autoAssignSource": raw_sources_cnt == 0 and domain == "water",
         "highlightEstimatedGl": True,
-        "attachPdfUnderlay": canonical["sourceKind"] == "pdf",
+        "attachPdfUnderlay": False,
         "nodePrefixMode": "keep",
         "nodeCustomPrefix": "MH-" if domain == "sewer" else "J-",
         "pipePrefixMode": "keep",
