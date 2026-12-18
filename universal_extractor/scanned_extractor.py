@@ -789,14 +789,29 @@ def extract_scanned_pdf_network(
                 vlm_used = True
                 vlm_status = "qwen2.5-vl-3b-local"
                 t_res = analyze_title_and_legend_vlm(vlm, ocr_probe["title_img"])
+                # If sheet wasn't already flipped by OCR, also check 180-deg upright title to catch upside-down scans!
+                vlm_flipped_crops = False
+                if not upside_down:
+                    t0_title = str((t_res or {}).get("title") or "")
+                    t0_scale = (t_res or {}).get("scale_denom")
+                    if (t_res or {}).get("upside_down") or not t0_scale or len(t0_title) < 20:
+                        t_res_180 = analyze_title_and_legend_vlm(vlm, ocr_probe["title_img"].rotate(180))
+                        t180_title = str((t_res_180 or {}).get("title") or "")
+                        t180_scale = (t_res_180 or {}).get("scale_denom")
+                        score_0 = len(t0_title) + (30 if t0_scale else 0)
+                        score_180 = len(t180_title) + (30 if t180_scale else 0)
+                        if score_180 > score_0 + 6:
+                            t_res = t_res_180
+                            upside_down = True
+                            vlm_flipped_crops = True
                 if t_res:
                     vlm_title = t_res.get("title")
                     if isinstance(t_res.get("scale_denom"), (int, float)) and 100 <= int(t_res["scale_denom"]) <= 25000:
                         scale_denom = int(t_res["scale_denom"])
                     if domain_override not in ("water", "sewer") and t_res.get("domain") in ("water", "sewer"):
                         domain = t_res["domain"]
-                    if isinstance(t_res.get("upside_down"), bool):
-                        upside_down = t_res["upside_down"]
+                    if isinstance(t_res.get("upside_down"), bool) and t_res["upside_down"]:
+                        upside_down = True
                     if isinstance(t_res.get("color_legend"), dict):
                         for ck, dv in t_res["color_legend"].items():
                             try:
@@ -808,7 +823,8 @@ def extract_scanned_pdf_network(
 
                 # Analyze top 4 dense network crops with Qwen2.5-VL for degraded labels / OHTs
                 for rect, cim, _ in ocr_probe["sample_crops"][:4]:
-                    c_res = analyze_network_crop_vlm(vlm, cim, domain=domain)
+                    crop_for_vlm = cim.rotate(180) if vlm_flipped_crops else cim
+                    c_res = analyze_network_crop_vlm(vlm, crop_for_vlm, domain=domain)
                     if not c_res:
                         continue
                     for oht_name in (c_res.get("oht_tanks") or []):

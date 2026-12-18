@@ -8,6 +8,7 @@ use url::Url;
 static ALLOW_CLOSE: AtomicBool = AtomicBool::new(false);
 static VISION_DL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static VISION_DL_CANCEL: AtomicBool = AtomicBool::new(false);
+static UPDATE_DL_CANCEL: AtomicBool = AtomicBool::new(false);
 
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
 const UPDATE_REPO_OWNER: &str = "Aurobindoji";
@@ -472,6 +473,24 @@ async fn check_app_update() -> UpdateCheckResponse {
     }
 }
 
+#[derive(Serialize, Clone)]
+struct UpdateDownloadProgress {
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    percent: f64,
+    speed_mbps: f64,
+}
+
+#[tauri::command]
+fn cancel_update_download() -> SaveFileResponse {
+    UPDATE_DL_CANCEL.store(true, Ordering::SeqCst);
+    SaveFileResponse {
+        ok: true,
+        path: None,
+        error: None,
+    }
+}
+
 #[tauri::command]
 async fn download_and_install_update(
     app: tauri::AppHandle,
@@ -489,9 +508,10 @@ async fn download_and_install_update(
     if !is_allowed_update_download_url(&url) {
         return err_resp("Disallowed update download URL".into());
     }
+    UPDATE_DL_CANCEL.store(false, Ordering::SeqCst);
 
     let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(600))
+        .connect_timeout(Duration::from_secs(30))
         .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
         .build()
     {
@@ -499,7 +519,7 @@ async fn download_and_install_update(
         Err(e) => return err_resp(format!("HTTP client error: {e}")),
     };
 
-    let resp = match client.get(&url).send().await {
+    let mut resp = match client.get(&url).send().await {
         Ok(r) => r,
         Err(e) => return err_resp(format!("Download failed: {e}")),
     };
@@ -512,16 +532,9 @@ async fn download_and_install_update(
         return err_resp("Redirected to disallowed update host".into());
     }
 
-    let data = match resp.bytes().await {
-        Ok(b) => b,
-        Err(e) => return err_resp(format!("Failed reading update bytes: {e}")),
-    };
-
-    if data.len() > MAX_UPDATE_BYTES {
+    let total_bytes = resp.content_length().unwrap_or(0);
+    if total_bytes > MAX_UPDATE_BYTES as u64 {
         return err_resp("Update binary exceeds 512 MB safety cap".into());
-    }
-    if data.len() < MIN_UPDATE_BYTES || !data.starts_with(b"MZ") {
-        return err_resp("Downloaded file is not a valid Windows executable".into());
     }
 
     let mut safe_name = sanitize_filename(&filename, "WaterLite-Update.exe");
@@ -540,9 +553,97 @@ async fn download_and_install_update(
     }
 
     let out_path = dir.join(&safe_name);
-    if let Err(e) = std::fs::write(&out_path, &data) {
-        return err_resp(format!("Failed saving update file: {e}"));
+    let part_path = dir.join(format!("{safe_name}.part"));
+    let mut file = match std::fs::File::create(&part_path) {
+        Ok(f) => f,
+        Err(e) => return err_resp(format!("Failed creating update file: {e}")),
+    };
+
+    let started = Instant::now();
+    let mut last_emit = Instant::now();
+    let mut dl_bytes: u64 = 0;
+    let mut header_buf: Vec<u8> = Vec::with_capacity(2);
+
+    loop {
+        if UPDATE_DL_CANCEL.load(Ordering::SeqCst) {
+            drop(file);
+            let _ = std::fs::remove_file(&part_path);
+            return err_resp("Download cancelled by user".into());
+        }
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                if header_buf.len() < 2 {
+                    let take = (2 - header_buf.len()).min(chunk.len());
+                    header_buf.extend_from_slice(&chunk[..take]);
+                    if header_buf.len() == 2 && !header_buf.starts_with(b"MZ") {
+                        drop(file);
+                        let _ = std::fs::remove_file(&part_path);
+                        return err_resp("Downloaded file is not a valid Windows executable".into());
+                    }
+                }
+                dl_bytes += chunk.len() as u64;
+                if dl_bytes > MAX_UPDATE_BYTES as u64 {
+                    drop(file);
+                    let _ = std::fs::remove_file(&part_path);
+                    return err_resp("Update binary exceeds 512 MB safety cap".into());
+                }
+                if let Err(e) = file.write_all(&chunk) {
+                    drop(file);
+                    let _ = std::fs::remove_file(&part_path);
+                    return err_resp(format!("Failed saving update file: {e}"));
+                }
+                if last_emit.elapsed() >= Duration::from_millis(160) {
+                    last_emit = Instant::now();
+                    let elapsed_s = started.elapsed().as_secs_f64().max(0.05);
+                    let speed_mbps = ((dl_bytes as f64 / 1_048_576.0) / elapsed_s * 10.0).round() / 10.0;
+                    let pct = if total_bytes > 0 {
+                        ((dl_bytes as f64 / total_bytes as f64) * 100.0).min(99.9)
+                    } else {
+                        0.0
+                    };
+                    let _ = app.emit(
+                        "update-download-progress",
+                        UpdateDownloadProgress {
+                            downloaded_bytes: dl_bytes,
+                            total_bytes,
+                            percent: (pct * 10.0).round() / 10.0,
+                            speed_mbps,
+                        },
+                    );
+                }
+            }
+            Ok(None) => break,
+            Err(e) => {
+                drop(file);
+                let _ = std::fs::remove_file(&part_path);
+                return err_resp(format!("Failed reading update bytes: {e}"));
+            }
+        }
     }
+    let _ = file.flush();
+    drop(file);
+
+    if (dl_bytes as usize) < MIN_UPDATE_BYTES || !header_buf.starts_with(b"MZ") {
+        let _ = std::fs::remove_file(&part_path);
+        return err_resp("Downloaded file is not a valid Windows executable".into());
+    }
+
+    let _ = std::fs::remove_file(&out_path);
+    if let Err(e) = std::fs::rename(&part_path, &out_path) {
+        let _ = std::fs::remove_file(&part_path);
+        return err_resp(format!("Failed finalizing update file: {e}"));
+    }
+
+    let elapsed_s = started.elapsed().as_secs_f64().max(0.05);
+    let _ = app.emit(
+        "update-download-progress",
+        UpdateDownloadProgress {
+            downloaded_bytes: dl_bytes,
+            total_bytes: total_bytes.max(dl_bytes),
+            percent: 100.0,
+            speed_mbps: ((dl_bytes as f64 / 1_048_576.0) / elapsed_s * 10.0).round() / 10.0,
+        },
+    );
 
     let path_str = out_path.to_string_lossy().to_string();
     if launch {
@@ -777,7 +878,8 @@ struct VisionAssetSpec {
     name: &'static str,
     rel_path: &'static str,
     url: &'static str,
-    min_bytes: u64,
+    min_dl_bytes: u64,
+    min_installed_bytes: u64,
     approx_bytes: u64,
     is_llama_zip: bool,
 }
@@ -787,7 +889,8 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         name: "PP-OCRv4 Server Detector (108 MB)",
         rel_path: "ch_PP-OCRv4_det_server_infer.onnx",
         url: "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_server_infer.onnx",
-        min_bytes: 50_000_000,
+        min_dl_bytes: 50_000_000,
+        min_installed_bytes: 50_000_000,
         approx_bytes: 113_352_104,
         is_llama_zip: false,
     },
@@ -795,15 +898,17 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         name: "PP-OCRv4 Server Recognizer (86 MB)",
         rel_path: "ch_PP-OCRv4_rec_server_infer.onnx",
         url: "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_rec_server_infer.onnx",
-        min_bytes: 40_000_000,
-        approx_bytes: 90_480_000,
+        min_dl_bytes: 40_000_000,
+        min_installed_bytes: 40_000_000,
+        approx_bytes: 90_530_732,
         is_llama_zip: false,
     },
     VisionAssetSpec {
         name: "llama.cpp Windows Runtime (26 MB)",
         rel_path: "llama/llama-server.exe",
         url: "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-win-cpu-x64.zip",
-        min_bytes: 500_000,
+        min_dl_bytes: 5_000_000,
+        min_installed_bytes: 4_096, // llama.cpp b13435 ships a 10 KB launcher stub + llama-server-impl.dll (10.5 MB)
         approx_bytes: 27_614_131,
         is_llama_zip: true,
     },
@@ -811,15 +916,17 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         name: "Qwen2.5-VL-3B Vision Projector (806 MB)",
         rel_path: "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
         url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
-        min_bytes: 400_000_000,
-        approx_bytes: 844_700_000,
+        min_dl_bytes: 400_000_000,
+        min_installed_bytes: 400_000_000,
+        approx_bytes: 844_757_728,
         is_llama_zip: false,
     },
     VisionAssetSpec {
         name: "Qwen2.5-VL-3B Instruct Q4_K_M (1.84 GB)",
         rel_path: "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
         url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
-        min_bytes: 1_000_000_000,
+        min_dl_bytes: 1_000_000_000,
+        min_installed_bytes: 1_000_000_000,
         approx_bytes: 1_929_901_056,
         is_llama_zip: false,
     },
@@ -867,15 +974,30 @@ fn dir_size_bytes(dir: &std::path::Path) -> u64 {
     sum
 }
 
+fn is_vision_asset_installed(root: &std::path::Path, spec: &VisionAssetSpec) -> bool {
+    let p = root.join(spec.rel_path);
+    let main_ok = std::fs::metadata(&p)
+        .map(|m| m.is_file() && m.len() >= spec.min_installed_bytes)
+        .unwrap_or(false);
+    if !main_ok {
+        return false;
+    }
+    if spec.is_llama_zip {
+        // Also verify companion runtime DLL extracted cleanly alongside llama-server.exe stub
+        let dll_ok = std::fs::metadata(root.join("llama/llama.dll"))
+            .map(|m| m.is_file() && m.len() >= 100_000)
+            .unwrap_or(false)
+            || std::fs::metadata(root.join("llama/llama-server-impl.dll"))
+                .map(|m| m.is_file() && m.len() >= 100_000)
+                .unwrap_or(false);
+        return dll_ok;
+    }
+    true
+}
+
 fn inspect_vision_pack_local() -> VisionPackStatusResponse {
     let root = vision_pack_root();
-    let has_ok = |idx: usize| -> bool {
-        let spec = &VISION_PACK_MANIFEST[idx];
-        let p = root.join(spec.rel_path);
-        std::fs::metadata(&p)
-            .map(|m| m.is_file() && m.len() >= spec.min_bytes)
-            .unwrap_or(false)
-    };
+    let has_ok = |idx: usize| -> bool { is_vision_asset_installed(&root, &VISION_PACK_MANIFEST[idx]) };
     let ocr_server_ready = has_ok(0) && has_ok(1);
     let vlm_ready = has_ok(2) && has_ok(3) && has_ok(4);
     let total_bytes = dir_size_bytes(&root);
@@ -985,10 +1107,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
 
         let target_path = root.join(spec.rel_path);
         // Resume-friendly: skip files that are already present and valid!
-        if std::fs::metadata(&target_path)
-            .map(|m| m.is_file() && m.len() >= spec.min_bytes)
-            .unwrap_or(false)
-        {
+        if is_vision_asset_installed(&root, spec) {
             completed_before += spec.approx_bytes;
             let pct = ((completed_before as f64 / overall_total.max(1) as f64) * 100.0).min(100.0);
             let _ = app.emit(
@@ -1113,7 +1232,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
         let _ = file.flush();
         drop(file);
 
-        if dl_bytes < spec.min_bytes {
+        if dl_bytes < spec.min_dl_bytes {
             let _ = std::fs::remove_file(&dl_dest);
             let mut st = inspect_vision_pack_local();
             st.ok = false;
@@ -1787,6 +1906,7 @@ pub fn run() {
             force_close_app,
             check_app_update,
             download_and_install_update,
+            cancel_update_download,
             open_external_url,
             check_universal_extractor,
             run_universal_extract,

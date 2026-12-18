@@ -867,14 +867,43 @@
           if (statusBox) {
             statusBox.className = 'callout';
             statusBox.classList.remove('hidden');
-            statusBox.textContent = isHi
-              ? `⬇️ ${primaryAsset.name} डाउनलोड हो रहा है… कृपया प्रतीक्षा करें।`
-              : `⬇️ Downloading ${primaryAsset.name}… Please wait.`;
+            statusBox.innerHTML = `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px">
+                <span id="updProgTxt">${isHi ? `⬇️ ${esc(primaryAsset.name)} डाउनलोड शुरू हो रहा है…` : `⬇️ Starting download of ${esc(primaryAsset.name)}…`}</span>
+                ${invoke ? `<button type="button" id="updCancelBtn" class="btn-tiny" style="color:#dc2626;border-color:#fca5a5">${isHi ? 'रद्द करें' : 'Cancel'}</button>` : ''}
+              </div>
+              <div style="height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin-top:6px">
+                <div id="updProgBar" style="height:100%;width:2%;background:linear-gradient(90deg,#0284c7,#10b981);transition:width 0.16s"></div>
+              </div>`;
+            const cBtn = statusBox.querySelector('#updCancelBtn');
+            if (cBtn && typeof Updater.cancelUpdateDownload === 'function') {
+              cBtn.addEventListener('click', () => {
+                cBtn.disabled = true;
+                Updater.cancelUpdateDownload();
+                const pTxt = statusBox.querySelector('#updProgTxt');
+                if (pTxt) pTxt.textContent = isHi ? 'डाउनलोड रद्द किया जा रहा है…' : 'Cancelling download…';
+              });
+            }
           }
           const dlRes = await Updater.downloadUpdate({
             url: primaryAsset.url,
             filename: primaryAsset.name,
-            launch: launchNow
+            launch: launchNow,
+            onProgress: (p) => {
+              if (!statusBox) return;
+              const bar = statusBox.querySelector('#updProgBar');
+              const pTxt = statusBox.querySelector('#updProgTxt');
+              const pct = Math.max(2, Math.min(100, Number(p.percent) || 0));
+              if (bar) bar.style.width = `${pct}%`;
+              if (pTxt) {
+                const dlMb = (Number(p.downloaded_bytes || 0) / 1048576).toFixed(1);
+                const totMb = p.total_bytes ? (Number(p.total_bytes) / 1048576).toFixed(1) : '?';
+                const spd = Number(p.speed_mbps || 0).toFixed(1);
+                pTxt.textContent = isHi
+                  ? `⬇️ ${primaryAsset.name} • ${dlMb} MB / ${totMb} MB (${pct.toFixed(1)}%) • ${spd} MB/s`
+                  : `⬇️ ${primaryAsset.name} • ${dlMb} MB / ${totMb} MB (${pct.toFixed(1)}%) • ${spd} MB/s`;
+              }
+            }
           });
           if (dlRes && dlRes.ok) {
             if (dlRes.launched) {
@@ -1069,7 +1098,11 @@
             refresh();
           } else {
             dlBtn.disabled = false;
-            if (progTxt) progTxt.textContent = (res && res.error) || (isHi ? 'डाउनलोड रुका/रद्द हुआ — पुनः प्रयास पर बचा हुआ हिस्सा ही डाउनलोड होगा' : 'Download interrupted/cancelled — retrying will resume remaining files');
+            if (res && res.error) {
+              if (progTxt) progTxt.textContent = res.error;
+            } else {
+              refresh();
+            }
           }
         });
       }

@@ -1,7 +1,7 @@
 {
   "name": "waterlite",
-  "version": "3.6.1",
-  "description": "WaterLite v3.6.1 — 100% Full Offline Standalone Water Supply, Gravity Sewer & Overhead Tank Engineering Studio (Tauri v2 + Universal v4.6 Vector/Scanned PDF Engine + Optional Local Qwen2.5-VL Vision AI Pack)",
+  "version": "3.6.2",
+  "description": "WaterLite v3.6.2 — 100% Full Offline Standalone Water Supply, Gravity Sewer & Overhead Tank Engineering Studio (Tauri v2 + Universal v4.6 Vector/Scanned PDF Engine + Local Qwen2.5-VL Vision AI Pack)",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {

@@ -243,17 +243,22 @@ class LocalQwenVLSession:
 def analyze_title_and_legend_vlm(vlm_session, title_img):
     """Use Qwen2.5-VL-3B to read drawing title, scale (1:xxxx), orientation, domain & color-diameter legend."""
     prompt = (
-        "You are inspecting a cropped Title Block / Legend from a municipal water supply or sewer engineering drawing. "
-        "Read all visible text carefully (even if upside-down or slightly blurred). "
-        "Return ONLY valid JSON with these exact keys:\n"
+        "Inspect this cropped Title Block / Legend from a municipal water supply or sewer engineering drawing. "
+        "Read ONLY text actually visible in the image. Never invent or guess values. "
+        "Return ONLY valid JSON matching this exact schema:\n"
         "{\n"
-        '  "title": "short drawing title or null",\n'
-        '  "domain": "water" or "sewer",\n'
-        '  "scale_denom": integer scale denominator like 1000 for 1:1000 or null,\n'
-        '  "upside_down": true or false,\n'
-        '  "color_legend": {"pink": 110, "blue": 150, "olive": 200, "brown": 300}\n'
+        '  "title": null,\n'
+        '  "domain": "water",\n'
+        '  "scale_denom": null,\n'
+        '  "upside_down": false,\n'
+        '  "color_legend": {}\n'
         "}\n"
-        "In color_legend, ONLY include pipe colors explicitly listed with diameters (in mm) in the legend; otherwise use {}."
+        "Rules:\n"
+        "- title: exact short project title string read from image, or null if unreadable.\n"
+        "- domain: \"sewer\" if sewerage/manhole/drainage drawing, else \"water\".\n"
+        "- scale_denom: integer denominator ONLY if an explicit scale like 1:1000 or 1:2000 is printed, else null.\n"
+        "- upside_down: true if the printed text in this crop is upside-down (180 degrees rotated), else false.\n"
+        "- color_legend: JSON map of color name to integer diameter in mm ONLY if an explicit pipe color-vs-diameter legend table is visible in this image; otherwise return {}."
     )
     return vlm_session.ask_json(title_img, prompt, max_tokens=360, timeout_s=90.0)
 
@@ -261,15 +266,17 @@ def analyze_title_and_legend_vlm(vlm_session, title_img):
 def analyze_network_crop_vlm(vlm_session, crop_img, domain="water"):
     """Use Qwen2.5-VL-3B to recover readable junction IDs, GLs, diameters, lengths & OHT/ESR tanks from a scan crop."""
     prompt = (
-        f"You are reading a cropped section of a scanned {domain} supply/sewer engineering network map. "
-        "Extract ONLY clearly readable engineering labels visible in this crop. Do NOT invent numbers. "
-        "Return ONLY valid JSON with these exact keys:\n"
+        f"Inspect this cropped section of a scanned {domain} supply/sewer engineering network map. "
+        "Transcribe ONLY clearly legible labels actually printed in this crop. Do NOT invent or guess any values. "
+        "Return ONLY valid JSON matching this exact schema (leave arrays empty [] when nothing is clearly readable):\n"
         "{\n"
-        '  "oht_tanks": ["OHT-1", "ESR-2"],\n'
-        '  "zones": ["ZONE-1", "DMA-2"],\n'
-        '  "junctions": [{"label": "J-10", "gl": 80.25}],\n'
-        '  "pipes": [{"label": "P-5", "dia_mm": 110, "length_m": 45.0, "material": "HDPE"}],\n'
-        '  "text_readable": true or false\n'
-        "}"
+        '  "oht_tanks": [],\n'
+        '  "zones": [],\n'
+        '  "junctions": [],\n'
+        '  "pipes": [],\n'
+        '  "text_readable": false\n'
+        "}\n"
+        "Item formats when visible: oht_tanks=[\"string\"], zones=[\"string\"], "
+        "junctions=[{\"label\":\"string\",\"gl\":number}], pipes=[{\"label\":\"string\",\"dia_mm\":integer,\"length_m\":number,\"material\":\"string\"}]."
     )
     return vlm_session.ask_json(crop_img, prompt, max_tokens=512, timeout_s=110.0)

@@ -1,5 +1,5 @@
 /**
- * WaterLite v3.6.1 — Dual-Runtime GitHub Releases Updater (Tauri v2 + Offline Web)
+ * WaterLite v3.6.2 — Dual-Runtime GitHub Releases Updater (Tauri v2 + Offline Web)
  */
 (function (root, factory) {
   const api = factory(root);
@@ -9,7 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  const CURRENT_VERSION = '3.6.1';
+  const CURRENT_VERSION = '3.6.2';
   const REPO_OWNER = 'Aurobindoji';
   const REPO_NAME = 'WaterLite';
   const RELEASES_API_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
@@ -260,14 +260,30 @@
     }
   }
 
+  function getTauriListen() {
+    const t = typeof window !== 'undefined' ? window.__TAURI__ : null;
+    if (t && t.event && typeof t.event.listen === 'function') return t.event.listen;
+    return null;
+  }
+
   async function downloadUpdate(opts) {
     const url = opts && opts.url ? String(opts.url) : '';
     const filename = opts && opts.filename ? String(opts.filename) : 'WaterLite-Update.exe';
     const launch = Boolean(opts && opts.launch);
+    const onProgress = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
     if (!url) return { ok: false, path: null, launched: false, error: 'Missing download URL' };
 
     const invoke = getTauriInvoke();
     if (invoke) {
+      let unlisten = null;
+      const listen = getTauriListen();
+      if (listen && onProgress) {
+        try {
+          unlisten = await listen('update-download-progress', (ev) => {
+            if (ev && ev.payload) onProgress(ev.payload);
+          });
+        } catch (_) { /* ignore */ }
+      }
       try {
         return await invoke('download_and_install_update', { url, filename, launch });
       } catch (err) {
@@ -277,6 +293,10 @@
           launched: false,
           error: (err && err.message) ? err.message : String(err || 'Download failed')
         };
+      } finally {
+        if (typeof unlisten === 'function') {
+          try { unlisten(); } catch (_) { /* ignore */ }
+        }
       }
     }
 
@@ -314,6 +334,16 @@
     return { ok: false, error: 'Cannot open external URL' };
   }
 
+  async function cancelUpdateDownload() {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false };
+    try {
+      return await invoke('cancel_update_download');
+    } catch (err) {
+      return { ok: false, error: (err && err.message) ? err.message : String(err) };
+    }
+  }
+
   return {
     CURRENT_VERSION,
     REPO_OWNER,
@@ -328,6 +358,7 @@
     getCachedResult,
     checkForUpdates,
     downloadUpdate,
+    cancelUpdateDownload,
     openReleasePage
   };
 });
