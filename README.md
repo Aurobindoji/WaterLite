@@ -1,4 +1,4 @@
-# WaterLite v3.6.0 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
+# WaterLite v3.6.1 — 100% Full Offline Water Supply, Gravity Sewer & Overhead Tank Engineering Studio
 
 A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bundler offline `index.html`) municipal hydraulic and civil engineering workbench designed around **minimal tools, clean UI, and practical field engineering productivity**, with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -6,9 +6,9 @@ A fast, offline-first, dual-runtime (**Tauri v2** native desktop app + zero-bund
 
 ## Download & Run (Windows — 100% Full Offline Standalone)
 
-- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.6.0.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
-- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.6.0.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4.6 + Offline OCR sidecar ready immediately.
-- **Optional Heavy Vision AI Pack (`~2.8 GB`, 1-Click In-App Download):** When you open a scanned or photocopied PDF, WaterLite first runs its built-in zero-download Scanned Corridor Tracer and then offers an optional 1-time download of local **`Qwen2.5-VL-3B-Instruct` + `PP-OCRv4 Server ONNX` + `llama.cpp`** (stored persistently in `%LOCALAPPDATA%\WaterLite\vision_pack\` so it works 100% offline forever without bloating the base app!).
+- **All-in-One Full Offline Installer (Tauri v2 NSIS LZMA):** `WaterLite-Tauri-Setup-3.6.1.exe` — bundles **its own isolated Python 3.12 runtime + PyMuPDF + NumPy + SciPy + ezdxf + Pillow + RapidOCR (`PP-OCRv4 ONNX`) models** inside the app. Zero external Python installation and zero internet downloads required!
+- **Full Offline Portable ZIP (No Install):** `WaterLite-Full-Offline-Portable-3.6.1.zip` — unzip anywhere and launch `WaterLite.exe` with the complete bundled Universal v4.6 + Offline OCR sidecar ready immediately.
+- **Optional Heavy Vision AI Pack (`~2.8 GB`, 1-Click In-App Download & Help-Menu Manager):** When you open a scanned or photocopied PDF, WaterLite first runs its built-in zero-download Scanned Corridor Tracer and then offers an optional 1-time download of local **`Qwen2.5-VL-3B-Instruct` + `PP-OCRv4 Server ONNX` + `llama.cpp`** (stored persistently in `%LOCALAPPDATA%\WaterLite\vision_pack\` so it works 100% offline forever without bloating the base app; safely managed or removed with warning confirmation from **Help → Manage Heavy Vision AI Pack**).
 - **1-Click In-App Updater:** Built-in Update button on Splash, Topbar, and Help Menu checks GitHub Releases and downloads/launches full offline updates automatically (512 MB safety cap).
 - **Offline Browser Mode:** Double-click `Launch_WaterLite.bat` or open `index.html` directly in Chrome, Edge, or Firefox (100% offline, zero build step required).
 

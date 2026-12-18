@@ -935,6 +935,182 @@
     runCheck();
   }
 
+  function openVisionPackModal() {
+    const st = S();
+    const isHi = st.lang === 'hi';
+    const U4 = (root.WL && root.WL.Universal) || root.WaterLiteUniversal;
+    const isDesktop = Boolean(U4 && U4.isTauri && U4.isTauri());
+    const closeLabel = isHi ? 'बंद करें' : 'Close';
+
+    const titleText = isHi ? '🧠 Heavy Vision AI Pack प्रबंधन (~2.80 GB)' : '🧠 Heavy Vision AI Pack Manager (~2.80 GB)';
+    const bodyEl = root.WL.UI.openModal(
+      titleText,
+      `<div class="upd-status-card">
+        <div>
+          <strong>${isHi ? 'स्थानीय Heavy Vision AI Pack की स्थिति जाँची जा रही है…' : 'Checking local Heavy Vision AI Pack status…'}</strong>
+        </div>
+        <div class="busy-spinner" style="width:22px;height:22px;border-width:2.5px"></div>
+      </div>`,
+      [{ label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal }]
+    );
+    if (!bodyEl) return;
+
+    const refresh = async () => {
+      const modal = document.getElementById('wlModal');
+      if (!modal || modal.classList.contains('hidden')) return;
+
+      if (!isDesktop || !U4 || typeof U4.checkVisionPack !== 'function') {
+        bodyEl.innerHTML = `
+          <div class="callout warn">
+            <strong>${isHi ? 'केवल WaterLite Desktop ऐप में उपलब्ध' : 'Available in WaterLite Desktop App Only'}</strong><br/>
+            <span style="font-size:11px">${isHi
+              ? 'वैकल्पिक Heavy Vision AI Pack (~2.80 GB: Qwen2.5-VL-3B + PP-OCRv4 Server) केवल Windows Desktop (.exe) संस्करण में स्थानीय रूप से चलता है।'
+              : 'The optional Heavy Vision AI Pack (~2.80 GB: Qwen2.5-VL-3B + PP-OCRv4 Server) runs locally only inside the Windows Desktop (.exe) app.'}</span>
+          </div>`;
+        return;
+      }
+
+      const info = await U4.checkVisionPack();
+      if (!modal || modal.classList.contains('hidden')) return;
+
+      const isInst = Boolean(info && info.installed);
+      const hasFiles = Boolean(info && (info.total_bytes > 0 || isInst));
+      const usedMb = Number((info && info.total_mb) || 0).toFixed(1);
+      const expMb = Number((info && info.expected_mb) || 2867).toFixed(0);
+      const statusBadge = isInst
+        ? `<span class="badge ok">✅ ${isHi ? 'इंस्टॉल व 100% ऑफ़लाइन तैयार' : 'Installed & Ready Offline'}</span>`
+        : hasFiles
+          ? `<span class="badge warn">⚠️ ${isHi ? 'आंशिक फ़ाइलें (रिज़्यूम करें)' : 'Partial Files (Resume Download)'}</span>`
+          : `<span class="badge info">📦 ${isHi ? 'इंस्टॉल नहीं (वैकल्पिक)' : 'Not Installed (Optional)'}</span>`;
+
+      const dangerZoneHtml = hasFiles ? `
+        <div style="margin-top:12px;padding:11px 12px;border-radius:8px;border:1.5px solid #dc2626;background:rgba(220,38,38,0.08)">
+          <div style="font-weight:700;font-size:12.5px;color:#dc2626;margin-bottom:5px">
+            ⚠️ ${isHi ? 'चेतावनी — Heavy Vision AI Pack स्थायी रूप से हटाना' : 'WARNING — Permanently Remove Heavy Vision AI Pack'}
+          </div>
+          <div style="font-size:11.5px;line-height:1.48;color:var(--text)">
+            ${isHi
+              ? `इस विकल्प से आपके कंप्यूटर में सेव <b>${usedMb} MB (~2.80 GB)</b> की सभी स्थानीय AI मॉडल फ़ाइलें (<code>Qwen2.5-VL-3B-Instruct</code>, <code>Vision Projector</code>, <code>PP-OCRv4 Server ONNX</code> व <code>llama.cpp</code>) <b>स्थायी रूप से मिट जाएँगी</b>।<br/>मूल WaterLite ऐप और बिल्ट-इन स्कैन ट्रेसर पहले की तरह ऑफ़लाइन चलता रहेगा, लेकिन भविष्य में Heavy Vision AI का उपयोग करने के लिए <b>~2.80 GB फिर से इंटरनेट से डाउनलोड</b> करना पड़ेगा।`
+              : `This will <b>permanently delete ${usedMb} MB (~2.80 GB)</b> of local AI model files (<code>Qwen2.5-VL-3B-Instruct</code>, <code>Vision Projector</code>, <code>PP-OCRv4 Server ONNX</code> &amp; <code>llama.cpp</code>) from your computer.<br/>Core WaterLite and the built-in scan tracer will keep working offline, but using Heavy Vision AI again will require <b>re-downloading ~2.80 GB over the internet</b>.`}
+          </div>
+          <label style="display:flex;align-items:flex-start;gap:7px;margin-top:9px;font-size:11.5px;cursor:pointer;color:var(--text)">
+            <input type="checkbox" id="vpModalDelConfirmChk" style="margin-top:2px" />
+            <span>${isHi
+              ? 'मैं चेतावनी समझता/समझती हूँ कि ~2.80 GB स्थानीय Vision AI मॉडल स्थायी रूप से मिट जाएगा।'
+              : 'I understand the warning that the ~2.80 GB local Vision AI models will be permanently deleted.'}</span>
+          </label>
+          <div style="margin-top:9px;display:flex;justify-content:flex-end">
+            <button type="button" id="vpModalRemoveBtn" class="btn" disabled style="background:#dc2626;border-color:#b91c1c;color:#fff;font-weight:700;opacity:0.5;cursor:not-allowed">
+              🗑️ ${isHi ? `Heavy Vision AI Pack स्थायी रूप से हटाएँ (${usedMb} MB)` : `Permanently Delete Vision AI Pack (${usedMb} MB)`}
+            </button>
+          </div>
+        </div>` : '';
+
+      const downloadZoneHtml = !isInst ? `
+        <div style="margin-top:11px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2)">
+          <div style="font-size:11.5px;margin-bottom:8px;color:var(--text)">
+            ${isHi
+              ? 'यह पैक 100% वैकल्पिक है। कठिन/धुंधले/फोटोकॉपी स्कैन PDF में स्केल, लेजेंड रंग→डाया मैपिंग और धुंधले अंक पढ़ने के लिए इसे एक बार डाउनलोड करें (ऐप अपडेट पर भी यह सुरक्षित रहता है)।'
+              : 'This pack is 100% optional. Download once for scale, color-to-diameter legend mapping & faint label reading on tough/photocopied scanned PDFs (persists across app updates).'}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" id="vpModalDlBtn" class="btn-primary" style="font-weight:700">
+              ⬇️ ${hasFiles
+                ? (isHi ? `बचा हुआ डाउनलोड पूरा करें (~${expMb} MB कुल)` : `Resume Remaining Download (~${expMb} MB total)`)
+                : (isHi ? `Heavy Vision AI Pack डाउनलोड करें (~${expMb} MB)` : `Download Heavy Vision AI Pack (~${expMb} MB)`)}
+            </button>
+          </div>
+          <div id="vpModalProgWrap" class="hidden" style="margin-top:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px">
+              <span id="vpModalProgTxt">${isHi ? 'डाउनलोड शुरू हो रहा है…' : 'Starting download…'}</span>
+              <button type="button" id="vpModalCancelBtn" class="btn-tiny" style="color:#dc2626;border-color:#fca5a5">${isHi ? 'रद्द करें' : 'Cancel'}</button>
+            </div>
+            <div style="height:7px;background:var(--border);border-radius:99px;overflow:hidden;margin-top:5px">
+              <div id="vpModalBar" style="height:100%;width:2%;background:linear-gradient(90deg,#7c3aed,#2563eb);transition:width 0.2s"></div>
+            </div>
+          </div>
+        </div>` : '';
+
+      bodyEl.innerHTML = `
+        <div class="upd-status-card" style="margin-bottom:10px">
+          <div>
+            <strong>${isHi ? 'वैकल्पिक स्थानीय Vision AI मॉडल स्थिति' : 'Optional Local Vision AI Model Status'}</strong>
+            <div style="font-size:11px;color:var(--text-dim);margin-top:3px;word-break:break-all">${isHi ? 'फ़ोल्डर' : 'Folder'}: <code>${esc((info && info.dir) || '')}</code></div>
+          </div>
+          ${statusBadge}
+        </div>
+        <div class="upd-meta-grid">
+          <div class="kpi"><div class="kpi-l">${isHi ? 'डिस्क उपयोग' : 'Disk Used'}</div><div class="kpi-v">${usedMb} MB</div></div>
+          <div class="kpi"><div class="kpi-l">PP-OCRv4 Server</div><div class="kpi-v">${info && info.ocr_server_ready ? '✅ Ready' : '—'}</div></div>
+          <div class="kpi"><div class="kpi-l">Qwen2.5-VL-3B</div><div class="kpi-v">${info && info.vlm_ready ? '✅ Ready' : '—'}</div></div>
+        </div>
+        ${downloadZoneHtml}
+        ${dangerZoneHtml}
+      `;
+
+      const dlBtn = bodyEl.querySelector('#vpModalDlBtn');
+      const progWrap = bodyEl.querySelector('#vpModalProgWrap');
+      const progTxt = bodyEl.querySelector('#vpModalProgTxt');
+      const barEl = bodyEl.querySelector('#vpModalBar');
+      const cancelBtn = bodyEl.querySelector('#vpModalCancelBtn');
+      if (dlBtn) {
+        dlBtn.addEventListener('click', async () => {
+          dlBtn.disabled = true;
+          if (progWrap) progWrap.classList.remove('hidden');
+          const fmtMb = (b) => `${(Number(b || 0) / 1048576).toFixed(0)} MB`;
+          const res = await U4.downloadVisionPack((p) => {
+            if (barEl) barEl.style.width = `${Math.max(2, Math.min(100, Number(p.percent) || 0))}%`;
+            if (progTxt) {
+              progTxt.textContent = `[${p.file_index}/${p.total_files}] ${p.file_name} • ${fmtMb(p.overall_downloaded)} / ${fmtMb(p.overall_total)} (${Number(p.percent || 0).toFixed(1)}%)`;
+            }
+          });
+          if (res && res.ok && res.installed) {
+            root.WL.UI.toast(isHi ? '✅ Heavy Vision AI Pack इंस्टॉल हो गया — अब यह 100% ऑफ़लाइन चलेगा!' : '✅ Heavy Vision AI Pack installed — ready 100% offline!', 6000);
+            refresh();
+          } else {
+            dlBtn.disabled = false;
+            if (progTxt) progTxt.textContent = (res && res.error) || (isHi ? 'डाउनलोड रुका/रद्द हुआ — पुनः प्रयास पर बचा हुआ हिस्सा ही डाउनलोड होगा' : 'Download interrupted/cancelled — retrying will resume remaining files');
+          }
+        });
+      }
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+          U4.cancelVisionPackDownload();
+          if (progTxt) progTxt.textContent = isHi ? 'रद्द किया जा रहा है…' : 'Cancelling…';
+        });
+      }
+
+      const delChk = bodyEl.querySelector('#vpModalDelConfirmChk');
+      const remBtn = bodyEl.querySelector('#vpModalRemoveBtn');
+      if (delChk && remBtn) {
+        delChk.addEventListener('change', () => {
+          const ok = Boolean(delChk.checked);
+          remBtn.disabled = !ok;
+          remBtn.style.opacity = ok ? '1' : '0.5';
+          remBtn.style.cursor = ok ? 'pointer' : 'not-allowed';
+        });
+        remBtn.addEventListener('click', async () => {
+          if (!delChk.checked) return;
+          const finalOk = confirm(isHi
+            ? `अंतिम पुष्टि: क्या आप वाकई ${usedMb} MB की Heavy Vision AI Pack फ़ाइलें स्थायी रूप से हटाना चाहते हैं?\n\nदोबारा उपयोग करने के लिए ~2.80 GB फिर से डाउनलोड करना पड़ेगा।`
+            : `Final Confirmation: Permanently delete ${usedMb} MB of Heavy Vision AI Pack files?\n\nYou will need to re-download ~2.80 GB to use Vision AI again.`);
+          if (!finalOk) return;
+          remBtn.disabled = true;
+          const res = await U4.removeVisionPack();
+          if (res && res.ok) {
+            root.WL.UI.toast(isHi ? `🗑️ Heavy Vision AI Pack (${usedMb} MB) स्थायी रूप से हटाया गया।` : `🗑️ Heavy Vision AI Pack (${usedMb} MB) permanently removed.`, 5000);
+            refresh();
+          } else {
+            remBtn.disabled = false;
+            root.WL.UI.toast((res && res.error) || (isHi ? 'हटाने में त्रुटि हुई।' : 'Failed removing Vision AI Pack.'), 5000);
+          }
+        });
+      }
+    };
+
+    refresh();
+  }
+
   return {
     openDxfStudio,
     openGeorefModal,
@@ -947,6 +1123,7 @@
     openTourModal,
     openMaterialLibraryModal,
     syncUpdateBadge,
+    openVisionPackModal,
     openUpdateModal
   };
 });

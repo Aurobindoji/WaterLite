@@ -1481,26 +1481,6 @@
       });
     }
 
-    const vpRemoveBtn = previewTableBody.querySelector('#dxfVpRemoveBtn');
-    if (vpRemoveBtn && window.WaterLiteUniversal && window.WaterLiteUniversal.removeVisionPack) {
-      vpRemoveBtn.addEventListener('click', async () => {
-        const okDel = confirm(isHi ? 'क्या आप ~2.8 GB Heavy Vision AI Pack को अपने कंप्यूटर से हटाना चाहते हैं?' : 'Remove the ~2.8 GB Heavy Vision AI Pack from disk?');
-        if (!okDel) return;
-        const res = await window.WaterLiteUniversal.removeVisionPack();
-        if (res && res.ok) {
-          const sdObj = ext.scannedDiagnostics || (ext.metrics && ext.metrics.scannedDiagnostics);
-          if (sdObj) {
-            sdObj.visionPackInstalled = false;
-            sdObj.visionPackOcrReady = false;
-            sdObj.visionPackVlmReady = false;
-            sdObj.recommendVisionPack = true;
-          }
-          if (window.WL && window.WL.UI) window.WL.UI.toast(isHi ? '🗑️ Heavy Vision AI Pack हटाया गया।' : '🗑️ Heavy Vision AI Pack removed.', 4000);
-          renderPreviewStep(false);
-        }
-      });
-    }
-
     const vpUnderlayBtn = previewTableBody.querySelector('#dxfVpUnderlayBtn');
     if (vpUnderlayBtn && ext._u4Artifacts && ext._u4Artifacts.pipImageDataUrl) {
       vpUnderlayBtn.addEventListener('click', () => {

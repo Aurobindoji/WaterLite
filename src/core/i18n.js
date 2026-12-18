@@ -74,6 +74,7 @@
       miOpenCpheeo: '📘 CPHEEO मानक संदर्भ',
       miOpenTour: '▶ इंटरैक्टिव टूर',
       miToggleLang: '🌐 भाषा बदलें (हिन्दी ↔ English)',
+      miVisionPack: '🧠 Heavy Vision AI Pack प्रबंधन…',
       miCheckUpdate: '🔄 अपडेट जाँचें…',
 
       // Splash screen
@@ -273,6 +274,7 @@
       miOpenCpheeo: '📘 CPHEEO Standards Reference',
       miOpenTour: '▶ Interactive Guided Tour',
       miToggleLang: '🌐 Switch Language (हिन्दी ↔ English)',
+      miVisionPack: '🧠 Manage Heavy Vision AI Pack…',
       miCheckUpdate: '🔄 Check for Updates…',
 
       // Splash screen

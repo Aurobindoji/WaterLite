@@ -405,6 +405,7 @@
       openHelp: () => root.WL.Modals.openHelpModal(),
       openCpheeo: () => root.WL.Modals.openCpheeoModal(),
       openTour: () => root.WL.Modals.openTourModal(),
+      openVisionPack: () => root.WL.Modals.openVisionPackModal(),
       openUpdate: () => root.WL.Modals.openUpdateModal(),
       toggleLang: () => { S().lang = S().lang === 'hi' ? 'en' : 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); },
       toolRoad: () => { S().activeTab = 'network'; S().tool = 'road'; renderStepTabs(); renderActiveTab(); },
