@@ -664,12 +664,13 @@ fn u4_session_root() -> std::path::PathBuf {
     std::env::temp_dir().join("waterlite_u4")
 }
 
-// Embed all 11 Universal v4 Python modules (~162 KB) directly into the Rust binary
+// Embed all 12 Universal v4.5 Python modules directly into the Rust binary
 // so BOTH the Portable single-file EXE and the NSIS Installer ALWAYS carry the engine!
 const EMBEDDED_U4_FILES: &[(&str, &str)] = &[
     ("__init__.py", include_str!("../../universal_extractor/__init__.py")),
     ("geometry.py", include_str!("../../universal_extractor/geometry.py")),
     ("matching.py", include_str!("../../universal_extractor/matching.py")),
+    ("planar_graph.py", include_str!("../../universal_extractor/planar_graph.py")),
     ("schema.py", include_str!("../../universal_extractor/schema.py")),
     ("pdf_extractor.py", include_str!("../../universal_extractor/pdf_extractor.py")),
     ("dxf_extractor.py", include_str!("../../universal_extractor/dxf_extractor.py")),

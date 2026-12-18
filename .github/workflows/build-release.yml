@@ -42,7 +42,11 @@ jobs:
         shell: pwsh
         run: pwsh -File scripts/build-sidecar.ps1
 
-      - name: Run WaterLite v3.4 Full Test Suite
+      - name: Run Universal v4.5 Adversarial Unseen-CAD Verification Suite
+        shell: pwsh
+        run: python tests/test_universal_adversarial.py
+
+      - name: Run WaterLite v3.5 Full Test Suite
         run: npm test
 
       - name: Build Tauri v2 Full Offline Windows Installer (NSIS LZMA)

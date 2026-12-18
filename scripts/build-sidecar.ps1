@@ -42,6 +42,7 @@ python -m PyInstaller `
   --hidden-import scipy.special._cdflib `
   --hidden-import scipy._cyutility `
   --hidden-import yaml `
+  --hidden-import universal_extractor.planar_graph `
   --hidden-import PIL.Image `
   --exclude-module tkinter `
   --exclude-module matplotlib `

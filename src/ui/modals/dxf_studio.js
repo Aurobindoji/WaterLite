@@ -1569,7 +1569,16 @@
       const t0 = performance.now();
       const res = await window.WaterLiteUniversal.extractFile(file.name, rawBytes, { pageIndex: 0 });
       if (!res || !res.ok || !res.extracted) {
-        console.warn('Universal v4 fallback to JS parser:', res && res.error);
+        const errStr = String((res && res.error) || '');
+        if (errStr.includes('[SCANNED_RASTER_PDF]') && window.WL && window.WL.UI) {
+          window.WL.UI.toast(
+            isHi
+              ? '🖼️ यह स्कैन्ड इमेज PDF है (0 CAD वेक्टर रेखाएँ) — इसे Scanned Underlay मोड में खोला जा रहा है।'
+              : '🖼️ Scanned raster PDF detected (0 CAD vectors) — opening in Scanned Underlay mode.',
+            6500
+          );
+        }
+        console.warn('Universal v4.5 fallback to JS parser:', errStr);
         return false;
       }
       const ext = res.extracted;

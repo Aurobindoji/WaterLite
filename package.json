@@ -1,7 +1,7 @@
 {
   "name": "waterlite",
-  "version": "3.4.0",
-  "description": "WaterLite v3.4.0 — 100% Full Offline Standalone Water Supply, Gravity Sewer & Overhead Tank Engineering Studio (Tauri v2 + Bundled Python Universal v4 + Offline RapidOCR)",
+  "version": "3.5.0",
+  "description": "WaterLite v3.5.0 — 100% Full Offline Standalone Water Supply, Gravity Sewer & Overhead Tank Engineering Studio (Tauri v2 + Universal v4.5 Planar Graph Core + Offline RapidOCR)",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {

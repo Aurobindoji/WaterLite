@@ -38,6 +38,14 @@ from .matching import (
     compute_components,
 )
 from .ocr_fallback import check_ocr_status, tiled_page_ocr, surgical_node_pipe_ocr
+from .planar_graph import (
+    normalize_page_coords,
+    inspect_scanned_raster_pdf,
+    stitch_dashed_polylines,
+    flag_parallel_road_pairs,
+    detect_no_circle_anchors,
+    extract_unified_stroked_graph,
+)
 from .schema import build_canonical_network
 
 
@@ -147,6 +155,23 @@ def extract_pdf_network(
                     "color": f"#{sp['color']:06x}",
                 })
 
+    # =========================================================================
+    # STAGE 0: SCANNED RASTER PRE-FLIGHT + UPRIGHT ROTATION NORMALIZATION (0/90/180/270)
+    # =========================================================================
+    scanned_diag = inspect_scanned_raster_pdf(doc, page, len(drawings_ext), len(raw_spans))
+    if scanned_diag is not None:
+        doc.close()
+        kind_lbl = "Color" if scanned_diag["isColor"] else "Black & White"
+        raise ValueError(
+            f"[SCANNED_RASTER_PDF] Scanned image-only PDF detected "
+            f"({scanned_diag['imageWidth']}x{scanned_diag['imageHeight']} px, "
+            f"{scanned_diag['megapixels']} MP, {scanned_diag['effectiveDpi']} DPI, {kind_lbl}, "
+            f"0 CAD vector strokes). Export vector PDF/DXF from CAD for 99% extraction, "
+            f"or open as a Scanned Underlay in WaterLite."
+        )
+
+    drawings_ext, raw_spans, text_arrows = normalize_page_coords(page, drawings_ext, raw_spans, text_arrows)
+
     ocr_status = check_ocr_status()
     ocr_info = {
         "available": ocr_status["available"],
@@ -158,7 +183,7 @@ def extract_pdf_network(
         "cropsRun": 0,
     }
 
-    # If PDF has almost NO embedded text (SHX vector fonts or scanned raster PDF), run full-page tiled RapidOCR!
+    # If PDF has almost NO embedded text (SHX vector-stroked fonts), run full-page tiled RapidOCR!
     if len(raw_spans) < 25 and ocr_mode != "off" and ocr_status["available"]:
         ocr_spans = tiled_page_ocr(page)
         if ocr_spans:
@@ -170,7 +195,7 @@ def extract_pdf_network(
     mh_hits = sum(1 for s in raw_spans if re.match(r"^MH[-_]?\d+$", s["text"], re.I))
     il_hits = sum(1 for s in raw_spans if re.match(r"^IL[-:=_\s]*\d", s["text"], re.I))
     co_hits = sum(1 for s in raw_spans if re.match(r"^CO[-_]?\d+$", s["text"], re.I))
-    j_hits = sum(1 for s in raw_spans if re.search(r"\bJ-\d+\b", s["text"]))
+    j_hits = sum(1 for s in raw_spans if re.search(r"\b(?:J|JN|N|ND|NODE)[-_\s]?\d+\b", s["text"], re.I))
     if domain_override in ("water", "sewer"):
         domain = domain_override
     elif (mh_hits + il_hits + co_hits) >= max(20, j_hits):
@@ -178,7 +203,7 @@ def extract_pdf_network(
     else:
         domain = "water"
 
-    # Self-calibrate Main Map Font Size
+    # Self-calibrate Main Map Font Size (primary J-/P- or MH-/CO-, with flexible prefix & GL fallback!)
     if domain == "sewer":
         lbl_sizes = sorted(
             s["size"] for s in raw_spans
@@ -189,6 +214,12 @@ def extract_pdf_network(
             s["size"] for s in raw_spans
             if re.search(r"\b[JP]-\d+\b", s["text"])
         )
+        if len(lbl_sizes) < 4:
+            lbl_sizes = sorted(
+                s["size"] for s in raw_spans
+                if re.match(r"^(?:JN|N|ND|NODE|PIPE|LN|C|J|P)[-_\s]?\d+$", s["text"], re.I)
+                or re.match(r"^\d{2,3}\.\d{1,4}\s*m?$", s["text"], re.I)
+            )
     main_font_sz = lbl_sizes[int(len(lbl_sizes) * 0.75)] if lbl_sizes else 3.0
 
     # Key Plan duplicate inset mask (strict purity: >=15 tiny labels AND <5% normal labels inside inset!)
@@ -231,7 +262,7 @@ def extract_pdf_network(
 
     # Parse domain-aware tokens
     node_id_toks = []
-    gl_explicit, gl_bare = [], []
+    gl_explicit, gl_bare, gl_int_cands = [], [], []
     il_toks, dep_toks = [], []
     pipe_id_toks, dia_toks, len_toks, slope_toks = [], [], [], []
     src_toks = []
@@ -288,6 +319,10 @@ def extract_pdf_network(
                 val = float(re.sub(r"m$", "", t, flags=re.I).strip())
                 if 1.0 <= val <= 5000.0:
                     gl_bare.append({"val": val, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+            elif re.match(r"^\d{2,3}$", t):
+                val = float(t)
+                if 10.0 <= val <= 999.0:
+                    gl_int_cands.append({"val": val, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             for m in re.finditer(r"\b(P-\d+)\b", t):
                 pipe_id_toks.append({"val": m.group(1), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             for m in re.finditer(r"\b(D|HD|DI|CI|PVC|HDPE|MS|UPVC)[-:=_\s]*(\d+(?:\.\d*)?)(?:\s*mm)?\b", t, re.I):
@@ -298,6 +333,73 @@ def extract_pdf_network(
                     dia_toks.append({"val": float(raw_num), "mat": mat_raw, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             for m in re.finditer(r"\bL[-:=_\s]*(\d[\d,]*(?:\.\d+)?)\s*m?\b", t, re.I):
                 len_toks.append({"val": float(m.group(1).replace(",", "")), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+
+    # Recover AutoCAD trailing-zero-suppressed exact-integer GLs (e.g. "79", "80") strictly guarded by
+    # the dominant decimal-GL color AND elevation band so plot/ward numbers or pipe sizes are never matched!
+    if domain == "water" and len(gl_bare) >= 4 and gl_int_cands:
+        gl_vals = [g["val"] for g in gl_bare]
+        lo_gl = float(np.percentile(gl_vals, 1)) - 5.0
+        hi_gl = float(np.percentile(gl_vals, 99)) + 5.0
+        dom_gl_col = Counter(g["color"] for g in gl_bare).most_common(1)[0][0]
+        dom_gl_sz = float(np.median([g["size"] for g in gl_bare]))
+        for gc in gl_int_cands:
+            if lo_gl <= gc["val"] <= hi_gl and gc["color"] == dom_gl_col and abs(gc["size"] - dom_gl_sz) <= max(1.0, dom_gl_sz * 0.35):
+                gl_bare.append(gc)
+
+    # Flexible Token Grammar Fallback (Invariant 5): when a water drawing uses non-standard prefixes
+    # (JN-1, N-1, ND-1, NODE 1, J1 for nodes; PIPE-1, LN-1, C-1, L-1, P1 for pipes) instead of J-1/P-1!
+    if domain == "water" and len(node_id_toks) < 5:
+        alt_node_buckets = defaultdict(list)
+        alt_node_patterns = [
+            ("JN", r"^(JN[-_]?\d+)$"),
+            ("N", r"^(N[-_]\d+)$"),
+            ("ND", r"^(ND[-_]?\d+)$"),
+            ("NODE", r"^(NODE[-_\s]?\d+)$"),
+            ("J_BARE", r"^(J\d+)$"),
+        ]
+        for s in raw_spans:
+            if is_masked(s["x"], s["y"]):
+                continue
+            sz = s["size"]
+            if sz > max_lbl_sz or sz < min_lbl_sz:
+                continue
+            t = s["text"]
+            for bk, rx in alt_node_patterns:
+                m = re.match(rx, t, re.I)
+                if m:
+                    alt_node_buckets[bk].append({"val": m.group(1), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+                    break
+        if alt_node_buckets:
+            best_bk = max(alt_node_buckets.keys(), key=lambda k: len(alt_node_buckets[k]))
+            if len(alt_node_buckets[best_bk]) >= 4:
+                node_id_toks = alt_node_buckets[best_bk]
+
+    if domain == "water" and len(pipe_id_toks) < 5:
+        alt_pipe_buckets = defaultdict(list)
+        alt_pipe_patterns = [
+            ("PIPE", r"^(PIPE[-_\s]?\d+)$"),
+            ("LN", r"^(LN[-_]?\d+)$"),
+            ("C", r"^(C[-_]\d+)$"),
+            ("L_ID", r"^(L[-_]\d+)$"),
+            ("P_BARE", r"^(P\d+)$"),
+        ]
+        for s in raw_spans:
+            if is_masked(s["x"], s["y"]):
+                continue
+            sz = s["size"]
+            if sz > max_lbl_sz or sz < min_lbl_sz:
+                continue
+            t = s["text"]
+            for bk, rx in alt_pipe_patterns:
+                m = re.match(rx, t, re.I)
+                if m:
+                    # Guard L-ID against length tokens like "L-50M" (handled by exact $ end without 'm')
+                    alt_pipe_buckets[bk].append({"val": m.group(1), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+                    break
+        if alt_pipe_buckets:
+            best_bk = max(alt_pipe_buckets.keys(), key=lambda k: len(alt_pipe_buckets[k]))
+            if len(alt_pipe_buckets[best_bk]) >= 3:
+                pipe_id_toks = alt_pipe_buckets[best_bk]
 
     gl_toks = gl_explicit if len(gl_explicit) >= len(node_id_toks) * 0.3 else (gl_explicit + gl_bare)
     if domain == "water":
@@ -407,16 +509,18 @@ def extract_pdf_network(
                     continue
 
     # =========================================================================
-    # STAGE 3: MULTI-STYLE LAYERLESS NODE ANCHOR IDENTIFICATION (BEZIER OR N-GON!)
+    # STAGE 3: MULTI-STYLE LAYERLESS NODE ANCHOR IDENTIFICATION (BEZIER / N-GON / NO-CIRCLE FALLBACK!)
     # =========================================================================
-    if not node_id_toks:
+    anchor_toks = node_id_toks if node_id_toks else gl_toks
+    if not anchor_toks:
         doc.close()
-        raise ValueError("No junction or manhole labels found in PDF (if scanned/SHX, install rapidocr-onnxruntime).")
+        raise ValueError("No junction, manhole, or elevation labels found in PDF (if scanned/SHX, check OCR).")
 
-    nid_tree = cKDTree(np.array([(t["x"], t["y"]) for t in node_id_toks]))
+    nid_tree = cKDTree(np.array([(t["x"], t["y"]) for t in anchor_toks]))
     jn_circles = []
+    anchor_mode = "bezier_circles"
 
-    if len(bezier_circles) >= max(10, len(node_id_toks) * 0.15):
+    if len(bezier_circles) >= max(4, len(anchor_toks) * 0.15):
         # Bezier-circle drawing (AutoCAD / BricsCAD)
         c_by_style = defaultdict(list)
         for c in bezier_circles:
@@ -425,7 +529,7 @@ def extract_pdf_network(
         med_thr = max(4.5, main_font_sz * 3.0)
         acc = []
         for _, clist in sorted(c_by_style.items(), key=lambda kv: -len(kv[1])):
-            if len(clist) < 5:
+            if len(clist) < 4:
                 continue
             ds, _ = nid_tree.query(np.array([(c["x"], c["y"]) for c in clist]))
             if float(np.mean(ds <= search_r)) >= 0.78 and float(np.median(ds)) <= med_thr:
@@ -450,6 +554,7 @@ def extract_pdf_network(
                 "r": float(np.median([acc[j]["r"] for j in nb])),
             })
     elif poly_circles:
+        anchor_mode = "polygon_circles"
         # Polygonized N-gon circles (Microsoft Print to PDF, e.g. Concentric 6-gon inside 8-gon!)
         by_pc = defaultdict(list)
         for c in poly_circles:
@@ -490,6 +595,16 @@ def extract_pdf_network(
                 "r": float(np.median([acc[j]["r"] for j in nb])),
             })
 
+    dashes_pre_stitched = 0
+    if not jn_circles:
+        # Invariant 4: No-Circle CAD Drawing Fallback!
+        # First stitch any dashed pipes, then synthesize topological junction anchors from T/X/dead-ends!
+        stroked_polylines, dashes_pre_stitched = stitch_dashed_polylines(stroked_polylines, jn_tree=None)
+        jn_circles = detect_no_circle_anchors(
+            stroked_polylines, anchor_toks, pipe_id_toks, len_toks, flow_arrows, main_font_sz
+        )
+        anchor_mode = "synthesized_no_circle"
+
     if not jn_circles:
         doc.close()
         raise ValueError("Could not detect junction/manhole anchor geometry in PDF.")
@@ -498,7 +613,7 @@ def extract_pdf_network(
     jn_tree = cKDTree(np.array([(c["x"], c["y"]) for c in jn_circles]))
 
     # =========================================================================
-    # STAGE 4: UNIVERSAL PIPE EXTRACTION (ENCODING D -> B -> A+C WITH PRIORITY)
+    # STAGE 4: UNIVERSAL PIPE EXTRACTION (ENCODING D -> B -> UNIFIED PLANAR A+C)
     # =========================================================================
     fa_tree = cKDTree(np.array([(f["cx"], f["cy"]) for f in flow_arrows])) if flow_arrows else None
     src_tree = cKDTree(np.array([(s["x"], s["y"]) for s in src_toks])) if src_toks else None
@@ -513,11 +628,15 @@ def extract_pdf_network(
         "chevronsFiltered": len(flow_arrows),
         "textArrowsFiltered": len(text_arrows),
         "ribbonSegmentsChained": 0,
+        "dashesStitched": dashes_pre_stitched,
+        "roadPairsFlagged": 0,
         "seamStitched": 0,
         "gapsBridged": 0,
         "duplicatesRemoved": 0,
         "ocgLayersPresent": ocg_count,
         "blindMode": bool(blind_layerless),
+        "anchorMode": anchor_mode,
+        "pageRotationDeg": int(page.rotation or 0),
         "encodingUsed": [],
     }
 
@@ -777,56 +896,34 @@ def extract_pdf_network(
         if b_pipes_added > 0:
             metrics["encodingUsed"].append("B_quad_ribbons")
 
-    # --- 4A & 4C. Encoding A (Stroked Polylines) + Encoding C (AutoCAD 6*k Triangulated Thick Mains) ---
+    # --- 4A & 4C. Unified Planar Graph Builder (Dashed Stitcher + Parallel Road-Pair Guard + Encoding A & C) ---
     # Skip if Encoding D already extracted the full network (avoids Microsoft-PDF red road-centerline trap!)
-    if not use_tri_pair_primary:
-        a_cnt = c_cnt = 0
-        for pl in stroked_polylines:
-            pts = pl["pts"]
-            p0, p1 = pts[0], pts[-1]
-            d0, i0 = jn_tree.query(p0)
-            d1, i1 = jn_tree.query(p1)
-            hit0 = d0 <= center_tol
-            hit1 = d1 <= center_tol
-            if not (hit0 or hit1):
-                continue
+    if not use_tri_pair_primary and stroked_polylines:
+        if dashes_pre_stitched == 0:
+            stroked_polylines, dashes_st = stitch_dashed_polylines(stroked_polylines, jn_tree=jn_tree, center_tol=center_tol)
+            metrics["dashesStitched"] += dashes_st
+        road_pair_idxs = flag_parallel_road_pairs(stroked_polylines, jn_tree=jn_tree, center_tol=center_tol)
+        metrics["roadPairsFlagged"] = len(road_pair_idxs)
 
-            has_arrow = False
-            arrow_dir = None
-            if fa_tree is not None:
-                mid = poly_midpoint(pts)
-                for ai in fa_tree.query_ball_point(mid, max(pl["len"] * 0.55, 10.0)):
-                    fa = flow_arrows[ai]
-                    if fa["color"] != pl["color"]:
-                        continue
-                    da, _ = pt_to_poly_dist_and_ang(fa["cx"], fa["cy"], pts)
-                    if da <= max(1.2, jn_r * 0.9):
-                        has_arrow = True
-                        arrow_dir = (fa["dx"], fa["dy"])
-                        break
-
-            is_seam = (hit0 and near_seam(p1)) or (hit1 and near_seam(p0))
-            is_src = False
-            if not (hit0 and hit1) and src_tree is not None:
-                open_pt = p1 if hit0 else p0
-                if src_tree.query(open_pt)[0] <= max(20.0, main_font_sz * 10.0) and (has_arrow or pl["enc"] == "tri_ribbon"):
-                    is_src = True
-
-            if (hit0 and hit1 and i0 != i1) or has_arrow or is_seam or is_src:
-                candidate_pipes.append({
-                    "pts": pts, "len": pl["len"], "color": pl["color"], "layer": pl["layer"],
-                    "hit0": (hit0, int(i0) if hit0 else -1),
-                    "hit1": (hit1, int(i1) if hit1 else -1),
-                    "has_arrow": has_arrow, "arrow_dir": arrow_dir, "enc": pl["enc"],
-                })
-                if pl["enc"] == "tri_ribbon":
-                    c_cnt += 1
-                else:
-                    a_cnt += 1
+        cand_a, a_cnt, c_cnt = extract_unified_stroked_graph(
+            stroked_polylines=stroked_polylines,
+            jn_circles=jn_circles,
+            jn_tree=jn_tree,
+            jn_r=jn_r,
+            center_tol=center_tol,
+            flow_arrows=flow_arrows,
+            src_tree=src_tree,
+            main_font_sz=main_font_sz,
+            near_seam_fn=near_seam,
+            road_pair_idxs=road_pair_idxs,
+        )
+        candidate_pipes.extend(cand_a)
         if a_cnt > 0:
             metrics["encodingUsed"].append("A_stroked_polylines")
         if c_cnt > 0:
             metrics["encodingUsed"].append("C_triangulated_strips")
+        if metrics["dashesStitched"] > 0:
+            metrics["encodingUsed"].append("E_dashed_stitched")
 
     # --- 4E. Stitch Viewport Clip Seam Splits (e.g. Zone-4 x=2064.84) ---
     used_idx = set()
@@ -1037,7 +1134,7 @@ def extract_pdf_network(
                 nodes[ni]["gl"] = j_to_gl[ji]
                 nodes[ni]["gl_source"] = "text"
 
-        # Match remaining GLs to Tank nodes if present
+        # Match remaining GLs to Tank nodes & any GL-only / unlabeled nodes right beside an unused GL token
         if gl_tree is not None:
             for n in nodes:
                 if n["type"] == "tank" and n["gl"] is None:
@@ -1052,6 +1149,25 @@ def extract_pdf_network(
                         n["gl"] = gl_toks[rem[0][1]]["val"]
                         n["gl_source"] = "text"
                         used_gl.add(rem[0][1])
+
+            # Direct node <-> unused GL 1-to-1 matching (handles GL-only drawings with zero J-xxx labels!)
+            unmatched_nodes = [ni for ni, n in enumerate(nodes) if n["gl"] is None]
+            unused_gls = [gi for gi in range(len(gl_toks)) if gi not in used_gl]
+            if unmatched_nodes and unused_gls:
+                r_dir_gl = max(8.0, main_font_sz * 5.0)
+                ng_edges = []
+                for loc_u, ni in enumerate(unmatched_nodes):
+                    px, py = nodes[ni]["_pdf_xy"]
+                    for gi in gl_tree.query_ball_point([px, py], r_dir_gl):
+                        if gi in used_gl:
+                            continue
+                        dd = math.hypot(gl_toks[gi]["x"] - px, gl_toks[gi]["y"] - py)
+                        ng_edges.append((ni, gi, dd))
+                for ni, gi, _ in sparse_bipartite_match(len(nodes), len(gl_toks), ng_edges):
+                    if nodes[ni]["gl"] is None and gi not in used_gl:
+                        nodes[ni]["gl"] = gl_toks[gi]["val"]
+                        nodes[ni]["gl_source"] = "text"
+                        used_gl.add(gi)
 
     # Pipe Attribute Bundling: anchor on L- if len_toks > pipe_id_toks (e.g. Sewer PDF has 12,481 L- vs 11,934 CO-!), else anchor on pipe_id_toks!
     anchor_on_len = len(len_toks) > len(pipe_id_toks) * 1.02
@@ -1193,19 +1309,20 @@ def extract_pdf_network(
     zone_headers = _extract_zone_headers(raw_spans, main_font_sz)
     zones_summary = _assign_zones_by_nearest_header(nodes, edges, zone_headers, pdf_h, scale_m_per_pt)
 
+    # Stage 0 already normalized all coordinates to upright `page.rect` space — convert straight to North-UP meters!
     for i, n in enumerate(nodes):
-        px, py = n["_pdf_xy"]
+        dx, dy = n["_pdf_xy"]
         n["id"] = f"N{i + 1}"
-        n["x"] = round(px * scale_m_per_pt, 4)
-        n["y"] = round((pdf_h - py) * scale_m_per_pt, 4)  # North-UP Cartesian meters!
-        n["pdf_x"] = round(px, 3)
-        n["pdf_y"] = round(py, 3)
+        n["x"] = round(dx * scale_m_per_pt, 4)
+        n["y"] = round((pdf_h - dy) * scale_m_per_pt, 4)  # North-UP Cartesian meters!
+        n["pdf_x"] = round(dx, 3)
+        n["pdf_y"] = round(dy, 3)
         del n["_pdf_xy"]
 
     for i, e in enumerate(edges):
         e["id"] = f"P{i + 1}"
-        e["pts"] = [(round(px * scale_m_per_pt, 4), round((pdf_h - py) * scale_m_per_pt, 4)) for px, py in e["_pdf_pts"]]
-        e["pdf_pts"] = [(round(px, 3), round(py, 3)) for px, py in e["_pdf_pts"]]
+        e["pts"] = [(round(dx * scale_m_per_pt, 4), round((pdf_h - dy) * scale_m_per_pt, 4)) for dx, dy in e["_pdf_pts"]]
+        e["pdf_pts"] = [(round(dx, 3), round(dy, 3)) for dx, dy in e["_pdf_pts"]]
         e["geom_len_m"] = round(e["len_pt"] * scale_m_per_pt, 3)
         e["length_m"] = float(e["text_len_m"]) if (e["text_len_m"] is not None and e["text_len_m"] > 0) else max(e["geom_len_m"], 0.5)
         del e["_pdf_pts"]

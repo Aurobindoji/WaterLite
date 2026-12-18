@@ -1,0 +1,325 @@
+"""
+WaterLite Universal Extractor v4.5 — 5-Case Adversarial Unseen-CAD-Style Verification Suite.
+Proves drafter-independence beyond our 7 real drawings:
+  A. No-Circle CAD Drawing (0 junction circles, raw T/X intersecting pipes + parallel flanking road curbs)
+  B. Non-Standard Naming (JN-1..JN-5, PIPE-1..PIPE-4, exact-integer GL "83" + decimal GLs, zero J-/P-)
+  C. Dashed-Linetype Pipes (- - - - broken segments between circles + solid flanking road curbs)
+  D. Rotated 90° & 270° Mega-Polyline (5 circles on 1 polyline) + Off-by-1mm OSNAP + Black Arrows + T-1 Tank
+  E. Scanned Image-Only Raster PDF (synthetic JPEG scan + optional real 600 DPI scan check)
+"""
+import math
+import os
+import sys
+import tempfile
+
+import pymupdf
+from PIL import Image
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from universal_extractor.cli import extract_network
+
+
+def _draw_bezier_circle(shape, cx, cy, r=0.8, color=(1, 0, 0.5), width=0.72):
+    k = 0.55228475 * r
+    p0 = pymupdf.Point(cx + r, cy)
+    p1 = pymupdf.Point(cx, cy + r)
+    p2 = pymupdf.Point(cx - r, cy)
+    p3 = pymupdf.Point(cx, cy - r)
+    shape.draw_bezier(p0, pymupdf.Point(cx + r, cy + k), pymupdf.Point(cx + k, cy + r), p1)
+    shape.draw_bezier(p1, pymupdf.Point(cx - k, cy + r), pymupdf.Point(cx - r, cy + k), p2)
+    shape.draw_bezier(p2, pymupdf.Point(cx - r, cy - k), pymupdf.Point(cx - k, cy - r), p3)
+    shape.draw_bezier(p3, pymupdf.Point(cx + k, cy - r), pymupdf.Point(cx + r, cy - k), p0)
+    shape.finish(color=color, width=width)
+
+
+def _draw_chevron(shape, cx, cy, dx, dy, sz=2.0, color=(0, 0, 0)):
+    L = math.hypot(dx, dy) or 1.0
+    ux, uy = dx / L, dy / L
+    nx, ny = -uy, ux
+    tip = pymupdf.Point(cx + ux * sz, cy + uy * sz)
+    left = pymupdf.Point(cx - ux * sz * 0.8 + nx * sz * 0.6, cy - uy * sz * 0.8 + ny * sz * 0.6)
+    notch = pymupdf.Point(cx - ux * sz * 0.3, cy - uy * sz * 0.3)
+    right = pymupdf.Point(cx - ux * sz * 0.8 - nx * sz * 0.6, cy - uy * sz * 0.8 - ny * sz * 0.6)
+    shape.draw_polyline([tip, left, notch, right, tip])
+    shape.finish(fill=color, color=color, width=0.1, closePath=True)
+
+
+def _draw_parallel_road(page, p0, p1, offset=2.2, color=(0.2, 0.2, 0.2), width=0.5):
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    L = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / L * offset, dx / L * offset
+    for sign in (-1.0, 1.0):
+        sh = page.new_shape()
+        sh.draw_line(pymupdf.Point(p0[0] + nx * sign, p0[1] + ny * sign),
+                     pymupdf.Point(p1[0] + nx * sign, p1[1] + ny * sign))
+        sh.finish(color=color, width=width, closePath=False)
+        sh.commit()
+
+
+def test_case_a_no_circle_and_parallel_roads(tmp_dir):
+    """Case A: 0 junction circles, raw intersecting pipes + parallel flanking road curbs."""
+    pdf = os.path.join(tmp_dir, "adv_no_circle.pdf")
+    doc = pymupdf.open()
+    pg = doc.new_page(width=600, height=400)
+
+    pts = {
+        "J-1": (100, 200, "81.20"),
+        "J-2": (200, 200, "81.45"),
+        "J-3": (300, 200, "81.60"),
+        "J-4": (200, 100, "81.90"),
+        "J-5": (300, 100, "82.10"),
+        "J-6": (400, 200, "81.35"),
+    }
+    pipes = [
+        ("J-1", "J-2", "P-1", "L:100M", "HD-110"),
+        ("J-2", "J-3", "P-2", "L:100M", "HD-110"),
+        ("J-3", "J-6", "P-3", "L:100M", "HD-110"),
+        ("J-2", "J-4", "P-4", "L:100M", "HD-160"),
+        ("J-4", "J-5", "P-5", "L:100M", "HD-160"),
+        ("J-5", "J-3", "P-6", "L:100M", "HD-110"),
+    ]
+    for u, v, pid, ltxt, dtxt in pipes:
+        p0, p1 = pts[u][:2], pts[v][:2]
+        _draw_parallel_road(pg, p0, p1, offset=2.5, color=(0.1, 0.1, 0.1), width=0.5)
+        sh = pg.new_shape()
+        sh.draw_line(pymupdf.Point(*p0), pymupdf.Point(*p1))
+        sh.finish(color=(0, 0, 1), width=1.0, closePath=False)
+        sh.commit()
+        mx, my = (p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5
+        pg.insert_text((mx - 8, my - 5), pid, fontsize=4.5, color=(0, 0, 0.7))
+        pg.insert_text((mx - 8, my + 5), ltxt, fontsize=4.5, color=(0.6, 0, 0))
+        pg.insert_text((mx + 12, my + 5), dtxt, fontsize=4.5, color=(0.5, 0.2, 0))
+    for jid, (x, y, gl) in pts.items():
+        pg.insert_text((x + 3, y - 4), jid, fontsize=4.5, color=(0, 0, 0.8))
+        pg.insert_text((x + 3, y + 6), gl, fontsize=4.5, color=(0, 0.5, 0))
+    doc.save(pdf)
+    doc.close()
+
+    res = extract_network(pdf, blind_mode=True, ocr_mode="off")
+    s = res["certification"]["summary"]
+    assert res["metrics"]["anchorMode"] == "synthesized_no_circle", f"Expected synthesized_no_circle, got {res['metrics']}"
+    assert s["nodes"] == 6 and s["links"] == 6 and s["components"] == 1, f"Case A mismatch: {s}"
+    assert s["directGlPct"] == 100.0 and s["diaCoveragePct"] == 100.0, f"Case A attrs: {s}"
+    print(f"  [PASS] Adv Case A (No-Circle + Parallel Roads): N={s['nodes']} P={s['links']} C={s['components']} GL={s['directGlPct']}% RoadPairs={res['metrics']['roadPairsFlagged']}")
+
+
+def test_case_b_flexible_naming_and_int_gl(tmp_dir):
+    """Case B: JN-1..JN-5, PIPE-1..PIPE-4, exact-integer GL '83', zero J-/P-."""
+    pdf = os.path.join(tmp_dir, "adv_flex_names.pdf")
+    doc = pymupdf.open()
+    pg = doc.new_page(width=600, height=400)
+
+    pts = [
+        ("JN-1", 80, 200, "81.50"),
+        ("JN-2", 180, 200, "82.10"),
+        ("JN-3", 280, 200, "83"),
+        ("JN-4", 380, 200, "82.40"),
+        ("JN-5", 280, 100, "81.80"),
+    ]
+    edges = [(0, 1, "PIPE-1"), (1, 2, "PIPE-2"), (2, 3, "PIPE-3"), (2, 4, "PIPE-4")]
+    for u, v, pid in edges:
+        p0, p1 = (pts[u][1], pts[u][2]), (pts[v][1], pts[v][2])
+        sh = pg.new_shape()
+        sh.draw_line(pymupdf.Point(*p0), pymupdf.Point(*p1))
+        sh.finish(color=(0, 0.4, 0.8), width=0.9, closePath=False)
+        sh.commit()
+        mx, my = (p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5
+        pg.insert_text((mx - 8, my - 5), pid, fontsize=4.5, color=(0.3, 0, 0.5))
+        pg.insert_text((mx - 8, my + 6), "L:100M", fontsize=4.5, color=(0.5, 0, 0))
+        pg.insert_text((mx + 14, my + 6), "D:160", fontsize=4.5, color=(0.4, 0.2, 0))
+    for nid, x, y, gl in pts:
+        sh = pg.new_shape()
+        _draw_bezier_circle(sh, x, y, r=1.0)
+        sh.commit()
+        pg.insert_text((x + 3, y - 4), nid, fontsize=4.5, color=(0, 0, 0.8))
+        pg.insert_text((x + 3, y + 6), gl, fontsize=4.5, color=(0, 0.5, 0))
+    doc.save(pdf)
+    doc.close()
+
+    res = extract_network(pdf, blind_mode=True, ocr_mode="off")
+    s = res["certification"]["summary"]
+    n_labels = {n["label"] for n in res["nodes"]}
+    p_labels = {l["label"] for l in res["links"]}
+    assert s["nodes"] == 5 and s["links"] == 4 and s["components"] == 1, f"Case B topo: {s}"
+    assert s["directGlPct"] == 100.0, f"Case B integer GL '83' missed: {s}"
+    assert "JN-3" in n_labels and "PIPE-2" in p_labels, f"Case B labels: {n_labels}, {p_labels}"
+    print(f"  [PASS] Adv Case B (JN-*/PIPE-* + Integer GL): N={s['nodes']} P={s['links']} GL={s['directGlPct']}% Labels={sorted(n_labels)}")
+
+
+def test_case_c_dashed_linetype_pipes(tmp_dir):
+    """Case C: Dashed-linetype pipes (- - - -) between circles flanked by solid parallel road edges."""
+    pdf = os.path.join(tmp_dir, "adv_dashed_pipes.pdf")
+    doc = pymupdf.open()
+    pg = doc.new_page(width=600, height=400)
+
+    pts = [
+        ("J-1", 80, 200, "80.10"),
+        ("J-2", 180, 200, "80.25"),
+        ("J-3", 280, 200, "80.40"),
+        ("J-4", 180, 100, "80.60"),
+        ("J-5", 280, 100, "80.55"),
+    ]
+    edges = [(0, 1, "P-1"), (1, 2, "P-2"), (1, 3, "P-3"), (3, 4, "P-4")]
+    for u, v, pid in edges:
+        p0, p1 = (pts[u][1], pts[u][2]), (pts[v][1], pts[v][2])
+        _draw_parallel_road(pg, p0, p1, offset=2.4, color=(0.1, 0.1, 0.1), width=0.5)
+        # Emit pipe as 4pt dashes with 2pt gaps!
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        L = math.hypot(dx, dy)
+        ux, uy = dx / L, dy / L
+        pos = 0.0
+        while pos < L - 0.5:
+            end_pos = min(L, pos + 4.0)
+            sh = pg.new_shape()
+            sh.draw_line(pymupdf.Point(p0[0] + ux * pos, p0[1] + uy * pos),
+                         pymupdf.Point(p0[0] + ux * end_pos, p0[1] + uy * end_pos))
+            sh.finish(color=(0, 0, 0.9), width=0.8, closePath=False)
+            sh.commit()
+            pos += 6.0
+        mx, my = (p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5
+        pg.insert_text((mx - 6, my - 5), pid, fontsize=4.5, color=(0, 0, 0.7))
+        pg.insert_text((mx - 6, my + 6), "L:100M", fontsize=4.5, color=(0.5, 0, 0))
+        pg.insert_text((mx + 14, my + 6), "HD-110", fontsize=4.5, color=(0.4, 0.2, 0))
+    for nid, x, y, gl in pts:
+        sh = pg.new_shape()
+        _draw_bezier_circle(sh, x, y, r=0.9)
+        sh.commit()
+        pg.insert_text((x + 3, y - 4), nid, fontsize=4.5, color=(0, 0, 0.8))
+        pg.insert_text((x + 3, y + 6), gl, fontsize=4.5, color=(0, 0.5, 0))
+    doc.save(pdf)
+    doc.close()
+
+    res = extract_network(pdf, blind_mode=True, ocr_mode="off")
+    s = res["certification"]["summary"]
+    assert res["metrics"]["dashesStitched"] >= 40, f"Expected dashesStitched >= 40, got {res['metrics']}"
+    assert s["nodes"] == 5 and s["links"] == 4 and s["components"] == 1, f"Case C mismatch: {s}"
+    print(f"  [PASS] Adv Case C (Dashed Pipes + Solid Roads): N={s['nodes']} P={s['links']} C={s['components']} DashesStitched={res['metrics']['dashesStitched']}")
+
+
+def test_case_d_rotated_megapoly_osnap_black_arrows_tank(tmp_dir):
+    """Case D: Rotated 90° & 270° mega-polyline (5 circles on 1 polyline), OSNAP 0.65pt, black arrows on red pipe, T-1 tank."""
+    for rot in (90, 270):
+        pdf = os.path.join(tmp_dir, f"adv_rot_{rot}.pdf")
+        doc = pymupdf.open()
+        pg = doc.new_page(width=400, height=600)
+
+        # Single continuous mega-polyline passing through J-1 -> J-2 -> J-3 -> J-4 -> J-5!
+        trunk = [(100, 100), (100, 200), (100, 300), (100, 400), (100, 500)]
+        sh = pg.new_shape()
+        sh.draw_polyline([pymupdf.Point(*p) for p in trunk])
+        sh.finish(color=(0.7, 0, 0), width=0.8, closePath=False)
+        sh.commit()
+
+        # Two branches with 0.65pt OSNAP offset from J-2 and J-4 + black arrows!
+        for by, b_end, pid in [(200, (220, 200), "P-5"), (400, (220, 400), "P-6")]:
+            sh = pg.new_shape()
+            sh.draw_line(pymupdf.Point(100.65, by), pymupdf.Point(*b_end))
+            sh.finish(color=(0.7, 0, 0), width=0.8, closePath=False)
+            sh.commit()
+            sh_a = pg.new_shape()
+            _draw_chevron(sh_a, 160, by, 1, 0, sz=2.0, color=(0, 0, 0))
+            sh_a.commit()
+            pg.insert_text((155, by - 5), pid, fontsize=4.5, color=(0, 0, 0.7))
+            pg.insert_text((155, by + 6), "L:120M", fontsize=4.5, color=(0.5, 0, 0))
+            pg.insert_text((180, by + 6), "HD-110", fontsize=4.5, color=(0.4, 0.2, 0))
+
+        # Tank outlet pipe from T-1 (100, 40) to J-1 (100, 100) — NO arrow, NO circle at T-1!
+        sh = pg.new_shape()
+        sh.draw_line(pymupdf.Point(100, 40), pymupdf.Point(100, 100))
+        sh.finish(color=(1, 0, 0), width=1.0, closePath=False)
+        sh.commit()
+        pg.insert_text((98, 36), "T-1", fontsize=5.0, color=(0.8, 0, 0))
+        pg.insert_text((104, 70), "P-7", fontsize=4.5, color=(0, 0, 0.7))
+        pg.insert_text((104, 77), "L:60M", fontsize=4.5, color=(0.5, 0, 0))
+        pg.insert_text((104, 84), "DI-300", fontsize=4.5, color=(0.4, 0.2, 0))
+
+        # Trunk pipe labels
+        for idx in range(4):
+            my = 150 + idx * 100
+            pg.insert_text((104, my - 3), f"P-{idx+1}", fontsize=4.5, color=(0, 0, 0.7))
+            pg.insert_text((104, my + 4), "L:100M", fontsize=4.5, color=(0.5, 0, 0))
+            pg.insert_text((104, my + 11), "HD-110", fontsize=4.5, color=(0.4, 0.2, 0))
+
+        # Circles & labels for J-1..J-7
+        j_all = [
+            ("J-1", 100, 100, "80.00"), ("J-2", 100, 200, "80.10"), ("J-3", 100, 300, "80.20"),
+            ("J-4", 100, 400, "80.30"), ("J-5", 100, 500, "80.40"),
+            ("J-6", 220, 200, "80.15"), ("J-7", 220, 400, "80.35"),
+        ]
+        for jid, x, y, gl in j_all:
+            sh = pg.new_shape()
+            _draw_bezier_circle(sh, x, y, r=0.5)
+            sh.commit()
+            pg.insert_text((x - 16, y - 3), jid, fontsize=4.5, color=(0, 0, 0.8))
+            pg.insert_text((x - 16, y + 5), gl, fontsize=4.5, color=(0, 0.5, 0))
+
+        pg.set_rotation(rot)
+        doc.save(pdf)
+        doc.close()
+
+        res = extract_network(pdf, blind_mode=True, ocr_mode="off")
+        s = res["certification"]["summary"]
+        tanks = [n for n in res["nodes"] if n["type"] == "tank"]
+        assert s["nodes"] == 8 and s["links"] == 7 and s["components"] == 1, f"Case D rot={rot} mismatch: {s}"
+        assert len(tanks) == 1, f"Case D rot={rot}: expected 1 tank, got {tanks}"
+        # Verify upright bounds strictly inside rotated page.rect (600 x 400)!
+        for n in res["nodes"]:
+            assert 0.0 <= n["pdf_x"] <= 600.0 and 0.0 <= n["pdf_y"] <= 400.0, f"Case D rot={rot} out-of-bounds upright coord: {n}"
+        print(f"  [PASS] Adv Case D (rot={rot} deg Mega-Poly + OSNAP + Black Arrow + T-1): N={s['nodes']} P={s['links']} C={s['components']} Tanks={len(tanks)}")
+
+
+def test_case_e_scanned_raster_detection(tmp_dir):
+    """Case E: Image-only scanned raster PDF cleanly triggers [SCANNED_RASTER_PDF] diagnostic."""
+    pdf = os.path.join(tmp_dir, "adv_scanned.pdf")
+    img_path = os.path.join(tmp_dir, "scan_page.jpg")
+    im = Image.new("RGB", (1200, 900), (250, 250, 250))
+    # Draw colored lines on raster image
+    for x in range(100, 1100):
+        for dy in range(-2, 3):
+            im.putpixel((x, 450 + dy), (20, 60, 220))
+    im.save(img_path, "JPEG", quality=85)
+
+    doc = pymupdf.open()
+    pg = doc.new_page(width=600, height=450)
+    pg.insert_image(pg.rect, filename=img_path)
+    doc.save(pdf)
+    doc.close()
+
+    caught = None
+    try:
+        extract_network(pdf, ocr_mode="off")
+    except ValueError as e:
+        caught = str(e)
+    assert caught and "[SCANNED_RASTER_PDF]" in caught and "1200x900" in caught, f"Expected [SCANNED_RASTER_PDF], got: {caught}"
+    print(f"  [PASS] Adv Case E (Scanned Raster PDF Detection): {caught[:110]}...")
+
+    real_scan = r"C:\Users\share\Downloads\Documents\Index Plan Extended are of nagar ngam Varanasi Dinapur_2.pdf"
+    if os.path.exists(real_scan):
+        caught2 = None
+        try:
+            extract_network(real_scan, ocr_mode="off")
+        except ValueError as e:
+            caught2 = str(e)
+        assert caught2 and "[SCANNED_RASTER_PDF]" in caught2 and "600.0 DPI" in caught2 and "Color" in caught2, f"Real scan check failed: {caught2}"
+        print(f"  [PASS] Adv Case E2 (Real 600 DPI Color Scan Pre-Flight): {caught2[:120]}...")
+
+
+def run_all():
+    print("=" * 96)
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.5 — 5-CASE ADVERSARIAL UNSEEN-CAD-STYLE SUITE")
+    print("=" * 96)
+    with tempfile.TemporaryDirectory() as tmp:
+        test_case_a_no_circle_and_parallel_roads(tmp)
+        test_case_b_flexible_naming_and_int_gl(tmp)
+        test_case_c_dashed_linetype_pipes(tmp)
+        test_case_d_rotated_megapoly_osnap_black_arrows_tank(tmp)
+        test_case_e_scanned_raster_detection(tmp)
+    print("=" * 96)
+    print("ALL 5/5 ADVERSARIAL UNSEEN-CAD-STYLE CASES PASSED!")
+
+
+if __name__ == "__main__":
+    run_all()

@@ -159,7 +159,7 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
     pad_e = max(14.0, main_font_sz * 6.0)
     rect = page.rect
 
-    # 1. Recover missing direct GL / Node labels
+    # 1. Recover missing direct GL / Node labels (Stage 0 already normalized _pdf_xy to upright page.rect space!)
     missing_nodes = [n for n in nodes if n.get("_pdf_xy") and (n.get("gl") is None or n.get("label") is None)]
     for nd in missing_nodes[: max_crops // 2]:
         px, py = nd["_pdf_xy"]
@@ -167,6 +167,8 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
         if clip.width < 2 or clip.height < 2:
             continue
         pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+        if pix.width < 2 or pix.height < 2:
+            continue
         arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)
         info["used"] = True
         info["cropsRun"] += 1
@@ -202,6 +204,8 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
         if clip.width < 2 or clip.height < 2:
             continue
         pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+        if pix.width < 2 or pix.height < 2:
+            continue
         arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)
         info["used"] = True
         info["cropsRun"] += 1
