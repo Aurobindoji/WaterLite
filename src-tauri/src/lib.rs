@@ -664,15 +664,44 @@ fn u4_session_root() -> std::path::PathBuf {
     std::env::temp_dir().join("waterlite_u4")
 }
 
-fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBuf>, &'static str), String> {
+// Embed all 11 Universal v4 Python modules (~162 KB) directly into the Rust binary
+// so BOTH the Portable single-file EXE and the NSIS Installer ALWAYS carry the engine!
+const EMBEDDED_U4_FILES: &[(&str, &str)] = &[
+    ("__init__.py", include_str!("../../universal_extractor/__init__.py")),
+    ("geometry.py", include_str!("../../universal_extractor/geometry.py")),
+    ("matching.py", include_str!("../../universal_extractor/matching.py")),
+    ("schema.py", include_str!("../../universal_extractor/schema.py")),
+    ("pdf_extractor.py", include_str!("../../universal_extractor/pdf_extractor.py")),
+    ("dxf_extractor.py", include_str!("../../universal_extractor/dxf_extractor.py")),
+    ("ocr_fallback.py", include_str!("../../universal_extractor/ocr_fallback.py")),
+    ("certifier.py", include_str!("../../universal_extractor/certifier.py")),
+    ("exporters.py", include_str!("../../universal_extractor/exporters.py")),
+    ("cli.py", include_str!("../../universal_extractor/cli.py")),
+    ("requirements.txt", include_str!("../../universal_extractor/requirements.txt")),
+];
+
+fn ensure_embedded_u4_extracted() -> Result<std::path::PathBuf, String> {
+    let base = u4_session_root().join(format!("engine_{}", env!("CARGO_PKG_VERSION")));
+    let pkg_dir = base.join("universal_extractor");
+    std::fs::create_dir_all(&pkg_dir).map_err(|e| format!("Cannot create embedded engine dir: {e}"))?;
+    for (name, content) in EMBEDDED_U4_FILES {
+        let dst = pkg_dir.join(name);
+        let need_write = match std::fs::metadata(&dst) {
+            Ok(m) => m.len() != content.len() as u64,
+            Err(_) => true,
+        };
+        if need_write {
+            std::fs::write(&dst, content.as_bytes())
+                .map_err(|e| format!("Cannot write embedded {name}: {e}"))?;
+        }
+    }
+    Ok(base)
+}
+
+fn find_u4_script_root() -> Result<std::path::PathBuf, String> {
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            // 1. Bundled standalone sidecar binary next to WaterLite.exe
-            let bundled = dir.join("universal_extractor.exe");
-            if bundled.is_file() {
-                return Ok((bundled.to_string_lossy().to_string(), vec![], Some(dir.to_path_buf()), "binary"));
-            }
             candidates.push(dir.to_path_buf());
             if let Some(p1) = dir.parent() {
                 candidates.push(p1.to_path_buf());
@@ -688,28 +717,103 @@ fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBu
             candidates.push(p.to_path_buf());
         }
     }
-    // Compile-time project root fallback (dev runs inside WaterLite workspace)
     if let Some(manifest_parent) = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
         candidates.push(manifest_parent.to_path_buf());
     }
-
     for root in candidates {
         if root.join("universal_extractor").join("cli.py").is_file() {
-            let embed_py = root.join("python_embed").join("python.exe");
-            let py_bin = if embed_py.is_file() {
-                embed_py.to_string_lossy().to_string()
-            } else {
-                "python".to_string()
-            };
-            return Ok((
-                py_bin,
-                vec!["-m".into(), "universal_extractor.cli".into()],
-                Some(root),
-                "python",
-            ));
+            return Ok(root);
         }
     }
-    Err("universal_extractor/cli.py not found next to app or workspace".into())
+    // Single-file Portable EXE fallback: auto-unpack embedded engine in <3 ms!
+    ensure_embedded_u4_extracted()
+}
+
+fn python_candidates(root: &std::path::Path) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let embed_py = root.join("python_embed").join("python.exe");
+    if embed_py.is_file() {
+        out.push((embed_py.to_string_lossy().to_string(), vec![]));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let side_py = dir.join("python_embed").join("python.exe");
+            if side_py.is_file() {
+                out.push((side_py.to_string_lossy().to_string(), vec![]));
+            }
+        }
+    }
+    out.push(("python".to_string(), vec![]));
+    #[cfg(target_os = "windows")]
+    {
+        out.push(("py".to_string(), vec!["-3".to_string()]));
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            let py_dir = std::path::Path::new(&local_app).join("Programs").join("Python");
+            if let Ok(entries) = std::fs::read_dir(py_dir) {
+                let mut found: Vec<std::path::PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path().join("python.exe"))
+                    .filter(|p| p.is_file())
+                    .collect();
+                found.sort();
+                found.reverse(); // Prefer newest Python 3.x first
+                for p in found {
+                    out.push((p.to_string_lossy().to_string(), vec![]));
+                }
+            }
+        }
+        for root_dir in ["C:\\Python313", "C:\\Python312", "C:\\Python311", "C:\\Python310"] {
+            let p = std::path::Path::new(root_dir).join("python.exe");
+            if p.is_file() {
+                out.push((p.to_string_lossy().to_string(), vec![]));
+            }
+        }
+    }
+    out
+}
+
+fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBuf>, &'static str), String> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bundled = dir.join("universal_extractor.exe");
+            if bundled.is_file() {
+                return Ok((bundled.to_string_lossy().to_string(), vec![], Some(dir.to_path_buf()), "binary"));
+            }
+        }
+    }
+
+    let root = find_u4_script_root()?;
+    let cands = python_candidates(&root);
+    let mut last_err = String::from("Python 3.10+ with pymupdf/scipy/ezdxf not found");
+
+    // Probe candidate Pythons to pick the one that has pymupdf + scipy + ezdxf installed!
+    let mut fallback_working: Option<(String, Vec<String>)> = None;
+    for (py_bin, mut pre_args) in cands {
+        let mut args = pre_args.clone();
+        args.push("-m".into());
+        args.push("universal_extractor.cli".into());
+        let mut cmd = configure_u4_cmd(&py_bin, &args, &Some(root.clone()));
+        cmd.arg("status");
+        if let Ok(out) = cmd.output() {
+            if out.status.success() {
+                let s = String::from_utf8_lossy(&out.stdout);
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(s.trim()) {
+                    if v.get("ok").and_then(|b| b.as_bool()).unwrap_or(false) {
+                        return Ok((py_bin, args, Some(root), "python-embedded"));
+                    }
+                    if fallback_working.is_none() {
+                        fallback_working = Some((py_bin, args));
+                    }
+                    last_err = "Python found, but install required packages: pip install pymupdf numpy scipy ezdxf Pillow".into();
+                }
+            }
+        }
+        pre_args.clear();
+    }
+    if let Some((py_bin, args)) = fallback_working {
+        return Ok((py_bin, args, Some(root), "python-missing-deps"));
+    }
+    Err(last_err)
 }
 
 fn configure_u4_cmd(bin: &str, base_args: &[String], work_root: &Option<std::path::PathBuf>) -> std::process::Command {

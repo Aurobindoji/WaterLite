@@ -833,16 +833,31 @@
   function openModal() {
     modal.classList.remove('hidden');
     if (window.WaterLiteUniversal && universalWrap) {
-      window.WaterLiteUniversal.checkAvailable().then((st) => {
+      universalWrap.classList.remove('hidden');
+      const isHi = document.documentElement.lang === 'hi';
+      if (universalLbl) universalLbl.textContent = isHi ? '⚡ Universal v4 जाँच…' : '⚡ Checking Universal v4…';
+      window.WaterLiteUniversal.checkAvailable(true).then((st) => {
         if (st && st.available) {
-          universalWrap.classList.remove('hidden');
+          if (useUniversalChk) { useUniversalChk.disabled = false; useUniversalChk.checked = true; }
+          universalWrap.style.background = '#ecfdf5';
+          universalWrap.style.borderColor = '#16a34a';
+          universalWrap.style.color = '#14532d';
+          universalWrap.title = `Universal v4 Active (Python ${st.python || '3.x'}${st.ocrAvailable ? ' + RapidOCR' : ''})`;
           if (universalLbl) {
-            const isHi = document.documentElement.lang === 'hi';
             const ocrTag = st.ocrAvailable ? ' + OCR' : '';
-            universalLbl.textContent = isHi ? `⚡ Universal v4 इंजन${ocrTag}` : `⚡ Universal v4 Engine${ocrTag}`;
+            universalLbl.textContent = isHi ? `⚡ Universal v4 इंजन सक्रिय${ocrTag}` : `⚡ Universal v4 Active${ocrTag}`;
           }
         } else {
-          universalWrap.classList.add('hidden');
+          if (useUniversalChk) { useUniversalChk.checked = false; useUniversalChk.disabled = true; }
+          universalWrap.style.background = '#fffbeb';
+          universalWrap.style.borderColor = '#d97706';
+          universalWrap.style.color = '#92400e';
+          universalWrap.title = (st && st.error) || 'Requires Desktop App + Python (pymupdf, numpy, scipy, ezdxf)';
+          if (universalLbl) {
+            universalLbl.textContent = window.WaterLiteUniversal.isTauri()
+              ? (isHi ? '⚠️ Universal v4: Python पैकेज आवश्यक' : '⚠️ Universal v4: Python packages needed')
+              : (isHi ? 'ℹ️ Universal v4 (Desktop ऐप में)' : 'ℹ️ Universal v4 (Desktop App)');
+          }
         }
       });
     }

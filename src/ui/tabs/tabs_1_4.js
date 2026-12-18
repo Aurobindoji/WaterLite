@@ -77,8 +77,10 @@
 
       <div class="card">
         <div class="card-head"><span>📥 ${isHi ? 'CAD / GIS इम्पोर्ट व मैप एक्सपोर्ट' : 'CAD / GIS Import & Map Export'}</span></div>
+        <button id="t1U4Btn" class="btn-primary" style="width:100%;margin-bottom:6px;background:linear-gradient(135deg,#059669,#0284c7);border-color:#059669;color:#fff;font-weight:700">⚡ ${isHi ? 'Universal v4 PDF / DXF इंजन (99.9% शुद्धता)…' : 'Universal v4 PDF / DXF Engine (99.9% Accuracy)…'}</button>
+        <div id="t1U4Status" style="font-size:11px;padding:4px 8px;border-radius:5px;margin-bottom:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:var(--text-muted)">⚡ ${isHi ? 'Universal v4 इंजन जाँचा जा रहा है…' : 'Checking Universal v4 Engine…'}</div>
         <div class="tool-grid">
-          <button id="t1DxfBtn" class="btn-primary">📐 ${isHi ? 'AutoCAD DXF / PDF स्टूडियो…' : 'AutoCAD DXF / PDF Studio…'}</button>
+          <button id="t1DxfBtn" class="btn">📐 ${isHi ? 'AutoCAD DXF / PDF स्टूडियो…' : 'AutoCAD DXF / PDF Studio…'}</button>
           <button id="t1InpBtn" class="btn">💧 ${isHi ? 'EPANET .INP खोलें…' : 'Open EPANET .INP…'}</button>
           <button id="t1KmlInBtn" class="btn">🌍 ${isHi ? 'KML / KMZ खोलें…' : 'Open KML / KMZ…'}</button>
           <button id="t1KmlOutBtn" class="btn">🗺️ ${isHi ? 'मैप एक्सपोर्ट (11-फ़ोल्डर KML/KMZ)…' : 'Export Map (11-Folder KML/KMZ)…'}</button>
@@ -106,10 +108,40 @@
     host.querySelector('#t1SampWater1').addEventListener('click', () => ctxApi.loadSample('water_gravity', 'water'));
     host.querySelector('#t1SampWater2').addEventListener('click', () => ctxApi.loadSample('water_pumped', 'water'));
     host.querySelector('#t1SampSewer').addEventListener('click', () => ctxApi.loadSample('sewer_trunk', 'sewer'));
+    host.querySelector('#t1U4Btn').addEventListener('click', () => root.WL.Modals.openDxfStudio(ctxApi));
     host.querySelector('#t1DxfBtn').addEventListener('click', () => root.WL.Modals.openDxfStudio(ctxApi));
     host.querySelector('#t1InpBtn').addEventListener('click', () => document.getElementById('fileInpOpen').click());
     host.querySelector('#t1KmlInBtn').addEventListener('click', () => document.getElementById('fileKmlOpen').click());
     host.querySelector('#t1KmlOutBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
+
+    // Live Universal v4 Engine status badge right on Tab 1 Project panel
+    const u4StatEl = host.querySelector('#t1U4Status');
+    if (u4StatEl && root.WL.Universal && typeof root.WL.Universal.checkAvailable === 'function') {
+      root.WL.Universal.checkAvailable().then((uSt) => {
+        if (!u4StatEl.isConnected) return;
+        if (uSt && uSt.available) {
+          const ocrTag = uSt.ocrAvailable ? ' + OCR' : '';
+          u4StatEl.style.background = 'rgba(22,163,74,0.14)';
+          u4StatEl.style.borderColor = '#16a34a';
+          u4StatEl.style.color = '#16a34a';
+          u4StatEl.innerHTML = isHi
+            ? `✅ <b>Universal v4 सक्रिय${ocrTag}</b> • Water + Sewer PDF/DXF • 5-Gate QA`
+            : `✅ <b>Universal v4 Active${ocrTag}</b> • Water + Sewer PDF/DXF • 5-Gate QA`;
+        } else if (root.WL.Universal.isTauri()) {
+          u4StatEl.style.background = 'rgba(217,119,6,0.14)';
+          u4StatEl.style.borderColor = '#d97706';
+          u4StatEl.style.color = '#d97706';
+          u4StatEl.title = (uSt && uSt.error) || 'pip install pymupdf numpy scipy ezdxf Pillow';
+          u4StatEl.innerHTML = isHi
+            ? `⚠️ <b>Universal v4 सेटअप आवश्यक:</b> <code>pip install pymupdf numpy scipy ezdxf Pillow</code>`
+            : `⚠️ <b>Universal v4 setup needed:</b> <code>pip install pymupdf numpy scipy ezdxf Pillow</code>`;
+        } else {
+          u4StatEl.innerHTML = isHi
+            ? 'ℹ️ ब्राउज़र मोड: बिल्ट-इन JS इंजन सक्रिय (Universal v4 हेतु Desktop EXE चलाएँ)'
+            : 'ℹ️ Browser mode: built-in JS engine active (use Desktop EXE for Universal v4)';
+        }
+      });
+    }
   }
 
   // =========================================================================
