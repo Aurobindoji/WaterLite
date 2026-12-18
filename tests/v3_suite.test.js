@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.5.1') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.5.1 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.5.1 README verified`);
+  assert(readmeTxt33.includes('3.6.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.6.0 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.6.0 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.5.1', 'Updater CURRENT_VERSION matches v3.5.1');
-  assert.strictEqual(Updater42.compareVersions('v3.5.1', '3.5.0'), 1, 'v3.5.1 > 3.5.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.6.0', 'Updater CURRENT_VERSION matches v3.6.0');
+  assert.strictEqual(Updater42.compareVersions('v3.6.0', '3.5.1'), 1, 'v3.6.0 > 3.5.1');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
   assert.strictEqual(Updater42.compareVersions('3.2.0-beta', '3.2.1'), -1, '3.2.0-beta < 3.2.1');
@@ -2146,16 +2146,39 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const certHtml44 = UniversalBridge44.renderCertificationBanner(sampleU4, true);
   assert(certHtml44.includes('CERTIFIED A+') && certHtml44.includes('G1 Topology Purity'), '5-Gate certification banner renders cleanly');
   assert(typeof UniversalBridge44.renderPdfTile === 'function', 'Universal bridge exports renderPdfTile for on-demand deep-zoom PiP tiles');
+  assert(typeof UniversalBridge44.checkVisionPack === 'function' && typeof UniversalBridge44.downloadVisionPack === 'function' && typeof UniversalBridge44.cancelVisionPackDownload === 'function' && typeof UniversalBridge44.removeVisionPack === 'function', 'Universal bridge exports full Optional Heavy Vision AI Pack manager APIs');
+  const scannedBannerNoPack = UniversalBridge44.renderCertificationBanner({
+    elapsedSec: 12.4,
+    scannedDiagnostics: {
+      isScanned: true, isColor: true, imageWidth: 20556, imageHeight: 27960, megapixels: 574.7, effectiveDpi: 600,
+      tracedNodes: 6415, tracedLinks: 6333, totalLengthKm: 57.93, gapsBridged: 147,
+      detectedScale: null, upsideDownDetected: true, visionPackInstalled: false, vlmUsed: false,
+      colorFamilies: { red: 1199, pink: 1075 }, recommendationReasonHi: 'वैकल्पिक Heavy Vision AI Pack डाउनलोड करें'
+    }
+  }, true);
+  assert(scannedBannerNoPack.includes('dxfVpDownloadBtn') && scannedBannerNoPack.includes('dxfVpProgressWrap') && scannedBannerNoPack.includes('dxfVpCancelBtn') && scannedBannerNoPack.includes('dxfVpUnderlayBtn'), 'Scanned PDF banner offers 1-click Optional Heavy Vision AI Pack download + progress bar + manual underlay');
+  const scannedBannerInstalled = UniversalBridge44.renderCertificationBanner({
+    elapsedSec: 18.2,
+    scannedDiagnostics: {
+      isScanned: true, isColor: false, imageWidth: 2400, imageHeight: 1800, megapixels: 4.3, effectiveDpi: 300,
+      tracedNodes: 42, tracedLinks: 41, totalLengthKm: 1.85, gapsBridged: 3,
+      detectedScale: '1:1000', upsideDownDetected: false, visionPackInstalled: true, vlmUsed: true,
+      recommendationReasonEn: 'Heavy Vision AI Pack active'
+    }
+  }, false);
+  assert(scannedBannerInstalled.includes('dxfVpRerunBtn') && scannedBannerInstalled.includes('dxfVpRemoveBtn') && scannedBannerInstalled.includes('SCANNED VISION AI'), 'Scanned PDF banner switches cleanly to Re-Extract & Remove when Vision Pack is installed');
   const rustSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
-  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('render_u4_pdf_tile') && rustSrc44.includes('pip_image_data_url') && rustSrc44.includes('source_pdf_path') && rustSrc44.includes('open_local_qa_report') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, planar_graph.py embed, high-DPI PiP tile rendering, 512MB updater cap & strict temp-dir confinement');
+  assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('scanned_extractor.py') && rustSrc44.includes('vision_ai.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('render_u4_pdf_tile') && rustSrc44.includes('check_vision_pack_status') && rustSrc44.includes('download_vision_pack') && rustSrc44.includes('cancel_vision_pack_download') && rustSrc44.includes('remove_vision_pack') && rustSrc44.includes('is_allowed_vision_url') && rustSrc44.includes('Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') && rustSrc44.includes('ch_PP-OCRv4_det_server_infer.onnx') && rustSrc44.includes('llama-b13435-bin-win-cpu-x64.zip') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, scanned/vision modules, streaming Vision AI Pack downloader, high-DPI PiP tiles, 512MB updater cap & strict security guards');
+  const sidecarPs44 = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1'), 'utf8');
+  assert(sidecarPs44.includes('scipy.ndimage') && sidecarPs44.includes('universal_extractor.scanned_extractor') && sidecarPs44.includes('universal_extractor.vision_ai'), 'PyInstaller build script packages scipy.ndimage, scanned_extractor & vision_ai into offline sidecar');
   const htmlSrc44 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert(htmlSrc44.includes('refPipZoomOutBtn') && htmlSrc44.includes('refPipZoomInBtn') && htmlSrc44.includes('refPipSizeBtn'), 'Top-right Live PDF/DXF PiP header includes MaapLekh-style − / 1× / + / 3-step size controls');
   const tabs14Src44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
-  assert(tabs14Src44.includes('t1U4Btn') && tabs14Src44.includes('t1U4Status') && tabs14Src44.includes('bundled-offline'), 'Project Tab 1 prominently displays Universal v4 engine button & bundled-offline live status');
-  assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'planar_graph.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'entry_sidecar.py')) && fs.existsSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1')) && fs.existsSync(path.join(__dirname, '..', 'tests', 'test_universal_adversarial.py')), 'Universal v4.5 CLI, planar_graph core, adversarial suite, frozen sidecar entrypoint & offline build script packaged in workspace');
-  console.log('  [PASS] Test 44: Universal v4.5 Planar Graph Core, High-DPI PDF PiP Tile Sidecar, Bundled-Offline Runtime, 5-Gate Cert Banner & Rust Security Guards verified');
+  assert(tabs14Src44.includes('t1U4Btn') && tabs14Src44.includes('t1U4Status') && tabs14Src44.includes('bundled-offline'), 'Project Tab 1 prominently displays Universal v4.6 engine button & bundled-offline live status');
+  assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'planar_graph.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'scanned_extractor.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'vision_ai.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'entry_sidecar.py')) && fs.existsSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1')) && fs.existsSync(path.join(__dirname, '..', 'tests', 'test_universal_adversarial.py')), 'Universal v4.6 CLI, planar_graph, scanned_extractor, vision_ai, adversarial suite & offline build script packaged in workspace');
+  console.log('  [PASS] Test 44: Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server), High-DPI PDF PiP & Rust Security Guards verified');
 
-  console.log('\nAll 44 WaterLite v3.5.1 Full Offline Standalone, Universal v4.5 Planar Graph Core, Live High-DPI PDF/DXF PiP Window, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
+  console.log('\nAll 44 WaterLite v3.6.0 Full Offline Standalone, Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server), Live High-DPI PDF/DXF PiP Window, Similar-Cluster Guard, Interactive Pin/TPS Georef/GeoPDF, Upgraded Zoning/Boundaries, Intze OHT, Hydraulics, Pinpoint/Ctrl+F Search, Mid-Node Cleanup, Surge/Hammer, Existing ESR/Auto-TW, KML Layer Panel, Macro-Block DXF Studio, Balanced Weighted Zoning, Full FlexTables CSV Export, Clean Dense KML, Parser Accuracy Hardening, App Updater & Authentic PiP Document Fidelity Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

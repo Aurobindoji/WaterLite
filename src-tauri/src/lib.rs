@@ -1,10 +1,13 @@
 use serde::Serialize;
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-use tauri::Manager;
+use std::time::{Duration, Instant};
+use tauri::{Emitter, Manager};
 use url::Url;
 
 static ALLOW_CLOSE: AtomicBool = AtomicBool::new(false);
+static VISION_DL_ACTIVE: AtomicBool = AtomicBool::new(false);
+static VISION_DL_CANCEL: AtomicBool = AtomicBool::new(false);
 
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
 const UPDATE_REPO_OWNER: &str = "Aurobindoji";
@@ -717,13 +720,15 @@ fn u4_session_root() -> std::path::PathBuf {
     std::env::temp_dir().join("waterlite_u4")
 }
 
-// Embed all 12 Universal v4.5 Python modules directly into the Rust binary
+// Embed all 14 Universal v4.6 Python modules directly into the Rust binary
 // so BOTH the Portable single-file EXE and the NSIS Installer ALWAYS carry the engine!
 const EMBEDDED_U4_FILES: &[(&str, &str)] = &[
     ("__init__.py", include_str!("../../universal_extractor/__init__.py")),
     ("geometry.py", include_str!("../../universal_extractor/geometry.py")),
     ("matching.py", include_str!("../../universal_extractor/matching.py")),
     ("planar_graph.py", include_str!("../../universal_extractor/planar_graph.py")),
+    ("scanned_extractor.py", include_str!("../../universal_extractor/scanned_extractor.py")),
+    ("vision_ai.py", include_str!("../../universal_extractor/vision_ai.py")),
     ("schema.py", include_str!("../../universal_extractor/schema.py")),
     ("pdf_extractor.py", include_str!("../../universal_extractor/pdf_extractor.py")),
     ("dxf_extractor.py", include_str!("../../universal_extractor/dxf_extractor.py")),
@@ -733,6 +738,457 @@ const EMBEDDED_U4_FILES: &[(&str, &str)] = &[
     ("cli.py", include_str!("../../universal_extractor/cli.py")),
     ("requirements.txt", include_str!("../../universal_extractor/requirements.txt")),
 ];
+
+fn vision_pack_root() -> std::path::PathBuf {
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let trimmed = local_app.trim();
+        if !trimmed.is_empty() {
+            return std::path::PathBuf::from(trimmed)
+                .join("WaterLite")
+                .join("vision_pack");
+        }
+    }
+    std::env::temp_dir().join("waterlite_vision_pack")
+}
+
+fn is_allowed_vision_url(raw: &str) -> bool {
+    let parsed = match Url::parse(raw) {
+        Ok(u) => u,
+        Err(_) => return false,
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    match parsed.host_str() {
+        Some(h) => {
+            let lower = h.to_ascii_lowercase();
+            lower == "huggingface.co"
+                || lower.ends_with(".huggingface.co")
+                || lower == "hf.co"
+                || lower.ends_with(".hf.co")
+                || lower == "github.com"
+                || lower.ends_with(".githubusercontent.com")
+        }
+        None => false,
+    }
+}
+
+struct VisionAssetSpec {
+    name: &'static str,
+    rel_path: &'static str,
+    url: &'static str,
+    min_bytes: u64,
+    approx_bytes: u64,
+    is_llama_zip: bool,
+}
+
+const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
+    VisionAssetSpec {
+        name: "PP-OCRv4 Server Detector (108 MB)",
+        rel_path: "ch_PP-OCRv4_det_server_infer.onnx",
+        url: "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_server_infer.onnx",
+        min_bytes: 50_000_000,
+        approx_bytes: 113_352_104,
+        is_llama_zip: false,
+    },
+    VisionAssetSpec {
+        name: "PP-OCRv4 Server Recognizer (86 MB)",
+        rel_path: "ch_PP-OCRv4_rec_server_infer.onnx",
+        url: "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_rec_server_infer.onnx",
+        min_bytes: 40_000_000,
+        approx_bytes: 90_480_000,
+        is_llama_zip: false,
+    },
+    VisionAssetSpec {
+        name: "llama.cpp Windows Runtime (26 MB)",
+        rel_path: "llama/llama-server.exe",
+        url: "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-win-cpu-x64.zip",
+        min_bytes: 500_000,
+        approx_bytes: 27_614_131,
+        is_llama_zip: true,
+    },
+    VisionAssetSpec {
+        name: "Qwen2.5-VL-3B Vision Projector (806 MB)",
+        rel_path: "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
+        url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
+        min_bytes: 400_000_000,
+        approx_bytes: 844_700_000,
+        is_llama_zip: false,
+    },
+    VisionAssetSpec {
+        name: "Qwen2.5-VL-3B Instruct Q4_K_M (1.84 GB)",
+        rel_path: "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+        url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+        min_bytes: 1_000_000_000,
+        approx_bytes: 1_929_901_056,
+        is_llama_zip: false,
+    },
+];
+
+#[derive(Serialize, Clone)]
+struct VisionPackProgress {
+    file_index: usize,
+    total_files: usize,
+    file_name: String,
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    overall_downloaded: u64,
+    overall_total: u64,
+    percent: f64,
+    stage: String,
+}
+
+#[derive(Serialize)]
+struct VisionPackStatusResponse {
+    ok: bool,
+    dir: String,
+    installed: bool,
+    ocr_server_ready: bool,
+    vlm_ready: bool,
+    downloading: bool,
+    total_bytes: u64,
+    total_mb: f64,
+    expected_mb: f64,
+    error: Option<String>,
+}
+
+fn dir_size_bytes(dir: &std::path::Path) -> u64 {
+    let mut sum = 0u64;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for ent in entries.flatten() {
+            let p = ent.path();
+            if p.is_dir() {
+                sum += dir_size_bytes(&p);
+            } else if let Ok(m) = std::fs::metadata(&p) {
+                sum += m.len();
+            }
+        }
+    }
+    sum
+}
+
+fn inspect_vision_pack_local() -> VisionPackStatusResponse {
+    let root = vision_pack_root();
+    let has_ok = |idx: usize| -> bool {
+        let spec = &VISION_PACK_MANIFEST[idx];
+        let p = root.join(spec.rel_path);
+        std::fs::metadata(&p)
+            .map(|m| m.is_file() && m.len() >= spec.min_bytes)
+            .unwrap_or(false)
+    };
+    let ocr_server_ready = has_ok(0) && has_ok(1);
+    let vlm_ready = has_ok(2) && has_ok(3) && has_ok(4);
+    let total_bytes = dir_size_bytes(&root);
+    let expected_bytes: u64 = VISION_PACK_MANIFEST.iter().map(|s| s.approx_bytes).sum();
+    VisionPackStatusResponse {
+        ok: true,
+        dir: root.to_string_lossy().to_string(),
+        installed: ocr_server_ready && vlm_ready,
+        ocr_server_ready,
+        vlm_ready,
+        downloading: VISION_DL_ACTIVE.load(Ordering::SeqCst),
+        total_bytes,
+        total_mb: ((total_bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0,
+        expected_mb: ((expected_bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0,
+        error: None,
+    }
+}
+
+#[tauri::command]
+fn check_vision_pack_status() -> VisionPackStatusResponse {
+    inspect_vision_pack_local()
+}
+
+#[tauri::command]
+fn cancel_vision_pack_download() -> SaveFileResponse {
+    VISION_DL_CANCEL.store(true, Ordering::SeqCst);
+    SaveFileResponse {
+        ok: true,
+        path: None,
+        error: None,
+    }
+}
+
+#[tauri::command]
+fn remove_vision_pack() -> VisionPackStatusResponse {
+    if VISION_DL_ACTIVE.load(Ordering::SeqCst) {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some("Cancel active download before removing Vision AI Pack".into());
+        return st;
+    }
+    let root = vision_pack_root();
+    if root.exists() {
+        if let Err(e) = std::fs::remove_dir_all(&root) {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(format!("Failed removing Vision AI Pack: {e}"));
+            return st;
+        }
+    }
+    inspect_vision_pack_local()
+}
+
+#[tauri::command]
+async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse {
+    if VISION_DL_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some("Vision AI Pack download is already in progress".into());
+        return st;
+    }
+    VISION_DL_CANCEL.store(false, Ordering::SeqCst);
+
+    struct DlGuard;
+    impl Drop for DlGuard {
+        fn drop(&mut self) {
+            VISION_DL_ACTIVE.store(false, Ordering::SeqCst);
+        }
+    }
+    let _guard = DlGuard;
+
+    let root = vision_pack_root();
+    if let Err(e) = std::fs::create_dir_all(&root) {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some(format!("Cannot create Vision Pack directory: {e}"));
+        return st;
+    }
+
+    let client = match reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
+        .build()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(format!("HTTP client error: {e}"));
+            return st;
+        }
+    };
+
+    let overall_total: u64 = VISION_PACK_MANIFEST.iter().map(|s| s.approx_bytes).sum();
+    let mut completed_before: u64 = 0;
+
+    for (idx, spec) in VISION_PACK_MANIFEST.iter().enumerate() {
+        if VISION_DL_CANCEL.load(Ordering::SeqCst) {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some("Download cancelled by user".into());
+            return st;
+        }
+
+        let target_path = root.join(spec.rel_path);
+        // Resume-friendly: skip files that are already present and valid!
+        if std::fs::metadata(&target_path)
+            .map(|m| m.is_file() && m.len() >= spec.min_bytes)
+            .unwrap_or(false)
+        {
+            completed_before += spec.approx_bytes;
+            let pct = ((completed_before as f64 / overall_total.max(1) as f64) * 100.0).min(100.0);
+            let _ = app.emit(
+                "vision-pack-progress",
+                VisionPackProgress {
+                    file_index: idx + 1,
+                    total_files: VISION_PACK_MANIFEST.len(),
+                    file_name: spec.name.to_string(),
+                    downloaded_bytes: spec.approx_bytes,
+                    total_bytes: spec.approx_bytes,
+                    overall_downloaded: completed_before,
+                    overall_total,
+                    percent: (pct * 10.0).round() / 10.0,
+                    stage: "skipped_existing".into(),
+                },
+            );
+            continue;
+        }
+
+        if !is_allowed_vision_url(spec.url) {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(format!("Disallowed model URL for {}", spec.name));
+            return st;
+        }
+
+        let mut resp = match client.get(spec.url).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!("Network error downloading {}: {e}", spec.name));
+                return st;
+            }
+        };
+        if !resp.status().is_success() {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(format!("HTTP {} downloading {}", resp.status().as_u16(), spec.name));
+            return st;
+        }
+        if !is_allowed_vision_url(resp.url().as_str()) {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some("Redirected to disallowed model CDN host".into());
+            return st;
+        }
+
+        let file_total = resp.content_length().unwrap_or(spec.approx_bytes);
+        let dl_dest = if spec.is_llama_zip {
+            root.join("llama_runtime.zip.part")
+        } else {
+            if let Some(parent) = target_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            root.join(format!("{}.part", spec.rel_path))
+        };
+
+        let mut file = match std::fs::File::create(&dl_dest) {
+            Ok(f) => f,
+            Err(e) => {
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!("Failed creating file {}: {e}", spec.name));
+                return st;
+            }
+        };
+
+        let mut dl_bytes: u64 = 0;
+        let mut last_emit = Instant::now();
+        loop {
+            if VISION_DL_CANCEL.load(Ordering::SeqCst) {
+                drop(file);
+                let _ = std::fs::remove_file(&dl_dest);
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some("Download cancelled by user".into());
+                return st;
+            }
+            match resp.chunk().await {
+                Ok(Some(chunk)) => {
+                    if let Err(e) = file.write_all(&chunk) {
+                        drop(file);
+                        let _ = std::fs::remove_file(&dl_dest);
+                        let mut st = inspect_vision_pack_local();
+                        st.ok = false;
+                        st.error = Some(format!("Disk write error ({}): {e}", spec.name));
+                        return st;
+                    }
+                    dl_bytes += chunk.len() as u64;
+                    if last_emit.elapsed() >= Duration::from_millis(250) {
+                        last_emit = Instant::now();
+                        let ov_dl = completed_before + dl_bytes.min(spec.approx_bytes);
+                        let pct = ((ov_dl as f64 / overall_total.max(1) as f64) * 100.0).min(99.9);
+                        let _ = app.emit(
+                            "vision-pack-progress",
+                            VisionPackProgress {
+                                file_index: idx + 1,
+                                total_files: VISION_PACK_MANIFEST.len(),
+                                file_name: spec.name.to_string(),
+                                downloaded_bytes: dl_bytes,
+                                total_bytes: file_total,
+                                overall_downloaded: ov_dl,
+                                overall_total,
+                                percent: (pct * 10.0).round() / 10.0,
+                                stage: "downloading".into(),
+                            },
+                        );
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    drop(file);
+                    let _ = std::fs::remove_file(&dl_dest);
+                    let mut st = inspect_vision_pack_local();
+                    st.ok = false;
+                    st.error = Some(format!("Stream interrupted ({}): {e}", spec.name));
+                    return st;
+                }
+            }
+        }
+        let _ = file.flush();
+        drop(file);
+
+        if dl_bytes < spec.min_bytes {
+            let _ = std::fs::remove_file(&dl_dest);
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(format!("Downloaded file {} is incomplete ({} bytes)", spec.name, dl_bytes));
+            return st;
+        }
+
+        if spec.is_llama_zip {
+            let _ = app.emit(
+                "vision-pack-progress",
+                VisionPackProgress {
+                    file_index: idx + 1,
+                    total_files: VISION_PACK_MANIFEST.len(),
+                    file_name: spec.name.to_string(),
+                    downloaded_bytes: dl_bytes,
+                    total_bytes: file_total,
+                    overall_downloaded: completed_before + spec.approx_bytes,
+                    overall_total,
+                    percent: (((completed_before + spec.approx_bytes) as f64 / overall_total.max(1) as f64) * 100.0).min(99.9),
+                    stage: "extracting".into(),
+                },
+            );
+            let llama_dir = root.join("llama");
+            let zip_path_clone = dl_dest.clone();
+            let llama_dir_clone = llama_dir.clone();
+            let ex_res = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+                let (bin, base_args, work_root, mode) = resolve_u4_command()?;
+                let mut cmd = configure_u4_cmd(&bin, &base_args, &work_root, mode == "bundled-offline");
+                cmd.args([
+                    "extract-zip",
+                    zip_path_clone.to_string_lossy().as_ref(),
+                    llama_dir_clone.to_string_lossy().as_ref(),
+                ]);
+                let out = cmd.output().map_err(|e| format!("Failed extracting llama runtime: {e}"))?;
+                if !out.status.success() {
+                    return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+                }
+                Ok(())
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("Extract join error: {e}")));
+            let _ = std::fs::remove_file(&dl_dest);
+            if let Err(e) = ex_res {
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(e);
+                return st;
+            }
+        } else if let Err(e) = std::fs::rename(&dl_dest, &target_path) {
+            let _ = std::fs::remove_file(&dl_dest);
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(format!("Failed finalizing {}: {e}", spec.name));
+            return st;
+        }
+
+        completed_before += spec.approx_bytes;
+    }
+
+    let _ = app.emit(
+        "vision-pack-progress",
+        VisionPackProgress {
+            file_index: VISION_PACK_MANIFEST.len(),
+            total_files: VISION_PACK_MANIFEST.len(),
+            file_name: "Heavy Vision AI Pack Ready".into(),
+            downloaded_bytes: overall_total,
+            total_bytes: overall_total,
+            overall_downloaded: overall_total,
+            overall_total,
+            percent: 100.0,
+            stage: "done".into(),
+        },
+    );
+    inspect_vision_pack_local()
+}
 
 fn ensure_embedded_u4_extracted() -> Result<std::path::PathBuf, String> {
     let base = u4_session_root().join(format!("engine_{}", env!("CARGO_PKG_VERSION")));
@@ -961,8 +1417,9 @@ async fn check_universal_extractor() -> UniversalStatusResponse {
                 };
             }
         };
+        let vp_dir = vision_pack_root();
         let mut cmd = configure_u4_cmd(&bin, &base_args, &root, mode == "bundled-offline");
-        cmd.arg("status");
+        cmd.args(["status", "--vision-pack-dir", vp_dir.to_string_lossy().as_ref()]);
         match cmd.output() {
             Ok(out) if out.status.success() => {
                 let s = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
@@ -1011,6 +1468,8 @@ async fn run_universal_extract(
     page_index: Option<u32>,
     domain: Option<String>,
     ocr_mode: Option<String>,
+    use_vision_ai: Option<bool>,
+    scan_mode: Option<String>,
 ) -> UniversalExtractResponse {
     let err_out = |msg: String| UniversalExtractResponse {
         ok: false,
@@ -1063,6 +1522,9 @@ async fn run_universal_extract(
 
         let dom = domain.unwrap_or_else(|| "auto".into());
         let ocr = ocr_mode.unwrap_or_else(|| "auto".into());
+        let smode = scan_mode.unwrap_or_else(|| "auto".into());
+        let use_vlm = use_vision_ai.unwrap_or(false);
+        let vp_dir = vision_pack_root();
         let p_idx = page_index.unwrap_or(0).to_string();
 
         let mut cmd = configure_u4_cmd(&bin, &base_args, &root, mode == "bundled-offline");
@@ -1075,6 +1537,10 @@ async fn run_universal_extract(
             &dom,
             "--ocr",
             &ocr,
+            "--scan-mode",
+            &smode,
+            "--vision-pack-dir",
+            vp_dir.to_string_lossy().as_ref(),
             "--waterlite-json",
             wl_json_path.to_string_lossy().as_ref(),
             "--qa-html",
@@ -1088,6 +1554,9 @@ async fn run_universal_extract(
             "--geojson",
             geojson_path.to_string_lossy().as_ref(),
         ]);
+        if use_vlm {
+            cmd.arg("--use-vision-ai");
+        }
         if is_pdf {
             cmd.args(["--pip-image", pip_img_path.to_string_lossy().as_ref()]);
         }
@@ -1323,7 +1792,11 @@ pub fn run() {
             run_universal_extract,
             render_u4_pdf_tile,
             open_local_qa_report,
-            save_session_artifact
+            save_session_artifact,
+            check_vision_pack_status,
+            download_vision_pack,
+            cancel_vision_pack_download,
+            remove_vision_pack
         ])
         .run(tauri::generate_context!())
         .expect("error while running WaterLite Tauri application");

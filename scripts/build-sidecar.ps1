@@ -37,12 +37,15 @@ python -m PyInstaller `
   --collect-all pyclipper `
   --collect-submodules scipy.spatial `
   --collect-submodules scipy.optimize `
+  --collect-submodules scipy.ndimage `
   --collect-submodules scipy.sparse.csgraph `
   --hidden-import scipy.sparse._csparsetools `
   --hidden-import scipy.special._cdflib `
   --hidden-import scipy._cyutility `
   --hidden-import yaml `
   --hidden-import universal_extractor.planar_graph `
+  --hidden-import universal_extractor.scanned_extractor `
+  --hidden-import universal_extractor.vision_ai `
   --hidden-import PIL.Image `
   --exclude-module tkinter `
   --exclude-module matplotlib `

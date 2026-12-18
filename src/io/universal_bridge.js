@@ -21,6 +21,12 @@
     return null;
   }
 
+  function getTauriListen() {
+    const t = typeof window !== 'undefined' ? window.__TAURI__ : null;
+    if (t && t.event && typeof t.event.listen === 'function') return t.event.listen;
+    return null;
+  }
+
   function isTauri() {
     return Boolean(getTauriInvoke());
   }
@@ -55,6 +61,7 @@
         python: parsed && parsed.python,
         ocrAvailable: Boolean(parsed && parsed.ocr && parsed.ocr.available),
         ocrHint: parsed && parsed.ocr && parsed.ocr.installHint,
+        visionPack: (parsed && parsed.visionPack) || null,
         error: res && res.error
       };
     } catch (e) {
@@ -97,7 +104,9 @@
       bytesB64: bytes_b64,
       pageIndex: opts.pageIndex || 0,
       domain: opts.domain || 'auto',
-      ocrMode: opts.ocrMode || 'auto'
+      ocrMode: opts.ocrMode || 'auto',
+      useVisionAi: Boolean(opts.useVisionAi),
+      scanMode: opts.scanMode || 'auto'
     });
     if (!res || !res.ok || !res.waterlite_json) {
       return { ok: false, error: (res && res.error) || 'Universal v4 extraction failed.' };
@@ -131,6 +140,63 @@
     const invoke = getTauriInvoke();
     if (!invoke || !srcPath) return { ok: false, error: 'Artifact not available' };
     return invoke('save_session_artifact', { srcPath, filename });
+  }
+
+  async function checkVisionPack() {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false, installed: false, expected_mb: 2867 };
+    try {
+      return await invoke('check_vision_pack_status');
+    } catch (e) {
+      return { ok: false, installed: false, error: String((e && e.message) || e) };
+    }
+  }
+
+  async function downloadVisionPack(onProgress) {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false, error: 'Heavy Vision AI Pack requires WaterLite Desktop (Tauri).' };
+    let unlisten = null;
+    const listen = getTauriListen();
+    if (listen && typeof onProgress === 'function') {
+      try {
+        unlisten = await listen('vision-pack-progress', (ev) => {
+          if (ev && ev.payload) onProgress(ev.payload);
+        });
+      } catch (_) { /* ignore */ }
+    }
+    try {
+      const res = await invoke('download_vision_pack');
+      _cachedStatus = null;
+      return res;
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    } finally {
+      if (typeof unlisten === 'function') {
+        try { unlisten(); } catch (_) { /* ignore */ }
+      }
+    }
+  }
+
+  async function cancelVisionPackDownload() {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false };
+    try {
+      return await invoke('cancel_vision_pack_download');
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
+  async function removeVisionPack() {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false };
+    try {
+      const res = await invoke('remove_vision_pack');
+      _cachedStatus = null;
+      return res;
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
   }
 
   async function renderPdfTile(opts) {
@@ -264,6 +330,67 @@
   }
 
   function renderCertificationBanner(ext, isHi) {
+    const sd = ext && (ext.scannedDiagnostics || (ext.metrics && ext.metrics.scannedDiagnostics));
+    if (sd && sd.isScanned) {
+      const isVlm = Boolean(sd.vlmUsed);
+      const isInst = Boolean(sd.visionPackInstalled);
+      const bg = isVlm ? '#ecfdf5' : '#eff6ff';
+      const bdr = isVlm ? '#059669' : '#2563eb';
+      const badgeBg = isVlm ? '#059669' : '#1d4ed8';
+      const modeLbl = sd.isColor
+        ? (isHi ? 'रंगीन स्कैन कॉरिडोर' : 'Color Scan Corridor')
+        : (isHi ? 'B&W फोटोकॉपी ट्रेसर' : 'B&W Photocopy Tracer');
+      const scaleLbl = sd.detectedScale || (isHi ? 'अनुमानित (स्केल कैलिब्रेट करें)' : 'Estimated (calibrate scale)');
+      const reasonTxt = isHi ? (sd.recommendationReasonHi || '') : (sd.recommendationReasonEn || '');
+      const colorChips = Object.entries(sd.colorFamilies || {})
+        .slice(0, 5)
+        .map(([k, v]) => `${k}:${v}`)
+        .join(' • ');
+      const qaBtn = (ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath)
+        ? `<button type="button" id="dxfInlineQaBtn" class="dxf-preset-btn" style="font-size:11px">🔍 ${isHi ? 'Visual QA खोलें' : 'Open Visual QA'}</button>`
+        : '';
+      const vpControls = isInst
+        ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+            <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn active" style="font-size:11px;background:#7c3aed;border-color:#7c3aed;color:#fff">🧠 ${isHi ? 'Qwen2.5-VL Heavy Vision AI से पुनः निकालें' : 'Re-Extract with Qwen2.5-VL Vision AI'}</button>
+            <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
+            ${qaBtn}
+            <button type="button" id="dxfVpRemoveBtn" class="dxf-preset-btn" style="font-size:10.5px;color:#b91c1c;border-color:#fca5a5">🗑️ ${isHi ? 'Vision Pack हटाएँ' : 'Remove Vision Pack'}</button>
+          </div>`
+        : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+            <button type="button" id="dxfVpDownloadBtn" class="dxf-preset-btn active" style="font-size:11px;background:linear-gradient(135deg,#7c3aed,#2563eb);border-color:#6d28d9;color:#fff">⬇️ ${isHi ? 'वैकल्पिक Heavy Vision AI Pack डाउनलोड करें (~2.8 GB • 1 बार, फिर ऑफ़लाइन)' : 'Download Optional Heavy Vision AI Pack (~2.8 GB • 1-time, offline forever)'}</button>
+            <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
+            ${qaBtn}
+          </div>
+          <div id="dxfVpProgressWrap" class="hidden" style="margin-top:7px;padding:7px 9px;background:#fff;border:1px solid #c4b5fd;border-radius:6px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#312e81">
+              <span id="dxfVpProgTxt">${isHi ? 'डाउनलोड शुरू हो रहा है…' : 'Starting download…'}</span>
+              <button type="button" id="dxfVpCancelBtn" class="dxf-preset-btn" style="font-size:10px;padding:1px 7px;color:#b91c1c;border-color:#fca5a5">${isHi ? 'रद्द करें' : 'Cancel'}</button>
+            </div>
+            <div style="height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:5px">
+              <div id="dxfVpBar" style="height:100%;width:2%;background:linear-gradient(90deg,#7c3aed,#2563eb);transition:width 0.2s"></div>
+            </div>
+          </div>`;
+      return `
+        <div class="dxf-u4-cert dxf-u4-scanned" style="background:${bg};border:1px solid ${bdr};border-left:4px solid ${bdr};border-radius:7px;padding:10px 12px;margin-bottom:9px;color:#0f172a">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:12.5px">🖼️ ${isHi ? 'स्कैन्ड PDF इंजन (Universal v4.6)' : 'Scanned PDF Engine (Universal v4.6)'} • ${modeLbl} (${ext.elapsedSec || 0}s)</strong>
+            <span style="background:${badgeBg};color:#fff;padding:2px 9px;border-radius:99px;font-weight:700;font-size:11px">${isVlm ? '🧠 SCANNED VISION AI' : '⚡ BUILT-IN SCAN TRACE'}</span>
+          </div>
+          <div style="font-size:11px;margin-top:5px;color:#334155;display:flex;flex-wrap:wrap;gap:10px">
+            <span>📐 <b>${sd.imageWidth}×${sd.imageHeight} px</b> (${sd.megapixels} MP • ${sd.effectiveDpi} DPI)</span>
+            <span>🔗 <b>${(sd.tracedNodes || 0).toLocaleString()} N / ${(sd.tracedLinks || 0).toLocaleString()} P</b> (${sd.totalLengthKm} km • +${sd.gapsBridged || 0} gaps healed)</span>
+            <span>📏 ${isHi ? 'स्केल' : 'Scale'}: <b>${scaleLbl}</b></span>
+            ${sd.upsideDownDetected ? `<span>🔄 <b>${isHi ? 'उल्टा स्कैन (180°)' : 'Upside-Down (180°)'}</b></span>` : ''}
+          </div>
+          ${colorChips ? `<div style="font-size:10.5px;margin-top:3px;color:#475569">🎨 ${isHi ? 'पाइप रंग समूह' : 'Pipe Color Groups'}: ${colorChips}</div>` : ''}
+          <div style="font-size:11px;margin-top:6px;padding:6px 8px;background:rgba(255,255,255,0.78);border-radius:5px;border:1px solid rgba(37,99,235,0.2);color:#1e293b">
+            <b>${isInst ? '🧠' : '💡'} ${isHi ? 'ऐप सुझाव:' : 'Engine Diagnosis:'}</b> ${reasonTxt}
+          </div>
+          ${vpControls}
+        </div>
+      `;
+    }
+
     const cert = ext && ext.certification;
     if (!cert || !cert.grade) return '';
     const isPass = cert.grade.indexOf('CERTIFIED') >= 0;
@@ -297,6 +424,10 @@
     openQaOverlay,
     saveSessionArtifact,
     renderPdfTile,
+    checkVisionPack,
+    downloadVisionPack,
+    cancelVisionPackDownload,
+    removeVisionPack,
     exportEpanetInpJS,
     exportSwmmInpJS,
     renderCertificationBanner

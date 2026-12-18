@@ -312,4 +312,5 @@ def to_waterlite_extracted(canonical):
         "certification": cert,
         "ocr": canonical.get("ocr", {}),
         "metrics": metrics,
+        "scannedDiagnostics": metrics.get("scannedDiagnostics") if isinstance(metrics, dict) else None,
     }

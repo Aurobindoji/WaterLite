@@ -290,26 +290,90 @@ def test_case_e_scanned_raster_detection(tmp_dir):
 
     caught = None
     try:
-        extract_network(pdf, ocr_mode="off")
+        extract_network(pdf, ocr_mode="off", scan_mode="off")
     except ValueError as e:
         caught = str(e)
     assert caught and "[SCANNED_RASTER_PDF]" in caught and "1200x900" in caught, f"Expected [SCANNED_RASTER_PDF], got: {caught}"
-    print(f"  [PASS] Adv Case E (Scanned Raster PDF Detection): {caught[:110]}...")
+    print(f"  [PASS] Adv Case E (Scanned Raster PDF Pre-Flight): {caught[:110]}...")
 
     real_scan = r"C:\Users\share\Downloads\Documents\Index Plan Extended are of nagar ngam Varanasi Dinapur_2.pdf"
     if os.path.exists(real_scan):
         caught2 = None
         try:
-            extract_network(real_scan, ocr_mode="off")
+            extract_network(real_scan, ocr_mode="off", scan_mode="off")
         except ValueError as e:
             caught2 = str(e)
         assert caught2 and "[SCANNED_RASTER_PDF]" in caught2 and "600.0 DPI" in caught2 and "Color" in caught2, f"Real scan check failed: {caught2}"
         print(f"  [PASS] Adv Case E2 (Real 600 DPI Color Scan Pre-Flight): {caught2[:120]}...")
 
 
+def test_case_f_scanned_color_and_bw_tracing(tmp_dir):
+    """Case F: Universal v4.6 Built-In Scanned Tracer (Color Scan + B&W Photocopy with Fold Shadow) & Vision Pack Hook."""
+    import numpy as np
+    from PIL import ImageDraw
+    from universal_extractor.vision_ai import inspect_vision_pack
+
+    # F1: Color Scan with paper fold shadow + gray pencil note + colored pipe grid
+    im_c = Image.new("RGB", (1200, 900), (246, 245, 242))
+    arr_c = np.asarray(im_c, dtype=np.float32)
+    yy = np.arange(900)[:, None]
+    arr_c = np.clip(arr_c * (1.0 - 0.16 * np.exp(-((yy - 450.0) / 30.0) ** 2))[:, :, None], 0, 255).astype(np.uint8)
+    im_c = Image.fromarray(arr_c)
+    dc = ImageDraw.Draw(im_c)
+    # Colored pipes (pink, blue, brown)
+    dc.line([(160, 220), (1040, 220)], fill=(210, 45, 130), width=4)
+    dc.line([(160, 620), (1040, 620)], fill=(40, 85, 200), width=4)
+    dc.line([(340, 220), (340, 760)], fill=(120, 62, 35), width=4)
+    dc.line([(780, 220), (780, 760)], fill=(170, 145, 45), width=4)
+    # Gray pencil mark in empty space (must be rejected!)
+    dc.line([(920, 380), (980, 420), (940, 460)], fill=(155, 155, 155), width=3)
+    c_jpg = os.path.join(tmp_dir, "scan_color.jpg")
+    im_c.save(c_jpg, quality=90)
+    c_pdf = os.path.join(tmp_dir, "scan_color.pdf")
+    doc_c = pymupdf.open()
+    pg_c = doc_c.new_page(width=600, height=450)
+    pg_c.insert_image(pg_c.rect, filename=c_jpg)
+    doc_c.save(c_pdf)
+    doc_c.close()
+
+    res_c = extract_network(c_pdf, ocr_mode="off", scan_mode="auto")
+    sd_c = res_c["metrics"]["scannedDiagnostics"]
+    assert sd_c["isScanned"] and sd_c["mode"] == "color_corridor", f"Case F1 mode mismatch: {sd_c}"
+    assert len(res_c["nodes"]) >= 6 and len(res_c["links"]) >= 6 and sd_c["componentsCount"] == 1, f"Case F1 topology failed: {sd_c}"
+    print(f"  [PASS] Adv Case F1 (Color Scan + Paper Fold + Pencil Reject): N={len(res_c['nodes'])} P={len(res_c['links'])} C={sd_c['componentsCount']} Colors={sd_c['colorFamilies']}")
+
+    # F2: B&W Photocopy Scan with heavy fold shadow + toner gap
+    im_b = Image.new("RGB", (1200, 900), (242, 240, 236))
+    arr_b = np.asarray(im_b, dtype=np.float32)
+    arr_b = np.clip(arr_b * (1.0 - 0.24 * np.exp(-((yy - 450.0) / 34.0) ** 2))[:, :, None], 0, 255).astype(np.uint8)
+    im_b = Image.fromarray(arr_b)
+    db = ImageDraw.Draw(im_b)
+    db.line([(160, 220), (1040, 220)], fill=(26, 26, 26), width=4)
+    db.line([(160, 620), (1040, 620)], fill=(26, 26, 26), width=4)
+    db.line([(340, 220), (340, 760)], fill=(26, 26, 26), width=4)
+    db.line([(780, 220), (780, 760)], fill=(26, 26, 26), width=4)
+    db.line([(336, 447), (344, 453)], fill=(188, 186, 182), width=6)  # Fold toner gap
+    b_jpg = os.path.join(tmp_dir, "scan_bw.jpg")
+    im_b.save(b_jpg, quality=88)
+    b_pdf = os.path.join(tmp_dir, "scan_bw.pdf")
+    doc_b = pymupdf.open()
+    pg_b = doc_b.new_page(width=600, height=450)
+    pg_b.insert_image(pg_b.rect, filename=b_jpg)
+    doc_b.save(b_pdf)
+    doc_b.close()
+
+    res_b = extract_network(b_pdf, ocr_mode="off", scan_mode="auto")
+    sd_b = res_b["metrics"]["scannedDiagnostics"]
+    assert sd_b["isScanned"] and sd_b["mode"] == "bw_photocopy", f"Case F2 mode mismatch: {sd_b}"
+    assert len(res_b["nodes"]) >= 6 and len(res_b["links"]) >= 6 and sd_b["componentsCount"] == 1, f"Case F2 topology failed: {sd_b}"
+    vp_empty = inspect_vision_pack(os.path.join(tmp_dir, "no_pack"))
+    assert vp_empty["installed"] is False and vp_empty["vlmReady"] is False, "Empty vision pack check"
+    print(f"  [PASS] Adv Case F2 (B&W Photocopy + Fold Shadow + Gap Heal): N={len(res_b['nodes'])} P={len(res_b['links'])} C={sd_b['componentsCount']} VisionPackCheck=OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.5 — 5-CASE ADVERSARIAL UNSEEN-CAD-STYLE SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 6-CASE ADVERSARIAL VECTOR & SCANNED-PDF SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -317,8 +381,9 @@ def run_all():
         test_case_c_dashed_linetype_pipes(tmp)
         test_case_d_rotated_megapoly_osnap_black_arrows_tank(tmp)
         test_case_e_scanned_raster_detection(tmp)
+        test_case_f_scanned_color_and_bw_tracing(tmp)
     print("=" * 96)
-    print("ALL 5/5 ADVERSARIAL UNSEEN-CAD-STYLE CASES PASSED!")
+    print("ALL 6/6 ADVERSARIAL VECTOR & SCANNED-PDF CASES PASSED!")
 
 
 if __name__ == "__main__":

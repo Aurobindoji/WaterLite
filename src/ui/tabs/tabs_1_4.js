@@ -121,6 +121,7 @@
         if (!u4StatEl.isConnected) return;
         if (uSt && uSt.available) {
           const ocrTag = uSt.ocrAvailable ? ' + Offline OCR' : '';
+          const vpTag = (uSt.visionPack && uSt.visionPack.installed) ? ' + 🧠 Vision AI' : '';
           const ownPy = uSt.mode === 'bundled-offline'
             ? (isHi ? 'बिल्ट-इन Python' : 'Built-In Python')
             : (isHi ? 'Python साइडकार' : 'Python Sidecar');
@@ -128,8 +129,8 @@
           u4StatEl.style.borderColor = '#16a34a';
           u4StatEl.style.color = '#16a34a';
           u4StatEl.innerHTML = isHi
-            ? `✅ <b>Universal v4 सक्रिय (${ownPy}${ocrTag})</b> • Water + Sewer • 5-Gate QA`
-            : `✅ <b>Universal v4 Active (${ownPy}${ocrTag})</b> • Water + Sewer • 5-Gate QA`;
+            ? `✅ <b>Universal v4.6 सक्रिय (${ownPy}${ocrTag}${vpTag})</b> • Vector + Scanned PDF • Water + Sewer`
+            : `✅ <b>Universal v4.6 Active (${ownPy}${ocrTag}${vpTag})</b> • Vector + Scanned PDF • Water + Sewer`;
         } else if (root.WL.Universal.isTauri()) {
           u4StatEl.style.background = 'rgba(217,119,6,0.14)';
           u4StatEl.style.borderColor = '#d97706';

@@ -11,6 +11,8 @@ import sys
 
 from .pdf_extractor import extract_pdf_network
 from .dxf_extractor import extract_dxf_network
+from .scanned_extractor import extract_scanned_pdf_network
+from .vision_ai import inspect_vision_pack
 from .certifier import certify_network
 from .schema import to_waterlite_extracted
 from .ocr_fallback import check_ocr_status
@@ -31,17 +33,33 @@ def extract_network(
     blind_mode=False,
     ocr_mode="auto",
     domain_override=None,
+    scan_mode="auto",
+    vision_pack_dir=None,
+    use_vision_ai=False,
 ):
-    """Unified entry point for both PDF and DXF -> Certified Canonical v4 Network."""
+    """Unified entry point for Vector PDF, Scanned Raster PDF, and DXF -> Certified Canonical v4 Network."""
     ext = os.path.splitext(input_path)[1].lower()
     if ext == ".pdf":
-        canonical = extract_pdf_network(
-            input_path,
-            page_index=page_index,
-            blind_layerless=blind_mode,
-            ocr_mode=ocr_mode,
-            domain_override=domain_override,
-        )
+        try:
+            canonical = extract_pdf_network(
+                input_path,
+                page_index=page_index,
+                blind_layerless=blind_mode,
+                ocr_mode=ocr_mode,
+                domain_override=domain_override,
+            )
+        except ValueError as err:
+            if "[SCANNED_RASTER_PDF]" in str(err) and scan_mode != "off":
+                canonical = extract_scanned_pdf_network(
+                    input_path,
+                    page_index=page_index,
+                    domain_override=domain_override,
+                    vision_pack_dir=vision_pack_dir,
+                    use_vision_ai=use_vision_ai,
+                    ocr_mode=ocr_mode,
+                )
+            else:
+                raise
     elif ext == ".dxf":
         canonical = extract_dxf_network(
             input_path,
@@ -55,7 +73,7 @@ def extract_network(
     return canonical
 
 
-def cmd_status(verify_ocr=False):
+def cmd_status(verify_ocr=False, vision_pack_dir=None):
     mods = {}
     for m in ("pymupdf", "numpy", "scipy", "ezdxf", "PIL"):
         try:
@@ -72,13 +90,21 @@ def cmd_status(verify_ocr=False):
         except Exception as e:
             ocr["initialized"] = False
             ocr["initError"] = str(e)
+    vp = inspect_vision_pack(vision_pack_dir)
     payload = {
         "ok": all(mods[m] is not None for m in ("pymupdf", "numpy", "scipy", "ezdxf")),
-        "engine": "WaterLite Universal Extractor v4.0",
+        "engine": "WaterLite Universal Extractor v4.6",
         "frozen": bool(getattr(sys, "frozen", False)),
         "python": sys.version.split()[0],
         "modules": mods,
         "ocr": ocr,
+        "visionPack": {
+            "installed": vp["installed"],
+            "ocrServerReady": vp["ocrServerReady"],
+            "vlmReady": vp["vlmReady"],
+            "totalMb": vp["totalMb"],
+            "dir": vp["dir"],
+        },
     }
     print(json.dumps(payload))
     return 0
@@ -91,6 +117,9 @@ def cmd_extract(args):
         blind_mode=args.blind,
         ocr_mode=args.ocr,
         domain_override=args.domain if args.domain != "auto" else None,
+        scan_mode=getattr(args, "scan_mode", "auto"),
+        vision_pack_dir=getattr(args, "vision_pack_dir", None),
+        use_vision_ai=bool(getattr(args, "use_vision_ai", False)),
     )
 
     out_files = {}
@@ -215,18 +244,48 @@ def cmd_render_tile(args):
     return 0
 
 
+def cmd_extract_zip(args):
+    """Safely extract runtime .exe/.dll binaries from a downloaded llama.cpp ZIP into destination dir."""
+    import zipfile
+
+    src = os.path.abspath(args.zip_path)
+    dst = os.path.abspath(args.dest_dir)
+    os.makedirs(dst, exist_ok=True)
+    extracted = []
+    with zipfile.ZipFile(src, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            base = os.path.basename(info.filename)
+            if not base or ".." in info.filename:
+                continue
+            low = base.lower()
+            if not (low.endswith(".exe") or low.endswith(".dll")):
+                continue
+            target = os.path.join(dst, base)
+            with zf.open(info, "r") as rf, open(target, "wb") as wf:
+                wf.write(rf.read())
+            extracted.append(base)
+    print(json.dumps({"ok": True, "count": len(extracted), "files": extracted}))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="universal_extractor", description="WaterLite Universal v4 Hydraulic Network Extractor")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_st = sub.add_parser("status", help="Check Python engine & RapidOCR status")
+    p_st = sub.add_parser("status", help="Check Python engine, RapidOCR & optional Vision Pack status")
     p_st.add_argument("--verify-ocr", action="store_true", dest="verify_ocr", help="Instantiate RapidOCR ONNX models to verify offline bundle")
+    p_st.add_argument("--vision-pack-dir", dest="vision_pack_dir", help="Optional Heavy Vision AI Pack folder")
 
-    p_ext = sub.add_parser("extract", help="Extract & certify network from PDF or DXF")
+    p_ext = sub.add_parser("extract", help="Extract & certify network from Vector PDF, Scanned PDF or DXF")
     p_ext.add_argument("input", help="Path to input .pdf or .dxf file")
     p_ext.add_argument("--page", type=int, default=0, help="PDF page index (0-based)")
     p_ext.add_argument("--domain", choices=["auto", "water", "sewer"], default="auto")
     p_ext.add_argument("--ocr", choices=["auto", "on", "off"], default="auto")
+    p_ext.add_argument("--scan-mode", dest="scan_mode", choices=["auto", "off"], default="auto", help="Enable built-in scanned raster PDF tracer when 0 CAD vectors exist")
+    p_ext.add_argument("--vision-pack-dir", dest="vision_pack_dir", help="Optional Heavy Vision AI Pack folder")
+    p_ext.add_argument("--use-vision-ai", action="store_true", dest="use_vision_ai", help="Run optional local Qwen2.5-VL-3B Vision AI on scanned drawings")
     p_ext.add_argument("--blind", action="store_true", help="100% blind layerless/block-name-blind test mode")
     p_ext.add_argument("--out-json", dest="out_json", help="Write full canonical JSON")
     p_ext.add_argument("--waterlite-json", dest="waterlite_json", help="Write WaterLite Studio extracted JSON")
@@ -246,13 +305,19 @@ def main(argv=None):
     p_tile.add_argument("--width", type=int, default=960, help="Target max width in px")
     p_tile.add_argument("--height", type=int, default=700, help="Target max height in px")
 
+    p_zip = sub.add_parser("extract-zip", help="Extract llama.cpp runtime binaries safely into Vision Pack folder")
+    p_zip.add_argument("zip_path", help="Path to downloaded .zip archive")
+    p_zip.add_argument("dest_dir", help="Destination folder for .exe/.dll files")
+
     args = parser.parse_args(argv)
     if args.cmd == "status":
-        return cmd_status(verify_ocr=getattr(args, "verify_ocr", False))
+        return cmd_status(verify_ocr=getattr(args, "verify_ocr", False), vision_pack_dir=getattr(args, "vision_pack_dir", None))
     if args.cmd == "extract":
         return cmd_extract(args)
     if args.cmd == "render-tile":
         return cmd_render_tile(args)
+    if args.cmd == "extract-zip":
+        return cmd_extract_zip(args)
     return 1
 
 

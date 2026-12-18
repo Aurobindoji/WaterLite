@@ -206,7 +206,10 @@ def certify_network(canonical):
         dia_summary[int(d)] += float(l.get("length_m", 0.0))
 
     overall = round(0.25 * g1_score + 0.25 * g2_score + 0.20 * g3_score + 0.20 * g4_score + 0.10 * g5_score, 2)
-    if overall >= 97.5 and g1_pass and g2_pass:
+    scan_diag = metrics.get("scannedDiagnostics") if isinstance(metrics, dict) else None
+    if isinstance(scan_diag, dict) and scan_diag.get("isScanned"):
+        grade = "SCANNED AI" if scan_diag.get("vlmUsed") else "SCANNED TRACE"
+    elif overall >= 97.5 and g1_pass and g2_pass:
         grade = "CERTIFIED A+"
     elif overall >= 92.0 and g1_pass:
         grade = "CERTIFIED A"

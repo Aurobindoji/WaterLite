@@ -1424,6 +1424,129 @@
     if (inlineQaBtn && ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath && window.WaterLiteUniversal) {
       inlineQaBtn.addEventListener('click', () => window.WaterLiteUniversal.openQaOverlay(ext._u4Artifacts.qaHtmlPath));
     }
+
+    // Optional Heavy Vision AI Pack controls for Scanned PDFs (1-click download, cancel, re-extract, remove, manual underlay)
+    const vpDlBtn = previewTableBody.querySelector('#dxfVpDownloadBtn');
+    const vpProgWrap = previewTableBody.querySelector('#dxfVpProgressWrap');
+    const vpProgTxt = previewTableBody.querySelector('#dxfVpProgTxt');
+    const vpBar = previewTableBody.querySelector('#dxfVpBar');
+    const vpCancelBtn = previewTableBody.querySelector('#dxfVpCancelBtn');
+    if (vpDlBtn && window.WaterLiteUniversal && window.WaterLiteUniversal.downloadVisionPack) {
+      vpDlBtn.addEventListener('click', async () => {
+        vpDlBtn.disabled = true;
+        if (vpProgWrap) vpProgWrap.classList.remove('hidden');
+        const fmtMb = (b) => `${(Number(b || 0) / 1048576).toFixed(0)} MB`;
+        const res = await window.WaterLiteUniversal.downloadVisionPack((p) => {
+          if (vpBar) vpBar.style.width = `${Math.max(2, Math.min(100, Number(p.percent) || 0))}%`;
+          if (vpProgTxt) {
+            const stLbl = p.stage === 'extracting'
+              ? (isHi ? 'इंस्टॉल हो रहा है' : 'Extracting')
+              : p.stage === 'skipped_existing'
+                ? (isHi ? 'पहले से मौजूद' : 'Verified')
+                : (isHi ? 'डाउनलोड' : 'Downloading');
+            vpProgTxt.textContent = `[${p.file_index}/${p.total_files}] ${stLbl}: ${p.file_name} • ${fmtMb(p.overall_downloaded)} / ${fmtMb(p.overall_total)} (${Number(p.percent || 0).toFixed(1)}%)`;
+          }
+        });
+        if (res && res.ok && res.installed) {
+          const sdObj = ext.scannedDiagnostics || (ext.metrics && ext.metrics.scannedDiagnostics);
+          if (sdObj) {
+            sdObj.visionPackInstalled = true;
+            sdObj.visionPackOcrReady = true;
+            sdObj.visionPackVlmReady = true;
+            sdObj.recommendVisionPack = false;
+            sdObj.recommendationReasonHi = 'Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server) ऑफ़लाइन इंस्टॉल हो गया! नीचे बटन दबाकर इस स्कैन को Vision AI से पुनः निकालें।';
+            sdObj.recommendationReasonEn = 'Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server) installed offline! Click below to re-extract this scan with Vision AI.';
+          }
+          if (window.WL && window.WL.UI) {
+            window.WL.UI.toast(isHi ? '✅ Heavy Vision AI Pack (~2.8 GB) इंस्टॉल हो गया — अब यह 100% ऑफ़लाइन चलेगा!' : '✅ Heavy Vision AI Pack (~2.8 GB) installed — ready 100% offline!', 6500);
+          }
+          renderPreviewStep(false);
+        } else {
+          vpDlBtn.disabled = false;
+          if (vpProgTxt) vpProgTxt.textContent = (res && res.error) || (isHi ? 'डाउनलोड विफल / रद्द हुआ (पुनः प्रयास करने पर बचा हुआ हिस्सा ही डाउनलोड होगा)' : 'Download failed/cancelled (retrying will resume remaining files)');
+        }
+      });
+    }
+    if (vpCancelBtn && window.WaterLiteUniversal && window.WaterLiteUniversal.cancelVisionPackDownload) {
+      vpCancelBtn.addEventListener('click', () => {
+        window.WaterLiteUniversal.cancelVisionPackDownload();
+        if (vpProgTxt) vpProgTxt.textContent = isHi ? 'रद्द किया जा रहा है…' : 'Cancelling…';
+      });
+    }
+
+    const vpRerunBtn = previewTableBody.querySelector('#dxfVpRerunBtn');
+    if (vpRerunBtn && dxfState.rawFileBytes && dxfState.fileName) {
+      vpRerunBtn.addEventListener('click', async () => {
+        await runUniversalExtractFile({ name: dxfState.fileName, size: dxfState.rawFileBytes.length }, dxfState.rawFileBytes, { useVisionAi: true });
+      });
+    }
+
+    const vpRemoveBtn = previewTableBody.querySelector('#dxfVpRemoveBtn');
+    if (vpRemoveBtn && window.WaterLiteUniversal && window.WaterLiteUniversal.removeVisionPack) {
+      vpRemoveBtn.addEventListener('click', async () => {
+        const okDel = confirm(isHi ? 'क्या आप ~2.8 GB Heavy Vision AI Pack को अपने कंप्यूटर से हटाना चाहते हैं?' : 'Remove the ~2.8 GB Heavy Vision AI Pack from disk?');
+        if (!okDel) return;
+        const res = await window.WaterLiteUniversal.removeVisionPack();
+        if (res && res.ok) {
+          const sdObj = ext.scannedDiagnostics || (ext.metrics && ext.metrics.scannedDiagnostics);
+          if (sdObj) {
+            sdObj.visionPackInstalled = false;
+            sdObj.visionPackOcrReady = false;
+            sdObj.visionPackVlmReady = false;
+            sdObj.recommendVisionPack = true;
+          }
+          if (window.WL && window.WL.UI) window.WL.UI.toast(isHi ? '🗑️ Heavy Vision AI Pack हटाया गया।' : '🗑️ Heavy Vision AI Pack removed.', 4000);
+          renderPreviewStep(false);
+        }
+      });
+    }
+
+    const vpUnderlayBtn = previewTableBody.querySelector('#dxfVpUnderlayBtn');
+    if (vpUnderlayBtn && ext._u4Artifacts && ext._u4Artifacts.pipImageDataUrl) {
+      vpUnderlayBtn.addEventListener('click', () => {
+        const u4Art = ext._u4Artifacts;
+        const m = ext.metrics || {};
+        const scU = Number(ext.scaleMetersPerUnit) || 0.5;
+        const pgW = Math.max(100, (Number(m.pageWidthPt) || 1200) * scU);
+        const pgH = Math.max(100, (Number(m.pageHeightPt) || 900) * scU);
+        closeModal();
+        if (window.WL && window.WL.State) {
+          const img = new Image();
+          const uObj = {
+            kind: 'raster',
+            isPdf: true,
+            sourceKind: 'PDF',
+            name: dxfState.fileName + ' (Original Scan)',
+            img,
+            dataUrl: u4Art.pipImageDataUrl,
+            minX: 120,
+            maxX: 120 + pgW,
+            minY: 120,
+            maxY: 120 + pgH,
+            u4PdfPath: u4Art.sourcePdfPath || null,
+            u4PageIndex: Number(m.pageIndex) || 0,
+            u4PageW: Number(m.pageWidthPt) || 1200,
+            u4PageH: Number(m.pageHeightPt) || 900,
+            opacity: 0.85,
+            visible: true,
+            pipVisible: true,
+            pipZoomMul: 1.0,
+            pipSizeMode: 1,
+            pipExpanded: true
+          };
+          window.WL.State.store.underlay = uObj;
+          img.onload = () => {
+            if (window.WL.State.store.underlay === uObj && window.WL.Canvas) {
+              if (window.WL.Canvas.fitToView) window.WL.Canvas.fitToView();
+              window.WL.Canvas.render();
+            }
+          };
+          img.src = u4Art.pipImageDataUrl;
+          if (window.WaterLiteApp && window.WaterLiteApp.switchTab) window.WaterLiteApp.switchTab('network');
+          if (window.WL.UI) window.WL.UI.toast(isHi ? '🖼️ मूल स्कैन बैकग्राउंड में लोड हो गया — अब आप मैनुअल ट्रेस कर सकते हैं!' : '🖼️ Original scan loaded as underlay — trace manually now!', 5000);
+        }
+      });
+    }
   }
 
   function applyHealPreset(mode) {
@@ -1553,21 +1676,29 @@
     }
   }
 
-  async function runUniversalExtractFile(file, rawBytes) {
+  async function runUniversalExtractFile(file, rawBytes, opts = {}) {
     if (!window.WaterLiteUniversal) return false;
     const st = await window.WaterLiteUniversal.checkAvailable();
     if (!st || !st.available || !useUniversalChk || !useUniversalChk.checked) return false;
 
     const isHi = document.documentElement.lang === 'hi';
+    const useVlm = Boolean(opts && opts.useVisionAi);
     if (window.WL && window.WL.UI) {
       window.WL.UI.showBusy(
-        isHi ? `⚡ Universal v4 इंजन से ${file.name} निकाला जा रहा है…` : `⚡ Extracting ${file.name} with Universal v4 Engine…`,
-        isHi ? 'लेयरलेस ज्यामिति, रिबन डिकोडिंग, 5-Gate सर्टिफिकेशन व Visual QA तैयार हो रहा है' : 'Running layerless geometry, ribbon decoding, 5-Gate certification & Visual QA'
+        useVlm
+          ? (isHi ? `🧠 Qwen2.5-VL Heavy Vision AI से ${file.name} पढ़ा जा रहा है…` : `🧠 Reading ${file.name} with Qwen2.5-VL Heavy Vision AI…`)
+          : (isHi ? `⚡ Universal v4.6 इंजन से ${file.name} निकाला जा रहा है…` : `⚡ Extracting ${file.name} with Universal v4.6 Engine…`),
+        useVlm
+          ? (isHi ? 'स्थानीय ऑफ़लाइन Qwen2.5-VL-3B + PP-OCRv4 Server मॉडल स्केल, लेजेंड व धुंधले लेबल पढ़ रहे हैं (1–2 मिनट लग सकते हैं)' : 'Local offline Qwen2.5-VL-3B + PP-OCRv4 Server analyzing scale, legend & faint labels (may take 1–2 min)')
+          : (isHi ? 'वेक्टर ज्यामिति / स्कैन कॉरिडोर ट्रेसिंग, 5-Gate सर्टिफिकेशन व Visual QA तैयार हो रहा है' : 'Running vector planar graph / scanned corridor tracing, 5-Gate certification & Visual QA')
       );
     }
     try {
       const t0 = performance.now();
-      const res = await window.WaterLiteUniversal.extractFile(file.name, rawBytes, { pageIndex: 0 });
+      const res = await window.WaterLiteUniversal.extractFile(file.name, rawBytes, {
+        pageIndex: 0,
+        useVisionAi: useVlm
+      });
       if (!res || !res.ok || !res.extracted) {
         const errStr = String((res && res.error) || '');
         if (errStr.includes('[SCANNED_RASTER_PDF]') && window.WL && window.WL.UI) {
