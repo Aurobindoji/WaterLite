@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.8.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.8.0 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.8.0 README verified`);
+  assert(readmeTxt33.includes('3.8.1') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.8.1 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.8.1 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.8.0', 'Updater CURRENT_VERSION matches v3.8.0');
-  assert.strictEqual(Updater42.compareVersions('v3.8.0', '3.7.2'), 1, 'v3.8.0 > 3.7.2');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.8.1', 'Updater CURRENT_VERSION matches v3.8.1');
+  assert.strictEqual(Updater42.compareVersions('v3.8.1', '3.8.0'), 1, 'v3.8.1 > 3.8.0');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -2277,7 +2277,170 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(ci45.includes('npm ci') && ci45.includes('cargo test') && ci45.includes('SHA256SUMS.txt'), 'CI workflow enforces npm ci, cargo test & SHA256SUMS.txt release manifest');
   console.log('  [PASS] Test 45: P0/P1 Security Hardening & Regressions (XSS/CSP, Excel/CSV Formula, Portable ZIP Updater, DW Round-Trip, Undo Isolation, Rust SHA-256/JobObject/Least-Privilege & CI)');
 
-  console.log('\nAll 45 WaterLite v3.8.0 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // =========================================================================
+  // Test 46: Zoning UI Sync Crash Fix (esc in updateLegend), Gap-Free Auto-Zone Renumbering with Manual Loops,
+  //          Interactive Click-to-Merge Zone Target Hit-Test, Threaded Animated Line Overlay & Ctrl+Z Undo/Redo!
+  // =========================================================================
+  // 1. Verify canvas_engine.js defines module-scope esc() so updateLegend() NEVER throws ReferenceError in Zones view
+  const canvasEngSrc46 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  assert(
+    canvasEngSrc46.includes('function esc(s) { return Sp().escHtml(s); }') &&
+    canvasEngSrc46.includes('executeZoneMerge') &&
+    canvasEngSrc46.includes('handleZoneMergeClick') &&
+    canvasEngSrc46.includes('cancelZoneMerge'),
+    'canvas_engine.js defines module-scope esc() for updateLegend() & interactive zone click-merge handlers'
+  );
+  const tabs14Src46 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
+  assert(
+    tabs14Src46.includes('t4MergeClickMode') &&
+    tabs14Src46.includes('popChangedWarn') &&
+    tabs14Src46.includes('plan.zones.length'),
+    'Tab 4 exposes interactive click-to-merge button, exact plan.zones.length count & stale-pop warning'
+  );
+  const mainSrc46 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'main.js'), 'utf8');
+  assert(mainSrc46.includes('st.zoneMergeFrom') && mainSrc46.includes('cancelZoneMerge'), 'main.js Esc & view-switch cleanly cancel active merge thread');
+
+  // 2. Manual Zone Loop (OZ-Loop-1) + Multi-Zone Auto-Split + Coalescing: ZERO numbering gaps & exact zoneCount === zones.length!
+  const z46Nodes = [], z46Links = [];
+  for (let gy = 0; gy < 8; gy++) {
+    for (let gx = 0; gx < 12; gx++) {
+      const id = `Z46_${gx}_${gy}`;
+      z46Nodes.push({ id, type: 'junction', label: id, x: gx * 80, y: gy * 80, elevation: 100, demand: 1.0 });
+      if (gx > 0) z46Links.push({ id: `L46H_${gx}_${gy}`, type: 'pipe', from: `Z46_${gx - 1}_${gy}`, to: id, length: 80, diameter: 150, roughness: 145, status: 'open' });
+      if (gy > 0) z46Links.push({ id: `L46V_${gx}_${gy}`, type: 'pipe', from: `Z46_${gx}_${gy - 1}`, to: id, length: 80, diameter: 150, roughness: 145, status: 'open' });
+    }
+  }
+  const z46Net = {
+    name: 'Merge_Sync_City',
+    nodes: z46Nodes,
+    links: z46Links,
+    barriers: [],
+    crossings: [],
+    zonePolys: [{ id: 'ZP_1', name: 'OZ-Loop-1', points: [{ x: -20, y: -20 }, { x: 260, y: -20 }, { x: 260, y: 260 }, { x: -20, y: 260 }] }]
+  };
+  const wz46 = WaterZoning.runWaterZoning(z46Net, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 240000, maxOzPop: 50000 }));
+  assert(wz46.ok && wz46.zoneCount === wz46.zones.length && wz46.zones.length >= 4, `Expected >=4 valid zones with exact count match (got ${wz46.zoneCount}/${wz46.zones.length})`);
+  assert(wz46.zones.some((z) => z.zoneId === 'OZ-Loop-1'), 'Manual Zone Loop OZ-Loop-1 preserved');
+  const autoIds46 = wz46.zones.map((z) => z.zoneId).filter((id) => id !== 'OZ-Loop-1');
+  autoIds46.forEach((id, idx) => {
+    assert.strictEqual(id, `OZ-${idx + 1}`, `Auto-zone IDs must be strictly gap-free (expected OZ-${idx + 1}, got ${id})`);
+  });
+
+  // 3. ZoneOverlay badge & polygon merge hit-testing (ignores valves) + Renderer threaded animated line draw!
+  const ZoneOverlay46 = require('../src/ui/canvas/zone_overlay.js');
+  const Viewport46 = require('../src/ui/canvas/viewport.js');
+  const Renderer46 = require('../src/ui/canvas/renderer.js');
+  State.store.module = 'water';
+  State.store.viewMode = 'zones';
+  State.store.network = z46Net;
+  State.store.zoning = wz46;
+  State.store.view = { x: 40, y: 40, zoom: 1.0 };
+  const zA46 = wz46.zones[0];
+  const zB46 = wz46.zones[1];
+  const aPt46 = ZoneOverlay46.getZoneAnchorPoint(zA46);
+  const bPt46 = ZoneOverlay46.getZoneAnchorPoint(zB46);
+  const aScr46 = Viewport46.worldToScreen(aPt46.x, aPt46.y);
+  const bScr46 = Viewport46.worldToScreen(bPt46.x, bPt46.y);
+  const badgeHit46 = ZoneOverlay46.hitTestZoneBadge(aScr46.x, aScr46.y, Viewport46.worldToScreen, State.store);
+  assert(badgeHit46 && badgeHit46.zoneId === zA46.zoneId && badgeHit46.fromBadge === true, `Zone badge hit-test must match ${zA46.zoneId}`);
+  const tgtHit46 = ZoneOverlay46.hitTestZoneTarget(bPt46.x, bPt46.y, bScr46.x, bScr46.y, Viewport46.worldToScreen, State.store);
+  assert(tgtHit46 && tgtHit46.zoneId === zB46.zoneId, `Zone merge target hit-test must match ${zB46.zoneId}`);
+
+  // Mock Canvas 2D context to verify threaded animated line draws braided curves, dashes, beads & midpoint pill with zero errors!
+  let strokeCalls46 = 0, qCurveCalls46 = 0, textCalls46 = [];
+  const mockCtx46 = {
+    save() {}, restore() {}, beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    quadraticCurveTo() { qCurveCalls46++; },
+    arc() {}, ellipse() {}, rect() {}, roundRect() {},
+    fill() {}, stroke() { strokeCalls46++; }, setLineDash() {},
+    measureText(t) { return { width: String(t || '').length * 6 }; },
+    fillText(t) { textCalls46.push(String(t || '')); },
+    strokeText() {},
+    createLinearGradient() { return { addColorStop() {} }; }
+  };
+  State.store.zoneMergeFrom = zA46.zoneId;
+  State.store.hoveredZone = { kind: 'water_zone', zone: zB46, zoneId: zB46.zoneId };
+  Renderer46.drawOverlay(mockCtx46, { nodeMap: new Map(z46Nodes.map((n) => [n.id, n])) }, {
+    mouseWorld: bPt46, mouseInCanvas: true, snapNode: null, antsOffset: 4, animTs: 123456, pinHovered: false
+  });
+  assert(qCurveCalls46 >= 3 && strokeCalls46 >= 8, `Threaded animated merge line must render curved glow, dashed core & braided strands (q=${qCurveCalls46}, s=${strokeCalls46})`);
+  assert(textCalls46.some((t) => t.includes(zA46.zoneId) && t.includes(zB46.zoneId)), `Midpoint preview pill must name both ${zA46.zoneId} & ${zB46.zoneId}`);
+
+  // 4. Merge + Parallel Zoning Undo / Redo (Ctrl+Z restores pre-merge zones cleanly!)
+  const preCnt46 = wz46.zones.length;
+  State.snapshotNetwork();
+  const wz46Merged = WaterZoning.mergeZones(z46Net, wz46, zA46.zoneId, zB46.zoneId, State.defaultWaterCriteria());
+  assert(wz46Merged.ok && wz46Merged.zoneCount === preCnt46 - 1 && wz46Merged.zones.length === preCnt46 - 1, `Merged plan must reduce zone count ${preCnt46} -> ${preCnt46 - 1}`);
+  assert.strictEqual(wz46Merged.totalPop, wz46.totalPop, 'Total population conserved 100% after zone merge');
+  State.store.zoning = wz46Merged;
+  assert.strictEqual(State.undo(), true, 'Undo after merge succeeds');
+  assert(State.store.zoning && State.store.zoning.zones.length === preCnt46, `Ctrl+Z restores exact pre-merge zone count (${preCnt46})`);
+  assert.strictEqual(State.redo(), true, 'Redo restores merged zoning cleanly');
+  assert(State.store.zoning && State.store.zoning.zones.length === preCnt46 - 1, `Ctrl+Y re-applies merged zone count (${preCnt46 - 1})`);
+  State.resetAnalysisState({ clearHistory: true, clearUnderlay: true });
+  State.store.network = null;
+  console.log(`  [PASS] Test 46: Zoning Sync Fix (esc in updateLegend), Gap-Free Loop+Auto Renumbering (${preCnt46}->${preCnt46 - 1} OZ), Threaded Animated Merge Line (${qCurveCalls46} arcs, ${strokeCalls46} strokes) & Ctrl+Z Undo/Redo verified`);
+
+  // =========================================================================
+  // Test 47: Multi-Click Ctrl+Z Point-by-Point Undo (In-Progress) + Warning Modal Confirmation (Completed Multi-Click)!
+  // =========================================================================
+  // 1. State metadata tracking across snapshotNetwork, pushRawSnapshot, undo, redo & resetAnalysisState
+  const mcNet47 = State.ensureNetworkArrays({ name: 'MultiClick_Undo_Test', nodes: [], links: [] });
+  State.store.network = mcNet47;
+  State.resetAnalysisState({ clearHistory: true });
+  // Single-click action -> peekUndoMeta() has no isMultiClick flag
+  State.snapshotNetwork();
+  mcNet47.nodes.push({ id: 'J1', type: 'junction', label: 'J-1', x: 0, y: 0, elevation: 100, demand: 0.5 });
+  assert.strictEqual(State.peekUndoMeta(), null, 'Single-click snapshot has null metadata (immediate undo without warning)');
+  // Completed multi-click barrier -> peekUndoMeta().isMultiClick === true
+  State.snapshotNetwork({ isMultiClick: true, kind: 'barrier', ptsCount: 4, labelHi: 'बैरियर लाइन Barrier 1 (4 बिंदु)', labelEn: 'Barrier Line Barrier 1 (4 pts)' });
+  mcNet47.barriers.push({ id: 'BR1', name: 'Barrier 1', points: [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 50 }, { x: 150, y: 50 }] });
+  const meta47 = State.peekUndoMeta();
+  assert(meta47 && meta47.isMultiClick === true && meta47.kind === 'barrier' && meta47.ptsCount === 4, 'Completed multi-click action carries isMultiClick metadata');
+  // Undo -> Redo preserves isMultiClick metadata!
+  assert.strictEqual(State.undo(), true);
+  assert.strictEqual(State.store.network.barriers.length, 0, 'Undo removes entire completed barrier');
+  assert.strictEqual(State.peekUndoMeta(), null, 'Next undo is the single-click junction (no multi-click flag)');
+  assert(State.peekRedoMeta() && State.peekRedoMeta().isMultiClick === true, 'Redo preserves multi-click metadata');
+  assert.strictEqual(State.redo(), true);
+  assert.strictEqual(State.store.network.barriers.length, 1, 'Redo restores completed barrier');
+  assert(State.peekUndoMeta() && State.peekUndoMeta().isMultiClick === true, 'After redo, Ctrl+Z again recognizes completed multi-click action');
+
+  // 2. Atomic pushRawSnapshot for completed pipe chain
+  const preChainJson47 = JSON.stringify(State.store.network);
+  State.store.network.nodes.push({ id: 'J2', type: 'junction', label: 'J-2', x: 100, y: 0, elevation: 100, demand: 0.5 });
+  State.store.network.nodes.push({ id: 'J3', type: 'junction', label: 'J-3', x: 200, y: 0, elevation: 100, demand: 0.5 });
+  State.store.network.links.push({ id: 'L1', type: 'pipe', label: 'P-1', from: 'J1', to: 'J2', length: 100, diameter: 140, roughness: 145, status: 'open' });
+  State.store.network.links.push({ id: 'L2', type: 'pipe', label: 'P-2', from: 'J2', to: 'J3', length: 100, diameter: 140, roughness: 145, status: 'open' });
+  State.pushRawSnapshot(preChainJson47, null, { isMultiClick: true, kind: 'pipe', count: 2, labelHi: 'पाइप चेन (2 पाइप)', labelEn: 'Pipe Chain (2 pipes)' });
+  assert(State.peekUndoMeta() && State.peekUndoMeta().isMultiClick === true && State.peekUndoMeta().kind === 'pipe' && State.peekUndoMeta().count === 2, 'Completed pipe chain commits atomic multi-click snapshot');
+  assert.strictEqual(State.undo(), true);
+  assert.strictEqual(State.store.network.links.length, 0, 'Atomic chain undo removes all 2 pipes at once');
+  assert.strictEqual(State.store.network.nodes.length, 1, 'Atomic chain undo removes newly created chain nodes at once');
+  State.resetAnalysisState({ clearHistory: true });
+  State.store.network = null;
+
+  // 3. Static verification of canvas_engine.js & main.js wiring (in-progress step undo + completed multi-click warning modal)
+  const canvasEngSrc47 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  const mainSrc47 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'main.js'), 'utf8');
+  assert(
+    canvasEngSrc47.includes('function undoPendingStep()') &&
+    canvasEngSrc47.includes('function redoPendingStep()') &&
+    canvasEngSrc47.includes('function commitActiveChain(') &&
+    canvasEngSrc47.includes('isMultiClick: true'),
+    'canvas_engine.js implements point-by-point undoPendingStep/redoPendingStep & atomic commitActiveChain'
+  );
+  assert(
+    mainSrc47.includes('function performUndo(') &&
+    mainSrc47.includes('undoPendingStep') &&
+    mainSrc47.includes('peekUndoMeta') &&
+    mainSrc47.includes('meta.isMultiClick') &&
+    mainSrc47.includes('पूरा मल्टी-क्लिक कार्य हटाएँ'),
+    'main.js routes Ctrl+Z through performUndo with step-by-step pending undo & warning modal for completed multi-click work'
+  );
+  console.log('  [PASS] Test 47: Multi-Click Ctrl+Z Point-by-Point Undo (In-Progress) + Atomic Chain Commit & Warning Confirmation Modal (Completed) verified');
+
+  console.log('\nAll 47 WaterLite v3.8.1 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

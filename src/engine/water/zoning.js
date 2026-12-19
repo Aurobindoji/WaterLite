@@ -326,6 +326,11 @@
         }
       });
       if (any) {
+        sources.forEach((s) => {
+          if (!nodeZone.has(s.id) && Spatial.pointInPolygon(s.x, s.y, zp.points)) {
+            nodeZone.set(s.id, zName);
+          }
+        });
         manualZoneSet.add(zName);
         if (zp.name) nextOzNum = Math.max(nextOzNum, manualZoneSet.size);
       }
@@ -1138,25 +1143,39 @@
       }
     }
 
-    // Renumber auto-generated OZ IDs cleanly (OZ-1..OZ-K) with no numbering gaps after coalescing!
-    if (manualZoneSet.size === 0) {
+    // Renumber auto-generated OZ IDs cleanly (OZ-1..OZ-K) with zero numbering gaps after coalescing,
+    // while strictly preserving user-named manual Zone Loops (e.g. OZ-Loop-1)!
+    {
       const seenAuto = [];
       const seenSet = new Set();
       junctions.forEach((j) => {
         const z = nodeZone.get(j.id);
-        if (z && !seenSet.has(z)) { seenSet.add(z); seenAuto.push(z); }
+        if (z && !manualZoneSet.has(z) && !seenSet.has(z)) { seenSet.add(z); seenAuto.push(z); }
       });
-      const remap = new Map(seenAuto.map((oldId, idx) => [oldId, `OZ-${idx + 1}`]));
-      nodeZone.forEach((oldId, nid) => { if (remap.has(oldId)) nodeZone.set(nid, remap.get(oldId)); });
-      const newRoot = new Map();
-      zoneRootNode.forEach((rid, oldId) => { if (remap.has(oldId)) newRoot.set(remap.get(oldId), rid); });
-      zoneRootNode.clear(); newRoot.forEach((v, k) => zoneRootNode.set(k, v));
-      const newBar = new Set();
-      barrierSplitZones.forEach((oldId) => { if (remap.has(oldId)) newBar.add(remap.get(oldId)); });
-      barrierSplitZones.clear(); newBar.forEach((v) => barrierSplitZones.add(v));
-      const newElev = new Map();
-      elevBandByZone.forEach((b, oldId) => { if (remap.has(oldId)) newElev.set(remap.get(oldId), b); });
-      elevBandByZone.clear(); newElev.forEach((v, k) => elevBandByZone.set(k, v));
+      if (seenAuto.length) {
+        const remap = new Map();
+        let seqNum = 1;
+        seenAuto.forEach((oldId) => {
+          while (manualZoneSet.has(`OZ-${seqNum}`)) seqNum++;
+          remap.set(oldId, `OZ-${seqNum++}`);
+        });
+        nodeZone.forEach((oldId, nid) => { if (remap.has(oldId)) nodeZone.set(nid, remap.get(oldId)); });
+        const newRoot = new Map();
+        zoneRootNode.forEach((rid, oldId) => { newRoot.set(remap.get(oldId) || oldId, rid); });
+        zoneRootNode.clear(); newRoot.forEach((v, k) => zoneRootNode.set(k, v));
+        const newIso = new Map();
+        isolatedByZone.forEach((cnt, oldId) => {
+          const nk = remap.get(oldId) || oldId;
+          newIso.set(nk, (newIso.get(nk) || 0) + cnt);
+        });
+        isolatedByZone.clear(); newIso.forEach((v, k) => isolatedByZone.set(k, v));
+        const newBar = new Set();
+        barrierSplitZones.forEach((oldId) => { newBar.add(remap.get(oldId) || oldId); });
+        barrierSplitZones.clear(); newBar.forEach((v) => barrierSplitZones.add(v));
+        const newElev = new Map();
+        elevBandByZone.forEach((b, oldId) => { newElev.set(remap.get(oldId) || oldId, b); });
+        elevBandByZone.clear(); newElev.forEach((v, k) => elevBandByZone.set(k, v));
+      }
     }
     } // end else (auto-zoning vs customNodeZone)
 

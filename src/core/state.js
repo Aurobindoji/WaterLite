@@ -199,6 +199,10 @@
 
   const savedPrefs = safeStorageGet(STORAGE_KEYS.prefs, {});
   const bus = createEventBus();
+  let zoningHistory = [];
+  let zoningFuture = [];
+  let historyMeta = [];
+  let futureMeta = [];
 
   const store = {
     module: savedPrefs.module || 'water', // 'water' | 'sewer'
@@ -214,6 +218,7 @@
     lassoSelectionPoly: null,
     hovered: null,
     hoveredZone: null,
+    zoneMergeFrom: null,
 
     projectName: 'sample_town_water',
     network: null, // { name, formula, gridMeters, nodes[], links[], roads[], boundaries[], wardsPoly[], spots[], barriers[], crossings[], zonePolys[], georef, settings }
@@ -314,20 +319,58 @@
     return store.networkVersion;
   }
 
-  function snapshotNetwork() {
+  function syncParallelUndoStacks() {
+    while (zoningHistory.length > store.history.length) zoningHistory.pop();
+    while (historyMeta.length > store.history.length) historyMeta.pop();
+    while (zoningFuture.length > store.future.length) zoningFuture.pop();
+    while (futureMeta.length > store.future.length) futureMeta.pop();
+  }
+
+  function pushRawSnapshot(netJson, zoningJson, meta) {
+    if (!netJson) return;
+    try {
+      const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
+      syncParallelUndoStacks();
+      store.history.push(netJson);
+      zoningHistory.push(zoningJson != null ? zoningJson : null);
+      historyMeta.push(meta ? Object.assign({}, meta) : null);
+      while (store.history.length > maxHist) store.history.shift();
+      while (zoningHistory.length > store.history.length) zoningHistory.shift();
+      while (historyMeta.length > store.history.length) historyMeta.shift();
+      store.future = [];
+      zoningFuture = [];
+      futureMeta = [];
+    } catch (_) {}
+  }
+
+  function snapshotNetwork(meta) {
     if (!store.network) return;
     try {
-      const maxHist = (store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
-      store.history.push(JSON.stringify(store.network));
-      while (store.history.length > maxHist) store.history.shift();
-      store.future = [];
+      pushRawSnapshot(
+        JSON.stringify(store.network),
+        store.zoning ? JSON.stringify(store.zoning) : null,
+        meta || null
+      );
     } catch (_) {}
+  }
+
+  function peekUndoMeta() {
+    syncParallelUndoStacks();
+    if (!store.history.length) return null;
+    return historyMeta.length === store.history.length ? (historyMeta[historyMeta.length - 1] || null) : null;
+  }
+
+  function peekRedoMeta() {
+    syncParallelUndoStacks();
+    if (!store.future.length) return null;
+    return futureMeta.length === store.future.length ? (futureMeta[futureMeta.length - 1] || null) : null;
   }
 
   function clearSelection() {
     store.selected = null;
     store.hovered = null;
     store.hoveredZone = null;
+    store.zoneMergeFrom = null;
     if (store.multiSelected && typeof store.multiSelected.clear === 'function') store.multiSelected.clear();
     if (store.multiSelectedLinks && typeof store.multiSelectedLinks.clear === 'function') store.multiSelectedLinks.clear();
     store.lassoSelectionPoly = null;
@@ -352,6 +395,10 @@
     if (opts.clearHistory !== false) {
       store.history = [];
       store.future = [];
+      zoningHistory = [];
+      zoningFuture = [];
+      historyMeta = [];
+      futureMeta = [];
     }
     if (opts.clearUnderlay) {
       store.underlay = null;
@@ -363,10 +410,20 @@
 
   function undo() {
     if (!store.history.length) return false;
+    syncParallelUndoStacks();
     const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
+    const poppedMeta = historyMeta.length === store.history.length ? historyMeta.pop() : null;
     store.future.push(JSON.stringify(store.network));
+    zoningFuture.push(store.zoning ? JSON.stringify(store.zoning) : null);
+    futureMeta.push(poppedMeta || null);
     while (store.future.length > maxHist) store.future.shift();
+    while (zoningFuture.length > store.future.length) zoningFuture.shift();
+    while (futureMeta.length > store.future.length) futureMeta.shift();
     store.network = JSON.parse(store.history.pop());
+    if (zoningHistory.length > store.history.length) {
+      const zSnap = zoningHistory.pop();
+      try { store.zoning = zSnap ? JSON.parse(zSnap) : null; } catch (_) { store.zoning = null; }
+    }
     store.results = null;
     clearSelection();
     bus.emit('network:changed', { reason: 'undo' });
@@ -375,10 +432,20 @@
 
   function redo() {
     if (!store.future.length) return false;
+    syncParallelUndoStacks();
     const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
+    const poppedMeta = futureMeta.length === store.future.length ? futureMeta.pop() : null;
     store.history.push(JSON.stringify(store.network));
+    zoningHistory.push(store.zoning ? JSON.stringify(store.zoning) : null);
+    historyMeta.push(poppedMeta || null);
     while (store.history.length > maxHist) store.history.shift();
+    while (zoningHistory.length > store.history.length) zoningHistory.shift();
+    while (historyMeta.length > store.history.length) historyMeta.shift();
     store.network = JSON.parse(store.future.pop());
+    if (zoningFuture.length > store.future.length) {
+      const zSnap = zoningFuture.pop();
+      try { store.zoning = zSnap ? JSON.parse(zSnap) : null; } catch (_) { store.zoning = null; }
+    }
     store.results = null;
     clearSelection();
     bus.emit('network:changed', { reason: 'redo' });
@@ -539,6 +606,9 @@
     clearSelection,
     resetAnalysisState,
     snapshotNetwork,
+    pushRawSnapshot,
+    peekUndoMeta,
+    peekRedoMeta,
     undo,
     redo,
     ensureNetworkArrays,

@@ -26,6 +26,9 @@
   let sceneCanvas = null, sceneCtx = null;
 
   let isPanning = false, dragNode = null, dragTubewell = null, dragOverlay = null, panStart = { x: 0, y: 0 }, mergeFirstId = null;
+  let panClickCandidate = null;
+  let pendingPtsRedo = [], pendingPtsRedoTool = '';
+  let activeChain = null; // { tool, baseNetworkSnap, baseZoningSnap, steps: [], redoSteps: [] }
   let isFreehandLasso = false, lastFreehandScr = { x: 0, y: 0 };
   let georefDrag = null; // { mode: 'move'|'rot'|'tl'|...|'pin', pinIdx, startWorld, initAl, startAng, startDist }
   let gaBarEl, gaLatLngIn, gaStatusEl, gaPinBtn, gaUndoPinBtn, gaRedoPinBtn, gaLockScaleChk, gaKeepLenChk;
@@ -43,6 +46,7 @@
 
   function S() { return root.WL.State.store; }
   function Sp() { return root.WL.Spatial; }
+  function esc(s) { return Sp().escHtml(s); }
   function Vp() { return root.WL.Viewport; }
   function Zo() { return root.WL.ZoneOverlay; }
   function Rn() { return root.WL.CanvasRenderer; }
@@ -68,6 +72,7 @@
   function needsOverlayAnimation() {
     const st = S();
     return Boolean(
+      (st.zoneMergeFrom && st.viewMode === 'zones' && st.module === 'water') ||
       (Array.isArray(st.lassoSelectionPoly) && st.lassoSelectionPoly.length >= 3) ||
       (st.tool === 'lasso' && st.pendingPts && st.pendingPts.length >= 1) ||
       (st.activePin && Number.isFinite(st.activePin.x) && Number.isFinite(st.activePin.y))
@@ -946,12 +951,19 @@
     if (st.viewMode === 'zones') {
       const model = Zo().getActiveZoningModel(st);
       const zs = model ? model.zones : [];
-      html = `<strong>${isHi ? 'ज़ोन व DMA सीमाएँ (होवर = कारण)' : 'OZ & DMA Boundaries (Hover = Why)'}</strong>` +
+      const countTag = zs.length ? ` (${zs.length} ${model && model.kind === 'sewer' ? (isHi ? 'ज़ोन' : 'Basins') : 'OZ'})` : '';
+      const moreRow = zs.length > 6
+        ? `<div style="color:var(--text-dim);font-size:10px">+${zs.length - 6} ${isHi ? 'अन्य ज़ोन (बाएँ टेबल में देखें)' : 'more zones (see left table)'}</div>`
+        : '';
+      const mergeTip = (model && model.kind === 'water' && zs.length >= 2)
+        ? `<div style="color:var(--accent,#38bdf8);font-size:10px;margin-top:2px">🔗 ${isHi ? 'मर्ज हेतु किसी ज़ोन पर क्लिक कर दूसरे पर क्लिक करें' : 'Click any zone then another to merge'}</div>`
+        : '';
+      html = `<strong>${isHi ? 'ज़ोन व DMA सीमाएँ' : 'OZ & DMA Boundaries'}${countTag}</strong>` +
         (zs.length
           ? zs.slice(0, 6).map((z) => {
             const zc = /^#[0-9a-f]{3,8}$/i.test(String(z.color || '').trim()) ? z.color : '#0284c7';
             return `<div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${zc};margin-right:4px"></span>${esc(z.zoneId)} ${z.ohtKl ? `(${Number(z.ohtKl) || 0} KL • ${(z.dmas || []).length} DMA)` : `(${esc(z.outfallType || '')})`}</div>`;
-          }).join('')
+          }).join('') + moreRow + mergeTip
           : `<div style="color:var(--text-dim)">${isHi ? 'टैब ④ में ज़ोनिंग चलाएँ' : 'Run Zoning in Tab ④'}</div>`);
     } else if (st.viewMode === 'layout') {
       html = `<strong>${isHi ? 'लेआउट व्यू' : 'Layout View'}</strong><div>— ${isHi ? 'सड़कें / पाइप / स्पॉट GL' : 'Roads / Pipes / Spot GLs'}</div>`;
@@ -1274,6 +1286,141 @@
     }
   }
 
+  function canInteractiveZoneMerge(st) {
+    return Boolean(
+      st && st.module === 'water' && st.viewMode === 'zones' &&
+      st.zoning && Array.isArray(st.zoning.zones) && st.zoning.zones.length >= 2
+    );
+  }
+
+  function cancelZoneMerge(opts) {
+    const st = S();
+    const had = Boolean(st.zoneMergeFrom);
+    st.zoneMergeFrom = null;
+    if (opts && opts.exitTool && st.tool === 'mergeZone') st.tool = 'select';
+    ensureAntsLoop();
+    scheduleRender(true);
+    if (had && (!opts || opts.refreshTab !== false)) {
+      root.WL.State.bus.emit('ui:refreshTab');
+    }
+    return had;
+  }
+
+  function executeZoneMerge(fromZoneId, toZoneId) {
+    const st = S();
+    const isHi = st.lang !== 'en';
+    const plan = st.zoning;
+    if (!st.network || !plan || !Array.isArray(plan.zones) || st.module !== 'water') {
+      root.WL.UI.toast(isHi ? 'पहले पेयजल ज़ोनिंग चलाएँ' : 'Run water zoning first');
+      return false;
+    }
+    if (!fromZoneId || !toZoneId || fromZoneId === toZoneId) {
+      root.WL.UI.toast(isHi ? 'कृपया दो अलग-अलग ज़ोन चुनें' : 'Please select two different zones');
+      return false;
+    }
+    if (!root.WL.WaterZoning || !root.WL.WaterZoning.mergeZones) return false;
+
+    const doMerge = () => {
+      root.WL.State.snapshotNetwork({
+        isMultiClick: true,
+        kind: 'zone_merge',
+        labelHi: `ज़ोन मर्ज (${fromZoneId} → ${toZoneId})`,
+        labelEn: `Zone Merge (${fromZoneId} → ${toZoneId})`
+      });
+      const cr = st.waterCriteria || {};
+      const pop = st.population || {};
+      const hadSuggested = (st.network.nodes || []).some((n) => n.isSuggested);
+      const hadAutoValves = (st.network.links || []).some((l) => l._autoOzValve);
+      const res = root.WL.WaterZoning.mergeZones(st.network, plan, fromZoneId, toZoneId, Object.assign({}, cr, {
+        lpcd: pop.lpcd || cr.lpcd,
+        pattern24: st.sim && st.sim.pattern
+      }));
+      if (!res || !res.ok) {
+        st.zoneMergeFrom = null;
+        ensureAntsLoop();
+        render();
+        root.WL.UI.toast((res && res.error) || (isHi ? 'ज़ोन मर्ज असफल रहा' : 'Zone merge failed'));
+        return;
+      }
+      st.zoning = res;
+      st.zoneMergeFrom = null;
+      st.hoveredZone = null;
+      lastZoneTipKey = '';
+      if (zoneTipEl) zoneTipEl.classList.add('hidden');
+      root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+      if (hadSuggested || hadAutoValves) {
+        st.design = null;
+        st.stepDone.design = false;
+        st.stepDone.simulation = false;
+        if (st.sim) st.sim.lastRun = null;
+        const liveIds = new Set((st.network.nodes || []).map((n) => n.id));
+        if (st.intze && st.intze.designedTanks) {
+          Object.keys(st.intze.designedTanks).forEach((k) => { if (!liveIds.has(k)) delete st.intze.designedTanks[k]; });
+        }
+      }
+      if (st.tool === 'mergeZone' && res.zoneCount < 2) st.tool = 'select';
+      st.stepDone.zoning = true;
+      root.WL.State.bumpNetworkVersion();
+      markSpatialDirty();
+      if (root.WL.Main && root.WL.Main.ctxApi) {
+        if (hadSuggested || hadAutoValves) root.WL.Main.ctxApi.quickSolve();
+        root.WL.Main.ctxApi.renderStepTabs();
+        root.WL.Main.ctxApi.setViewMode('zones');
+        root.WL.Main.ctxApi.renderActiveTab();
+      } else {
+        st.viewMode = 'zones';
+        render();
+        root.WL.State.bus.emit('ui:refreshTab');
+      }
+      ensureAntsLoop();
+      root.WL.UI.toast(isHi
+        ? `🔗 ${fromZoneId} को ${toZoneId} में मर्ज किया गया — अब ${res.zoneCount} OZ / ${res.dmaCount} DMA (Undo: Ctrl+Z)`
+        : `🔗 Merged ${fromZoneId} into ${toZoneId} — now ${res.zoneCount} OZ / ${res.dmaCount} DMAs (Undo: Ctrl+Z)`);
+    };
+
+    if (root.WL.UI && root.WL.UI.withBusy) {
+      root.WL.UI.withBusy(isHi ? `${fromZoneId} को ${toZoneId} में मर्ज किया जा रहा है…` : `Merging ${fromZoneId} into ${toZoneId}…`, doMerge);
+    } else {
+      doMerge();
+    }
+    return true;
+  }
+
+  function handleZoneMergeClick(wx, wy, sx, sy) {
+    const st = S();
+    if (!canInteractiveZoneMerge(st)) return false;
+    const isHi = st.lang !== 'en';
+    const hit = Zo().hitTestZoneTarget
+      ? Zo().hitTestZoneTarget(wx, wy, sx, sy, Vp().worldToScreen, st)
+      : Zo().hitTestZoneHover(wx, wy, st.view.zoom, st);
+
+    if (!st.zoneMergeFrom) {
+      if (!hit || !hit.zoneId) return false;
+      st.zoneMergeFrom = hit.zoneId;
+      animNowTs = Date.now();
+      if (zoneTipEl) zoneTipEl.classList.add('hidden');
+      ensureAntsLoop();
+      render();
+      root.WL.State.bus.emit('ui:refreshTab');
+      root.WL.UI.toast(isHi
+        ? `🔗 ${hit.zoneId} चुना गया — अब मर्ज करने हेतु दूसरे ज़ोन पर क्लिक करें (रद्द: Right-click / Esc)`
+        : `🔗 Selected ${hit.zoneId} — click another zone to merge (Right-click / Esc to cancel)`);
+      return true;
+    }
+
+    if (!hit || !hit.zoneId || hit.zoneId === st.zoneMergeFrom) {
+      st.zoneMergeFrom = null;
+      ensureAntsLoop();
+      render();
+      root.WL.State.bus.emit('ui:refreshTab');
+      root.WL.UI.toast(isHi ? 'ज़ोन मर्ज रद्द किया गया' : 'Zone merge cancelled');
+      return true;
+    }
+
+    executeZoneMerge(st.zoneMergeFrom, hit.zoneId);
+    return true;
+  }
+
   function hideZoneTooltip() {
     if (zoneTipEl) zoneTipEl.classList.add('hidden');
     if (S().hoveredZone) {
@@ -1283,14 +1430,20 @@
     }
   }
 
-  function updateZoneTooltip(clientX, clientY, wx, wy) {
+  function updateZoneTooltip(clientX, clientY, wx, wy, sx, sy) {
     if (!zoneTipEl) return;
     const st = S();
     if (isPanning || dragNode || isFreehandLasso || !mouseInCanvas) {
       hideZoneTooltip();
       return;
     }
-    const hit = Zo().hitTestZoneHover(wx, wy, st.view.zoom, st);
+    const isMergeActive = Boolean((st.tool === 'mergeZone' || st.zoneMergeFrom) && st.viewMode === 'zones' && st.module === 'water');
+    let hit = isMergeActive && Zo().hitTestZoneTarget
+      ? Zo().hitTestZoneTarget(wx, wy, sx, sy, Vp().worldToScreen, st)
+      : Zo().hitTestZoneHover(wx, wy, st.view.zoom, st);
+    if (!hit && !isMergeActive && Zo().hitTestZoneBadge) {
+      hit = Zo().hitTestZoneBadge(sx, sy, Vp().worldToScreen, st);
+    }
     if (!hit) {
       hideZoneTooltip();
       return;
@@ -1301,9 +1454,17 @@
     if (key !== lastZoneTipKey) {
       lastZoneTipKey = key;
       st.hoveredZone = hit;
-      zoneTipEl.innerHTML = Zo().buildTooltipHtml(hit, st.lang);
-      zoneTipEl.classList.remove('hidden');
+      if (!st.zoneMergeFrom) {
+        zoneTipEl.innerHTML = Zo().buildTooltipHtml(hit, st.lang);
+        zoneTipEl.classList.remove('hidden');
+      } else {
+        zoneTipEl.classList.add('hidden');
+      }
       scheduleRender(true);
+    }
+    if (st.zoneMergeFrom) {
+      zoneTipEl.classList.add('hidden');
+      return;
     }
     // Position cleanly to the right of cursor, flipping left/up if near viewport edge
     const pad = 16;
@@ -1354,7 +1515,8 @@
     // Cursor state
     let nextCursor = 'default';
     if (isPanning || dragOverlay) nextCursor = 'grabbing';
-    else if (st.tool === 'select') nextCursor = 'default';
+    else if (st.tool === 'mergeZone' || st.zoneMergeFrom) nextCursor = (st.hoveredZone && st.hoveredZone.zoneId) ? 'pointer' : 'crosshair';
+    else if (st.tool === 'select') nextCursor = (canInteractiveZoneMerge(st) && st.activeTab === 'zoning' && st.hoveredZone && st.hoveredZone.zoneId) ? 'pointer' : 'default';
     else if (st.tool === 'delete') nextCursor = 'not-allowed';
     else nextCursor = 'crosshair';
     if (nextCursor !== lastCursor) {
@@ -1456,13 +1618,173 @@
     renderInternal(true);
   }
 
+  function commitActiveChain(silent) {
+    const st = S();
+    const chain = activeChain;
+    activeChain = null;
+    if (!chain) return false;
+    const linkCount = chain.steps.filter((s) => s.linkId).length;
+    const createdNodeCount = chain.steps.filter((s) => s.createdNode).length;
+    const hasChanges = linkCount > 0 || createdNodeCount > 0;
+    if (hasChanges && chain.baseNetworkSnap && root.WL.State.pushRawSnapshot) {
+      const t = chain.tool || 'pipe';
+      const labelHi = t === 'pump'
+        ? `पंप (${linkCount || 1})`
+        : t === 'valve'
+          ? `वाल्व / PRV (${linkCount || 1})`
+          : linkCount > 0
+            ? `पाइप चेन (${linkCount} पाइप)`
+            : `नया जंक्शन (${createdNodeCount})`;
+      const labelEn = t === 'pump'
+        ? `Pump (${linkCount || 1})`
+        : t === 'valve'
+          ? `Valve / PRV (${linkCount || 1})`
+          : linkCount > 0
+            ? `Pipe Chain (${linkCount} pipe${linkCount > 1 ? 's' : ''})`
+            : `New Junction (${createdNodeCount})`;
+      root.WL.State.pushRawSnapshot(chain.baseNetworkSnap, chain.baseZoningSnap, {
+        isMultiClick: true,
+        kind: t,
+        count: linkCount || createdNodeCount,
+        labelHi,
+        labelEn
+      });
+    }
+    if (st.pendingFrom) st.pendingFrom = null;
+    if (!silent && hasChanges) {
+      root.WL.State.bus.emit('network:changed', { reason: 'finish_chain' });
+    }
+    return hasChanges;
+  }
+
+  function undoPendingStep() {
+    const st = S();
+    const net = st.network;
+    const isHi = st.lang !== 'en';
+
+    // 1. In-progress Polyline / Polygon / Lasso (st.pendingPts): remove ONLY the last clicked vertex!
+    if (Array.isArray(st.pendingPts) && st.pendingPts.length > 0) {
+      const removed = st.pendingPts.pop();
+      if (pendingPtsRedoTool !== st.tool) {
+        pendingPtsRedo = [];
+        pendingPtsRedoTool = st.tool;
+      }
+      pendingPtsRedo.push(removed);
+      ensureAntsLoop();
+      render();
+      root.WL.UI.toast(isHi
+        ? `↩ पिछला बिंदु हटाया गया (${st.pendingPts.length} बिंदु शेष • पुनः लाने हेतु Ctrl+Y)`
+        : `↩ Removed last point (${st.pendingPts.length} pt${st.pendingPts.length === 1 ? '' : 's'} left • Ctrl+Y to restore)`);
+      return true;
+    }
+
+    // 2. In-progress Pipe / Connect / Pump / Valve Chaining (st.pendingFrom / activeChain): step back 1 segment/point!
+    if (activeChain && Array.isArray(activeChain.steps) && activeChain.steps.length > 0 && net) {
+      const step = activeChain.steps.pop();
+      activeChain.redoSteps.push(step);
+      if (step.linkId) {
+        net.links = (net.links || []).filter((l) => l.id !== step.linkId);
+      }
+      if (step.createdNode && step.nodeId) {
+        const stillUsed = (net.links || []).some((l) => l.from === step.nodeId || l.to === step.nodeId);
+        if (!stillUsed) {
+          net.nodes = (net.nodes || []).filter((n) => n.id !== step.nodeId);
+        }
+      }
+      st.pendingFrom = step.prevPendingFrom || null;
+      if (!activeChain.steps.length && !st.pendingFrom) {
+        // Keep activeChain alive ONLY while redoSteps exist? Better: keep clean, reset if back to 0 steps
+        // so user can Ctrl+Y if desired while staying on same tool, or start fresh on next click!
+      }
+      markSpatialDirty();
+      ensureSpatialIndex(net);
+      root.WL.State.bus.emit('network:changed', { reason: 'undo_step' });
+      render();
+      const remSegs = activeChain.steps.filter((s) => s.linkId).length;
+      root.WL.UI.toast(st.pendingFrom
+        ? (isHi
+          ? `↩ पिछला बिंदु/पाइप हटाया गया — चेन जारी रखें (${remSegs} पाइप शेष)`
+          : `↩ Undid last segment — continue chain (${remSegs} pipe${remSegs === 1 ? '' : 's'} left)`)
+        : (isHi ? '↩ शुरुआती बिंदु हटाया गया' : '↩ Removed start point'));
+      return true;
+    }
+    if (st.pendingFrom) {
+      st.pendingFrom = null;
+      render();
+      root.WL.UI.toast(isHi ? '↩ शुरुआती बिंदु हटाया गया' : '↩ Removed start point');
+      return true;
+    }
+
+    // 3. In-progress 2-click Zone Merge (1st zone picked, animated thread active): cancel 1st pick!
+    if (st.zoneMergeFrom) {
+      cancelZoneMerge();
+      root.WL.UI.toast(isHi ? '↩ पहला चुना गया ज़ोन हटाया गया' : '↩ Unpicked first zone');
+      return true;
+    }
+
+    // 4. In-progress 2-click Node Merge (1st node picked): cancel 1st pick!
+    if (mergeFirstId) {
+      mergeFirstId = null;
+      render();
+      root.WL.UI.toast(isHi ? '↩ पहला चुना गया नोड हटाया गया' : '↩ Unpicked first node');
+      return true;
+    }
+
+    return false;
+  }
+
+  function redoPendingStep() {
+    const st = S();
+    const net = st.network;
+    const isHi = st.lang !== 'en';
+
+    if (pendingPtsRedo.length > 0 && pendingPtsRedoTool === st.tool && ['road', 'barrier', 'crossing', 'boundary', 'ward', 'zonePoly', 'lasso'].includes(st.tool)) {
+      const pt = pendingPtsRedo.pop();
+      st.pendingPts = Array.isArray(st.pendingPts) ? st.pendingPts : [];
+      st.pendingPts.push(pt);
+      ensureAntsLoop();
+      render();
+      root.WL.UI.toast(isHi ? `↪ हटाया बिंदु वापस लाया गया (${st.pendingPts.length} बिंदु)` : `↪ Restored point (${st.pendingPts.length} pts)`);
+      return true;
+    }
+
+    if (activeChain && activeChain.tool === st.tool && Array.isArray(activeChain.redoSteps) && activeChain.redoSteps.length > 0 && net) {
+      const step = activeChain.redoSteps.pop();
+      if (step.createdNode && !(net.nodes || []).some((n) => n.id === step.createdNode.id)) {
+        net.nodes.push(Object.assign({}, step.createdNode));
+      }
+      if (step.createdLink && !(net.links || []).some((l) => l.id === step.createdLink.id)) {
+        net.links.push(Object.assign({}, step.createdLink));
+      }
+      activeChain.steps.push(step);
+      st.pendingFrom = step.nodeId;
+      markSpatialDirty();
+      ensureSpatialIndex(net);
+      root.WL.State.bus.emit('network:changed', { reason: 'redo_step' });
+      render();
+      root.WL.UI.toast(isHi ? '↪ हटाया बिंदु/पाइप वापस लाया गया' : '↪ Restored last segment');
+      return true;
+    }
+
+    return false;
+  }
+
+  function clearPendingRedo() {
+    pendingPtsRedo = [];
+    pendingPtsRedoTool = '';
+  }
+
   function finishPendingShape() {
     const st = S();
     const net = st.network;
-    // If Pipe/Link tool is chaining, finish chain cleanly!
-    if (['pipe', 'connect', 'pump', 'valve'].includes(st.tool) && st.pendingFrom) {
+    // If Pipe/Link tool is chaining, finish & commit entire chain as ONE multi-click undo entry!
+    if (['pipe', 'connect', 'pump', 'valve'].includes(st.tool) && (st.pendingFrom || activeChain)) {
+      const segs = activeChain ? activeChain.steps.filter((s) => s.linkId).length : 0;
+      commitActiveChain(true);
       st.pendingFrom = null;
-      root.WL.UI.toast(st.lang === 'hi' ? 'पाइप चेन पूरी हुई (नई चेन हेतु क्लिक करें)' : 'Pipe chain finished (click anywhere to start a new chain)');
+      root.WL.UI.toast(st.lang === 'hi'
+        ? `पाइप चेन पूरी हुई${segs ? ` (${segs} पाइप)` : ''} (नई चेन हेतु क्लिक करें)`
+        : `Pipe chain finished${segs ? ` (${segs} pipe${segs > 1 ? 's' : ''})` : ''} (click anywhere to start a new chain)`);
       render();
       return;
     }
@@ -1470,6 +1792,7 @@
     const rawPts = st.pendingPts || [];
     if (!rawPts.length || !net) return;
     const pts = dedupeConsecutivePts(rawPts, 0.5);
+    clearPendingRedo();
 
     if (st.tool === 'lasso') {
       // Photoshop-style Lasso SELECT (NEVER auto-deletes on double-click!)
@@ -1533,33 +1856,61 @@
     }
 
     if (st.tool === 'road' && pts.length >= 2) {
-      root.WL.State.snapshotNetwork();
-      net.roads.push({ id: `RD_${Date.now()}`, name: `Road ${net.roads.length + 1}`, points: pts.slice() });
+      const nm = `Road ${net.roads.length + 1}`;
+      root.WL.State.snapshotNetwork({
+        isMultiClick: true, kind: 'road', ptsCount: pts.length,
+        labelHi: `सड़क ${nm} (${pts.length} बिंदु)`,
+        labelEn: `Road ${nm} (${pts.length} pts)`
+      });
+      net.roads.push({ id: `RD_${Date.now()}`, name: nm, points: pts.slice() });
       root.WL.UI.toast(`Road added (${pts.length} pts) — click "Make Layout" in Tab 2!`);
     } else if (st.tool === 'barrier' && pts.length >= 2) {
-      root.WL.State.snapshotNetwork();
-      net.barriers.push({ id: `BR_${Date.now()}`, name: `Barrier ${net.barriers.length + 1}`, points: pts.slice() });
+      const nm = `Barrier ${net.barriers.length + 1}`;
+      root.WL.State.snapshotNetwork({
+        isMultiClick: true, kind: 'barrier', ptsCount: pts.length,
+        labelHi: `बैरियर लाइन ${nm} (${pts.length} बिंदु)`,
+        labelEn: `Barrier Line ${nm} (${pts.length} pts)`
+      });
+      net.barriers.push({ id: `BR_${Date.now()}`, name: nm, points: pts.slice() });
       root.WL.UI.toast(st.lang === 'hi'
         ? `🚧 बैरियर लाइन जोड़ी गई (${pts.length} बिंदु) — ज़ोन विभाजन हेतु "ज़ोनिंग चलाएँ" दबाएँ`
         : `🚧 Barrier line added (${pts.length} pts) — click "Run Zoning" to split zones along it`);
     } else if (st.tool === 'crossing' && pts.length >= 2) {
-      root.WL.State.snapshotNetwork();
-      net.crossings.push({ id: `CR_${Date.now()}`, name: `Crossing ${net.crossings.length + 1}`, points: pts.slice(0, 2), tolM: 25 });
+      const nm = `Crossing ${net.crossings.length + 1}`;
+      root.WL.State.snapshotNetwork({
+        isMultiClick: true, kind: 'crossing', ptsCount: 2,
+        labelHi: `क्रॉसिंग गेट ${nm}`,
+        labelEn: `Crossing Gate ${nm}`
+      });
+      net.crossings.push({ id: `CR_${Date.now()}`, name: nm, points: pts.slice(0, 2), tolM: 25 });
       root.WL.UI.toast(st.lang === 'hi' ? '🌉 क्रॉसिंग गेट जोड़ा गया' : '🌉 Crossing gate added');
     } else if (st.tool === 'boundary' && pts.length >= 3) {
-      root.WL.State.snapshotNetwork();
+      root.WL.State.snapshotNetwork({
+        isMultiClick: true, kind: 'boundary', ptsCount: pts.length,
+        labelHi: `प्रोजेक्ट सीमा (${pts.length} बिंदु)`,
+        labelEn: `Project Boundary (${pts.length} pts)`
+      });
       net.boundaries.push({ id: `BND_${Date.now()}`, name: 'Project Boundary', points: pts.slice() });
       root.WL.UI.toast('Project boundary added');
     } else if (st.tool === 'ward' && pts.length >= 3) {
-      root.WL.State.snapshotNetwork();
       const areaHa = Math.max(1, Number((Sp().polygonArea(pts) / 10000).toFixed(1)));
       const wNo = net.wardsPoly.length + 1;
+      root.WL.State.snapshotNetwork({
+        isMultiClick: true, kind: 'ward', ptsCount: pts.length,
+        labelHi: `वार्ड पॉलीगॉन Ward ${wNo} (${pts.length} बिंदु)`,
+        labelEn: `Ward Polygon Ward ${wNo} (${pts.length} pts)`
+      });
       net.wardsPoly.push({ id: `WD_${Date.now()}`, no: wNo, name: `Ward ${wNo}`, pop: 15000, areaHa, points: pts.slice() });
       st.population.wards.push({ no: st.population.wards.length + 1, name: `Ward ${wNo}`, character: 'medium', pop: 15000, pctCovered: 100, households: 3000, areaHa });
       root.WL.UI.toast(`Ward ${wNo} added (${areaHa} ha)`);
     } else if (st.tool === 'zonePoly' && pts.length >= 3) {
-      root.WL.State.snapshotNetwork();
-      net.zonePolys.push({ id: `ZP_${Date.now()}`, name: `OZ-Loop-${net.zonePolys.length + 1}`, points: pts.slice() });
+      const nm = `OZ-Loop-${net.zonePolys.length + 1}`;
+      root.WL.State.snapshotNetwork({
+        isMultiClick: true, kind: 'zonePoly', ptsCount: pts.length,
+        labelHi: `ज़ोन लूप ${nm} (${pts.length} बिंदु)`,
+        labelEn: `Zone Loop ${nm} (${pts.length} pts)`
+      });
+      net.zonePolys.push({ id: `ZP_${Date.now()}`, name: nm, points: pts.slice() });
       root.WL.UI.toast('Zone Loop polygon added');
     }
 
@@ -1654,58 +2005,106 @@
       root.WL.State.bus.emit('selection:changed', st.selected);
     } else if (st.tool === 'pipe' || st.tool === 'connect' || st.tool === 'pump' || st.tool === 'valve') {
       // Continuous AutoCAD/EPANET Chaining: click 1 -> click 2 (creates pipe & chains from node 2!) -> click 3...
+      // In-progress Ctrl+Z pops only the last segment/point; finishing commits the entire chain as one multi-click undo!
       let targetN = findSnapNode(wx, wy, 20);
-      // Clicking the active chain anchor node again cleanly finishes the current chain!
+      // Clicking the active chain anchor node again cleanly finishes & commits the current chain!
       if (st.pendingFrom && targetN && targetN.id === st.pendingFrom) {
+        const segs = activeChain ? activeChain.steps.filter((s) => s.linkId).length : 0;
+        commitActiveChain(true);
         st.pendingFrom = null;
-        root.WL.UI.toast(st.lang === 'hi' ? 'पाइप चेन पूरी हुई' : 'Pipe chain finished');
+        root.WL.UI.toast(st.lang === 'hi'
+          ? `पाइप चेन पूरी हुई${segs ? ` (${segs} पाइप)` : ''}`
+          : `Pipe chain finished${segs ? ` (${segs} pipe${segs > 1 ? 's' : ''})` : ''}`);
         render();
         return;
       }
 
+      if (!st.pendingFrom) {
+        // Begin a fresh multi-click chain session; capture pre-chain snapshot BEFORE mutating net!
+        activeChain = {
+          tool: st.tool,
+          baseNetworkSnap: JSON.stringify(net),
+          baseZoningSnap: st.zoning ? JSON.stringify(st.zoning) : null,
+          steps: [],
+          redoSteps: []
+        };
+      } else if (!activeChain || activeChain.tool !== st.tool) {
+        activeChain = {
+          tool: st.tool,
+          baseNetworkSnap: JSON.stringify(net),
+          baseZoningSnap: st.zoning ? JSON.stringify(st.zoning) : null,
+          steps: [],
+          redoSteps: []
+        };
+      } else {
+        activeChain.redoSteps = [];
+      }
+
       let createdNode = false;
-      let snapshotted = false;
       if (!targetN) {
-        root.WL.State.snapshotNetwork();
-        snapshotted = true;
         targetN = createJunctionAt(net, wx, wy, isSewer);
         createdNode = true;
       }
 
       if (!st.pendingFrom) {
         st.pendingFrom = targetN.id;
+        activeChain.steps.push({
+          prevPendingFrom: null,
+          nodeId: targetN.id,
+          createdNode: createdNode ? Object.assign({}, targetN) : null,
+          linkId: null,
+          createdLink: null
+        });
         root.WL.UI.toast(st.lang === 'hi'
-          ? `शुरुआत: ${targetN.label} — अगला बिंदु क्लिक करें (समाप्त: Right-click / Double-click / Esc)`
-          : `Start: ${targetN.label} — click next point to chain (Right-click / Double-click / Esc to end)`);
+          ? `शुरुआत: ${targetN.label} — अगला बिंदु क्लिक करें (पिछला बिंदु: Ctrl+Z • समाप्त: Right-click / Double-click / Esc)`
+          : `Start: ${targetN.label} — click next point to chain (Undo point: Ctrl+Z • End: Right-click / Double-click / Esc)`);
         if (createdNode) root.WL.State.bus.emit('network:changed', { reason: 'add_node' });
       } else {
-        if (!snapshotted) root.WL.State.snapshotNetwork();
-        const a = spatialIdx.nodeMap.get(st.pendingFrom) || (net.nodes || []).find((n) => n.id === st.pendingFrom) || { x: 0, y: 0, label: '' };
+        const prevFromId = st.pendingFrom;
+        const a = spatialIdx.nodeMap.get(prevFromId) || (net.nodes || []).find((n) => n.id === prevFromId) || { x: 0, y: 0, label: '' };
         const len = Math.max(1, Math.round(Sp().dist2D(a.x, a.y, targetN.x, targetN.y)));
         const idx = net.links.length + 1;
         let createdLabel = '';
+        let createdLinkObj = null;
         if (st.tool === 'pump') {
           createdLabel = `PMP-${idx}`;
-          net.links.push({ id: `PMP_${Date.now()}`, type: 'pump', label: createdLabel, from: st.pendingFrom, to: targetN.id, designFlow: 45, designHead: 30, efficiency: 75, status: 'open' });
+          createdLinkObj = { id: `PMP_${Date.now()}`, type: 'pump', label: createdLabel, from: prevFromId, to: targetN.id, designFlow: 45, designHead: 30, efficiency: 75, status: 'open' };
+          net.links.push(createdLinkObj);
           st.pendingFrom = null; // Single-span pump
         } else if (st.tool === 'valve') {
           createdLabel = `PRV-${idx}`;
-          net.links.push({ id: `V_${Date.now()}`, type: 'valve', label: createdLabel, from: st.pendingFrom, to: targetN.id, valveType: 'PRV', setting: 22, diameter: 150, status: 'open' });
+          createdLinkObj = { id: `V_${Date.now()}`, type: 'valve', label: createdLabel, from: prevFromId, to: targetN.id, valveType: 'PRV', setting: 22, diameter: 150, status: 'open' };
+          net.links.push(createdLinkObj);
           st.pendingFrom = null; // Single-span valve
         } else {
           createdLabel = `${isSewer ? 'CO-' : 'P-'}${idx}`;
-          net.links.push({ id: `L_${Date.now()}`, type: 'pipe', label: createdLabel, from: st.pendingFrom, to: targetN.id, length: len, diameter: isSewer ? 200 : 140, roughness: 145, manningN: 0.013, material: isSewer ? 'RCC NP3' : 'HDPE', status: 'open' });
+          createdLinkObj = { id: `L_${Date.now()}`, type: 'pipe', label: createdLabel, from: prevFromId, to: targetN.id, length: len, diameter: isSewer ? 200 : 140, roughness: 145, manningN: 0.013, material: isSewer ? 'RCC NP3' : 'HDPE', status: 'open' };
+          net.links.push(createdLinkObj);
           // KEEP CHAINING continuously from targetN!
           st.pendingFrom = targetN.id;
         }
-        root.WL.UI.toast(`Added ${createdLabel} (${a.label || 'start'} → ${targetN.label}, ${len} m)${st.pendingFrom ? ' • continuing chain…' : ''}`);
+        activeChain.steps.push({
+          prevPendingFrom: prevFromId,
+          nodeId: targetN.id,
+          createdNode: createdNode ? Object.assign({}, targetN) : null,
+          linkId: createdLinkObj.id,
+          createdLink: Object.assign({}, createdLinkObj)
+        });
+        if (!st.pendingFrom) commitActiveChain(true);
+        root.WL.UI.toast(`Added ${createdLabel} (${a.label || 'start'} → ${targetN.label}, ${len} m)${st.pendingFrom ? ' • continuing chain… (Ctrl+Z: undo point)' : ''}`);
         root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
       }
     } else if (st.tool === 'merge') {
       if (!hitN) return;
-      if (!mergeFirstId) { mergeFirstId = hitN.id; root.WL.UI.toast(`Keep ${hitN.label} — click second node to merge into it`); }
+      if (!mergeFirstId) { mergeFirstId = hitN.id; root.WL.UI.toast(`Keep ${hitN.label} — click second node to merge into it (Ctrl+Z to cancel)`); }
       else if (mergeFirstId !== hitN.id) {
-        root.WL.State.snapshotNetwork();
+        const firstN = (net.nodes || []).find((n) => n.id === mergeFirstId);
+        const lbl1 = (firstN && firstN.label) || mergeFirstId;
+        root.WL.State.snapshotNetwork({
+          isMultiClick: true, kind: 'merge_nodes',
+          labelHi: `नोड मर्ज (${lbl1} + ${hitN.label})`,
+          labelEn: `Node Merge (${lbl1} + ${hitN.label})`
+        });
         root.WL.Layout.mergeNodes(net, mergeFirstId, hitN.id);
         mergeFirstId = null;
         root.WL.UI.toast('Merged junctions cleanly');
@@ -1774,6 +2173,7 @@
           return;
         }
       }
+      clearPendingRedo();
       st.pendingPts.push({ x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)) });
       if (st.tool === 'crossing' && st.pendingPts.length >= 2) finishPendingShape();
       ensureAntsLoop();
@@ -2080,11 +2480,27 @@
       scheduleRender(true);
       updateCoordsReadout();
     });
-    root.WL.State.bus.on('network:changed', () => { markSpatialDirty(); validateActivePinAfterChange(); });
+    root.WL.State.bus.on('network:changed', (payload) => {
+      markSpatialDirty();
+      validateActivePinAfterChange();
+      if (payload && (payload.reason === 'undo' || payload.reason === 'redo')) {
+        clearPendingRedo();
+        activeChain = null;
+        mergeFirstId = null;
+      }
+    });
+    root.WL.State.bus.on('analysis:reset', () => {
+      clearPendingRedo();
+      activeChain = null;
+      mergeFirstId = null;
+    });
     root.WL.State.bus.on('project:loaded', () => {
       markSpatialDirty();
       clearMultiSelection();
       clearActivePin();
+      clearPendingRedo();
+      activeChain = null;
+      mergeFirstId = null;
       kmlPanelMinimized = false;
       lastKmlPanelKey = '';
       if (searchInputEl) searchInputEl.value = '';
@@ -2116,7 +2532,12 @@
           return;
         }
       }
-      // Right-click cleanly finishes Pipe chain OR Polyline / Polygon / Lasso!
+      // Right-click cleanly cancels active Zone Merge thread OR finishes Pipe chain / Polyline / Polygon / Lasso!
+      if (S().zoneMergeFrom) {
+        cancelZoneMerge();
+        root.WL.UI.toast(S().lang === 'hi' ? 'ज़ोन मर्ज रद्द किया गया' : 'Zone merge cancelled');
+        return;
+      }
       if (S().pendingFrom || (S().pendingPts && S().pendingPts.length)) {
         finishPendingShape();
       }
@@ -2190,11 +2611,34 @@
         return;
       }
 
+      if (S().tool === 'mergeZone') {
+        isPanning = true;
+        panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y };
+        panClickCandidate = { sx, sy, wx: w.x, wy: w.y, moved: false };
+        return;
+      }
+
       if (S().tool === 'select') {
         const net = S().network;
         ensureSpatialIndex(net);
         const z = Math.max(Vp().MIN_ZOOM, S().view.zoom || 1);
         const tol = 14 / z;
+        // Interactive Zone Merge directly from Zones view (short click picks/merges; drag >5px still pans smoothly!)
+        if (canInteractiveZoneMerge(S())) {
+          if (S().zoneMergeFrom) {
+            isPanning = true;
+            panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y };
+            panClickCandidate = { sx, sy, wx: w.x, wy: w.y, moved: false };
+            return;
+          }
+          const hitBadge = Zo().hitTestZoneBadge ? Zo().hitTestZoneBadge(sx, sy, Vp().worldToScreen, S()) : null;
+          if (hitBadge) {
+            isPanning = true;
+            panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y };
+            panClickCandidate = { sx, sy, wx: w.x, wy: w.y, moved: false };
+            return;
+          }
+        }
         const hitOvVertex = (obj, vTol) => {
           if (!obj || !Array.isArray(obj.points)) return -1;
           let bestIdx = -1, bestD = vTol;
@@ -2270,6 +2714,16 @@
             };
             canvas.style.cursor = 'grabbing';
             render();
+            return;
+          }
+        }
+        // In Tab 4 Zoning + Zones view, clicking inside any zone starts interactive threaded merge on clean mouseup (drag still pans!)
+        if (canInteractiveZoneMerge(S()) && S().activeTab === 'zoning') {
+          const hitZ = Zo().hitTestZoneTarget ? Zo().hitTestZoneTarget(w.x, w.y, sx, sy, Vp().worldToScreen, S()) : null;
+          if (hitZ && hitZ.zoneId) {
+            isPanning = true;
+            panStart = { x: e.clientX - S().view.x, y: e.clientY - S().view.y };
+            panClickCandidate = { sx, sy, wx: w.x, wy: w.y, moved: false };
             return;
           }
         }
@@ -2386,16 +2840,22 @@
       if (hintEl) {
         const st = S();
         if (st.tool !== 'select' && inside) {
+          const isHi = st.lang !== 'en';
+          const isMergeZ = st.tool === 'mergeZone';
           const isLasso = st.tool === 'lasso';
           const multi = ['road', 'barrier', 'boundary', 'ward', 'zonePoly'].includes(st.tool);
           const linkT = ['pipe', 'connect', 'pump', 'valve'].includes(st.tool);
-          hintEl.textContent = isLasso
-            ? 'Lasso Select: Click or drag around area • Double-click / Right-click to select • Esc cancel'
-            : multi
-              ? `Tool: ${st.tool} (Click pts • Double-click / Right-click to finish • Esc cancel)`
-              : linkT
-                ? (st.pendingFrom ? `Chain ${st.tool}: Click next point • Right-click / Double-click / Esc to end` : `${st.tool}: Click snapped node or empty space to start • Esc cancel`)
-                : `Tool: ${st.tool} (Esc to cancel)`;
+          hintEl.textContent = isMergeZ
+            ? (st.zoneMergeFrom
+              ? (isHi ? `🔗 ${st.zoneMergeFrom} → दूसरे ज़ोन पर क्लिक करें • Ctrl+Z / Esc रद्द` : `🔗 ${st.zoneMergeFrom} → Click target zone to merge • Ctrl+Z / Esc cancel`)
+              : (isHi ? '🔗 ज़ोन मर्ज: पहले किसी ज़ोन पर क्लिक करें • Esc बाहर' : '🔗 Merge Zones: Click first zone • Esc exit'))
+            : isLasso
+              ? 'Lasso Select: Click or drag • Ctrl+Z undo point • Double-click / Right-click finish • Esc cancel'
+              : multi
+                ? `Tool: ${st.tool} (Click pts • Ctrl+Z undo point • Double-click / Right-click finish • Esc cancel)`
+                : linkT
+                  ? (st.pendingFrom ? `Chain ${st.tool}: Click next point • Ctrl+Z undo point • Right-click / Double-click / Esc end` : `${st.tool}: Click snapped node or empty space to start • Esc cancel`)
+                  : `Tool: ${st.tool} (Esc to cancel)`;
           hintEl.style.left = (e.clientX + 16) + 'px';
           hintEl.style.top = (e.clientY + 16) + 'px';
           hintEl.classList.remove('hidden');
@@ -2478,9 +2938,14 @@
       }
 
       if (isPanning) {
-        S().view.x = e.clientX - panStart.x;
-        S().view.y = e.clientY - panStart.y;
-        scheduleRender(true);
+        if (panClickCandidate && !panClickCandidate.moved && Math.hypot(sx - panClickCandidate.sx, sy - panClickCandidate.sy) > 5) {
+          panClickCandidate.moved = true;
+        }
+        if (!panClickCandidate || panClickCandidate.moved) {
+          S().view.x = e.clientX - panStart.x;
+          S().view.y = e.clientY - panStart.y;
+          scheduleRender(true);
+        }
         return;
       }
 
@@ -2488,14 +2953,14 @@
       if (inside) {
         const showingPinTip = updatePinTooltip(e.clientX, e.clientY, sx, sy);
         if (showingPinTip) hideZoneTooltip();
-        else updateZoneTooltip(e.clientX, e.clientY, w.x, w.y);
+        else updateZoneTooltip(e.clientX, e.clientY, w.x, w.y, sx, sy);
       } else {
         hidePinTooltip();
         hideZoneTooltip();
       }
 
       // Ultra-fast overlay-only redraw on mousemove (zero spatial rebuild, zero 16k redraw!)
-      if ((S().tool !== 'select' || (S().georefAlign && S().georefAlign.active && S().georefAlign.pendingPinSrc)) && inside) {
+      if ((S().tool !== 'select' || S().zoneMergeFrom || (S().georefAlign && S().georefAlign.active && S().georefAlign.pendingPinSrc)) && inside) {
         scheduleRender(false);
       } else if (inside && S().underlay && S().underlay.pipVisible !== false) {
         schedulePipRender();
@@ -2511,11 +2976,11 @@
       else if (S().underlay && S().underlay.pipVisible !== false) schedulePipRender();
     });
 
-    const releasePointerStates = () => {
+    const releasePointerStates = (isBlur) => {
       if (isFreehandLasso) {
         isFreehandLasso = false;
         // If user freehand-dragged a closed stroke (>5 points), finalize selection immediately on mouseup!
-        if (S().tool === 'lasso' && S().pendingPts && S().pendingPts.length >= 6) {
+        if (!isBlur && S().tool === 'lasso' && S().pendingPts && S().pendingPts.length >= 6) {
           finishPendingShape();
         }
       }
@@ -2551,9 +3016,16 @@
       }
       georefDrag = null;
       isPanning = false;
+      if (panClickCandidate) {
+        const cand = panClickCandidate;
+        panClickCandidate = null;
+        if (!isBlur && !cand.moved) {
+          handleZoneMergeClick(cand.wx, cand.wy, cand.sx, cand.sy);
+        }
+      }
     };
-    window.addEventListener('mouseup', releasePointerStates);
-    window.addEventListener('blur', releasePointerStates);
+    window.addEventListener('mouseup', () => releasePointerStates(false));
+    window.addEventListener('blur', () => releasePointerStates(true));
 
     canvas.addEventListener('dblclick', (e) => {
       e.preventDefault();
@@ -2982,10 +3454,15 @@
     focusProblem,
     focusFeature,
     clearActivePin,
+    executeZoneMerge,
+    cancelZoneMerge,
     openCanvasSearch,
     syncSearchLocale,
     renderKmlLayersPanel,
     finishPendingShape,
+    commitActiveChain,
+    undoPendingStep,
+    redoPendingStep,
     clearMultiSelection,
     deleteMultiSelection,
     deleteSelectedElement,

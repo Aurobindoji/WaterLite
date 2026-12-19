@@ -1526,8 +1526,269 @@
       ctx.restore();
     }
 
+    // 5.5 Interactive Zone-to-Zone Merge Threaded Animated Connector (Braided Double-Strand Thread + Flowing Beads + Live Pill!)
+    if (st.zoneMergeFrom && st.viewMode === 'zones' && st.module === 'water' && Zo()) {
+      const model = Zo().getActiveZoningModel(st);
+      const fromZone = model && Array.isArray(model.zones)
+        ? model.zones.find((z) => z.zoneId === st.zoneMergeFrom)
+        : null;
+      if (fromZone) {
+        const tSec = (animTs || Date.now()) * 0.001;
+        const isHi = st.lang !== 'en';
+        const hovZ = (st.hoveredZone && st.hoveredZone.zone && st.hoveredZone.zoneId && st.hoveredZone.zoneId !== fromZone.zoneId)
+          ? st.hoveredZone.zone
+          : null;
+        const fromColor = /^#[0-9a-f]{3,8}$/i.test(String(fromZone.color || '')) ? fromZone.color : '#f59e0b';
+        const toColor = (hovZ && /^#[0-9a-f]{3,8}$/i.test(String(hovZ.color || ''))) ? hovZ.color : '#22d3ee';
+
+        // Helper: draw animated marching-stitch outline along a zone's outer rings
+        const drawAnimatedZoneStitch = (zoneObj, strokeCol, dashPhase) => {
+          const rings = (Array.isArray(zoneObj.rings) && zoneObj.rings.length)
+            ? zoneObj.rings
+            : (Array.isArray(zoneObj.hull) && zoneObj.hull.length >= 3 ? [zoneObj.hull] : []);
+          if (!rings.length) return;
+          ctx.save();
+          ctx.beginPath();
+          for (let r = 0; r < rings.length; r++) {
+            const ring = rings[r];
+            if (!Array.isArray(ring) || ring.length < 3) continue;
+            for (let k = 0; k < ring.length; k++) {
+              const sp = w2s(ring[k].x, ring[k].y);
+              if (k === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+            }
+            ctx.closePath();
+          }
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.90)';
+          ctx.lineWidth = 4.5;
+          ctx.stroke();
+          ctx.strokeStyle = strokeCol;
+          ctx.lineWidth = 2.8;
+          ctx.setLineDash([8, 6]);
+          ctx.lineDashOffset = -dashPhase;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        };
+
+        drawAnimatedZoneStitch(fromZone, '#facc15', tSec * 34);
+        if (hovZ) drawAnimatedZoneStitch(hovZ, '#22d3ee', -tSec * 38);
+
+        const fromAnchor = Zo().getZoneAnchorPoint ? Zo().getZoneAnchorPoint(fromZone) : fromZone.labelPt;
+        const toAnchor = hovZ ? (Zo().getZoneAnchorPoint ? Zo().getZoneAnchorPoint(hovZ) : hovZ.labelPt) : (mouseInCanvas ? mouseWorld : null);
+        if (fromAnchor && toAnchor) {
+          const pA = w2s(fromAnchor.x, fromAnchor.y);
+          const pB = w2s(toAnchor.x, toAnchor.y);
+          const dx = pB.x - pA.x;
+          const dy = pB.y - pA.y;
+          const dist = Math.hypot(dx, dy);
+
+          ctx.save();
+          if (dist >= 6) {
+            // Smooth quadratic Bezier arc so the animated line feels like a live pulled thread between zones
+            let nx = -dy / dist;
+            let ny = dx / dist;
+            if (ny > 0) { nx = -nx; ny = -ny; }
+            const bow = Math.min(48, Math.max(12, dist * 0.16));
+            const cpX = (pA.x + pB.x) * 0.5 + nx * bow;
+            const cpY = (pA.y + pB.y) * 0.5 + ny * bow;
+
+            const evalQ = (u) => {
+              const m = 1 - u;
+              return {
+                x: m * m * pA.x + 2 * m * u * cpX + u * u * pB.x,
+                y: m * m * pA.y + 2 * m * u * cpY + u * u * pB.y
+              };
+            };
+            const evalTan = (u) => {
+              const tx = 2 * (1 - u) * (cpX - pA.x) + 2 * u * (pB.x - cpX);
+              const ty = 2 * (1 - u) * (cpY - pA.y) + 2 * u * (pB.y - cpY);
+              const tl = Math.hypot(tx, ty) || 1;
+              return { x: tx / tl, y: ty / tl };
+            };
+
+            const grad = ctx.createLinearGradient(pA.x, pA.y, pB.x, pB.y);
+            grad.addColorStop(0, fromColor);
+            grad.addColorStop(0.5, '#facc15');
+            grad.addColorStop(1, toColor);
+
+            // Layer 1: Soft outer luminous glow along the curved thread
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.quadraticCurveTo(cpX, cpY, pB.x, pB.y);
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = hovZ ? 'rgba(34, 211, 238, 0.28)' : 'rgba(250, 204, 21, 0.24)';
+            ctx.lineWidth = 10 + Math.sin(tSec * 5.0) * 1.6;
+            ctx.stroke();
+
+            // Layer 2: High-contrast dashed core (readable on BOTH bright Road maps & dark Satellite!)
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.quadraticCurveTo(cpX, cpY, pB.x, pB.y);
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+            ctx.lineWidth = 4.4;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(pA.x, pA.y);
+            ctx.quadraticCurveTo(cpX, cpY, pB.x, pB.y);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([8, 6]);
+            ctx.lineDashOffset = -(tSec * 46);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Layer 3: Braided double-strand sinusoidal animated thread woven along the curve!
+            const steps = Math.max(24, Math.min(72, Math.round(dist / 6)));
+            const strand1 = [];
+            const strand2 = [];
+            const waveAmp = Math.min(5.2, Math.max(2.6, dist * 0.025));
+            const phase = tSec * 7.5;
+            let arcAcc = 0;
+            let prevQ = evalQ(0);
+            for (let i = 0; i <= steps; i++) {
+              const u = i / steps;
+              const q = evalQ(u);
+              if (i > 0) arcAcc += Math.hypot(q.x - prevQ.x, q.y - prevQ.y);
+              prevQ = q;
+              const tan = evalTan(u);
+              const px = -tan.y, py = tan.x;
+              const env = Math.sin(Math.PI * u); // tapers cleanly to 0 right into both zone knots
+              const off = waveAmp * env * Math.sin(arcAcc * 0.22 - phase);
+              strand1.push({ x: q.x + px * off, y: q.y + py * off });
+              strand2.push({ x: q.x - px * off, y: q.y - py * off });
+            }
+
+            const drawStrand = (pts, color, dashOffset) => {
+              ctx.beginPath();
+              for (let i = 0; i < pts.length; i++) {
+                if (i === 0) ctx.moveTo(pts[i].x, pts[i].y); else ctx.lineTo(pts[i].x, pts[i].y);
+              }
+              ctx.strokeStyle = color;
+              ctx.lineWidth = 2.2;
+              ctx.setLineDash([6, 4]);
+              ctx.lineDashOffset = dashOffset;
+              ctx.stroke();
+              ctx.setLineDash([]);
+            };
+            drawStrand(strand1, grad, -(tSec * 42));
+            drawStrand(strand2, hovZ ? '#67e8f9' : '#fde047', -(tSec * 42) + 5);
+
+            // Layer 4: Luminous flowing beads racing from Source Zone -> Target Zone!
+            const beadCount = Math.max(2, Math.min(5, Math.floor(dist / 70) + 1));
+            for (let b = 0; b < beadCount; b++) {
+              const u = ((tSec * 0.65) + b / beadCount) % 1;
+              const bp = evalQ(u);
+              ctx.beginPath();
+              ctx.arc(bp.x, bp.y, 4.6, 0, Math.PI * 2);
+              ctx.fillStyle = hovZ ? 'rgba(34, 211, 238, 0.45)' : 'rgba(250, 204, 21, 0.45)';
+              ctx.fill();
+              ctx.beginPath();
+              ctx.arc(bp.x, bp.y, 2.6, 0, Math.PI * 2);
+              ctx.fillStyle = '#ffffff';
+              ctx.fill();
+            }
+
+            // Directional arrowhead pointing into Target Zone / cursor
+            const tipU = hovZ ? Math.max(0.7, 1 - 13 / dist) : 0.99;
+            const tipPt = evalQ(tipU);
+            const tipTan = evalTan(tipU);
+            const ang = Math.atan2(tipTan.y, tipTan.x);
+            const headLen = 11;
+            ctx.beginPath();
+            ctx.moveTo(tipPt.x, tipPt.y);
+            ctx.lineTo(tipPt.x - headLen * Math.cos(ang - 0.48), tipPt.y - headLen * Math.sin(ang - 0.48));
+            ctx.lineTo(tipPt.x - headLen * Math.cos(ang + 0.48), tipPt.y - headLen * Math.sin(ang + 0.48));
+            ctx.closePath();
+            ctx.fillStyle = hovZ ? '#22d3ee' : '#facc15';
+            ctx.fill();
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+
+            // Midpoint floating status / merge preview pill
+            const midPt = evalQ(0.5);
+            let pillTxt = '';
+            let overCap = false;
+            if (hovZ) {
+              const combPop = (Number(fromZone.pop) || 0) + (Number(hovZ.pop) || 0);
+              const cr = st.waterCriteria || {};
+              const baseCap = Number.isFinite(Number(cr.maxOzPop)) && Number(cr.maxOzPop) > 0 ? Number(cr.maxOzPop) : 50000;
+              const tolPct = Number.isFinite(Number(cr.ozPopTolPct)) ? Math.max(0, Number(cr.ozPopTolPct)) : 0;
+              const effCap = Math.round(baseCap * (1 + tolPct / 100));
+              overCap = combPop > effCap;
+              pillTxt = isHi
+                ? `🔗 ${fromZone.zoneId} → ${hovZ.zoneId} मर्ज (${combPop.toLocaleString()} आबादी)${overCap ? ' ⚠' : ''}`
+                : `🔗 Merge ${fromZone.zoneId} → ${hovZ.zoneId} (${combPop.toLocaleString()} pop)${overCap ? ' ⚠' : ''}`;
+            } else {
+              pillTxt = isHi
+                ? `🔗 ${fromZone.zoneId} — दूसरे ज़ोन पर क्लिक करें (Esc रद्द)`
+                : `🔗 ${fromZone.zoneId} — Click another zone to merge (Esc cancel)`;
+            }
+            ctx.font = 'bold 11px Segoe UI, sans-serif';
+            const pw = ctx.measureText(pillTxt).width + 18;
+            const ph = 22;
+            const px = midPt.x - pw * 0.5;
+            const py = midPt.y - ph - 10;
+            ctx.fillStyle = hovZ
+              ? (overCap ? 'rgba(120, 53, 15, 0.94)' : 'rgba(8, 51, 68, 0.94)')
+              : 'rgba(15, 23, 42, 0.92)';
+            ctx.strokeStyle = hovZ ? (overCap ? '#f59e0b' : '#22d3ee') : '#facc15';
+            ctx.lineWidth = 1.7;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(px, py, pw, ph, 11);
+            else ctx.rect(px, py, pw, ph);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(pillTxt, midPt.x, py + ph * 0.5 + 0.5);
+          }
+
+          // Source Zone Pulsing Anchor Knot
+          const srcPulse = 10 + Math.sin(tSec * 5.2) * 2.5;
+          ctx.beginPath();
+          ctx.arc(pA.x, pA.y, srcPulse, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+          ctx.fill();
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(pA.x, pA.y, 5.2, 0, Math.PI * 2);
+          ctx.fillStyle = fromColor;
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Target Zone Magnetic Lock Ring (when hovering a valid second zone)
+          if (hovZ) {
+            const dstPulse = 12 + Math.sin(tSec * 6.5) * 2.8;
+            ctx.beginPath();
+            ctx.arc(pB.x, pB.y, dstPulse, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(34, 211, 238, 0.22)';
+            ctx.fill();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(pB.x, pB.y, 5.2, 0, Math.PI * 2);
+            ctx.fillStyle = toColor;
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+    }
+
     // 6. Active-Tool Crisp Cursor Reticle
-    if (st.tool !== 'select' && mouseInCanvas) {
+    if (st.tool !== 'select' && st.tool !== 'mergeZone' && mouseInCanvas) {
       const cs = w2s(mouseWorld.x, mouseWorld.y);
       ctx.save();
       ctx.strokeStyle = toolColor;

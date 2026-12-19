@@ -381,6 +381,7 @@
 
     host.querySelectorAll('[data-settool]').forEach((b) => {
       b.addEventListener('click', () => {
+        if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true);
         st.tool = b.getAttribute('data-settool');
         st.pendingPts = [];
         st.pendingFrom = null;
@@ -575,7 +576,9 @@
     });
 
     const doUndo = () => {
-      if (root.WL.State.undo()) {
+      if (ctxApi && ctxApi.performUndo) {
+        ctxApi.performUndo(skipLayoutSolve());
+      } else if (root.WL.State.undo()) {
         st._lastRepairUndoNote = '';
         root.WL.UI.toast(isHi ? '↩ पिछला बदलाव वापस लिया गया (Undone)' : '↩ Last change undone');
         ctxApi.fullRefresh(false, skipLayoutSolve());
@@ -587,7 +590,9 @@
     if (undoLastBtn) undoLastBtn.addEventListener('click', doUndo);
     const redoBtn = host.querySelector('#t2RedoBtn');
     if (redoBtn) redoBtn.addEventListener('click', () => {
-      if (root.WL.State.redo()) {
+      if (ctxApi && ctxApi.performRedo) {
+        ctxApi.performRedo(skipLayoutSolve());
+      } else if (root.WL.State.redo()) {
         root.WL.UI.toast(isHi ? '↪ बदलाव पुनः लागू किया गया (Redone)' : '↪ Change redone');
         ctxApi.fullRefresh(false, skipLayoutSolve());
       }
@@ -992,6 +997,8 @@
     const maxOzPopVal = Number.isFinite(Number(cr.maxOzPop)) && Number(cr.maxOzPop) > 0 ? Math.round(Number(cr.maxOzPop)) : 50000;
     const ozTolPctVal = Number.isFinite(Number(cr.ozPopTolPct)) ? Math.max(0, Math.min(50, Number(cr.ozPopTolPct))) : 0;
     const effOzCapVal = Math.round(maxOzPopVal * (1 + ozTolPctVal / 100));
+    const popChangedWarn = Boolean(plan && activePop > 0 && Math.abs((plan.totalPop || 0) - activePop) > Math.max(100, activePop * 0.01));
+    const mergeModeOn = st.tool === 'mergeZone' || Boolean(st.zoneMergeFrom);
 
     host.innerHTML = `
       ${elevInfo.ok ? `<div class="card">
@@ -1041,20 +1048,30 @@
         </div>
       </div>
       ${plan ? `<div class="card">
+        ${popChangedWarn ? `<div class="callout warn" style="margin-bottom:6px;font-size:11px">⚠ ${isHi
+          ? `टैब ③ की आबादी बदल गई है (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — अपडेट हेतु "ज़ोनिंग चलाएँ" दबाएँ।`
+          : `Population in Tab ③ changed (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — click "Run Zoning" to refresh.`}</div>` : ''}
         <div class="kpi-grid">
-          <div class="kpi hi"><div class="kpi-l">Zones / DMAs</div><div class="kpi-v">${plan.zoneCount} OZ / ${plan.dmaCount} DMA</div></div>
+          <div class="kpi hi"><div class="kpi-l">Zones / DMAs</div><div class="kpi-v">${plan.zones.length} OZ / ${plan.dmaCount} DMA</div></div>
           <div class="kpi"><div class="kpi-l">${isHi ? 'कुल आबादी' : 'Total Pop'}</div><div class="kpi-v">${(plan.totalPop || 0).toLocaleString()}</div><div class="kpi-s">${plan.totalDemandMld || activeMld.toFixed(1)} MLD</div></div>
           <div class="kpi ${plan.barrierBlocked && plan.barrierBlocked.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'बैरियर / गैप' : 'Barrier / Gaps'}</div><div class="kpi-v">${(plan.barrierBlocked || []).length} / ${plan.nearGaps.length}</div></div>
         </div>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OZ</th><th>Pop</th><th>MLD</th><th>OHT</th><th>CWR</th><th>TW</th><th>DMAs</th></tr></thead><tbody>${zRows}</tbody></table></div>
         ${plan.zones.length >= 2 ? `<div class="field-row" style="margin-top:6px;flex-wrap:wrap;gap:5px;align-items:center">
+          <button id="t4MergeClickMode" class="${mergeModeOn ? 'btn-primary active' : 'btn-sm'}" style="width:100%" title="${isHi ? 'नक्शे पर किसी ज़ोन पर क्लिक करें (एनिमेटेड लाइन दिखेगी), फिर दूसरे ज़ोन पर क्लिक कर दोनों को मर्ज करें' : 'Click any zone on map to show an animated thread, then click a second zone to merge them'}">🔗 ${st.zoneMergeFrom
+            ? (isHi ? `${esc(st.zoneMergeFrom)} चुना — दूसरे ज़ोन पर क्लिक करें (रद्द ✕)` : `${esc(st.zoneMergeFrom)} picked — click target zone (Cancel ✕)`)
+            : mergeModeOn
+              ? (isHi ? 'ज़ोन मर्ज चालू — नक्शे पर 1st ज़ोन क्लिक करें (बंद ✕)' : 'Zone Merge ON — click 1st zone on map (Stop ✕)')
+              : (isHi ? 'नक्शे पर क्लिक कर 2 ज़ोन मर्ज करें' : 'Click 2 Zones on Map to Merge')}</button>
+        </div>
+        <div class="field-row" style="margin-top:5px;flex-wrap:wrap;gap:5px;align-items:center">
           <span style="font-size:11px;color:var(--text-dim)">🔗 ${isHi ? 'ज़ोन मर्ज:' : 'Merge:'}</span>
           <select id="t4MergeFrom" class="btn-tiny" style="padding:3px 6px">${plan.zones.map((z, i) => `<option value="${esc(z.zoneId)}"${i === 1 ? ' selected' : ''}>${esc(z.zoneId)}</option>`).join('')}</select>
           <span style="font-size:11px">→</span>
           <select id="t4MergeTo" class="btn-tiny" style="padding:3px 6px">${plan.zones.map((z, i) => `<option value="${esc(z.zoneId)}"${i === 0 ? ' selected' : ''}>${esc(z.zoneId)}</option>`).join('')}</select>
           <button id="t4MergeBtn" class="btn-tiny">🔗 ${isHi ? 'मर्ज करें' : 'Merge'}</button>
         </div>` : ''}
-        <div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">✂️ ${isHi ? 'टिप: लैसो टूल से किसी भी गली को चुनकर दूसरे ज़ोन में भेजने पर सीमा तुरंत अपडेट होगी।' : 'Tip: Lasso any street on map to reassign it to another zone with instant boundary rebuild.'}</div>
+        <div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">🔗 ${isHi ? 'टिप: ज़ोन व्यू में किसी ज़ोन पर क्लिक करने पर एनिमेटेड लाइन दिखेगी → दूसरे ज़ोन पर क्लिक करते ही दोनों मर्ज हो जाएँगे (Undo: Ctrl+Z) • लैसो से गली भी शिफ्ट करें।' : 'Tip: Click any zone in Zones view to pull an animated merge thread → click a 2nd zone to merge (Undo: Ctrl+Z) • Lasso any street to reassign.'}</div>
         <div class="field-row" style="margin-top:6px;flex-wrap:wrap">
           ${plan.suggestedOhts.length ? `<button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT लगाएँ` : `Place ${plan.suggestedOhts.length} Proposed OHTs`}</button>` : ''}
           <button id="t4PlaceTws" class="btn-sm" title="${isHi ? 'हर ज़ोन में 1 TW ESR कैंपस के अंदर व बाकी नए TW निर्धारित दूरी (डिफ़ॉल्ट 200m) पर राइज़िंग मेन सहित लगाएँ' : 'Place TW #1 inside each ESR campus & remaining new TWs at configured spacing (default 200m) with road-routed Rising Mains'}">⛽ ${isHi ? `नए TW व राइज़िंग मेन लगाएँ (1 कैंपस + ${cr.twSpacingM ?? 200}m)` : `Place New TWs & Rising Mains (1 Campus + ${cr.twSpacingM ?? 200}m)`}</button>
@@ -1117,25 +1134,28 @@
     const twd = host.querySelector('#t4TwDist'); if (twd) twd.addEventListener('change', (e) => { cr.twSpacingM = Math.max(30, Number(e.target.value) || 200); renderTabZoning(host, ctxApi); });
     const gp = host.querySelector('#t4GapM'); if (gp) gp.addEventListener('change', (e) => { cr.gapWarnM = Number(e.target.value); });
     host.querySelector('#t4DrawBarrier').addEventListener('click', () => {
+      if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true);
       st.tool = st.tool === 'barrier' ? 'select' : 'barrier';
-      st.pendingPts = []; st.pendingFrom = null;
+      st.pendingPts = []; st.pendingFrom = null; st.zoneMergeFrom = null;
       if (root.WL.Canvas) root.WL.Canvas.render();
       renderTabZoning(host, ctxApi);
-      if (st.tool === 'barrier') root.WL.UI.toast(isHi ? '🚧 नक्शे पर क्लिक कर बैरियर लाइन खींचें (समाप्त: Right-click / Double-click)' : '🚧 Click points on map to draw Barrier Line (Right-click / Double-click to finish)');
+      if (st.tool === 'barrier') root.WL.UI.toast(isHi ? '🚧 नक्शे पर क्लिक कर बैरियर लाइन खींचें (पिछला बिंदु: Ctrl+Z • समाप्त: Right-click / Double-click)' : '🚧 Click points on map to draw Barrier Line (Undo point: Ctrl+Z • Right-click / Double-click to finish)');
     });
     host.querySelector('#t4DrawCrossing').addEventListener('click', () => {
+      if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true);
       st.tool = st.tool === 'crossing' ? 'select' : 'crossing';
-      st.pendingPts = []; st.pendingFrom = null;
+      st.pendingPts = []; st.pendingFrom = null; st.zoneMergeFrom = null;
       if (root.WL.Canvas) root.WL.Canvas.render();
       renderTabZoning(host, ctxApi);
-      if (st.tool === 'crossing') root.WL.UI.toast(isHi ? '🌉 बैरियर के आर-पार 2 बिंदुओं पर क्रॉसिंग गेट खींचें' : '🌉 Click 2 points across a barrier to add a Crossing Gate');
+      if (st.tool === 'crossing') root.WL.UI.toast(isHi ? '🌉 बैरियर के आर-पार 2 बिंदुओं पर क्रॉसिंग गेट खींचें (पिछला बिंदु: Ctrl+Z)' : '🌉 Click 2 points across a barrier to add a Crossing Gate (Undo point: Ctrl+Z)');
     });
     host.querySelector('#t4DrawZoneLoop').addEventListener('click', () => {
+      if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true);
       st.tool = st.tool === 'zonePoly' ? 'select' : 'zonePoly';
-      st.pendingPts = []; st.pendingFrom = null;
+      st.pendingPts = []; st.pendingFrom = null; st.zoneMergeFrom = null;
       if (root.WL.Canvas) root.WL.Canvas.render();
       renderTabZoning(host, ctxApi);
-      if (st.tool === 'zonePoly') root.WL.UI.toast(isHi ? '📐 नक्शे पर क्लिक कर मैनुअल ज़ोन लूप खींचें (समाप्त: Double-click)' : '📐 Click points on map to draw manual Zone Loop (Double-click to finish)');
+      if (st.tool === 'zonePoly') root.WL.UI.toast(isHi ? '📐 नक्शे पर क्लिक कर मैनुअल ज़ोन लूप खींचें (पिछला बिंदु: Ctrl+Z • समाप्त: Double-click)' : '📐 Click points on map to draw manual Zone Loop (Undo point: Ctrl+Z • Double-click to finish)');
     });
     const clrBar = host.querySelector('#t4ClearBarriers');
     if (clrBar) clrBar.addEventListener('click', () => {
@@ -1180,6 +1200,8 @@
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
         const hadSuggested = (st.network.nodes || []).some((n) => n.isSuggested);
         const hadAutoValves = (st.network.links || []).some((l) => l._autoOzValve);
+        st.zoneMergeFrom = null;
+        if (st.tool === 'mergeZone') st.tool = 'select';
         st.zoning = res;
         root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
         if (hadSuggested || hadAutoValves) {
@@ -1209,6 +1231,29 @@
       root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-zoning.dxf`, 'application/dxf');
       root.WL.State.registerOutput({ id: 'zoning_dxf', kind: 'DXF', title: 'Zoning Drawing (DXF)', detail: `${st.zoning ? st.zoning.zoneCount : 1} OZ` });
     });
+    const mrgClickBtn = host.querySelector('#t4MergeClickMode');
+    if (mrgClickBtn && plan) {
+      mrgClickBtn.addEventListener('click', () => {
+        if (st.tool === 'mergeZone' || st.zoneMergeFrom) {
+          st.zoneMergeFrom = null;
+          st.tool = 'select';
+          if (root.WL.Canvas && root.WL.Canvas.cancelZoneMerge) root.WL.Canvas.cancelZoneMerge({ exitTool: true, refreshTab: false });
+          else if (root.WL.Canvas) root.WL.Canvas.render();
+          renderTabZoning(host, ctxApi);
+          root.WL.UI.toast(isHi ? 'ज़ोन मर्ज मोड बंद किया गया' : 'Zone merge mode turned off');
+        } else {
+          if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true);
+          st.zoneMergeFrom = null;
+          st.pendingPts = []; st.pendingFrom = null;
+          st.tool = 'mergeZone';
+          ctxApi.setViewMode('zones');
+          renderTabZoning(host, ctxApi);
+          root.WL.UI.toast(isHi
+            ? '🔗 ज़ोन मर्ज मोड चालू: पहले ज़ोन पर क्लिक करें → एनिमेटेड लाइन दिखेगी → दूसरे ज़ोन पर क्लिक कर मर्ज करें!'
+            : '🔗 Zone Merge ON: click 1st zone → pull animated thread → click 2nd zone to merge!');
+        }
+      });
+    }
     const mrgBtn = host.querySelector('#t4MergeBtn');
     if (mrgBtn && plan) {
       mrgBtn.addEventListener('click', () => {
@@ -1218,8 +1263,16 @@
           root.WL.UI.toast(isHi ? 'कृपया दो अलग-अलग ज़ोन चुनें' : 'Please select two different zones');
           return;
         }
+        if (root.WL.Canvas && root.WL.Canvas.executeZoneMerge) {
+          root.WL.Canvas.executeZoneMerge(fromZ, toZ);
+          return;
+        }
         root.WL.UI.withBusy(isHi ? `${fromZ} को ${toZ} में मर्ज किया जा रहा है…` : `Merging ${fromZ} into ${toZ}…`, () => {
-          root.WL.State.snapshotNetwork();
+          root.WL.State.snapshotNetwork({
+            isMultiClick: true, kind: 'zone_merge',
+            labelHi: `ज़ोन मर्ज (${fromZ} → ${toZ})`,
+            labelEn: `Zone Merge (${fromZ} → ${toZ})`
+          });
           const res = root.WL.WaterZoning.mergeZones(st.network, plan, fromZ, toZ, Object.assign({}, cr, {
             lpcd: pop.lpcd || cr.lpcd,
             pattern24: st.sim.pattern

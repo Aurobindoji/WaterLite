@@ -211,6 +211,8 @@
     S().viewMode = mode;
     if (mode !== 'zones') {
       S().hoveredZone = null;
+      S().zoneMergeFrom = null;
+      if (S().tool === 'mergeZone') S().tool = 'select';
       const tip = document.getElementById('zoneHoverTooltip');
       if (tip) tip.classList.add('hidden');
     }
@@ -360,10 +362,95 @@
     root.WL.UI.toast('Re-ran design with your FlexTable edits!');
   }
 
+  function performUndo(opts) {
+    const st = S();
+    const isHi = st.lang !== 'en';
+    const wlMod = typeof document !== 'undefined' && document.getElementById('wlModal');
+    if (wlMod && !wlMod.classList.contains('hidden')) return false;
+    if (st.georefAlign && st.georefAlign.active && root.WL.Canvas && root.WL.Canvas.undoGeorefPin) {
+      return root.WL.Canvas.undoGeorefPin();
+    }
+    // 1. In-progress multi-click operation -> remove ONLY the previous clicked point/segment!
+    if (root.WL.Canvas && root.WL.Canvas.undoPendingStep && root.WL.Canvas.undoPendingStep()) {
+      return true;
+    }
+    // 2. Completed multi-click operation -> show warning confirmation BEFORE undoing the entire action!
+    const meta = root.WL.State.peekUndoMeta ? root.WL.State.peekUndoMeta() : null;
+    const execUndo = () => {
+      if (root.WL.State.undo()) {
+        st._lastRepairUndoNote = '';
+        const skipSolve = (opts && opts.skipSolve !== undefined)
+          ? opts.skipSolve
+          : (st.viewMode === 'layout' || !st.results);
+        fullRefresh(false, { skipSolve });
+        const lbl = meta ? (isHi ? (meta.labelHi || meta.labelEn) : (meta.labelEn || meta.labelHi)) : '';
+        root.WL.UI.toast(lbl
+          ? (isHi ? `↩ पूरा कार्य हटाया गया: ${lbl}` : `↩ Undid entire action: ${lbl}`)
+          : (isHi ? '↩ पिछला बदलाव वापस लिया गया (Undone)' : '↩ Last change undone'));
+        return true;
+      }
+      return false;
+    };
+    if (meta && meta.isMultiClick && !(opts && opts.skipConfirm) && root.WL.UI && root.WL.UI.openModal) {
+      const esc = root.WL.Spatial.escHtml;
+      const lbl = isHi
+        ? (meta.labelHi || meta.labelEn || 'मल्टी-क्लिक कार्य')
+        : (meta.labelEn || meta.labelHi || 'Multi-Click Action');
+      root.WL.UI.openModal(
+        isHi ? '⚠️ पूरा मल्टी-क्लिक कार्य हटाएँ?' : '⚠️ Undo Entire Multi-Click Action?',
+        `<div style="font-size:13px;line-height:1.55">
+          <p style="margin:0 0 8px">${isHi
+            ? `आपने <b>${esc(lbl)}</b> पूरा कर लिया है।`
+            : `You have completed <b>${esc(lbl)}</b>.`}</p>
+          <p style="margin:0;color:var(--warn-txt,#d97706);font-weight:600">${isHi
+            ? 'Ctrl+Z जारी रखने पर यह पूरा कार्य एक साथ हट जाएगा। क्या आप वाकई पूरा कार्य हटाना चाहते हैं?'
+            : 'Continuing Ctrl+Z will remove this entire completed action at once. Do you want to undo it?'}</p>
+        </div>`,
+        [
+          { label: isHi ? 'रुकें (रद्द करें)' : 'Cancel (Keep)', cls: 'btn', onClick: root.WL.UI.closeModal },
+          {
+            label: isHi ? '↩ हाँ, पूरा कार्य हटाएँ' : '↩ Yes, Undo Entire Action',
+            cls: 'btn-danger',
+            onClick: () => {
+              root.WL.UI.closeModal();
+              execUndo();
+            }
+          }
+        ],
+        { warnGlow: true }
+      );
+      return true;
+    }
+    return execUndo();
+  }
+
+  function performRedo(opts) {
+    const st = S();
+    const isHi = st.lang !== 'en';
+    const wlMod = typeof document !== 'undefined' && document.getElementById('wlModal');
+    if (wlMod && !wlMod.classList.contains('hidden')) return false;
+    if (st.georefAlign && st.georefAlign.active && root.WL.Canvas && root.WL.Canvas.redoGeorefPin) {
+      return root.WL.Canvas.redoGeorefPin();
+    }
+    if (root.WL.Canvas && root.WL.Canvas.redoPendingStep && root.WL.Canvas.redoPendingStep()) {
+      return true;
+    }
+    if (root.WL.State.redo()) {
+      const skipSolve = (opts && opts.skipSolve !== undefined)
+        ? opts.skipSolve
+        : (st.viewMode === 'layout' || !st.results);
+      fullRefresh(false, { skipSolve });
+      root.WL.UI.toast(isHi ? '↪ बदलाव पुनः लागू किया गया (Redone)' : '↪ Change redone');
+      return true;
+    }
+    return false;
+  }
+
   const ctxApi = {
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
     quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
     newEmptyProject, downloadDpr, rerunDesignFromEdits,
+    performUndo, performRedo,
     openDrawer: (t) => root.WL.Drawer.open(t)
   };
 
@@ -392,8 +479,8 @@
       exportKml: () => root.WL.Modals.openKmlExportModal(),
       exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern), `${root.WL.UI.safeSlug(S().projectName)}.inp`),
       exportDpr: downloadDpr,
-      undo: () => { if (root.WL.State.undo()) fullRefresh(false); },
-      redo: () => { if (root.WL.State.redo()) fullRefresh(false); },
+      undo: () => performUndo(),
+      redo: () => performRedo(),
       autoJoin: () => { root.WL.State.snapshotNetwork(); const r = root.WL.Layout.autoJoinPipes(S().network, { maxDistM: 50 }); root.WL.UI.toast(`Auto-Join (50m): +${r.joins.length} pipes`); fullRefresh(false); },
       autoRepair: () => { root.WL.State.snapshotNetwork(); const r = root.WL.Layout.autoRepair(S().network, 5); root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`); fullRefresh(false); },
       renumber: () => { root.WL.State.snapshotNetwork(); root.WL.Layout.autoRenumberFromSources(S().network, S().module === 'sewer'); fullRefresh(false); },
@@ -411,14 +498,14 @@
       openVisionPack: () => root.WL.Modals.openVisionPackModal(),
       openUpdate: () => root.WL.Modals.openUpdateModal(),
       toggleLang: () => { S().lang = S().lang === 'hi' ? 'en' : 'hi'; root.WL.State.savePrefs(); applyI18n(); renderActiveTab(); },
-      toolRoad: () => { S().activeTab = 'network'; S().tool = 'road'; renderStepTabs(); renderActiveTab(); },
-      toolSpot: () => { S().activeTab = 'network'; S().tool = 'spot'; renderStepTabs(); renderActiveTab(); },
-      toolWard: () => { S().activeTab = 'network'; S().tool = 'ward'; renderStepTabs(); renderActiveTab(); },
-      toolSource: () => { S().activeTab = 'network'; S().tool = 'source'; renderStepTabs(); renderActiveTab(); },
-      toolBarrier: () => { S().activeTab = 'network'; S().tool = 'barrier'; renderStepTabs(); renderActiveTab(); },
-      toolCrossing: () => { S().activeTab = 'network'; S().tool = 'crossing'; renderStepTabs(); renderActiveTab(); },
-      toolZonePoly: () => { S().activeTab = 'network'; S().tool = 'zonePoly'; renderStepTabs(); renderActiveTab(); },
-      toolLasso: () => { S().activeTab = 'network'; S().tool = 'lasso'; renderStepTabs(); renderActiveTab(); }
+      toolRoad: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'road'; renderStepTabs(); renderActiveTab(); },
+      toolSpot: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'spot'; renderStepTabs(); renderActiveTab(); },
+      toolWard: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'ward'; renderStepTabs(); renderActiveTab(); },
+      toolSource: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'source'; renderStepTabs(); renderActiveTab(); },
+      toolBarrier: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'barrier'; renderStepTabs(); renderActiveTab(); },
+      toolCrossing: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'crossing'; renderStepTabs(); renderActiveTab(); },
+      toolZonePoly: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'zonePoly'; renderStepTabs(); renderActiveTab(); },
+      toolLasso: () => { if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true); S().activeTab = 'network'; S().tool = 'lasso'; renderStepTabs(); renderActiveTab(); }
     };
 
     bar.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
@@ -735,18 +822,10 @@
       if (actTag && ['INPUT', 'TEXTAREA', 'SELECT'].includes(actTag)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (S().georefAlign && S().georefAlign.active && root.WL.Canvas.undoGeorefPin) {
-          root.WL.Canvas.undoGeorefPin();
-        } else if (root.WL.State.undo()) {
-          fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
-        }
+        performUndo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
-        if (S().georefAlign && S().georefAlign.active && root.WL.Canvas.redoGeorefPin) {
-          root.WL.Canvas.redoGeorefPin();
-        } else if (root.WL.State.redo()) {
-          fullRefresh(false, { skipSolve: S().viewMode === 'layout' || !S().results });
-        }
+        performRedo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         const nm = root.WL.State.saveCurrentProject();
@@ -776,12 +855,24 @@
         // Never leak Escape to main canvas if DXF/PDF Studio modal is open
         const dxfMod = document.getElementById('dxfModal');
         if (dxfMod && !dxfMod.classList.contains('hidden')) return;
+        const wlMod = document.getElementById('wlModal');
+        if (wlMod && !wlMod.classList.contains('hidden')) {
+          root.WL.UI.closeModal();
+          return;
+        }
         const st = S();
         if (st.georefAlign && st.georefAlign.active) {
           // Only cancel active Georef tool (pending pin / pinMode) — preserve ALL Move/Rotate/Stretch/Pin edits!
           if (root.WL.Canvas.cancelGeorefTool) root.WL.Canvas.cancelGeorefTool();
-        } else if (st.pendingFrom || (st.pendingPts && st.pendingPts.length)) {
-          st.pendingPts = []; st.pendingFrom = null;
+        } else if (st.zoneMergeFrom) {
+          if (root.WL.Canvas.cancelZoneMerge) root.WL.Canvas.cancelZoneMerge();
+          else { st.zoneMergeFrom = null; root.WL.Canvas.render(); }
+          root.WL.UI.toast(st.lang === 'hi' ? 'ज़ोन मर्ज रद्द किया गया' : 'Zone merge cancelled');
+        } else if (st.pendingFrom) {
+          if (root.WL.Canvas && root.WL.Canvas.finishPendingShape) root.WL.Canvas.finishPendingShape();
+          else { st.pendingFrom = null; root.WL.Canvas.render(); }
+        } else if (st.pendingPts && st.pendingPts.length) {
+          st.pendingPts = [];
           root.WL.Canvas.render();
         } else if ((st.multiSelected && st.multiSelected.size) || st.lassoSelectionPoly) {
           root.WL.Canvas.clearMultiSelection();
@@ -790,7 +881,7 @@
         } else {
           st.tool = 'select';
           root.WL.Canvas.render();
-          if (st.activeTab === 'network') renderActiveTab();
+          if (st.activeTab === 'network' || st.activeTab === 'zoning') renderActiveTab();
         }
       }
     });

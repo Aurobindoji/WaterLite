@@ -54,6 +54,40 @@
     return [];
   }
 
+  function getZoneAnchorPoint(z) {
+    if (!z) return null;
+    if (z.labelPt && Number.isFinite(z.labelPt.x) && Number.isFinite(z.labelPt.y)) {
+      return { x: z.labelPt.x, y: z.labelPt.y };
+    }
+    const rings = getRings(z);
+    if (rings.length && rings[0].length) {
+      let sx = 0, sy = 0;
+      for (let i = 0; i < rings[0].length; i++) { sx += rings[0][i].x; sy += rings[0][i].y; }
+      return { x: sx / rings[0].length, y: sy / rings[0].length };
+    }
+    return null;
+  }
+
+  function getZoneBadgeText(z, kind) {
+    return kind === 'water'
+      ? `${z.zoneId} • ${z.ohtKl} KL (${(z.dmas || []).length} DMA)`
+      : `${z.zoneId} • ${z.outfallType} (${z.maxDepthM}m)`;
+  }
+
+  function getSourceScreenPts(st, worldToScreen) {
+    return ((st.network && st.network.nodes) || [])
+      .filter((n) => n.type !== 'junction')
+      .map((n) => worldToScreen(n.x, n.y));
+  }
+
+  function computeBadgePos(z, worldToScreen, srcScreenPts) {
+    const anchor = getZoneAnchorPoint(z);
+    if (!anchor) return null;
+    const p = worldToScreen(anchor.x, anchor.y);
+    const nearSrc = srcScreenPts.some((sp) => Math.abs(sp.x - p.x) < 75 && Math.abs(sp.y - p.y) < 26);
+    return { x: p.x, y: nearSrc ? p.y - 26 : p.y };
+  }
+
   /**
    * Draw OZ & DMA (or Sewer Sub-zone) non-overlapping multi-ring boundary polygons, labels & clean valve LOD ⊗
    */
@@ -67,6 +101,7 @@
 
     const hovered = st.hoveredZone;
     const isDark = st.theme === 'dark';
+    const mergeFromId = (isZonesView && model.kind === 'water' && st.zoneMergeFrom) ? st.zoneMergeFrom : null;
 
     // 1. Operational Zone (or Sewer Sub-zone) non-overlapping boundary rings
     for (let i = 0; i < model.zones.length; i++) {
@@ -74,6 +109,8 @@
       const rings = getRings(z);
       if (!rings.length) continue;
       const isHov = hovered && hovered.zoneId === z.zoneId;
+      const isMergeSrc = Boolean(mergeFromId && mergeFromId === z.zoneId);
+      const isMergeDst = Boolean(mergeFromId && isHov && mergeFromId !== z.zoneId);
 
       c.save();
       c.beginPath();
@@ -87,12 +124,14 @@
         c.closePath();
       }
 
-      const fillAlpha = isZonesView ? (isHov ? 0.18 : 0.08) : (isHov ? 0.09 : 0.025);
+      const fillAlpha = isZonesView
+        ? (isMergeSrc ? 0.24 : isMergeDst ? 0.22 : (isHov ? 0.18 : 0.08))
+        : (isHov ? 0.09 : 0.025);
       c.fillStyle = hexToRgba(z.color, fillAlpha);
       c.fill('evenodd');
 
-      c.strokeStyle = z.color || '#0284c7';
-      c.lineWidth = isZonesView ? (isHov ? 4.0 : 2.8) : 1.5;
+      c.strokeStyle = isMergeSrc ? '#facc15' : isMergeDst ? '#22d3ee' : (z.color || '#0284c7');
+      c.lineWidth = isZonesView ? (isMergeSrc || isMergeDst ? 4.4 : (isHov ? 4.0 : 2.8)) : 1.5;
       c.lineJoin = 'round';
       if (!isZonesView) c.setLineDash([8, 6]);
       c.stroke();
@@ -188,35 +227,37 @@
 
     // 4. Crisp Floating OZ / Sewer Zone Name + Capacity Badges at Centroids (auto-offset above any nearby OHT icon!)
     if (isZonesView) {
-      const srcScreenPts = ((st.network && st.network.nodes) || [])
-        .filter((n) => n.type !== 'junction')
-        .map((n) => worldToScreen(n.x, n.y));
+      const srcScreenPts = getSourceScreenPts(st, worldToScreen);
       for (let i = 0; i < model.zones.length; i++) {
         const z = model.zones[i];
-        if (!z.labelPt) continue;
-        const p = worldToScreen(z.labelPt.x, z.labelPt.y);
-        const nearSrc = srcScreenPts.some((sp) => Math.abs(sp.x - p.x) < 75 && Math.abs(sp.y - p.y) < 26);
-        const bx = p.x;
-        const by = nearSrc ? p.y - 26 : p.y;
+        const pos = computeBadgePos(z, worldToScreen, srcScreenPts);
+        if (!pos) continue;
+        const bx = pos.x;
+        const by = pos.y;
         const isHov = hovered && hovered.zoneId === z.zoneId;
-        const txt = model.kind === 'water'
-          ? `${z.zoneId} • ${z.ohtKl} KL (${z.dmas.length} DMA)`
-          : `${z.zoneId} • ${z.outfallType} (${z.maxDepthM}m)`;
+        const isMergeSrc = Boolean(mergeFromId && mergeFromId === z.zoneId);
+        const isMergeDst = Boolean(mergeFromId && isHov && mergeFromId !== z.zoneId);
+        const baseTxt = getZoneBadgeText(z, model.kind);
+        const txt = isMergeSrc ? `🔗 ${baseTxt}` : isMergeDst ? `⊕ ${baseTxt}` : baseTxt;
 
         c.save();
-        c.font = isHov ? 'bold 11.5px Segoe UI' : 'bold 10.5px Segoe UI';
+        c.font = (isHov || isMergeSrc || isMergeDst) ? 'bold 11.5px Segoe UI' : 'bold 10.5px Segoe UI';
         const tw = c.measureText(txt).width + 16;
-        const th = 20;
-        c.fillStyle = isHov ? z.color : (isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)');
-        c.strokeStyle = z.color;
-        c.lineWidth = isHov ? 2.2 : 1.5;
+        const th = 21;
+        c.fillStyle = isMergeSrc
+          ? '#eab308'
+          : isMergeDst
+            ? '#0891b2'
+            : (isHov ? z.color : (isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.94)'));
+        c.strokeStyle = isMergeSrc ? '#ffffff' : isMergeDst ? '#67e8f9' : z.color;
+        c.lineWidth = (isMergeSrc || isMergeDst) ? 2.5 : (isHov ? 2.2 : 1.5);
         c.beginPath();
         if (c.roundRect) c.roundRect(bx - tw / 2, by - th / 2, tw, th, 6);
         else c.rect(bx - tw / 2, by - th / 2, tw, th);
         c.fill();
         c.stroke();
 
-        c.fillStyle = isHov ? '#ffffff' : (isDark ? '#f8fafc' : z.color);
+        c.fillStyle = isMergeSrc ? '#0f172a' : ((isHov || isMergeDst) ? '#ffffff' : (isDark ? '#f8fafc' : z.color));
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.fillText(txt, bx, by + 0.5);
@@ -276,6 +317,71 @@
       }
     }
 
+    return null;
+  }
+
+  /**
+   * Hit-test screen coordinates (sx, sy) against floating Zone Badges (works even when offset above an OHT!)
+   */
+  function hitTestZoneBadge(sx, sy, worldToScreen, st) {
+    const model = getActiveZoningModel(st);
+    if (!model || st.viewMode !== 'zones' || typeof worldToScreen !== 'function') return null;
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return null;
+    const srcScreenPts = getSourceScreenPts(st, worldToScreen);
+    for (let i = model.zones.length - 1; i >= 0; i--) {
+      const z = model.zones[i];
+      const pos = computeBadgePos(z, worldToScreen, srcScreenPts);
+      if (!pos) continue;
+      const txt = getZoneBadgeText(z, model.kind);
+      const halfW = Math.max(48, (txt.length * 6.6 + 22) * 0.5);
+      const halfH = 14;
+      if (Math.abs(sx - pos.x) <= halfW && Math.abs(sy - pos.y) <= halfH) {
+        return {
+          kind: model.kind === 'sewer' ? 'sewer_zone' : 'water_zone',
+          zone: z,
+          dma: null,
+          zoneId: z.zoneId,
+          dmaId: null,
+          fromBadge: true
+        };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Hit-test a Zone specifically for click-to-merge (checks floating Zone Badges first, then OZ/DMA polygons; skips valves!)
+   */
+  function hitTestZoneTarget(wx, wy, sx, sy, worldToScreen, st) {
+    const model = getActiveZoningModel(st);
+    if (!model || st.viewMode !== 'zones') return null;
+    const badgeHit = hitTestZoneBadge(sx, sy, worldToScreen, st);
+    if (badgeHit) return badgeHit;
+    const hitAnyRing = (obj) => {
+      const rs = getRings(obj);
+      let inside = false;
+      for (let r = 0; r < rs.length; r++) {
+        if (rs[r].length >= 3 && Sp().pointInPolygon(wx, wy, rs[r])) inside = !inside;
+      }
+      return inside;
+    };
+    for (let i = 0; i < model.zones.length; i++) {
+      const z = model.zones[i];
+      if (hitAnyRing(z)) {
+        return { kind: model.kind === 'sewer' ? 'sewer_zone' : 'water_zone', zone: z, dma: null, zoneId: z.zoneId, dmaId: null, fromBadge: false };
+      }
+    }
+    if (model.kind === 'water') {
+      for (let i = 0; i < model.zones.length; i++) {
+        const z = model.zones[i];
+        const dmas = z.dmas || [];
+        for (let d = 0; d < dmas.length; d++) {
+          if (hitAnyRing(dmas[d])) {
+            return { kind: 'water_zone', zone: z, dma: dmas[d], zoneId: z.zoneId, dmaId: dmas[d].dmaId, fromBadge: false };
+          }
+        }
+      }
+    }
     return null;
   }
 
@@ -341,8 +447,11 @@
 
   return {
     getActiveZoningModel,
+    getZoneAnchorPoint,
     drawZoneBoundaries,
     hitTestZoneHover,
+    hitTestZoneBadge,
+    hitTestZoneTarget,
     buildTooltipHtml
   };
 });
