@@ -1413,6 +1413,7 @@ fn is_allowed_vision_url(raw: &str) -> bool {
     }
 }
 
+#[derive(Clone, Copy)]
 struct VisionAssetSpec {
     name: &'static str,
     rel_path: &'static str,
@@ -1425,7 +1426,9 @@ struct VisionAssetSpec {
     is_llama_zip: bool,
 }
 
-const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
+const DEFAULT_VISION_MODEL_ID: &str = "qwen3-4b";
+
+const VISION_BASE_ASSETS: &[VisionAssetSpec] = &[
     VisionAssetSpec {
         name: "PP-OCRv4 Server Detector (108 MB)",
         rel_path: "ch_PP-OCRv4_det_server_infer.onnx",
@@ -1459,29 +1462,108 @@ const VISION_PACK_MANIFEST: &[VisionAssetSpec] = &[
         expected_sha256: "370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c",
         is_llama_zip: true,
     },
-    VisionAssetSpec {
-        name: "Qwen2.5-VL-3B Vision Projector (806 MB)",
-        rel_path: "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
-        url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
-        min_dl_bytes: 400_000_000,
-        max_dl_bytes: 1_100_000_000,
-        min_installed_bytes: 400_000_000,
-        approx_bytes: 844_757_728,
-        expected_sha256: "980c9b2f78c04e6cff93d277ada09e768394f112d75db3b4e9dea8a69f9fb904",
-        is_llama_zip: false,
+];
+
+struct VisionModelTierSpec {
+    id: &'static str,
+    label: &'static str,
+    mmproj: VisionAssetSpec,
+    model: VisionAssetSpec,
+}
+
+const VISION_MODEL_TIERS: &[VisionModelTierSpec] = &[
+    VisionModelTierSpec {
+        id: "qwen3-4b",
+        label: "Qwen3-VL-4B-Instruct",
+        mmproj: VisionAssetSpec {
+            name: "Qwen3-VL-4B Vision Projector F16 (797 MB)",
+            rel_path: "mmproj-Qwen3VL-4B-Instruct-F16.gguf",
+            url: "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-4B-Instruct-F16.gguf",
+            min_dl_bytes: 500_000_000,
+            max_dl_bytes: 1_100_000_000,
+            min_installed_bytes: 500_000_000,
+            approx_bytes: 836_180_256,
+            expected_sha256: "256f3a43bd4205ffef48d6b92715e1e70b5b0e9aef06522584967513a9985331",
+            is_llama_zip: false,
+        },
+        model: VisionAssetSpec {
+            name: "Qwen3-VL-4B-Instruct Q4_K_M (2.33 GB)",
+            rel_path: "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+            url: "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+            min_dl_bytes: 1_500_000_000,
+            max_dl_bytes: 3_200_000_000,
+            min_installed_bytes: 1_500_000_000,
+            approx_bytes: 2_497_281_664,
+            expected_sha256: "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a",
+            is_llama_zip: false,
+        },
     },
-    VisionAssetSpec {
-        name: "Qwen2.5-VL-3B Instruct Q4_K_M (1.84 GB)",
-        rel_path: "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
-        url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
-        min_dl_bytes: 1_000_000_000,
-        max_dl_bytes: 2_600_000_000,
-        min_installed_bytes: 1_000_000_000,
-        approx_bytes: 1_929_901_056,
-        expected_sha256: "d02fe9b69ad8cadbbd228e387667af66612c44bed29ffc8eb1e7caf9ac486c12",
-        is_llama_zip: false,
+    VisionModelTierSpec {
+        id: "qwen3-8b",
+        label: "Qwen3-VL-8B-Instruct",
+        mmproj: VisionAssetSpec {
+            name: "Qwen3-VL-8B Vision Projector Q8_0 (717 MB)",
+            rel_path: "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+            url: "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+            min_dl_bytes: 500_000_000,
+            max_dl_bytes: 1_100_000_000,
+            min_installed_bytes: 500_000_000,
+            approx_bytes: 752_289_728,
+            expected_sha256: "c6ba85508d82f42590e6eb77d5340369ab6fecf107a5361d809523d8aa5f3bfd",
+            is_llama_zip: false,
+        },
+        model: VisionAssetSpec {
+            name: "Qwen3-VL-8B-Instruct Q4_K_M (4.68 GB)",
+            rel_path: "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+            url: "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/resolve/main/Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+            min_dl_bytes: 3_500_000_000,
+            max_dl_bytes: 6_200_000_000,
+            min_installed_bytes: 3_500_000_000,
+            approx_bytes: 5_027_784_800,
+            expected_sha256: "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2",
+            is_llama_zip: false,
+        },
+    },
+    VisionModelTierSpec {
+        id: "qwen25-3b",
+        label: "Qwen2.5-VL-3B-Instruct",
+        mmproj: VisionAssetSpec {
+            name: "Qwen2.5-VL-3B Vision Projector Q8_0 (806 MB)",
+            rel_path: "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
+            url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
+            min_dl_bytes: 400_000_000,
+            max_dl_bytes: 1_100_000_000,
+            min_installed_bytes: 400_000_000,
+            approx_bytes: 844_757_728,
+            expected_sha256: "980c9b2f78c04e6cff93d277ada09e768394f112d75db3b4e9dea8a69f9fb904",
+            is_llama_zip: false,
+        },
+        model: VisionAssetSpec {
+            name: "Qwen2.5-VL-3B-Instruct Q4_K_M (1.84 GB)",
+            rel_path: "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+            url: "https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+            min_dl_bytes: 1_000_000_000,
+            max_dl_bytes: 2_600_000_000,
+            min_installed_bytes: 1_000_000_000,
+            approx_bytes: 1_929_901_056,
+            expected_sha256: "d02fe9b69ad8cadbbd228e387667af66612c44bed29ffc8eb1e7caf9ac486c12",
+            is_llama_zip: false,
+        },
     },
 ];
+
+fn find_vision_tier(model_id: &str) -> Option<&'static VisionModelTierSpec> {
+    let clean = model_id.trim().to_ascii_lowercase();
+    VISION_MODEL_TIERS.iter().find(|t| t.id == clean)
+}
+
+fn manifest_for_model(model_id: &str) -> Result<(&'static VisionModelTierSpec, Vec<VisionAssetSpec>), String> {
+    let tier = find_vision_tier(model_id).ok_or_else(|| format!("Unknown Vision AI model tier: {model_id}"))?;
+    let mut list: Vec<VisionAssetSpec> = VISION_BASE_ASSETS.to_vec();
+    list.push(tier.mmproj);
+    list.push(tier.model);
+    Ok((tier, list))
+}
 
 #[derive(Serialize, Clone)]
 struct VisionPackProgress {
@@ -1494,6 +1576,18 @@ struct VisionPackProgress {
     overall_total: u64,
     percent: f64,
     stage: String,
+    model_id: String,
+}
+
+#[derive(Serialize, Clone)]
+struct VisionModelTierStatus {
+    id: String,
+    label: String,
+    installed: bool,
+    active: bool,
+    model_mb: f64,
+    total_pack_mb: f64,
+    missing_mb: f64,
 }
 
 #[derive(Serialize)]
@@ -1507,6 +1601,11 @@ struct VisionPackStatusResponse {
     total_bytes: u64,
     total_mb: f64,
     expected_mb: f64,
+    active_model: Option<String>,
+    active_model_label: Option<String>,
+    recommended_model: String,
+    installed_models: Vec<String>,
+    models: Vec<VisionModelTierStatus>,
     error: Option<String>,
 }
 
@@ -1546,13 +1645,77 @@ fn is_vision_asset_installed(root: &std::path::Path, spec: &VisionAssetSpec) -> 
     true
 }
 
+fn is_vision_tier_installed(root: &std::path::Path, tier: &VisionModelTierSpec) -> bool {
+    is_vision_asset_installed(root, &VISION_BASE_ASSETS[2])
+        && is_vision_asset_installed(root, &tier.mmproj)
+        && is_vision_asset_installed(root, &tier.model)
+}
+
+fn read_active_vision_model(root: &std::path::Path) -> Option<&'static VisionModelTierSpec> {
+    if let Ok(raw) = std::fs::read_to_string(root.join("active_model.txt")) {
+        if let Some(tier) = find_vision_tier(raw.trim()) {
+            if is_vision_tier_installed(root, tier) {
+                return Some(tier);
+            }
+        }
+    }
+    // Auto-select highest-capability installed model when active_model.txt is unset
+    for pref in ["qwen3-8b", "qwen3-4b", "qwen25-3b"] {
+        if let Some(tier) = find_vision_tier(pref) {
+            if is_vision_tier_installed(root, tier) {
+                return Some(tier);
+            }
+        }
+    }
+    None
+}
+
+fn write_active_vision_model(root: &std::path::Path, model_id: &str) -> Result<(), String> {
+    let tier = find_vision_tier(model_id).ok_or_else(|| format!("Invalid Vision AI model id: {model_id}"))?;
+    std::fs::create_dir_all(root).map_err(|e| format!("Cannot create Vision Pack directory: {e}"))?;
+    std::fs::write(root.join("active_model.txt"), tier.id.as_bytes())
+        .map_err(|e| format!("Failed saving active Vision AI model selection: {e}"))
+}
+
 fn inspect_vision_pack_local() -> VisionPackStatusResponse {
     let root = vision_pack_root();
-    let has_ok = |idx: usize| -> bool { is_vision_asset_installed(&root, &VISION_PACK_MANIFEST[idx]) };
-    let ocr_server_ready = has_ok(0) && has_ok(1);
-    let vlm_ready = has_ok(2) && has_ok(3) && has_ok(4);
+    let ocr_server_ready = is_vision_asset_installed(&root, &VISION_BASE_ASSETS[0])
+        && is_vision_asset_installed(&root, &VISION_BASE_ASSETS[1]);
+    let active_tier = read_active_vision_model(&root);
+    let base_bytes: u64 = VISION_BASE_ASSETS.iter().map(|s| s.approx_bytes).sum();
+    let base_missing: u64 = VISION_BASE_ASSETS
+        .iter()
+        .filter(|s| !is_vision_asset_installed(&root, s))
+        .map(|s| s.approx_bytes)
+        .sum();
+
+    let mut installed_models: Vec<String> = Vec::new();
+    let mut models: Vec<VisionModelTierStatus> = Vec::new();
+    for tier in VISION_MODEL_TIERS {
+        let inst = is_vision_tier_installed(&root, tier);
+        if inst {
+            installed_models.push(tier.id.to_string());
+        }
+        let m_bytes = tier.mmproj.approx_bytes + tier.model.approx_bytes;
+        let m_missing = (if is_vision_asset_installed(&root, &tier.mmproj) { 0 } else { tier.mmproj.approx_bytes })
+            + (if is_vision_asset_installed(&root, &tier.model) { 0 } else { tier.model.approx_bytes });
+        let tot_missing = base_missing + m_missing;
+        models.push(VisionModelTierStatus {
+            id: tier.id.to_string(),
+            label: tier.label.to_string(),
+            installed: inst,
+            active: active_tier.map(|a| a.id == tier.id).unwrap_or(false),
+            model_mb: ((m_bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0,
+            total_pack_mb: (((base_bytes + m_bytes) as f64 / 1_048_576.0) * 10.0).round() / 10.0,
+            missing_mb: ((tot_missing as f64 / 1_048_576.0) * 10.0).round() / 10.0,
+        });
+    }
+
+    let vlm_ready = active_tier.is_some();
     let total_bytes = dir_size_bytes(&root);
-    let expected_bytes: u64 = VISION_PACK_MANIFEST.iter().map(|s| s.approx_bytes).sum();
+    let default_tier = find_vision_tier(DEFAULT_VISION_MODEL_ID).unwrap_or(&VISION_MODEL_TIERS[0]);
+    let expected_bytes = base_bytes + default_tier.mmproj.approx_bytes + default_tier.model.approx_bytes;
+
     VisionPackStatusResponse {
         ok: true,
         dir: root.to_string_lossy().to_string(),
@@ -1563,6 +1726,11 @@ fn inspect_vision_pack_local() -> VisionPackStatusResponse {
         total_bytes,
         total_mb: ((total_bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0,
         expected_mb: ((expected_bytes as f64 / 1_048_576.0) * 10.0).round() / 10.0,
+        active_model: active_tier.map(|t| t.id.to_string()),
+        active_model_label: active_tier.map(|t| t.label.to_string()),
+        recommended_model: DEFAULT_VISION_MODEL_ID.to_string(),
+        installed_models,
+        models,
         error: None,
     }
 }
@@ -1581,8 +1749,115 @@ async fn check_vision_pack_status() -> VisionPackStatusResponse {
             total_bytes: 0,
             total_mb: 0.0,
             expected_mb: 0.0,
+            active_model: None,
+            active_model_label: None,
+            recommended_model: DEFAULT_VISION_MODEL_ID.to_string(),
+            installed_models: vec![],
+            models: vec![],
             error: Some(format!("Status worker failed: {e}")),
         })
+}
+
+#[tauri::command]
+async fn set_active_vision_model(model_id: String) -> VisionPackStatusResponse {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = vision_pack_root();
+        let tier = match find_vision_tier(&model_id) {
+            Some(t) => t,
+            None => {
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!("Unknown Vision AI model: {model_id}"));
+                return st;
+            }
+        };
+        if !is_vision_tier_installed(&root, tier) {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(format!("Model {} is not installed yet", tier.label));
+            return st;
+        }
+        if let Err(e) = write_active_vision_model(&root, tier.id) {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(e);
+            return st;
+        }
+        inspect_vision_pack_local()
+    })
+    .await
+    .unwrap_or_else(|e| {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some(format!("Activate worker failed: {e}"));
+        st
+    })
+}
+
+#[tauri::command]
+async fn remove_vision_model(model_id: String) -> VisionPackStatusResponse {
+    if RECOVER_ACTIVE.load(Ordering::SeqCst) {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some("Stop active Qwen Vision AI analysis before removing a model".into());
+        return st;
+    }
+    if VISION_DL_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some("Cancel active download before removing a model".into());
+        return st;
+    }
+    struct RmModelGuard;
+    impl Drop for RmModelGuard {
+        fn drop(&mut self) {
+            VISION_DL_ACTIVE.store(false, Ordering::SeqCst);
+        }
+    }
+    let _guard = RmModelGuard;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = vision_pack_root();
+        let tier = match find_vision_tier(&model_id) {
+            Some(t) => t,
+            None => {
+                let mut st = inspect_vision_pack_local();
+                st.ok = false;
+                st.error = Some(format!("Unknown Vision AI model: {model_id}"));
+                return st;
+            }
+        };
+        for rel in [tier.mmproj.rel_path, tier.model.rel_path] {
+            let p = root.join(rel);
+            if p.exists() {
+                if let Err(e) = std::fs::remove_file(&p) {
+                    let mut st = inspect_vision_pack_local();
+                    st.ok = false;
+                    st.error = Some(format!("Failed removing {rel}: {e}"));
+                    return st;
+                }
+            }
+            let part_p = root.join(format!("{rel}.part"));
+            let _ = std::fs::remove_file(&part_p);
+        }
+        // Re-point active_model.txt to another installed model if the removed one was active
+        if let Some(next_tier) = read_active_vision_model(&root) {
+            let _ = write_active_vision_model(&root, next_tier.id);
+        } else {
+            let _ = std::fs::remove_file(root.join("active_model.txt"));
+        }
+        inspect_vision_pack_local()
+    })
+    .await
+    .unwrap_or_else(|e| {
+        let mut st = inspect_vision_pack_local();
+        st.ok = false;
+        st.error = Some(format!("Remove model worker failed: {e}"));
+        st
+    })
 }
 
 #[tauri::command]
@@ -1642,7 +1917,21 @@ async fn remove_vision_pack() -> VisionPackStatusResponse {
 }
 
 #[tauri::command]
-async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse {
+async fn download_vision_pack(app: tauri::AppHandle, model_id: Option<String>) -> VisionPackStatusResponse {
+    let req_model_id = model_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_VISION_MODEL_ID);
+    let (tier, manifest) = match manifest_for_model(req_model_id) {
+        Ok(v) => v,
+        Err(e) => {
+            let mut st = inspect_vision_pack_local();
+            st.ok = false;
+            st.error = Some(e);
+            return st;
+        }
+    };
     if VISION_DL_ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -1686,10 +1975,11 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
         }
     };
 
-    let overall_total: u64 = VISION_PACK_MANIFEST.iter().map(|s| s.approx_bytes).sum();
+    let total_files = manifest.len();
+    let overall_total: u64 = manifest.iter().map(|s| s.approx_bytes).sum();
     let mut completed_before: u64 = 0;
 
-    for (idx, spec) in VISION_PACK_MANIFEST.iter().enumerate() {
+    for (idx, spec) in manifest.iter().enumerate() {
         if VISION_DL_CANCEL.load(Ordering::SeqCst) {
             let mut st = inspect_vision_pack_local();
             st.ok = false;
@@ -1706,7 +1996,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                 "vision-pack-progress",
                 VisionPackProgress {
                     file_index: idx + 1,
-                    total_files: VISION_PACK_MANIFEST.len(),
+                    total_files,
                     file_name: spec.name.to_string(),
                     downloaded_bytes: spec.approx_bytes,
                     total_bytes: spec.approx_bytes,
@@ -1714,6 +2004,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                     overall_total,
                     percent: (pct * 10.0).round() / 10.0,
                     stage: "skipped_existing".into(),
+                    model_id: tier.id.to_string(),
                 },
             );
             continue;
@@ -1817,7 +2108,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                             "vision-pack-progress",
                             VisionPackProgress {
                                 file_index: idx + 1,
-                                total_files: VISION_PACK_MANIFEST.len(),
+                                total_files,
                                 file_name: spec.name.to_string(),
                                 downloaded_bytes: dl_bytes,
                                 total_bytes: file_total,
@@ -1825,6 +2116,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                                 overall_total,
                                 percent: (pct * 10.0).round() / 10.0,
                                 stage: "downloading".into(),
+                                model_id: tier.id.to_string(),
                             },
                         );
                     }
@@ -1869,7 +2161,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                 "vision-pack-progress",
                 VisionPackProgress {
                     file_index: idx + 1,
-                    total_files: VISION_PACK_MANIFEST.len(),
+                    total_files,
                     file_name: spec.name.to_string(),
                     downloaded_bytes: dl_bytes,
                     total_bytes: file_total,
@@ -1877,6 +2169,7 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
                     overall_total,
                     percent: (((completed_before + spec.approx_bytes) as f64 / overall_total.max(1) as f64) * 100.0).min(99.9),
                     stage: "extracting".into(),
+                    model_id: tier.id.to_string(),
                 },
             );
             let llama_dir = root.join("llama");
@@ -1919,18 +2212,22 @@ async fn download_vision_pack(app: tauri::AppHandle) -> VisionPackStatusResponse
         completed_before += spec.approx_bytes;
     }
 
+    // Automatically activate the newly downloaded model tier!
+    let _ = write_active_vision_model(&root, tier.id);
+
     let _ = app.emit(
         "vision-pack-progress",
         VisionPackProgress {
-            file_index: VISION_PACK_MANIFEST.len(),
-            total_files: VISION_PACK_MANIFEST.len(),
-            file_name: "Heavy Vision AI Pack Ready".into(),
+            file_index: total_files,
+            total_files,
+            file_name: format!("{} Ready", tier.label),
             downloaded_bytes: overall_total,
             total_bytes: overall_total,
             overall_downloaded: overall_total,
             overall_total,
             percent: 100.0,
             stage: "done".into(),
+            model_id: tier.id.to_string(),
         },
     );
     inspect_vision_pack_local()
@@ -2819,6 +3116,8 @@ pub fn run() {
             check_vision_pack_status,
             download_vision_pack,
             cancel_vision_pack_download,
+            set_active_vision_model,
+            remove_vision_model,
             remove_vision_pack
         ])
         .run(tauri::generate_context!())
@@ -2889,12 +3188,24 @@ mod tests {
             Some("370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c")
         );
         assert!(!m.contains_key("ignored.exe"));
-        // Every Vision Pack asset must carry a valid 64-char hex SHA-256 & max_dl_bytes > min_dl_bytes
-        for spec in VISION_PACK_MANIFEST {
+        // Every Vision Pack base & model tier asset must carry a valid 64-char hex SHA-256 & max_dl_bytes > min_dl_bytes
+        for spec in VISION_BASE_ASSETS {
             assert_eq!(spec.expected_sha256.len(), 64);
             assert!(spec.expected_sha256.chars().all(|c| c.is_ascii_hexdigit()));
             assert!(spec.max_dl_bytes > spec.min_dl_bytes);
             assert!(is_allowed_vision_url(spec.url));
+        }
+        assert!(find_vision_tier("qwen3-4b").is_some());
+        assert!(find_vision_tier("qwen3-8b").is_some());
+        assert!(find_vision_tier("qwen25-3b").is_some());
+        assert!(find_vision_tier("unknown-model").is_none());
+        for tier in VISION_MODEL_TIERS {
+            for spec in [&tier.mmproj, &tier.model] {
+                assert_eq!(spec.expected_sha256.len(), 64);
+                assert!(spec.expected_sha256.chars().all(|c| c.is_ascii_hexdigit()));
+                assert!(spec.max_dl_bytes > spec.min_dl_bytes);
+                assert!(is_allowed_vision_url(spec.url));
+            }
         }
     }
 

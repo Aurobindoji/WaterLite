@@ -521,9 +521,79 @@ def test_case_h_security_and_functional_hardening(tmp_dir):
     print("  [PASS] Adv Case H (QA HTML XSS/CSP, CSV/INP Injection, ZIP ADS/Dup Guards, DXF mm+$INSUNITS+1/s Slope, Encrypted PDF): OK")
 
 
+def test_case_i_multimodel_vision_pack_routing(tmp_dir):
+    """Case I: Multi-model Vision AI Pack detection (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B) & active_model.txt switching."""
+    from unittest.mock import patch
+    from universal_extractor.vision_ai import inspect_vision_pack
+
+    vp_dir = os.path.join(tmp_dir, "vp_multi")
+    llama_dir = os.path.join(vp_dir, "llama")
+    os.makedirs(llama_dir, exist_ok=True)
+
+    fake_sizes = {}
+    real_getsize = os.path.getsize
+
+    def _register(rel, size_bytes):
+        p = os.path.join(vp_dir, rel)
+        with open(p, "wb") as fh:
+            fh.write(b"x")
+        fake_sizes[os.path.abspath(p)] = size_bytes
+
+    # Tiny stub files must be rejected by real size guards!
+    _register("ch_PP-OCRv4_det_server_infer.onnx", 20_000_000)
+    _register("ch_PP-OCRv4_rec_server_infer.onnx", 20_000_000)
+    _register(os.path.join("llama", "llama-server.exe"), 12_000)
+    _register(os.path.join("llama", "llama-server-impl.dll"), 10_000_000)
+    st_stub = inspect_vision_pack(vp_dir)
+    assert st_stub["installed"] is False and st_stub["ocrServerReady"] is False, "Tiny 1-byte files must fail real size guard"
+
+    def _mock_getsize(path):
+        ap = os.path.abspath(path)
+        if ap in fake_sizes:
+            return fake_sizes[ap]
+        return real_getsize(path)
+
+    with patch("os.path.getsize", side_effect=_mock_getsize):
+        # 1. Install Qwen2.5-VL-3B only -> auto-selected as activeModel='qwen25-3b'
+        _register("Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf", 1_929_901_056)
+        _register("mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf", 844_757_728)
+        st1 = inspect_vision_pack(vp_dir)
+        assert st1["installed"] is True and st1["vlmReady"] is True
+        assert st1["activeModel"] == "qwen25-3b" and st1["installedModels"] == ["qwen25-3b"], f"Unexpected st1: {st1}"
+
+        # 2. Add Qwen3-VL-4B (without active_model.txt) -> auto-prefers stronger qwen3-4b!
+        _register("Qwen3VL-4B-Instruct-Q4_K_M.gguf", 2_497_281_664)
+        _register("mmproj-Qwen3VL-4B-Instruct-F16.gguf", 836_180_256)
+        st2 = inspect_vision_pack(vp_dir)
+        assert st2["activeModel"] == "qwen3-4b" and set(st2["installedModels"]) == {"qwen3-4b", "qwen25-3b"}, f"Unexpected st2: {st2}"
+        assert st2["paths"]["vlm_model"].endswith("Qwen3VL-4B-Instruct-Q4_K_M.gguf")
+        assert st2["paths"]["vlm_mmproj"].endswith("mmproj-Qwen3VL-4B-Instruct-F16.gguf")
+
+        # 3. Explicit active_model.txt = 'qwen25-3b' -> honors user switch!
+        with open(os.path.join(vp_dir, "active_model.txt"), "w", encoding="utf-8") as fh:
+            fh.write("qwen25-3b\n")
+        st3 = inspect_vision_pack(vp_dir)
+        assert st3["activeModel"] == "qwen25-3b" and st3["paths"]["vlm_model"].endswith("Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf"), f"Unexpected st3: {st3}"
+
+        # 4. Explicit active_model.txt pointing to uninstalled tier ('qwen3-8b') -> falls back cleanly to qwen3-4b!
+        with open(os.path.join(vp_dir, "active_model.txt"), "w", encoding="utf-8") as fh:
+            fh.write("qwen3-8b\n")
+        st4 = inspect_vision_pack(vp_dir)
+        assert st4["activeModel"] == "qwen3-4b", f"Expected fallback to qwen3-4b, got {st4}"
+
+        # 5. Install Qwen3-VL-8B too -> active_model.txt='qwen3-8b' activates cleanly!
+        _register("Qwen3VL-8B-Instruct-Q4_K_M.gguf", 5_027_784_800)
+        _register("mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", 752_289_728)
+        st5 = inspect_vision_pack(vp_dir)
+        assert st5["activeModel"] == "qwen3-8b" and len(st5["installedModels"]) == 3, f"Unexpected st5: {st5}"
+        assert st5["paths"]["vlm_model"].endswith("Qwen3VL-8B-Instruct-Q4_K_M.gguf")
+
+    print("  [PASS] Adv Case I (Multi-Model Vision AI Pack Detection: Qwen3-VL-4B/8B + Qwen2.5-VL-3B & active_model.txt Routing): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 8-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 9-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -534,8 +604,9 @@ def run_all():
         test_case_f_scanned_color_and_bw_tracing(tmp)
         test_case_g_qwen_balanced_recovery_batching()
         test_case_h_security_and_functional_hardening(tmp)
+        test_case_i_multimodel_vision_pack_routing(tmp)
     print("=" * 96)
-    print("ALL 8/8 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 9/9 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

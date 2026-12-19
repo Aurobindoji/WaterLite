@@ -1428,7 +1428,7 @@
       inlineQaBtn.addEventListener('click', () => window.WaterLiteUniversal.openQaOverlay(ext._u4Artifacts.qaHtmlPath));
     }
 
-    // Surgical Qwen2.5-VL crop recovery for missing GL nodes & missing Dia pipes on Vector PDFs!
+    // Surgical Qwen-VL (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B) crop recovery for missing GL nodes & missing Dia pipes on Vector PDFs!
     const qwenRecBtn = previewTableBody.querySelector('#dxfQwenRecoverBtn');
     const qrProgWrap = previewTableBody.querySelector('#dxfQrProgWrap');
     const qrProgTxt = previewTableBody.querySelector('#dxfQrProgTxt');
@@ -1437,8 +1437,9 @@
     if (qwenRecBtn && window.WaterLiteUniversal && window.WaterLiteUniversal.recoverMissingElements) {
       qwenRecBtn.addEventListener('click', async () => {
         qwenRecBtn.disabled = true;
+        const activeModelLbl = (window.WaterLiteUniversal.getActiveVisionModelLabel && window.WaterLiteUniversal.getActiveVisionModelLabel('Qwen3-VL-4B')) || 'Qwen3-VL-4B';
         if (qrProgWrap) qrProgWrap.classList.remove('hidden');
-        if (qrProgTxt) qrProgTxt.textContent = isHi ? '🧠 स्थानीय Qwen2.5-VL-3B शुरू हो रहा है…' : '🧠 Starting local Qwen2.5-VL-3B…';
+        if (qrProgTxt) qrProgTxt.textContent = isHi ? `🧠 स्थानीय ${activeModelLbl} शुरू हो रहा है…` : `🧠 Starting local ${activeModelLbl}…`;
         const res = await window.WaterLiteUniversal.recoverMissingElements(dxfState.extracted, {
           maxItems: 60,
           onProgress: (p) => {
@@ -1455,19 +1456,20 @@
         if (res && res.ok && res.extracted) {
           dxfState.extracted = res.extracted;
           const sm = res.summary || res.extracted.qwenRecovery || {};
+          const ranLbl = String(sm.modelLabel || activeModelLbl).replace(/-Instruct$/i, '');
           const remLeft = (sm.remainingUncheckedGl || 0) + (sm.remainingUncheckedDia || 0);
           if (window.WL && window.WL.UI) {
             window.WL.UI.toast(
               isHi
-                ? `🧠 Qwen2.5-VL बैच पूर्ण (${sm.checked || 0} जाँचे गए): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia मिले${remLeft > 0 ? ` • ${remLeft} अनजाँचे बचे` : ' • सभी जाँच पूर्ण!'}`
-                : `🧠 Qwen2.5-VL batch done (${sm.checked || 0} checked): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia${remLeft > 0 ? ` • ${remLeft} unchecked left` : ' • all checked!'}`,
+                ? `🧠 ${ranLbl} बैच पूर्ण (${sm.checked || 0} जाँचे गए): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia मिले${remLeft > 0 ? ` • ${remLeft} अनजाँचे बचे` : ' • सभी जाँच पूर्ण!'}`
+                : `🧠 ${ranLbl} batch done (${sm.checked || 0} checked): +${sm.recoveredGl || 0} GL, +${sm.recoveredDia || 0} Dia${remLeft > 0 ? ` • ${remLeft} unchecked left` : ' • all checked!'}`,
               6500
             );
           }
           renderPreviewStep(false);
         } else {
           qwenRecBtn.disabled = false;
-          if (qrProgTxt) qrProgTxt.textContent = (res && res.error) || (isHi ? 'Qwen2.5-VL रिकवरी विफल रही' : 'Qwen2.5-VL recovery failed');
+          if (qrProgTxt) qrProgTxt.textContent = (res && res.error) || (isHi ? `${activeModelLbl} रिकवरी विफल रही` : `${activeModelLbl} recovery failed`);
         }
       });
     }
@@ -1478,12 +1480,21 @@
         if (qrProgTxt) qrProgTxt.textContent = isHi ? 'वर्तमान क्रॉप के बाद रोक कर मिला डेटा सेव हो रहा है…' : 'Stopping after current crop & saving recovered data…';
       });
     }
+    const openVpMgrForStudio = () => {
+      if (window.WL && window.WL.Modals && window.WL.Modals.openVisionPackModal) {
+        window.WL.Modals.openVisionPackModal({
+          onChanged: () => {
+            if (!step2.classList.contains('hidden') && dxfState.extracted) renderPreviewStep(false);
+          }
+        });
+      }
+    };
     const qwenOpenMgrBtn = previewTableBody.querySelector('#dxfQwenOpenMgrBtn');
-    if (qwenOpenMgrBtn && window.WL && window.WL.Modals && window.WL.Modals.openVisionPackModal) {
-      qwenOpenMgrBtn.addEventListener('click', () => window.WL.Modals.openVisionPackModal());
-    }
+    if (qwenOpenMgrBtn) qwenOpenMgrBtn.addEventListener('click', openVpMgrForStudio);
+    const qwenUpgradeBtn = previewTableBody.querySelector('#dxfQwenUpgradeBtn');
+    if (qwenUpgradeBtn) qwenUpgradeBtn.addEventListener('click', openVpMgrForStudio);
 
-    // Optional Heavy Vision AI Pack controls for Scanned PDFs (1-click download, cancel, re-extract, remove, manual underlay)
+    // Optional Heavy Vision AI Pack controls for Scanned PDFs (1-click Qwen3-VL-4B download, cancel, re-extract, manual underlay)
     const vpDlBtn = previewTableBody.querySelector('#dxfVpDownloadBtn');
     const vpProgWrap = previewTableBody.querySelector('#dxfVpProgressWrap');
     const vpProgTxt = previewTableBody.querySelector('#dxfVpProgTxt');
@@ -1504,19 +1515,22 @@
                 : (isHi ? 'डाउनलोड' : 'Downloading');
             vpProgTxt.textContent = `[${p.file_index}/${p.total_files}] ${stLbl}: ${p.file_name} • ${fmtMb(p.overall_downloaded)} / ${fmtMb(p.overall_total)} (${Number(p.percent || 0).toFixed(1)}%)`;
           }
-        });
+        }, 'qwen3-4b');
         if (res && res.ok && res.installed) {
+          if (window.WaterLiteUniversal.checkAvailable) window.WaterLiteUniversal.checkAvailable(true).catch(() => {});
           const sdObj = ext.scannedDiagnostics || (ext.metrics && ext.metrics.scannedDiagnostics);
           if (sdObj) {
             sdObj.visionPackInstalled = true;
             sdObj.visionPackOcrReady = true;
             sdObj.visionPackVlmReady = true;
+            sdObj.vlmModel = res.active_model || 'qwen3-4b';
+            sdObj.vlmModelLabel = res.active_model_label || 'Qwen3-VL-4B-Instruct';
             sdObj.recommendVisionPack = false;
-            sdObj.recommendationReasonHi = 'Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server) ऑफ़लाइन इंस्टॉल हो गया! नीचे बटन दबाकर इस स्कैन को Vision AI से पुनः निकालें।';
-            sdObj.recommendationReasonEn = 'Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server) installed offline! Click below to re-extract this scan with Vision AI.';
+            sdObj.recommendationReasonHi = `Heavy Vision AI Pack (${sdObj.vlmModelLabel} + PP-OCRv4 Server) ऑफ़लाइन इंस्टॉल हो गया! नीचे बटन दबाकर इस स्कैन को Vision AI से पुनः निकालें।`;
+            sdObj.recommendationReasonEn = `Heavy Vision AI Pack (${sdObj.vlmModelLabel} + PP-OCRv4 Server) installed offline! Click below to re-extract this scan with Vision AI.`;
           }
           if (window.WL && window.WL.UI) {
-            window.WL.UI.toast(isHi ? '✅ Heavy Vision AI Pack (~2.8 GB) इंस्टॉल हो गया — अब यह 100% ऑफ़लाइन चलेगा!' : '✅ Heavy Vision AI Pack (~2.8 GB) installed — ready 100% offline!', 6500);
+            window.WL.UI.toast(isHi ? '✅ Heavy Vision AI Pack (Qwen3-VL-4B • ~3.3 GB) इंस्टॉल हो गया — अब यह 100% ऑफ़लाइन चलेगा!' : '✅ Heavy Vision AI Pack (Qwen3-VL-4B • ~3.3 GB) installed — ready 100% offline!', 6500);
           }
           renderPreviewStep(false);
         } else {
@@ -1721,13 +1735,14 @@
 
     const isHi = document.documentElement.lang === 'hi';
     const useVlm = Boolean(opts && opts.useVisionAi);
+    const activeVlmLbl = (window.WaterLiteUniversal.getActiveVisionModelLabel && window.WaterLiteUniversal.getActiveVisionModelLabel('Qwen3-VL-4B')) || 'Qwen3-VL-4B';
     if (window.WL && window.WL.UI) {
       window.WL.UI.showBusy(
         useVlm
-          ? (isHi ? `🧠 Qwen2.5-VL Heavy Vision AI से ${file.name} पढ़ा जा रहा है…` : `🧠 Reading ${file.name} with Qwen2.5-VL Heavy Vision AI…`)
+          ? (isHi ? `🧠 ${activeVlmLbl} Heavy Vision AI से ${file.name} पढ़ा जा रहा है…` : `🧠 Reading ${file.name} with ${activeVlmLbl} Heavy Vision AI…`)
           : (isHi ? `⚡ Universal v4.6 इंजन से ${file.name} निकाला जा रहा है…` : `⚡ Extracting ${file.name} with Universal v4.6 Engine…`),
         useVlm
-          ? (isHi ? 'स्थानीय ऑफ़लाइन Qwen2.5-VL-3B + PP-OCRv4 Server मॉडल स्केल, लेजेंड व धुंधले लेबल पढ़ रहे हैं (1–2 मिनट लग सकते हैं)' : 'Local offline Qwen2.5-VL-3B + PP-OCRv4 Server analyzing scale, legend & faint labels (may take 1–2 min)')
+          ? (isHi ? `स्थानीय ऑफ़लाइन ${activeVlmLbl} + PP-OCRv4 Server मॉडल स्केल, लेजेंड व धुंधले लेबल पढ़ रहे हैं (1–2 मिनट लग सकते हैं)` : `Local offline ${activeVlmLbl} + PP-OCRv4 Server analyzing scale, legend & faint labels (may take 1–2 min)`)
           : (isHi ? 'वेक्टर ज्यामिति / स्कैन कॉरिडोर ट्रेसिंग, 5-Gate सर्टिफिकेशन व Visual QA तैयार हो रहा है' : 'Running vector planar graph / scanned corridor tracing, 5-Gate certification & Visual QA')
       );
     }

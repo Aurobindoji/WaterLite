@@ -886,7 +886,7 @@ def extract_scanned_pdf_network(
         with LocalQwenVLSession(pack_info) as vlm:
             if vlm.ready:
                 vlm_used = True
-                vlm_status = "qwen2.5-vl-3b-local"
+                vlm_status = f"{pack_info.get('activeModel') or 'qwen3-4b'}-local"
                 t_res = analyze_title_and_legend_vlm(vlm, ocr_probe["title_img"])
                 # If sheet wasn't already flipped by OCR, also check 180-deg upright title to catch upside-down scans!
                 vlm_flipped_crops = False
@@ -1048,12 +1048,13 @@ def extract_scanned_pdf_network(
     tiny_blur_text = (med_h_px > 0 and med_h_px < 9.0) or (readable_cnt < 5 and scan_meta["megapixels"] > 80.0)
     recommend_pack = (not pack_info["installed"]) and (readable_cnt < 25 or not scale_denom or not use_color_mode or upside_down)
 
+    active_vlm_lbl = pack_info.get("activeModelLabel") or "Qwen3-VL-4B-Instruct"
     if pack_info["installed"] and vlm_used:
-        reason_hi = f"Qwen2.5-VL-3B स्थानीय Vision AI सक्रिय रूप से चला — {len(nodes):,} नोड्स, {len(edges):,} पाइप ({total_km} km), स्केल={'1:' + str(scale_denom) if scale_denom else 'अनुमानित'}।"
-        reason_en = f"Local Qwen2.5-VL-3B Vision AI ran locally — {len(nodes):,} nodes, {len(edges):,} pipes ({total_km} km), scale={'1:' + str(scale_denom) if scale_denom else 'estimated'}."
+        reason_hi = f"{active_vlm_lbl} स्थानीय Vision AI सक्रिय रूप से चला — {len(nodes):,} नोड्स, {len(edges):,} पाइप ({total_km} km), स्केल={'1:' + str(scale_denom) if scale_denom else 'अनुमानित'}।"
+        reason_en = f"Local {active_vlm_lbl} Vision AI ran locally — {len(nodes):,} nodes, {len(edges):,} pipes ({total_km} km), scale={'1:' + str(scale_denom) if scale_denom else 'estimated'}."
     elif pack_info["installed"] and not vlm_used:
-        reason_hi = "आपका Heavy Vision AI Pack ऑफ़लाइन तैयार है — धुंधले टेक्स्ट, स्केल, लेजेंड रंग→डाया मैपिंग व OHT पहचान के लिए नीचे 'Qwen2.5-VL Vision AI से पुनः निकालें' दबाएँ।"
-        reason_en = "Your Heavy Vision AI Pack is installed offline — click 'Re-Extract with Qwen2.5-VL Vision AI' below for scale, legend color-to-diameter mapping, OHTs & degraded text."
+        reason_hi = f"आपका स्थानीय Vision AI ({active_vlm_lbl}) ऑफ़लाइन तैयार है — धुंधले टेक्स्ट, स्केल, लेजेंड रंग→डाया मैपिंग व OHT पहचान के लिए नीचे '{active_vlm_lbl} से निकालें' दबाएँ।"
+        reason_en = f"Your local Vision AI ({active_vlm_lbl}) is installed offline — click 'Extract with {active_vlm_lbl}' below for scale, legend color-to-diameter mapping, OHTs & degraded text."
     elif tiny_blur_text:
         reason_hi = (
             f"बिल्ट-इन स्कैन इंजन ने {len(nodes):,} नोड्स व {len(edges):,} पाइप ({total_km} km) निकाल लिए हैं। "
@@ -1097,6 +1098,8 @@ def extract_scanned_pdf_network(
         "ocrEngineUsed": ocr_backend_lbl,
         "vlmUsed": vlm_used,
         "vlmStatus": vlm_status,
+        "vlmModel": pack_info.get("activeModel"),
+        "vlmModelLabel": pack_info.get("activeModelLabel"),
         "vlmTitle": vlm_title,
         "medianTextHeightPx": med_h_px,
         "readableLabelsCount": readable_cnt,

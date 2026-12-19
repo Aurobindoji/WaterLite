@@ -32,13 +32,37 @@ def _sanitize_prompt_label(raw, max_len=28):
     s = re.sub(r"[^A-Za-z0-9._/\-\s]", "", str(raw or "")).strip()
     return s[:max_len] if s else "UNKNOWN"
 
-PACK_FILES = {
+PACK_BASE_FILES = {
     "ocr_det": "ch_PP-OCRv4_det_server_infer.onnx",
     "ocr_rec": "ch_PP-OCRv4_rec_server_infer.onnx",
-    "vlm_model": "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
-    "vlm_mmproj": "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
     "llama_server": os.path.join("llama", "llama-server.exe"),
 }
+
+# Ordered catalog of supported local Qwen VL tiers (all run on bundled llama.cpp b13435)
+VISION_MODEL_CATALOG = [
+    {
+        "id": "qwen3-4b",
+        "label": "Qwen3-VL-4B-Instruct",
+        "model": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+        "mmproj": "mmproj-Qwen3VL-4B-Instruct-F16.gguf",
+        "is_qwen3": True,
+    },
+    {
+        "id": "qwen3-8b",
+        "label": "Qwen3-VL-8B-Instruct",
+        "model": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+        "mmproj": "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+        "is_qwen3": True,
+    },
+    {
+        "id": "qwen25-3b",
+        "label": "Qwen2.5-VL-3B-Instruct",
+        "model": "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
+        "mmproj": "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
+        "is_qwen3": False,
+    },
+]
+_MODEL_BY_ID = {m["id"]: m for m in VISION_MODEL_CATALOG}
 
 
 def default_vision_pack_dir():
@@ -49,13 +73,54 @@ def default_vision_pack_dir():
     return os.path.abspath(os.path.join(local_app, "WaterLite", "vision_pack"))
 
 
+def _file_valid(path, min_bytes=1024):
+    return os.path.isfile(path) and os.path.getsize(path) >= min_bytes
+
+
 def inspect_vision_pack(pack_dir=None):
-    """Inspect whether the optional Heavy Vision AI Pack is installed locally."""
+    """Inspect whether the optional Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B) is installed locally."""
     pdir = os.path.abspath(pack_dir) if pack_dir else default_vision_pack_dir()
-    paths = {k: os.path.join(pdir, rel) for k, rel in PACK_FILES.items()}
-    exists = {k: os.path.isfile(p) and os.path.getsize(p) > 1024 for k, p in paths.items()}
-    ocr_server_ready = bool(exists["ocr_det"] and exists["ocr_rec"])
-    vlm_ready = bool(exists["vlm_model"] and exists["vlm_mmproj"] and exists["llama_server"])
+    base_paths = {k: os.path.join(pdir, rel) for k, rel in PACK_BASE_FILES.items()}
+    ocr_server_ready = _file_valid(base_paths["ocr_det"], 10_000_000) and _file_valid(base_paths["ocr_rec"], 10_000_000)
+    llama_ok = _file_valid(base_paths["llama_server"], 4096) and (
+        _file_valid(os.path.join(pdir, "llama", "llama.dll"), 100_000)
+        or _file_valid(os.path.join(pdir, "llama", "llama-server-impl.dll"), 100_000)
+    )
+
+    installed_models = []
+    for m in VISION_MODEL_CATALOG:
+        mp = os.path.join(pdir, m["model"])
+        mm = os.path.join(pdir, m["mmproj"])
+        if llama_ok and _file_valid(mp, 500_000_000) and _file_valid(mm, 200_000_000):
+            installed_models.append(m["id"])
+
+    # Honor explicit active_model.txt selection if installed; else pick strongest installed tier
+    active_spec = None
+    act_file = os.path.join(pdir, "active_model.txt")
+    if os.path.isfile(act_file):
+        try:
+            pref_id = open(act_file, "r", encoding="utf-8").read().strip().lower()
+            if pref_id in installed_models:
+                active_spec = _MODEL_BY_ID[pref_id]
+        except Exception:
+            pass
+    if active_spec is None:
+        for pref_id in ("qwen3-8b", "qwen3-4b", "qwen25-3b"):
+            if pref_id in installed_models:
+                active_spec = _MODEL_BY_ID[pref_id]
+                break
+
+    paths = dict(base_paths)
+    if active_spec is not None:
+        paths["vlm_model"] = os.path.join(pdir, active_spec["model"])
+        paths["vlm_mmproj"] = os.path.join(pdir, active_spec["mmproj"])
+    else:
+        default_spec = _MODEL_BY_ID["qwen3-4b"]
+        paths["vlm_model"] = os.path.join(pdir, default_spec["model"])
+        paths["vlm_mmproj"] = os.path.join(pdir, default_spec["mmproj"])
+
+    vlm_ready = active_spec is not None
+    exists = {k: _file_valid(p, 1024) for k, p in paths.items()}
     total_bytes = 0
     if os.path.isdir(pdir):
         for root_d, _, files in os.walk(pdir):
@@ -69,6 +134,9 @@ def inspect_vision_pack(pack_dir=None):
         "installed": bool(ocr_server_ready and vlm_ready),
         "ocrServerReady": ocr_server_ready,
         "vlmReady": vlm_ready,
+        "activeModel": active_spec["id"] if active_spec else None,
+        "activeModelLabel": active_spec["label"] if active_spec else None,
+        "installedModels": installed_models,
         "totalBytes": total_bytes,
         "totalMb": round(total_bytes / (1024 * 1024), 1),
         "files": exists,
@@ -143,6 +211,8 @@ class LocalQwenVLSession:
         self.proc = None
         self.port = None
         self.base_url = None
+        self.model_id = (pack_info or {}).get("activeModel") or "qwen3-4b"
+        self.model_label = (pack_info or {}).get("activeModelLabel") or "Qwen3-VL-4B-Instruct"
         self.api_key = secrets.token_hex(24)
         self.last_transport_error = False
         self.ready = False
@@ -150,7 +220,7 @@ class LocalQwenVLSession:
 
     def __enter__(self):
         if not self.pack_info or not self.pack_info.get("vlmReady"):
-            self.error = "Qwen2.5-VL Vision Pack files not installed."
+            self.error = "Qwen Vision Pack files not installed."
             return self
         exe = os.path.abspath(self.pack_info["paths"]["llama_server"])
         model = os.path.abspath(self.pack_info["paths"]["vlm_model"])
@@ -162,6 +232,7 @@ class LocalQwenVLSession:
             exe,
             "-m", model,
             "--mmproj", mmproj,
+            "--jinja",
             "--host", "127.0.0.1",
             "--port", str(self.port),
             "--api-key", self.api_key,
@@ -215,7 +286,7 @@ class LocalQwenVLSession:
             return None
         data_url = _pil_to_jpeg_data_url(pil_img, max_side=max_side, quality=86)
         payload = {
-            "model": "qwen2.5-vl-3b",
+            "model": self.model_id,
             "temperature": 0.0,
             "max_tokens": int(max_tokens),
             "messages": [
@@ -747,7 +818,8 @@ def recover_missing_elements_with_vlm(
         gl_pct = (100.0 * direct_gl_now / max(len(nodes), 1))
         for g in cert["gates"]:
             if g.get("id") == "G2":
-                g["detail"] = f"Direct GL {direct_gl_now}/{len(nodes)} ({gl_pct:.2f}%), Pipe Dia {dia_now}/{len(links)}, Pipe Len {tlen_now}/{len(links)} (+Qwen2.5-VL: +{cum_gl} GL, +{cum_dia} Dia)"
+                vlm_tag = pack_info.get("activeModelLabel") or "Qwen-VL"
+                g["detail"] = f"Direct GL {direct_gl_now}/{len(nodes)} ({gl_pct:.2f}%), Pipe Dia {dia_now}/{len(links)}, Pipe Len {tlen_now}/{len(links)} (+{vlm_tag}: +{cum_gl} GL, +{cum_dia} Dia)"
                 if gl_pct >= 95.0 and dia_now >= len(links) * 0.95:
                     g["passed"] = True
             elif g.get("id") == "G5" and isinstance(g.get("detail"), str):
@@ -758,6 +830,8 @@ def recover_missing_elements_with_vlm(
 
     wl_ext["qwenRecovery"] = {
         "ran": True,
+        "modelId": pack_info.get("activeModel"),
+        "modelLabel": pack_info.get("activeModelLabel") or "Qwen-VL",
         "checked": cum_checked,
         "batchChecked": checked,
         "totalMissing": total_missing,
@@ -775,6 +849,8 @@ def recover_missing_elements_with_vlm(
 
     return {
         "ok": True,
+        "modelId": pack_info.get("activeModel"),
+        "modelLabel": pack_info.get("activeModelLabel") or "Qwen-VL",
         "checked": checked,
         "totalChecked": cum_checked,
         "totalMissing": total_missing,

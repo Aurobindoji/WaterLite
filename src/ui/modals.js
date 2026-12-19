@@ -739,7 +739,7 @@
     const st = S();
     const isHi = st.lang === 'hi';
     const Updater = root.WL && root.WL.Updater;
-    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.8.1';
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.0';
     const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
     const closeLabel = isHi ? 'बंद करें' : 'Close';
     const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';
@@ -964,14 +964,64 @@
     runCheck();
   }
 
-  function openVisionPackModal() {
+  function openVisionPackModal(opts) {
+    const onChanged = opts && typeof opts.onChanged === 'function' ? opts.onChanged : null;
+    const notifyChanged = () => {
+      const done = () => { if (onChanged) try { onChanged(); } catch (_) {} };
+      if (U4 && typeof U4.checkAvailable === 'function') {
+        U4.checkAvailable(true).then(done).catch(done);
+      } else {
+        done();
+      }
+    };
     const st = S();
     const isHi = st.lang === 'hi';
     const U4 = (root.WL && root.WL.Universal) || root.WaterLiteUniversal;
     const isDesktop = Boolean(U4 && U4.isTauri && U4.isTauri());
     const closeLabel = isHi ? 'बंद करें' : 'Close';
 
-    const titleText = isHi ? '🧠 Heavy Vision AI Pack प्रबंधन (~2.80 GB)' : '🧠 Heavy Vision AI Pack Manager (~2.80 GB)';
+    const MODEL_META = {
+      'qwen3-4b': {
+        badgeHi: '⭐ अनुशंसित • सर्वश्रेष्ठ संतुलन',
+        badgeEn: '⭐ Recommended • Best Balance',
+        gainHi: '🚀 Qwen2.5-VL-3B से +15–25% बेहतर OCR व क्रॉप सटीकता (OCRBench ~850–873 बनाम ~736–785 • पुराने 7B जैसा प्रदर्शन)',
+        gainEn: '🚀 +15–25% higher OCR & crop accuracy over Qwen2.5-VL-3B (OCRBench ~850–873 vs ~736–785 • matches old 7B)',
+        descHi: 'DeepStack + F16 विज़न प्रोजेक्टर — छोटे दशमलव GL (जैसे 81.24), तिरछे/घने सीवर लेबल व लाल रिंग/मैजेंटा बॉक्स ग्राउंडिंग में सर्वाधिक भरोसेमंद।',
+        descEn: 'DeepStack + F16 Vision Projector — sharpest reading for tiny decimal GLs (e.g. 81.24), tilted/dense sewer labels & red-ring/magenta-box grounding.',
+        speedHi: '~9–11 सेकंड/क्रॉप',
+        speedEn: '~9–11 s/crop',
+        ram: '8 GB+ RAM'
+      },
+      'qwen3-8b': {
+        badgeHi: '🏆 अधिकतम शुद्धता • Pro',
+        badgeEn: '🏆 Max Accuracy • Pro',
+        gainHi: '🏆 सर्वोच्च शुद्धता (OCRBench >880+ • +25–35% बेहतर) — बेहद धुंधले/फोटोकॉपी स्कैन व अत्यंत घनी सीवर ड्राइंग्स के लिए',
+        gainEn: '🏆 Peak accuracy (OCRBench >880+ • +25–35% better) — ideal for very faint photocopies & ultra-dense sewer drawings',
+        descHi: '8B विज़न+भाषा मॉडल — अत्यंत उलझे हुए/टूटे हुए लेबल्स व कठिन स्केल/लेजेंड पढ़ने में न्यूनतम त्रुटि (धीमा CPU अनुमान)।',
+        descEn: '8B vision-language model — lowest error rate on heavily overlapping/broken labels & tough scanned title blocks (slower CPU inference).',
+        speedHi: '~18–25 सेकंड/क्रॉप',
+        speedEn: '~18–25 s/crop',
+        ram: '12–16 GB+ RAM'
+      },
+      'qwen25-3b': {
+        badgeHi: '⚡ हल्का • सबसे तेज़',
+        badgeEn: '⚡ Lightweight • Fastest',
+        gainHi: '⚡ बेसलाइन मॉडल (OCRBench ~736–785) — सबसे तेज़ CPU गति व कम RAM/डिस्क वाले कंप्यूटरों के लिए',
+        gainEn: '⚡ Baseline model (OCRBench ~736–785) — fastest CPU speed & smallest RAM/disk footprint',
+        descHi: 'हल्का 3B मॉडल — साफ ड्राइंग्स और कम मेमोरी वाले पुराने सिस्टम पर तेज़ी से चलता है।',
+        descEn: 'Compact 3B model — runs fastest on clean drawings and lower-memory PCs.',
+        speedHi: '~7–8 सेकंड/क्रॉप',
+        speedEn: '~7–8 s/crop',
+        ram: '6–8 GB RAM'
+      }
+    };
+
+    const fmtSize = (mb) => {
+      const n = Number(mb) || 0;
+      return n >= 1024 ? `${(n / 1024).toFixed(2)} GB` : `${n.toFixed(0)} MB`;
+    };
+
+    const titleText = isHi ? '🧠 Heavy Vision AI Pack प्रबंधन (Qwen3-VL / Qwen2.5-VL)' : '🧠 Heavy Vision AI Pack Manager (Qwen3-VL / Qwen2.5-VL)';
     const bodyEl = root.WL.UI.openModal(
       titleText,
       `<div class="upd-status-card">
@@ -980,7 +1030,8 @@
         </div>
         <div class="busy-spinner" style="width:22px;height:22px;border-width:2.5px"></div>
       </div>`,
-      [{ label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal }]
+      [{ label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal }],
+      { wide: true }
     );
     if (!bodyEl) return;
 
@@ -993,8 +1044,8 @@
           <div class="callout warn">
             <strong>${isHi ? 'केवल WaterLite Desktop ऐप में उपलब्ध' : 'Available in WaterLite Desktop App Only'}</strong><br/>
             <span style="font-size:11px">${isHi
-              ? 'वैकल्पिक Heavy Vision AI Pack (~2.80 GB: Qwen2.5-VL-3B + PP-OCRv4 Server) केवल Windows Desktop (.exe) संस्करण में स्थानीय रूप से चलता है।'
-              : 'The optional Heavy Vision AI Pack (~2.80 GB: Qwen2.5-VL-3B + PP-OCRv4 Server) runs locally only inside the Windows Desktop (.exe) app.'}</span>
+              ? 'वैकल्पिक Heavy Vision AI Pack (Qwen3-VL-4B / Qwen3-VL-8B / Qwen2.5-VL-3B + PP-OCRv4 Server) केवल Windows Desktop (.exe) संस्करण में स्थानीय रूप से चलता है।'
+              : 'The optional Heavy Vision AI Pack (Qwen3-VL-4B / Qwen3-VL-8B / Qwen2.5-VL-3B + PP-OCRv4 Server) runs locally only inside the Windows Desktop (.exe) app.'}</span>
           </div>`;
         return;
       }
@@ -1005,107 +1056,223 @@
       const isInst = Boolean(info && info.installed);
       const hasFiles = Boolean(info && (info.total_bytes > 0 || isInst));
       const usedMb = Number((info && info.total_mb) || 0).toFixed(1);
-      const expMb = Number((info && info.expected_mb) || 2867).toFixed(0);
+      const usedLabel = fmtSize(Number((info && info.total_mb) || 0));
+      const activeLbl = (info && info.active_model_label)
+        ? String(info.active_model_label).replace(/-Instruct$/i, '')
+        : '—';
       const statusBadge = isInst
-        ? `<span class="badge ok">✅ ${isHi ? 'इंस्टॉल व 100% ऑफ़लाइन तैयार' : 'Installed & Ready Offline'}</span>`
+        ? `<span class="badge ok">✅ ${isHi ? `${esc(activeLbl)} सक्रिय (100% ऑफ़लाइन)` : `${esc(activeLbl)} Active (100% Offline)`}</span>`
         : hasFiles
           ? `<span class="badge warn">⚠️ ${isHi ? 'आंशिक फ़ाइलें (रिज़्यूम करें)' : 'Partial Files (Resume Download)'}</span>`
           : `<span class="badge info">📦 ${isHi ? 'इंस्टॉल नहीं (वैकल्पिक)' : 'Not Installed (Optional)'}</span>`;
 
+      const rawModels = Array.isArray(info && info.models) && info.models.length
+        ? info.models
+        : [
+            { id: 'qwen3-4b', label: 'Qwen3-VL-4B-Instruct', installed: false, active: false, model_mb: 3179, total_pack_mb: 3314, missing_mb: 3314 },
+            { id: 'qwen3-8b', label: 'Qwen3-VL-8B-Instruct', installed: false, active: false, model_mb: 5512, total_pack_mb: 5647, missing_mb: 5647 },
+            { id: 'qwen25-3b', label: 'Qwen2.5-VL-3B-Instruct', installed: false, active: false, model_mb: 2646, total_pack_mb: 2781, missing_mb: 2781 }
+          ];
+
+      const runtimeAlreadyPresent = Boolean(info && info.ocr_server_ready);
+      const cardsHtml = rawModels.map((m) => {
+        const meta = MODEL_META[m.id] || MODEL_META['qwen3-4b'];
+        const isRec = m.id === 'qwen3-4b';
+        const isComplete = Boolean(m.installed && Number(m.missing_mb || 0) <= 1);
+        const isActive = Boolean(m.active && isComplete);
+        const borderCol = isActive
+          ? '#16a34a'
+          : isRec
+            ? '#7c3aed'
+            : 'var(--border)';
+        const bgCol = isActive
+          ? 'rgba(22,163,74,0.08)'
+          : isRec
+            ? 'rgba(124,58,237,0.07)'
+            : 'var(--surface-2)';
+        const pillBg = isActive
+          ? '#16a34a'
+          : isRec
+            ? '#7c3aed'
+            : (m.id === 'qwen3-8b' ? '#d97706' : '#475569');
+        const dlDelta = fmtSize(m.missing_mb || m.total_pack_mb);
+        const deltaNote = (!isComplete && runtimeAlreadyPresent && Number(m.missing_mb || 0) < Number(m.total_pack_mb || 0) - 50)
+          ? (isHi ? `केवल +${dlDelta} (PP-OCRv4 व llama.cpp पहले से मौजूद)` : `Only +${dlDelta} (PP-OCRv4 & llama.cpp reused)`)
+          : (isHi ? `कुल डाउनलोड: ~${dlDelta} (SHA-256 सत्यापित)` : `Total download: ~${dlDelta} (SHA-256 verified)`);
+
+        const actionBtns = isComplete
+          ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${isActive
+                ? `<span class="badge ok" style="font-size:11px">✅ ${isHi ? 'सक्रिय मॉडल' : 'Active Model'}</span>`
+                : `<button type="button" class="btn-primary vp-act-btn" data-vp-act="${esc(m.id)}" style="font-size:11.5px;padding:4px 10px">⚡ ${isHi ? 'इसे सक्रिय करें' : 'Set as Active'}</button>`}
+              <button type="button" class="btn-tiny vp-del-btn" data-vp-del="${esc(m.id)}" data-vp-lbl="${esc(m.label)}" data-vp-sz="${esc(fmtSize(m.model_mb))}" style="color:#dc2626;border-color:#fca5a5;font-size:10.5px">🗑️ ${isHi ? `केवल यह मॉडल हटाएँ (${fmtSize(m.model_mb)})` : `Remove Model Only (${fmtSize(m.model_mb)})`}</button>
+            </div>`
+          : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <button type="button" class="${isRec ? 'btn-primary' : 'btn'} vp-dl-btn" data-vp-dl="${esc(m.id)}" data-vp-lbl="${esc(m.label)}" style="font-size:11.5px;padding:5px 11px;font-weight:700">
+                ⬇️ ${isHi ? `${esc(m.label.replace(/-Instruct$/i, ''))} डाउनलोड व सक्रिय करें (${dlDelta})` : `Download & Activate ${esc(m.label.replace(/-Instruct$/i, ''))} (${dlDelta})`}
+              </button>
+              <span style="font-size:10.5px;color:var(--text-dim)">${deltaNote}</span>
+            </div>`;
+
+        return `
+          <div style="padding:10px 12px;border-radius:8px;border:${isActive || isRec ? '1.5px' : '1px'} solid ${borderCol};background:${bgCol};margin-bottom:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+                <strong style="font-size:13px">${esc(m.label)}</strong>
+                <span style="background:${pillBg};color:#fff;padding:1.5px 8px;border-radius:99px;font-size:10.5px;font-weight:700">${isHi ? meta.badgeHi : meta.badgeEn}</span>
+              </div>
+              <span style="font-size:11px;color:var(--text-dim)">⚡ ${isHi ? meta.speedHi : meta.speedEn} • 💾 ${meta.ram} • 📦 ${fmtSize(m.model_mb)}</span>
+            </div>
+            <div style="margin-top:5px;padding:5px 8px;border-radius:6px;background:rgba(124,58,237,0.1);font-size:11.5px;font-weight:600;color:var(--text)">
+              ${isHi ? meta.gainHi : meta.gainEn}
+            </div>
+            <div style="font-size:11px;color:var(--text-dim);margin-top:4px;line-height:1.45">
+              ${isHi ? meta.descHi : meta.descEn}
+            </div>
+            <div style="margin-top:8px">${actionBtns}</div>
+          </div>`;
+      }).join('');
+
       const dangerZoneHtml = hasFiles ? `
-        <div style="margin-top:12px;padding:11px 12px;border-radius:8px;border:1.5px solid #dc2626;background:rgba(220,38,38,0.08)">
-          <div style="font-weight:700;font-size:12.5px;color:#dc2626;margin-bottom:5px">
-            ⚠️ ${isHi ? 'चेतावनी — Heavy Vision AI Pack स्थायी रूप से हटाना' : 'WARNING — Permanently Remove Heavy Vision AI Pack'}
+        <div style="margin-top:10px;padding:10px 12px;border-radius:8px;border:1.5px solid #dc2626;background:rgba(220,38,38,0.08)">
+          <div style="font-weight:700;font-size:12px;color:#dc2626;margin-bottom:4px">
+            ⚠️ ${isHi ? 'चेतावनी — पूरा Heavy Vision AI Pack स्थायी रूप से हटाना' : 'WARNING — Permanently Remove Entire Heavy Vision AI Pack'}
           </div>
-          <div style="font-size:11.5px;line-height:1.48;color:var(--text)">
+          <div style="font-size:11px;line-height:1.48;color:var(--text)">
             ${isHi
-              ? `इस विकल्प से आपके कंप्यूटर में सेव <b>${usedMb} MB (~2.80 GB)</b> की सभी स्थानीय AI मॉडल फ़ाइलें (<code>Qwen2.5-VL-3B-Instruct</code>, <code>Vision Projector</code>, <code>PP-OCRv4 Server ONNX</code> व <code>llama.cpp</code>) <b>स्थायी रूप से मिट जाएँगी</b>।<br/>मूल WaterLite ऐप और बिल्ट-इन स्कैन ट्रेसर पहले की तरह ऑफ़लाइन चलता रहेगा, लेकिन भविष्य में Heavy Vision AI का उपयोग करने के लिए <b>~2.80 GB फिर से इंटरनेट से डाउनलोड</b> करना पड़ेगा।`
-              : `This will <b>permanently delete ${usedMb} MB (~2.80 GB)</b> of local AI model files (<code>Qwen2.5-VL-3B-Instruct</code>, <code>Vision Projector</code>, <code>PP-OCRv4 Server ONNX</code> &amp; <code>llama.cpp</code>) from your computer.<br/>Core WaterLite and the built-in scan tracer will keep working offline, but using Heavy Vision AI again will require <b>re-downloading ~2.80 GB over the internet</b>.`}
+              ? `इस विकल्प से आपके कंप्यूटर में सेव <b>${usedMb} MB (${usedLabel})</b> की सभी स्थानीय AI मॉडल फ़ाइलें (सभी Qwen-VL मॉडल, <code>PP-OCRv4 Server ONNX</code> व <code>llama.cpp</code>) <b>स्थायी रूप से मिट जाएँगी</b>।<br/>मूल WaterLite ऐप और बिल्ट-इन स्कैन ट्रेसर पहले की तरह 100% ऑफ़लाइन चलता रहेगा, लेकिन भविष्य में Vision AI उपयोग करने के लिए मॉडल फिर से इंटरनेट से डाउनलोड करना पड़ेगा।`
+              : `This will <b>permanently delete ${usedMb} MB (${usedLabel})</b> of local AI files (all Qwen-VL models, <code>PP-OCRv4 Server ONNX</code> &amp; <code>llama.cpp</code>) from your computer.<br/>Core WaterLite and the built-in scan tracer will keep working 100% offline, but using Heavy Vision AI again will require re-downloading models over the internet.`}
           </div>
-          <label style="display:flex;align-items:flex-start;gap:7px;margin-top:9px;font-size:11.5px;cursor:pointer;color:var(--text)">
+          <label style="display:flex;align-items:flex-start;gap:7px;margin-top:8px;font-size:11px;cursor:pointer;color:var(--text)">
             <input type="checkbox" id="vpModalDelConfirmChk" style="margin-top:2px" />
             <span>${isHi
-              ? 'मैं चेतावनी समझता/समझती हूँ कि ~2.80 GB स्थानीय Vision AI मॉडल स्थायी रूप से मिट जाएगा।'
-              : 'I understand the warning that the ~2.80 GB local Vision AI models will be permanently deleted.'}</span>
+              ? `मैं चेतावनी समझता/समझती हूँ कि ${usedLabel} स्थानीय Vision AI मॉडल फ़ाइलें स्थायी रूप से मिट जाएँगी।`
+              : `I understand the warning that ${usedLabel} of local Vision AI model files will be permanently deleted.`}</span>
           </label>
-          <div style="margin-top:9px;display:flex;justify-content:flex-end">
+          <div style="margin-top:8px;display:flex;justify-content:flex-end">
             <button type="button" id="vpModalRemoveBtn" class="btn" disabled style="background:#dc2626;border-color:#b91c1c;color:#fff;font-weight:700;opacity:0.5;cursor:not-allowed">
-              🗑️ ${isHi ? `Heavy Vision AI Pack स्थायी रूप से हटाएँ (${usedMb} MB)` : `Permanently Delete Vision AI Pack (${usedMb} MB)`}
+              🗑️ ${isHi ? `पूरा Vision AI Pack हटाएँ (${usedMb} MB)` : `Permanently Delete Entire Vision Pack (${usedMb} MB)`}
             </button>
-          </div>
-        </div>` : '';
-
-      const downloadZoneHtml = !isInst ? `
-        <div style="margin-top:11px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2)">
-          <div style="font-size:11.5px;margin-bottom:8px;color:var(--text)">
-            ${isHi
-              ? 'यह पैक 100% वैकल्पिक है। कठिन/धुंधले/फोटोकॉपी स्कैन PDF में स्केल, लेजेंड रंग→डाया मैपिंग और धुंधले अंक पढ़ने के लिए इसे एक बार डाउनलोड करें (ऐप अपडेट पर भी यह सुरक्षित रहता है)।'
-              : 'This pack is 100% optional. Download once for scale, color-to-diameter legend mapping & faint label reading on tough/photocopied scanned PDFs (persists across app updates).'}
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <button type="button" id="vpModalDlBtn" class="btn-primary" style="font-weight:700">
-              ⬇️ ${hasFiles
-                ? (isHi ? `बचा हुआ डाउनलोड पूरा करें (~${expMb} MB कुल)` : `Resume Remaining Download (~${expMb} MB total)`)
-                : (isHi ? `Heavy Vision AI Pack डाउनलोड करें (~${expMb} MB)` : `Download Heavy Vision AI Pack (~${expMb} MB)`)}
-            </button>
-          </div>
-          <div id="vpModalProgWrap" class="hidden" style="margin-top:8px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px">
-              <span id="vpModalProgTxt">${isHi ? 'डाउनलोड शुरू हो रहा है…' : 'Starting download…'}</span>
-              <button type="button" id="vpModalCancelBtn" class="btn-tiny" style="color:#dc2626;border-color:#fca5a5">${isHi ? 'रद्द करें' : 'Cancel'}</button>
-            </div>
-            <div style="height:7px;background:var(--border);border-radius:99px;overflow:hidden;margin-top:5px">
-              <div id="vpModalBar" style="height:100%;width:2%;background:linear-gradient(90deg,#7c3aed,#2563eb);transition:width 0.2s"></div>
-            </div>
           </div>
         </div>` : '';
 
       bodyEl.innerHTML = `
-        <div class="upd-status-card" style="margin-bottom:10px">
+        <div class="upd-status-card" style="margin-bottom:9px">
           <div>
-            <strong>${isHi ? 'वैकल्पिक स्थानीय Vision AI मॉडल स्थिति' : 'Optional Local Vision AI Model Status'}</strong>
-            <div style="font-size:11px;color:var(--text-dim);margin-top:3px;word-break:break-all">${isHi ? 'फ़ोल्डर' : 'Folder'}: <code>${esc((info && info.dir) || '')}</code></div>
+            <strong>${isHi ? 'वैकल्पिक स्थानीय Vision AI मॉडल चयन व स्थिति' : 'Optional Local Vision AI Model Selection & Status'}</strong>
+            <div style="font-size:11px;color:var(--text-dim);margin-top:2px;word-break:break-all">${isHi ? 'फ़ोल्डर' : 'Folder'}: <code>${esc((info && info.dir) || '')}</code></div>
           </div>
           ${statusBadge}
         </div>
-        <div class="upd-meta-grid">
+        <div class="upd-meta-grid" style="margin-bottom:10px">
           <div class="kpi"><div class="kpi-l">${isHi ? 'डिस्क उपयोग' : 'Disk Used'}</div><div class="kpi-v">${usedMb} MB</div></div>
           <div class="kpi"><div class="kpi-l">PP-OCRv4 Server</div><div class="kpi-v">${info && info.ocr_server_ready ? '✅ Ready' : '—'}</div></div>
-          <div class="kpi"><div class="kpi-l">Qwen2.5-VL-3B</div><div class="kpi-v">${info && info.vlm_ready ? '✅ Ready' : '—'}</div></div>
+          <div class="kpi"><div class="kpi-l">${isHi ? 'सक्रिय Vision AI' : 'Active Vision AI'}</div><div class="kpi-v" style="font-size:12.5px">${info && info.vlm_ready ? `✅ ${esc(activeLbl)}` : '—'}</div></div>
         </div>
-        ${downloadZoneHtml}
+        <div style="font-size:11.5px;margin-bottom:8px;color:var(--text-dim)">
+          💡 ${isHi
+            ? 'यह पैक 100% वैकल्पिक व ऑफ़लाइन है (ऐप अपडेट पर भी सुरक्षित रहता है)। नीचे अपने पीसी की RAM व शुद्धता आवश्यकता के अनुसार मॉडल चुनें — सभी फ़ाइलें <b>SHA-256 सत्यापित</b> हैं:'
+            : '100% optional & offline (persists across app updates). Pick the best model for your PC RAM and accuracy needs — every download is <b>SHA-256 verified</b>:'}
+        </div>
+        <div id="vpModalProgWrap" class="hidden" style="margin-bottom:10px;padding:8px 10px;border-radius:7px;border:1px solid #8b5cf6;background:rgba(124,58,237,0.08)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px">
+            <span id="vpModalProgTxt">${isHi ? 'डाउनलोड शुरू हो रहा है…' : 'Starting download…'}</span>
+            <button type="button" id="vpModalCancelBtn" class="btn-tiny" style="color:#dc2626;border-color:#fca5a5">${isHi ? 'रद्द करें' : 'Cancel'}</button>
+          </div>
+          <div style="height:7px;background:var(--border);border-radius:99px;overflow:hidden;margin-top:5px">
+            <div id="vpModalBar" style="height:100%;width:2%;background:linear-gradient(90deg,#7c3aed,#2563eb);transition:width 0.2s"></div>
+          </div>
+        </div>
+        <div id="vpModalCards">${cardsHtml}</div>
         ${dangerZoneHtml}
       `;
 
-      const dlBtn = bodyEl.querySelector('#vpModalDlBtn');
       const progWrap = bodyEl.querySelector('#vpModalProgWrap');
       const progTxt = bodyEl.querySelector('#vpModalProgTxt');
       const barEl = bodyEl.querySelector('#vpModalBar');
       const cancelBtn = bodyEl.querySelector('#vpModalCancelBtn');
-      if (dlBtn) {
-        dlBtn.addEventListener('click', async () => {
-          dlBtn.disabled = true;
+      const setBusyButtons = (busy) => {
+        bodyEl.querySelectorAll('.vp-dl-btn, .vp-act-btn, .vp-del-btn').forEach((b) => { b.disabled = busy; });
+      };
+
+      bodyEl.querySelectorAll('.vp-dl-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const mId = btn.getAttribute('data-vp-dl') || 'qwen3-4b';
+          const mLbl = btn.getAttribute('data-vp-lbl') || mId;
+          setBusyButtons(true);
           if (progWrap) progWrap.classList.remove('hidden');
+          if (progTxt) progTxt.textContent = isHi ? `⬇️ ${mLbl} डाउनलोड शुरू हो रहा है…` : `⬇️ Starting ${mLbl} download…`;
           const fmtMb = (b) => `${(Number(b || 0) / 1048576).toFixed(0)} MB`;
           const res = await U4.downloadVisionPack((p) => {
             if (barEl) barEl.style.width = `${Math.max(2, Math.min(100, Number(p.percent) || 0))}%`;
             if (progTxt) {
-              progTxt.textContent = `[${p.file_index}/${p.total_files}] ${p.file_name} • ${fmtMb(p.overall_downloaded)} / ${fmtMb(p.overall_total)} (${Number(p.percent || 0).toFixed(1)}%)`;
+              const stLbl = p.stage === 'extracting'
+                ? (isHi ? 'इंस्टॉल हो रहा है' : 'Extracting')
+                : p.stage === 'skipped_existing'
+                  ? (isHi ? 'पहले से मौजूद' : 'Verified')
+                  : (isHi ? 'डाउनलोड' : 'Downloading');
+              progTxt.textContent = `[${p.file_index}/${p.total_files}] ${stLbl}: ${p.file_name} • ${fmtMb(p.overall_downloaded)} / ${fmtMb(p.overall_total)} (${Number(p.percent || 0).toFixed(1)}%)`;
             }
-          });
+          }, mId);
           if (res && res.ok && res.installed) {
-            root.WL.UI.toast(isHi ? '✅ Heavy Vision AI Pack इंस्टॉल हो गया — अब यह 100% ऑफ़लाइन चलेगा!' : '✅ Heavy Vision AI Pack installed — ready 100% offline!', 6000);
+            notifyChanged();
+            root.WL.UI.toast(
+              isHi ? `✅ ${mLbl} इंस्टॉल व सक्रिय हो गया — अब यह 100% ऑफ़लाइन चलेगा!` : `✅ ${mLbl} installed & activated — ready 100% offline!`,
+              6000
+            );
             refresh();
           } else {
-            dlBtn.disabled = false;
+            setBusyButtons(false);
             if (res && res.error) {
-              if (progTxt) progTxt.textContent = res.error;
+              if (progTxt) progTxt.textContent = `⚠️ ${res.error}`;
             } else {
               refresh();
             }
           }
         });
-      }
+      });
+
+      bodyEl.querySelectorAll('.vp-act-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const mId = btn.getAttribute('data-vp-act');
+          if (!mId || typeof U4.setActiveVisionModel !== 'function') return;
+          setBusyButtons(true);
+          const res = await U4.setActiveVisionModel(mId);
+          if (res && res.ok) {
+            notifyChanged();
+            root.WL.UI.toast(
+              isHi ? `✅ सक्रिय Vision AI मॉडल बदला गया: ${res.active_model_label || mId}` : `✅ Active Vision AI model switched to: ${res.active_model_label || mId}`,
+              4500
+            );
+          } else {
+            root.WL.UI.toast((res && res.error) || (isHi ? 'मॉडल बदलने में त्रुटि' : 'Failed switching model'), 5000);
+          }
+          refresh();
+        });
+      });
+
+      bodyEl.querySelectorAll('.vp-del-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const mId = btn.getAttribute('data-vp-del');
+          const mLbl = btn.getAttribute('data-vp-lbl') || mId;
+          const mSz = btn.getAttribute('data-vp-sz') || '';
+          if (!mId || typeof U4.removeVisionModel !== 'function') return;
+          const ok = confirm(isHi
+            ? `क्या आप केवल ${mLbl} (${mSz}) की फ़ाइलें हटाना चाहते हैं?\n\nअन्य इंस्टॉल मॉडल, PP-OCRv4 और llama.cpp सुरक्षित रहेंगे।`
+            : `Remove only ${mLbl} (${mSz}) model files?\n\nOther installed models, PP-OCRv4, and llama.cpp will stay intact.`);
+          if (!ok) return;
+          setBusyButtons(true);
+          const res = await U4.removeVisionModel(mId);
+          if (res && res.ok) {
+            notifyChanged();
+            root.WL.UI.toast(isHi ? `🗑️ ${mLbl} हटाया गया।` : `🗑️ Removed ${mLbl}.`, 4500);
+          } else {
+            root.WL.UI.toast((res && res.error) || (isHi ? 'मॉडल हटाने में त्रुटि' : 'Failed removing model'), 5000);
+          }
+          refresh();
+        });
+      });
+
       if (cancelBtn) {
         cancelBtn.addEventListener('click', () => {
           U4.cancelVisionPackDownload();
@@ -1125,12 +1292,13 @@
         remBtn.addEventListener('click', async () => {
           if (!delChk.checked) return;
           const finalOk = confirm(isHi
-            ? `अंतिम पुष्टि: क्या आप वाकई ${usedMb} MB की Heavy Vision AI Pack फ़ाइलें स्थायी रूप से हटाना चाहते हैं?\n\nदोबारा उपयोग करने के लिए ~2.80 GB फिर से डाउनलोड करना पड़ेगा।`
-            : `Final Confirmation: Permanently delete ${usedMb} MB of Heavy Vision AI Pack files?\n\nYou will need to re-download ~2.80 GB to use Vision AI again.`);
+            ? `अंतिम पुष्टि: क्या आप वाकई ${usedMb} MB (${usedLabel}) की सभी Heavy Vision AI Pack फ़ाइलें स्थायी रूप से हटाना चाहते हैं?\n\nदोबारा उपयोग करने के लिए मॉडल फिर से डाउनलोड करना पड़ेगा।`
+            : `Final Confirmation: Permanently delete all ${usedMb} MB (${usedLabel}) of Heavy Vision AI Pack files?\n\nYou will need to re-download models to use Vision AI again.`);
           if (!finalOk) return;
           remBtn.disabled = true;
           const res = await U4.removeVisionPack();
           if (res && res.ok) {
+            notifyChanged();
             root.WL.UI.toast(isHi ? `🗑️ Heavy Vision AI Pack (${usedMb} MB) स्थायी रूप से हटाया गया।` : `🗑️ Heavy Vision AI Pack (${usedMb} MB) permanently removed.`, 5000);
             refresh();
           } else {

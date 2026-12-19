@@ -144,7 +144,7 @@
 
   async function checkVisionPack() {
     const invoke = getTauriInvoke();
-    if (!invoke) return { ok: false, installed: false, expected_mb: 2867 };
+    if (!invoke) return { ok: false, installed: false, expected_mb: 3314, recommended_model: 'qwen3-4b', models: [] };
     try {
       return await invoke('check_vision_pack_status');
     } catch (e) {
@@ -152,7 +152,16 @@
     }
   }
 
-  async function downloadVisionPack(onProgress) {
+  function getActiveVisionModelId() {
+    return (_cachedStatus && _cachedStatus.visionPack && _cachedStatus.visionPack.activeModel) || null;
+  }
+
+  function getActiveVisionModelLabel(fallback = 'Qwen3-VL-4B') {
+    const raw = (_cachedStatus && _cachedStatus.visionPack && _cachedStatus.visionPack.activeModelLabel) || fallback;
+    return String(raw || fallback).replace(/-Instruct$/i, '');
+  }
+
+  async function downloadVisionPack(onProgress, modelId = 'qwen3-4b') {
     const invoke = getTauriInvoke();
     if (!invoke) return { ok: false, error: 'Heavy Vision AI Pack requires WaterLite Desktop (Tauri).' };
     let unlisten = null;
@@ -165,7 +174,7 @@
       } catch (_) { /* ignore */ }
     }
     try {
-      const res = await invoke('download_vision_pack');
+      const res = await invoke('download_vision_pack', { modelId: modelId || 'qwen3-4b' });
       _cachedStatus = null;
       return res;
     } catch (e) {
@@ -174,6 +183,30 @@
       if (typeof unlisten === 'function') {
         try { unlisten(); } catch (_) { /* ignore */ }
       }
+    }
+  }
+
+  async function setActiveVisionModel(modelId) {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false, error: 'Heavy Vision AI Pack requires WaterLite Desktop (Tauri).' };
+    try {
+      const res = await invoke('set_active_vision_model', { modelId });
+      _cachedStatus = null;
+      return res;
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
+  async function removeVisionModel(modelId) {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false, error: 'Heavy Vision AI Pack requires WaterLite Desktop (Tauri).' };
+    try {
+      const res = await invoke('remove_vision_model', { modelId });
+      _cachedStatus = null;
+      return res;
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
     }
   }
 
@@ -200,13 +233,13 @@
   }
 
   /**
-   * Run local Qwen2.5-VL-3B surgical crop recovery on missing GL nodes & missing Dia pipes of a Vector/Scanned PDF.
+   * Run local Qwen-VL (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B) surgical crop recovery on missing GL nodes & missing Dia pipes.
    */
   async function recoverMissingElements(ext, opts = {}) {
     const invoke = getTauriInvoke();
     const pdfPath = ext && ext._u4Artifacts && ext._u4Artifacts.sourcePdfPath;
     if (!invoke || !pdfPath) {
-      return { ok: false, error: 'Source PDF session not available for Qwen2.5-VL recovery.' };
+      return { ok: false, error: 'Source PDF session not available for Qwen Vision AI recovery.' };
     }
     const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
     let unlisten = null;
@@ -230,7 +263,7 @@
         maxItems: Number(opts.maxItems || 60)
       });
       if (!res || !res.ok || !res.waterlite_json) {
-        return { ok: false, error: (res && res.error) || 'Qwen2.5-VL recovery failed.' };
+        return { ok: false, error: (res && res.error) || 'Qwen Vision AI recovery failed.' };
       }
       const updated = hydrateExtracted(JSON.parse(res.waterlite_json));
       updated._u4Artifacts = ext._u4Artifacts;
@@ -421,24 +454,32 @@
       const qaBtn = (ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath)
         ? `<button type="button" id="dxfInlineQaBtn" class="dxf-preset-btn" style="font-size:11px">🔍 ${isHi ? 'Visual QA खोलें' : 'Open Visual QA'}</button>`
         : '';
+      const scanActiveId = sd.vlmModel || getActiveVisionModelId() || 'qwen3-4b';
+      const scanActiveLbl = escHtml(String(sd.vlmModelLabel || getActiveVisionModelLabel('Qwen3-VL-4B')).replace(/-Instruct$/i, ''));
+      const scanUpgradeBtn = (isInst && scanActiveId === 'qwen25-3b')
+        ? `<button type="button" id="dxfQwenUpgradeBtn" class="dxf-preset-btn" style="font-size:11px;border-color:#8b5cf6;color:#6d28d9;background:#f5f3ff">✨ ${isHi ? 'Qwen3-VL-4B पर अपग्रेड (+15–25% बेहतर OCR)' : 'Upgrade to Qwen3-VL-4B (+15–25% better OCR)'}</button>`
+        : '';
       const vpControls = isInst
         ? (isVlm
           ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center">
-              <span style="background:#059669;color:#fff;padding:3px 9px;border-radius:6px;font-weight:700;font-size:11px">✅ ${isHi ? 'Qwen2.5-VL विश्लेषण पूर्ण' : 'Qwen2.5-VL Analysis Complete'}</span>
+              <span style="background:#059669;color:#fff;padding:3px 9px;border-radius:6px;font-weight:700;font-size:11px">✅ ${isHi ? `${scanActiveLbl} विश्लेषण पूर्ण` : `${scanActiveLbl} Analysis Complete`}</span>
               <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn" style="font-size:11px">🔄 ${isHi ? 'पुनः चलाएँ' : 'Re-run Qwen'}</button>
+              ${scanUpgradeBtn}
               <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
               ${qaBtn}
             </div>
-            ${sd.vlmTitle ? `<div style="font-size:10.5px;color:#065f46;margin-top:4px">📋 <b>${isHi ? 'शीर्षक (Qwen2.5-VL):' : 'Title (Qwen2.5-VL):'}</b> ${escHtml(sd.vlmTitle)}</div>` : ''}
-            <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'Vision AI Pack की स्थिति देखने या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To manage or remove the downloaded Vision AI Pack, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`
+            ${sd.vlmTitle ? `<div style="font-size:10.5px;color:#065f46;margin-top:4px">📋 <b>${isHi ? `शीर्षक (${scanActiveLbl}):` : `Title (${scanActiveLbl}):`}</b> ${escHtml(sd.vlmTitle)}</div>` : ''}
+            <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'मॉडल बदलने (Qwen3-VL 4B / 8B / 2.5-3B) या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To switch (Qwen3-VL 4B / 8B / 2.5-3B) or remove models, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`
           : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;align-items:center">
-              <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn active" style="font-size:11px;background:#7c3aed;border-color:#7c3aed;color:#fff">🧠 ${isHi ? 'Qwen2.5-VL Heavy Vision AI से निकालें (~45s)' : 'Extract with Qwen2.5-VL Vision AI (~45s)'}</button>
+              <button type="button" id="dxfVpRerunBtn" class="dxf-preset-btn active" style="font-size:11px;background:#7c3aed;border-color:#7c3aed;color:#fff">🧠 ${isHi ? `${scanActiveLbl} Heavy Vision AI से निकालें (~45–60s)` : `Extract with ${scanActiveLbl} Vision AI (~45–60s)`}</button>
+              ${scanUpgradeBtn}
               <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
               ${qaBtn}
             </div>
-            <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'Vision AI Pack की स्थिति देखने या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To manage or remove the downloaded Vision AI Pack, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`)
+            <div style="font-size:10px;color:#475569;margin-top:4px">ℹ️ ${isHi ? 'मॉडल बदलने (Qwen3-VL 4B / 8B / 2.5-3B) या हटाने हेतु मेनू बार में <b>सहायता → 🧠 Heavy Vision AI Pack प्रबंधन…</b> खोलें।' : 'To switch (Qwen3-VL 4B / 8B / 2.5-3B) or remove models, open <b>Help → 🧠 Manage Heavy Vision AI Pack…</b> from the menu bar.'}</div>`)
         : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
-            <button type="button" id="dxfVpDownloadBtn" class="dxf-preset-btn active" style="font-size:11px;background:linear-gradient(135deg,#7c3aed,#2563eb);border-color:#6d28d9;color:#fff">⬇️ ${isHi ? 'वैकल्पिक Heavy Vision AI Pack डाउनलोड करें (~2.8 GB • 1 बार, फिर ऑफ़लाइन)' : 'Download Optional Heavy Vision AI Pack (~2.8 GB • 1-time, offline forever)'}</button>
+            <button type="button" id="dxfVpDownloadBtn" class="dxf-preset-btn active" style="font-size:11px;background:linear-gradient(135deg,#7c3aed,#2563eb);border-color:#6d28d9;color:#fff">⬇️ ${isHi ? 'Qwen3-VL-4B डाउनलोड करें (⭐ अनुशंसित • +15–25% बेहतर OCR • ~3.3 GB)' : 'Download Qwen3-VL-4B (⭐ Recommended • +15–25% better OCR • ~3.3 GB)'}</button>
+            <button type="button" id="dxfQwenOpenMgrBtn" class="dxf-preset-btn" style="font-size:11px;border-color:#8b5cf6;color:#6d28d9">⚙️ ${isHi ? 'सभी AI मॉडल चुनें (4B / 8B / 3B)…' : 'Compare All Models (4B / 8B / 3B)…'}</button>
             <button type="button" id="dxfVpUnderlayBtn" class="dxf-preset-btn" style="font-size:11px">🖼️ ${isHi ? 'केवल स्कैन अंडरले (मैनुअल ट्रेस)' : 'Open Scan Underlay (Manual Trace)'}</button>
             ${qaBtn}
           </div>
@@ -491,28 +532,34 @@
     const unchkDia = (ext.links || []).filter((l) => (l._rawDia === null || l._rawDia === undefined) && !l._qwenChecked).length;
     const hasUnchecked = (unchkGl > 0 || unchkDia > 0);
     const hasSrcPdf = Boolean(ext.sourceKind === 'pdf' && ext._u4Artifacts && ext._u4Artifacts.sourcePdfPath);
-    const vpReady = Boolean(_cachedStatus && _cachedStatus.visionPack && _cachedStatus.visionPack.vlmReady);
+    const vpInfo = _cachedStatus && _cachedStatus.visionPack;
+    const vpReady = Boolean(vpInfo && vpInfo.vlmReady);
     const qr = ext.qwenRecovery;
+    const vecActiveId = (qr && qr.modelId) || (vpInfo && vpInfo.activeModel) || null;
+    const vecActiveLbl = escHtml(String((qr && qr.modelLabel) || (vpInfo && vpInfo.activeModelLabel) || 'Qwen3-VL-4B').replace(/-Instruct$/i, ''));
+    const vecUpgradeBtn = (hasSrcPdf && vpReady && vecActiveId === 'qwen25-3b')
+      ? `<button type="button" id="dxfQwenUpgradeBtn" class="dxf-preset-btn" style="border-color:#8b5cf6;color:#6d28d9;background:#f5f3ff">✨ ${isHi ? 'Qwen3-VL-4B पर अपग्रेड (+15–25% बेहतर)' : 'Upgrade to Qwen3-VL-4B (+15–25% better)'}</button>`
+      : '';
     const qwenBtn = (hasSrcPdf && hasUnchecked)
       ? (vpReady
           ? `<button type="button" id="dxfQwenRecoverBtn" class="dxf-preset-btn active" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);border-color:#6d28d9;color:#fff">🧠 ${isHi
-              ? ((qr && qr.ran) ? `बचे अनजाँचे (${unchkGl} GL, ${unchkDia} Dia) पर Qwen2.5-VL चलाएँ` : `छूटे तत्वों (${unchkGl} GL, ${unchkDia} Dia) पर Qwen2.5-VL चलाएँ`)
-              : ((qr && qr.ran) ? `Check Remaining Unchecked (${unchkGl} GL, ${unchkDia} Dia) with Qwen2.5-VL` : `Recover Missing (${unchkGl} GL, ${unchkDia} Dia) with Qwen2.5-VL`)}</button>`
-          : `<button type="button" id="dxfQwenOpenMgrBtn" class="dxf-preset-btn" style="border-color:#8b5cf6;color:#6d28d9">🧠 ${isHi ? `छूटे तत्वों (${unchkGl} GL, ${unchkDia} Dia) हेतु Qwen Vision Pack…` : `Get Qwen Vision Pack for Missing (${unchkGl} GL, ${unchkDia} Dia)…`}</button>`)
+              ? ((qr && qr.ran) ? `बचे अनजाँचे (${unchkGl} GL, ${unchkDia} Dia) पर ${vecActiveLbl} चलाएँ` : `छूटे तत्वों (${unchkGl} GL, ${unchkDia} Dia) पर ${vecActiveLbl} चलाएँ`)
+              : ((qr && qr.ran) ? `Check Remaining Unchecked (${unchkGl} GL, ${unchkDia} Dia) with ${vecActiveLbl}` : `Recover Missing (${unchkGl} GL, ${unchkDia} Dia) with ${vecActiveLbl}`)}</button>`
+          : `<button type="button" id="dxfQwenOpenMgrBtn" class="dxf-preset-btn" style="border-color:#8b5cf6;color:#6d28d9">🧠 ${isHi ? `छूटे तत्वों (${unchkGl} GL, ${unchkDia} Dia) हेतु Qwen3-VL Vision Pack चुनें…` : `Get Qwen3-VL Vision Pack for Missing (${unchkGl} GL, ${unchkDia} Dia)…`}</button>`)
       : '';
     const qrBadge = (qr && qr.ran)
       ? (!hasUnchecked
-          ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#ecfdf5;border:1px solid #86efac;font-size:11px;color:#065f46">✅ <b>${isHi ? 'Qwen2.5-VL जाँच पूर्ण:' : 'Qwen2.5-VL Complete:'}</b> ${isHi
+          ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#ecfdf5;border:1px solid #86efac;font-size:11px;color:#065f46">✅ <b>${isHi ? `${vecActiveLbl} जाँच पूर्ण:` : `${vecActiveLbl} Complete:`}</b> ${isHi
               ? `सभी ${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले${(missGl > 0 || missDia > 0) ? ' • शेष पर मूल ड्राइंग में टेक्स्ट नहीं मिला' : ' • 100% पूर्ण!'}`
               : `All ${qr.checked} missing crops inspected (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b>${(missGl > 0 || missDia > 0) ? ' • remaining have no label in CAD PDF' : ' • 100% complete!'}`}</div>`
-          : `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#f5f3ff;border:1px solid #c4b5fd;font-size:11px;color:#4c1d95">🧠 <b>Qwen2.5-VL:</b> ${isHi
+          : `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#f5f3ff;border:1px solid #c4b5fd;font-size:11px;color:#4c1d95">🧠 <b>${vecActiveLbl}:</b> ${isHi
               ? `${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले • अभी <b>${unchkGl} GL, ${unchkDia} Dia</b> अनजाँचे बचे हैं${qr.cancelled ? ' (रोका गया)' : ''}`
               : `Inspected ${qr.checked} missing crops (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> • <b>${unchkGl} GL, ${unchkDia} Dia</b> unchecked left${qr.cancelled ? ' (cancelled)' : ''}`}</div>`)
       : '';
     const qrProgHtml = (hasSrcPdf && hasUnchecked && vpReady)
       ? `<div id="dxfQrProgWrap" class="hidden" style="margin-top:6px;padding:7px 9px;background:#fff;border:1px solid #c4b5fd;border-radius:6px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#312e81">
-            <span id="dxfQrProgTxt">${isHi ? 'Qwen2.5-VL शुरू हो रहा है…' : 'Starting Qwen2.5-VL…'}</span>
+            <span id="dxfQrProgTxt">${isHi ? `${vecActiveLbl} शुरू हो रहा है…` : `Starting ${vecActiveLbl}…`}</span>
             <button type="button" id="dxfQrCancelBtn" class="dxf-preset-btn" style="font-size:10px;padding:1px 7px;color:#b91c1c;border-color:#fca5a5">${isHi ? 'रोकें (मिले डेटा रखें)' : 'Stop (Keep Recovered)'}</button>
           </div>
           <div style="height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:5px">
@@ -528,7 +575,7 @@
         </div>
         <div style="margin-top:5px">${gatesHtml}</div>
         ${qrBadge}
-        ${(qaBtn || qwenBtn) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${qaBtn}${qwenBtn}</div>` : ''}
+        ${(qaBtn || qwenBtn || vecUpgradeBtn) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${qaBtn}${qwenBtn}${vecUpgradeBtn}</div>` : ''}
         ${qrProgHtml}
       </div>
     `;
@@ -543,7 +590,11 @@
     saveSessionArtifact,
     renderPdfTile,
     checkVisionPack,
+    getActiveVisionModelId,
+    getActiveVisionModelLabel,
     downloadVisionPack,
+    setActiveVisionModel,
+    removeVisionModel,
     cancelVisionPackDownload,
     removeVisionPack,
     recoverMissingElements,
