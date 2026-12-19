@@ -588,7 +588,22 @@ def test_case_i_multimodel_vision_pack_routing(tmp_dir):
         assert st5["activeModel"] == "qwen3-8b" and len(st5["installedModels"]) == 3, f"Unexpected st5: {st5}"
         assert st5["paths"]["vlm_model"].endswith("Qwen3VL-8B-Instruct-Q4_K_M.gguf")
 
-    print("  [PASS] Adv Case I (Multi-Model Vision AI Pack Detection: Qwen3-VL-4B/8B + Qwen2.5-VL-3B & active_model.txt Routing): OK")
+    # 6. Anti-hallucination evidence_text verifiers (accept real GL/Dia; reject empty/ID/length echoes!)
+    from universal_extractor.vision_ai import _verify_gl_in_evidence, _verify_dia_in_evidence
+    assert _verify_gl_in_evidence("J-32 79", 79.0) is True
+    assert _verify_gl_in_evidence("J-31 79.004", 79.004) is True
+    assert _verify_gl_in_evidence("J-606", 79.0) is False
+    assert _verify_gl_in_evidence("J-79", 79.0) is False
+    assert _verify_gl_in_evidence("L:79M", 79.0) is False
+    assert _verify_gl_in_evidence("HD-110", 110.0) is False
+    assert _verify_gl_in_evidence("", 80.5) is False
+    assert _verify_dia_in_evidence("HD-110", 110) is True
+    assert _verify_dia_in_evidence("DI-200", 200) is True
+    assert _verify_dia_in_evidence("Ø150mm RCC", 150) is True
+    assert _verify_dia_in_evidence("P-110 L:110M", 110) is False
+    assert _verify_dia_in_evidence("", 200) is False
+
+    print("  [PASS] Adv Case I (Multi-Model Vision AI Pack Detection, active_model.txt Routing & Anti-Hallucination Evidence Verifiers): OK")
 
 
 def run_all():

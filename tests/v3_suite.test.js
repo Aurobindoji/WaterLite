@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.0') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.0 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.0 README verified`);
+  assert(readmeTxt33.includes('3.9.1') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.1 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.1 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.0', 'Updater CURRENT_VERSION matches v3.9.0');
-  assert.strictEqual(Updater42.compareVersions('v3.9.0', '3.8.1'), 1, 'v3.9.0 > 3.8.1');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.1', 'Updater CURRENT_VERSION matches v3.9.1');
+  assert.strictEqual(Updater42.compareVersions('v3.9.1', '3.9.0'), 1, 'v3.9.1 > 3.9.0');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -2501,17 +2501,23 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     'Rust backend pins SHA-256 digests for Qwen3-VL-4B/8B + Qwen2.5-VL-3B and exposes switch/remove IPC commands'
   );
   const pyVisionSrc48 = fs.readFileSync(path.join(__dirname, '..', 'universal_extractor', 'vision_ai.py'), 'utf8');
+  const pyCliSrc48 = fs.readFileSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py'), 'utf8');
   assert(
     pyVisionSrc48.includes('VISION_MODEL_CATALOG') &&
     pyVisionSrc48.includes('Qwen3VL-4B-Instruct-Q4_K_M.gguf') &&
     pyVisionSrc48.includes('Qwen3VL-8B-Instruct-Q4_K_M.gguf') &&
     pyVisionSrc48.includes('--jinja') &&
-    pyVisionSrc48.includes('active_model.txt'),
-    'Python vision_ai.py supports Qwen3-VL-4B/8B + --jinja chat template & active_model.txt routing'
+    pyVisionSrc48.includes('active_model.txt') &&
+    pyVisionSrc48.includes('_verify_gl_in_evidence') &&
+    pyVisionSrc48.includes('_verify_dia_in_evidence') &&
+    pyVisionSrc48.includes('evidence_text') &&
+    pyCliSrc48.includes('"activeModel"') &&
+    pyCliSrc48.includes('"activeModelLabel"'),
+    'Python vision_ai.py & cli.py support Qwen3-VL-4B/8B + --jinja + evidence_text anti-hallucination guards & activeModel status forwarding'
   );
-  console.log('  [PASS] Test 48: Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B Recommended, Qwen3-VL-8B Pro, Qwen2.5-VL-3B Fast), Upgrade Banner, Per-Model Switch/Delete & Rust SHA-256 Manifest verified');
+  console.log('  [PASS] Test 48: Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B Recommended, Qwen3-VL-8B Pro, Qwen2.5-VL-3B Fast), Anti-Hallucination Evidence Guards, CLI activeModel Status & Rust SHA-256 Manifest verified');
 
-  console.log('\nAll 48 WaterLite v3.9.0 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  console.log('\nAll 48 WaterLite v3.9.1 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

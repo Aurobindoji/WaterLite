@@ -415,36 +415,67 @@ def _hazen_c_for_mat(mat):
     return 140
 
 
+def _verify_gl_in_evidence(evidence_text, gl_val):
+    """Verify the VLM's returned GL literally appears in its verbatim `evidence_text` (not an ID, pipe length, or prompt echo)."""
+    if not isinstance(evidence_text, str) or not evidence_text.strip():
+        return False
+    cleaned = re.sub(
+        r"\b(?:J|JN|MH|P|CO|L|HD|HDPE|DI|CI|GI|PVC|UPVC|RCC|MS)\s*[-:=]?\s*\d+(?:\.\d+)?\s*M?\b",
+        " ",
+        evidence_text,
+        flags=re.I,
+    )
+    for m in re.finditer(r"(?<![A-Za-z0-9.])(\d{1,4}(?:\.\d{1,4})?)(?![A-Za-z0-9.])", cleaned):
+        try:
+            if abs(float(m.group(1)) - float(gl_val)) <= 0.01:
+                return True
+        except ValueError:
+            pass
+    return False
+
+
+def _verify_dia_in_evidence(evidence_text, dia_val):
+    """Verify the VLM's returned diameter literally appears in its verbatim `evidence_text` (not a pipe ID or length tag)."""
+    if not isinstance(evidence_text, str) or not evidence_text.strip():
+        return False
+    cleaned = re.sub(r"\b(?:P|J|JN|MH|CO)\s*[-:=]?\s*\d+\b", " ", evidence_text, flags=re.I)
+    cleaned = re.sub(r"\bL\s*[:=]?\s*\d+(?:\.\d+)?\s*M?\b", " ", cleaned, flags=re.I)
+    return bool(re.search(rf"(?<!\d){int(dia_val)}(?!\d)", cleaned))
+
+
 def analyze_missing_node_crop_vlm(vlm_session, crop_img, node_label, domain="water", gl_hint_range=None):
-    """Ask Qwen2.5-VL-3B to read ONLY the GL & junction ID belonging directly to the red-circled junction."""
+    """Ask local Qwen-VL to read ONLY the GL & junction ID printed directly beside the red-circled junction, with verbatim evidence verification."""
     safe_lbl = _sanitize_prompt_label(node_label)
     safe_dom = "sewer" if domain == "sewer" else "water"
     hint = ""
     if gl_hint_range:
-        hint = f" Expected Ground Level values in this drawing are around {gl_hint_range[0]:.1f} to {gl_hint_range[1]:.1f} meters (do NOT confuse pipe length or diameter with GL)."
+        mid_m = int(round((float(gl_hint_range[0]) + float(gl_hint_range[1])) * 0.5))
+        hint = f" Ground levels on this sheet are around ~{mid_m} m (printed either as a whole integer or decimal number — do NOT confuse pipe length or diameter with GL)."
     prompt = (
-        f"A RED target ring and crosshair mark ONE specific junction (currently named {safe_lbl}) in this {safe_dom} CAD drawing crop.{hint} "
-        "Read ONLY the Ground Level (GL / RL / EL numeric elevation in meters) and junction ID printed right next to the RED-marked junction. "
-        "If NO elevation is printed next to the RED-marked junction, return null. NEVER copy an elevation from a distant neighboring junction or guess.\n"
+        f"A RED target ring and crosshair mark ONE specific junction (named {safe_lbl}) in this {safe_dom} CAD drawing crop.{hint} "
+        "First copy the EXACT text printed immediately adjacent to the RED ring (including both junction ID and any Ground Level number beside/below it) into `evidence_text`. "
+        "ONLY if a Ground Level elevation number is literally printed right next to the RED-marked junction, put that exact numeric value in `gl`; otherwise return null. "
+        "NEVER copy an elevation from a distant neighboring junction or guess.\n"
         "Return ONLY valid JSON matching this exact schema:\n"
-        '{"label": null, "gl": null, "il": null}'
+        '{"evidence_text": "", "label": null, "gl": null, "il": null}'
     )
-    return vlm_session.ask_json(crop_img, prompt, max_tokens=120, timeout_s=60.0)
+    return vlm_session.ask_json(crop_img, prompt, max_tokens=150, timeout_s=60.0)
 
 
 def analyze_missing_pipe_crop_vlm(vlm_session, crop_img, pipe_label, domain="water"):
-    """Ask Qwen2.5-VL-3B to read ONLY the Diameter, Material & Length along the magenta-highlighted pipe."""
+    """Ask local Qwen-VL to read ONLY the Diameter, Material & Length directly along the magenta-highlighted pipe, with verbatim evidence verification."""
     safe_lbl = _sanitize_prompt_label(pipe_label)
     safe_dom = "sewer" if domain == "sewer" else "water"
     prompt = (
-        f"A MAGENTA translucent highlight line marks ONE specific pipe segment (currently named {safe_lbl}) in this {safe_dom} CAD drawing crop. "
-        "Read ONLY the pipe Diameter in mm (standard municipal sizes like 110, 150, 200, 250, 300), Material (HDPE, DI, PVC, RCC, CI, GI), "
-        "and Length in meters printed directly alongside the MAGENTA-highlighted pipe. "
-        "If an attribute is NOT clearly printed next to the highlighted pipe, return null. Do NOT copy from unrelated neighboring pipes.\n"
+        f"A MAGENTA translucent highlight line marks ONE specific pipe segment (named {safe_lbl}) in this {safe_dom} CAD drawing crop. "
+        "First copy the EXACT diameter/material tag printed directly parallel to and touching the MAGENTA segment (for example HD-110 or DI-200) into `evidence_text`, "
+        "or \"\" if ONLY the pipe ID/length is printed with NO diameter tag on the magenta pipe itself. "
+        "ONLY if a diameter tag is literally printed directly on the MAGENTA segment itself (NOT on a crossing/perpendicular or neighboring pipe), "
+        "fill `dia_mm` (integer mm) and `material` (HDPE, DI, PVC, RCC, CI, GI); otherwise return null.\n"
         "Return ONLY valid JSON matching this exact schema:\n"
-        '{"dia_mm": null, "material": null, "length_m": null}'
+        '{"evidence_text": "", "dia_mm": null, "material": null, "length_m": null}'
     )
-    return vlm_session.ask_json(crop_img, prompt, max_tokens=120, timeout_s=60.0)
+    return vlm_session.ask_json(crop_img, prompt, max_tokens=150, timeout_s=60.0)
 
 
 def _select_balanced_recovery_tasks(missing_nodes, missing_pipes, cap):
@@ -541,8 +572,8 @@ def recover_missing_elements_with_vlm(
                 pipe_lens_pt.append(lp)
 
     med_pipe_pt = float(np.median(pipe_lens_pt)) if pipe_lens_pt else 28.0
-    crop_half_x = max(24.0, min(65.0, med_pipe_pt * 1.45))
-    crop_half_y = crop_half_x * 0.78
+    crop_half_x = max(20.0, min(46.0, med_pipe_pt * 1.05))
+    crop_half_y = crop_half_x * 0.80
 
     known_gls = [float(n["_rawGl"]) for n in nodes if n.get("_rawGl") is not None]
     if len(known_gls) >= 5:
@@ -678,9 +709,11 @@ def recover_missing_elements_with_vlm(
                     ans = analyze_missing_node_crop_vlm(vlm, im, n.get("label", n["id"]), domain=domain, gl_hint_range=gl_hint)
                     if isinstance(ans, dict):
                         raw_g = ans.get("gl")
+                        ev_txt = ans.get("evidence_text")
                         accepted_gl = None
                         if isinstance(raw_g, (int, float)) and not isinstance(raw_g, bool):
                             gv = float(raw_g)
+                            ev_ok = (ev_txt is None) or _verify_gl_in_evidence(ev_txt, gv)
                             # Neighborhood hydraulic sanity check (prevents copying pipe lengths / diameters!)
                             nbr_gls = [
                                 float(node_by_id[nb]["_rawGl"])
@@ -692,7 +725,7 @@ def recover_missing_elements_with_vlm(
                                 nbr_med = float(np.median(nbr_gls))
                                 if abs(gv - nbr_med) > 12.0:
                                     nbr_ok = False
-                            if gl_lo <= gv <= gl_hi and nbr_ok:
+                            if ev_ok and gl_lo <= gv <= gl_hi and nbr_ok:
                                 accepted_gl = round(gv, 3)
                                 n["_rawGl"] = accepted_gl
                                 n["gl"] = accepted_gl
@@ -732,7 +765,7 @@ def recover_missing_elements_with_vlm(
                     pts_pt = [(float(p["x"]) / sc, pdf_h - (float(p["y"]) / sc)) for p in pts_m]
                     xs_p = [p[0] for p in pts_pt]
                     ys_p = [p[1] for p in pts_pt]
-                    pad = max(18.0, min(48.0, med_pipe_pt * 1.1))
+                    pad = max(14.0, min(34.0, med_pipe_pt * 0.80))
                     rx0 = max(0.0, min(xs_p) - pad)
                     ry0 = max(0.0, min(ys_p) - pad)
                     rx1 = min(pdf_w, max(xs_p) + pad)
@@ -753,9 +786,11 @@ def recover_missing_elements_with_vlm(
                         ans = analyze_missing_pipe_crop_vlm(vlm, im, l.get("label", l["id"]), domain=domain)
                         if isinstance(ans, dict):
                             raw_d = ans.get("dia_mm")
+                            ev_txt = ans.get("evidence_text")
                             if isinstance(raw_d, (int, float)) and not isinstance(raw_d, bool):
                                 dv = int(round(float(raw_d)))
-                                if dv in _STANDARD_PIPE_DIAS:
+                                ev_ok = (ev_txt is None) or _verify_dia_in_evidence(ev_txt, dv)
+                                if ev_ok and dv in _STANDARD_PIPE_DIAS:
                                     l["_rawDia"] = dv
                                     l["diameter"] = dv
                                     l["diaSource"] = "vision_ai"
