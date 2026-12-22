@@ -139,7 +139,7 @@ def tiled_page_ocr(page, dpi=220, tile_pt=450.0, overlap_pt=40.0):
     return spans
 
 
-def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0, max_crops=120, dpi=300):
+def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0, max_crops=120, dpi=300, scale_m_per_pt=None):
     """
     Surgical high-DPI local OCR recovery ONLY on nodes/edges that still lack GL/Dia/Label
     after vector matching (e.g., an SHX-stroked label or rotated text skipped by PDF font table).
@@ -162,6 +162,8 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
     pad_e = max(14.0, main_font_sz * 6.0)
     rect = page.rect
 
+    taken = {n["label"] for n in nodes if n.get("label")}
+
     # 1. Recover missing direct GL / Node labels (Stage 0 already normalized _pdf_xy to upright page.rect space!)
     missing_nodes = [n for n in nodes if n.get("_pdf_xy") and (n.get("gl") is None or n.get("label") is None)]
     for nd in missing_nodes[: max_crops // 2]:
@@ -179,8 +181,9 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
         for txt, sc, _ in _run_ocr_on_rgb(arr):
             if nd.get("label") is None:
                 m = re.search(r"\b((?:MH|J)[-_]?\d+)\b", txt, re.I)
-                if m:
+                if m and m.group(1).upper() not in taken:  # a crop also shows the neighbours' labels
                     nd["label"] = m.group(1).upper()
+                    taken.add(nd["label"])
                     nd["label_source"] = "ocr"
                     rec = True
             if nd.get("gl") is None:
@@ -224,8 +227,11 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
             if ed.get("text_len_m") is None:
                 m = re.search(r"\bL[-:=_\s]*(\d[\d,]*(?:\.\d+)?)\s*m?\b", txt, re.I)
                 if m:
-                    ed["text_len_m"] = float(m.group(1).replace(",", ""))
-                    rec = True
+                    val = float(m.group(1).replace(",", ""))
+                    drawn = ed["len_pt"] * scale_m_per_pt if scale_m_per_pt and ed.get("len_pt") else None
+                    if drawn is None or abs(val - drawn) <= max(3.0, 0.35 * drawn):  # else it is a neighbour's length
+                        ed["text_len_m"] = val
+                        rec = True
         if rec:
             info["recoveredPipes"] += 1
 

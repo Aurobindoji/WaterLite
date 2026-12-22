@@ -277,7 +277,7 @@
       : null;
     let textSearchRadius = userTextSearchRadius !== null ? userTextSearchRadius : 12;
     const lengthMode = options.lengthMode || 'auto'; // 'auto' | 'geom' | 'text'
-    const defaultDia = Number(options.defaultDia) || 150;
+    const defaultDia = Number(options.defaultDia) || 110;
     const defaultRoughness = Number(options.defaultRoughness) || 130;
     const defaultElevation = Number(options.defaultElevation) || 100;
     const defaultDemand = Number(options.defaultDemand) || 0;

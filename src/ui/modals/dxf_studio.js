@@ -1003,7 +1003,7 @@
       bridgeGapTol: parseFloat(gapBridgeInput.value) || 0,
       bridgeComponentsDist: parseFloat(islandBridgeInput.value) || 0,
       lengthMode: lenModeSelect.value || 'auto',
-      defaultDia: parseFloat(defDiaInput.value) || 150,
+      defaultDia: parseFloat(defDiaInput.value) || 110,
       defaultDemand: parseFloat(defDemInput.value) || 0.25,
       splitTJunctions: splitTChk.checked,
       splitXCrossings: splitXChk.checked,
@@ -1743,7 +1743,8 @@
           : (isHi ? `⚡ Universal v4.6 इंजन से ${file.name} निकाला जा रहा है…` : `⚡ Extracting ${file.name} with Universal v4.6 Engine…`),
         useVlm
           ? (isHi ? `स्थानीय ऑफ़लाइन ${activeVlmLbl} + PP-OCRv4 Server मॉडल स्केल, लेजेंड व धुंधले लेबल पढ़ रहे हैं (1–2 मिनट लग सकते हैं)` : `Local offline ${activeVlmLbl} + PP-OCRv4 Server analyzing scale, legend & faint labels (may take 1–2 min)`)
-          : (isHi ? 'वेक्टर ज्यामिति / स्कैन कॉरिडोर ट्रेसिंग, 5-Gate सर्टिफिकेशन व Visual QA तैयार हो रहा है' : 'Running vector planar graph / scanned corridor tracing, 5-Gate certification & Visual QA')
+          : (isHi ? 'वेक्टर ज्यामिति / स्कैन कॉरिडोर ट्रेसिंग, 5-Gate सर्टिफिकेशन व Visual QA तैयार हो रहा है' : 'Running vector planar graph / scanned corridor tracing, 5-Gate certification & Visual QA'),
+        () => window.WaterLiteUniversal.cancelExtract()
       );
     }
     try {
@@ -1754,6 +1755,13 @@
       });
       if (!res || !res.ok || !res.extracted) {
         const errStr = String((res && res.error) || '');
+        if (errStr.includes('[CANCELLED]')) {
+          fileMeta.textContent = isHi ? `${file.name}: रद्द किया गया` : `${file.name}: cancelled`;
+          return true;
+        }
+        if (errStr.includes('[TIMEOUT]') && window.WL && window.WL.UI) {
+          window.WL.UI.toast(isHi ? '⚠ Universal इंजन ने तय समय में काम पूरा नहीं किया, इसलिए रोक दिया गया।' : '⚠ The Universal engine did not finish in time and was stopped.', 6500);
+        }
         if (errStr.includes('[SCANNED_RASTER_PDF]') && window.WL && window.WL.UI) {
           window.WL.UI.toast(
             isHi
@@ -2069,8 +2077,10 @@
     downloadFile(JSON.stringify(payload, null, 2), `${base}-topology.json`, 'application/json');
   });
 
-  document.getElementById('dxfLoadBtn').addEventListener('click', () => {
+  document.getElementById('dxfLoadBtn').addEventListener('click', function onLoadClick(ev) {
     if (!dxfState.extracted || !window.WaterLiteApp) return;
+    // Loading replaces the open project: ask first if it has unsaved work, then come back with ev = null
+    if (ev && window.WaterLiteApp.guardUnsaved) { window.WaterLiteApp.guardUnsaved(() => onLoadClick(null)); return; }
     const runLoad = () => {
       const cfg = dxfState.extracted.finalizeChoices;
       const conv = window.WaterLiteDXF.toWaterLiteNetwork(dxfState.extracted, {

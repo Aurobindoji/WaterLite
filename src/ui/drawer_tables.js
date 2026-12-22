@@ -109,7 +109,7 @@
     body.innerHTML = `<table class="wl-tbl"><thead><tr><th>Label</th><th>Dia (mm)</th><th>Length (m)</th><th>Material</th><th>Flow (L/s)</th><th>Vel (m/s)</th><th>${isSewer ? 'd/D' : 'Headloss (m)'}</th></tr></thead><tbody>${list.map((l) => {
       const lr = res && res.linkResults ? res.linkResults[l.id] : null;
       const fail = lr && (!isSewer ? (lr.velocity > 3.0) : ((lr.depthRatio || 0) > 0.8));
-      const diaNum = Number.isFinite(Number(l.diameter)) ? Number(l.diameter) : 150;
+      const diaNum = Number.isFinite(Number(l.diameter)) ? Number(l.diameter) : 110;
       const lenNum = Number.isFinite(Number(l.length)) ? Number(l.length) : 50;
       return `<tr class="clickable" data-lid="${esc(l.id)}">
         <td><b>${esc(l.label)}</b></td>

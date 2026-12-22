@@ -2517,7 +2517,284 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   );
   console.log('  [PASS] Test 48: Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B Recommended, Qwen3-VL-8B Pro, Qwen2.5-VL-3B Fast), Anti-Hallucination Evidence Guards, CLI activeModel Status & Rust SHA-256 Manifest verified');
 
-  console.log('\nAll 48 WaterLite v3.9.1 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+{
+  // Test 49: 210,000 people fenced by a closed barrier loop @ 50,000/OZ -> EXACTLY 5 OZs, even when CAD gaps
+  // break the pipes inside into disconnected blocks and the loop is concave (used to give 6-7 OZs)
+  const build49 = (seed, concave) => {
+    let s = seed;
+    const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const G = 44, S = 60, c = G * S / 2, nodes = [], links = [], at = new Map();
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) {
+      const n = { id: `Z${x}_${y}`, type: 'junction', label: `Z${x}_${y}`, x: x * S + (rnd() - 0.5) * 30, y: y * S + (rnd() - 0.5) * 30, elevation: 80, demand: 0.05 + 0.3 * rnd() };
+      nodes.push(n); at.set(n.id, n);
+    }
+    const block = (x, y) => `${Math.floor((x + 2) / 7)},${Math.floor((y + 3) / 9)}`;
+    const add = (x0, y0, x1, y1) => {
+      if (block(x0, y0) !== block(x1, y1) || rnd() < 0.12) return;
+      links.push({ id: `ZP${links.length}`, type: 'pipe', label: 'P', from: `Z${x0}_${y0}`, to: `Z${x1}_${y1}`, length: 60, diameter: 150, roughness: 145, status: 'open' });
+    };
+    for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { if (x) add(x - 1, y, x, y); if (y) add(x, y - 1, x, y); }
+    const ring = [];
+    for (let i = 0; i < 14; i++) {
+      const a = i / 14 * 2 * Math.PI, r = 850 * (concave ? (i % 2 ? 0.45 : 1.25) : 0.7 + 0.5 * rnd());
+      ring.push({ x: c + r * Math.cos(a) * 1.15, y: c + r * Math.sin(a) });
+    }
+    const inside = new Set(nodes.filter((n) => Spatial.pointInPolygon(n.x, n.y, ring)).map((n) => n.id));
+    let dIn = 0, dAll = 0;
+    nodes.forEach((n) => { dAll += n.demand; if (inside.has(n.id)) dIn += n.demand; });
+    return { net: { nodes, links, spots: [], crossings: [], barriers: [{ id: 'B49', points: ring.concat([Object.assign({}, ring[0])]) }] }, inside, totalPop: Math.round(210000 * dAll / dIn) };
+  };
+  [false, true].forEach((concave) => [1, 2, 3, 4].forEach((seed) => {
+    const { net, inside, totalPop } = build49(seed, concave);
+    const wz = WaterZoning.runWaterZoning(net, Object.assign({}, State.defaultWaterCriteria(), { totalPop }));
+    const zIn = new Set(), zOut = new Set();
+    net.nodes.forEach((n) => (inside.has(n.id) ? zIn : zOut).add(wz.nodeZone[n.id]));
+    const tag = `(concave=${concave}, seed=${seed})`;
+    assert.strictEqual(zIn.size, 5, `210k inside closed barrier @ 50k/OZ MUST yield 5 OZs, got ${zIn.size} ${tag}`);
+    assert([...zIn].every((z) => !zOut.has(z)), `No OZ may straddle the closed barrier ${tag}`);
+    assert(wz.zones.every((z) => z.pop <= 50000), `Every OZ stays within 50,000 ${tag}`);
+  }));
+  console.log('  [PASS] Test 49: Closed-Barrier Enclosure of 210,000 people @ 50,000/OZ -> EXACTLY 5 OZs across CAD gaps & concave loops (8 layouts)');
+}
+{
+  // Test 50: Census thousands separators, no invented population, and complete save / reload without leaks
+  assert.deepStrictEqual(Population.parseCensus('2001: 47,200\n2011: 60,500\n2021: 2,10,000').map((r) => r.pop), [47200, 60500, 210000], 'Thousands separators are part of the number');
+  assert.deepStrictEqual(Population.parseCensus('2001:47200,2011:60500; 2021=76000').map((r) => r.pop), [47200, 60500, 76000], 'Commas between entries still separate them');
+  const none = Population.computeForecast({ censusSeries: [], projectCurrentPop: 0 });
+  assert(none.noPopulationData && none.designPopUlt === 0 && none.ultMld === 0, 'No data -> population 0, never a sample town');
+  assert(none.warnings.some((w) => w.code === 'no_population'));
+  const one = Population.computeForecast({ censusText: '2011: 12000' });
+  assert(!one.noPopulationData && one.designPopUlt === 12000 && one.warnings.some((w) => w.code === 'insufficient_census'), `One census row is held flat with a warning, got ${one.designPopUlt}`);
+  const direct = Population.computeForecast({ censusSeries: [], directUltPop: 450000 });
+  assert(direct.designPopUlt === 450000 && !direct.noPopulationData, 'Direct population works without census');
+
+  const hadLs = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const mem = new Map(); let quota = Infinity;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => { if (v.length > quota) { const e = new Error('q'); e.name = 'QuotaExceededError'; throw e; } mem.set(k, v); },
+    removeItem: (k) => mem.delete(k)
+  } });
+  const keep = JSON.stringify({ n: State.store.network, m: State.store.module, z: State.store.zoning, name: State.store.projectName });
+  try {
+    const st = State.store;
+    st.module = 'water';
+    st.network = State.ensureNetworkArrays({ name: 'T50', nodes: [{ id: 'a', type: 'junction' }], links: [] });
+    st.zoning = { ok: true, zones: [{ zoneId: 'OZ-1' }], nodeZone: { a: 'OZ-1' } };
+    st.population.directUltPop = 450000;
+    State.saveCurrentProject('T50A');
+    assert(st.lastSaveOk && !State.hasUnsavedWork(), 'A successful save marks work clean');
+    st.network.nodes.push({ id: 'b', type: 'junction' });
+    assert(State.hasUnsavedWork(), 'An edit after saving is unsaved work');
+    st.population.directUltPop = 0; st.zoning = null; State.saveCurrentProject('T50B');
+    st.population.directUltPop = 999999; st.waterCriteria.maxOzPop = 12345;
+    State.loadSavedProject('T50A');
+    assert.strictEqual(st.population.directUltPop, 450000, 'Direct population survives reload');
+    assert(st.zoning && st.zoning.nodeZone.a === 'OZ-1', 'Zoning survives reload');
+    assert.strictEqual(st.waterCriteria.maxOzPop, State.defaultWaterCriteria().maxOzPop, 'Criteria come from the opened project');
+    st.population.directUltPop = 999999;
+    const all = JSON.parse(mem.get(State.STORAGE_KEYS.projects)); delete all.T50B.population.directUltPop; mem.set(State.STORAGE_KEYS.projects, JSON.stringify(all));
+    State.loadSavedProject('T50B');
+    assert.strictEqual(st.population.directUltPop, 0, 'Older saves never inherit the previous project population');
+    State.markWorkClean(); st.network.nodes.push({ id: 'c', type: 'junction' }); quota = 10;
+    State.saveCurrentProject('T50C');
+    assert(st.lastSaveOk === false && State.hasUnsavedWork(), 'A failed save stays unsaved');
+  } finally {
+    if (hadLs) Object.defineProperty(globalThis, 'localStorage', hadLs); else delete globalThis.localStorage;
+    const k = JSON.parse(keep); State.store.network = k.n; State.store.module = k.m; State.store.zoning = k.z; State.store.projectName = k.name;
+    State.resetPopulation('sample');
+  }
+  console.log('  [PASS] Test 50: Census separators, no invented population, complete save/reload & unsaved-work tracking');
+}
+
+{
+  // Test 51: Unserved junctions, empty OHT, fire hour, kept material, big rising mains, check valves and oversize sewers
+  const J = (id, d, z = 90, x = 0) => ({ id, type: 'junction', label: id, x, y: 0, elevation: z, demand: d });
+  const T = (o) => Object.assign({ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 120, initialLevel: 4, minLevel: 1, maxLevel: 5, diameter: 12, demand: 0, stagingM: 20 }, o);
+  const P = (id, a, b, o) => Object.assign({ id, type: 'pipe', label: id, from: a, to: b, length: 200, diameter: 200, roughness: 140, material: 'DI K-7', status: 'open' }, o);
+  const N = (nodes, links) => ({ nodes, links, spots: [], barriers: [], crossings: [], roads: [], risingMains: [] });
+  const cr = () => State.defaultWaterCriteria();
+
+  const cut = WaterDesign.runWaterDesign(N([T(), J('A', 2), J('B', 2)], [P('p', 'T', 'A')]), cr(), pf);
+  assert(!cut.allPass && !cut.checks.find((c) => c.key === 'connected').pass && cut.stages.every((s) => !s.pass), 'A junction without water fails the design');
+  assert(WaterDesign.runWaterDesign(N([T(), J('A', 2)], [P('p', 'T', 'A')]), cr(), pf).allPass, 'A fully served network still passes');
+
+  const ms = N([T(), J('A', 80)], [P('p', 'T', 'A', { diameter: 110, material: 'MS', roughness: 111 })]);
+  WaterDesign.runWaterDesign(ms, cr(), pf);
+  assert(ms.links[0].diameter > 110 && ms.links[0].material === 'MS' && ms.links[0].roughness === 111, 'Resizing keeps a user-chosen material');
+
+  const rm = [400, 900, 3000].map((q) => WaterDesign.designRisingMainAndSurge(q, 500, 30));
+  assert(rm[0].velocityMs <= 2 && rm[1].velocityMs <= 2 && rm[1].diameterMm > 600 && !rm[1].outOfRange, '900 L/s gets a real large main');
+  assert(rm[2].outOfRange && rm[2].velocityMs > 2, 'A flow beyond Ø1000 mm is flagged, never replaced by sample numbers');
+
+  const pattern = Array.from({ length: 24 }, (_, h) => (h === 7 ? 2.5 : 1));
+  const simNet = () => N([T({ diameter: 6 }), J('A', 30), J('B', 5)], [P('p', 'T', 'A', { diameter: 300 }), P('q', 'A', 'B')]);
+  const sim = WaterSim.runSimulation(simNet(), { hours: 24, pattern, fireNodes: [{ nodeId: 'A', lps: 5 }] });
+  assert.strictEqual(sim.fireHour, 7, 'Fire demand is tested in the peak hour');
+  assert(sim.dryHours > 0 && sim.steps.filter((s) => s.tanks[0].dry).every((s) => s.minPressureM === 0), 'An empty OHT supplies nothing');
+  assert(!WaterSim.buildSimChartSVG(sim).includes('NaN'));
+  const big = WaterSim.runSimulation(N([T({ diameter: 40 }), J('A', 5)], [P('p', 'T', 'A')]), { hours: 24, pattern });
+  assert(big.dryHours === 0 && big.steps.every((s) => s.minPressureM > 0), 'A large OHT never runs dry');
+
+  const cv = (a, b) => WaterSolver.solveNetwork(N([T(), T({ id: 'T2', x: 400, elevation: 100 }), J('A', 5)], [P('p', 'T', 'A'), P('cv', a, b, { checkValve: true })])).linkResults.cv;
+  assert(cv('A', 'T2').flowLps > 1 && cv('T2', 'A').flowLps === 0, 'A check valve passes water one way only');
+
+  const sewer = N([J('M1', 3000, 100), { id: 'O', type: 'outfall', label: 'O', x: 60, y: 0, elevation: 99.8, il: 96, demand: 0 }], [P('s1', 'M1', 'O', { length: 60, material: 'RCC NP3' })]);
+  const sw = SewerDesign.runSewerDesign(sewer, State.defaultSewerCriteria(), pf);
+  assert(sw.undersizedLinks.length === 1 && sewer.links[0].diameter >= 900, 'Too much flow -> the LARGEST sewer, and it is reported');
+  const mn = (material) => SewerSolver.getManningN({ material });
+  assert.deepStrictEqual(['RCC NP3', 'DWC HDPE', 'uPVC PN6', 'Stoneware', 'PVC'].map(mn), [0.013, 0.011, 0.010, 0.015, 0.010], 'Manning n follows the full material name');
+  console.log('  [PASS] Test 51: Cut-off junctions, empty OHT, peak-hour fire, kept material, large rising mains, check valves & oversize sewers');
+}
+{
+  // Test 52: EPANET round trip and DPR rates / demand
+  const J = (id, d, z, x) => ({ id, type: 'junction', label: id, x, y: 0, elevation: z, demand: d });
+  const L = (id, type, a, b, o) => Object.assign({ id, type, label: 'X', from: a, to: b, length: 200, diameter: 200, roughness: 140, material: 'DI K-7', status: 'open' }, o);
+  const N = (nodes, links) => ({ nodes, links, spots: [], barriers: [], crossings: [], roads: [], risingMains: [] });
+  const src = N([{ id: 'R', type: 'reservoir', label: 'R', x: 0, y: 0, head: 0, elevation: 0 }, J('A', 5, 0, 10), J('B', 5, 0, 20), J('C', 1, 0, 30)], [
+    L('a', 'pump', 'R', 'A', { designFlow: 20, designHead: 30, shutoffHead: 42 }), L('b', 'pump', 'R', 'A', { designFlow: 20, designHead: 30, status: 'closed' }),
+    L('c', 'pipe', 'A', 'B'), L('d', 'pipe', 'B', 'C', { checkValve: true })]);
+  const back = Epanet.parseEPANET(Epanet.exportToEPANET(src), 'rt');
+  const bl = back.network.links, pumps = bl.filter((l) => l.type === 'pump');
+  assert.strictEqual(new Set(bl.map((l) => l.label.toUpperCase())).size, 4, 'Link IDs are unique across pipes and pumps');
+  assert(pumps[0].status === 'open' && pumps[1].status === 'closed' && pumps[0].shutoffHead === 42, 'Closed pump and shutoff head survive');
+  assert(bl.some((l) => l.checkValve) && back.network.nodes.find((n) => n.type === 'reservoir').head === 0, 'Check valve and a head of 0 survive');
+  const pMin = (n) => WaterSolver.solveNetwork(n).summary.minPressure;
+  assert(Math.abs(pMin(src) - pMin(back.network)) < 0.01, 'Same pressures after export and import');
+  const inp = '[JUNCTIONS]\n J1 10 100\n[TANKS]\n T1 0 0 0 20 50 0\n[PIPES]\n P1 T1 J1 1000 12 100 CV\n[COORDINATES]\n J1 0 0\n T1 100 0\n';
+  const noUnits = Epanet.parseEPANET(inp, 'u');
+  assert(noUnits.warnings.some((w) => /GPM/.test(w)) && Math.abs(noUnits.network.links[0].diameter - 304.8) < 0.1, 'Missing UNITS means GPM / inches, with a warning');
+  assert(noUnits.network.nodes.find((n) => n.type === 'tank').elevation === 0, 'Tank elevation 0 stays 0');
+
+  const dNet = N([{ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 120, initialLevel: 4, minLevel: 1, maxLevel: 5, diameter: 12, demand: 0, stagingM: 20 }, J('A', 2, 90, 10), J('B', 2, 90, 20), J('C', 2, 90, 30)], [
+    L('a', 'pipe', 'T', 'A', { material: 'DI K-9' }), L('b', 'pipe', 'A', 'B'), L('c', 'pipe', 'B', 'C', { diameter: 800 })]);
+  const dpr = WaterDpr.computeWaterDpr(dNet, pf, null, State.defaultSor(), 'T52');
+  assert.deepStrictEqual(dpr.pipeRows.map((r) => `${r.dia} ${r.mat}`), ['200 DI K-7', '200 DI K-9', '800 DI K-7'], 'K-9 is billed as K-9 and Ø800 as Ø800');
+  assert(dpr.pipeRows[2].rate > State.defaultSor().pipeRates[600] && dpr.notes.some((n) => /ESTIMATE/.test(n.en)), 'Ø800 costs more than Ø600 and is flagged as an estimate');
+  assert(Math.abs(dpr.baseMld - pf.baseMld) < 0.01 && Math.abs(dpr.designMld - pf.ultMld) < 0.01, 'All stages use the forecast demand');
+  const sor = State.defaultSor(); sor.pipeRates = Object.assign({}, sor.pipeRates, { 800: 55555 });
+  const own = WaterDpr.computeWaterDpr(dNet, pf, null, sor, 'T52');
+  assert(own.pipeRows[2].rate === 55555 && !own.notes.some((n) => /^Pipe rate/.test(n.en)), 'A rate given by the user is used as is');
+  const x = Buffer.from(WaterDpr.buildWaterDprXlsx(dpr)).toString('latin1');
+  assert(!/undefined|NaN/.test(x) && x.includes('SUP-800'), 'The workbook has a rate row for Ø800');
+  console.log('  [PASS] Test 52: EPANET round trip (IDs, status, curves, zero levels, units) & DPR class / size / demand');
+}
+
+{
+  // Test 53: networks not joined by pipes are not served by each other's tank
+  const mk = (tag, ox, withTank) => {
+    const nodes = [], links = [];
+    for (let i = 0; i < 40; i++) {
+      nodes.push({ id: tag + i, type: 'junction', label: tag + i, x: ox + (i % 8) * 60, y: Math.floor(i / 8) * 60, elevation: 80, demand: 0.5, pop: 250 });
+      if (i % 8) links.push({ id: tag + 'h' + i, type: 'pipe', label: tag + 'h' + i, from: tag + (i - 1), to: tag + i, length: 60, diameter: 110, roughness: 140, material: 'HDPE', status: 'open' });
+      if (i >= 8) links.push({ id: tag + 'v' + i, type: 'pipe', label: tag + 'v' + i, from: tag + (i - 8), to: tag + i, length: 60, diameter: 110, roughness: 140, material: 'HDPE', status: 'open' });
+    }
+    if (withTank) {
+      nodes.push({ id: tag + 'T', type: 'tank', label: tag + 'T', x: ox - 20, y: 0, elevation: 100, stagingM: 20, initialLevel: 3, minLevel: 0, maxLevel: 5, diameter: 12, demand: 0 });
+      links.push({ id: tag + 't', type: 'pipe', label: tag + 't', from: tag + 'T', to: tag + '0', length: 20, diameter: 200, roughness: 140, material: 'DI K-7', status: 'open' });
+    }
+    return { nodes, links };
+  };
+  const net = (...p) => ({ nodes: p.flatMap((x) => x.nodes), links: p.flatMap((x) => x.links), spots: [], barriers: [], crossings: [], roads: [], risingMains: [] });
+  const zone = (n) => WaterZoning.runWaterZoning(n, { totalPop: 10000 * n.nodes.filter((x) => x.type === 'junction').length / 40, maxOzPop: 50000 });
+  const zonesOf = (n) => { const z = zone(n); return [new Set(n.nodes.filter((x) => x.type === 'junction').map((x) => z.nodeZone[x.id])).size, z.suggestedOhts.length]; };
+  assert.deepStrictEqual(zonesOf(net(mk('A', 0, true), mk('B', 600, false))), [2, 1], 'A sizeable network without a tank gets its own zone and a proposed OHT');
+  assert.deepStrictEqual(zonesOf(net(mk('A', 0, true), mk('B', 600, true))), [2, 0], 'Two networks with a tank each stay two zones');
+  assert.deepStrictEqual(zonesOf(net(mk('A', 0, false), mk('B', 5000, false))), [2, 2], 'Two far-apart networks without tanks get a tank each');
+  assert.deepStrictEqual(zonesOf(net(mk('A', 0, false), mk('B', 470, false))), [1, 1], 'A short CAD gap does not add a zone');
+  console.log('  [PASS] Test 53: Separate pipe networks get their own zone and OHT; short CAD gaps do not');
+}
+
+{
+  // Test 54: automatic pipe sizing from all-Ø110 on a 1,600-junction town, and the fast solver against the general one
+  const N = 40, nodes = [], links = [];
+  for (let i = 0; i < N * N; i++) {
+    const c = i % N, r = Math.floor(i / N);
+    nodes.push({ id: 'J' + i, type: 'junction', label: 'J' + i, x: c * 60, y: r * 60, elevation: 80 + 2 * Math.sin(c / 9) + 2 * Math.cos(r / 7), demand: 0.04 });
+    const pipe = (from) => links.push({ id: 'P' + links.length, type: 'pipe', label: 'P' + links.length, from, to: 'J' + i, length: 60, diameter: 110, roughness: 145, material: 'HDPE', status: 'open' });
+    if (c) pipe('J' + (i - 1));
+    if (r && (c === 0 || (c * 7 + r) % 5 === 0)) pipe('J' + (i - N));
+  }
+  nodes.push({ id: 'T', type: 'tank', label: 'T', x: 0, y: -20, elevation: 102, stagingM: 20, initialLevel: 3.5, minLevel: 0, maxLevel: 5, diameter: 16, demand: 0 });
+  links.push({ id: 'PT', type: 'pipe', label: 'PT', from: 'T', to: 'J0', length: 20, diameter: 110, roughness: 145, material: 'HDPE', status: 'open' });
+  const net = { nodes, links, spots: [], barriers: [], crossings: [], roads: [], risingMains: [] };
+  const cr = State.defaultWaterCriteria();
+  const d1 = WaterDesign.runWaterDesign(net, cr, null);
+  assert(d1.ok && d1.shortfallReasons.length === 0 && d1.results.summary.minPressure >= 19, `Every junction reaches 19 m (got ${d1.results.summary.minPressure.toFixed(2)} m)`);
+  assert(links.filter((l) => l.diameter > 110).length < links.length * 0.4, 'Only the mains are enlarged, not the whole town');
+  assert.strictEqual(WaterDesign.runWaterDesign(net, cr, null).upsized, 0, 'Pressing Design again changes nothing more');
+  // A PRV elsewhere forces the general solver; pressures of the town must not change
+  const plain = WaterSolver.solveNetwork(net);
+  const withPrv = WaterSolver.solveNetwork(Object.assign({}, net, {
+    nodes: nodes.concat([{ id: 'T2', type: 'tank', label: 'T2', elevation: 150, initialLevel: 3 }, { id: 'X', type: 'junction', label: 'X', elevation: 80, demand: 1 }, { id: 'Y', type: 'junction', label: 'Y', elevation: 80, demand: 1 }]),
+    links: links.concat([{ id: 'x1', type: 'pipe', label: 'x1', from: 'T2', to: 'X', length: 50, diameter: 150, roughness: 140, status: 'open' }, { id: 'x2', type: 'valve', valveType: 'PRV', label: 'x2', from: 'X', to: 'Y', diameter: 150, setting: 20, status: 'open' }])
+  }));
+  assert(plain.converged && withPrv.converged && nodes.every((n) => Math.abs(plain.nodeResults[n.id].head - withPrv.nodeResults[n.id].head) < 1e-5), 'Fast and general solver agree');
+  console.log('  [PASS] Test 54: Path-based pipe sizing (all Ø110 -> 19 m everywhere, repeatable) & fast sparse solver');
+}
+
+{
+  // Test 55: pipe size library (India only by default, Global on request) and the Ø110 default for pipes with no size
+  const cr = State.defaultWaterCriteria();
+  assert.strictEqual(cr.pipeLibrary, 'india');
+  assert.deepStrictEqual(WaterDesign.pipeCatalog(cr), [110, 140, 160, 200, 250, 300, 350, 400, 450, 500, 600]);
+  assert.deepStrictEqual(WaterDesign.pipeCatalog({}), WaterDesign.pipeCatalog(cr), 'Projects saved before the option use India only');
+  assert.deepStrictEqual(WaterDesign.pipeCatalog(Object.assign({}, cr, { pipeLibrary: 'global' })).slice(0, 5), [110, 125, 140, 160, 200]);
+  assert(WaterDesign.pipeCatalog(Object.assign({}, cr, { maxPipeMm: 900 })).includes(750), 'Max Ø above 600 mm is honoured');
+  const line = (lib) => {
+    const nodes = [{ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 104, stagingM: 20, initialLevel: 3 }], links = [];
+    for (let i = 1; i <= 30; i++) {
+      nodes.push({ id: 'J' + i, type: 'junction', label: 'J' + i, x: i * 60, y: 0, elevation: 84, demand: 0.25 });
+      links.push({ id: 'P' + i, type: 'pipe', label: 'P' + i, from: i > 1 ? 'J' + (i - 1) : 'T', to: 'J' + i, length: 60, diameter: 110, roughness: 145, material: 'HDPE', status: 'open' });
+    }
+    const c = Object.assign(State.defaultWaterCriteria(), { pipeLibrary: lib });
+    const d = WaterDesign.runWaterDesign({ nodes, links, spots: [], barriers: [], crossings: [], roads: [], risingMains: [] }, c, null);
+    assert(d.ok && links.every((l) => WaterDesign.pipeCatalog(c).includes(l.diameter)), 'Only sizes of the chosen library: ' + lib);
+    return links.map((l) => l.diameter);
+  };
+  assert(!line('india').includes(125) && line('global').includes(125), 'Global offers 125 mm, India only does not');
+  const inp = (units, d) => `[JUNCTIONS]\nA 10 1\n[RESERVOIRS]\nR 50\n[PIPES]\nP1 R A 100 ${d} 130 0 Open\n[OPTIONS]\nUnits ${units}\n[COORDINATES]\nA 0 0\nR 0 100\n[END]\n`;
+  ['LPS', 'GPM'].forEach((u) => assert.strictEqual(Epanet.parseEPANET(inp(u, 0), 'd').network.links[0].diameter, 110, 'Missing diameter becomes 110 mm in ' + u));
+  console.log('  [PASS] Test 55: India-only / Global pipe size library & Ø110 default');
+}
+
+{
+  // Test 56: HDPE is named by outside diameter; friction, design and EPANET files must use the inside diameter
+  const bore = WaterSolver.effectivePipeInnerDiaMm;
+  assert.strictEqual(bore({ diameter: 110, material: 'HDPE' }), 99.4);
+  assert.strictEqual(bore({ diameter: 160, material: 'HDPE PN6' }), 144.6);
+  assert.strictEqual(bore({ diameter: 110 }), 99.4, 'No material given: small pipe counts as HDPE');
+  assert.strictEqual(bore({ diameter: 110, material: 'HDPE PN10' }), 93.8, 'Thicker class, smaller bore');
+  assert.strictEqual(bore({ diameter: 110, material: 'HDPE', pressureClass: 'HDPE PN16' }), 85.6);
+  ['DI K-7', 'DI K-9', 'MS', 'GI', 'uPVC PN6', 'DWC HDPE'].forEach((m) => assert.strictEqual(bore({ diameter: 200, material: m }), 200, m + ' keeps its nominal size'));
+  assert.strictEqual(bore({ diameter: 110, material: 'HDPE', innerDia: 99.3, innerDiaOf: 110 }), 99.3, 'Bore from a file is kept');
+  assert.strictEqual(bore({ diameter: 140, material: 'HDPE', innerDia: 99.3, innerDiaOf: 110 }), 126.6, 'but not after the pipe is resized');
+
+  const mk = () => ({
+    nodes: [{ id: 'R', type: 'reservoir', label: 'R', x: 0, y: 0, elevation: 100, head: 125, demand: 0 }, { id: 'A', type: 'junction', label: 'A', x: 100, y: 0, elevation: 100, demand: 8 }, { id: 'B', type: 'junction', label: 'B', x: 200, y: 0, elevation: 100, demand: 3 }],
+    links: [{ id: 'P1', type: 'pipe', label: 'P1', from: 'R', to: 'A', length: 300, diameter: 200, material: 'DI K-7', roughness: 140, status: 'open' }, { id: 'P2', type: 'pipe', label: 'P2', from: 'A', to: 'B', length: 400, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' }]
+  });
+  const net = mk(), res = WaterSolver.solveNetwork(net), v = 0.003 / (Math.PI * 0.0994 ** 2 / 4);
+  const hl = 10.67 * 400 * Math.pow(0.003, 1.852) / (Math.pow(145, 1.852) * Math.pow(0.0994, 4.8704));
+  assert(Math.abs(res.linkResults.P2.velocity - v) < 1e-6 && Math.abs(res.linkResults.P2.headloss - hl) < 1e-4, 'Default solve uses the bore for velocity and friction');
+
+  // To EPANET and back: the file has the bore, the network keeps its sizes and results
+  const text = Epanet.exportToEPANET(net), row = text.split('\n').find((x) => x.startsWith('P2 '));
+  assert(/ 99\.4 /.test(row) && /HDPE OD 110/.test(row), 'EPANET file has the inside diameter: ' + row);
+  const back = Epanet.parseEPANET(text, 'b').network, rb = WaterSolver.solveNetwork(back);
+  assert.deepStrictEqual(back.links.map((l) => l.diameter), [200, 110]);
+  const B = back.nodes.find((n) => n.label === 'B');
+  assert(Math.abs(rb.nodeResults[B.id].head - res.nodeResults.B.head) < 1e-6, 'Same head after a round trip');
+  // A file from elsewhere (WaterGEMS): 99.3 is recognised as 110 mm pipe; a written 110 is used as is, with a warning
+  const inp = (d) => `[JUNCTIONS]\nA 10 1\n[RESERVOIRS]\nR 50\n[PIPES]\nP1 R A 100 ${d} 145 0 Open\n[OPTIONS]\nUnits LPS\n[COORDINATES]\nA 0 0\nR 0 100\n[END]\n`;
+  const w1 = Epanet.parseEPANET(inp(99.3), 'w'), w2 = Epanet.parseEPANET(inp(110), 'w'), w3 = Epanet.parseEPANET(inp(0), 'w');
+  assert(w1.network.links[0].diameter === 110 && bore(w1.network.links[0]) === 99.3 && !w1.warnings.some((x) => /outside size/.test(x)));
+  assert(bore(w2.network.links[0]) === 110 && w2.warnings.some((x) => /outside size/.test(x)));
+  assert.strictEqual(bore(w3.network.links[0]), 99.4, 'A pipe with no diameter in the file is an ordinary 110 mm HDPE pipe');
+  console.log('  [PASS] Test 56: HDPE inside diameter in solver, design & EPANET files');
+}
+
+  console.log('\nAll 56 WaterLite v3.9.1 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

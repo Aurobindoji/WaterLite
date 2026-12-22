@@ -8,13 +8,15 @@
  */
 (function (root, factory) {
   const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
-  const api = factory(Geo);
+  // Looked up when used: in the page the solver script loads after this one
+  const getSolver = () => root.WaterLiteSolver || (typeof require === 'function' ? require('../engine/water/hydraulics.js') : null);
+  const api = factory(Geo, getSolver);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.Epanet = api;
   root.WaterLiteEpanetImport = api;
   root.WaterLiteEpanet = api;
-})(typeof self !== 'undefined' ? self : this, function (Geo) {
+})(typeof self !== 'undefined' ? self : this, function (Geo, getSolver) {
   'use strict';
 
   const GRID_PX = 40;
@@ -23,6 +25,7 @@
   const FLOW_TO_LPS = {
     LPS: 1.0,
     LPM: 1.0 / 60.0,
+    CMS: 1000.0,
     MLD: 1000000.0 / 86400.0,
     CMH: 1000.0 / 3600.0,
     CMD: 1000.0 / 86400.0,
@@ -63,6 +66,21 @@
     return Number(diaMm) <= 200 ? 'HDPE' : 'DI';
   }
 
+  // EPANET files carry the inside diameter. Returns the HDPE outside diameter it belongs to
+  // (from "OD 110" in the comment, or a PN6 bore such as 99.3), or null.
+  function hdpeOutsideDia(comment, boreMm) {
+    const m = /\bOD\s*(\d+(?:\.\d+)?)/i.exec(comment || '');
+    if (m && Number(m[1]) >= boreMm) return Number(m[1]);
+    const hit = Object.entries(getSolver().HDPE_OD_TO_ID_PN6).find(([, id]) => Math.abs(id - boreMm) <= 0.6);
+    return hit ? Number(hit[0]) : null;
+  }
+
+  // parseFloat that keeps a genuine 0 (sea-level tanks, empty tanks) and falls back only when the field is missing
+  function numOr(tok, fallback) {
+    const v = parseFloat(tok);
+    return Number.isFinite(v) ? v : fallback;
+  }
+
   function normalizePatternTo24(arr) {
     if (!Array.isArray(arr) || arr.length === 0) return null;
     const nums = arr.map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0);
@@ -87,7 +105,7 @@
       const p = sorted[0];
       const qd = Math.max(p.q, 1);
       const hd = Math.max(p.h, 1);
-      return { designFlow: qd, designHead: hd, shutoffHead: +(hd * 1.33).toFixed(2) };
+      return { designFlow: qd, designHead: hd, shutoffHead: +(hd * 4 / 3).toFixed(2) };
     }
 
     // 3-point or multi-point curve: first point near Q=0 is shutoff, middle point is design
@@ -119,7 +137,7 @@
 
     const titleLines = [];
     const options = {
-      units: 'LPS',
+      units: '', // EPANET's own default is GPM when UNITS is absent
       headloss: 'H-W',
       pattern: ''
     };
@@ -187,7 +205,7 @@
           if (tok.length < 2) break;
           rawReservoirs.push({
             id: tok[0],
-            head: parseFloat(tok[1]) || 100
+            head: numOr(tok[1], 100)
           });
           break;
         }
@@ -195,26 +213,28 @@
           if (tok.length < 6) break;
           rawTanks.push({
             id: tok[0],
-            elev: parseFloat(tok[1]) || 100,
-            initLevel: parseFloat(tok[2]) || 5,
-            minLevel: parseFloat(tok[3]) || 1,
-            maxLevel: parseFloat(tok[4]) || 8,
+            elev: numOr(tok[1], 100),
+            initLevel: numOr(tok[2], 5),
+            minLevel: numOr(tok[3], 1),
+            maxLevel: numOr(tok[4], 8),
             diameter: parseFloat(tok[5]) || 12
           });
           break;
         }
         case 'PIPES': {
           if (tok.length < 6) break;
-          const stRaw = (tok[7] || 'Open').toLowerCase();
+          // MinorLoss may be omitted, leaving the status in its place
+          const stRaw = (tok[7] || (/^(open|closed|cv)$/i.test(tok[6] || '') ? tok[6] : 'Open')).toLowerCase();
           rawPipes.push({
             id: tok[0],
             from: tok[1],
             to: tok[2],
             length: parseFloat(tok[3]) || 100,
-            diameter: parseFloat(tok[4]) || 150,
+            diameter: parseFloat(tok[4]) || 0, // 0 = not given; becomes Ø110 mm after unit conversion
             roughness: parseFloat(tok[5]) || 130,
             minorLoss: tok.length >= 7 ? (parseFloat(tok[6]) || 0) : 0,
             status: stRaw === 'closed' ? 'closed' : 'open',
+            checkValve: stRaw === 'cv',
             comment
           });
           break;
@@ -245,7 +265,7 @@
             to: tok[2],
             diameter: parseFloat(tok[3]) || 150,
             valveType: tok[4].toUpperCase(),
-            setting: parseFloat(tok[5]) || 25
+            setting: numOr(tok[5], 25)
           });
           break;
         }
@@ -308,6 +328,12 @@
     }
 
     // Unit conversions to WaterLite SI (m, mm, L/s)
+    if (!options.units) {
+      options.units = 'GPM';
+      warnings.push('File has no UNITS option — read as GPM / ft / in / psi, which is the EPANET default. Check pipe sizes and flows.');
+    } else if (!FLOW_TO_LPS[options.units]) {
+      warnings.push(`Unknown flow unit "${options.units}" — flows were read as L/s.`);
+    }
     const isUS = US_UNITS.has(options.units);
     const flowToLps = FLOW_TO_LPS[options.units] || 1.0;
     const lenToM = isUS ? 0.3048 : 1.0;       // ft -> m
@@ -474,6 +500,7 @@
       return pts;
     }
 
+    let hdpeAtOd = 0;
     rawPipes.forEach((p) => {
       const n1 = nodeById.get(p.from);
       const n2 = nodeById.get(p.to);
@@ -481,7 +508,7 @@
         warnings.push(`Skipped pipe ${p.id}: missing endpoint (${p.from} -> ${p.to}).`);
         return;
       }
-      const diaMm = +(p.diameter * diaToMm).toFixed(1);
+      const diaMm = p.diameter > 0 ? +(p.diameter * diaToMm).toFixed(1) : 110;
       const lenM = Math.max(0.5, +(p.length * lenToM).toFixed(2));
       const roughHW = isDW ? 130 : Math.max(20, Math.min(160, p.roughness || 130));
       const roughDW = isDW ? Math.max(0.001, +(p.roughness * (isUS ? 0.3048 : 1.0)).toFixed(4)) : 0.1;
@@ -499,10 +526,20 @@
         roughnessDW: roughDW,
         status: st
       };
+      if (p.diameter > 0 && (link.material === 'HDPE' || link.material === 'PE')) {
+        // Keep the file's bore exactly, and show the pipe by its outside diameter
+        link.diameter = hdpeOutsideDia(p.comment, diaMm) || diaMm;
+        link.innerDia = diaMm;
+        link.innerDiaOf = link.diameter;
+        if (diaMm === link.diameter && getSolver().HDPE_OD_TO_ID_PN6[diaMm]) hdpeAtOd++;
+      }
+      if (p.checkValve) link.checkValve = true;
       const verts = buildVertices(p.id, n1, n2);
       if (verts) link.vertices = verts;
       links.push(link);
     });
+
+    if (hdpeAtOd) warnings.push(`${hdpeAtOd} HDPE pipe(s) have an outside size (such as 110 mm) as their diameter. EPANET treats it as the inside diameter, so it was used as written; the real bore is smaller (110 mm PN6 = 99.4 mm) and real pressures would be lower.`);
 
     rawPumps.forEach((pmp) => {
       const n1 = nodeById.get(pmp.from);
@@ -650,16 +687,27 @@
     const links = (network && network.links) || [];
     const isDW = Boolean(network && (((network.settings && network.settings.formula) || network.formula) === 'DW'));
     const fmt = (v, d = 2) => Number(v || 0).toFixed(d);
-    const san = (s, fb) => String(s || fb).replace(/\s+/g, '_').replace(/;/g, '') || fb;
+    const san = (s, fb) => String(s || fb).replace(/\s+/g, '_').replace(/[;"\[\]]/g, '').slice(0, 24) || fb;
+    const uniqueId = (used, base) => {
+      let id = base;
+      for (let k = 2; used.has(id.toUpperCase()); k++) id = `${base}_${k}`;
+      used.add(id.toUpperCase());
+      return id;
+    };
+    // Pipe comment: material and nominal size (the diameter column is the inside diameter)
+    const pipeNote = (l) => `${String(l.material || (getSolver().isHdpePipe(l) ? 'HDPE' : '')).replace(/[;\r\n]/g, ' ').slice(0, 24)} ${getSolver().isHdpePipe(l) ? 'OD' : 'DN'} ${l.diameter ?? 110}`.trim();
     const nodeId = new Map();
     const used = new Set();
     nodes.forEach((n, i) => {
-      let id = san(n.label, n.id || `N${i + 1}`);
-      if (used.has(id)) id = `${id}_${i + 1}`;
-      used.add(id);
-      nodeId.set(n.id, id);
+      nodeId.set(n.id, uniqueId(used, san(n.label, n.id || `N${i + 1}`)));
     });
-    const out = ['[TITLE]', (network && network.name) || 'WaterLite v3.0 Network', 'Exported from WaterLite v3.0', ''];
+    // EPANET needs link IDs to be unique across pipes, pumps and valves together
+    const usedLinks = new Set();
+    const linkIds = new Map();
+    links.forEach((l, i) => {
+      if (nodeId.has(l.from) && nodeId.has(l.to)) linkIds.set(l, uniqueId(usedLinks, san(l.label, `L${i + 1}`)));
+    });
+    const out = ['[TITLE]', String((network && network.name) || 'WaterLite v3.0 Network').replace(/[\r\n\[\]]+/g, ' '), 'Exported from WaterLite v3.0', ''];
     out.push('[JUNCTIONS]', ';ID              Elev        Demand      Pattern');
     nodes.filter((n) => n.type === 'junction').forEach((n) => {
       out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.elevation, 2).padEnd(11)} ${fmt(n.demand, 3).padEnd(11)} PAT1 ;`);
@@ -673,28 +721,35 @@
       out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.elevation, 2).padEnd(11)} ${fmt(n.initialLevel ?? 3.5, 2).padEnd(11)} ${fmt(n.minLevel ?? 0.8, 2).padEnd(11)} ${fmt(n.maxLevel ?? 5.0, 2).padEnd(11)} ${fmt(n.diameter ?? 12, 2).padEnd(11)} 0 ;`);
     });
     out.push('', '[PIPES]', ';ID              Node1            Node2            Length      Diameter    Roughness   MinorLoss   Status');
-    links.filter((l) => l.type === 'pipe').forEach((l, i) => {
+    links.filter((l) => l.type === 'pipe').forEach((l) => {
       const n1 = nodeId.get(l.from), n2 = nodeId.get(l.to);
       if (!n1 || !n2) return;
-      out.push(`${san(l.label, `P${i + 1}`).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(l.length ?? 100, 2).padEnd(11)} ${fmt(l.diameter ?? 150, 1).padEnd(11)} ${fmt(isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 140), 3).padEnd(11)} 0           ${l.status === 'closed' ? 'Closed' : 'Open'} ;`);
+      out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(l.length ?? 100, 2).padEnd(11)} ${fmt(getSolver().effectivePipeInnerDiaMm(l), 1).padEnd(11)} ${fmt(isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 140), 3).padEnd(11)} 0           ${l.status === 'closed' ? 'Closed' : l.checkValve ? 'CV' : 'Open'} ;${pipeNote(l)}`);
     });
     const pumps = links.filter((l) => l.type === 'pump');
     out.push('', '[PUMPS]', ';ID              Node1            Node2            Parameters');
     pumps.forEach((l, i) => {
       const n1 = nodeId.get(l.from), n2 = nodeId.get(l.to);
-      if (n1 && n2) out.push(`${san(l.label, `PMP${i + 1}`).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} HEAD PC_${i + 1} ;`);
+      if (n1 && n2) out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} HEAD PC_${i + 1} ;`);
     });
     out.push('', '[VALVES]', ';ID              Node1            Node2            Diameter    Type        Setting     MinorLoss');
-    links.filter((l) => l.type === 'valve').forEach((l, i) => {
+    links.filter((l) => l.type === 'valve').forEach((l) => {
       const n1 = nodeId.get(l.from), n2 = nodeId.get(l.to);
-      if (n1 && n2) out.push(`${san(l.label, `V${i + 1}`).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(l.diameter ?? 150, 1).padEnd(11)} ${(l.valveType || 'PRV').padEnd(11)} ${fmt(l.setting ?? 25, 2).padEnd(11)} 0 ;`);
+      if (n1 && n2) out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(l.diameter ?? 150, 1).padEnd(11)} ${(l.valveType || 'PRV').padEnd(11)} ${fmt(l.setting ?? 25, 2).padEnd(11)} 0 ;`);
     });
+    const shut = links.filter((l) => (l.type === 'pump' || l.type === 'valve') && l.status === 'closed' && linkIds.has(l));
+    if (shut.length) {
+      out.push('', '[STATUS]', ';ID              Status/Setting');
+      shut.forEach((l) => out.push(`${linkIds.get(l).padEnd(16)} Closed`));
+    }
     out.push('', '[CURVES]', ';ID              X-Value     Y-Value');
     pumps.forEach((l, i) => {
-      const hd = Number(l.designHead ?? 35), qd = Number(l.designFlow ?? 40);
-      out.push(`PC_${i + 1}             0           ${fmt(hd * 1.33, 2)}`);
+      // Same curve as the WaterLite solver: H = H0 - (H0 - Hd)(Q / Qd)^2
+      const hd = Math.max(Number(l.designHead) || 20, 0.1), qd = Math.max(Number(l.designFlow) || 20, 0.01);
+      const h0 = Number(l.shutoffHead) > hd ? Number(l.shutoffHead) : hd * 4 / 3;
+      out.push(`PC_${i + 1}             0           ${fmt(h0, 2)}`);
       out.push(`PC_${i + 1}             ${fmt(qd, 2).padEnd(11)} ${fmt(hd, 2)}`);
-      out.push(`PC_${i + 1}             ${fmt(qd * 1.8, 2).padEnd(11)} 0`);
+      out.push(`PC_${i + 1}             ${fmt(qd * Math.sqrt(h0 / (h0 - hd)), 2).padEnd(11)} 0`);
     });
     const pat = Array.isArray(pattern24) && pattern24.length === 24 ? pattern24 : Array(24).fill(1);
     out.push('', '[PATTERNS]', ';ID              Multipliers');

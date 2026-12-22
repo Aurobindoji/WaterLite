@@ -54,14 +54,28 @@
     140: 126.6, 160: 144.6, 180: 162.8, 200: 180.8, 225: 203.4, 250: 226.2, 280: 253.2, 315: 284.8
   };
 
+  // Thicker classes: ID = OD x (1 - 2 / SDR)
+  const HDPE_CLASS_SDR = [[/PN\s*-?\s*16/, 9], [/PN\s*-?\s*12\.?5/, 11], [/PN\s*-?\s*10/, 13.6], [/PN\s*-?\s*8/, 17]];
+
+  // HDPE pressure pipe is named by OUTSIDE diameter. No material given: up to 160 mm counts as HDPE, as in the surge check and the BOQ.
+  function isHdpePipe(link) {
+    const m = String((link && link.material) || '').trim();
+    if (!m) return (Number(link && link.diameter) || 110) <= 160;
+    return /HDPE|MDPE|\bPE\b|\bPE\s*-?\s*(80|100)/i.test(m) && !/DWC|PVC/i.test(m);
+  }
+
+  /**
+   * Inside diameter (mm) used for friction and velocity.
+   * innerDia (from an EPANET file) wins while the pipe still has the size it was given for (innerDiaOf).
+   */
   function effectivePipeInnerDiaMm(link, opts) {
-    const rawD = Number(link && link.diameter) || 150;
-    if (opts && opts.useActualHdpeId && link && /hdpe|pe\d*|pvc/i.test(String(link.material || ''))) {
-      const exact = HDPE_OD_TO_ID_PN6[Math.round(rawD)];
-      if (exact) return exact;
-      return Number((rawD * 0.904).toFixed(1));
-    }
-    return rawD;
+    const rawD = Number(link && link.diameter) || 110;
+    if ((opts && opts.useActualHdpeId === false) || !isHdpePipe(link)) return rawD;
+    if (link && Number(link.innerDia) > 0 && Number(link.innerDiaOf) === rawD) return Number(link.innerDia);
+    const tag = `${(link && link.pressureClass) || ''} ${(link && link.material) || ''}`.toUpperCase();
+    const cls = HDPE_CLASS_SDR.find(([re]) => re.test(tag));
+    if (cls) return Number((rawD * (1 - 2 / cls[1])).toFixed(1));
+    return HDPE_OD_TO_ID_PN6[Math.round(rawD)] || Number((rawD * 0.904).toFixed(1));
   }
 
   /**
@@ -305,6 +319,95 @@
     return x;
   }
 
+  // Last elimination order & factor pattern. A design run solves the same pipe layout dozens of times.
+  let symCache = null;
+
+  // Order the unknowns (minimum degree) and find the factor pattern for a network whose unknown-unknown links are ei[k]-ej[k]
+  function analyseSymmetric(n, ei, ej) {
+    const m = ei.length;
+    if (symCache && symCache.n === n && symCache.ei.length === m) {
+      let same = true;
+      for (let k = 0; k < m; k++) if (symCache.ei[k] !== ei[k] || symCache.ej[k] !== ej[k]) { same = false; break; }
+      if (same) return symCache;
+    }
+    const nb = Array.from({ length: n }, () => new Set());
+    for (let k = 0; k < m; k++) { nb[ei[k]].add(ej[k]); nb[ej[k]].add(ei[k]); }
+    const buckets = [], pos = new Int32Array(n).fill(-1);
+    let minDeg = 0;
+    const push = (i) => { const d = nb[i].size; (buckets[d] || (buckets[d] = [])).push(i); if (d < minDeg) minDeg = d; };
+    for (let i = 0; i < n; i++) push(i);
+    for (let step = 0; step < n;) {
+      const bkt = buckets[minDeg];
+      if (!bkt || !bkt.length) { minDeg++; continue; }
+      const p = bkt.pop();
+      if (pos[p] >= 0 || nb[p].size !== minDeg) continue;
+      pos[p] = step++;
+      const around = Array.from(nb[p]);
+      for (let a = 0; a < around.length; a++) {
+        const s = nb[around[a]];
+        s.delete(p);
+        for (let c = 0; c < around.length; c++) if (c !== a) s.add(around[c]);
+      }
+      around.forEach(push);
+      nb[p] = null;
+    }
+    // Upper triangle by column (duplicates from parallel pipes are simply summed later)
+    const Ap = new Int32Array(n + 1), Ai = new Int32Array(m), slot = new Int32Array(m);
+    for (let k = 0; k < m; k++) Ap[Math.max(pos[ei[k]], pos[ej[k]]) + 1]++;
+    for (let i = 0; i < n; i++) Ap[i + 1] += Ap[i];
+    const next = Ap.slice();
+    for (let k = 0; k < m; k++) {
+      const a = pos[ei[k]], b = pos[ej[k]], q = next[Math.max(a, b)]++;
+      Ai[q] = Math.min(a, b); slot[k] = q;
+    }
+    const parent = new Int32Array(n).fill(-1), flag = new Int32Array(n), cnt = new Int32Array(n);
+    for (let k = 0; k < n; k++) {
+      flag[k] = k;
+      for (let p = Ap[k]; p < Ap[k + 1]; p++) {
+        for (let i = Ai[p]; flag[i] !== k; i = parent[i]) { if (parent[i] === -1) parent[i] = k; cnt[i]++; flag[i] = k; }
+      }
+    }
+    const Lp = new Int32Array(n + 1);
+    for (let k = 0; k < n; k++) Lp[k + 1] = Lp[k] + cnt[k];
+    symCache = { n, ei, ej, pos, Ap, Ai, slot, parent, Lp, Li: new Int32Array(Lp[n]), Lx: new Float64Array(Lp[n]) };
+    return symCache;
+  }
+
+  // Exact sparse LDL' solve of a symmetric system: diag[i] on the diagonal, off[k] at (ei[k], ej[k]). null when singular.
+  function solveSymmetric(sym, diag, off, b) {
+    const { n, pos, Ap, Ai, slot, parent, Lp, Li, Lx } = sym;
+    const Ax = new Float64Array(Ai.length), D = new Float64Array(n), Y = new Float64Array(n), x = new Float64Array(n);
+    const flag = new Int32Array(n).fill(-1), used = new Int32Array(n), pat = new Int32Array(n);
+    for (let k = 0; k < off.length; k++) Ax[slot[k]] = off[k];
+    for (let i = 0; i < n; i++) { D[pos[i]] = diag[i]; x[pos[i]] = b[i]; }
+    for (let k = 0; k < n; k++) {
+      let top = n;
+      flag[k] = k;
+      for (let p = Ap[k]; p < Ap[k + 1]; p++) {
+        let i = Ai[p], len = 0;
+        Y[i] += Ax[p];
+        for (; flag[i] !== k; i = parent[i]) { pat[len++] = i; flag[i] = k; }
+        while (len > 0) pat[--top] = pat[--len];
+      }
+      const d0 = D[k];
+      for (; top < n; top++) {
+        const i = pat[top], yi = Y[i], end = Lp[i] + used[i];
+        Y[i] = 0;
+        for (let p = Lp[i]; p < end; p++) Y[Li[p]] -= Lx[p] * yi;
+        const l = yi / D[i];
+        D[k] -= l * yi;
+        Li[end] = k; Lx[end] = l; used[i]++;
+      }
+      Y[k] = 0;
+      if (!(D[k] > d0 * 1e-14)) return null;
+    }
+    for (let k = 0; k < n; k++) { const v = x[k]; for (let p = Lp[k]; p < Lp[k + 1]; p++) x[Li[p]] -= Lx[p] * v; }
+    for (let k = n - 1; k >= 0; k--) { let v = x[k] / D[k]; for (let p = Lp[k]; p < Lp[k + 1]; p++) v -= Lx[p] * x[Li[p]]; x[k] = v; }
+    const out = new Float64Array(n);
+    for (let i = 0; i < n; i++) out[i] = x[pos[i]];
+    return out;
+  }
+
   /**
    * Solve single steady-state snapshot (with PRV/FCV outer status loop)
    * @param {Object} network
@@ -362,6 +465,8 @@
       }
     });
 
+    // Check-valve pipes pass water only from -> to; closed ones reopen when the head reverses
+    const cvClosed = new Set();
     const maxStatusIters = 12;
     let finalSolve = null;
 
@@ -369,7 +474,7 @@
       // Determine links participating in connectivity (exclude closed pipes/pumps and CLOSED PRVs)
       const activeLinks = links.filter((l) => {
         if (!nodeMap.has(l.from) || !nodeMap.has(l.to) || l.from === l.to) return false;
-        if (l.status === 'closed') return false;
+        if (l.status === 'closed' || cvClosed.has(l.id)) return false;
         if (l.type === 'valve' && l.valveType === 'PRV' && prvStates.get(l.id) === 'closed') {
           return false;
         }
@@ -390,8 +495,8 @@
         reachable.add(id);
         queue.push(id);
       });
-      while (queue.length > 0) {
-        const curr = queue.shift();
+      for (let qi = 0; qi < queue.length; qi++) {
+        const curr = queue[qi];
         for (const nxt of adj.get(curr) || []) {
           if (!reachable.has(nxt)) {
             reachable.add(nxt);
@@ -447,16 +552,40 @@
       let maxBalanceErr = 0;
       let singular = false;
 
+      // End positions of every link: index among the unknowns, or -1 with the known head of a source
+      const nl = solvableLinks.length;
+      const endI = new Int32Array(nl), endJ = new Int32Array(nl), headI = new Float64Array(nl), headJ = new Float64Array(nl);
+      for (let k = 0; k < nl; k++) {
+        const { from, to } = solvableLinks[k];
+        if (fixedNodes.has(from)) { endI[k] = -1; headI[k] = fixedNodes.get(from); } else endI[k] = unknownIndex.get(from);
+        if (fixedNodes.has(to)) { endJ[k] = -1; headJ[k] = fixedNodes.get(to); } else endJ[k] = unknownIndex.get(to);
+      }
+
+      // Networks without an active PRV give a symmetric matrix: use the fast solver and keep its analysis between iterations
+      let fast = null;
+      if (activePrvIds.size === 0 && nu > 60) {
+        const ends = [], owner = new Int32Array(solvableLinks.length).fill(-1);
+        for (let k = 0; k < solvableLinks.length; k++) {
+          const iu = endI[k], ju = endJ[k];
+          if (iu >= 0 && ju >= 0) { owner[k] = ends.length / 2; ends.push(iu, ju); }
+        }
+        const m = ends.length / 2, ei = new Int32Array(m), ej = new Int32Array(m);
+        for (let e = 0; e < m; e++) { ei[e] = ends[2 * e]; ej[e] = ends[2 * e + 1]; }
+        fast = { sym: analyseSymmetric(nu, ei, ej), owner, diag: new Float64Array(nu), off: new Float64Array(m) };
+      }
+
       for (let iter = 1; iter <= maxIter; iter++) {
         iterations = iter;
 
         // Sparse row-map matrix assembly (O(N) memory — handles 16,000+ nodes effortlessly!)
-        const rows = Array.from({ length: nu }, () => new Map());
-        const colRows = Array.from({ length: nu }, () => new Set());
+        const rows = fast ? null : Array.from({ length: nu }, () => new Map());
+        const colRows = fast ? null : Array.from({ length: nu }, () => new Set());
+        if (fast) fast.diag.fill(0);
         const b = new Float64Array(nu);
 
         const addA = (r, c, delta) => {
           if (delta === 0) return;
+          if (fast) { if (r === c) fast.diag[r] += delta; return; }
           const nv = (rows[r].get(c) || 0) + delta;
           if (nv === 0) {
             rows[r].delete(c);
@@ -484,24 +613,23 @@
           const y = ev.h / ev.dh;
           const qTerm = Q[k] - y;
 
-          const iFixed = fixedNodes.has(link.from);
-          const jFixed = fixedNodes.has(link.to);
-          const iu = unknownIndex.get(link.from);
-          const ju = unknownIndex.get(link.to);
+          const iu = endI[k], ju = endJ[k];
+          const iFixed = iu < 0, jFixed = ju < 0;
 
           if (!iFixed && !jFixed) {
             addA(iu, iu, p);
             addA(ju, ju, p);
             addA(iu, ju, -p);
             addA(ju, iu, -p);
+            if (fast) fast.off[fast.owner[k]] = -p;
             b[iu] -= qTerm;
             b[ju] += qTerm;
           } else if (iFixed && !jFixed) {
-            const Hi = fixedNodes.get(link.from);
+            const Hi = headI[k];
             addA(ju, ju, p);
             b[ju] += p * Hi + qTerm;
           } else if (!iFixed && jFixed) {
-            const Hj = fixedNodes.get(link.to);
+            const Hj = headJ[k];
             addA(iu, iu, p);
             b[iu] += p * Hj - qTerm;
           }
@@ -537,7 +665,7 @@
 
         let Hnew = [];
         if (nu > 0) {
-          Hnew = solveSparseSystem(rows, colRows, b);
+          Hnew = fast ? solveSymmetric(fast.sym, fast.diag, fast.off, b) : solveSparseSystem(rows, colRows, b);
           if (!Hnew) {
             singular = true;
             break;
@@ -557,8 +685,8 @@
           const link = solvableLinks[k];
           if (activePrvIds.has(link.id)) continue;
           const ev = evals[k];
-          const Hi = fixedNodes.has(link.from) ? fixedNodes.get(link.from) : Hnew[unknownIndex.get(link.from)];
-          const Hj = fixedNodes.has(link.to) ? fixedNodes.get(link.to) : Hnew[unknownIndex.get(link.to)];
+          const Hi = endI[k] < 0 ? headI[k] : Hnew[endI[k]];
+          const Hj = endJ[k] < 0 ? headJ[k] : Hnew[endJ[k]];
 
           const p = 1.0 / ev.dh;
           const y = ev.h / ev.dh;
@@ -584,11 +712,8 @@
         // Nodal mass balance error
         const netFlow = new Float64Array(nu);
         for (let k = 0; k < solvableLinks.length; k++) {
-          const link = solvableLinks[k];
-          const iu = unknownIndex.get(link.from);
-          const ju = unknownIndex.get(link.to);
-          if (iu !== undefined) netFlow[iu] -= Q[k];
-          if (ju !== undefined) netFlow[ju] += Q[k];
+          if (endI[k] >= 0) netFlow[endI[k]] -= Q[k];
+          if (endJ[k] >= 0) netFlow[endJ[k]] += Q[k];
         }
         maxBalanceErr = 0;
         for (let u = 0; u < nu; u++) {
@@ -650,6 +775,16 @@
             statusChanged = true;
           }
         }
+      }
+
+      solvableLinks.forEach((link, k) => {
+        if (link.checkValve && Q[k] < -1e-6) { cvClosed.add(link.id); statusChanged = true; }
+      });
+      if (!statusChanged && cvClosed.size) {
+        links.forEach((link) => {
+          if (!cvClosed.has(link.id) || !reachable.has(link.from) || !reachable.has(link.to)) return;
+          if (getHeadOf(link.from) > getHeadOf(link.to) + 1e-3) { cvClosed.delete(link.id); statusChanged = true; }
+        });
       }
 
       // Also check CLOSED PRVs to see if upstream head rose above downstream head
@@ -784,7 +919,7 @@
 
     links.forEach((l) => {
       if (l.status === 'closed' || !solvableMap.has(l.id)) {
-        const isClosedPrv = l.type === 'valve' && l.valveType === 'PRV' && prvStates.get(l.id) === 'closed';
+        const isClosedPrv = cvClosed.has(l.id) || (l.type === 'valve' && l.valveType === 'PRV' && prvStates.get(l.id) === 'closed');
         linkResults[l.id] = {
           active: false,
           flowLps: 0,
@@ -977,6 +1112,8 @@
     evaluateLink,
     darcyFrictionFactor,
     effectivePipeInnerDiaMm,
+    isHdpePipe,
+    HDPE_OD_TO_ID_PN6,
     HDPE_OD_TO_ID_PN6,
     DEFAULT_PATTERN
   };

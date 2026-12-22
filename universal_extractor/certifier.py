@@ -29,10 +29,30 @@ def certify_network(canonical):
     tree_major = sum(1 for c in major_comps if c.get("isTree"))
     top10_cov = sum(c["linkCount"] for c in comps[:15]) / n_links
 
-    g1_pass = orphans == 0 and self_loops == 0 and top10_cov >= 0.95
-    g1_score = 100.0 if g1_pass else max(40.0, 100.0 - orphans * 2 - self_loops * 5 - (1.0 - top10_cov) * 50.0)
+    # Water: junctions in parts that no tank or reservoir reaches (only when the drawing has a source at all)
+    cut_off = []
+    if domain != "sewer" and any(c.get("hasSource") for c in comps):
+        cut_off = [c for c in comps if not c.get("hasSource")]
+    cut_nodes = sum(c["nodeCount"] for c in cut_off)
+    for c in cut_off:
+        first = next((n for n in nodes if n.get("component") == c["index"]), None)
+        if first is not None and len(anomalies) < 200:
+            anomalies.append({
+                "gate": "G1",
+                "severity": "warn",
+                "kind": "no_source",
+                "entityId": first["id"],
+                "label": first["label"],
+                "x": first["x"],
+                "y": first["y"],
+                "message": f"Part #{c['index']} ({c['nodeCount']} junctions, e.g. {first['label']}) is not connected to any tank",
+            })
+
+    g1_pass = orphans == 0 and self_loops == 0 and top10_cov >= 0.95 and cut_nodes == 0
+    g1_score = 100.0 if g1_pass else max(40.0, 100.0 - orphans * 2 - self_loops * 5 - (1.0 - top10_cov) * 50.0 - 100.0 * cut_nodes / n_nodes)
     g1_detail = (
         f"{len(comps)} component(s), top coverage {top10_cov * 100:.1f}%, {orphans} orphans, {self_loops} self-loops"
+        + (f", {cut_nodes} junction(s) in {len(cut_off)} part(s) not connected to any tank" if cut_off else "")
         + (f", {tree_major}/{len(major_comps)} major catchments are pure trees (N=E+1)" if domain == "sewer" and major_comps else "")
     )
 
@@ -65,9 +85,24 @@ def certify_network(canonical):
                 "message": f"Node {n['label']} missing direct Ground Level (GL)",
             })
 
+    unused = [(k, v) for k, what in (("Junction", "unusedNodeLabels"), ("Pipe", "unusedPipeLabels")) for v in metrics.get(what) or []]
+    if unused:
+        anomalies.append({
+            "gate": "G2",
+            "severity": "warn",
+            "kind": "unused_labels",
+            "entityId": "",
+            "label": unused[0][1],
+            "x": nodes[0]["x"] if nodes else 0.0,
+            "y": nodes[0]["y"] if nodes else 0.0,
+            "message": f"{len(unused)} label(s) in the drawing were not matched to the network: " + ", ".join(v for _, v in unused[:12]),
+        })
+
     g2_score = round(0.45 * gl_pct + 0.30 * pipe_attr_pct + 0.25 * node_lbl_pct, 2)
     g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0
     g2_detail = f"Direct GL {direct_gl_nodes}/{len(nodes)} ({gl_pct:.2f}%), Node IDs {labeled_nodes} ({node_lbl_pct:.2f}%), Pipe Dia {dia_pipes}/{len(links)}, Pipe Len {tlen_pipes}/{len(links)}"
+    if unused:
+        g2_detail += f", {len(unused)} drawing label(s) unmatched"
 
     # -------------------------------------------------------------------------
     # GATE 3: Length & Scale Integrity (Geom vs Printed Text + Abstract Check)

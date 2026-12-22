@@ -43,7 +43,16 @@
       return Number(link.manningN);
     }
     const mat = String(link.material || '').trim().toUpperCase();
-    return MATERIAL_MANNING_N[mat] || 0.013;
+    if (MATERIAL_MANNING_N[mat]) return MATERIAL_MANNING_N[mat];
+    // Full names such as "RCC NP3", "DWC HDPE", "HDPE DWC SN8", "uPVC PN6", "Stoneware"
+    if (/PVC/.test(mat)) return MATERIAL_MANNING_N.PVC;
+    if (/HDPE|DWC|\bPE\b|GRP/.test(mat)) return MATERIAL_MANNING_N.HDPE;
+    if (/RCC|\bNP/.test(mat)) return MATERIAL_MANNING_N.RCC;
+    if (/STONEWARE|\bSW/.test(mat)) return MATERIAL_MANNING_N.SW;
+    if (/BRICK/.test(mat)) return MATERIAL_MANNING_N.BRICK;
+    if (/\bMS\b|STEEL/.test(mat)) return MATERIAL_MANNING_N.MS;
+    if (/\bAC\b|ASBESTOS/.test(mat)) return MATERIAL_MANNING_N.AC;
+    return 0.013;
   }
 
   function parseSlopeString(slopeVal) {

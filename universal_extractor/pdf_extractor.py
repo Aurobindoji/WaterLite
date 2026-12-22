@@ -102,6 +102,300 @@ def _extract_pipe_abstract_total(raw_spans):
     return best_val
 
 
+def _add_odd_style_circles(jn_circles, circles, polylines, label_xy, label_r):
+    """
+    Junction marks drawn in another colour or layer than the rest (e.g. one black dot among pink circles).
+    Taken only when the mark is about the same size, sits on a pipe line and has a junction label beside it.
+    """
+    if not jn_circles or not circles or not polylines:
+        return 0
+    r_med = float(np.median([c["r"] for c in jn_circles]))
+    tol = max(0.25, r_med * 0.45)
+    tree = cKDTree(np.array([(c["x"], c["y"]) for c in jn_circles]))
+    styles = Counter()
+    for pl in polylines:
+        if tree.query(pl["pts"][0])[0] <= tol and tree.query(pl["pts"][-1])[0] <= tol:
+            styles[(pl["color"], pl["width"])] += 1
+    pipes = [pl for pl in polylines if styles[(pl["color"], pl["width"])] >= 3]
+    lbl_tree = cKDTree(np.array(label_xy))
+    added = []
+    for c in circles:
+        if not 0.4 * r_med <= c["r"] <= 1.6 * r_med:
+            continue
+        if tree.query([c["x"], c["y"]])[0] <= r_med * 2.5 or lbl_tree.query([c["x"], c["y"]])[0] > label_r:
+            continue
+        if any(math.hypot(c["x"] - a["x"], c["y"] - a["y"]) <= r_med for a in added):
+            continue
+        if any(pt_to_poly_dist_and_ang(c["x"], c["y"], pl["pts"])[0] <= tol for pl in pipes):
+            added.append({"x": c["x"], "y": c["y"], "r": c["r"]})
+    jn_circles.extend(added)
+    return len(added)
+
+
+def _join_cut_off_parts(pipes, jn_circles, src_tree, reach):
+    """
+    Water networks: a part with no tank or reservoir whose junction circle lies within `reach` (pt) of a pipe of
+    another part was drawn slightly off that pipe. Join it there, nearest gap first. Parts with their own source
+    are never joined, nor are large parts: on a sheet with several zones those are zones of their own whose tank
+    was not found, and must be reported instead of fed from a neighbour. Returns (pipes, number of joins).
+    """
+    if src_tree is None:
+        return pipes, 0
+    parent = {}
+
+    def find(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def key(p, end):
+        hit = p["hit1"] if end else p["hit0"]
+        if hit[0]:
+            return hit[1]
+        pt = p["pts"][-1 if end else 0]
+        return ("open", round(pt[0]), round(pt[1]))
+
+    for p in pipes:
+        parent[find(key(p, 0))] = find(key(p, 1))
+    fed = {find(key(p, end)) for p in pipes for end in (0, 1)
+           if not (p["hit1"] if end else p["hit0"])[0] and src_tree.query(p["pts"][-1 if end else 0])[0] <= 22.0}
+    if not fed:
+        return pipes, 0
+
+    # Every (gap, circle, pipe) with a circle of an unfed part near a pipe of another part
+    size = Counter(find(key(p, 0)) for p in pipes)
+    small = 0.25 * max(size[r] for r in fed)
+    circles = sorted({k for p in pipes for k in (key(p, 0), key(p, 1)) if not isinstance(k, tuple) and find(k) not in fed})
+    step = max(2.0, reach)
+    tree, owner = build_polyline_sample_tree(pipes, step=step, pts_key="pts")
+    if tree is None or not circles:
+        return pipes, 0
+    gaps = []
+    for ci in circles:
+        c = (jn_circles[ci]["x"], jn_circles[ci]["y"])
+        for pi in {owner[h] for h in tree.query_ball_point(c, reach + step)}:
+            if find(key(pipes[pi], 0)) != find(ci):
+                d, _ = pt_to_poly_dist_and_ang(c[0], c[1], pipes[pi]["pts"])
+                if d <= reach:
+                    gaps.append((d, ci, pi))
+
+    parts = {}  # pipe index -> the pieces it has been cut into
+    links = []
+    joins = 0
+    for _, ci, pi in sorted(gaps):
+        root, other = find(ci), find(key(pipes[pi], 0))
+        if root in fed or root == other or size[root] > small:
+            continue
+        c = (jn_circles[ci]["x"], jn_circles[ci]["y"])
+        pieces = parts.setdefault(pi, [pipes[pi]])
+        at = min(range(len(pieces)), key=lambda i: pt_to_poly_dist_and_ang(c[0], c[1], pieces[i]["pts"])[0])
+        p = pieces[at]
+        near0, near1 = (math.hypot(p["pts"][i][0] - c[0], p["pts"][i][1] - c[1]) for i in (0, -1))
+        here = (True, ci)
+        if min(near0, near1) <= reach * 1.6:
+            # The gap is at the pipe's own end: a short link joins the two junctions
+            end, hit = (0, p["hit0"]) if near0 <= near1 else (-1, p["hit1"])
+            links.append({**p, "pts": [c, p["pts"][end]], "len": min(near0, near1), "hit0": here, "hit1": hit,
+                          "has_arrow": False, "arrow_dir": None})
+        else:
+            seg = min(range(len(p["pts"]) - 1), key=lambda i: pt_to_seg_dist_and_ang(c[0], c[1], *p["pts"][i], *p["pts"][i + 1])[0])
+            a_pts, b_pts = p["pts"][:seg + 1] + [c], [c] + p["pts"][seg + 1:]
+            pieces[at:at + 1] = [{**p, "pts": a_pts, "len": poly_len(a_pts), "hit1": here},
+                                 {**p, "pts": b_pts, "len": poly_len(b_pts), "hit0": here}]
+        parent[root] = other
+        size[other] += size[root]
+        joins += 1
+    return [q for pi, p in enumerate(pipes) for q in parts.get(pi, [p])] + links, joins
+
+
+def _extend_open_chains(open_chains, floating, src_tree=None, feeder_gap=0.0):
+    """
+    Carry a pipe that stops in the open on through loose same-colour pieces: the next piece must start within 1.5 pt,
+    or within 6.5 pt straight ahead. A long feeder is often drawn shortened, with break marks: a wider gap (feeder_gap)
+    is crossed only when both ends lie on one straight line and the far end is at a tank label. Changes open_chains in place and returns the number of pieces used.
+    """
+    left = list(floating)
+    used = 0
+    for c in open_chains:
+        if c["open_deg"] != 1:
+            continue
+        pts = list(c["pts"]) if c["open_end"] == 1 else list(reversed(c["pts"]))
+        grown = False
+        while left:
+            end, prev = pts[-1], pts[-2]
+            vx, vy = end[0] - prev[0], end[1] - prev[1]
+            vn = math.hypot(vx, vy) or 1.0
+            best = None
+            for i, q in enumerate(left):
+                for flip in (False, True):
+                    start = q[-1] if flip else q[0]
+                    gx, gy = start[0] - end[0], start[1] - end[1]
+                    d = math.hypot(gx, gy)
+                    ahead = (vx * gx + vy * gy) / (vn * d) if d > 1e-6 else 1.0
+                    ok = d <= 1.5 or (d <= 6.5 and ahead > 0.9)
+                    if not ok and src_tree is not None and d <= feeder_gap and ahead > 0.97:
+                        after, far = (q[-2], q[0]) if flip else (q[1], q[-1])
+                        wx, wy = after[0] - start[0], after[1] - start[1]
+                        ok = (wx * gx + wy * gy) / ((math.hypot(wx, wy) or 1.0) * d) > 0.97 and src_tree.query(far)[0] <= 22.0
+                    if ok:
+                        if best is None or d < best[0]:
+                            best = (d, i, flip)
+            if best is None:
+                break
+            q = left.pop(best[1])
+            pts.extend(reversed(q) if best[2] else q)
+            used += 1
+            grown = True
+        if grown:
+            c["pts"] = pts if c["open_end"] == 1 else list(reversed(pts))
+            c["len"] = poly_len(pts)
+            c["open_pt"] = pts[-1]
+    return used
+
+
+def _merge_unlabelled_stubs(nodes, edges, max_len):
+    """
+    A branch leaving a pipe just beside a junction circle belongs to that junction. Where the short stub between
+    them has a junction label at only one end, make it one node at the circle. Returns the number merged.
+    """
+    done = 0
+    while True:
+        hit = None
+        for e in edges:
+            a, b = nodes[e["u"]], nodes[e["v"]]
+            if e["u"] == e["v"] or e["len_pt"] > max_len or "tank" in (a["type"], b["type"]):
+                continue
+            if a.get("_circle") != b.get("_circle") and bool(a["label"]) != bool(b["label"]):
+                hit = e
+                break
+        if hit is None:
+            return done
+        keep, drop = (hit["u"], hit["v"]) if nodes[hit["u"]].get("_circle") else (hit["v"], hit["u"])
+        for k in ("label", "label_source", "gl", "gl_source"):
+            if nodes[keep].get(k) is None and nodes[drop].get(k) is not None:
+                nodes[keep][k] = nodes[drop][k]
+        for e in edges:
+            for end, at in (("u", 0), ("v", -1)):
+                if e[end] == drop:
+                    e[end] = keep
+                    e["_pdf_pts"][at] = nodes[keep]["_pdf_xy"]
+        edges[:] = [e for e in edges if e is not hit and not (e["u"] == e["v"] and e["len_pt"] <= max_len)]
+        del nodes[drop]
+        for e in edges:
+            e["u"] -= e["u"] > drop
+            e["v"] -= e["v"] > drop
+        done += 1
+
+
+def _split_at_missed_junctions(nodes, edges, spare_pipes, spare_nodes, scale, reach, label_r):
+    """
+    A pipe drawn straight past a junction carries two pipe labels: one was matched, the other is left over, and the
+    two written lengths add up to the drawn length. Split it where the lengths say, at a junction circle beside the
+    line or at a left-over junction label. Without all of that evidence nothing is changed.
+    """
+    done = 0
+    for bi in list(spare_pipes):
+        b = spare_pipes[bi]
+        if not b["len"] or not b["label"]:
+            continue
+        best = None
+        for e in edges:
+            t1, own = e.get("text_len_m"), e["len_pt"] * scale
+            if not e.get("label") or not t1 or own - t1 <= max(3.0, 0.05 * t1):
+                continue
+            err = abs(t1 + b["len"] - own)
+            d, _ = pt_to_poly_dist_and_ang(b["x"], b["y"], e["_pdf_pts"])
+            if err <= max(1.5, 0.03 * own) and d <= label_r and (best is None or err < best[0]):
+                best = (err, e)
+        if best is None:
+            continue
+        e = best[1]
+        pts, t1 = e["_pdf_pts"], e["text_len_m"]
+        cum = [0.0]
+        for p, q in zip(pts, pts[1:]):
+            cum.append(cum[-1] + math.hypot(q[0] - p[0], q[1] - p[1]))
+
+        def along(x, y):
+            i = min(range(len(pts) - 1), key=lambda k: pt_to_seg_dist_and_ang(x, y, *pts[k], *pts[k + 1])[0])
+            dx, dy = pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]
+            t = ((x - pts[i][0]) * dx + (y - pts[i][1]) * dy) / max(dx * dx + dy * dy, 1e-9)
+            return cum[i] + max(0.0, min(1.0, t)) * (cum[i + 1] - cum[i])
+
+        b_first = along(b["x"], b["y"]) < along(*e["_label_xy"])
+        cut = cum[-1] * (b["len"] if b_first else t1) / (b["len"] + t1)
+        i = max(k for k in range(len(pts) - 1) if cum[k] <= cut)
+        f = (cut - cum[i]) / max(cum[i + 1] - cum[i], 1e-9)
+        at = (pts[i][0] + f * (pts[i + 1][0] - pts[i][0]), pts[i][1] + f * (pts[i + 1][1] - pts[i][1]))
+        near = [(math.hypot(t["x"] - at[0], t["y"] - at[1]), k) for k, t in spare_nodes.items()]
+        if near and min(near)[0] <= label_r:
+            t = spare_nodes.pop(min(near)[1])
+            ni = len(nodes)
+            nodes.append({"_pdf_xy": at, "type": "junction", "label": t["val"], "label_source": "text", "gl": t.get("gl"),
+                          "gl_source": "text" if t.get("gl") is not None else "missing", "il": None, "depth": None})
+        else:
+            near = [(math.hypot(n["_pdf_xy"][0] - at[0], n["_pdf_xy"][1] - at[1]), k) for k, n in enumerate(nodes)
+                    if n.get("_circle") and k not in (e["u"], e["v"])]
+            if not near or min(near)[0] > reach:
+                continue
+            ni = min(near)[1]
+            at = nodes[ni]["_pdf_xy"]
+        first, second = pts[:i + 1] + [at], [at] + pts[i + 1:]
+        new = {**e, "label": b["label"], "text_len_m": float(b["len"]), "dia_mm": int(b["dia"]) if b["dia"] is not None else e["dia_mm"]}
+        for x, part, u, v in ((new if b_first else e, first, e["u"], ni), (e if b_first else new, second, ni, e["v"])):
+            x.update(_pdf_pts=part, _pdf_mid=poly_midpoint(part), len_pt=poly_len(part), u=u, v=v)
+        edges.append(new)
+        del spare_pipes[bi]
+        done += 1
+    return done
+
+
+def _spread_lengths_over_split_pipes(edges, scale):
+    """
+    One pipe label can cover several drawn parts, when a branch leaves the pipe part-way. If the written length does
+    not fit the part it was matched to but fits that part plus neighbouring unlabelled parts, share it between them
+    in proportion to their drawn lengths: P-44 (257 m) becomes P-44a (196 m) and P-44b (61 m).
+    """
+    at = defaultdict(list)
+    for i, e in enumerate(edges):
+        at[e["u"]].append(i)
+        at[e["v"]].append(i)
+    done = 0
+    for i, e in enumerate(edges):
+        text, own = e.get("text_len_m"), e["len_pt"] * scale
+        if not e.get("label") or not text or text - own <= max(3.0, 0.05 * text):
+            continue
+        best = None
+        stack = [((i,), e["u"], e["v"], own)]
+        while stack:
+            path, a, b, total = stack.pop()
+            err = abs(total - text)
+            if len(path) > 1 and err <= max(1.5, 0.03 * text) and (best is None or err < best[0]):
+                best = (err, path)
+            if len(path) >= 4 or total >= text:
+                continue
+            for end in (0, 1):
+                n = b if end else a
+                for j in at[n]:
+                    o = edges[j]
+                    if j in path or o.get("label") or o.get("text_len_m") or o["color"] != e["color"]:
+                        continue
+                    far = o["v"] if o["u"] == n else o["u"]
+                    grown = path + (j,) if end else (j,) + path
+                    stack.append((grown, a if end else far, far if end else b, total + o["len_pt"] * scale))
+        if best is None:
+            continue
+        path = best[1]
+        drawn = sum(edges[j]["len_pt"] for j in path)
+        base, dia, mat = e["label"], e.get("dia_mm"), e.get("material")
+        for k, j in enumerate(path):
+            edges[j].update(label=f"{base}{'abcd'[k]}", label_source="text", dia_mm=dia, material=mat,
+                            text_len_m=round(text * edges[j]["len_pt"] / drawn, 2))
+        done += 1
+    return done
+
+
 def extract_pdf_network(
     pdf_path,
     page_index=0,
@@ -615,6 +909,12 @@ def extract_pdf_network(
         doc.close()
         raise ValueError("Could not detect junction/manhole anchor geometry in PDF.")
 
+    odd_marks = 0
+    if anchor_mode == "bezier_circles":
+        odd_marks = _add_odd_style_circles(
+            jn_circles, bezier_circles, stroked_polylines,
+            [(t["x"], t["y"]) for t in anchor_toks], max(8.0, main_font_sz * 5.0),
+        )
     jn_r = float(np.median([c["r"] for c in jn_circles]))
     jn_tree = cKDTree(np.array([(c["x"], c["y"]) for c in jn_circles]))
 
@@ -638,6 +938,9 @@ def extract_pdf_network(
         "roadPairsFlagged": 0,
         "seamStitched": 0,
         "gapsBridged": 0,
+        "oddJunctionMarks": odd_marks,
+        "cutOffPartsJoined": 0,
+        "splitPipeLabels": 0,
         "duplicatesRemoved": 0,
         "ocgLayersPresent": ocg_count,
         "blindMode": bool(blind_layerless),
@@ -800,6 +1103,7 @@ def extract_pdf_network(
 
             used_e = set()
             open_chains = []
+            floating = []  # pieces with a break at both ends, e.g. a tank feeder cut by break marks
             for v in list(adj.keys()):
                 if not is_stop(v):
                     continue
@@ -839,6 +1143,10 @@ def extract_pdf_network(
                             "open_pt": vert_pos[open_v],
                             "open_deg": len(adj[open_v]),
                         })
+                    elif not n0 and not n1 and L >= 1.0 and len(adj[path[0]]) == 1 and len(adj[path[-1]]) == 1:
+                        floating.append(pts)
+
+            metrics["gapsBridged"] += _extend_open_chains(open_chains, floating, src_tree, main_font_sz * 8.0)
 
             # Bridge collinear valve/crossing gaps (same color, <=6.5pt) & attach Tanks/Multi-way Junctions
             used_oc = set()
@@ -981,6 +1289,7 @@ def extract_pdf_network(
     # Deduplicate exact-overlapping duplicate pipes
     final_pipes = []
     seen_pkeys = set()
+    seen_pairs = defaultdict(list)
     for p in stitched_pipes:
         u_pt = (round(p["pts"][0][0], 1), round(p["pts"][0][1], 1))
         v_pt = (round(p["pts"][-1][0], 1), round(p["pts"][-1][1], 1))
@@ -990,7 +1299,16 @@ def extract_pdf_network(
             metrics["duplicatesRemoved"] += 1
             continue
         seen_pkeys.add(pk)
+        if p["hit0"][0] and p["hit1"][0]:
+            pair = frozenset((p["hit0"][1], p["hit1"][1]))
+            if any(abs(l - p["len"]) <= 0.1 * l and math.hypot(m[0] - x, m[1] - y) <= jn_r * 2.2 for l, x, y in seen_pairs[pair]):
+                metrics["duplicatesRemoved"] += 1
+                continue
+            seen_pairs[pair].append((p["len"], m[0], m[1]))
         final_pipes.append(p)
+
+    if domain != "sewer":
+        final_pipes, metrics["cutOffPartsJoined"] = _join_cut_off_parts(final_pipes, jn_circles, src_tree, main_font_sz * 0.75)
 
     # =========================================================================
     # STAGE 5: BUILD GRAPH, ORIENT ALONG FLOW ARROWS & DROP DEGREE-0 ORPHANS
@@ -1049,6 +1367,7 @@ def extract_pdf_network(
     for oi, n in enumerate(raw_nodes):
         if deg[oi] > 0:
             o2n[oi] = len(nodes)
+            n["_circle"] = oi < len(jn_circles)
             nodes.append(n)
     edges = raw_edges
     for e in edges:
@@ -1058,6 +1377,7 @@ def extract_pdf_network(
     # =========================================================================
     # STAGE 6: SPARSE OPTIMAL 1-TO-1 ATTRIBUTE MATCHING (WATER + SEWER)
     # =========================================================================
+    spare_nodes = {}
     nd_arr = np.array([n["_pdf_xy"] for n in nodes])
     nd_tree = cKDTree(nd_arr)
 
@@ -1125,6 +1445,7 @@ def extract_pdf_network(
                 j_to_gl[ji] = gl_toks[gi]["val"]
                 used_gl.add(gi)
 
+        spare_nodes.update({ji: {**jt, "gl": j_to_gl.get(ji)} for ji, jt in enumerate(node_id_toks)})
         jb_dists = [nd_tree.query([t["x"], t["y"]])[0] for t in node_id_toks]
         r_node_adapt = max(10.0, float(np.median(jb_dists)) * 3.8) if jb_dists else 15.0
         nm_edges = []
@@ -1134,11 +1455,15 @@ def extract_pdf_network(
                     continue
                 nm_edges.append((ni, ji, math.hypot(nodes[ni]["_pdf_xy"][0] - jt["x"], nodes[ni]["_pdf_xy"][1] - jt["y"])))
         for ni, ji, _ in sparse_bipartite_match(len(nodes), len(node_id_toks), nm_edges):
+            spare_nodes.pop(ji, None)
             nodes[ni]["label"] = node_id_toks[ji]["val"]
             nodes[ni]["label_source"] = "text"
             if ji in j_to_gl:
                 nodes[ni]["gl"] = j_to_gl[ji]
                 nodes[ni]["gl_source"] = "text"
+
+        if domain != "sewer":
+            metrics["stubsMerged"] = _merge_unlabelled_stubs(nodes, edges, main_font_sz * 0.9)
 
         # Match remaining GLs to Tank nodes & any GL-only / unlabeled nodes right beside an unused GL token
         if gl_tree is not None:
@@ -1290,8 +1615,10 @@ def extract_pdf_network(
                     len_pen = min(rel, 3.0) * (5.0 if anchor_on_len else 15.0)
                 pe_edges.append((ei, bi, dd + c_pen + ang_pen + len_pen))
 
+    spare_pipes = dict(enumerate(p_bundles))
     for ei, bi, _ in sparse_bipartite_match(len(edges), len(p_bundles), pe_edges):
-        b = p_bundles[bi]
+        b = spare_pipes.pop(bi)
+        edges[ei]["_label_xy"] = (b["x"], b["y"])
         if b["label"]:
             edges[ei]["label"] = b["label"]
             edges[ei]["label_source"] = "text"
@@ -1300,13 +1627,19 @@ def extract_pdf_network(
         edges[ei]["material"] = infer_material(b["dia"], b.get("mat"), domain=domain)
         if b["len"] is not None:
             edges[ei]["text_len_m"] = float(b["len"])
+    if domain != "sewer":
+        metrics["missedJunctionsAdded"] = _split_at_missed_junctions(
+            nodes, edges, spare_pipes, spare_nodes, scale_m_per_pt, main_font_sz * 0.9, max(12.0, main_font_sz * 3.0))
+        metrics["unusedNodeLabels"] = sorted(t["val"] for t in spare_nodes.values())
+        metrics["unusedPipeLabels"] = sorted(b["label"] for b in spare_pipes.values() if b["label"])
+    metrics["splitPipeLabels"] = _spread_lengths_over_split_pipes(edges, scale_m_per_pt)
 
     # Surgical RapidOCR recovery on any residual missing nodes/pipes (when OCR is installed & enabled)
     if ocr_mode in ("auto", "on") and ocr_status["available"]:
         miss_n = sum(1 for n in nodes if n["gl"] is None)
         miss_e = sum(1 for e in edges if e["dia_mm"] is None)
         if (ocr_mode == "on" and (miss_n + miss_e) > 0) or (ocr_mode == "auto" and 0 < (miss_n + miss_e) <= 120):
-            s_info = surgical_node_pipe_ocr(page, nodes, edges, domain=domain, main_font_sz=main_font_sz)
+            s_info = surgical_node_pipe_ocr(page, nodes, edges, domain=domain, main_font_sz=main_font_sz, scale_m_per_pt=scale_m_per_pt)
             ocr_info.update(s_info)
 
     # =========================================================================
@@ -1324,6 +1657,7 @@ def extract_pdf_network(
         n["pdf_x"] = round(dx, 3)
         n["pdf_y"] = round(dy, 3)
         del n["_pdf_xy"]
+        n.pop("_circle", None)
 
     for i, e in enumerate(edges):
         e["id"] = f"P{i + 1}"
@@ -1333,6 +1667,7 @@ def extract_pdf_network(
         e["length_m"] = float(e["text_len_m"]) if (e["text_len_m"] is not None and e["text_len_m"] > 0) else max(e["geom_len_m"], 0.5)
         del e["_pdf_pts"]
         del e["_pdf_mid"]
+        e.pop("_label_xy", None)
 
     components = compute_components(nodes, edges)
     abstract_total = _extract_pipe_abstract_total(raw_spans)

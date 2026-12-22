@@ -59,10 +59,15 @@
         pop.lastForecast = pf;
       }
       const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
-      const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
+      // No population entered: keep the demands already in the network (e.g. from an EPANET file) instead of zeroing them
+      const alloc = pf.noPopulationData ? null : P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
       const loadKey = `${pop.allocMethod}:${pop.stageUse}:${stageMld.toFixed(4)}:${(st.network && st.network.nodes || []).length}:${isSewer ? 'S' : 'W'}`;
       return { pf, stageMld, alloc, loadKey };
     };
+
+    const noDemandAtAll = (cur) => Boolean(cur.pf && cur.pf.noPopulationData) &&
+      !((st.network && st.network.nodes) || []).some((n) => n.type === 'junction' && Number(n.demand) > 0);
+    const toastNoPop = () => root.WL.UI.toast(isHi ? '⚠ आबादी दर्ज नहीं है — पहले Tab ③ (आबादी) में वार्ड, जनगणना या सीधी अंतिम आबादी डालें।' : '⚠ No population entered — add wards, census or a Direct Ultimate Pop in Tab ③ first.', 5000);
 
     const loadInfo = getForecastAndAlloc();
     const stageDemandLabel = pop.stageUse === 'base'
@@ -107,8 +112,9 @@
       if (sEl) sEl.addEventListener('change', (e) => { pop.stageUse = e.target.value; pop._lastAppliedKey = ''; renderTabDesign(host, ctxApi); });
       const applyBtn = host.querySelector('#t5ApplyBtn');
       if (applyBtn) applyBtn.addEventListener('click', () => {
-        root.WL.State.snapshotNetwork();
         const cur = getForecastAndAlloc();
+        if (cur.pf && cur.pf.noPopulationData) { toastNoPop(); return; }
+        root.WL.State.snapshotNetwork();
         const cnt = cur.alloc ? P.applyNodalDemands(st.network, cur.alloc) : 0;
         pop._lastAppliedKey = cur.loadKey;
         st.stepDone.population = true;
@@ -156,8 +162,9 @@
       wireLoadAlloc();
       host.querySelector('#t5RunSewerDes').addEventListener('click', () => {
         root.WL.UI.withBusy(isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन चल रहा है…' : 'Running Gravity Sewer Auto-Design…', () => {
-          root.WL.State.snapshotNetwork();
           const cur = getForecastAndAlloc();
+          if (noDemandAtAll(cur)) { toastNoPop(); return; }
+          root.WL.State.snapshotNetwork();
           if (cur.alloc && pop._lastAppliedKey !== cur.loadKey) {
             P.applyNodalDemands(st.network, cur.alloc);
             pop._lastAppliedKey = cur.loadKey;
@@ -171,7 +178,12 @@
           ctxApi.setViewMode('design');
           ctxApi.renderCanvasAndDrawer();
           renderTabDesign(host, ctxApi);
-          root.WL.UI.toast(`Sewer Design OK: Max Depth ${res.maxDepthM}m`);
+          const over = res.undersizedLinks || [];
+          if (over.length) {
+            root.WL.UI.toast(isHi
+              ? `⚠ ${over.length} सीवर में प्रवाह सबसे बड़े पाइप (Ø${over[0].diaMm} mm) की क्षमता से ज़्यादा है: ${over.slice(0, 5).map((x) => x.label).join(', ')}`
+              : `⚠ Flow exceeds the largest sewer (Ø${over[0].diaMm} mm) in ${over.length} conduit(s): ${over.slice(0, 5).map((x) => x.label).join(', ')}`, 7000);
+          } else root.WL.UI.toast(`Sewer Design OK: Max Depth ${res.maxDepthM}m`);
         });
       });
       host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
@@ -206,6 +218,12 @@
           <label class="field"><span>${isHi ? 'न्यूनतम दाब (m)' : 'Min Head (m)'}</span><input id="t5MinP" type="number" step="0.5" min="5" max="60" value="${cr.minPressureM}"/></label>
           <label class="field"><span>${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
         </div>
+        <label class="field" style="margin-top:6px"><span>${isHi ? 'पाइप साइज़ लाइब्रेरी' : 'Pipe size library'}</span>
+          <select id="t5PipeLib">
+            <option value="india" ${cr.pipeLibrary !== 'global' ? 'selected' : ''}>${isHi ? 'सिर्फ़ India (IS 4984 HDPE, IS 8329 DI)' : 'India only (IS 4984 HDPE, IS 8329 DI)'}</option>
+            <option value="global" ${cr.pipeLibrary === 'global' ? 'selected' : ''}>${isHi ? 'Global (ISO 4427 HDPE, ISO 2531 DI)' : 'Global (ISO 4427 HDPE, ISO 2531 DI)'}</option>
+          </select></label>
+        <div style="font-size:10.5px;color:var(--text-muted);margin:3px 0 4px">Ø ${root.WL.WaterDesign.pipeCatalog(cr).join(', ')} mm${cr.pipeLibrary === 'global' ? (isHi ? ' • जिस साइज़ की दर SOR में नहीं है, उसकी लागत अगले बड़े साइज़ की दर से लगती है' : ' • Sizes with no SOR rate are costed at the next larger size') : ''}</div>
         <label class="field-row" style="font-size:11px"><input id="t5PrvChk" type="checkbox" ${cr.enablePrvSuggest ? 'checked' : ''} style="width:auto"/> ${isHi ? `PRV ऑटो-सुझाव (>${cr.maxPressureM}m अधिक दाब पर)` : `Auto-suggest Bridge PRVs (>${cr.maxPressureM}m head)`}</label>
         <details class="wl-details adv-only">
           <summary>${isHi ? 'अन्य डिज़ाइन सीमाएँ (Design Constraints)' : 'More Design Constraints (Advanced)'}</summary>
@@ -233,7 +251,7 @@
         <div class="card">
           <div class="card-head"><span>✅ ${isHi ? 'डिज़ाइन जाँच सूची व राइज़िंग मेन सर्ज' : 'Design Checklist & Rising Main Surge'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><tbody>${chkHtml}</tbody></table></div>
-          <div class="callout">Rising Main (30-yr Eco): <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • a=${wd.risingMain.waveSpeedMs} m/s • Tc=${wd.risingMain.critTimeS ?? '—'}s • Surge +${wd.risingMain.surgeHeadM}m (Max ${wd.risingMain.maxPressureHeadM}m)${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}</div>
+          <div class="callout">Rising Main (30-yr Eco): <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • a=${wd.risingMain.waveSpeedMs} m/s • Tc=${wd.risingMain.critTimeS ?? '—'}s • Surge +${wd.risingMain.surgeHeadM}m (Max ${wd.risingMain.maxPressureHeadM}m)${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
         </div>
         ${sr && sr.evaluatedMains > 0 ? `<div class="card">
           <div class="card-head">
@@ -269,8 +287,9 @@
     bind('#t5Pf', 'peakFactor', false);
     bind('#t5MinP', 'minPressureM', true);
     bind('#t5MaxP', 'maxPressureM', true);
-    bind('#t5MinD', 'minPipeMm', false); bind('#t5MaxD', 'maxPipeMm', false);
-    bind('#t5Hdpe', 'maxHdpeMm', false); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Stag', 'maxStagingM', false);
+    host.querySelector('#t5PipeLib').addEventListener('change', (e) => { cr.pipeLibrary = e.target.value; renderTabDesign(host, ctxApi); });
+    bind('#t5MinD', 'minPipeMm', true); bind('#t5MaxD', 'maxPipeMm', true);
+    bind('#t5Hdpe', 'maxHdpeMm', true); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Stag', 'maxStagingM', false);
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
 
     wireLoadAlloc();
@@ -294,6 +313,7 @@
         }
         const cur = getForecastAndAlloc();
         const pf = cur.pf;
+        if (noDemandAtAll(cur)) { toastNoPop(); return; }
         let autoLoaded = false;
         if (cur.alloc && pop._lastAppliedKey !== cur.loadKey && st.network && (st.network.nodes || []).length > 0) {
           P.applyNodalDemands(st.network, cur.alloc);
@@ -446,7 +466,8 @@
             return;
           }
         }
-        const pf = st.population.lastForecast;
+        const lf = st.population.lastForecast;
+        const pf = lf && lf.designPopUlt > 0 ? lf : null;
         const scale = sim.stage === 'base' ? (pf ? pf.designPopBase / pf.designPopUlt : 0.65) : sim.stage === 'inter' ? (pf ? pf.designPopInter / pf.designPopUlt : 0.82) : 1.0;
         const res = root.WL.WaterSim.runSimulation(st.network, {
           mode: sim.mode, stageScale: scale, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
@@ -461,7 +482,9 @@
         ctxApi.setViewMode('design');
         ctxApi.renderCanvasAndDrawer();
         renderTabSimulation(host, ctxApi);
-        root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))` + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : ''));
+        root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))` + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
+          + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे (पीक)` : ` • 🔥 fire at ${res.fireHour}:00 (peak)`) : '')
+          + (res.dryHours ? (isHi ? ` • ⚠ ${res.dryHours} घंटे OHT खाली रही, उन घंटों में आपूर्ति बंद मानी गई` : ` • ⚠ OHT empty for ${res.dryHours} h — supply is cut in those hours`) : ''), res.dryHours ? 7000 : 3200);
       });
     });
 
@@ -860,13 +883,15 @@
 
     const previewDpr = isSewer
       ? root.WL.SewerDpr.computeSewerDpr(st.network, st.design, null, sor, st.projectName)
-      : root.WL.WaterDpr.computeWaterDpr(st.network, st.population.lastForecast, st.zoning, sor, st.projectName);
+      : root.WL.WaterDpr.computeWaterDpr(st.network, root.WL.Population.forecastForState(st), st.zoning, sor, st.projectName);
 
     host.innerHTML = `
       <div class="kpi-grid">
         <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल DPR लागत (Form-J)' : 'Total DPR Cost (Form-J)'}</div><div class="kpi-v">₹${previewDpr.costs.grandTotalCrores} Cr</div><div class="kpi-s">${!isSewer && previewDpr.costs.capitalCrores != null ? `Cap ₹${previewDpr.costs.capitalCrores} + O&amp;M ₹${previewDpr.costs.om5YrCrores} Cr` : `₹${previewDpr.costs.grandTotalLakhs} Lakhs`}</div></div>
         <div class="kpi"><div class="kpi-l">${isHi ? 'नेटवर्क लंबाई' : 'Network'}</div><div class="kpi-v">${previewDpr.totalPipeKm || previewDpr.totalLenKm} km</div></div>
       </div>
+
+      ${(previewDpr.notes || []).length ? `<div class="callout warn">${previewDpr.notes.map((n) => `⚠ ${esc(isHi ? n.hi : n.en)}`).join('<br/>')}</div>` : ''}
 
       <div class="card">
         <div class="card-head"><span>📦 ${isHi ? 'सभी DPR, CAD व GIS आउटपुट (1 क्लिक)' : 'Unified Outputs Hub (1-Click Export)'}</span></div>

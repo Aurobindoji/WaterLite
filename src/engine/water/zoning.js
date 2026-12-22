@@ -117,6 +117,34 @@
       }
       return false;
     };
+    // Closed barrier loops (first & last point meet, or nearly meet) fully enclose an area: everything inside is ONE side,
+    // even where a concave stretch of the loop blocks the straight line between two inside points.
+    const closedLoops = barriers.filter((b) => {
+      const p = b && b.points;
+      if (!Array.isArray(p) || p.length < 4) return false;
+      let per = 0;
+      for (let i = 1; i < p.length; i++) per += Spatial.dist2D(p[i - 1].x, p[i - 1].y, p[i].x, p[i].y);
+      return Spatial.dist2D(p[0].x, p[0].y, p[p.length - 1].x, p[p.length - 1].y) <= per * 0.05;
+    });
+    const openBarriers = closedLoops.length ? barriers.filter((b) => !closedLoops.includes(b)) : barriers;
+    const segCrossesOpenBarrier = (ax, ay, bx, by) => {
+      if (!openBarriers.length) return false;
+      if (Layout && Layout.crossesBarrier) return Layout.crossesBarrier(openBarriers, crossings, ax, ay, bx, by);
+      return openBarriers.some((b) => Spatial.polylineCrossesSeg(b.points, ax, ay, bx, by));
+    };
+    // Which closed loops contain these junctions, e.g. "0,2". '' = outside all loops; null = spans a loop (via a crossing).
+    const loopSideOf = (juncs) => {
+      const inside = [];
+      for (let i = 0; i < closedLoops.length; i++) {
+        const pts = closedLoops[i].points;
+        const first = Spatial.pointInPolygon(juncs[0].x, juncs[0].y, pts);
+        for (let k = 1; k < juncs.length; k++) {
+          if (Spatial.pointInPolygon(juncs[k].x, juncs[k].y, pts) !== first) return null;
+        }
+        if (first) inside.push(i);
+      }
+      return inside.join(',');
+    };
     const linkCrossesBarrier = (l, a, b) => {
       if (!hasBarriers) return false;
       const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
@@ -194,7 +222,7 @@
     const userForcedK = Math.round(num(o.targetZones, 0));
 
     // Binary Min-Heap helper for fast O(E log V) multi-source Dijkstra (optional per-zone edge weight multipliers for pop-balanced partitioning)
-    const runMultiDijkstra = (seedEntries, allowedSet, seedWeights) => {
+    const runMultiDijkstra = (seedEntries, allowedSet, seedWeights, adjMap) => {
       const dist = new Map();
       const owner = new Map();
       const parent = new Map();
@@ -236,7 +264,7 @@
       while (heap.length) {
         const cur = pop();
         if (cur.d > (dist.get(cur.id) ?? Infinity)) continue;
-        const edges = adj.get(cur.id);
+        const edges = (adjMap || adj).get(cur.id);
         if (!edges) continue;
         for (let i = 0; i < edges.length; i++) {
           const e = edges[i];
@@ -252,6 +280,106 @@
         }
       }
       return { dist, owner, parent };
+    };
+
+    // CAD drawings often leave small gaps, so one barrier side can hold many disconnected pipe fragments.
+    // Bridge them with virtual edges (used ONLY to share population between zones, never as real pipes) so that
+    // balancing can move fragments between zones. Returns the real adjacency untouched if already connected.
+    const bridgeFragments = (pNodes, allowedSet, gapPenalty) => {
+      const fragOf = new Map();
+      let nFrag = 0;
+      pNodes.forEach((n) => {
+        if (fragOf.has(n.id)) return;
+        const f = nFrag++;
+        const st = [n.id];
+        fragOf.set(n.id, f);
+        while (st.length) {
+          const es = adj.get(st.pop()) || [];
+          for (let i = 0; i < es.length; i++) {
+            const v = es[i].to;
+            if (allowedSet.has(v) && !fragOf.has(v)) { fragOf.set(v, f); st.push(v); }
+          }
+        }
+      });
+      if (nFrag <= 1) return { adjMap: adj, fragOf };
+
+      const adjMap = new Map(pNodes.map((n) => [n.id, (adj.get(n.id) || []).slice()]));
+      const addEdge = (a, b, d) => {
+        const w = Math.max(1, d * 1.5) + cell * gapPenalty; // > 0 prefers real pipes over jumping a gap
+        const link = { id: null };
+        adjMap.get(a.id).push({ to: b.id, link, w });
+        adjMap.get(b.id).push({ to: a.id, link, w });
+      };
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      pNodes.forEach((n) => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); });
+      const cell = Math.max(1e-6, Math.sqrt(Math.max(1e-9, (x1 - x0) * (y1 - y0)) / pNodes.length) * 1.5, Math.max(x1 - x0, y1 - y0) / 400);
+      const cols = Math.floor((x1 - x0) / cell) + 1, rows = Math.floor((y1 - y0) / cell) + 1;
+      const grid = new Map();
+      const cellOf = (n) => [Math.floor((n.x - x0) / cell), Math.floor((n.y - y0) / cell)];
+      pNodes.forEach((n) => {
+        const [cx, cy] = cellOf(n);
+        const k = cy * cols + cx;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(n);
+      });
+      const uf = Array.from({ length: nFrag }, (_, i) => i);
+      const find = (f) => { while (uf[f] !== f) { uf[f] = uf[uf[f]]; f = uf[f]; } return f; };
+      const nearestForeign = (n, limit, blocked) => {
+        const [cx, cy] = cellOf(n);
+        const own = find(fragOf.get(n.id));
+        let best = null, bestD = limit;
+        for (let r = 0; r <= Math.max(cols, rows) && (r - 1) * cell < bestD; r++) {
+          for (let gy = Math.max(0, cy - r); gy <= Math.min(rows - 1, cy + r); gy++) {
+            const step = Math.abs(gy - cy) === r ? 1 : Math.max(1, 2 * r);
+            for (let gx = cx - r; gx <= cx + r; gx += step) {
+              if (gx < 0 || gx >= cols) continue;
+              const arr = grid.get(gy * cols + gx);
+              if (!arr) continue;
+              for (let i = 0; i < arr.length; i++) {
+                const m = arr[i];
+                if (find(fragOf.get(m.id)) === own) continue;
+                const d = Spatial.dist2D(n.x, n.y, m.x, m.y);
+                if (d < bestD && !(blocked && blocked(n.x, n.y, m.x, m.y))) { bestD = d; best = m; }
+              }
+            }
+          }
+        }
+        return best ? { a: n, b: best, d: bestD } : null;
+      };
+      // Short seam edges along every gap, so a zone boundary can sit anywhere along it
+      pNodes.forEach((n) => {
+        const e = nearestForeign(n, cell * 1.5, segCrossesBarrier);
+        if (e) addEdge(e.a, e.b, e.d);
+      });
+      // Then join whatever is still apart by its shortest gap (Boruvka). Only if no clear line exists, ignore barriers:
+      // these fragments were already established to be on the same side.
+      adjMap.forEach((es, id) => es.forEach((e) => { uf[find(fragOf.get(id))] = find(fragOf.get(e.to)); }));
+      for (const blocked of [segCrossesBarrier, null]) {
+        for (;;) {
+          const groups = new Map();
+          pNodes.forEach((n) => {
+            const g = find(fragOf.get(n.id));
+            if (!groups.has(g)) groups.set(g, []);
+            groups.get(g).push(n);
+          });
+          if (groups.size <= 1) return { adjMap, fragOf };
+          const order = Array.from(groups.values()).sort((a, b) => a.length - b.length);
+          let joined = false;
+          for (let g = 0; g < order.length - 1; g++) {
+            let best = null;
+            for (let i = 0; i < order[g].length; i++) {
+              const e = nearestForeign(order[g][i], best ? best.d : Infinity, blocked);
+              if (e) best = e;
+            }
+            if (!best) continue;
+            addEdge(best.a, best.b, best.d);
+            uf[find(fragOf.get(best.a.id))] = find(fragOf.get(best.b.id));
+            joined = true;
+          }
+          if (!joined) break;
+        }
+      }
+      return { adjMap, fragOf };
     };
 
     const pickFarthestSeeds = (candJunctions, existingSources, targetCount) => {
@@ -446,7 +574,8 @@
           pop: compPop, anchor: compJuncs[0], samples,
           cx: cSumX / compJuncs.length, cy: cSumY / compJuncs.length,
           minGl: cMinGl, maxGl: cMaxGl,
-          isolatedCount: 0, barrierSeparated: false, elevBand: startBand
+          isolatedCount: 0, barrierSeparated: false, elevBand: startBand,
+          loopSide: closedLoops.length ? loopSideOf(compJuncs) : ''
         });
       }
     }
@@ -468,6 +597,10 @@
         const ca = nodeToRawComp.get(barrierBlockedEdges[i][0]);
         const cb = nodeToRawComp.get(barrierBlockedEdges[i][1]);
         if (ca != null && cb != null && ca !== cb) {
+          // A pipe that merely clips a corner of the closed loop holding BOTH ends does not separate them
+          const na = nodeMap.get(barrierBlockedEdges[i][0]), nb = nodeMap.get(barrierBlockedEdges[i][1]);
+          if (rawComps[ca].loopSide && rawComps[ca].loopSide === rawComps[cb].loopSide
+            && !segCrossesOpenBarrier(na.x, na.y, nb.x, nb.y)) continue;
           barrierSepPairs.add(ca < cb ? `${ca}|${cb}` : `${cb}|${ca}`);
         }
       }
@@ -481,6 +614,34 @@
       return false;
     };
 
+    // Separate pipe networks stay separate zones when sources exist: a tank cannot feed pipes it is not joined to.
+    // (Small sourceless fragments are CAD gaps and still merge; so does a stray tank stub of a few nodes.)
+    // Tankless networks lying near each other, directly or through others in between, form one group (~500 m grid).
+    const nearGroup = rawComps.map((_, i) => i);
+    const groupRoot = (i) => { while (nearGroup[i] !== i) { nearGroup[i] = nearGroup[nearGroup[i]]; i = nearGroup[i]; } return i; };
+    const cellOwner = new Map();
+    rawComps.forEach((c, i) => {
+      if (c.sources.length) return;
+      c.junctions.forEach((j) => {
+        const gx = Math.floor(j.x / 500), gy = Math.floor(j.y / 500);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          const o = cellOwner.get((gx + dx) + '|' + (gy + dy));
+          if (o != null) nearGroup[groupRoot(i)] = groupRoot(o);
+        }
+        cellOwner.set(gx + '|' + gy, i);
+      });
+    });
+    const isStub = (c) => c.junctions.length <= 10 && c.pop < 1200;
+    const areSeparateNetworks = (a, b) => {
+      if (userForcedK > 0 || isStub(a) || isStub(b)) return false;
+      if (a.sources.length && b.sources.length) return true;
+      if (!a.sources.length && !b.sources.length) {
+        // Neither has a tank: a short break is a CAD gap, but two sizeable networks far apart each need their own tank
+        if (Math.min(a.pop, b.pop) < effMaxOzPop * 0.1) return false;
+        return groupRoot(a.compId) !== groupRoot(b.compId);
+      }
+      return (a.sources.length ? b : a).pop >= effMaxOzPop * 0.1;
+    };
     const pieces = [];
     const findNearestSameSidePiece = (comp, sameBandOnly) => {
       let bestP = null, bestScore = Infinity;
@@ -491,6 +652,11 @@
         const p = pieces[i];
         if (sameBandOnly && elevBandMeta && p.elevBand !== comp.elevBand) continue;
         if (hasBarriers && isCompPairBarrierSeparated(comp.compId, p.compIds)) continue;
+        if (areSeparateNetworks(comp, p)) continue;
+        if (comp.loopSide != null && p.loopSide != null && comp.loopSide !== p.loopSide) continue;
+        // Both inside the same closed barrier loop -> same side; only OTHER (open) barriers may still separate them
+        const sameLoop = Boolean(comp.loopSide) && comp.loopSide === p.loopSide;
+        const blocked = sameLoop ? segCrossesOpenBarrier : segCrossesBarrier;
         // Test unobstructed line-of-sight across multiple sample pairs (handles curved Ring Roads & L-shaped highways cleanly!)
         let minClearD = Infinity;
         let minAnyD = Infinity;
@@ -500,7 +666,7 @@
             const pk = p.samples[k];
             const d = Spatial.dist2D(ca.x, ca.y, pk.x, pk.y);
             if (d < minAnyD) minAnyD = d;
-            if (d < minClearD && !segCrossesBarrier(ca.x, ca.y, pk.x, pk.y)) {
+            if (d < minClearD && !blocked(ca.x, ca.y, pk.x, pk.y)) {
               minClearD = d;
             }
           }
@@ -509,7 +675,7 @@
         // Reject sneaking around the finite tip of a barrier when the closest approach or centroid line crosses a barrier!
         if (hasBarriers) {
           if (minAnyD < minClearD * 0.72) continue;
-          if (segCrossesBarrier(comp.cx, comp.cy, p.cx, p.cy) && minClearD > 200) continue;
+          if (blocked(comp.cx, comp.cy, p.cx, p.cy) && minClearD > 200) continue;
         }
         const bandPenalty = elevBandMeta ? Math.abs((p.elevBand || 0) - (comp.elevBand || 0)) * 1e4 : 0;
         if (minClearD + bandPenalty < bestScore) { bestScore = minClearD + bandPenalty; bestP = p; }
@@ -524,7 +690,8 @@
       if (c.compIds) c.compIds.forEach((cid) => targetP.compIds.add(cid));
       for (let k = 0; k < c.nodes.length; k++) targetP.nodes.push(c.nodes[k]);
       for (let k = 0; k < c.junctions.length; k++) targetP.junctions.push(c.junctions[k]);
-      for (let k = 0; k < c.sources.length; k++) targetP.sources.push(c.sources[k]);
+      // The tank of a stray stub feeds nobody here, so it must not claim a zone of its own
+      if (!isStub(c) || isStub(targetP)) for (let k = 0; k < c.sources.length; k++) targetP.sources.push(c.sources[k]);
       targetP.pop += c.pop;
       targetP.isolatedCount += c.junctions.length;
       if (c.minGl < targetP.minGl) targetP.minGl = c.minGl;
@@ -658,10 +825,13 @@
         return { node: s, zId };
       });
 
+      let { adjMap: pAdj, fragOf } = bridgeFragments(piece.nodes, allowed, 4);
+
       const evalPiecePartition = (curSeeds, weights) => {
-        const dRes = runMultiDijkstra(curSeeds, allowed, weights);
+        const dRes = runMultiDijkstra(curSeeds, allowed, weights, pAdj);
         const locOwner = new Map(dRes.owner);
         const locIso = [];
+        const seededFrags = new Set(curSeeds.map((se) => fragOf.get(se.node.id)));
         for (let k = 0; k < piece.nodes.length; k++) {
           const nd = piece.nodes[k];
           if (!locOwner.has(nd.id)) {
@@ -675,9 +845,9 @@
             }
             if (bestSe) {
               locOwner.set(nd.id, bestSe.zId);
-              if (nd.type === 'junction') locIso.push(bestSe.zId);
             }
           }
+          if (nd.type === 'junction' && !seededFrags.has(fragOf.get(nd.id))) locIso.push(locOwner.get(nd.id));
         }
         const zPop = new Map();
         const zCnt = new Map();
@@ -703,8 +873,9 @@
         return { owner: locOwner, iso: locIso, zPop, zCnt, maxPop, minPop, minCnt, maxOverflow, spread, seeds: curSeeds.map((se) => ({ node: se.node, zId: se.zId })) };
       };
 
-      let bestPart = evalPiecePartition(seedEntries, null);
       const targetP = piece.pop / Math.max(1, kP);
+      const solvePartition = (seedEntries) => {
+      let bestPart = evalPiecePartition(seedEntries, null);
 
       // Population-Balanced Weighted Multi-Source Dijkstra:
       // Prevents uneven geometric corner seeds from pushing one zone > 50,000 and triggering an unnecessary extra OHT split
@@ -787,7 +958,7 @@
           const bPop = new Map(bestPart.zPop);
           const bCnt = new Map(bestPart.zCnt);
           const collectContiguousTransfer = (jId, zId, hiSeedId) => {
-            const es = adj.get(jId) || [];
+            const es = pAdj.get(jId) || [];
             const sameNbs = [];
             for (let i = 0; i < es.length; i++) {
               const nb = es[i].to;
@@ -811,7 +982,7 @@
                 const u = q[qi++];
                 comp.push(u);
                 if (comp.length > 45 || u === hiSeedId) { isMain = true; break; }
-                const ues = adj.get(u);
+                const ues = pAdj.get(u);
                 if (!ues) continue;
                 for (let i = 0; i < ues.length; i++) {
                   const v = ues[i].to;
@@ -845,7 +1016,7 @@
             for (let k = 0; k < piece.junctions.length; k++) {
               const j = piece.junctions[k];
               if (bOwner.get(j.id) !== hiZ || seedIdSet.has(j.id)) continue;
-              const es = adj.get(j.id);
+              const es = pAdj.get(j.id);
               if (!es || !es.length) continue;
               const nbZones = new Set();
               for (let e = 0; e < es.length; e++) {
@@ -890,6 +1061,75 @@
           if (newOvf + 0.5 < bestPart.maxOverflow) {
             bestPart = Object.assign({}, bestPart, { owner: bOwner, zPop: bPop, zCnt: bCnt, maxPop: newMax, minPop: newMin, maxOverflow: newOvf, spread: newMax - newMin });
           }
+        }
+      }
+
+      return bestPart;
+      };
+
+      let bestPart = solvePartition(seedEntries);
+      // The piece fits in kP zones but one is still over the cap: retry before paying for an extra OHT, first letting
+      // zones cross CAD gaps freely, then from different starting seeds.
+      if (kP >= 2 && !hasCappedExistEsr && piece.pop <= kP * effMaxOzPop) {
+        const altSeeds = pickFarthestSeeds(seedPool.slice().reverse(), piece.sources, kP);
+        const altEntries = altSeeds.length === seedEntries.length
+          ? altSeeds.map((node, i) => ({ node, zId: seedEntries[i].zId })) : null;
+        const firstAdj = pAdj;
+        const freeAdj = pAdj === adj ? null : bridgeFragments(piece.nodes, allowed, 0).adjMap;
+        for (const [tryAdj, trySeeds] of [[freeAdj, seedEntries], [freeAdj, altEntries], [firstAdj, altEntries]]) {
+          if (bestPart.maxOverflow <= 0.5) break;
+          if (!tryAdj || !trySeeds) continue;
+          const prevAdj = pAdj;
+          pAdj = tryAdj;
+          const cand = solvePartition(trySeeds);
+          if (cand.minCnt >= 1 && cand.maxOverflow + 0.5 < bestPart.maxOverflow) bestPart = cand;
+          else pAdj = prevAdj;
+        }
+      }
+
+      // Bridged gaps can leave a zone holding a pipe island that is really connected only to a neighbouring zone:
+      // hand each such island to a neighbour it shares a real pipe with, whenever that neighbour stays within the cap.
+      if (pAdj !== adj && !hasCappedExistEsr) {
+        const own = bestPart.owner, zPop = bestPart.zPop;
+        const fixed = new Set(bestPart.seeds.map((se) => se.node.id).concat(piece.sources.map((s) => s.id)));
+        for (let pass = 0; pass < 4; pass++) {
+          const seen = new Set(), groups = new Map();
+          piece.nodes.forEach((n) => {
+            if (seen.has(n.id)) return;
+            const z = own.get(n.id), ids = [n.id], nbZones = new Set();
+            let pop = 0, isFixed = false;
+            seen.add(n.id);
+            for (let q = 0; q < ids.length; q++) {
+              pop += nodePop.get(ids[q]) || 0;
+              if (fixed.has(ids[q])) isFixed = true;
+              (adj.get(ids[q]) || []).forEach((e) => {
+                if (!allowed.has(e.to)) return;
+                if (own.get(e.to) !== z) nbZones.add(own.get(e.to));
+                else if (!seen.has(e.to)) { seen.add(e.to); ids.push(e.to); }
+              });
+            }
+            const key = z + '|' + fragOf.get(n.id);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push({ z, ids, nbZones, pop, isFixed });
+          });
+          let moved = false;
+          groups.forEach((isl) => {
+            if (isl.length < 2) return;
+            isl.sort((a, b) => (b.isFixed - a.isFixed) || (b.pop - a.pop));
+            isl.slice(1).forEach((c) => {
+              if (c.isFixed) return;
+              let to = null;
+              c.nbZones.forEach((z) => {
+                if (zPop.get(z) + c.pop <= effMaxOzPop && (!to || zPop.get(z) < zPop.get(to))) to = z;
+              });
+              if (!to) return;
+              c.ids.forEach((id) => own.set(id, to));
+              zPop.set(to, zPop.get(to) + c.pop);
+              zPop.set(c.z, zPop.get(c.z) - c.pop);
+              moved = true;
+            });
+          });
+          if (!moved) break;
         }
       }
 
@@ -1010,7 +1250,7 @@
           const subRes = runMultiDijkstra([
             { node: seedA, zId: worstZ },
             { node: seedB, zId: newZId }
-          ], subAllowed);
+          ], subAllowed, null, pAdj);
 
           // Check split produced two non-empty halves (fallback to principal-axis spatial bisection if disconnected)
           let cntA = 0, cntB = 0;
@@ -1219,6 +1459,12 @@
     const dmaToOz = {};
     let zIdx = 0;
 
+    // Everything some source can reach through real pipes
+    const watered = new Set(sources.map((s) => s.id));
+    for (const st = Array.from(watered); st.length;) {
+      (adj.get(st.pop()) || []).forEach((e) => { if (!watered.has(e.to)) { watered.add(e.to); st.push(e.to); } });
+    }
+
     byZone.forEach((jList, zId) => {
       const color = ZONE_PALETTE[zIdx % ZONE_PALETTE.length];
       zIdx++;
@@ -1404,7 +1650,11 @@
 
       // Check if an existing source already sits in this zone
       const hasExistingSrc = zoneSources.length > 0;
-      if (!hasExistingSrc) {
+      // A tank drawn in the zone but not joined to (most of) its pipes does not serve it
+      let dryPop = 0;
+      if (hasExistingSrc) jList.forEach((j) => { if (!watered.has(j.id)) dryPop += nodePop.get(j.id) || 0; });
+      const srcNotJoined = hasExistingSrc && dryPop > zPopRaw * 0.5;
+      if (!hasExistingSrc || srcNotJoined) {
         suggestedOhts.push({
           id: `PROP_OHT_${zIdx}`,
           label: `Proposed OHT-${zIdx}`,
@@ -1430,6 +1680,11 @@
         whyHiParts.push(`यूज़र द्वारा खींचे गए Zone लूप "${zId}" के अनुसार अलग ज़ोन बनाया गया`);
         whyEnParts.push(`Formed from user-drawn Zone Loop "${zId}"`);
         whyTags.push('Manual Zone Loop');
+      } else if (srcNotJoined) {
+        const sNames = zoneSources.map((s) => s.label).join(', ');
+        whyHiParts.push(`मौजूदा टंकी (${sNames}) इस ज़ोन के पाइपों से जुड़ी नहीं है — उसे पाइप से जोड़ें, नहीं तो प्रस्तावित Prop-OHT-${zIdx} (${ohtKl} KL @ ${stagingM}m) लगेगी`);
+        whyEnParts.push(`Existing tank (${sNames}) is not joined to this zone's pipes — connect it, or use proposed Prop-OHT-${zIdx} (${ohtKl} KL @ ${stagingM}m)`);
+        whyTags.push('Proposed OHT');
       } else if (hasExistingSrc) {
         const sNames = zoneSources.map((s) => s.label).join(', ');
         whyHiParts.push(`नक्शे पर मौजूद स्रोत (${sNames}) का कमांड क्षेत्र (OZ)`);
@@ -1633,6 +1888,24 @@
     if (placeSuggestedOhts && Array.isArray(plan.suggestedOhts)) {
       const junctions = network.nodes.filter((n) => n.type === 'junction');
       const feederDias = [250, 300, 350, 400, 450, 500, 600];
+      // Group junctions by the open pipe network they sit on; note which groups already have a source
+      const grpAdj = new Map(network.nodes.map((n) => [n.id, []]));
+      network.links.forEach((l) => {
+        if (l.status === 'closed' || !grpAdj.has(l.from) || !grpAdj.has(l.to)) return;
+        grpAdj.get(l.from).push(l.to); grpAdj.get(l.to).push(l.from);
+      });
+      const grpOf = new Map(), grpHasSrc = [];
+      network.nodes.forEach((n0) => {
+        if (grpOf.has(n0.id)) return;
+        const g = grpHasSrc.length;
+        grpHasSrc.push(false); grpOf.set(n0.id, g);
+        const byId = [n0.id];
+        while (byId.length) {
+          const u = byId.pop();
+          grpAdj.get(u).forEach((v) => { if (!grpOf.has(v)) { grpOf.set(v, g); byId.push(v); } });
+        }
+      });
+      network.nodes.forEach((n) => { if (n.type !== 'junction') grpHasSrc[grpOf.get(n.id)] = true; });
       plan.suggestedOhts.forEach((so) => {
         if (network.nodes.some((n) => n.label === so.label)) return;
         const tankNode = {
@@ -1655,6 +1928,15 @@
           zCands.push({ j, d: Spatial.dist2D(j.x, j.y, so.x, so.y) });
         }
         zCands.sort((a, b) => a.d - b.d);
+        // Feed the zone's largest pipe network that has no source yet, not whichever stub happens to be nearest
+        const grpCnt = new Map();
+        zCands.forEach((c) => { const g = grpOf.get(c.j.id); if (!grpHasSrc[g]) grpCnt.set(g, (grpCnt.get(g) || 0) + 1); });
+        if (grpCnt.size) {
+          const mainG = Array.from(grpCnt).sort((a, b) => b[1] - a[1])[0][0];
+          const keep = zCands.filter((c) => grpOf.get(c.j.id) === mainG);
+          zCands.length = 0;
+          keep.forEach((c) => zCands.push(c));
+        }
         const feedTargets = [];
         if (zCands.length) {
           feedTargets.push(zCands[0]);

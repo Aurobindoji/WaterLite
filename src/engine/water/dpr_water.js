@@ -45,6 +45,18 @@
     { code: 'KCH', label: 'Kaccha / Earthen Berm (No Reins.)', share: 0.10, dismRate: 0, reinsRate: 0 }
   ];
 
+  const BASE_DIAS = [90, 110, 140, 160, 200, 250, 300, 350, 400, 450, 500, 600];
+  const BIG_DIAS = [700, 750, 800, 900, 1000, 1100, 1200];
+  function snapDia(d) {
+    const hit = BASE_DIAS.concat(BIG_DIAS).find((x) => d <= x);
+    return hit || Math.ceil(d / 100) * 100;
+  }
+  // Sizes above the 600 mm schedule: extend the 500 -> 600 mm trend (always flagged as an estimate)
+  function extendRate(d, r500, r600) {
+    const k = r500 > 0 && r600 > r500 ? Math.log(r600 / r500) / Math.log(600 / 500) : 1.5;
+    return Math.round(r600 * Math.pow(d / 600, k));
+  }
+
   // UPJN 4-Slab Centage calculation (input & output in ₹ Lakhs)
   function calcUpjnCentageLakhs(netLakhs) {
     const s1 = r2(Math.min(netLakhs, 2500) * 0.10);
@@ -57,14 +69,20 @@
   function computeWaterDpr(network, popForecast, zoning, sorInput, projName) {
     const sor = sorInput || {};
     const customCombined = sor.pipeRates || null;
-    const allDias = [90, 110, 140, 160, 200, 250, 300, 350, 400, 450, 500, 600];
+    const bigUsed = new Set();
+    ((network && network.links) || []).forEach((l) => {
+      if (l.type === 'pipe') { const d = snapDia(Math.round(num(l.diameter, 110))); if (d > 600) bigUsed.add(d); }
+    });
+    ((network && network.risingMains) || []).forEach((rm) => { const d = snapDia(Math.round(num(rm.diameterMm, 200))); if (d > 600) bigUsed.add(d); });
+    const allDias = BASE_DIAS.concat(Array.from(bigUsed).sort((a, b) => a - b));
+    const estimatedDias = [];
 
     // Derive Supply + Laying rates seamlessly (if user edited combined pipeRates in Tab 8, scale supply/laying proportionally!)
     const supplyRates = {};
     const layingRates = {};
     allDias.forEach((d) => {
-      const defSup = DEFAULT_SUPPLY_RATES[d] || 587;
-      const defLay = DEFAULT_LAYING_RATES[d] || 171;
+      const defSup = d > 600 ? extendRate(d, supplyRates[500], supplyRates[600]) : (DEFAULT_SUPPLY_RATES[d] || 587);
+      const defLay = d > 600 ? extendRate(d, layingRates[500], layingRates[600]) : (DEFAULT_LAYING_RATES[d] || 171);
       if (sor.pipeSupplyRates && sor.pipeSupplyRates[d] != null) {
         supplyRates[d] = num(sor.pipeSupplyRates[d], defSup);
         layingRates[d] = num((sor.pipeLayingRates && sor.pipeLayingRates[d]) || defLay, defLay);
@@ -76,13 +94,9 @@
       } else {
         supplyRates[d] = defSup;
         layingRates[d] = defLay;
+        if (d > 600) estimatedDias.push(d);
       }
     });
-
-    const snapDia = (d) => {
-      for (let i = 0; i < allDias.length; i++) if (d <= allDias[i]) return allDias[i];
-      return 600;
-    };
 
     // Group pipes by standard UPJN dia + material + zone
     const pipeMap = new Map();
@@ -92,6 +106,7 @@
     let roadAreaTotalSqm = 0;
     let diPipeLenM = 0;
     const usedDias = new Set();
+    const otherMaterials = new Map(); // material -> pipe count priced at the HDPE / DI rate of its size
 
     const nodeZoneMap = new Map();
     ((network && network.nodes) || []).forEach((n) => {
@@ -100,9 +115,11 @@
 
     ((network && network.links) || []).filter((l) => l.type === 'pipe').forEach((l) => {
       const d = snapDia(Math.round(num(l.diameter, 110)));
-      const mat = d <= 160 ? 'HDPE PN-6 PE-100' : 'DI K-7';
       const isHdpe = d <= 160;
-      const k = `${d}|${isHdpe ? 'HDPE' : 'DI'}`;
+      const mat = isHdpe ? 'HDPE PN-6 PE-100' : (/K-?\s*9/i.test(String(l.material || '')) ? 'DI K-9' : 'DI K-7');
+      const k = `${d}|${mat}`;
+      const given = String(l.material || '').trim();
+      if (given && !(isHdpe ? /HDPE|MDPE|\bPE\b/i : /\bDI\b|DUCTILE/i).test(given)) otherMaterials.set(given, (otherMaterials.get(given) || 0) + 1);
       const len = Math.max(1, num(l.length, 50));
       totalPipeM += len;
       if (!isHdpe) diPipeLenM += len;
@@ -142,7 +159,7 @@
       const len = Math.max(1, num(rm.lengthM, 0));
       if (len <= 0) return;
       const mat = rm.material && /K-?9/i.test(rm.material) ? 'DI K-9' : 'DI K-7';
-      const k = `${d}|DI`;
+      const k = `${d}|${mat}`;
       totalPipeM += len;
       diPipeLenM += len;
       usedDias.add(d);
@@ -162,7 +179,7 @@
       rec.lengthM += len;
     });
 
-    const pipeRows = Array.from(pipeMap.values()).sort((a, b) => a.dia - b.dia).map((r) => {
+    const pipeRows = Array.from(pipeMap.values()).sort((a, b) => a.dia - b.dia || a.mat.localeCompare(b.mat)).map((r) => {
       const len = r1(r.lengthM);
       const supplyAmt = Math.round(len * r.supplyRate);
       const layingAmt = Math.round(len * r.layingRate);
@@ -182,8 +199,15 @@
     const designPopBase = popForecast ? (popForecast.designPopBase || Math.round(designPop * 0.62)) : Math.round(designPop * 0.62);
     const designPopInter = popForecast ? (popForecast.designPopInter || Math.round(designPop * 0.80)) : Math.round(designPop * 0.80);
     const designMld = popForecast ? popForecast.ultMld : r2((designPop * 135 * 1.15) / 1e6);
-    const baseMld = r2((designPopBase * 135 * 1.15) / 1e6);
-    const interMld = r2((designPopInter * 135 * 1.15) / 1e6);
+    // Same demand basis as the ultimate stage: take every stage from the forecast when there is one
+    const stageMld = (key, pop) => r2(popForecast && Number.isFinite(popForecast[key]) ? popForecast[key] : (pop * 135 * 1.15) / 1e6);
+    const baseMld = stageMld('baseMld', designPopBase);
+    const interMld = stageMld('interMld', designPopInter);
+    const demandBasis = {
+      lpcd: num(popForecast && popForecast.lpcd, 135),
+      lossPct: num(popForecast && popForecast.lossPct, 15),
+      floatingPct: num(popForecast && popForecast.floatingPct, 0)
+    };
     const hscCount = Math.max(50, Math.round(designPop / 6));
 
     const zones = ((zoning && zoning.zones) || []).map((z) => ({
@@ -217,15 +241,17 @@
     // Sluice Valves (dia-wise per UPJN standard density: ~1 SV per 350m HDPE / 400m DI, min 1 per used dia) + Scour, Air, Fire Hydrants
     const svRows = [];
     const svMap = new Map();
-    pipeRows.forEach((r) => {
-      const svDia = r.dia <= 110 ? 100 : r.dia <= 160 ? 150 : r.dia;
-      const qty = Math.max(1, Math.round(r.lengthM / (r.isHdpe ? 450 : 350)));
+    const lenByDia = new Map(); // K-7 and K-9 of one diameter share their valves
+    pipeRows.forEach((r) => lenByDia.set(r.dia, (lenByDia.get(r.dia) || 0) + r.lengthM));
+    lenByDia.forEach((len, dia) => {
+      const svDia = dia <= 110 ? 100 : dia <= 160 ? 150 : dia;
+      const qty = Math.max(1, Math.round(len / (dia <= 160 ? 450 : 350)));
       svMap.set(svDia, (svMap.get(svDia) || 0) + qty);
     });
     if (!svMap.size) svMap.set(100, 2);
     let svSmallCount = 0, svLargeCount = 0;
     Array.from(svMap.entries()).sort((a, b) => a[0] - b[0]).forEach(([dia, qty]) => {
-      const rate = DEFAULT_SV_RATES[dia] || 40200;
+      const rate = DEFAULT_SV_RATES[dia] || (dia > 600 ? extendRate(dia, DEFAULT_SV_RATES[500], DEFAULT_SV_RATES[600]) : 40200);
       if (dia <= 150) svSmallCount += qty; else svLargeCount += qty;
       svRows.push({ dia, qty, rate, amount: Math.round(qty * rate) });
     });
@@ -313,10 +339,34 @@
     const grandTotalInr = Math.round(grandTotalLakhs * 1e5);
 
     const subTotal = civilWorksInr + emCost;
+
+    const notes = [];
+    const estimateNote = (en, hi, ds) => {
+      if (ds.length) notes.push({
+        en: `${en} rate for Ø${ds.join(', ')} mm is an ESTIMATE extended from the 500-600 mm trend — replace it with the sanctioned SOR rate.`,
+        hi: `Ø${ds.join(', ')} mm ${hi} की दर अनुमानित है (500–600 mm के रुझान से) — इसकी जगह स्वीकृत SOR दर डालें।`
+      });
+    };
+    estimateNote('Pipe', 'पाइप', estimatedDias);
+    estimateNote('Sluice valve', 'स्लूस वाल्व', svRows.map((r) => r.dia).filter((d) => d > 600));
+    if (pipeRows.some((r) => r.mat === 'DI K-9')) {
+      notes.push({
+        en: 'DI K-9 is priced at the per-diameter DI rate (the schedule has no separate K-9 rate) — K-9 costs more; enter its SOR rate.',
+        hi: 'DI K-9 पर भी उसी व्यास की DI दर लगी है (दर-सूची में K-9 की अलग दर नहीं है) — K-9 महँगा होता है, इसकी SOR दर डालें।'
+      });
+    }
+    if (otherMaterials.size) {
+      const ms = Array.from(otherMaterials, ([m, c]) => `${m} × ${c}`).join(', ');
+      notes.push({
+        en: `Priced at the HDPE (up to 160 mm) / DI (above) rate of their size: ${ms} pipe(s).`,
+        hi: `इन पाइपों पर उनके व्यास की HDPE (160 mm तक) / DI (उससे बड़े) दर लगी है: ${ms}।`
+      });
+    }
     const gstInr = Math.round(gstLakhs * 1e5);
     const contInr = Math.round(contLakhs * 1e5);
 
     return {
+      notes, demandBasis,
       projectName: projName || (network && network.name) || 'Municipal Water Supply DPR',
       designPop, designPopBase, designPopInter,
       designMld: r2(designMld), baseMld, interMld,
@@ -405,16 +455,16 @@
     addSor('SOR-PWR',  'Dedicated HT/LT Power Transmission Line per Source', 'No.', 350000,         true);
 
     // Pipe Supply Rates (HDPE PN-6 PE-100 & DI K-7)
-    const allDias = [90, 110, 140, 160, 200, 250, 300, 350, 400, 450, 500, 600];
+    const allDias = Object.keys(s.supplyRates).map(Number).sort((a, b) => a - b);
     allDias.forEach((d) => {
       const used = dpr.usedDias.includes(d);
-      const spec = d <= 160 ? `HDPE PN-6 PE-100 Ø${d} mm` : `DI K-7 Ø${d} mm`;
+      const spec = d <= 160 ? `HDPE PN-6 PE-100 Ø${d} mm` : `DI K-7 / K-9 Ø${d} mm`;
       addSor(`SUP-${d}`, `Supply of ${spec} Pipe`, 'Rmt', s.supplyRates[d], used);
     });
     // Pipe Laying, Jointing & Testing Rates
     allDias.forEach((d) => {
       const used = dpr.usedDias.includes(d);
-      const spec = d <= 160 ? `HDPE Ø${d} mm` : `DI K-7 Ø${d} mm`;
+      const spec = d <= 160 ? `HDPE Ø${d} mm` : `DI K-7 / K-9 Ø${d} mm`;
       addSor(`LAY-${d}`, `Carting, Laying, Jointing & Testing ${spec}`, 'Rmt', s.layingRates[d], used);
     });
     // 5-Type Road Dismantling & Reinstatement
@@ -423,9 +473,10 @@
       if (rd.reinsRate > 0) addSor(`RD-R-${rd.code}`, `Road Reinstatement — ${rd.label}`, 'Sqm', rd.reinsRate, rd.areaSqm > 0);
     });
     // Valves, Hydrants, Chambers & Thrust Blocks
-    Object.keys(DEFAULT_SV_RATES).map(Number).sort((a, b) => a - b).forEach((d) => {
-      const used = dpr.svRows.some((r) => r.dia === d);
-      addSor(`SV-${d}`, `Supply & Fixing IS:14846 D/F Sluice Valve Ø${d} mm (PN-1.0)`, 'No.', DEFAULT_SV_RATES[d], used);
+    const svUsed = new Map(dpr.svRows.map((r) => [r.dia, r.rate]));
+    Array.from(new Set([...Object.keys(DEFAULT_SV_RATES).map(Number), ...svUsed.keys()])).sort((a, b) => a - b).forEach((d) => {
+      const used = svUsed.has(d);
+      addSor(`SV-${d}`, `Supply & Fixing IS:14846 D/F Sluice Valve Ø${d} mm (PN-1.0)`, 'No.', svUsed.get(d) || DEFAULT_SV_RATES[d], used);
     });
     addSor('VLV-FH',  'Supply & Fixing 80 mm Underground Fire Hydrant',             'No.', ap.fhRate, true);
     addSor('VLV-SCR', 'Supply & Fixing 80 mm Scour Valve',                          'No.', ap.scourRate, true);
@@ -449,7 +500,7 @@
     const d1Rows = [
       { style: 1, cells: ['D1 — DISTRIBUTION PIPE NETWORK BOQ (UPJN SUPPLY, SPECIALS & LAYING)'] },
       { style: 2, cells: ['Sl.', 'Pipe Specification', 'Links', 'Length (Rmt)', 'Unit', 'SOR Rate (INR)', 'Amount (INR)'] },
-      { style: 3, cells: ['1.0', 'PART 1: SUPPLY OF ISI MARKED PIPES (HDPE PN-6 PE-100 & DI K-7)', '', '', '', '', ''] }
+      { style: 3, cells: ['1.0', 'PART 1: SUPPLY OF ISI MARKED PIPES (HDPE PN-6 PE-100 & DI K-7 / K-9)', '', '', '', '', ''] }
     ];
     const supStartRow = d1Rows.length + 1;
     const hdpeRowNums = [];
@@ -512,6 +563,8 @@
       style: 6,
       cells: ['', 'TOTAL D1 — PIPE SUPPLY, SPECIALS & LAYING (INR)', '', { f: `D${supTotalRow}`, v: dpr.totalPipeM }, 'Rmt', '', { f: `G${supTotalRow}+G${spTotalRow}+G${layTotalRow}`, v: c.pipeCost }]
     });
+
+    (dpr.notes || []).forEach((n) => d1Rows.push(['', `NOTE: ${n.en}`]));
 
     // =========================================================================
     // SHEET 6: D2_Valves_Road_FHTC (Earthwork, 5-Type Roads, Valves/Chambers, Thrust Blocks & FHTC)
@@ -703,7 +756,7 @@
       { style: 6, cells: ['', 'GRAND TOTAL DPR COST (14 + 15) — ₹ Lakhs', '', '', { f: 'ROUND(E21+E22,2)', v: fj.grandTotalLakhs }, { f: 'ROUND(F21+F22,2)', v: capCentralL }, { f: 'ROUND(G21+G22,2)', v: r2(capStateL + fj.om5YrTotalLakhs) }, { f: 'ROUND(H21+H22,2)', v: capUlbL }] },
       { style: 3, cells: ['', 'SALIENT FEATURES OF WATER SUPPLY SCHEME', 'Value', 'Unit', '', '', '', ''] },
       ['', 'Design Ultimate Population (+30 Yr)', dpr.designPop, 'Souls'],
-      ['', 'Gross Ultimate Water Demand (135 LPCD + 15% UFW)', dpr.designMld, 'MLD'],
+      ['', `Gross Ultimate Water Demand (${dpr.demandBasis.lpcd} LPCD, ${dpr.demandBasis.lossPct}% losses, floating + fire)`, dpr.designMld, 'MLD'],
       ['', 'Functional Household Tap Connections (FHTC)', dpr.hscCount, 'Nos'],
       ['', 'Total Distribution Network Length', dpr.totalPipeKm, 'km'],
       ['', 'Total RCC Intze OHT Capacity', dpr.totalOhtKl, 'KL'],
@@ -727,13 +780,19 @@
     if (t1Rows.length === 2) {
       t1Rows.push(['Adopted Design Forecast', dpr.designPopBase, dpr.designPopInter, dpr.designPop, 1.61, 1.6]);
     }
-    t1Rows.push({ style: 3, cells: ['STAGE-WISE WATER DEMAND (CPHEEO 135 LPCD + 15% UFW)', 'Population', 'Net Demand (MLD)', 'UFW 15% (MLD)', 'Gross Demand (MLD)', 'FHTC (Pop/6)'] });
+    const db = dpr.demandBasis;
+    const netLpcd = r2(db.lpcd + 45 * db.floatingPct / 100); // resident + floating population
+    t1Rows.push({ style: 3, cells: [`STAGE-WISE WATER DEMAND (${db.lpcd} LPCD + ${db.floatingPct}% floating, ${db.lossPct}% losses)`, 'Population', 'Net Demand (MLD)', 'Losses + Fire (MLD)', 'Gross Demand (MLD)', 'FHTC (Pop/6)'] });
+    const stageRow = (label, rn, pop, gross, fhtc) => {
+      const net = r2(pop * netLpcd / 1e6);
+      return [label, pop, { f: `ROUND(B${rn}*${netLpcd}/1000000,2)`, v: net }, { f: `ROUND(E${rn}-C${rn},2)`, v: r2(gross - net) }, gross, { f: `ROUND(B${rn}/6,0)`, v: fhtc }];
+    };
     const stBaseR = t1Rows.length + 1;
-    t1Rows.push(['Initial Stage (Base Yr)', dpr.designPopBase, { f: `ROUND(B${stBaseR}*135/1000000,2)`, v: r2(dpr.designPopBase * 135 / 1e6) }, { f: `ROUND(C${stBaseR}*0.15,2)`, v: r2(dpr.designPopBase * 135 * 0.15 / 1e6) }, { f: `ROUND(C${stBaseR}+D${stBaseR},2)`, v: dpr.baseMld }, { f: `ROUND(B${stBaseR}/6,0)`, v: Math.round(dpr.designPopBase / 6) }]);
+    t1Rows.push(stageRow('Initial Stage (Base Yr)', stBaseR, dpr.designPopBase, dpr.baseMld, Math.round(dpr.designPopBase / 6)));
     const stMidR = t1Rows.length + 1;
-    t1Rows.push(['Intermediate Stage (+15 Yr)', dpr.designPopInter, { f: `ROUND(B${stMidR}*135/1000000,2)`, v: r2(dpr.designPopInter * 135 / 1e6) }, { f: `ROUND(C${stMidR}*0.15,2)`, v: r2(dpr.designPopInter * 135 * 0.15 / 1e6) }, { f: `ROUND(C${stMidR}+D${stMidR},2)`, v: dpr.interMld }, { f: `ROUND(B${stMidR}/6,0)`, v: Math.round(dpr.designPopInter / 6) }]);
+    t1Rows.push(stageRow('Intermediate Stage (+15 Yr)', stMidR, dpr.designPopInter, dpr.interMld, Math.round(dpr.designPopInter / 6)));
     const stUltR = t1Rows.length + 1;
-    t1Rows.push(['Ultimate Stage (+30 Yr)', dpr.designPop, { f: `ROUND(B${stUltR}*135/1000000,2)`, v: r2(dpr.designPop * 135 / 1e6) }, { f: `ROUND(C${stUltR}*0.15,2)`, v: r2(dpr.designPop * 135 * 0.15 / 1e6) }, { f: `ROUND(C${stUltR}+D${stUltR},2)`, v: dpr.designMld }, { f: `ROUND(B${stUltR}/6,0)`, v: dpr.hscCount }]);
+    t1Rows.push(stageRow('Ultimate Stage (+30 Yr)', stUltR, dpr.designPop, dpr.designMld, dpr.hscCount));
 
     // =========================================================================
     // SHEET 4: T2_Zones_OHT_CWR (Operational Zone Matrix)

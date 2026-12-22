@@ -606,9 +606,66 @@ def test_case_i_multimodel_vision_pack_routing(tmp_dir):
     print("  [PASS] Adv Case I (Multi-Model Vision AI Pack Detection, active_model.txt Routing & Anti-Hallucination Evidence Verifiers): OK")
 
 
+def test_case_j_imperfect_drafting(tmp_dir):
+    """Case J: lines that stop short, an odd-coloured junction, a pipe drawn past a junction, a branch off its pipe."""
+    pdf = os.path.join(tmp_dir, "adv_drafting.pdf")
+    doc = pymupdf.open()
+    pg = doc.new_page(width=700, height=400)
+    pts = {"J-1": (100, 200), "J-2": (200, 200), "J-3": (300, 200), "J-4": (400, 200), "J-5": (500, 200),
+           "J-6": (200, 100), "J-7": (300, 100), "J-8": (400, 100), "J-9": (450, 204), "J-10": (450, 300)}
+    lines = [
+        [(60, 200), (100, 200)],       # tank to J-1
+        [(100, 200), (200, 200)],
+        [(200, 200), (300, 200)],
+        [(301.4, 200), (398.6, 200)],  # stops short of the circle at both ends
+        [(400, 200), (500, 200)],      # drawn straight past J-9 (P-5 + P-9)
+        [(200, 200), (200, 100)],
+        [(200, 100), (400, 100)],      # J-7 on it is a black circle (P-7 + P-8)
+        [(450, 204), (450, 300)],      # the branch at J-9 starts 4 pt off the pipe
+    ]
+    for ln in lines:
+        sh = pg.new_shape()
+        sh.draw_line(pymupdf.Point(*ln[0]), pymupdf.Point(*ln[1]))
+        sh.finish(color=(0, 0, 1), width=1.0, closePath=False)
+        sh.commit()
+    for j, (x, y) in pts.items():
+        sh = pg.new_shape()
+        _draw_bezier_circle(sh, x, y, color=(0, 0, 0) if j == "J-7" else (1, 0, 0.5))
+        sh.commit()
+        pg.insert_text((x + 3, y - 4), j, fontsize=5, color=(0, 0, 0.8))
+        pg.insert_text((x + 3, y - 9), "81.%d" % (10 + int(j[2:])), fontsize=5, color=(0, 0.5, 0))
+    pg.insert_text((50, 195), "T-1", fontsize=5, color=(1, 0, 0))
+    for pid, x, y, L in [("P-1", 74, 208, 40), ("P-2", 145, 208, 100), ("P-3", 245, 208, 100), ("P-4", 345, 208, 100),
+                         ("P-5", 415, 190, 50), ("P-9", 470, 190, 50), ("P-6", 205, 150, 100), ("P-7", 245, 108, 100),
+                         ("P-8", 345, 108, 100), ("P-10", 455, 250, 96)]:
+        pg.insert_text((x, y), pid, fontsize=5, color=(0, 0, 0.7))
+        pg.insert_text((x, y + 5), "L:%dM" % L, fontsize=5, color=(0.6, 0, 0))
+        pg.insert_text((x, y + 10), "HD-110", fontsize=5, color=(0.5, 0.2, 0))
+    doc.save(pdf)
+    doc.close()
+
+    res = extract_network(pdf, blind_mode=True, ocr_mode="off")
+    lab = {i: n["label"] for i, n in enumerate(res["nodes"])}
+    got = {l["label"]: (frozenset((lab[l["u"]], lab[l["v"]])), l["length_m"]) for l in res["links"]}
+    want = {"P-2": ("J-1", "J-2", 100), "P-3": ("J-2", "J-3", 100), "P-4": ("J-3", "J-4", 100), "P-5": ("J-4", "J-9", 50),
+            "P-9": ("J-9", "J-5", 50), "P-6": ("J-2", "J-6", 100), "P-7": ("J-6", "J-7", 100), "P-8": ("J-7", "J-8", 100),
+            "P-10": ("J-9", "J-10", 96)}
+    for p, (a, b, L) in want.items():
+        assert got.get(p) == (frozenset((a, b)), float(L)), f"Case J: {p} is {got.get(p)}, expected {a}-{b} {L} m"
+    assert len(res["components"]) == 1 and res["components"][0]["hasSource"], f"Case J parts: {res['components']}"
+
+    # A part that no tank reaches must keep the drawing out of the top grade
+    from universal_extractor.certifier import certify_network
+    res["components"].append({"index": 2, "nodeCount": 3, "linkCount": 2, "lengthM": 50.0, "hasSource": False, "isTree": True})
+    certify_network(res)
+    cert = res["certification"]
+    assert not cert["gates"][0]["passed"] and not cert["grade"].startswith("CERTIFIED"), f"Case J grade: {cert['grade']}"
+    print(f"  [PASS] Adv Case J (Short Lines + Odd Circle + Passed Junction + Off-Pipe Branch): N={len(res['nodes'])} P={len(res['links'])} C=1")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 9-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 10-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -620,8 +677,9 @@ def run_all():
         test_case_g_qwen_balanced_recovery_batching()
         test_case_h_security_and_functional_hardening(tmp)
         test_case_i_multimodel_vision_pack_routing(tmp)
+        test_case_j_imperfect_drafting(tmp)
     print("=" * 96)
-    print("ALL 9/9 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 10/10 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

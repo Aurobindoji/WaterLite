@@ -162,7 +162,7 @@
     });
 
     // 7. Pipe Diameter & Material Fill
-    const defDia = Number(cfg.defaultDiaValue ?? meta.defaultDia ?? 150);
+    const defDia = Number(cfg.defaultDiaValue ?? meta.defaultDia ?? 110);
     const matMode = cfg.defaultMaterialMode || 'auto';
     links.forEach((l) => {
       if (l._rawDia !== null) {

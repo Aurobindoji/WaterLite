@@ -689,6 +689,7 @@ def extract_unified_stroked_graph(
 
     accepted_a = set()
     src_r = max(18.0, main_font_sz * 8.0)
+    near_tol = max(0.95, jn_r * 2.2)
     for pi, pl in enumerate(stroked_polylines):
         if pi in road_pair_idxs:
             continue
@@ -710,6 +711,12 @@ def extract_unified_stroked_graph(
             accepted_a.add(pi)
         elif has_arr and (pl["color"], pl["width"]) in confirmed_styles:
             accepted_a.add(pi)
+        elif confirmed_styles[(pl["color"], pl["width"])] >= 3 and pl["len"] > 4.0 * near_tol:
+            # Drawn a little short of the junction circle at one or both ends
+            n0, i0 = jn_tree.query(p0)
+            n1, i1 = jn_tree.query(p1)
+            if n0 <= near_tol and n1 <= near_tol and i0 != i1:
+                accepted_a.add(pi)
 
     # Phase 2: Iterative T-Snap & Bend Continuation Growth (strict 0.15pt contact + confirmed pipe style)
     for _rnd in range(3):
@@ -761,7 +768,7 @@ def extract_unified_stroked_graph(
     acc_indices = sorted(accepted_a)
     all_eps = [p for pi in acc_indices for p in (stroked_polylines[pi]["pts"][0], stroked_polylines[pi]["pts"][-1])]
     ep_tree = cKDTree(np.array(all_eps))
-    tier2_snap_tol = max(0.95, jn_r * 2.2)
+    tier2_snap_tol = near_tol
 
     split_segs = []
     for pi in acc_indices:
@@ -863,6 +870,8 @@ def extract_unified_stroked_graph(
     if nc_pts:
         nc_arr = np.array(nc_pts)
         nc_tree = cKDTree(nc_arr)
+        lone_tol = max(near_tol, main_font_sz * 0.45)
+        used_circles = {c for se in split_segs for c in (se["c0"], se["c1"]) if c >= 0}
         vis_nc = [False] * len(nc_pts)
         for i in range(len(nc_pts)):
             if vis_nc[i]:
@@ -880,9 +889,14 @@ def extract_unified_stroked_graph(
             vid = len(v_pos)
             mx = float(np.mean(nc_arr[comp, 0]))
             my = float(np.mean(nc_arr[comp, 1]))
-            v_pos.append((mx, my))
-            v_is_circle.append(False)
-            v_is_seam.append(near_seam_fn((mx, my)))
+            dc, ci = jn_tree.query((mx, my))
+            if dc <= lone_tol and int(ci) not in used_circles and not near_seam_fn((mx, my)):
+                # Pipes meet just beside a junction circle that nothing else reaches: that circle is their junction
+                vid = int(ci)
+            else:
+                v_pos.append((mx, my))
+                v_is_circle.append(False)
+                v_is_seam.append(near_seam_fn((mx, my)))
             for ci_loc in comp:
                 sei, side = nc_refs[ci_loc]
                 if side == 0:

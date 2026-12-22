@@ -89,17 +89,13 @@
 
     host.querySelector('#t1ProjName').addEventListener('input', (e) => { st.projectName = e.target.value; ctxApi.updateHeader(); });
     host.querySelector('#t1SaveBtn').addEventListener('click', () => {
-      const nm = root.WL.State.saveCurrentProject(host.querySelector('#t1ProjName').value);
-      root.WL.UI.toast(isHi ? `प्रोजेक्ट "${nm}" सेव हुआ!` : `Saved project "${nm}"!`);
+      ctxApi.saveProjectWithToast(host.querySelector('#t1ProjName').value);
       ctxApi.renderActiveTab();
     });
     host.querySelector('#t1NewBtn').addEventListener('click', () => ctxApi.newEmptyProject());
     host.querySelector('#t1OpenSavedBtn').addEventListener('click', () => {
       const k = host.querySelector('#t1SavedSel').value;
-      if (k && root.WL.State.loadSavedProject(k)) {
-        root.WL.UI.toast(`Opened "${k}"`);
-        ctxApi.fullRefresh(true);
-      }
+      if (k) ctxApi.openSavedProject(k);
     });
     host.querySelector('#t1ExportJsonBtn').addEventListener('click', () => {
       root.WL.UI.downloadText(JSON.stringify(st.network, null, 2), `${root.WL.UI.safeSlug(st.projectName)}.json`, 'application/json');
@@ -222,7 +218,7 @@
         if (lk) {
           selHtml = `<div class="grid-3">
             <label class="field"><span>Label</span><input id="selLLabel" type="text" value="${esc(lk.label)}" /></label>
-            <label class="field"><span>Dia (mm)</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? 150}" /></label>
+            <label class="field"><span>Dia (mm)${lk.type === 'pipe' && !isSewer && root.WaterLiteSolver.isHdpePipe(lk) ? ` • ${isHi ? 'अंदर' : 'inside'} ${root.WaterLiteSolver.effectivePipeInnerDiaMm(lk)}` : ''}</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? (lk.type === 'valve' ? 150 : 110)}" /></label>
             <label class="field"><span>Length (m)</span><input id="selLLen" type="number" step="1" value="${lk.length ?? 50}" /></label>
           </div>
           <div class="field-row" style="margin-top:4px">
@@ -825,8 +821,9 @@
     }));
     host.querySelectorAll('[data-cdel]').forEach((b) => b.addEventListener('click', () => { if (pop.census.length > 2) { pop.census.splice(Number(b.getAttribute('data-cdel')), 1); renderTabPopulation(host, ctxApi); } }));
     host.querySelector('#t3AddDec').addEventListener('click', () => {
-      const last = pop.census[pop.census.length - 1] || { year: 2011, pop: 60000 };
-      pop.census.push({ year: last.year + 10, pop: Math.round(last.pop * 1.22) });
+      const last = pop.census[pop.census.length - 1];
+      // First rows start empty (0 = not entered yet) instead of an invented figure
+      pop.census.push(last ? { year: last.year + 10, pop: Math.round(last.pop * 1.22) } : { year: 2001, pop: 0 });
       renderTabPopulation(host, ctxApi);
     });
     const bindNum = (sel, key) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { pop[key] = Number(el.value); renderTabPopulation(host, ctxApi); }); };
@@ -1176,6 +1173,10 @@
     host.querySelector('#t4RunWaterZone').addEventListener('click', () => {
       root.WL.UI.withBusy(isHi ? 'OZ / DMA ज़ोनिंग गणना चल रही है…' : 'Running OZ / DMA Zoning…', () => {
         const pf = ensurePopForecast();
+        if (pf && pf.noPopulationData) {
+          root.WL.UI.toast(isHi ? '⚠ आबादी दर्ज नहीं है — पहले Tab ③ (आबादी) में वार्ड, जनगणना या सीधी अंतिम आबादी डालें।' : '⚠ No population entered — add wards, census or a Direct Ultimate Pop in Tab ③ first.', 5000);
+          return;
+        }
         const totalPop = pf
           ? (pop.stageUse === 'base' ? pf.designPopBase : pop.stageUse === 'inter' ? pf.designPopInter : pf.designPopUlt)
           : undefined;

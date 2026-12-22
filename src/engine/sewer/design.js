@@ -177,6 +177,7 @@
     const flushingManholes = [];
     const flushingDetails = [];
     const dropManholes = [];
+    const undersizedLinks = []; // flow exceeds even the largest catalogue sewer
 
     topo.forEach((id) => {
       const nd = nodeMap.get(id);
@@ -242,6 +243,7 @@
         const gSl = (gl - dnGl) / len;
         chosenSlope = Math.max(tbl.slope, gSl > 0 ? gSl : tbl.slope);
       } else {
+        let fitted = false;
         for (let i = 0; i < pickPool.length; i++) {
           const cand = pickPool[i];
           const minSl = 1 / cand.minSlopeInv;
@@ -279,7 +281,16 @@
           chosenSlope = trialSlope;
           startIl = sIl;
           needsFlushing = flushFlag;
+          fitted = true;
           break;
+        }
+        if (!fitted) {
+          // Nothing carries this flow: use the largest size (never the smallest) and report it
+          chosen = pickPool[pickPool.length - 1];
+          const gSl = (gl - dnGl) / len;
+          chosenSlope = Math.max(1 / chosen.minSlopeInv, gSl);
+          startIl = computeStartIlForDia(chosen.dia);
+          undersizedLinks.push({ linkId: link.id, label: link.label, flowLps: r2(flowLps), diaMm: chosen.dia });
         }
         link.diameter = chosen.dia;
         link.material = matLabel;
@@ -436,6 +447,7 @@
       flushingWaterLpd,
       tankerTripsPerDay,
       dropManholes,
+      undersizedLinks,
       earthworkBands,
       stages,
       linkChecks,

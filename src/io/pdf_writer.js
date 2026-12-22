@@ -239,7 +239,7 @@
       if (!a || !b) continue;
       const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
       const lw = l.diameter >= 300 ? 1.9 : l.diameter >= 200 ? 1.4 : 0.95;
-      s.push(`${pipeDiaRgb(l.diameter || 150)} RG ${lw.toFixed(2)} w`);
+      s.push(`${pipeDiaRgb(l.diameter || 110)} RG ${lw.toFixed(2)} w`);
       for (let k = 0; k < pts.length; k++) {
         const u = toUtm(pts[k].x, pts[k].y);
         s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${k === 0 ? 'm' : 'l'}`);

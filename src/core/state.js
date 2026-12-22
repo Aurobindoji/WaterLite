@@ -79,6 +79,23 @@
     ];
   }
 
+  function defaultPopulation() {
+    return {
+      baseYear: 2026,
+      areaHa: 450,
+      satDensity: 1880,
+      lpcd: 135,
+      floatingPct: 5,
+      selectedMethod: 'recommended',
+      allocMethod: 'pipeLength',
+      stageUse: 'ult',
+      directUltPop: 0,
+      wards: defaultWards(),
+      census: defaultCensus(),
+      lastForecast: null
+    };
+  }
+
   function defaultMaterialLibrary() {
     return [
       { id: 'HDPE PN6',  name: 'HDPE (PE-100 PN6)',   category: 'water', hazenC: 145, manningN: 0.009, darcyMm: 0.007, modulusGpa: 1.05, mopM: 73.4,  std: 'IS 4984',  builtin: true },
@@ -130,6 +147,7 @@
       maxElevSpreadM: 5,
       minPressureM: 19,
       maxPressureM: 28,
+      pipeLibrary: 'india', // 'india' | 'global' — pipe sizes automatic design may choose
       minPipeMm: 110,
       maxPipeMm: 600,
       maxHdpeMm: 160,
@@ -240,19 +258,7 @@
       fireNodes: [],  // [{ nodeId, lps }]
       lastRun: null
     },
-    population: {
-      baseYear: 2026,
-      areaHa: 450,
-      satDensity: 1880,
-      lpcd: 135,
-      floatingPct: 5,
-      selectedMethod: 'recommended',
-      allocMethod: 'pipeLength',
-      stageUse: 'ult',
-      wards: defaultWards(),
-      census: defaultCensus(),
-      lastForecast: null
-    },
+    population: defaultPopulation(),
     waterCriteria: defaultWaterCriteria(),
     sewerCriteria: defaultSewerCriteria(),
     intze: {
@@ -482,6 +488,48 @@
     return safe;
   }
 
+  // User-entered population inputs (everything except derived/cached values)
+  function populationInputs() {
+    const p = store.population;
+    return {
+      baseYear: p.baseYear, areaHa: p.areaHa, satDensity: p.satDensity, lpcd: p.lpcd,
+      floatingPct: p.floatingPct, selectedMethod: p.selectedMethod, allocMethod: p.allocMethod,
+      stageUse: p.stageUse, directUltPop: Number(p.directUltPop) || 0, wards: p.wards, census: p.census
+    };
+  }
+
+  // Start a project's population from the sample town ('sample') or with no wards/census at all ('blank')
+  function resetPopulation(kind) {
+    Object.assign(store.population, defaultPopulation(), { _lastAppliedKey: '' });
+    if (kind === 'blank') { store.population.wards = []; store.population.census = []; }
+  }
+
+  // An imported network must not silently inherit the untouched sample town's people
+  function dropSamplePopulation() {
+    const p = store.population;
+    if (Number(p.directUltPop) > 0) return false;
+    let dropped = false;
+    if (JSON.stringify(p.wards) === JSON.stringify(defaultWards())) { p.wards = []; dropped = true; }
+    if (JSON.stringify(p.census) === JSON.stringify(defaultCensus())) { p.census = []; dropped = true; }
+    if (dropped) { p.lastForecast = null; p._lastAppliedKey = ''; }
+    return dropped;
+  }
+
+  // --- Unsaved-work tracking: fingerprint of everything the user can edit in a project ---
+  let cleanMark = null;
+  function workFingerprint() {
+    const s = JSON.stringify([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria]);
+    let h1 = 0x811c9dc5, h2 = 5381;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193);
+      h2 = (Math.imul(h2, 33) + c) | 0;
+    }
+    return `${s.length}:${h1}:${h2}`;
+  }
+  function markWorkClean() { cleanMark = workFingerprint(); }
+  function hasUnsavedWork() { return cleanMark !== null && workFingerprint() !== cleanMark; }
+
   function saveCurrentProject(name) {
     const rawName = String(name || store.projectName || 'waterlite_project').trim();
     const projName = (rawName === '__proto__' || rawName === 'constructor' || rawName === 'prototype' || !rawName)
@@ -494,24 +542,23 @@
       module: store.module,
       projectName: projName,
       network: store.network,
-      population: {
-        baseYear: store.population.baseYear,
-        areaHa: store.population.areaHa,
-        satDensity: store.population.satDensity,
-        lpcd: store.population.lpcd,
-        floatingPct: store.population.floatingPct,
-        selectedMethod: store.population.selectedMethod,
-        allocMethod: store.population.allocMethod,
-        stageUse: store.population.stageUse,
-        wards: store.population.wards,
-        census: store.population.census
-      },
+      population: populationInputs(),
       waterCriteria: store.waterCriteria,
-      sewerCriteria: store.sewerCriteria
+      sewerCriteria: store.sewerCriteria,
+      zoning: store.zoning || null,
+      sewerSelectedOpt: store.sewerSelectedOpt || null
     };
-    const res = safeStorageSet(STORAGE_KEYS.projects, all);
+    let res = safeStorageSet(STORAGE_KEYS.projects, all);
+    store.lastSaveSkippedZoning = false;
+    if (!res.ok && all[projName].zoning) {
+      // Zoning can be recomputed; the network cannot. Keep the network if both do not fit.
+      all[projName].zoning = null;
+      res = safeStorageSet(STORAGE_KEYS.projects, all);
+      store.lastSaveSkippedZoning = res.ok;
+    }
     store.lastSaveOk = res.ok;
     store.lastSaveError = res.error;
+    if (res.ok && !store.lastSaveSkippedZoning) markWorkClean();
     if (res.ok) bus.emit('projects:changed', all);
     else bus.emit('projects:save_failed', { name: projName, error: res.error });
     return projName;
@@ -524,10 +571,17 @@
     store.projectName = rec.projectName || name;
     store.module = rec.module || store.module;
     store.network = ensureNetworkArrays(JSON.parse(JSON.stringify(rec.network)));
-    if (rec.population) Object.assign(store.population, rec.population);
-    if (rec.waterCriteria) Object.assign(store.waterCriteria, rec.waterCriteria);
-    if (rec.sewerCriteria) Object.assign(store.sewerCriteria, rec.sewerCriteria);
+    // Start from defaults so nothing from the previously open project leaks in
+    const copy = (v) => JSON.parse(JSON.stringify(v));
+    resetPopulation('sample');
+    if (rec.population) Object.assign(store.population, copy(rec.population));
+    Object.assign(store.waterCriteria, defaultWaterCriteria(), rec.waterCriteria ? copy(rec.waterCriteria) : {});
+    Object.assign(store.sewerCriteria, defaultSewerCriteria(), rec.sewerCriteria ? copy(rec.sewerCriteria) : {});
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
+    if (rec.zoning) {
+      store.zoning = copy(rec.zoning);
+      store.sewerSelectedOpt = rec.sewerSelectedOpt || null;
+    }
     bus.emit('project:loaded', rec);
     return true;
   }
@@ -596,6 +650,11 @@
     STORAGE_KEYS,
     defaultWards,
     defaultCensus,
+    defaultPopulation,
+    resetPopulation,
+    dropSamplePopulation,
+    markWorkClean,
+    hasUnsavedWork,
     defaultWaterCriteria,
     defaultSewerCriteria,
     defaultDrawOffPattern,

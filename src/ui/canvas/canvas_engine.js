@@ -2078,7 +2078,7 @@
           st.pendingFrom = null; // Single-span valve
         } else {
           createdLabel = `${isSewer ? 'CO-' : 'P-'}${idx}`;
-          createdLinkObj = { id: `L_${Date.now()}`, type: 'pipe', label: createdLabel, from: prevFromId, to: targetN.id, length: len, diameter: isSewer ? 200 : 140, roughness: 145, manningN: 0.013, material: isSewer ? 'RCC NP3' : 'HDPE', status: 'open' };
+          createdLinkObj = { id: `L_${Date.now()}`, type: 'pipe', label: createdLabel, from: prevFromId, to: targetN.id, length: len, diameter: isSewer ? 200 : 110, roughness: 145, manningN: 0.013, material: isSewer ? 'RCC NP3' : 'HDPE', status: 'open' };
           net.links.push(createdLinkObj);
           // KEEP CHAINING continuously from targetN!
           st.pendingFrom = targetN.id;

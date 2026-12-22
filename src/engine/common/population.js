@@ -90,7 +90,8 @@
         .sort((a, b) => a.year - b.year);
     }
     const pairs = [];
-    String(input || '').split(/[\n,;]+/).forEach((tok) => {
+    // Drop thousands separators first ("60,500", "2,10,000"); a comma before a 4-digit year still separates entries
+    String(input || '').replace(/(\d),(?=\d{2,3}(?!\d))/g, '$1').split(/[\n,;]+/).forEach((tok) => {
       const m = tok.trim().match(/(\d{4})\s*[:=\-\s]\s*([\d.]+)/);
       if (m) {
         const y = parseInt(m[1], 10), p = Math.round(parseFloat(m[2]));
@@ -104,9 +105,16 @@
   function computeForecast(params) {
     const p = params || {};
     let series = parseCensus(p.censusSeries || p.censusText);
+    // Never invent a town: with fewer than 2 census rows growth is unknown, so hold the known population flat and warn
+    const censusRowCount = series.length;
     if (series.length < 2) {
-      series = [{ year: 1981, pop: 28000 }, { year: 1991, pop: 36500 }, { year: 2001, pop: 47200 }, { year: 2011, pop: 60500 }, { year: 2021, pop: 76000 }];
+      const known = series[0] || {
+        year: Math.round(num(p.baseYear, 2026)),
+        pop: Math.round(Math.max(0, num(p.projectCurrentPop, 0)) || Math.max(0, num(p.directUltPop, 0)))
+      };
+      series = [{ year: known.year - 10, pop: known.pop }, known];
     }
+    const noPopulationData = series[series.length - 1].pop <= 0;
     const last = series[series.length - 1];
     const baseYear = Math.max(last.year, Math.round(num(p.baseYear, Math.max(2026, last.year + 5))));
     const interYear = baseYear + 15;
@@ -198,6 +206,19 @@
     });
 
     const warnings = [];
+    if (noPopulationData) {
+      warnings.push({
+        code: 'no_population',
+        en: 'No population entered — add wards, census rows or a Direct Ultimate Pop.',
+        hi: 'आबादी दर्ज नहीं है — वार्ड, जनगणना या सीधी अंतिम आबादी डालें।'
+      });
+    } else if (censusRowCount < 2 && !(num(p.directUltPop, 0) > 0)) {
+      warnings.push({
+        code: 'insufficient_census',
+        en: 'Fewer than 2 census rows — growth is unknown, so population is held flat. Add census rows or a Direct Ultimate Pop.',
+        hi: 'जनगणना की 2 से कम पंक्तियाँ हैं — वृद्धि दर अज्ञात है, इसलिए आबादी स्थिर मानी गई है। जनगणना या सीधी अंतिम आबादी डालें।'
+      });
+    }
     if (sAvgChangePct > 0.05) {
       warnings.push({
         code: 'decr_not_declining',
@@ -227,9 +248,9 @@
     const rawUlt = cap ? chosen.designUltimate : chosen.projectUlt;
     const directUlt = Math.max(0, Math.round(num(p.directUltPop, 0)));
     const isDirectPop = directUlt > 0;
-    const designPopUlt = isDirectPop ? directUlt : rawUlt;
-    const designPopInter = isDirectPop ? Math.round(directUlt * (rawInter / Math.max(1, rawUlt))) : rawInter;
-    const designPopBase = isDirectPop ? Math.round(directUlt * (rawBase / Math.max(1, rawUlt))) : rawBase;
+    const designPopUlt = isDirectPop ? directUlt : (noPopulationData ? 0 : rawUlt);
+    const designPopInter = isDirectPop ? Math.round(directUlt * (rawInter / Math.max(1, rawUlt))) : (noPopulationData ? 0 : rawInter);
+    const designPopBase = isDirectPop ? Math.round(directUlt * (rawBase / Math.max(1, rawUlt))) : (noPopulationData ? 0 : rawBase);
 
     const toMld = (pop) => {
       const floatPop = pop * (floatingPct / 100);
@@ -255,13 +276,36 @@
       series, baseYear, interYear, ultYear, areaHa, maxDensityPpha, saturationPop,
       lpcd, lossPct, peakFactor, floatingPct, isSewer,
       xBar, yBar, rGeomPct: rGeom * 100, sAvgChangePct: Number(sAvgChangePct.toFixed(2)),
-      warnings, recommendedKey, selectedKey, chosen, methods,
+      warnings, recommendedKey, selectedKey, chosen, methods, noPopulationData, censusRowCount,
       designPopBase, designPopInter, designPopUlt, isDirectPop,
       baseMld, interMld, ultMld,
       ultAvgLps: ultMld * MLD_TO_LPS,
       ultPeakLps: ultMld * MLD_TO_LPS * peakFactor,
       saturationTriggered: chosen.projectUlt > saturationPop
     };
+  }
+
+  /** Forecast for the open project (cached on the population state, same inputs as Tab 3). */
+  function forecastForState(st) {
+    const pop = st.population, isSewer = st.module === 'sewer';
+    if (pop.lastForecast && pop.lastForecast.isSewer === isSewer) return pop.lastForecast;
+    const wm = computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
+    pop.lastForecast = computeForecast({
+      censusSeries: pop.census,
+      projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+      directUltPop: Number(pop.directUltPop) || 0,
+      selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
+      baseYear: pop.baseYear,
+      areaHa: wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa,
+      maxDensityPpha: pop.satDensity,
+      lpcd: pop.lpcd,
+      sewageLpcd: st.sewerCriteria.sewageLpcd,
+      floatingPct: pop.floatingPct,
+      lossPct: st.waterCriteria.lossPct,
+      peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
+      isSewer
+    });
+    return pop.lastForecast;
   }
 
   function buildChartSVG(pf, opts) {
@@ -484,6 +528,7 @@
     autoClassifyWardsByDensity,
     computeWardModel,
     parseCensus,
+    forecastForState,
     computeForecast,
     buildChartSVG,
     allocateNodalDemands,

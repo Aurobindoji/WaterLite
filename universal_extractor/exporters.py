@@ -60,6 +60,11 @@ def _unique_ids(items, prefix):
     return out
 
 
+# IS 4984 PE100 PN6: outside diameter -> inside diameter (mm). EPANET needs the inside diameter.
+# Same table as src/engine/water/hydraulics.js
+_HDPE_PN6_BORE = {63: 56.6, 75: 67.6, 90: 81.4, 110: 99.4, 125: 113.0, 140: 126.6, 160: 144.6}
+
+
 def export_epanet_inp(canonical):
     """Export EPANET 2.2 standard `.inp` file for Water Supply design (WaterGEMS/EPANET ready)."""
     nodes = canonical["nodes"]
@@ -104,7 +109,9 @@ def export_epanet_inp(canonical):
         L = max(float(l.get("length_m", 1.0)), 0.5)
         dia = float(l.get("dia_mm") or def_dia)
         rough = 145 if dia <= 160 else 140
-        lines.append(f"{l_ids[i]:<16} {u_id:<15} {v_id:<15} {L:<11.2f} {dia:<11.1f} {rough:<11} 0           Open ;")
+        bore = _HDPE_PN6_BORE.get(round(dia), round(dia * 0.904, 1)) if dia <= 160 else dia
+        note = f"HDPE OD {dia:g}" if dia <= 160 else f"DI DN {dia:g}"
+        lines.append(f"{l_ids[i]:<16} {u_id:<15} {v_id:<15} {L:<11.2f} {bore:<11.1f} {rough:<11} 0           Open ;{note}")
 
     lines += [
         "",

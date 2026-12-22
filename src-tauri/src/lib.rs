@@ -15,6 +15,16 @@ static UPDATE_DL_ACTIVE: AtomicBool = AtomicBool::new(false);
 static UPDATE_DL_CANCEL: AtomicBool = AtomicBool::new(false);
 static RECOVER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
+/// Bumped by every "Cancel" click; an extraction started under an older value stops.
+static EXTRACT_CANCEL_EPOCH: AtomicU64 = AtomicU64::new(0);
+/// Extraction sessions created by this process (they hold copies of the user's drawings).
+static OWN_SESSIONS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+/// Time of the first close request the web page has not acknowledged yet.
+static CLOSE_ASKED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+const CLOSE_ACK_LIMIT: Duration = Duration::from_secs(8);
+const EXTRACT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const EXTRACT_VISION_TIMEOUT: Duration = Duration::from_secs(120 * 60);
+const TILE_TIMEOUT: Duration = Duration::from_secs(60);
 static RECOVER_CANCEL_FLAG: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 static VERIFIED_RELEASE_ASSETS: OnceLock<Mutex<HashMap<String, VerifiedReleaseAsset>>> = OnceLock::new();
 
@@ -203,6 +213,79 @@ fn run_cmd_managed(cmd: &mut std::process::Command) -> std::io::Result<std::proc
     let child = cmd.spawn()?;
     assign_child_to_kill_job(&child);
     child.wait_with_output()
+}
+
+/// Kill a child together with the processes it started (PyInstaller runs the engine in a second process).
+fn kill_process_tree(child: &mut std::process::Child) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        let _ = std::process::Command::new(std::path::Path::new(&sys).join("System32").join("taskkill.exe"))
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Like `run_cmd_managed`, but stops after `timeout` or once the user cancels (epoch no longer `epoch`).
+fn run_cmd_limited(
+    cmd: &mut std::process::Command,
+    timeout: Duration,
+    epoch: Option<u64>,
+) -> std::io::Result<std::process::Output> {
+    fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
+    }
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn()?;
+    assign_child_to_kill_job(&child);
+    let out_t = drain(child.stdout.take());
+    let err_t = drain(child.stderr.take());
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(std::process::Output {
+                status,
+                stdout: out_t.join().unwrap_or_default(),
+                stderr: err_t.join().unwrap_or_default(),
+            });
+        }
+        if epoch.map_or(false, |e| EXTRACT_CANCEL_EPOCH.load(Ordering::SeqCst) != e) {
+            kill_process_tree(&mut child);
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "[CANCELLED] Stopped by user"));
+        }
+        if started.elapsed() >= timeout {
+            kill_process_tree(&mut child);
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("[TIMEOUT] Not finished within {} s", timeout.as_secs()),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// True when an earlier close request has gone unanswered for too long (the page is frozen).
+fn close_request_is_stuck(asked_at: &mut Option<Instant>, now: Instant) -> bool {
+    match *asked_at {
+        Some(t) => now.duration_since(t) >= CLOSE_ACK_LIMIT,
+        None => {
+            *asked_at = Some(now);
+            false
+        }
+    }
 }
 
 const ALLOWED_TILE_HOSTS: &[&str] = &[
@@ -606,6 +689,21 @@ struct UpdateInstallResponse {
     error: Option<String>,
 }
 
+/// Fail closed: an update may only be downloaded when the release check supplied its SHA-256.
+fn require_update_sha256(meta: Option<&VerifiedReleaseAsset>) -> Result<String, String> {
+    let meta = meta.ok_or_else(|| {
+        "This file is not part of the latest checked release. Check for updates again.".to_string()
+    })?;
+    meta.expected_sha256
+        .as_deref()
+        .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(|h| h.to_ascii_lowercase())
+        .ok_or_else(|| {
+            "SHA-256 checksum for this update is unavailable, so it was not downloaded. Check for updates again later."
+                .to_string()
+        })
+}
+
 fn parse_sha256_manifest(raw: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for line in raw.lines() {
@@ -716,6 +814,12 @@ fn show_main_window(window: tauri::WebviewWindow) {
     let _ = window.maximize();
     let _ = window.show();
     let _ = window.set_focus();
+}
+
+/// The page answers a close request, which proves it is not frozen.
+#[tauri::command]
+fn ack_close_request() {
+    *CLOSE_ASKED_AT.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 #[tauri::command]
@@ -861,7 +965,7 @@ async fn check_app_update() -> UpdateCheckResponse {
         }
     }
 
-    // Fetch optional SHA256SUMS.txt from the same release for cryptographic integrity checks
+    // Fetch SHA256SUMS.txt from the same release. Without a hash the download itself is refused later.
     let mut checksums: HashMap<String, String> = HashMap::new();
     if let Some(sum_url) = sha256_url {
         if let Ok(sum_resp) = client.get(&sum_url).send().await {
@@ -982,12 +1086,11 @@ async fn download_and_install_update(
         guard.get(&url).cloned()
     };
 
-    let url_lower = url.to_ascii_lowercase();
-    let is_zip = verified_meta
-        .as_ref()
-        .map(|m| m.is_zip)
-        .unwrap_or_else(|| url_lower.ends_with(".zip") || filename.to_ascii_lowercase().ends_with(".zip"));
-    let expected_sha256 = verified_meta.and_then(|m| m.expected_sha256);
+    let expected_sha256 = match require_update_sha256(verified_meta.as_ref()) {
+        Ok(h) => h,
+        Err(e) => return err_resp(e),
+    };
+    let is_zip = verified_meta.map(|m| m.is_zip).unwrap_or(false);
 
     let client = match reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
@@ -1149,12 +1252,9 @@ async fn download_and_install_update(
             "Downloaded file is not a valid Windows executable".into()
         });
     }
-    if let Some(exp_hash) = expected_sha256 {
-        let actual_hash = hex_lower(&hasher.finalize());
-        if actual_hash != exp_hash {
-            let _ = std::fs::remove_file(&part_path);
-            return err_resp("SHA-256 checksum mismatch — download rejected for security".into());
-        }
+    if hex_lower(&hasher.finalize()) != expected_sha256 {
+        let _ = std::fs::remove_file(&part_path);
+        return err_resp("SHA-256 checksum mismatch — download rejected for security".into());
     }
 
     let _ = std::fs::remove_file(&out_path);
@@ -1328,6 +1428,33 @@ fn prune_old_u4_sessions(keep_latest: usize) {
                 let _ = std::fs::remove_dir_all(old);
             }
         }
+    }
+}
+
+/// Remove session folders (copies of drawings) last changed before `max_age` ago, left by a crash or an older version.
+fn remove_stale_u4_sessions(root: &std::path::Path, max_age: Duration) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for e in entries.flatten() {
+        let is_session = e.file_name().to_string_lossy().starts_with("s_");
+        // file_type() does not follow links, so a link placed here is never entered
+        let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .map_or(false, |age| age > max_age);
+        if is_session && is_dir && old {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+fn remove_own_sessions() {
+    EXTRACT_CANCEL_EPOCH.fetch_add(1, Ordering::SeqCst);
+    let mut own = OWN_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    for dir in own.drain(..) {
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
@@ -2524,6 +2651,16 @@ async fn check_universal_extractor() -> UniversalStatusResponse {
 }
 
 #[tauri::command]
+fn cancel_universal_extract() -> SaveFileResponse {
+    EXTRACT_CANCEL_EPOCH.fetch_add(1, Ordering::SeqCst);
+    SaveFileResponse {
+        ok: true,
+        path: None,
+        error: None,
+    }
+}
+
+#[tauri::command]
 async fn run_universal_extract(
     filename: String,
     bytes_b64: String,
@@ -2547,6 +2684,7 @@ async fn run_universal_extract(
         error: Some(msg),
     };
 
+    let epoch = EXTRACT_CANCEL_EPOCH.load(Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         // Pre-validate size, extension & CLI flags before allocating/writing temp files
         if bytes_b64.len() > (MAX_INPUT_EXTRACT_BYTES / 3 + 1) * 4 + 64 {
@@ -2595,6 +2733,7 @@ async fn run_universal_extract(
         if let Err(e) = std::fs::create_dir_all(&sess_dir) {
             return err_out(format!("Failed creating temp session dir: {e}"));
         }
+        OWN_SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).push(sess_dir.clone());
 
         let in_path = sess_dir.join(&safe_name);
         if let Err(e) = std::fs::write(&in_path, &raw_bytes) {
@@ -2650,7 +2789,8 @@ async fn run_universal_extract(
             cmd.args(["--pip-image", pip_img_path.to_string_lossy().as_ref()]);
         }
 
-        let out = match run_cmd_managed(&mut cmd) {
+        let limit = if use_vlm { EXTRACT_VISION_TIMEOUT } else { EXTRACT_TIMEOUT };
+        let out = match run_cmd_limited(&mut cmd, limit, Some(epoch)) {
             Ok(o) => o,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&sess_dir);
@@ -2775,7 +2915,7 @@ async fn render_u4_pdf_tile(
             "--height",
             &h_str,
         ]);
-        match run_cmd_managed(&mut cmd) {
+        match run_cmd_limited(&mut cmd, TILE_TIMEOUT, None) {
             Ok(out) if out.status.success() => {
                 let s = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
                 match serde_json::from_str::<serde_json::Value>(&s) {
@@ -3081,6 +3221,7 @@ async fn save_session_artifact(app: tauri::AppHandle, src_path: String, filename
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            std::thread::spawn(|| remove_stale_u4_sessions(&u4_session_root(), Duration::from_secs(24 * 3600)));
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.maximize();
                 let _ = win.show();
@@ -3088,7 +3229,9 @@ pub fn run() {
                 let win_clone = win.clone();
                 win.on_window_event(move |event| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                        if !ALLOW_CLOSE.load(Ordering::SeqCst) {
+                        let mut asked = CLOSE_ASKED_AT.lock().unwrap_or_else(|e| e.into_inner());
+                        // A frozen page cannot show its "exit?" dialog: let the next click on X close the window
+                        if !ALLOW_CLOSE.load(Ordering::SeqCst) && !close_request_is_stuck(&mut asked, Instant::now()) {
                             api.prevent_close();
                             let _ = win_clone.eval("window.__wlRequestClose && window.__wlRequestClose();");
                         }
@@ -3102,12 +3245,14 @@ pub fn run() {
             save_export_file,
             show_main_window,
             force_close_app,
+            ack_close_request,
             check_app_update,
             download_and_install_update,
             cancel_update_download,
             open_external_url,
             check_universal_extractor,
             run_universal_extract,
+            cancel_universal_extract,
             render_u4_pdf_tile,
             run_qwen_recover_missing,
             cancel_qwen_recover,
@@ -3120,13 +3265,90 @@ pub fn run() {
             remove_vision_model,
             remove_vision_pack
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running WaterLite Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running WaterLite Tauri application")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                remove_own_sessions();
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_update_download_fails_closed_without_sha256() {
+        let asset = |h: Option<&str>| VerifiedReleaseAsset {
+            expected_sha256: h.map(|s| s.to_string()),
+            is_zip: false,
+        };
+        assert!(require_update_sha256(None).is_err());
+        assert!(require_update_sha256(Some(&asset(None))).is_err());
+        assert!(require_update_sha256(Some(&asset(Some("")))).is_err());
+        assert!(require_update_sha256(Some(&asset(Some("abc123")))).is_err());
+        let good = "AB".repeat(32);
+        assert_eq!(require_update_sha256(Some(&asset(Some(&good)))).unwrap(), "ab".repeat(32));
+    }
+
+    fn slow_cmd() -> std::process::Command {
+        #[cfg(target_os = "windows")]
+        let cmd = {
+            let mut c = std::process::Command::new("ping");
+            c.args(["-n", "30", "127.0.0.1"]);
+            c
+        };
+        #[cfg(not(target_os = "windows"))]
+        let cmd = {
+            let mut c = std::process::Command::new("sleep");
+            c.arg("30");
+            c
+        };
+        cmd
+    }
+
+    #[test]
+    fn test_extraction_timeout_and_cancel_stop_the_process() {
+        let t0 = Instant::now();
+        let e = run_cmd_limited(&mut slow_cmd(), Duration::from_millis(400), None).unwrap_err();
+        assert!(e.to_string().contains("[TIMEOUT]"), "{e}");
+
+        let epoch = EXTRACT_CANCEL_EPOCH.load(Ordering::SeqCst);
+        let canceller = std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(400));
+            EXTRACT_CANCEL_EPOCH.fetch_add(1, Ordering::SeqCst);
+        });
+        let e = run_cmd_limited(&mut slow_cmd(), Duration::from_secs(25), Some(epoch)).unwrap_err();
+        canceller.join().unwrap();
+        assert!(e.to_string().contains("[CANCELLED]"), "{e}");
+        assert!(t0.elapsed() < Duration::from_secs(15), "both must stop early");
+    }
+
+    #[test]
+    fn test_frozen_page_can_be_closed_on_a_later_click() {
+        let t0 = Instant::now();
+        let mut asked = None;
+        assert!(!close_request_is_stuck(&mut asked, t0), "first click asks the page");
+        assert!(!close_request_is_stuck(&mut asked, t0 + Duration::from_secs(3)), "page still has time to answer");
+        assert!(close_request_is_stuck(&mut asked, t0 + Duration::from_secs(9)), "no answer: close");
+        asked = None; // page answered
+        assert!(!close_request_is_stuck(&mut asked, t0 + Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn test_old_drawing_copies_are_removed() {
+        let root = std::env::temp_dir().join(format!("wl_stale_test_{}", std::process::id()));
+        for d in ["s_1_1", "keep_me"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        remove_stale_u4_sessions(&root, Duration::from_secs(3600));
+        assert!(root.join("s_1_1").is_dir(), "a recent session stays");
+        std::thread::sleep(Duration::from_millis(60));
+        remove_stale_u4_sessions(&root, Duration::from_millis(20));
+        assert!(!root.join("s_1_1").exists() && root.join("keep_me").is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn test_update_url_strict_repo_scoping() {

@@ -28,9 +28,9 @@
     const body = root.WL.UI.openModal(
       '🌐 Georeferencing & Custom Map XYZ URL',
       `<div class="grid-3">
-        <label class="field"><span>UTM Zone</span><input id="mgZone" type="number" min="1" max="60" value="${g.zone || 44}"/></label>
-        <label class="field"><span>Anchor Lat</span><input id="mgLat" type="number" step="0.0001" value="${g.anchorLat || 25.3176}"/></label>
-        <label class="field"><span>Anchor Lng</span><input id="mgLng" type="number" step="0.0001" value="${g.anchorLng || 82.9739}"/></label>
+        <label class="field"><span>UTM Zone</span><input id="mgZone" type="number" min="1" max="60" value="${esc(Number(g.zone) || 44)}"/></label>
+        <label class="field"><span>Anchor Lat</span><input id="mgLat" type="number" step="0.0001" value="${esc(Number(g.anchorLat) || 25.3176)}"/></label>
+        <label class="field"><span>Anchor Lng</span><input id="mgLng" type="number" step="0.0001" value="${esc(Number(g.anchorLng) || 82.9739)}"/></label>
       </div>
       <label class="field"><span>Custom XYZ Tile URL (e.g. https://tile.openstreetmap.org/{z}/{x}/{y}.png)</span>
         <input id="mgCustomUrl" type="text" value="${esc(st.display.customMapUrl || '')}" placeholder="https://.../{z}/{x}/{y}.png"/>
@@ -860,8 +860,19 @@
             Updater.openReleasePage(info.releaseUrl);
             return;
           }
-          try { root.WL.State.saveCurrentProject(); } catch (_) {}
           const statusBox = bodyEl.querySelector('#updActionStatus');
+          try { root.WL.State.saveCurrentProject(); } catch (_) { S().lastSaveOk = false; }
+          if (launchNow && S().lastSaveOk === false) {
+            // The installer closes the app, so never start it while the open project could not be stored
+            if (statusBox) {
+              statusBox.className = 'callout err';
+              statusBox.classList.remove('hidden');
+              statusBox.textContent = isHi
+                ? '⚠ प्रोजेक्ट सेव नहीं हो सका (स्टोरेज भरा है), इसलिए अपडेट रोका गया। पहले Tab ① से "⬇ JSON" करें, फिर "केवल डाउनलोड करें" चुनें।'
+                : '⚠ Project could not be saved (storage full), so the update was stopped. Use "⬇ JSON" in Tab ① first, then choose "Download Only".';
+            }
+            return;
+          }
           const fEl = document.getElementById('wlModalFoot');
           if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = true; });
           if (statusBox) {

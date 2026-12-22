@@ -4,12 +4,14 @@
  * while providing pure-JS EPANET .inp / SWMM .inp / GeoJSON export fallbacks even in standalone browser mode.
  */
 (function (root, factory) {
-  const api = factory();
+  // Looked up when used: in the page the solver script loads after this one
+  const getSolver = () => root.WaterLiteSolver || (typeof require === 'function' ? require('../engine/water/hydraulics.js') : null);
+  const api = factory(getSolver);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.Universal = api;
   root.WaterLiteUniversal = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (getSolver) {
   'use strict';
 
   let _cachedStatus = null;
@@ -128,6 +130,17 @@
       wlExt.stats.healthScore = Math.round(wlExt.certification.overallScore);
     }
     return { ok: true, extracted: wlExt };
+  }
+
+  /** Stop a running PDF/DXF extraction (its promise then resolves with a [CANCELLED] error). */
+  async function cancelExtract() {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false };
+    try {
+      return await invoke('cancel_universal_extract');
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
   }
 
   async function openQaOverlay(qaHtmlPath) {
@@ -364,7 +377,7 @@
     links.forEach((l, i) => {
       const u = idMap.get(l.from), v = idMap.get(l.to);
       if (!u || !v) return;
-      out.push(`${lIds[i]} ${u} ${v} ${Math.max(Number(l.length || 1), 0.5).toFixed(2)} ${Number(l.diameter || 110).toFixed(1)} ${Number(l.roughness || 140)} 0 Open ;`);
+      out.push(`${lIds[i]} ${u} ${v} ${Math.max(Number(l.length || 1), 0.5).toFixed(2)} ${getSolver().effectivePipeInnerDiaMm(l).toFixed(1)} ${Number(l.roughness || 140)} 0 Open ;`);
     });
     out.push('', '[OPTIONS]', ' Units LPS', ' Headloss H-W', '', '[COORDINATES]', ';Node X Y');
     nodes.forEach((n, i) => out.push(`${nIds[i]} ${Number(n.x).toFixed(3)} ${Number(n.y).toFixed(3)}`));
@@ -586,6 +599,7 @@
     checkAvailable,
     hydrateExtracted,
     extractFile,
+    cancelExtract,
     openQaOverlay,
     saveSessionArtifact,
     renderPdfTile,

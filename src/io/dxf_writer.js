@@ -96,7 +96,7 @@
     const m = String(mat || (isSewer ? 'RCC' : (dia <= 160 ? 'HDPE' : 'DI'))).replace(/[^A-Z0-9]+/gi, '_').toUpperCase();
     const pref = isSewer ? 'S_CONDUIT' : 'W_PIPE';
     const aci = dia <= 110 ? 4 : dia <= 160 ? 3 : dia <= 250 ? 2 : dia <= 350 ? 1 : 6;
-    return { name: `${pref}_${m}_${Math.round(dia || 150)}`, aci };
+    return { name: `${pref}_${m}_${Math.round(dia || 110)}`, aci };
   }
 
   /**

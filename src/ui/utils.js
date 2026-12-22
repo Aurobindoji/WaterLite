@@ -127,16 +127,38 @@
     return String(s || 'waterlite').toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'waterlite';
   }
 
-  function showBusy(msg, sub) {
+  function showBusy(msg, sub, onCancel) {
     const ov = typeof document !== 'undefined' && document.getElementById('busyOverlay');
     const tx = typeof document !== 'undefined' && document.getElementById('busyText');
     const sb = typeof document !== 'undefined' && document.getElementById('busySub');
     if (tx) tx.textContent = msg || 'Processing…';
     if (sb) sb.textContent = sub || '';
+    removeBusyCancel();
+    if (sb && typeof onCancel === 'function') {
+      const isHi = document.documentElement.lang === 'hi';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'busyCancel';
+      b.className = 'btn-sm';
+      b.style.marginTop = '10px';
+      b.textContent = isHi ? '✖ रद्द करें' : '✖ Cancel';
+      b.addEventListener('click', () => {
+        b.disabled = true;
+        b.textContent = isHi ? 'रोका जा रहा है…' : 'Stopping…';
+        onCancel();
+      });
+      sb.after(b);
+    }
     if (ov) ov.classList.remove('hidden');
   }
 
+  function removeBusyCancel() {
+    const b = typeof document !== 'undefined' && document.getElementById('busyCancel');
+    if (b) b.remove();
+  }
+
   function hideBusy() {
+    removeBusyCancel();
     const ov = typeof document !== 'undefined' && document.getElementById('busyOverlay');
     if (ov) ov.classList.add('hidden');
   }

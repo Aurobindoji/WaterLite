@@ -44,10 +44,15 @@
       150: 1150, 200: 1480, 250: 1950, 300: 2550, 350: 3150,
       400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900
     };
+    const estimatedDias = new Set();
     const rateFor = (d) => {
       const ks = Object.keys(rates).map(Number).sort((a, b) => a - b);
       for (let i = 0; i < ks.length; i++) if (d <= ks[i]) return num(rates[ks[i]], 2500);
-      return num(rates[ks[ks.length - 1]], 12900);
+      // Larger than the schedule: extend the trend of its two largest sizes instead of charging the largest rate
+      const d2 = ks[ks.length - 1], d1 = ks[ks.length - 2];
+      const v2 = num(rates[d2], 12900), v1 = num(rates[d1], v2);
+      estimatedDias.add(d);
+      return Math.round(v2 * Math.pow(d / d2, v1 > 0 && v2 > v1 ? Math.log(v2 / v1) / Math.log(d2 / d1) : 1.5));
     };
 
     const byDia = new Map();
@@ -133,7 +138,14 @@
     const grandTotalInr = Math.round(grandTotalLakhs * 1e5);
     const gstInr = Math.round(gstLakhs * 1e5);
 
+    const estList = Array.from(estimatedDias).sort((a, b) => a - b).join(', ');
+    const notes = estList ? [{
+      en: `Rate for Ø${estList} mm is an ESTIMATE extended from the schedule's trend — replace it with the sanctioned SOR rate.`,
+      hi: `Ø${estList} mm की दर अनुमानित है (दर-सूची के रुझान से) — इसकी जगह स्वीकृत SOR दर डालें।`
+    }] : [];
+
     return {
+      notes,
       projectName: projName || (network && network.name) || 'Municipal Sewerage Scheme DPR',
       mhCount, dropMhCount, flushMhCount, houseConnQty, roadLenM,
       totalLenM: Math.round(totalLenM), totalLenKm: r2(totalLenM / 1000),
@@ -192,10 +204,11 @@
     dpr.excavRows.forEach((er, i) => {
       addSor(`SW-EX${i + 1}`, `Trench Excavation, Shoring & Dewatering (${er.band})`, 'Cum', er.rate, er.vol > 0);
     });
-    const allDias = [150, 200, 250, 300, 350, 400, 450, 500, 600, 750, 900];
+    const rowRate = new Map(dpr.pipeRows.map((r) => [r.dia, r.rate]));
+    const allDias = Array.from(new Set([150, 200, 250, 300, 350, 400, 450, 500, 600, 750, 900, ...rowRate.keys()])).sort((a, b) => a - b);
     allDias.forEach((d) => {
       const used = dpr.usedDias.includes(d);
-      addSor(`SW-P${d}`, `Supply, Laying, Jointing & Testing Ø${d} mm Gravity Sewer`, 'Rmt', s.rates[d] || 2500, used);
+      addSor(`SW-P${d}`, `Supply, Laying, Jointing & Testing Ø${d} mm Gravity Sewer`, 'Rmt', rowRate.get(d) || s.rates[d] || 2500, used);
     });
     const sorRef = (code) => `'R_SOR_Rates'!$D$${sorRowOf[code]}`;
 
@@ -213,6 +226,8 @@
     const pLast = 2 + pipeUse.length;
     const pTotRow = pLast + 1;
     pipeSheet.push({ style: 6, cells: ['TOTAL', '', '', { f: `SUM(D3:D${pLast})`, v: dpr.totalLenM }, '', { f: `SUM(F3:F${pLast})`, v: c.pipeCost }] });
+
+    (dpr.notes || []).forEach((n) => pipeSheet.push(['NOTE', n.en]));
 
     // Sheet 4: Earthwork_MH (5-Band Excavation, Manholes, Drop/Flush, HSC, Roads, SPS Civil & E&M)
     const ewSheet = [

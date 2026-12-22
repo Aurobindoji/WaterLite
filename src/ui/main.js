@@ -67,14 +67,15 @@
     // Strip heavy rendering-only arrays (vertices/roads/wards/spots) for fast structured-clone transfer
     const nodes = (net.nodes || []).map((n) => ({
       id: n.id, label: n.label, type: n.type, x: n.x, y: n.y,
-      elevation: n.elevation, head: n.head, demand: n.demand, il: n.il,
+      elevation: n.elevation, head: n.head, demand: n.demand, il: n.il, depth: n.depth,
       initialLevel: n.initialLevel, minLevel: n.minLevel, maxLevel: n.maxLevel, diameter: n.diameter
     }));
     const links = (net.links || []).map((l) => ({
       id: l.id, label: l.label, type: l.type, from: l.from, to: l.to,
-      length: l.length, diameter: l.diameter, roughness: l.roughness,
+      length: l.length, diameter: l.diameter, roughness: l.roughness, roughnessDW: l.roughnessDW, checkValve: l.checkValve,
+      pressureClass: l.pressureClass, innerDia: l.innerDia, innerDiaOf: l.innerDiaOf,
       manningN: l.manningN, material: l.material, status: l.status,
-      designFlow: l.designFlow, designHead: l.designHead, efficiency: l.efficiency,
+      designFlow: l.designFlow, designHead: l.designHead, shutoffHead: l.shutoffHead, efficiency: l.efficiency,
       valveType: l.valveType, setting: l.setting, slope: l.slope
     }));
     return { formula: net.formula, settings: net.settings, nodes, links };
@@ -305,27 +306,91 @@
     if (tip) tip.classList.add('hidden');
   }
 
-  function loadSample(sampleKey, mod) {
+  /** Save and tell the truth about it. Returns true only when the project really was stored. */
+  function saveProjectWithToast(name) {
+    const isHi = S().lang === 'hi';
+    const nm = root.WL.State.saveCurrentProject(name);
+    if (S().lastSaveOk === false) {
+      root.WL.UI.toast(isHi
+        ? '⚠ सेव नहीं हुआ — ऐप का स्टोरेज भर गया है। Tab ① (प्रोजेक्ट) के "⬇ JSON" से नेटवर्क फ़ाइल में सहेजें।'
+        : '⚠ NOT saved — app storage is full. Use "⬇ JSON" in Tab ① (Project) to keep the network in a file.', 7000);
+      return false;
+    }
+    if (S().lastSaveSkippedZoning) {
+      root.WL.UI.toast(isHi
+        ? `"${nm}" सेव हुआ, पर जगह कम होने से ज़ोनिंग सेव नहीं हुई — खोलने पर ज़ोनिंग दोबारा चलाएँ।`
+        : `Saved "${nm}", but zoning did not fit in storage — re-run zoning after opening.`, 7000);
+      return true;
+    }
+    root.WL.UI.toast(isHi ? `प्रोजेक्ट "${nm}" सेव हुआ` : `Saved "${nm}"`);
+    return true;
+  }
+
+  /** Run next() at once if nothing would be lost; otherwise ask first (Cancel / Save & continue / Discard). */
+  function guardUnsaved(next) {
+    if (!root.WL.State.hasUnsavedWork()) { next(); return; }
+    const isHi = S().lang === 'hi';
+    const esc = root.WL.Spatial.escHtml;
+    root.WL.UI.openModal(
+      isHi ? '⚠️ बिना सेव किया काम हट जाएगा' : '⚠️ Unsaved work will be lost',
+      `<div style="font-size:13px;line-height:1.55">${isHi
+        ? `प्रोजेक्ट <b>${esc(S().projectName || '')}</b> में ऐसे बदलाव हैं जो सेव नहीं हुए। आगे बढ़ने पर वे हट जाएँगे और Undo से वापस नहीं आएँगे।`
+        : `Project <b>${esc(S().projectName || '')}</b> has unsaved changes. Continuing removes them, and Undo cannot bring them back.`}</div>`,
+      [
+        { label: isHi ? 'रुकें' : 'Cancel', cls: 'btn', onClick: root.WL.UI.closeModal },
+        {
+          label: isHi ? '💾 सेव करके आगे बढ़ें' : '💾 Save & Continue',
+          cls: 'btn-primary',
+          onClick: () => { if (saveProjectWithToast()) { root.WL.UI.closeModal(); next(); } }
+        },
+        { label: isHi ? 'बिना सेव आगे बढ़ें' : 'Discard & Continue', cls: 'btn-danger', onClick: () => { root.WL.UI.closeModal(); next(); } }
+      ],
+      { warnGlow: true }
+    );
+  }
+
+  function loadSample(sampleKey, mod, after) {
+    guardUnsaved(() => { loadSampleNow(sampleKey, mod); if (after) after(); });
+  }
+
+  function newEmptyProject() { guardUnsaved(newEmptyProjectNow); }
+
+  function openSavedProject(name) {
+    guardUnsaved(() => {
+      if (!root.WL.State.loadSavedProject(name)) return;
+      solveSeq++;
+      fullRefresh(true);
+      renderStepTabs();
+      root.WL.State.markWorkClean();
+      root.WL.UI.toast(S().lang === 'hi' ? `"${name}" खुल गया` : `Opened "${name}"`);
+    });
+  }
+
+  function loadSampleNow(sampleKey, mod) {
     const st = S();
     st.module = mod || st.module;
     st.network = root.WL.State.ensureNetworkArrays(root.WL.Samples.getSample(sampleKey));
     st.projectName = st.network.name;
+    root.WL.State.resetPopulation('sample');
     resetProjectAnalysisState(st);
     updateHeader();
     renderStepTabs();
     fullRefresh(true);
+    root.WL.State.markWorkClean();
     root.WL.UI.toast(`Loaded sample: ${st.network.name}`);
   }
 
-  function newEmptyProject() {
+  function newEmptyProjectNow() {
     const st = S();
     st.network = root.WL.State.ensureNetworkArrays({ name: 'new_project', formula: st.module === 'sewer' ? 'MANNING' : 'HW', gridMeters: 50, nodes: [], links: [] });
     st.projectName = 'new_project';
+    root.WL.State.resetPopulation('blank');
     resetProjectAnalysisState(st);
     setViewMode('layout');
     updateHeader();
     renderStepTabs();
     fullRefresh(true, { skipSolve: true });
+    root.WL.State.markWorkClean();
     const pill = document.getElementById('hudStatusPill');
     if (pill) { pill.className = 'badge info'; pill.textContent = st.lang === 'hi' ? 'नया प्रोजेक्ट' : 'New Project'; }
     root.WL.UI.toast('Created new empty project');
@@ -340,6 +405,12 @@
       root.WL.State.registerOutput({ id: 'sewer_dpr', kind: 'XLSX', title: 'Sewer DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
       root.WL.UI.toast(`Sewer DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
     } else {
+      const pf = root.WL.Population.forecastForState(st);
+      if (pf.noPopulationData) {
+        const isHi = st.lang === 'hi';
+        root.WL.UI.toast(isHi ? '⚠ आबादी दर्ज नहीं है — पहले Tab ③ (आबादी) में वार्ड, जनगणना या सीधी अंतिम आबादी डालें।' : '⚠ No population entered — add wards, census or a Direct Ultimate Pop in Tab ③ first.', 5000);
+        return;
+      }
       const dpr = root.WL.WaterDpr.computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, st.projectName);
       root.WL.UI.downloadBytes(root.WL.WaterDpr.buildWaterDprXlsx(dpr), `${slug}-water-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       root.WL.State.registerOutput({ id: 'water_dpr', kind: 'XLSX', title: 'Water DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
@@ -449,7 +520,7 @@
   const ctxApi = {
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
     quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
-    newEmptyProject, downloadDpr, rerunDesignFromEdits,
+    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, rerunDesignFromEdits,
     performUndo, performRedo,
     openDrawer: (t) => root.WL.Drawer.open(t)
   };
@@ -470,7 +541,7 @@
     const actions = {
       home: () => { const hs = document.getElementById('homeSplash'); if (hs) hs.classList.remove('hidden'); },
       newProj: newEmptyProject,
-      saveProj: () => { const nm = root.WL.State.saveCurrentProject(); root.WL.UI.toast(`Saved "${nm}"`); },
+      saveProj: () => { saveProjectWithToast(); },
       importDxf: () => root.WL.Modals.openDxfStudio(ctxApi),
       importInp: () => document.getElementById('fileInpOpen').click(),
       importKml: () => document.getElementById('fileKmlOpen').click(),
@@ -538,15 +609,27 @@
       r.onload = () => {
         const res = root.WaterLiteEpanet.parseEPANET(String(r.result || ''), f.name);
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
-        S().module = 'water';
-        S().network = root.WL.State.ensureNetworkArrays(res.network);
-        S().projectName = f.name.replace(/\.inp$/i, '');
-        resetProjectAnalysisState(S());
-        S().stepDone.network = true;
-        updateHeader();
-        renderStepTabs();
-        fullRefresh(true);
-        root.WL.UI.toast(`Imported EPANET .INP (${S().network.nodes.length} nodes)`);
+        guardUnsaved(() => {
+          S().module = 'water';
+          S().network = root.WL.State.ensureNetworkArrays(res.network);
+          S().projectName = f.name.replace(/\.inp$/i, '');
+          root.WL.State.dropSamplePopulation();
+          resetProjectAnalysisState(S());
+          S().stepDone.network = true;
+          updateHeader();
+          renderStepTabs();
+          fullRefresh(true);
+          root.WL.State.markWorkClean();
+          root.WL.UI.toast(`Imported EPANET .INP (${S().network.nodes.length} nodes)`);
+          if (res.warnings && res.warnings.length) {
+            const isHi = S().lang === 'hi';
+            const more = res.warnings.length - 100;
+            root.WL.UI.openModal(
+              isHi ? `⚠️ EPANET इम्पोर्ट की चेतावनियाँ (${res.warnings.length})` : `⚠️ EPANET import warnings (${res.warnings.length})`,
+              `<ul style="font-size:12.5px;line-height:1.5;margin:0;padding-left:18px;max-height:50vh;overflow:auto">${res.warnings.slice(0, 100).map((w) => `<li>${root.WL.Spatial.escHtml(w)}</li>`).join('')}${more > 0 ? `<li>+ ${more}</li>` : ''}</ul>`
+            );
+          }
+        });
       };
       r.readAsText(f);
       ev.target.value = '';
@@ -619,16 +702,25 @@
       const f = ev.target.files && ev.target.files[0]; if (!f) return;
       const r = new FileReader();
       r.onload = () => {
-        try {
-          S().network = root.WL.State.ensureNetworkArrays(JSON.parse(String(r.result || '{}')));
-          S().projectName = S().network.name || f.name.replace(/\.json$/i, '');
+        let net = null;
+        try { net = JSON.parse(String(r.result || '')); } catch (_) { net = null; }
+        const isObj = (v) => Boolean(v) && typeof v === 'object';
+        if (!isObj(net) || !Array.isArray(net.nodes) || !net.nodes.every(isObj) || !(net.links === undefined || (Array.isArray(net.links) && net.links.every(isObj)))) {
+          root.WL.UI.toast(S().lang === 'hi' ? '⚠ यह WaterLite नेटवर्क की JSON फ़ाइल नहीं है' : '⚠ Not a WaterLite network JSON file');
+          return;
+        }
+        guardUnsaved(() => {
+          S().network = root.WL.State.ensureNetworkArrays(net);
+          S().projectName = String(net.name || f.name.replace(/\.json$/i, ''));
+          root.WL.State.dropSamplePopulation();
           resetProjectAnalysisState(S());
           S().stepDone.network = true;
           updateHeader();
           renderStepTabs();
           fullRefresh(true);
+          root.WL.State.markWorkClean();
           root.WL.UI.toast(`Opened JSON: ${S().projectName}`);
-        } catch (err) { root.WL.UI.toast('Invalid JSON file'); }
+        });
       };
       r.readAsText(f);
       ev.target.value = '';
@@ -671,8 +763,8 @@
 
     // Header controls
     document.getElementById('brandHomeBtn').addEventListener('click', () => { const hs = document.getElementById('homeSplash'); if (hs) hs.classList.remove('hidden'); });
-    document.getElementById('modWaterBtn').addEventListener('click', () => loadSample('water_gravity', 'water'));
-    document.getElementById('modSewerBtn').addEventListener('click', () => loadSample('sewer_trunk', 'sewer'));
+    document.getElementById('modWaterBtn').addEventListener('click', () => { if (S().module !== 'water') loadSample('water_gravity', 'water'); });
+    document.getElementById('modSewerBtn').addEventListener('click', () => { if (S().module !== 'sewer') loadSample('sewer_trunk', 'sewer'); });
     document.getElementById('modeSimpleBtn').addEventListener('click', () => { S().uiMode = 'simple'; root.WL.State.savePrefs(); applyThemeAndMode(); });
     document.getElementById('modeAdvBtn').addEventListener('click', () => { S().uiMode = 'advanced'; root.WL.State.savePrefs(); applyThemeAndMode(); });
     document.getElementById('btnThemeTop').addEventListener('click', () => { S().theme = S().theme === 'dark' ? 'light' : 'dark'; root.WL.State.savePrefs(); applyThemeAndMode(); root.WL.Canvas.render(); });
@@ -728,33 +820,36 @@
     const tSp = document.getElementById('splashTankBtn');
     if (wSp) wSp.addEventListener('click', () => {
       document.getElementById('homeSplash').classList.add('hidden');
-      loadSample('water_gravity', 'water');
+      if (S().module !== 'water') loadSample('water_gravity', 'water');
     });
     if (sSp) sSp.addEventListener('click', () => {
       document.getElementById('homeSplash').classList.add('hidden');
-      loadSample('sewer_trunk', 'sewer');
+      if (S().module !== 'sewer') loadSample('sewer_trunk', 'sewer');
     });
     if (tSp) tSp.addEventListener('click', () => {
       document.getElementById('homeSplash').classList.add('hidden');
-      const st = S();
-      st.module = 'water';
-      st.activeTab = 'tank';
-      updateHeader();
-      renderStepTabs();
-      renderActiveTab();
-      const capEl = document.getElementById('t7CustCap');
-      if (capEl) { capEl.focus(); capEl.select(); }
+      const showTank = () => {
+        S().activeTab = 'tank';
+        updateHeader();
+        renderStepTabs();
+        renderActiveTab();
+        const capEl = document.getElementById('t7CustCap');
+        if (capEl) { capEl.focus(); capEl.select(); }
+      };
+      if (S().module === 'water') showTank();
+      else loadSample('water_gravity', 'water', showTank);
     });
 
     // Compatibility Bridge for Full 2-Step v2.2 Smart DXF Studio (src/ui/modals/dxf_studio.js)
     root.WaterLiteApp = {
+      guardUnsaved,
       t: (k) => root.WL.I18n.t(k, S().lang),
       loadExternalNetwork: (extNet) => {
         if (!extNet) return;
-        root.WL.State.snapshotNetwork();
         const st = S();
         st.network = root.WL.State.ensureNetworkArrays(extNet);
         st.projectName = extNet.name || st.projectName;
+        root.WL.State.dropSamplePopulation();
         resetProjectAnalysisState(st);
         st.stepDone.network = true;
         setViewMode('layout');
@@ -828,14 +923,7 @@
         performRedo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        const nm = root.WL.State.saveCurrentProject();
-        if (S().lastSaveOk === false) {
-          root.WL.UI.toast(S().lang === 'hi'
-            ? '⚠ प्रोजेक्ट बहुत बड़ा है (localStorage कोटा पूर्ण) — कृपया फ़ाइल → JSON एक्सपोर्ट से सेव करें!'
-            : '⚠ Project exceeds browser localStorage quota — please use File → Export JSON to save safely!', 7000);
-        } else {
-          root.WL.UI.toast(`Saved "${nm}"`);
-        }
+        saveProjectWithToast();
       }
       else if (e.key === '1') setViewMode('layout');
       else if (e.key === '2') setViewMode('zones');
@@ -917,14 +1005,7 @@
             label: isHi ? '💾 सेव करके बंद करें' : '💾 Save & Exit',
             cls: 'btn-primary',
             onClick: () => {
-              try { root.WL.State.saveCurrentProject(); } catch (_) {}
-              if (S().lastSaveOk === false) {
-                root.WL.UI.toast(isHi
-                  ? '⚠ प्रोजेक्ट localStorage में सेव नहीं हो सका (कोटा पूर्ण) — पहले JSON एक्सपोर्ट करें!'
-                  : '⚠ Could not save project to localStorage (quota exceeded) — export JSON before closing!', 7000);
-                return;
-              }
-              doExit();
+              if (saveProjectWithToast()) doExit();
             }
           },
           { label: isHi ? '🚪 बिना सेव बंद करें' : '🚪 Exit Without Saving', cls: 'btn-sm', onClick: doExit }
@@ -932,7 +1013,12 @@
         { warnGlow: true }
       );
     }
-    window.__wlRequestClose = requestAppClose;
+    window.__wlRequestClose = () => {
+      // Tell the desktop shell the screen is alive; without this answer a second click on X closes the app
+      const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
+      if (invoke) invoke('ack_close_request').catch(() => {});
+      requestAppClose();
+    };
 
     // In standard web browser runtime (non-Tauri), show native leave-page confirmation guard
     if (!(root.WL.UI && root.WL.UI.getTauriInvoke && root.WL.UI.getTauriInvoke())) {
