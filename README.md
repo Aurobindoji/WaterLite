@@ -1,4 +1,4 @@
-# WaterLite v3.9.2 — 100% Free, Open-Source & 100% Offline Hydraulic Engineering Desktop Studio
+# WaterLite v3.9.3 — 100% Free, Open-Source & 100% Offline Hydraulic Engineering Desktop Studio
 
 **WaterLite** is a **100% free**, **100% offline**, standalone **Windows Desktop** engineering workbench (built on **Tauri v2** + a self-contained **Universal v4.6** Python/OCR sidecar) for municipal **Water Supply**, **Gravity Sewer**, and **Overhead Tank (Intze)** network extraction, zoning, hydraulic design, simulation, and CAD/GIS/DPR delivery — with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -12,8 +12,8 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 
 | Package | File Name | Best For |
 |---|---|---|
-| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.2.exe` | Standard per-user installation with Start Menu / Desktop shortcut and 1-click in-app updates |
-| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.2.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` directly |
+| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.3.exe` | Standard per-user installation with Start Menu / Desktop shortcut and 1-click in-app updates |
+| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.3.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` directly |
 | **Integrity Manifest** | `SHA256SUMS.txt` | Cryptographic SHA-256 hashes verified automatically by WaterLite's built-in updater |
 
 ### What Is Bundled Inside the App (Zero Extra Downloads Required)
@@ -34,13 +34,13 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 ### 1. Universal v4.6 CAD / Vector PDF / Scanned PDF Extractor
 - **Multi-Source Network Ingestion:** Extracts clean, topologically certified **Water Supply** and **Gravity Sewer** networks from AutoCAD/BricsCAD Vector PDFs, 0-layer `Microsoft Print to PDF` sheets, native `.dxf` files (`$INSUNITS`-aware), and **Scanned/Photocopied Raster PDFs** (illumination-normalized Color-Corridor & B&W skeleton tracer).
 - **5-Gate Engineering Certification & Visual QA:** Automatically grades Topology Purity (`G1`), Attribute Completeness (`G2`), Length & Scale Integrity (`G3`), Hydraulic/Sewer Physics (`G4`), and Outlier & Symbol Hygiene (`G5`), with a standalone zoomable **HTML5 Visual QA Overlay**.
-- **Surgical Qwen3-VL / Qwen2.5-VL Crop Recovery:** Balanced, interleaved GL + Diameter crop batching (up to 60 unchecked elements per click, red-ring / magenta-highlight visual grounding, upright auto-rotation, hydraulic neighborhood sanity checks, `_qwenChecked` deduplication, live progress bar, and safe Stop).
+- **Surgical Qwen3-VL / Qwen2.5-VL Crop Recovery:** Balanced, interleaved GL + Diameter crop batching (up to 60 unchecked elements per click, red-ring / magenta-highlight visual grounding, upright auto-rotation, hydraulic neighborhood sanity checks, values kept only when the text read from the drawing confirms them, `_qwenChecked` deduplication, live progress bar, and safe Stop).
 - **Top-Right Live High-DPI Original PDF/DXF PiP Window:** Instant full-page 60 FPS panning + on-demand PyMuPDF clipped deep-zoom tiles up to `25×` (`−` / `1×` / `+`, wheel zoom, 3-step window size toggle), locked 1:1 with cursor, selection, and lasso edits.
 - **Interactive Topology Editing:** Animated **Issue Pinpoint** with hover advice, **1-Click `Clean Mid-Nodes`**, **Canvas Search (`Ctrl+F`)**, freehand **Lasso Select**, smart multi-click **`Ctrl+Z` point-by-point undo** (with confirmation warning before undoing completed multi-click actions), bent-polyline T-snap **Auto-Join**, **BFS Renumber**, **Spot-Level GL CSV**, and **Similar-Cluster Cleanup**.
 
 ### 2. Water Supply Design, Zoning & Simulation
 - **Sparse GGA Hydraulic Solver (Web Worker):** Solves 16,000–50,000+ node networks in milliseconds using Hazen-Williams or Darcy-Weisbach (Swamee-Jain), actual HDPE inner diameters, pumps, active/open/closed PRVs, and FCVs.
-- **Non-Overlapping OZ / DMA Zoning & Click-to-Merge:** Weighted Dijkstra + boundary polishing, elevation contour-band pressure zoning, strict barrier/crossing isolation, gap-free auto-zone numbering with manual loops, existing ESR command-cap honoring, automatic OHT/CWR/Tubewell sizing, and **2-click visual zone merging with a live braided threaded animated line** + `Ctrl+Z` Undo.
+- **Non-Overlapping OZ / DMA Zoning & Click-to-Merge:** Weighted Dijkstra + boundary polishing, elevation contour-band pressure zoning, fixed-tank zoning (zones grow from the placed tanks up to the people limit, with a flexible ground-level target), strict barrier/crossing isolation, gap-free auto-zone numbering with manual loops, existing ESR command-cap honoring, automatic OHT/CWR/Tubewell sizing, and **2-click visual zone merging with a live braided threaded animated line** + `Ctrl+Z` Undo.
 - **Optimization, Surge & 48h EPS:** Pressure/velocity pipe economizer, greedy PRV bridge placement, Joukowsky water-hammer surge screening, 48-hour Extended Period Simulation with load cases and fire-flow screening, plus **Multi-Sheet Live-Formula DPR `.xlsx`** and custom SOR management.
 
 ### 3. Gravity Sewer Network Design
