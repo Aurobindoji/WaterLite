@@ -30,6 +30,7 @@ from .geometry import (
     pair_two_triangles_to_ribbon,
     normalize_diameter_mm,
     infer_material,
+    PagePaths,
 )
 from .matching import (
     dedup_tokens_spatial,
@@ -50,6 +51,7 @@ from .planar_graph import (
 )
 from .review import attach_review, loose_lines, merge_places, unused_tanks
 from .schema import build_canonical_network
+from .tanks import TANK_NAME, attach_tank_facts, zones_without_tank
 
 
 def _span_box(s):
@@ -438,7 +440,7 @@ def extract_pdf_network(
     pdf_w = float(page.rect.width)
     ocg_count = len(doc.get_ocgs())
 
-    drawings_ext = page.get_drawings(extended=True)
+    drawings_ext = PagePaths(page) if page.rotation == 0 else page.get_drawings(extended=True)  # a turned page is turned back below
     td = page.get_text("dict")
 
     # =========================================================================
@@ -823,6 +825,7 @@ def extract_pdf_network(
                         "width": round(rw, 2), "layer": lay, "enc": "tri_ribbon",
                     })
                     continue
+    drawings_ext = d = items = None  # a town plan holds hundreds of MB here
 
     # =========================================================================
     # STAGE 3: MULTI-STYLE LAYERLESS NODE ANCHOR IDENTIFICATION (BEZIER / N-GON / NO-CIRCLE FALLBACK!)
@@ -1080,6 +1083,7 @@ def extract_pdf_network(
                 nn_pts = ep_arr[nn_idx]
                 nn_tree = cKDTree(nn_pts)
                 vis = [False] * len(nn_idx)
+                around = nn_tree.query_ball_point(nn_pts, 0.14, return_sorted=False)
                 for il in range(len(nn_idx)):
                     if vis[il]:
                         continue
@@ -1089,7 +1093,7 @@ def extract_pdf_network(
                     while q:
                         cur = q.pop()
                         comp.append(cur)
-                        for nb in nn_tree.query_ball_point(nn_pts[cur], 0.14):
+                        for nb in around[cur]:
                             if not vis[nb]:
                                 vis[nb] = True
                                 q.append(nb)
@@ -1358,9 +1362,10 @@ def extract_pdf_network(
                 ntype = "outfall"
                 lbl = None
             else:
-                is_tank = src_tree is not None and src_tree.query(pt)[0] <= 22.0
-                ntype = "tank" if is_tank else "junction"
-                lbl = src_toks[int(src_tree.query(pt)[1])]["val"] if is_tank else None
+                near = src_tree.query_ball_point(pt, 22.0) if src_tree is not None else []
+                ntype = "tank" if near else "junction"
+                # Named by its own text rather than by the pump that often stands beside it
+                lbl = min((src_toks[i] for i in near), key=lambda t: (not TANK_NAME.match(t["val"]), math.dist(pt, (t["x"], t["y"]))))["val"] if near else None
             raw_nodes.append({"_pdf_xy": (pt[0], pt[1]), "type": ntype, "label": lbl, "gl": None, "il": None, "depth": None})
             return ni
 
@@ -1632,9 +1637,10 @@ def extract_pdf_network(
 
     search_r_ep = max(4.5, main_font_sz * 4.8) if anchor_on_len else max(18.0, main_font_sz * 7.5)
     pe_edges = []
-    if es_tree is not None:
+    if es_tree is not None and p_bundles:
+        around = es_tree.query_ball_point([[b["x"], b["y"]] for b in p_bundles], search_r_ep * 1.4, return_sorted=False)
         for bi, b in enumerate(p_bundles):
-            cand_es = set(es_owner[h] for h in es_tree.query_ball_point([b["x"], b["y"]], search_r_ep * 1.4))
+            cand_es = set(es_owner[h] for h in around[bi])
             for ei in cand_es:
                 e = edges[ei]
                 if anchor_on_len and use_color_ep and e["color"] != b["color"]:
@@ -1718,8 +1724,14 @@ def extract_pdf_network(
             left_out += [("pipe", f"L-{b['len']:g}", b["x"], b["y"]) for b in spare_pipes.values() if not b["label"]]
     if domain != "sewer":
         tanks = [(n["pdf_x"], n["pdf_y"]) for n in nodes if n["type"] == "tank"]
+        nameless = attach_tank_facts([(n["pdf_x"], n["pdf_y"], n) for n in nodes if n["type"] == "tank"],
+                                     [s for s in raw_spans if not is_masked(s["x"], s["y"])], [(n["pdf_x"], n["pdf_y"]) for n in nodes])
         left_out += [("tank", t["val"], t["x"], t["y"]) for t in unused_tanks(
-            [t for t in src_toks if re.match(r"(?:T|OHT|ESR|ELSR|OHSR|GSR|CWR)[-_ ]?\d", t["val"], re.I)], tanks, main_font_sz * 12.0)]
+            [t for t in src_toks if re.match(r"(?:T|OHT|ESR|ELSR|OHSR|GSR|CWR)[-_ ]?\d", t["val"], re.I)]
+            + [{"val": s["text"], "x": s["x"], "y": s["y"]} for s in nameless], tanks, main_font_sz * 12.0)]
+        bare = set(zones_without_tank(nodes))
+        metrics["zonesWithoutTank"] = [{"label": z["name"], "x": round(z["x"] * scale_m_per_pt, 3), "y": round((pdf_h - z["y"]) * scale_m_per_pt, 3)}
+                                       for z in zone_headers if z["name"] in bare]
     lines = loose_lines(notes["lines"], [e["pdf_pts"] for e in edges], center_tol, max(jn_r * 6.0, main_font_sz * 1.5), main_font_sz * 12.0)
     attach_review(metrics, nodes, lambda x, y: (x * scale_m_per_pt, (pdf_h - y) * scale_m_per_pt), scale_m_per_pt,
                   left_out, lines, merge_places(notes["joins"], jn_r * 3.0), [e["label"] for e in edges],

@@ -22,11 +22,12 @@
    * Flights from the ground to the balcony and from there to the roof: each part is divided evenly, so that a landing
    * comes exactly at the balcony and at the top ring beam, with no riser over 190 mm. The landing beam goes by what it can
    * rest on: B1 a staging column, B3 the cone / balcony, B4 only the staircase's column (above the balcony the wall holds
-   * water), B5 the top ring beam.
+   * water), B5 the top ring beam. The staircase stands against the balcony, or further out where its footings would come upon
+   * the raft (g.minAxisM); outM is how much further.
    */
   function stairLayout(g) {
     const R = g.D_in / 2, r0 = g.D0 / 2, w = g.stairWidthMm / 1000, arm = w + 0.1;
-    const xBalc = R + g.tWallTop / 1000 + g.balcW, axis = xBalc + arm;
+    const xBalc = R + g.tWallTop / 1000 + g.balcW, axis = Math.max(xBalc + arm, g.minAxisM || 0);
     const al = (g.coneAngleDeg * Math.PI) / 180, tCone = (g.tConeTop + g.tConeBot) / 2000;
     const ringBot = g.stagingM - g.botRingD / 1000, coneTop = g.rlBalconyM - g.balcThickMm / 1000, xRing = r0 + g.botRingW / 2000;
     const faceAt = (z) => (z >= coneTop ? xBalc : Math.max(xRing, R + (g.tWallTop - g.tWallBot) / 1000 + tCone / Math.sin(al) - (g.rlBalconyM - z) / Math.tan(al)));
@@ -45,7 +46,7 @@
       }
     });
     const count = (part) => flights.filter((f) => f.part === part).length;
-    return { flights, beams, axisM: r3(axis), nToBalcony: count(0), nToRoof: count(1) };
+    return { flights, beams, axisM: r3(axis), outM: r2(axis - xBalc - arm), nToBalcony: count(0), nToRoof: count(1) };
   }
 
   /**
@@ -210,6 +211,10 @@
     });
     add('ST', `Flights (${sc.nFlights}) — Distribution`, 'straight', 8, 'Ø8 @ 200 c/c', nDist, w - 0.06);
     add('ST', `Landings (${sc.nFlights}) — Cross Bars`, 'straight', 8, 'Ø8 @ 200 c/c', sc.nFlights * (Math.ceil(w / 0.20) + 1), 2 * w + 0.14);
+    if (sc.stairOutM > 0) {
+      add('ST', 'Landing between Balcony and Staircase — Along', 'straight', 8, 'Ø8 @ 150 c/c', Math.ceil(w / 0.15) + 1, sc.stairOutM + 0.60);
+      add('ST', 'Landing between Balcony and Staircase — Across', 'straight', 8, 'Ø8 @ 200 c/c', Math.ceil(sc.stairOutM / 0.20) + 1, w - 0.06);
+    }
     let nStir = 0;
     Object.keys(sc.beams).sort().forEach((k) => {
       const b = sc.beams[k];

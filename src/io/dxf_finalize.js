@@ -441,14 +441,19 @@
         base.head = Number((effGl + 22).toFixed(2));
         if (isAutoSrc) base.isAutoSource = true;
       } else if (type === 'tank') {
-        // Overhead tank staging height (+15m above GL)
+        // Height and capacity as written beside the tank in the drawing; else 15 m above GL
         base.groundGl = Number(effGl.toFixed(2));
-        base.stagingM = 15;
-        base.elevation = Number((effGl + 15).toFixed(2));
+        base.stagingM = Number(n.tankHeightM) > 0 ? Number(n.tankHeightM) : 15;
+        base.elevation = Number((effGl + base.stagingM).toFixed(2));
         base.initialLevel = 3.5; // same water depths as the app's own tanks; the size is a guess until the capacity is entered
         base.minLevel = 0.8;
         base.maxLevel = 5;
         base.diameter = 20.5;
+        if (Number(n.tankCapacityKl) > 0) {
+          base.ohtCapKl = Number(n.tankCapacityKl);
+          base.diameter = Number(Math.sqrt((base.ohtCapKl / 4.5) * 4 / Math.PI).toFixed(2)); // 4.5 m of water, as setTankCapacity in zoning.js
+        }
+        if (n.tankExisting === true) base.isExisting = true;
       } else {
         base.demand = Number(n.demand || 0.25);
       }

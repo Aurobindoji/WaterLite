@@ -520,7 +520,7 @@
           <div><span>${isHi ? 'लंबाई' : 'Length'}:</span><b>${lk.length ?? '—'} m</b></div>
           <div><span>${isHi ? 'सामग्री' : 'Material'}:</span><b>${esc(lk.material || '—')}</b></div>
           <div><span>${isHi ? 'बहाव' : 'Flow'}:</span><b>${lr && lr.flowLps != null ? Math.abs(lr.flowLps).toFixed(2) + ' L/s' : '—'}</b></div>
-          <div><span>${isHi ? 'वेग' : 'Velocity'}:</span><b>${lr && lr.velocity != null ? lr.velocity.toFixed(2) + ' m/s' : '—'}</b></div>
+          <div><span>${isHi ? 'वेग' : 'Velocity'}:</span><b>${!isSewer && lr && lr.active === false ? (isHi ? 'पानी नहीं' : 'no water') : lr && lr.velocity != null ? lr.velocity.toFixed(2) + ' m/s' : '—'}</b></div>
           <div><span>${isSewer ? 'd/D' : (isHi ? 'हेडलॉस' : 'Headloss')}:</span><b>${lr ? (isSewer ? (lr.depthRatio != null ? lr.depthRatio.toFixed(2) : '—') : (lr.headloss != null ? Math.abs(lr.headloss).toFixed(2) + ' m' : '—')) : '—'}</b></div>
           ${surgeRow}
         </div>
@@ -777,7 +777,7 @@
           <input type="checkbox" data-kltog="${li}" ${ly.visible !== false ? 'checked' : ''} />
           <span class="kl-dot" style="background:${safeHex(ly.color)}"></span>
           <span class="kl-name" data-klzoom="${li}" title="${esc(ly.parentPath ? `${ly.parentPath} / ${ly.name}` : ly.name)}">${esc(ly.name)}</span>
-          <span class="kl-cnt">(${items.length || ly.count})</span>
+          <span class="kl-cnt">(${items.length || Number(ly.count) || 0})</span>
           <button type="button" class="kl-act" data-klzoom="${li}" title="${isHi ? 'ज़ूम करें' : 'Zoom to layer'}">⤢</button>
           <button type="button" class="kl-act" data-kldel="${li}" title="${isHi ? 'लेयर हटाएँ' : 'Remove layer'}">🗑</button>
         </div>
@@ -978,7 +978,8 @@
       const ln = (col) => `<span style="display:inline-block;width:12px;height:3px;border-radius:2px;background:${col};vertical-align:middle;margin:0 2px"></span>`;
       html = `<strong>${isHi ? 'दाब व वेग (CPHEEO)' : 'Pressure & Velocity (CPHEEO)'}</strong>` +
         `<div><b>${isHi ? 'जंक्शन (दाब):' : 'Junctions (P):'}</b> ${dot('#16a34a')}${minP}–${maxP}m • ${dot('#f59e0b')}&lt;${minP}m • ${dot('#dc2626')}&lt;0m • ${dot('#9333ea')}&gt;${maxP}m</div>` +
-        `<div><b>${isHi ? 'पाइप (वेग):' : 'Pipes (V):'}</b> ${ln('#16a34a')}0.3–${maxV}m/s • ${ln('#38bdf8')}≤Ø110(${isHi ? 'सामान्य' : 'Min OK'}) • ${ln('#f59e0b')}&gt;Ø110 &lt;0.3 • ${ln('#dc2626')}&gt;${maxV} • ${ln('#94a3b8')}${isHi ? 'बंद' : 'Closed'}</div>`;
+        `<div><b>${isHi ? 'पाइप (वेग):' : 'Pipes (V):'}</b> ${ln('#16a34a')}0.3–${maxV}m/s • ${ln('#38bdf8')}≤Ø110(${isHi ? 'सामान्य' : 'Min OK'}) • ${ln('#f59e0b')}&gt;Ø110 &lt;0.3 • ${ln('#dc2626')}&gt;${maxV} • ${ln('#94a3b8')}${isHi ? 'बंद' : 'Closed'}</div>` +
+        `<div>${dot('#64748b')}${ln('#64748b')}${isHi ? 'पानी नहीं पहुँचता (टंकी खाली या वॉल्व बंद)' : 'No water (empty tank or closed valve)'}</div>`;
     }
     if (html !== lastLegendHtml) {
       legendEl.innerHTML = html;

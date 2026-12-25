@@ -32,6 +32,7 @@ from .matching import (
 )
 from .dxf_pipes import build_pipes
 from .review import attach_review, loose_lines, merge_places, unused_tanks
+from .tanks import attach_tank_facts
 from .schema import build_canonical_network
 
 SOURCE_RX = r"\b(?:OHT|ESR|ELSR|OHSR|GSR|CWR|WTP|T-\d+|STP|SPS|OF-\d+)\b"
@@ -502,8 +503,12 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     left_out += [("pipe", t["val"], t["x"], t["y"]) for t in spare_pipes.values()]
     if domain != "sewer":
         tanks = [(n["x"], n["y"]) for n in nodes if n["type"] == "tank"]
+        nameless = attach_tank_facts([(n["x"], n["y"], n) for n in nodes if n["type"] == "tank"],
+                                     [{"text": t["text"], "x": t["x"], "y": t["y"], "size": float(t.get("h") or 0.0), "ang": t["ang"]} for t in raw_texts],
+                                     [(n["x"], n["y"]) for n in nodes])
         left_out += [("tank", t["val"], t["x"], t["y"]) for t in unused_tanks(
-            [t for t in src_toks if re.search(r"(?:OHT|ESR|ELSR|OHSR|GSR|CWR|\bT)[-_ ]?\d", t["val"], re.I)], tanks, 40.0)]
+            [t for t in src_toks if re.search(r"(?:OHT|ESR|ELSR|OHSR|GSR|CWR|\bT)[-_ ]?\d", t["val"], re.I)]
+            + [{"val": s["text"], "x": s["x"], "y": s["y"]} for s in nameless], tanks, 40.0)]
     lost_lines = loose_lines(loose, [e["pts"] for e in edges], 0.5, 5.0, 100.0)
     doubts = [(node_id_toks[l]["val"], node_id_toks[l2]["val"] if l2 is not None else "", nodes[at]["x"], nodes[at]["y"])
               for l, at, l2, at2 in doubts if l2 is not None or not nodes[at2]["label"]]

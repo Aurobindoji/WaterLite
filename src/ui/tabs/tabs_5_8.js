@@ -143,6 +143,16 @@
       const stageRows = sd ? sd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.peakLps} L/s</td><td>${g.minVelMs} m/s</td><td>${g.maxFillRatio}</td><td>${verdict(g.pass, 'PASS', 'CHECK', 'warn')}</td></tr>`).join('') : '';
       const ends = sd ? (sd.outfalls || []).filter((o) => o.avgLps > 0).map((o) => ({ ...o, kind: isHi ? 'निकास' : 'Outfall' }))
         .concat((sd.pumpingStations || []).map((o) => ({ ...o, kind: isHi ? 'पंपिंग स्टेशन' : 'Pumping station' }))) : [];
+      // What the checks of every sewer found, in words
+      const lim = (sd && sd.limits) || {};
+      const ISSUE = {
+        max_depth_project: [`${lim.maxDepthM} m की तय सीमा से गहरे: पंपिंग स्टेशन वाला ज़ोनिंग विकल्प चुनें`, `deeper than the limit of ${lim.maxDepthM} m: choose a zoning option with a pumping station`],
+        max_fill: ['पाइप में पानी 0.8 से ज़्यादा भरता है', 'filled more than 0.8 of the pipe'], max_vel: ['वेग सीमा से ज़्यादा', 'too fast'], min_cover: ['ऊपर मिट्टी कम', 'too little cover'],
+        min_slope: ['ढलान न्यूनतम से कम', 'flatter than the least slope'], min_dia: ['व्यास न्यूनतम से कम', 'smaller than the least size'], deep_over_6m: ['6 m से गहरे: DPR में कारण लिखें', 'deeper than 6 m: give the reason in the DPR'],
+        mh_spacing: [`${lim.maxMhSpacingM} m से लंबे: बीच में ${sd ? sd.betweenManholes : 0} मैनहोल और चाहिए (DPR में जुड़े हैं)`, `longer than ${lim.maxMhSpacingM} m: ${sd ? sd.betweenManholes : 0} more manholes between (counted in the DPR)`],
+        flushing_needed: ['अंतिम वर्ष में भी धीमे: flushing चाहिए', 'slow even in the final year: flushing needed'], init_vel_low: ['शुरू के वर्षों में धीमे', 'slow in the first years']
+      };
+      const issueRows = ((sd && sd.issueSummary) || []).map((x) => `<tr><td><span class="badge ${x.hard ? 'err' : 'warn'}">${x.count}</span></td><td>${esc((ISSUE[x.code] || [x.code, x.code])[isHi ? 0 : 1])}</td><td style="color:var(--text-dim)">${esc(x.labels.join(', '))}${x.count > x.labels.length ? ' …' : ''}</td></tr>`).join('');
       const endRows = ends.map((o) => `<tr><td>${o.kind}${o.zoneId ? ` (${esc(o.zoneId)})` : ''}</td><td><b>${esc(o.label)}</b></td><td>${o.peakLps} L/s</td><td>${o.depthM} m</td></tr>`).join('');
       const ewRows = sd ? Object.entries(sd.earthworkBands).map(([k, v]) => `<tr><td>${k}</td><td><b>${v} m³</b></td></tr>`).join('') : '';
 
@@ -175,6 +185,10 @@
           ${sd.undrained.length ? `<div class="callout warn">⚠ ${isHi
             ? `${sd.undrained.length} मैनहोल से निकास तक कोई रास्ता नहीं, इसलिए उनका डिज़ाइन नहीं हुआ: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`
             : `${sd.undrained.length} manhole(s) have no way to the outfall and were not designed: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`}</div>` : ''}
+          ${issueRows ? `<div class="card">
+            <div class="card-head"><span>🔎 ${isHi ? 'सीवर जिन पर ध्यान देना है' : 'Sewers That Need Attention'}</span><span class="badge ${sd.checkSummary.failLinks ? 'err' : 'ok'}">${sd.checkSummary.failLinks ? (isHi ? `${sd.checkSummary.failLinks} फ़ेल` : `${sd.checkSummary.failLinks} fail`) : (isHi ? 'कोई फ़ेल नहीं' : 'none fails')}</span></div>
+            <div class="tbl-wrap" style="max-height:190px"><table class="wl-tbl"><tbody>${issueRows}</tbody></table></div>
+          </div>` : ''}
           ${ends.length > 1 ? `<div class="card">
             <div class="card-head"><span>🚰 ${isHi ? 'सीवेज कहाँ पहुँचता है' : 'Where the Sewage Arrives'}</span></div>
             <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th></th><th></th><th>Peak Q</th><th>Depth</th></tr></thead><tbody>${endRows}</tbody></table></div>
@@ -193,7 +207,7 @@
 
       wireLoadAlloc();
       host.querySelector('#t5RunSewerDes').addEventListener('click', () => {
-        root.WL.UI.withBusy(isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन चल रहा है…' : 'Running Gravity Sewer Auto-Design…', () => {
+        root.WL.UI.withBusy(isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन चल रहा है…' : 'Running Gravity Sewer Auto-Design…', async () => {
           const cur = getForecastAndAlloc();
           if (noDemandAtAll(cur)) { toastNoPop(); return; }
           root.WL.State.snapshotNetwork();
@@ -203,7 +217,7 @@
             pop.loadStage = pop.stageUse;
             st.stepDone.population = true;
           }
-          const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, cur.pf || st.population.lastForecast, { zoneOption, loadStage: P.loadedStage(pop) });
+          const res = await ctxApi.runEngine('design_sewer', st.sewerCriteria, cur.pf || st.population.lastForecast, { zoneOption, loadStage: P.loadedStage(pop) });
           if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
           root.WL.State.setDesign(res);
           st.results = res.results;
@@ -219,6 +233,10 @@
             root.WL.UI.toast(isHi
               ? `⚠ ${over.length} सीवर में प्रवाह सबसे बड़े पाइप (Ø${over[0].diaMm} mm) की क्षमता से ज़्यादा है: ${over.slice(0, 5).map((x) => x.label).join(', ')}`
               : `⚠ Flow exceeds the largest sewer (Ø${over[0].diaMm} mm) in ${over.length} conduit(s): ${over.slice(0, 5).map((x) => x.label).join(', ')}`, 7000);
+          } else if (res.checkSummary.failLinks) {
+            root.WL.UI.toast(isHi
+              ? `⚠ ${res.checkSummary.failLinks} सीवर जाँच में फ़ेल हैं (सबसे ज़्यादा गहराई ${res.maxDepthM} m) — नीचे "सीवर जिन पर ध्यान देना है" देखें।`
+              : `⚠ ${res.checkSummary.failLinks} sewer(s) fail the checks (greatest depth ${res.maxDepthM} m) — see "Sewers That Need Attention" below.`, 7000);
           } else root.WL.UI.toast(`Sewer Design OK: Max Depth ${res.maxDepthM}m`);
         });
       });
@@ -338,7 +356,7 @@
 
     wireLoadAlloc();
     host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
-      root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', () => {
+      root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', async () => {
         root.WL.State.snapshotNetwork();
         let autoPlacedOhts = 0;
         const hasSrcBeforeDes = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
@@ -366,7 +384,7 @@
           st.stepDone.population = true;
           autoLoaded = true;
         }
-        const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, pf, { loadStage: P.loadedStage(pop) });
+        const res = await ctxApi.runEngine('design_water', cr, pf, { loadStage: P.loadedStage(pop) });
         if (!res.ok) { root.WL.UI.toast(res.error || (res.errors && res.errors[0]) || 'Design failed'); return; }
         root.WL.State.setDesign(res);
         st.stepDone.design = true;
@@ -439,8 +457,20 @@
 
     const patInputs = sim.pattern.map((v, i) => `<label style="font-size:9.5px;display:flex;flex-direction:column">${String(i).padStart(2, '0')}h<input data-pat="${i}" type="number" step="0.05" value="${v}" style="padding:2px;font-size:10px"/></label>`).join('');
     const lcRows = last ? last.loadCases.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.totalLps} L/s</td><td>${c.minP}m</td><td>${c.maxP}m</td><td>${c.maxV}m/s</td></tr>`).join('') : '';
-    const tankRows = last && last.tankSummary.length ? last.tankSummary.map((t) => `<tr><td><b>${esc(t.label)}</b></td><td>${t.minObs.toFixed(1)}–${t.maxObs.toFixed(1)}m</td><td>${t.shortageHrs}h</td><td>${t.overflowHrs}h</td></tr>`).join('') : '';
-    const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${w.gl}m</td></tr>`).join('') : '';
+    // Drawings often call every tank "T-1": the zone tells them apart, and a click shows the tank on the map
+    const nodeOf = new Map(((st.network && st.network.nodes) || []).map((n) => [n.id, n]));
+    const zoneOfTank = (id) => { const n = nodeOf.get(id); return n && (n.zone || n.zoneId) ? String(n.zone || n.zoneId) : ''; };
+    const tankName = (t) => `${t.label}${zoneOfTank(t.id) ? ` (${zoneOfTank(t.id)})` : ''}`;
+    const tankRows = last && last.tankSummary.length ? last.tankSummary.map((t, i) => `<tr class="clickable" data-simtank="${i}"><td>📍 <b>${esc(tankName(t))}</b></td><td>${t.minObs.toFixed(1)}–${t.maxObs.toFixed(1)}m</td><td>${t.shortageHrs ? `<span class="badge err">${t.shortageHrs}h</span>` : '0h'}</td><td>${t.overflowHrs}h</td></tr>`).join('') : '';
+    // Tanks that run empty: what they can give against what their people take in a day
+    const shortTanks = last && last.mode === 'eps' ? last.tankSummary.filter((t) => t.shortageHrs > 0).sort((a, b) => b.shortageHrs - a.shortageHrs) : [];
+    const shortHtml = shortTanks.slice(0, 5).map((t) => {
+      const holds = Math.round((t.maxLvl - t.minLvl) * t.areaM2).toLocaleString(), daily = Math.round(t.dailyOutM3).toLocaleString();
+      return isHi
+        ? `<b>${esc(tankName(t))}</b>: ${t.shortageHrs} घंटे खाली • टंकी में काम का पानी ${holds} KL, उसके इलाके की दिन की माँग ${daily} KL`
+        : `<b>${esc(tankName(t))}</b>: empty for ${t.shortageHrs} h • holds ${holds} KL of usable water, its area takes ${daily} KL a day`;
+    }).join('<br/>') + (shortTanks.length > 5 ? '<br/>…' : '');
+    const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${esc(w.gl)}m</td></tr>`).join('') : '';
 
     host.innerHTML = `
       <div class="card">
@@ -474,7 +504,9 @@
             <input id="t6Slider" type="range" min="0" max="${last.steps.length - 1}" value="${sim.currentHour}" style="flex:1"/>
             <span id="t6HrLbl" class="badge info">${String(sim.currentHour).padStart(2, '0')}:00</span>
           </div>
+          <div id="t6Dry" class="callout warn hidden"></div>
           ${root.WL.WaterSim.buildSimChartSVG(last)}
+          ${shortHtml ? `<div class="callout warn">🚱 ${isHi ? 'खाली होने वाली टंकियाँ: क्षमता जाँचें/बढ़ाएँ, या भरने के घंटे बढ़ाएँ।' : 'Tanks that run empty: check or raise their capacity, or fill them for longer.'}<br/>${shortHtml}</div>` : ''}
           ${tankRows ? `<div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Level Range</th><th>Short</th><th>Over</th></tr></thead><tbody>${tankRows}</tbody></table></div>` : ''}
         </div>` : ''}
         <div class="card">
@@ -513,7 +545,7 @@
 
     host.querySelector('#t6RunSim').addEventListener('click', () => {
       stopSimPlayback();
-      root.WL.UI.withBusy(isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / EPS) चल रहा है…' : 'Running Hydraulic Simulation (SSA / EPS)…', () => {
+      root.WL.UI.withBusy(isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / EPS) चल रहा है…' : 'Running Hydraulic Simulation (SSA / EPS)…', async () => {
         let autoPlacedOhts = 0;
         const hasSrcBeforeSim = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
         if (!hasSrcBeforeSim) {
@@ -533,8 +565,8 @@
         const lf = st.population.lastForecast;
         // The loads on the junctions may already be those of the base or the +15 year stage
         const scale = root.WL.Population.stageRatios(lf, root.WL.Population.loadedStage(st.population), { base: 0.65, inter: 0.82 })[sim.stage] || 1.0;
-        const res = root.WL.WaterSim.runSimulation(st.network, {
-          mode: sim.mode, stageScale: scale, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
+        const res = await ctxApi.runEngine('simulate_water', {
+          mode: sim.mode, stageScale: scale, peakFactor: st.waterCriteria.peakFactor, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
           epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
           extraLoads: sim.extraLoads, fireNodes: sim.fireNodes
         });
@@ -556,9 +588,28 @@
       });
     });
 
+    // The hour on the map: which tanks are empty in it and how many junctions get no water
+    const showDry = (h) => {
+      const el = host.querySelector('#t6Dry'), step = last && last.steps[h];
+      if (!el || !step) return;
+      const dry = step.tanks.filter((t) => t.dry), res = step.res;
+      const cut = res.ok ? Object.keys(res.nodeResults).filter((id) => res.nodeResults[id].connected === false && (nodeOf.get(id) || {}).type === 'junction').length : 0;
+      el.classList.toggle('hidden', !dry.length);
+      const names = dry.slice(0, 4).map((t) => esc(tankName(t))).join(', ') + (dry.length > 4 ? ' …' : ''), at = `${String(h).padStart(2, '0')}:00`;
+      el.innerHTML = isHi
+        ? `🚱 ${at} पर खाली: <b>${names}</b>। ${cut.toLocaleString()} जंक्शन तक पानी नहीं पहुँचता (नक्शे पर स्लेटी, टूटी रेखा)।`
+        : `🚱 Empty at ${at}: <b>${names}</b>. No water at ${cut.toLocaleString()} junction(s) (grey, broken lines on the map).`;
+    };
+    host.querySelectorAll('[data-simtank]').forEach((tr) => tr.addEventListener('click', () => {
+      const t = last.tankSummary[Number(tr.getAttribute('data-simtank'))], nd = t && nodeOf.get(t.id);
+      if (nd && root.WL.Canvas && root.WL.Canvas.focusFeature) root.WL.Canvas.focusFeature('node', nd.id);
+    }));
+
     const slider = host.querySelector('#t6Slider');
     if (slider && last) {
+      showDry(sim.currentHour);
       const setHr = (h) => {
+        showDry(h);
         sim.currentHour = h;
         st.results = last.steps[h].res;
         const lbl = host.querySelector('#t6HrLbl');
@@ -674,8 +725,8 @@
           : '<span class="badge warn">Proposed</span>';
       return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
         <td><b>${esc(tk.label)}</b> ${kindBadge}${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
-        <td>${tk.capKl} KL</td>
-        <td>${tk.stagingM} m</td>
+        <td>${esc(tk.capKl)} KL</td>
+        <td>${esc(tk.stagingM)} m</td>
         <td>${done ? '<span class="badge ok">✔ Ready</span>' : '<span class="badge">Pending</span>'}</td>
         <td><button class="btn-primary" style="padding:2px 7px;font-size:10.5px" data-designtk="${esc(tk.id)}">Design</button></td>
       </tr>`;
@@ -954,6 +1005,12 @@
       ? ctxApi.sewerCost(st)
       : root.WL.WaterDpr.computeWaterDpr(st.network, root.WL.Population.forecastForState(st), st.zoning, sor, st.projectName);
 
+    // Rate of every pipe size, those of this project first
+    const used = previewDpr.usedDias || [], ownRates = sor.pipeRates || {};
+    const pipeRateRows = isSewer ? '' : Object.entries(previewDpr.sor.pipeRates).map(([d, rate]) => ({ d: Number(d), rate }))
+      .sort((a, b) => used.includes(b.d) - used.includes(a.d) || a.d - b.d)
+      .map(({ d, rate }) => `<tr><td>${d <= 160 ? 'HDPE' : 'DI'} Ø${d} mm</td><td><input data-prate="${d}" type="number" min="1" value="${Number(rate)}" style="width:88px"/></td><td>${used.includes(d) ? `<span class="badge ok">${isHi ? 'इस प्रोजेक्ट में' : 'in this project'}</span>` : ''}${Number(ownRates[d]) > 0 ? ` <span class="badge warn">${isHi ? 'आपकी दर' : 'your rate'}</span>` : ''}</td></tr>`).join('');
+
     host.innerHTML = `
       <div class="kpi-grid">
         <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल DPR लागत (Form-J)' : 'Total DPR Cost (Form-J)'}</div><div class="kpi-v">₹${previewDpr.costs.grandTotalCrores} Cr</div><div class="kpi-s">${!isSewer && previewDpr.costs.capitalCrores != null ? `Cap ₹${previewDpr.costs.capitalCrores} + O&amp;M ₹${previewDpr.costs.om5YrCrores} Cr` : `₹${previewDpr.costs.grandTotalLakhs} Lakhs`}</div></div>
@@ -987,6 +1044,8 @@
           <label class="field"><span>GST %</span><input id="sGst" type="number" value="${sor.gstPct}"/></label>
           <label class="field"><span>Road ₹/m</span><input id="sRd" type="number" value="${sor.roadRestorePerM}"/></label>
         </div>
+        ${pipeRateRows ? `<div style="font-weight:600;font-size:12px;margin:8px 0 4px">${isHi ? 'पाइप की दर: पाइप + बिछाई, ₹ प्रति मीटर' : 'Pipe rate: supply + laying, ₹ per metre'}</div>
+        <div class="tbl-wrap" style="max-height:220px;margin-bottom:8px"><table class="wl-tbl"><tbody>${pipeRateRows}</tbody></table></div>` : ''}
         <div class="field-row">
           <button id="t8ExpSor" class="btn-sm">⬇ Export Rate .xlsx</button>
           <button id="t8ResetSor" class="btn-sm">↻ Reset Defaults</button>
@@ -1028,6 +1087,13 @@
     };
     bindSor('#sOht', 'ohtRatePerKl'); bindSor('#sCwr', 'cwrRatePerKl'); bindSor('#sExc', 'excavRateM3');
     bindSor('#sHsc', 'hscUnitRate'); bindSor('#sGst', 'gstPct'); bindSor('#sRd', 'roadRestorePerM');
+    host.querySelectorAll('[data-prate]').forEach((el) => el.addEventListener('change', () => {
+      const d = el.getAttribute('data-prate'), v = root.WL.UI.readNumber(el, previewDpr.sor.pipeRates[d], { min: 1 });
+      if (v === null) return;
+      sor.pipeRates = Object.assign({}, sor.pipeRates, { [d]: v });
+      root.WL.State.saveCustomSor(sor);
+      renderTabOutputs(host, ctxApi);
+    }));
 
     host.querySelector('#t8ExpSor').addEventListener('click', () => {
       const bytes = root.WL.WaterDpr.exportSorRatesXlsx(sor, previewDpr.usedDias || []);

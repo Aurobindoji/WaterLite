@@ -776,7 +776,7 @@
     const zoneRootNode = new Map();
     const isolatedByZone = new Map();
     const barrierSplitZones = new Set();
-    const elevBandByZone = new Map();
+    const levelZones = new Set(); // zones cut along the ground levels
     const useElevBands = o.zoningMode === 'elevation';
     const bandWidthM = Math.max(2, num(o.glBandM, maxElevSpread));
     const nodeBand = new Map();
@@ -900,7 +900,6 @@
     for (let i = 0; i < unassignedNodes.length; i++) {
       const start = unassignedNodes[i];
       if (visited.has(start.id)) continue;
-      const startBand = elevBandMeta ? nodeBand.get(start.id) : -1;
       const compNodes = [];
       const compJuncs = [];
       const compSrcs = [];
@@ -919,7 +918,6 @@
           for (let e = 0; e < edges.length; e++) {
             const vid = edges[e].to;
             if (unassignedSet.has(vid) && !visited.has(vid)) {
-              if (elevBandMeta && nodeBand.get(vid) !== startBand) continue;
               visited.add(vid);
               stack.push(vid);
             }
@@ -943,13 +941,13 @@
           pop: compPop, anchor: compJuncs[0], samples,
           cx: cSumX / compJuncs.length, cy: cSumY / compJuncs.length,
           minGl: cMinGl, maxGl: cMaxGl,
-          isolatedCount: 0, barrierSeparated: false, elevBand: startBand,
+          isolatedCount: 0, barrierSeparated: false,
           loopSide: closedLoops.length ? loopSideOf(compJuncs) : ''
         });
       }
     }
 
-    // Sort largest first; merge CAD-disconnected components that share the SAME barrier side (and SAME elevation band in contour mode)!
+    // Sort largest first; merge CAD-disconnected components that share the SAME barrier side!
     rawComps.sort((a, b) => b.junctions.length - a.junctions.length);
     const nodeToRawComp = new Map();
     for (let i = 0; i < rawComps.length; i++) {
@@ -1012,14 +1010,13 @@
       return (a.sources.length ? b : a).pop >= effMaxOzPop * 0.1;
     };
     const pieces = [];
-    const findNearestSameSidePiece = (comp, sameBandOnly) => {
+    const findNearestSameSidePiece = (comp) => {
       let bestP = null, bestScore = Infinity;
       const cSamps = comp.samples.length > 8
         ? comp.samples.filter((_, idx) => idx % Math.ceil(comp.samples.length / 8) === 0)
         : comp.samples;
       for (let i = 0; i < pieces.length; i++) {
         const p = pieces[i];
-        if (sameBandOnly && elevBandMeta && p.elevBand !== comp.elevBand) continue;
         if (hasBarriers && isCompPairBarrierSeparated(comp.compId, p.compIds)) continue;
         if (areSeparateNetworks(comp, p)) continue;
         if (comp.loopSide != null && p.loopSide != null && comp.loopSide !== p.loopSide) continue;
@@ -1046,8 +1043,7 @@
           if (minAnyD < minClearD * 0.72) continue;
           if (blocked(comp.cx, comp.cy, p.cx, p.cy) && minClearD > 200) continue;
         }
-        const bandPenalty = elevBandMeta ? Math.abs((p.elevBand || 0) - (comp.elevBand || 0)) * 1e4 : 0;
-        if (minClearD + bandPenalty < bestScore) { bestScore = minClearD + bandPenalty; bestP = p; }
+        if (minClearD < bestScore) { bestScore = minClearD; bestP = p; }
       }
       return bestP;
     };
@@ -1071,41 +1067,19 @@
       }
     };
 
-    const minorElevPocketMax = 25;
     for (let i = 0; i < rawComps.length; i++) {
       const c = rawComps[i];
       if (!pieces.length) {
         pieces.push(c);
         continue;
       }
-      if (!elevBandMeta) {
-        // Standard mode: merge ALL same-barrier-side CAD fragments into one hydraulic region (so CAD gaps never explode OZ count!)
-        const sameSide = findNearestSameSidePiece(c, false);
-        if (sameSide) {
-          mergeIntoPiece(sameSide, c);
-        } else {
-          if (hasBarriers) c.barrierSeparated = true;
-          pieces.push(c);
-        }
+      // Merge ALL same-barrier-side CAD fragments into one hydraulic region (so CAD gaps never explode OZ count!)
+      const sameSide = findNearestSameSidePiece(c);
+      if (sameSide) {
+        mergeIntoPiece(sameSide, c);
       } else {
-        // Contour / GL Band mode: first merge CAD fragments in the SAME elevation band & barrier side
-        const sameBandSide = findNearestSameSidePiece(c, true);
-        if (sameBandSide) {
-          mergeIntoPiece(sameBandSide, c);
-        } else {
-          const nearestSide = findNearestSameSidePiece(c, false);
-          const mergedSpread = nearestSide
-            ? (Math.max(nearestSide.maxGl, c.maxGl) - Math.min(nearestSide.minGl, c.minGl))
-            : Infinity;
-          // NEVER merge a lower/higher elevation valley into another band if it would violate ΔGL pressure control!
-          const isTinyElevPocket = c.sources.length === 0 && c.pop < minDmaPop && c.junctions.length < minorElevPocketMax && mergedSpread <= bandWidthM + 2.0;
-          if (nearestSide && isTinyElevPocket) {
-            mergeIntoPiece(nearestSide, c);
-          } else {
-            if (!nearestSide && hasBarriers) c.barrierSeparated = true;
-            pieces.push(c);
-          }
-        }
+        if (hasBarriers) c.barrierSeparated = true;
+        pieces.push(c);
       }
     }
     // Absorb tiny 1-10 node stray highway-shoulder/median slivers trapped right on a barrier line (< 1,000 pop & <= 80m from a real piece)
@@ -1146,6 +1120,109 @@
       pieces.forEach((p) => {
         if (!p.barrierSeparated && p.nodes.some((n) => barrierBorderNodes.has(n.id))) p.barrierSeparated = true;
       });
+    }
+
+    // Contour / GL Band mode: cut each piece along the ground levels. A zone is closed off by boundary valves, so it has to be
+    // one connected part of the pipes: level areas grow together over their pipes, never across the pipes of another zone.
+    if (elevBandMeta) {
+      const BIN = 0.25, bins = new Map(junctions.map((j) => [j.id, Math.floor(num(j.elevation, 100) / BIN)]));
+      const minZonePop = effMaxOzPop * 0.1;
+      // Ground between the lowest and the highest 1 % of the junctions of one area, or of two together
+      const spreadOf = (a, b) => {
+        const lo = Math.min(a.lo, b ? b.lo : a.lo), hi = Math.max(a.hi, b ? b.hi : a.hi), n = a.count + (b ? b.count : 0), skip = Math.floor(n * 0.01);
+        const at = (k) => (a.hist.get(k) || 0) + (b ? b.hist.get(k) || 0 : 0);
+        let i = lo, k = hi;
+        for (let left = skip; i < hi && left - at(i) >= 0; i++) left -= at(i);
+        for (let left = skip; k > i && left - at(k) >= 0; k--) left -= at(k);
+        return (k - i) * BIN;
+      };
+      const cutByLevel = (piece) => {
+        const { adjMap, fragOf } = bridgeFragments(piece.nodes, new Set(piece.nodes.map((n) => n.id)), 4);
+        // Connected areas of one band each
+        const areaOf = new Map(), areas = [];
+        piece.nodes.forEach((n) => {
+          if (areaOf.has(n.id)) return;
+          const a = { nodes: [], sources: 0, pop: 0, count: 0, hist: new Map(), lo: Infinity, hi: -Infinity, next: new Set(), gone: false }, st = [n.id];
+          areaOf.set(n.id, a);
+          areas.push(a);
+          while (st.length) {
+            const id = st.pop(), node = nodeMap.get(id);
+            a.nodes.push(node);
+            if (node.type === 'junction') {
+              const b = bins.get(id);
+              a.count++; a.pop += nodePop.get(id) || 0; a.hist.set(b, (a.hist.get(b) || 0) + 1); a.lo = Math.min(a.lo, b); a.hi = Math.max(a.hi, b);
+            } else a.sources++;
+            (adjMap.get(id) || []).forEach((e) => { if (!areaOf.has(e.to) && bins.size && nodeBand.get(e.to) === nodeBand.get(id)) { areaOf.set(e.to, a); st.push(e.to); } });
+          }
+        });
+        if (areas.length < 2) return [piece];
+        piece.nodes.forEach((n) => (adjMap.get(n.id) || []).forEach((e) => {
+          const a = areaOf.get(n.id), b = areaOf.get(e.to);
+          if (b && a !== b) { a.next.add(b); b.next.add(a); }
+        }));
+        // Where the drawing has gaps no pipe says who is whose neighbour: areas of different fragments are, when they lie no
+        // further apart than the smaller of the two fragments is wide
+        const boxOf = (ns) => ns.reduce((b, n) => [Math.min(b[0], n.x), Math.min(b[1], n.y), Math.max(b[2], n.x), Math.max(b[3], n.y)], [Infinity, Infinity, -Infinity, -Infinity]);
+        const fragNodes = new Map();
+        piece.nodes.forEach((n) => { const f = fragOf.get(n.id); if (!fragNodes.has(f)) fragNodes.set(f, []); fragNodes.get(f).push(n); });
+        if (fragNodes.size > 1 && areas.length <= 1500) {
+          const wide = new Map(Array.from(fragNodes, ([f, ns]) => { const b = boxOf(ns); return [f, Math.hypot(b[2] - b[0], b[3] - b[1])]; }));
+          areas.forEach((a) => { a.box = boxOf(a.nodes); a.frag = fragOf.get(a.nodes[0].id); });
+          areas.forEach((a, i) => {
+            for (let k = i + 1; k < areas.length; k++) {
+              const b = areas[k];
+              if (a.frag === b.frag) continue;
+              const dx = Math.max(0, a.box[0] - b.box[2], b.box[0] - a.box[2]), dy = Math.max(0, a.box[1] - b.box[3], b.box[1] - a.box[3]);
+              if (Math.hypot(dx, dy) <= Math.min(wide.get(a.frag), wide.get(b.frag))) { a.next.add(b); b.next.add(a); }
+            }
+          });
+        }
+        const join = (a, b) => { // b goes into a
+          b.gone = true;
+          for (const n of b.nodes) a.nodes.push(n);
+          b.hist.forEach((v, k) => a.hist.set(k, (a.hist.get(k) || 0) + v));
+          a.sources += b.sources; a.pop += b.pop; a.count += b.count; a.lo = Math.min(a.lo, b.lo); a.hi = Math.max(a.hi, b.hi);
+          b.next.forEach((x) => { x.next.delete(b); if (x !== a) { x.next.add(a); a.next.add(x); } });
+        };
+        // An area with too few people for a tank of its own goes to the neighbour it fits best, the smallest first
+        const small = areas.filter((a) => a.pop < minZonePop).sort((a, b) => a.pop - b.pop);
+        for (let i = 0; i < small.length; i++) {
+          const a = small[i];
+          if (a.gone || a.pop >= minZonePop || !a.next.size) continue;
+          let best = null, bestSpread = Infinity;
+          a.next.forEach((b) => { const s = spreadOf(a, b); if (s < bestSpread || (s === bestSpread && b.pop > best.pop)) { best = b; bestSpread = s; } });
+          if (best.pop > a.pop) join(best, a);
+          else { join(a, best); if (a.pop < minZonePop) small.push(a); }
+        }
+        // Neighbours need no boundary between them when they stay level together, or no less level than one of them is alone
+        // (on uneven ground a boundary there would only cost another tank), within the people limit
+        let live = areas.filter((a) => !a.gone);
+        const alone = new Map();
+        for (;;) {
+          let pa = null, pb = null, best = Infinity;
+          live.forEach((a) => { if (!alone.has(a)) alone.set(a, spreadOf(a)); });
+          live.forEach((a) => a.next.forEach((b) => {
+            if (a.pop + b.pop > effMaxOzPop || (a.sources && b.sources)) return;
+            const s = spreadOf(a, b);
+            if (s < best && s <= Math.max(bandWidthM, alone.get(a), alone.get(b)) + BIN) { best = s; pa = a; pb = b; }
+          }));
+          if (!pa) break;
+          join(pa, pb);
+          alone.delete(pa);
+          live = live.filter((a) => !a.gone);
+        }
+        if (live.length < 2) return [piece];
+        return live.filter((a) => a.count).map((a) => {
+          const js = a.nodes.filter((n) => n.type === 'junction');
+          return Object.assign({}, piece, {
+            nodes: a.nodes, junctions: js, majorJunctions: js.slice(), sources: a.nodes.filter((n) => n.type !== 'junction' && piece.sources.includes(n)), pop: a.pop, anchor: js[0],
+            cx: js.reduce((s, j) => s + j.x, 0) / js.length, cy: js.reduce((s, j) => s + j.y, 0) / js.length, isolatedCount: 0, byLevel: true
+          });
+        });
+      };
+      const cut = pieces.flatMap(cutByLevel);
+      pieces.length = 0;
+      cut.forEach((p) => pieces.push(p));
     }
 
     // 3c. Partition each barrier/contour-isolated piece independently & strictly enforce CPHEEO <=50k pop / <=10k HSC!
@@ -1217,7 +1294,7 @@
         const zId = allocOzId();
         zoneRootNode.set(zId, s.id);
         if (piece.barrierSeparated) barrierSplitZones.add(zId);
-        if (elevBandMeta && piece.elevBand >= 0) elevBandByZone.set(zId, piece.elevBand);
+        if (piece.byLevel) levelZones.add(zId);
         return { node: s, zId };
       });
 
@@ -1612,7 +1689,7 @@
             if (keepCnt >= 1 && keepCnt < ordered.length) {
               const newZId = allocOzId();
               if (piece.barrierSeparated) barrierSplitZones.add(newZId);
-              if (elevBandMeta && piece.elevBand >= 0) elevBandByZone.set(newZId, piece.elevBand);
+              if (piece.byLevel) levelZones.add(newZId);
               for (let i = 0; i < ordered.length; i++) {
                 nodeZone.set(ordered[i].id, i < keepCnt ? worstZ : newZId);
               }
@@ -1642,7 +1719,7 @@
 
           const newZId = allocOzId();
           if (piece.barrierSeparated) barrierSplitZones.add(newZId);
-          if (elevBandMeta && piece.elevBand >= 0) elevBandByZone.set(newZId, piece.elevBand);
+          if (piece.byLevel) levelZones.add(newZId);
           const subRes = runMultiDijkstra([
             { node: seedA, zId: worstZ },
             { node: seedB, zId: newZId }
@@ -1774,7 +1851,7 @@
           for (let k = 0; k < bList.length; k++) nodeZone.set(bList[k].id, bestA);
           zoneRootNode.delete(bestB);
           barrierSplitZones.delete(bestB);
-          elevBandByZone.delete(bestB);
+          levelZones.delete(bestB);
         }
       }
     }
@@ -1811,9 +1888,8 @@
         const newBar = new Set();
         barrierSplitZones.forEach((oldId) => { newBar.add(remap.get(oldId) || oldId); });
         barrierSplitZones.clear(); newBar.forEach((v) => barrierSplitZones.add(v));
-        const newElev = new Map();
-        elevBandByZone.forEach((b, oldId) => { newElev.set(remap.get(oldId) || oldId, b); });
-        elevBandByZone.clear(); newElev.forEach((v, k) => elevBandByZone.set(k, v));
+        const newLevel = Array.from(levelZones, (oldId) => remap.get(oldId) || oldId);
+        levelZones.clear(); newLevel.forEach((v) => levelZones.add(v));
       }
     }
     } // end else (auto-zoning vs customNodeZone)
@@ -1825,6 +1901,38 @@
       if (!byZone.has(z)) byZone.set(z, []);
       byZone.get(z).push(j);
     });
+
+    // Junctions that reach the rest of their zone only through the pipes of another one: with the boundary valves shut they are
+    // cut off. (Parts that no pipe joins to the zone at all are gaps of the drawing and are counted elsewhere.)
+    const strayIn = new Map();
+    {
+      const partsOf = (sameZone) => {
+        const part = new Map();
+        let count = 0;
+        nodes.forEach((n) => {
+          if (part.has(n.id)) return;
+          const p = count++, st = [n.id];
+          part.set(n.id, p);
+          while (st.length) {
+            const id = st.pop();
+            (adj.get(id) || []).forEach((e) => { if (!part.has(e.to) && nodeMap.has(e.to) && (!sameZone || nodeZone.get(e.to) === nodeZone.get(id))) { part.set(e.to, p); st.push(e.to); } });
+          }
+        });
+        return part;
+      };
+      const whole = partsOf(false), own = partsOf(true);
+      byZone.forEach((jList, zId) => {
+        const sizes = new Map(); // network the junction lies in -> size of each part of the zone in it
+        jList.forEach((j) => {
+          const w = whole.get(j.id), p = own.get(j.id);
+          if (!sizes.has(w)) sizes.set(w, new Map());
+          sizes.get(w).set(p, (sizes.get(w).get(p) || 0) + 1);
+        });
+        let stray = 0;
+        sizes.forEach((parts) => { const v = Array.from(parts.values()); stray += v.reduce((s, x) => s + x, 0) - Math.max(...v); });
+        if (stray) strayIn.set(zId, stray);
+      });
+    }
 
     const treeParent = new Map();
     const treeKids = new Map();
@@ -2098,10 +2206,10 @@
         whyEnParts.push(`Hydraulically isolated by barrier line (${barrierBlocked.length} blocked pipe(s))`);
         whyTags.push('Barrier Split');
       }
-      if (elevBandMeta && elevBandByZone.has(zId)) {
-        const bIdx = elevBandByZone.get(zId);
-        const bLo = (elevBandMeta.p01 + bIdx * elevBandMeta.effW).toFixed(1);
-        const bHi = (elevBandMeta.p01 + (bIdx + 1) * elevBandMeta.effW).toFixed(1);
+      if (levelZones.has(zId)) {
+        const gls = jList.map((j) => num(j.elevation, 100)).sort((a, b) => a - b);
+        const bLo = gls[Math.floor(gls.length * 0.01)].toFixed(1);
+        const bHi = gls[Math.min(gls.length - 1, Math.floor(gls.length * 0.99))].toFixed(1);
         whyHiParts.push(`⛰️ कंटूर / GL बैंड (${bLo}–${bHi} m) के अनुसार पृथक प्रेशर ज़ोन`);
         whyEnParts.push(`⛰️ Separated by Contour / GL Band (${bLo}–${bHi} m)`);
         whyTags.push('Contour GL Band');
@@ -2160,6 +2268,7 @@
       if (zPop > ozPopLim) warnings.push(`Pop ${zPop.toLocaleString()} > ${ozPopLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
       if (hsc > ozHscLim) warnings.push(`HSC ${hsc.toLocaleString()} > ${ozHscLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
       if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (CPHEEO 2024 Table 2.7 S.No. 18, p. 84)`);
+      if (strayIn.has(zId)) warnings.push(`${strayIn.get(zId)} junction(s) are joined to the rest of this zone only through another zone — with the boundary valves shut they get no water; move them to that zone or lay a feeder`);
       const builtZone = useTankMode && builtWaterLevel(zoneSources) !== null;
       if (lowPocket) warnings.push(builtZone ? `${lowPocket} junction(s) may get more than ${maxRes} m from the existing tank — check a PRV`
         : `${lowPocket} low-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then a PRV`);

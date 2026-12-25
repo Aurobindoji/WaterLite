@@ -941,7 +941,8 @@
     const rlBalconyM = r2(stagingM + Hcone);
     const rlRoofM = r2(stagingM + Hcone + Hcyl);
     // Flights that land exactly on the balcony and on the roof, and what each landing beam rests on
-    const stair = Bars.stairLayout({ D_in, D0, balcW, balcThickMm, tWallTop, tWallBot, tConeTop, tConeBot, coneAngleDeg, botRingW, botRingD, topRingW, stagingM, nCols, rlBalconyM, rlRoofM, stairWidthMm });
+    const stairShape = { D_in, D0, balcW, balcThickMm, tWallTop, tWallBot, tConeTop, tConeBot, coneAngleDeg, botRingW, botRingD, topRingW, stagingM, nCols, rlBalconyM, rlRoofM, stairWidthMm };
+    let stair = Bars.stairLayout(stairShape);
     const nFlightsToBalc = stair.nToBalcony, nFlightsBalcToRoof = stair.nToRoof, nFlights = stair.flights.length;
     const riserMm = stair.flights[0].riserMm;
     const treadMm = 262;
@@ -965,6 +966,12 @@
     const MuStairFoot_kNm = r2(1.5 * stairFootQ_kPa * stairFootingSizeM * stairFootCantM * stairFootCantM / 2);
     const dStairFootReqMm = Math.sqrt((MuStairFoot_kNm * 1e6) / (Ru_lim_Found * stairColDiaMm));
     const stairFootThickMm = Math.max(400, ceilTo(dStairFootReqMm + 80, 50));
+    // The footings stand clear of the raft (100 mm between them): on soft ground or under a high tank the raft reaches out so
+    // far that the staircase has to go further out than the edge of the balcony. Its heights and loads stay the same.
+    const footSide = Math.max(0, (D0 / 2) * Math.sin(Math.PI / nCols) - stairFootingSizeM / 2);
+    const minAxisM = stairFootingSizeM / 2 + Math.sqrt(Math.max(0, Math.pow(raftOuterD / 2 + 0.10, 2) - footSide * footSide));
+    if (minAxisM > stair.axisM) stair = Bars.stairLayout(Object.assign({ minAxisM: ceilTo(minAxisM, 0.01) }, stairShape));
+    const stairOutM = stair.outM;
 
     // =======================================================================
     // SECTION 8.0 — AUTO PIPE SIZING, EXACT CONCRETE BOQ & TRUE BAR-BY-BAR BBS
@@ -986,7 +993,7 @@
     const c_raft = r2(raftAreaM2 * tRaftAvgM);
     const c_foundRing = r2(Math.PI * D0 * (foundRingW / 1000) * ((foundRingD - raftThickMm * 0.5) / 1000));
     const c_pcc = r2((raftAreaM2 + 2 * stairFootingSizeM * stairFootingSizeM) * 0.10);
-    const c_stairFlights = r2(nFlights * (stairSpanM * (stairWidthMm / 1000) * (waistMm / 1000) * 1.45 + 1.15 * 1.15 * (waistMm / 1000)));
+    const c_stairFlights = r2(nFlights * (stairSpanM * (stairWidthMm / 1000) * (waistMm / 1000) * 1.45 + 1.15 * 1.15 * (waistMm / 1000)) + stairOutM * (stairWidthMm / 1000) * (waistMm / 1000));
     const c_stairBeamsColsFoot = r2(
       2 * (Math.PI * 0.15 * 0.15) * (rlRoofM + foundingFromMadeUpM)
       + Object.values(stair.beams).reduce((sum, b) => sum + b.nos * b.lenM, 0) * 0.25 * 0.30
@@ -1103,7 +1110,7 @@
         ringBeam: { ratioFound: r3(ratioFound), M_sag_kNm: M_fbSag_kNm, M_hog_kNm: M_fbHog_kNm, V_kN: V_fb_kN, botBars: fbBotPick, topBars: fbTopPick, stirrups: foundStirrups }
       },
       staircase: {
-        nFlights, nFlightsToBalc, nFlightsBalcToRoof, flights: stair.flights, beams: stair.beams, axisM: stair.axisM, riserMm, treadMm, stairSpanM,
+        nFlights, nFlightsToBalc, nFlightsBalcToRoof, flights: stair.flights, beams: stair.beams, axisM: stair.axisM, stairOutM, riserMm, treadMm, stairSpanM,
         MuFlight_kNm, astFlight, flightBars: flightBarPick,
         stairColLoad_kN, stairFootingSizeM, stairFootQ_kPa, MuStairFoot_kNm, stairFootThickMm
       },
@@ -1463,7 +1470,7 @@
       <div class="sec">7.0 STAIR CASE (${inp.foundGrade}) &amp; HYDRAULIC PIPING</div>
       ${ln('Staircase Layout', `Width = ${g.stairWidthMm} mm &nbsp;;&nbsp; RL Balcony = ${f2(g.rlBalconyM)} m, RL Roof = ${f2(g.rlRoofM)} m &nbsp;;&nbsp; ${sc.nFlights} Flights (${sc.nFlightsToBalc} + ${sc.nFlightsBalcToRoof}), Risers ${[...new Set(sc.flights.map((x) => `${x.risers} × ${x.riserMm} mm`))].join(' / ')}, Tread ${sc.treadMm} mm`)}
       ${ln('7.1 Flights &amp; Landings (Waist ' + g.waistMm + ' mm)', `Span = ${f2(sc.stairSpanM)} m &nbsp;;&nbsp; M<sub>u</sub> = ${f2(sc.MuFlight_kNm)} kNm &nbsp;;&nbsp; A<sub>st</sub> = ${f2(sc.astFlight)} cm² &nbsp;→&nbsp; <b>${sc.flightBars.nos}-Ø${sc.flightBars.dia}</b> main + Ø8@200 dist, <b>OK.</b>`)}
-      ${ln('7.2 Columns &amp; Isolated Footing', `2 Nos Ø${g.stairColDiaMm} mm (Load = ${f1(sc.stairColLoad_kN)} kN, 8-Ø12 + Ø8@100/190) &nbsp;;&nbsp; Footing <b>${f2(sc.stairFootingSizeM)}×${f2(sc.stairFootingSizeM)} m</b> (t=${sc.stairFootThickMm}→150 mm, q=${f1(sc.stairFootQ_kPa)} kPa), Ø10@150 B/W.`)}
+      ${ln('7.2 Columns &amp; Isolated Footing', `2 Nos Ø${g.stairColDiaMm} mm (Load = ${f1(sc.stairColLoad_kN)} kN, 8-Ø12 + Ø8@100/190) &nbsp;;&nbsp; Footing <b>${f2(sc.stairFootingSizeM)}×${f2(sc.stairFootingSizeM)} m</b> (t=${sc.stairFootThickMm}→150 mm, q=${f1(sc.stairFootQ_kPa)} kPa), Ø10@150 B/W.${sc.stairOutM > 0 ? ` Staircase set <b>${f2(sc.stairOutM)} m</b> out from the balcony so that its footings stand clear of the raft; the landing reaches across.` : ''}`)}
       ${ln('7.3 Auto-Sized Pipes (' + des.pipes.pipeClass + ')', `Inlet <b>Ø${des.pipes.inletMm} mm</b> &nbsp;;&nbsp; Outlet <b>Ø${des.pipes.outletMm} mm</b> &nbsp;;&nbsp; Overflow <b>Ø${des.pipes.overflowMm} mm</b> &nbsp;;&nbsp; Scour <b>Ø${des.pipes.scourMm} mm</b>`)}
 
       <div class="sec">8.0 QUANTITY SCHEDULE &amp; BAR BENDING SCHEDULE (BBS)</div>

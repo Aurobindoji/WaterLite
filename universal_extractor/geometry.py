@@ -3,11 +3,47 @@ Universal Geometric Primitives & CAD-to-PDF Decoders (Encodings A, B, C, D + Arr
 Zero drawing/city/layer hardcoding — pure computational geometry.
 """
 import math
+from collections import namedtuple
+from functools import lru_cache
+
 import numpy as np
+
+XY = namedtuple("XY", "x y")
+
+
+class PagePaths:
+    """
+    The vector paths of a page as page.get_drawings(extended=True) gives them, made one at a time while they are looked
+    through: a town plan has some 400,000 paths, which take more than a gigabyte when all of them stand ready at once.
+    """
+
+    def __init__(self, page):
+        self._raw = page.get_cdrawings(extended=True)
+
+    def __len__(self):
+        return len(self._raw)
+
+    def __iter__(self):
+        import pymupdf
+        for raw in self._raw:
+            d = dict(raw)
+            for key in ("rect", "scissor"):
+                if d.get(key) is not None:
+                    d[key] = pymupdf.Rect(d[key])
+            if d.get("items"):
+                d["items"] = [("re", pymupdf.Rect(it[1]).normalize(), *it[2:]) if it[0] == "re"
+                              else ("qu", pymupdf.Quad(it[1])) if it[0] == "qu"
+                              else (it[0], *[XY(*p) for p in it[1:]]) for it in d["items"]]
+            yield d
 
 
 def rgb_hex(c):
     """Normalize PyMuPDF color tuple/float/None to lowercase '#rrggbb' or 'none'."""
+    return _rgb_hex(tuple(c) if isinstance(c, list) else c)
+
+
+@lru_cache(maxsize=4096)
+def _rgb_hex(c):
     if not c:
         return "none"
     if isinstance(c, (int, float)):

@@ -195,6 +195,20 @@
     ];
   }
 
+  function defaultIntzeInputs() {
+    return {
+      seismicZone: 'III',
+      sbcKpa: 120,
+      soilType: 'II',
+      windSpeedMs: 47,
+      foundingDepthM: 2.7,
+      tankGrade: 'M30',
+      foundGrade: 'M25',
+      steelGrade: 'Fe500',
+      tankSbcOverrides: ''
+    };
+  }
+
   // Water pipe rates are not listed here: the schedule (supply and laying apart) is in dpr_water.js. A pipeRates list of the
   // user's own (size -> supply + laying, per metre) goes before it.
   function defaultSor() {
@@ -272,18 +286,7 @@
     population: defaultPopulation(),
     waterCriteria: defaultWaterCriteria(),
     sewerCriteria: defaultSewerCriteria(),
-    intze: {
-      seismicZone: 'III',
-      sbcKpa: 120,
-      soilType: 'II',
-      windSpeedMs: 47,
-      foundingDepthM: 2.7,
-      tankGrade: 'M30',
-      foundGrade: 'M25',
-      steelGrade: 'Fe500',
-      tankSbcOverrides: '',
-      designedTanks: {} // tankId -> IntzeDesignResult
-    },
+    intze: Object.assign(defaultIntzeInputs(), { designedTanks: {} }), // tankId -> IntzeDesignResult
     sor: Object.assign(defaultSor(), savedSor()),
     customSorLoaded: Boolean(savedSor()),
     materials: loadMaterialLibrary(),
@@ -343,13 +346,23 @@
     while (futureMeta.length > store.future.length) futureMeta.pop();
   }
 
+  // Which loads stand on the junctions. Goes back and forth with the network, or the next design would take the loads of
+  // before an Undo for the ones of the chosen stage.
+  const loadMark = () => ({ key: store.population._lastAppliedKey || '', stage: store.population.loadStage || '' });
+  const withLoads = (zoningJson) => ({ zoning: zoningJson != null ? zoningJson : null, loads: loadMark() });
+  function putBack(snap) {
+    try { store.zoning = snap.zoning ? JSON.parse(snap.zoning) : null; } catch (_) { store.zoning = null; }
+    store.population._lastAppliedKey = snap.loads.key;
+    store.population.loadStage = snap.loads.stage;
+  }
+
   function pushRawSnapshot(netJson, zoningJson, meta) {
     if (!netJson) return;
     try {
       const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
       syncParallelUndoStacks();
       store.history.push(netJson);
-      zoningHistory.push(zoningJson != null ? zoningJson : null);
+      zoningHistory.push(withLoads(zoningJson));
       historyMeta.push(meta ? Object.assign({}, meta) : null);
       while (store.history.length > maxHist) store.history.shift();
       while (zoningHistory.length > store.history.length) zoningHistory.shift();
@@ -440,16 +453,13 @@
     const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
     const poppedMeta = historyMeta.length === store.history.length ? historyMeta.pop() : null;
     store.future.push(JSON.stringify(store.network));
-    zoningFuture.push(store.zoning ? JSON.stringify(store.zoning) : null);
+    zoningFuture.push(withLoads(store.zoning ? JSON.stringify(store.zoning) : null));
     futureMeta.push(poppedMeta || null);
     while (store.future.length > maxHist) store.future.shift();
     while (zoningFuture.length > store.future.length) zoningFuture.shift();
     while (futureMeta.length > store.future.length) futureMeta.shift();
     store.network = JSON.parse(store.history.pop());
-    if (zoningHistory.length > store.history.length) {
-      const zSnap = zoningHistory.pop();
-      try { store.zoning = zSnap ? JSON.parse(zSnap) : null; } catch (_) { store.zoning = null; }
-    }
+    if (zoningHistory.length > store.history.length) putBack(zoningHistory.pop());
     store.results = null;
     clearSelection();
     bus.emit('network:changed', { reason: 'undo' });
@@ -462,16 +472,13 @@
     const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
     const poppedMeta = futureMeta.length === store.future.length ? futureMeta.pop() : null;
     store.history.push(JSON.stringify(store.network));
-    zoningHistory.push(store.zoning ? JSON.stringify(store.zoning) : null);
+    zoningHistory.push(withLoads(store.zoning ? JSON.stringify(store.zoning) : null));
     historyMeta.push(poppedMeta || null);
     while (store.history.length > maxHist) store.history.shift();
     while (zoningHistory.length > store.history.length) zoningHistory.shift();
     while (historyMeta.length > store.history.length) historyMeta.shift();
     store.network = JSON.parse(store.future.pop());
-    if (zoningFuture.length > store.future.length) {
-      const zSnap = zoningFuture.pop();
-      try { store.zoning = zSnap ? JSON.parse(zSnap) : null; } catch (_) { store.zoning = null; }
-    }
+    if (zoningFuture.length > store.future.length) putBack(zoningFuture.pop());
     store.results = null;
     clearSelection();
     bus.emit('network:changed', { reason: 'redo' });
@@ -567,7 +574,7 @@
   function simulationStamp(networkStamp) {
     const s = store.sim;
     return fingerprint([networkStamp, s.mode, s.mode === 'ssa' ? [s.ssaLoad, s.ssaFactor] : s.epsHours, s.stage, s.pattern, s.extraLoads, s.fireNodes,
-      store.waterCriteria.ohtFillHours, store.population.loadStage || '']);
+      store.waterCriteria.ohtFillHours, store.waterCriteria.peakFactor, store.population.loadStage || '']);
   }
 
   /** Keep a simulation together with the network and the settings it was run for. */
@@ -594,7 +601,33 @@
   // --- Unsaved-work tracking: fingerprint of everything the user can edit in a project ---
   let cleanMark = null;
   function workFingerprint() {
-    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria]);
+    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria, store.sim.pattern, intzeInputs()]);
+  }
+  const intzeInputs = () => Object.assign({}, store.intze, { designedTanks: undefined });
+
+  /** The design limits, the draw-off pattern and the inputs of the tank design as the app gives them: for the next project. */
+  function resetCriteria() {
+    Object.assign(store.waterCriteria, defaultWaterCriteria());
+    Object.assign(store.sewerCriteria, defaultSewerCriteria());
+    Object.assign(store.intze, defaultIntzeInputs());
+    store.sim.pattern = defaultDrawOffPattern();
+  }
+
+  // Everything that makes up the project except its network
+  function projectInputs() {
+    return {
+      module: store.module,
+      projectName: store.projectName,
+      population: populationInputs(),
+      waterCriteria: store.waterCriteria,
+      sewerCriteria: store.sewerCriteria,
+      pattern: store.sim.pattern,
+      intze: intzeInputs(),
+      zoning: store.zoning || null,
+      sewerSelectedOpt: store.sewerSelectedOpt || null,
+      // Without the results of every pipe, which are solved again on opening; the cost estimate needs the rest
+      design: store.design ? Object.assign({}, store.design, { results: null, linkChecks: null }) : null
+    };
   }
   function markWorkClean() { cleanMark = workFingerprint(); }
   function hasUnsavedWork() { return cleanMark !== null && workFingerprint() !== cleanMark; }
@@ -606,19 +639,7 @@
       : rawName;
     store.projectName = projName;
     const all = listSavedProjects();
-    all[projName] = {
-      savedAt: new Date().toISOString(),
-      module: store.module,
-      projectName: projName,
-      network: store.network,
-      population: populationInputs(),
-      waterCriteria: store.waterCriteria,
-      sewerCriteria: store.sewerCriteria,
-      zoning: store.zoning || null,
-      sewerSelectedOpt: store.sewerSelectedOpt || null,
-      // Without the results of every pipe, which are solved again on opening; the cost estimate needs the rest
-      design: store.design ? Object.assign({}, store.design, { results: null, linkChecks: null }) : null
-    };
+    all[projName] = Object.assign({ savedAt: new Date().toISOString(), network: store.network }, projectInputs());
     let res = safeStorageSet(STORAGE_KEYS.projects, all);
     store.lastSaveSkippedZoning = false;
     if (!res.ok && (all[projName].zoning || all[projName].design)) {
@@ -640,6 +661,11 @@
     const all = listSavedProjects();
     const rec = Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null;
     if (!rec || !rec.network) return false;
+    openRecord(rec, name);
+    return true;
+  }
+
+  function openRecord(rec, name) {
     store.projectName = rec.projectName || name;
     store.module = rec.module || store.module;
     store.network = ensureNetworkArrays(JSON.parse(JSON.stringify(rec.network)));
@@ -647,8 +673,11 @@
     const copy = (v) => JSON.parse(JSON.stringify(v));
     resetPopulation('sample');
     if (rec.population) Object.assign(store.population, copy(rec.population));
-    Object.assign(store.waterCriteria, defaultWaterCriteria(), rec.waterCriteria ? copy(rec.waterCriteria) : {});
-    Object.assign(store.sewerCriteria, defaultSewerCriteria(), rec.sewerCriteria ? copy(rec.sewerCriteria) : {});
+    resetCriteria();
+    if (rec.waterCriteria) Object.assign(store.waterCriteria, copy(rec.waterCriteria));
+    if (rec.sewerCriteria) Object.assign(store.sewerCriteria, copy(rec.sewerCriteria));
+    if (rec.intze) Object.assign(store.intze, copy(rec.intze));
+    if (Array.isArray(rec.pattern) && rec.pattern.length === 24) store.sim.pattern = copy(rec.pattern);
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
     clearProjectWork();
     if (rec.zoning) {
@@ -659,6 +688,66 @@
     // The ticks of this project, not those of the one that was open before
     Object.assign(store.stepDone, { network: store.network.nodes.length > 0, population: Boolean(store.population.loadStage), zoning: Boolean(store.zoning), design: Boolean(store.design) });
     bus.emit('project:loaded', rec);
+  }
+
+  // --- The whole project in one JSON file ---
+  // The network stands at the top, as in the files written up to 3.9.7, so those open here and new ones open there.
+  const PROJECT_KEY = 'waterliteProject';
+  function projectFile() {
+    return Object.assign({}, store.network, { [PROJECT_KEY]: projectInputs() });
+  }
+
+  const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+  // The values of `given` that fit `model`: same names, same kinds. A file comes from outside and may hold anything.
+  function fitting(model, given) {
+    const out = {};
+    if (!isObj(given)) return out;
+    Object.keys(model).forEach((k) => {
+      const m = model[k], v = given[k];
+      if (typeof m === 'number') { if (v !== null && v !== '' && typeof v !== 'object' && Number.isFinite(Number(v))) out[k] = Number(v); }
+      else if (Array.isArray(m)) {
+        if (!Array.isArray(v)) return;
+        const row = m[0], blank = {};
+        Object.keys(row).forEach((c) => { blank[c] = typeof row[c] === 'number' ? 0 : ''; });
+        out[k] = v.filter(isObj).map((x) => Object.assign({}, blank, fitting(row, x)));
+      } else if (m !== null && typeof v === typeof m) out[k] = v;
+    });
+    return out;
+  }
+
+  // Zoning and design are shown in many tables. Text of a file is kept from being read as HTML there; names of the network stay.
+  function plainText(value, names) {
+    if (typeof value === 'string') return names.has(value) ? value : value.replace(/[<>"]/g, (c) => ({ '<': '‹', '>': '›', '"': '”' })[c]);
+    if (Array.isArray(value)) return value.map((v) => plainText(v, names));
+    if (!isObj(value)) return value;
+    const out = {};
+    Object.keys(value).forEach((k) => { if (k !== '__proto__') out[k] = plainText(value[k], names); });
+    return out;
+  }
+
+  /** Open the project of a JSON file. False when the file holds a network only. */
+  function openProjectFile(file, name) {
+    const given = file && file[PROJECT_KEY];
+    if (!isObj(given)) return false;
+    const network = Object.assign({}, file);
+    delete network[PROJECT_KEY];
+    const names = new Set(network.nodes.concat(network.links || []).map((x) => x.id));
+    const p = plainText(given, names);
+    const zoning = isObj(p.zoning) && ['zones', 'subzones', 'options'].some((k) => Array.isArray(p.zoning[k])) ? p.zoning : null;
+    openRecord({
+      projectName: String(p.projectName || name),
+      module: p.module === 'sewer' ? 'sewer' : 'water',
+      network,
+      population: Object.assign({ wards: [], census: [] }, fitting(Object.assign(defaultPopulation(), { lastForecast: null }), p.population)),
+      waterCriteria: fitting(defaultWaterCriteria(), p.waterCriteria),
+      sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
+      intze: fitting(defaultIntzeInputs(), p.intze),
+      pattern: Array.isArray(p.pattern) && p.pattern.every((v) => Number.isFinite(v) && v >= 0) ? p.pattern : null,
+      zoning,
+      sewerSelectedOpt: typeof p.sewerSelectedOpt === 'string' ? p.sewerSelectedOpt : null,
+      design: isObj(p.design) && Array.isArray(p.design.stages) ? p.design : null
+    }, name);
     return true;
   }
 
@@ -732,6 +821,9 @@
     markWorkClean,
     hasUnsavedWork,
     clearProjectWork,
+    resetCriteria,
+    projectFile,
+    openProjectFile,
     setDesign,
     setSimulation,
     staleResults,

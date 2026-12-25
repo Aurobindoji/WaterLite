@@ -63,6 +63,61 @@
     }
   }
 
+  function askWorker(w, action, payload) {
+    return new Promise((resolve, reject) => {
+      const id = ++workerMsgId;
+      workerPending.set(id, { resolve, reject });
+      try { w.postMessage({ id, action, payload }); } catch (err) { workerPending.delete(id); reject(err); }
+    });
+  }
+
+  // What is under way in the worker is given up; the next question starts a new one
+  function stopWorker() {
+    if (computeWorker) computeWorker.terminate();
+    computeWorker = null;
+    const waiting = Array.from(workerPending.values());
+    workerPending.clear();
+    waiting.forEach((entry) => entry.reject(new Error('CANCELLED')));
+  }
+
+  const ENGINES = {
+    design_water: (net, args) => root.WL.WaterDesign.runWaterDesign(net, ...args),
+    design_sewer: (net, args) => root.WL.SewerDesign.runSewerDesign(net, ...args),
+    simulate_water: (net, args) => root.WL.WaterSim.runSimulation(net, ...args)
+  };
+
+  /**
+   * Run a design or a simulation for the network on the screen. A large one is worked on by the worker, with a cancel button,
+   * so that the window stays alive; the changes a design made are then written into the network here.
+   */
+  async function runEngine(action, ...args) {
+    const st = S(), net = st.network, w = net.nodes.length > LARGE_NET_THRESHOLD ? getComputeWorker() : null;
+    if (!w) return ENGINES[action](net, args);
+    root.WL.UI.offerBusyCancel(stopWorker);
+    const sent = { name: net.name, formula: net.formula, settings: net.settings, gridMeters: net.gridMeters, nodes: net.nodes, links: net.links, risingMains: net.risingMains, tubewells: net.tubewells, barriers: net.barriers, crossings: net.crossings };
+    let back;
+    try {
+      back = await askWorker(w, action, { network: sent, args });
+    } catch (err) {
+      if (err && err.message === 'WORKER_UNAVAILABLE') return ENGINES[action](net, args);
+      throw err;
+    }
+    if (back.network && st.network === net) {
+      ['nodes', 'links'].forEach((kind) => {
+        const here = new Map(net[kind].map((x) => [x.id, x]));
+        net[kind] = back.network[kind].map((x) => {
+          const old = here.get(x.id);
+          if (!old) return x;
+          Object.keys(old).forEach((k) => { if (!(k in x)) delete old[k]; });
+          return Object.assign(old, x);
+        });
+      });
+      net.settings = back.network.settings;
+      if (back.network.risingMains) net.risingMains = back.network.risingMains; // a surge check may have changed their class
+    }
+    return back.value;
+  }
+
   function buildWorkerNetworkPayload(net) {
     // Strip heavy rendering-only arrays (vertices/roads/wards/spots) for fast structured-clone transfer
     const nodes = (net.nodes || []).map((n) => ({
@@ -76,7 +131,7 @@
       pressureClass: l.pressureClass, innerDia: l.innerDia, innerDiaOf: l.innerDiaOf,
       manningN: l.manningN, material: l.material, status: l.status,
       designFlow: l.designFlow, designHead: l.designHead, shutoffHead: l.shutoffHead, efficiency: l.efficiency,
-      valveType: l.valveType, setting: l.setting, slope: l.slope
+      valveType: l.valveType, setting: l.setting, slope: l.slope, dropM: l.dropM, minorLoss: l.minorLoss
     }));
     return { formula: net.formula, settings: net.settings, nodes, links };
   }
@@ -85,16 +140,7 @@
     const action = moduleName === 'sewer' ? 'solve_sewer' : 'solve_water';
     const w = getComputeWorker();
     if (w) {
-      return new Promise((resolve, reject) => {
-        const id = ++workerMsgId;
-        workerPending.set(id, { resolve, reject });
-        try {
-          w.postMessage({ id, action, payload: { network: buildWorkerNetworkPayload(net), opts: {} } });
-        } catch (err) {
-          workerPending.delete(id);
-          reject(err);
-        }
-      }).catch((err) => {
+      return askWorker(w, action, { network: buildWorkerNetworkPayload(net), opts: {} }).catch((err) => {
         if (err && err.message === 'WORKER_UNAVAILABLE') {
           return new Promise((res) => setTimeout(() => {
             res(moduleName === 'sewer'
@@ -311,14 +357,36 @@
     if (tip) tip.classList.add('hidden');
   }
 
+  /**
+   * A network out of a file becomes the project. The limits of the project that was open do not go over to it; what was
+   * entered before the first drawing was read does.
+   */
+  function takeNetwork(net, name) {
+    const st = S(), hadNetwork = Boolean(st.network && (st.network.nodes || []).length);
+    st.network = root.WL.State.ensureNetworkArrays(net);
+    if (name) st.projectName = name;
+    const sampleGone = root.WL.State.dropSamplePopulation();
+    if (hadNetwork) root.WL.State.resetCriteria();
+    resetProjectAnalysisState(st);
+    st.stepDone.network = true;
+    // The people of the last project stay (a corrected drawing is often read again), but not unsaid
+    const kept = hadNetwork && !sampleGone && (st.population.wards.length || st.population.census.length || Number(st.population.directUltPop) > 0);
+    const mine = st.network;
+    if (kept) setTimeout(() => {
+      if (S().network === mine) root.WL.UI.toast(st.lang === 'hi'
+        ? '⚠ Tab ③ की आबादी अब भी पिछले प्रोजेक्ट की है। यह दूसरा शहर है तो उसे बदलें।'
+        : '⚠ The population in Tab ③ is still that of the last project. Change it if this is another town.', 7000);
+    }, 4000);
+  }
+
   /** Save and tell the truth about it. Returns true only when the project really was stored. */
   function saveProjectWithToast(name) {
     const isHi = S().lang === 'hi';
     const nm = root.WL.State.saveCurrentProject(name);
     if (S().lastSaveOk === false) {
       root.WL.UI.toast(isHi
-        ? '⚠ सेव नहीं हुआ — ऐप का स्टोरेज भर गया है। Tab ① (प्रोजेक्ट) के "⬇ JSON" से नेटवर्क फ़ाइल में सहेजें।'
-        : '⚠ NOT saved — app storage is full. Use "⬇ JSON" in Tab ① (Project) to keep the network in a file.', 7000);
+        ? '⚠ सेव नहीं हुआ — ऐप का स्टोरेज भर गया है। Tab ① (प्रोजेक्ट) के "⬇ JSON" से पूरा प्रोजेक्ट फ़ाइल में सहेजें।'
+        : '⚠ NOT saved — app storage is full. Use "⬇ JSON" in Tab ① (Project) to keep the whole project in a file.', 7000);
       return false;
     }
     if (S().lastSaveSkippedZoning) {
@@ -377,6 +445,7 @@
     st.network = root.WL.State.ensureNetworkArrays(root.WL.Samples.getSample(sampleKey));
     st.projectName = st.network.name;
     root.WL.State.resetPopulation('sample');
+    root.WL.State.resetCriteria();
     resetProjectAnalysisState(st);
     updateHeader();
     renderStepTabs();
@@ -390,6 +459,7 @@
     st.network = root.WL.State.ensureNetworkArrays({ name: 'new_project', formula: st.module === 'sewer' ? 'MANNING' : 'HW', gridMeters: 50, nodes: [], links: [] });
     st.projectName = 'new_project';
     root.WL.State.resetPopulation('blank');
+    root.WL.State.resetCriteria();
     resetProjectAnalysisState(st);
     setViewMode('layout');
     updateHeader();
@@ -433,10 +503,14 @@
   }
 
   function rerunDesignFromEdits() {
+    return root.WL.UI.withBusy(S().lang === 'hi' ? 'आपके बदलावों के साथ डिज़ाइन चल रहा है…' : 'Running the design with your edits…', rerunDesign);
+  }
+
+  async function rerunDesign() {
     const st = S(), loadStage = root.WL.Population.loadedStage(st.population);
     const res = st.module === 'sewer'
-      ? root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast, { loadStage, zoneOption: root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt) })
-      : root.WL.WaterDesign.runWaterDesign(st.network, st.waterCriteria, st.population.lastForecast, { loadStage });
+      ? await runEngine('design_sewer', st.sewerCriteria, st.population.lastForecast, { loadStage, zoneOption: root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt) })
+      : await runEngine('design_water', st.waterCriteria, st.population.lastForecast, { loadStage });
     if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
     if (st.module === 'sewer') {
       root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
@@ -536,7 +610,7 @@
   const ctxApi = {
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
     quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
-    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, sewerCost, rerunDesignFromEdits, refreshResultState,
+    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, sewerCost, runEngine, rerunDesignFromEdits, refreshResultState,
     performUndo, performRedo,
     openDrawer: (t) => root.WL.Drawer.open(t)
   };
@@ -627,11 +701,8 @@
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
         guardUnsaved(() => {
           S().module = 'water';
-          S().network = root.WL.State.ensureNetworkArrays(res.network);
-          S().projectName = f.name.replace(/\.inp$/i, '');
-          root.WL.State.dropSamplePopulation();
-          resetProjectAnalysisState(S());
-          S().stepDone.network = true;
+          takeNetwork(res.network, f.name.replace(/\.inp$/i, ''));
+          if (res.pattern) S().sim.pattern = res.pattern.slice();
           updateHeader();
           renderStepTabs();
           fullRefresh(true);
@@ -726,11 +797,9 @@
           return;
         }
         guardUnsaved(() => {
-          S().network = root.WL.State.ensureNetworkArrays(net);
-          S().projectName = String(net.name || f.name.replace(/\.json$/i, ''));
-          root.WL.State.dropSamplePopulation();
-          resetProjectAnalysisState(S());
-          S().stepDone.network = true;
+          const name = String(net.name || f.name.replace(/\.json$/i, ''));
+          if (root.WL.State.openProjectFile(net, name)) solveSeq++; // a solve of the last project may still be under way
+          else takeNetwork(net, name);
           updateHeader();
           renderStepTabs();
           fullRefresh(true);
@@ -863,11 +932,7 @@
       loadExternalNetwork: (extNet) => {
         if (!extNet) return;
         const st = S();
-        st.network = root.WL.State.ensureNetworkArrays(extNet);
-        st.projectName = extNet.name || st.projectName;
-        root.WL.State.dropSamplePopulation();
-        resetProjectAnalysisState(st);
-        st.stepDone.network = true;
+        takeNetwork(extNet, extNet.name);
         setViewMode('layout');
         updateHeader();
         renderStepTabs();

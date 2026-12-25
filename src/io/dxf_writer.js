@@ -294,6 +294,8 @@
     const midOf = (v) => (v.length ? v.slice().sort((x, y) => x - y)[Math.floor(v.length / 2)] : 0);
     const textH = drawn.length ? Math.max(1.2, Math.min(2.4, 0.95 * midOf(drawn.map((d) => d.len)) / (CHAR_W * midOf(drawn.map((d) => d.rows[0].length))))) : 2.4;
     const placer = labelPlacer(textH * 12);
+    // The ring of a junction: 2.2 beside letters of 2.4, smaller along with them, or it takes the room of the labels
+    const ringR = Math.min(2.2, textH * 0.6);
 
     // Half way along a pipe, and its direction there
     const middleOf = (pts, len) => {
@@ -331,13 +333,13 @@
       if (ny < minOutY) minOutY = ny;
       const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
       if (n.type === 'junction') {
-        dxfCircle(out, 'WL_NODES', nx, ny, 2.2, 3);
-        placer.add({ x: nx, y: ny, w: 4.4, h: 4.4, rot: 0 }, RING, `ring ${n.id}`);
+        dxfCircle(out, 'WL_NODES', nx, ny, ringR, 3);
+        placer.add({ x: nx, y: ny, w: 2 * ringR, h: 2 * ringR, rot: 0 }, RING, `ring ${n.id}`);
         const info = isSewer
           ? [n.label, `GL:${fmt(n.elevation, 2)}`, `IL:${fmt(n.il ?? (n.elevation - 1.2), 2)}`]
           : [n.label, `GL:${fmt(n.elevation, 1)}`].concat(nr && nr.pressure != null ? [`P:${fmt(nr.pressure, 1)}m`] : []);
         const rows = info.map(asciiOnly);
-        jobs.push({ rank: 3, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: besidePoint(nx, ny, 2.2, rows), from: pOut, ring: 2.2 });
+        jobs.push({ rank: 3, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: besidePoint(nx, ny, ringR, rows), from: pOut, ring: ringR });
       } else {
         dxfCircle(out, 'WL_SOURCES', nx, ny, 5.5, 5);
         dxfCircle(out, 'WL_SOURCES', nx, ny, 3.2, 5);
@@ -441,9 +443,10 @@
     let textNo = 0;
     jobs.sort((a, b) => a.rank - b.rank).forEach((j) => {
       const n = j.rows.length, places = [];
-      (j.rank >= 2 ? [1, 0.8, 0.65] : [1]).forEach((f, k) => {
+      // Smaller letters at the thing itself come before a leader line: on a crowded plan leaders cross more than they explain
+      (j.rank >= 2 ? [1, 0.75, 0.55, 0.42] : [1]).forEach((f, k) => {
         const h = j.h * f;
-        j.at(h).forEach((pl) => { pl.textH = h; pl.extra = (pl.extra || 0) + k * 1.5; places.push(pl); });
+        j.at(h).forEach((pl) => { pl.textH = h; pl.extra = (pl.extra || 0) + k + (pl.leader && j.rank >= 2 ? 6 : 0); places.push(pl); });
       });
       const boxesOf = (pl) => {
         const h = pl.textH;

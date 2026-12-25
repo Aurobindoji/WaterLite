@@ -270,7 +270,9 @@
         if (ilA > ilB) {
           upId = a.id;
           downId = b.id;
-          slope = (ilA - ilB) / L;
+          // A sewer that ends above the invert of its lower manhole (drop manhole) has less slope than the two inverts say
+          const fall = Number(l.dropM) > 0 && Number(l.dropM) < ilA - ilB ? Number(l.dropM) : 0;
+          slope = (ilA - ilB - fall) / L;
         } else {
           // If node B has higher IL, gravity flows B -> A unless CAD explicitly forces direction with adverse slope
           upId = b.id;

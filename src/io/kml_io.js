@@ -322,32 +322,66 @@
     return `#${hex(r)}${hex(g)}${hex(b)}`;
   }
 
+  // The elements <tag ...>inner</tag> of a text, one after the other. Every character is read once: a pattern that looks for the
+  // end of each element anew needs minutes on a damaged file in which the ends are missing.
+  const OPEN_RE = new Map(), CLOSE_RE = new Map();
+  const tagRe = (cache, tag, make) => { if (!cache.has(tag)) cache.set(tag, make()); return cache.get(tag); };
+  function elements(text, tag, max = Infinity) {
+    const open = tagRe(OPEN_RE, tag, () => new RegExp(`<${tag}\\b([^<>]*)>`, 'gi')), close = tagRe(CLOSE_RE, tag, () => new RegExp(`</${tag}>`, 'gi'));
+    const out = [];
+    let pos = 0;
+    while (out.length < max) {
+      open.lastIndex = pos;
+      const a = open.exec(text);
+      if (!a) break;
+      close.lastIndex = open.lastIndex;
+      const b = close.exec(text);
+      if (!b) break;
+      out.push({ attrs: a[1], inner: text.slice(a.index + a[0].length, b.index) });
+      pos = b.index + b[0].length;
+    }
+    return out;
+  }
+  // Text inside the first <tag>, or null
+  const inside = (text, tag) => { const e = elements(text, tag, 1)[0]; return e ? e.inner : null; };
+  // The first <color> after a <PolyStyle> or <LineStyle>
+  function styleColor(body, tag) {
+    const at = body.search(tag === 'PolyStyle' ? /<PolyStyle\b[^<>]*>/i : /<LineStyle\b[^<>]*>/i);
+    return at < 0 ? undefined : (body.slice(at).match(/<color>([^<]+)<\/color>/i) || [])[1];
+  }
+
   function extractKmlStyleColors(xmlText) {
     const styleCol = new Map();
-    const styleRe = /<Style\b[^>]*id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/Style>/gi;
-    let m;
-    while ((m = styleRe.exec(xmlText)) !== null) {
-      const id = m[1], body = m[2];
-      const polyC = (body.match(/<PolyStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
-      const lineC = (body.match(/<LineStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
-      const vivid = kmlAbgrToVividHex(polyC) || kmlAbgrToVividHex(lineC);
+    const idOf = (attrs) => (attrs.match(/id=["']([^"']+)["']/i) || [])[1];
+    elements(xmlText, 'Style').forEach(({ attrs, inner }) => {
+      const id = idOf(attrs), vivid = id && (kmlAbgrToVividHex(styleColor(inner, 'PolyStyle')) || kmlAbgrToVividHex(styleColor(inner, 'LineStyle')));
       if (vivid) styleCol.set(id, vivid);
-    }
-    const mapRe = /<StyleMap\b[^>]*id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/StyleMap>/gi;
-    while ((m = mapRe.exec(xmlText)) !== null) {
-      const id = m[1], body = m[2];
-      const normM = body.match(/<key>\s*normal\s*<\/key>[\s\S]*?<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i)
-        || body.match(/<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i);
-      if (normM && styleCol.has(normM[1])) styleCol.set(id, styleCol.get(normM[1]));
-    }
+    });
+    elements(xmlText, 'StyleMap').forEach(({ attrs, inner }) => {
+      const id = idOf(attrs), at = inner.search(/<key>\s*normal\s*<\/key>/i), url = /<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i;
+      const normM = (at >= 0 && inner.slice(at).match(url)) || inner.match(url);
+      if (id && normM && styleCol.has(normM[1])) styleCol.set(id, styleCol.get(normM[1]));
+    });
     return styleCol;
+  }
+
+  function withoutComments(text) {
+    const out = [];
+    let pos = 0;
+    for (;;) {
+      const a = text.indexOf('<!--', pos), b = a < 0 ? -1 : text.indexOf('-->', a + 4);
+      if (b < 0) break;
+      out.push(text.slice(pos, a));
+      pos = b + 3;
+    }
+    return out.length ? out.join('') + text.slice(pos) : text;
   }
 
   function parseKMLXml(xmlText, targetGeo, opts) {
     const o = opts || {};
-    const text = String(xmlText || '').replace(/<!--[\s\S]*?-->/g, '');
+    const text = withoutComments(String(xmlText || ''));
     const styleColors = extractKmlStyleColors(text);
-    const cleanTagText = (raw) => String(raw || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
+    const cleanTagText = (raw) => String(raw || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^<>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
     const fallbackDocName = String(o.fileName || '').replace(/\.(kml|kmz)$/i, '').trim() || 'KML Layers';
 
     // Walk <Document> / <Folder> container hierarchy so every Placemark keeps its exact Google Earth layer path!
@@ -355,18 +389,20 @@
     const stack = [];
     let folderSeq = 0;
     let pmSeq = 0;
-    const tokRe = /<(Document|Folder)\b[^>]*>|<\/(Document|Folder)>|<Placemark\b[^>]*>([\s\S]*?)<\/Placemark>/gi;
+    const MAX_DEPTH = 60; // folders inside folders; no real file comes near it
+    let deeper = 0, morePlacemarks = true;
+    const tokRe = /<(Document|Folder)\b[^<>]*>|<\/(Document|Folder)>|<Placemark\b[^<>]*>/gi, pmEndRe = /<\/Placemark>/gi;
     let m;
     while ((m = tokRe.exec(text)) !== null) {
       if (m[1]) {
+        if (stack.length >= MAX_DEPTH) { deeper++; continue; }
         const tag = m[1].toLowerCase();
         const afterPos = tokRe.lastIndex;
         // Peek ahead only up to the next nested container / Placemark to read this container's own <name>
         const rest = text.slice(afterPos, afterPos + 1200);
         const stopIdx = rest.search(/<(?:Folder|Document|Placemark)\b|<\/(?:Folder|Document)>/i);
         const headSlice = stopIdx >= 0 ? rest.slice(0, stopIdx) : rest;
-        const nmM = headSlice.match(/<name\b[^>]*>([\s\S]*?)<\/name>/i);
-        const cname = nmM ? cleanTagText(nmM[1]) : '';
+        const cname = cleanTagText(inside(headSlice, 'name'));
         stack.push({
           tag,
           name: cname || (tag === 'folder' ? `Folder ${++folderSeq}` : fallbackDocName)
@@ -374,6 +410,7 @@
         continue;
       }
       if (m[2]) {
+        if (deeper > 0) { deeper--; continue; }
         const closeTag = m[2].toLowerCase();
         for (let k = stack.length - 1; k >= 0; k--) {
           if (stack[k].tag === closeTag) { stack.splice(k, 1); break; }
@@ -382,15 +419,16 @@
       }
 
       // Matched <Placemark>...</Placemark>
-      const body = m[3] || '';
-      const nameM = body.match(/<name\b[^>]*>([\s\S]*?)<\/name>/i);
-      const name = nameM ? cleanTagText(nameM[1]) : '';
-      const descM = body.match(/<description\b[^>]*>([\s\S]*?)<\/description>/i);
-      const desc = descM ? cleanTagText(descM[1]) : '';
+      if (!morePlacemarks) continue;
+      pmEndRe.lastIndex = tokRe.lastIndex;
+      const pmEnd = pmEndRe.exec(text);
+      if (!pmEnd) { morePlacemarks = false; continue; } // cut off: nothing after it is a whole one either
+      const body = text.slice(tokRe.lastIndex, pmEnd.index);
+      tokRe.lastIndex = pmEndRe.lastIndex;
+      const name = cleanTagText(inside(body, 'name'));
+      const desc = cleanTagText(inside(body, 'description'));
       const stUrlM = body.match(/<styleUrl>\s*#?([^<\s]+)\s*<\/styleUrl>/i);
-      const inlinePolyC = (body.match(/<PolyStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
-      const inlineLineC = (body.match(/<LineStyle\b[^>]*>[\s\S]*?<color>([^<]+)<\/color>/i) || [])[1];
-      const styleHex = kmlAbgrToVividHex(inlinePolyC) || kmlAbgrToVividHex(inlineLineC) || (stUrlM ? styleColors.get(stUrlM[1]) : null) || null;
+      const styleHex = kmlAbgrToVividHex(styleColor(body, 'PolyStyle')) || kmlAbgrToVividHex(styleColor(body, 'LineStyle')) || (stUrlM ? styleColors.get(stUrlM[1]) : null) || null;
 
       const folderParts = stack.filter((s) => s.tag === 'folder').map((s) => s.name).filter(Boolean);
       const docPart = (stack.find((s) => s.tag === 'document') || {}).name || fallbackDocName;
@@ -401,32 +439,25 @@
 
       let foundAny = false;
       // 1. All Polygons (including inside MultiGeometry)
-      const polyRe = /<Polygon\b[^>]*>([\s\S]*?)<\/Polygon>/gi;
-      let gm;
-      while ((gm = polyRe.exec(body)) !== null) {
-        const outerM = gm[1].match(/<outerBoundaryIs\b[^>]*>([\s\S]*?)<\/outerBoundaryIs>/i);
-        const src = outerM ? outerM[1] : gm[1];
-        const cm = src.match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
-        if (!cm) continue;
-        const ptsLL = parseCoordStr(cm[1]);
+      for (const { inner } of elements(body, 'Polygon')) {
+        const outer = inside(inner, 'outerBoundaryIs');
+        const cm = inside(outer === null ? inner : outer, 'coordinates');
+        if (cm === null) continue;
+        const ptsLL = parseCoordStr(cm);
         if (ptsLL.length >= 3) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'polygon', ptsLL }); foundAny = true; }
       }
       // 2. All LineStrings (including inside MultiGeometry)
-      const lineRe = /<LineString\b[^>]*>([\s\S]*?)<\/LineString>/gi;
-      while ((gm = lineRe.exec(body)) !== null) {
-        const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
-        if (!cm) continue;
-        const ptsLL = parseCoordStr(cm[1]);
+      for (const { inner } of elements(body, 'LineString')) {
+        const cm = inside(inner, 'coordinates');
+        if (cm === null) continue;
+        const ptsLL = parseCoordStr(cm);
         if (ptsLL.length >= 2) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
       }
       // 3. All gx:Tracks (Google Earth GPS tracks)
-      const trkRe = /<gx:Track\b[^>]*>([\s\S]*?)<\/gx:Track>/gi;
-      while ((gm = trkRe.exec(body)) !== null) {
+      for (const { inner } of elements(body, 'gx:Track')) {
         const ptsLL = [];
-        const gcRe = /<gx:coord>([\s\S]*?)<\/gx:coord>/gi;
-        let cm;
-        while ((cm = gcRe.exec(gm[1])) !== null) {
-          const parts = cm[1].trim().split(/\s+/).map(Number);
+        for (const c of elements(inner, 'gx:coord')) {
+          const parts = c.inner.trim().split(/\s+/).map(Number);
           if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
             ptsLL.push({ lng: parts[0], lat: parts[1], z: Number.isFinite(parts[2]) ? parts[2] : 0 });
           }
@@ -434,18 +465,17 @@
         if (ptsLL.length >= 2) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
       }
       // 4. All Points (including inside MultiGeometry)
-      const ptRe = /<Point\b[^>]*>([\s\S]*?)<\/Point>/gi;
-      while ((gm = ptRe.exec(body)) !== null) {
-        const cm = gm[1].match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
-        if (!cm) continue;
-        const ptsLL = parseCoordStr(cm[1]);
+      for (const { inner } of elements(body, 'Point')) {
+        const cm = inside(inner, 'coordinates');
+        if (cm === null) continue;
+        const ptsLL = parseCoordStr(cm);
         if (ptsLL.length >= 1) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'point', ptsLL }); foundAny = true; }
       }
       // 5. Fallback for bare <LinearRing> or unclassified <coordinates>
       if (!foundAny) {
-        const cm = body.match(/<coordinates\b[^>]*>([\s\S]*?)<\/coordinates>/i);
-        if (cm) {
-          const ptsLL = parseCoordStr(cm[1]);
+        const cm = inside(body, 'coordinates');
+        if (cm !== null) {
+          const ptsLL = parseCoordStr(cm);
           if (ptsLL.length) {
             const gType = /<LinearRing\b/i.test(body) && ptsLL.length >= 3 ? 'polygon' : ptsLL.length >= 2 ? 'line' : 'point';
             placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: gType, ptsLL });

@@ -60,6 +60,8 @@
     if (!network || !solveRes || !solveRes.ok) return [];
     const maxP = num(opts && opts.maxPressureM, 28);
     const minP = num(opts && opts.minPressureM, 17);
+    // solveRes is the hour with the highest pressures (night). opts.peakRes: the peak hour, in which the least pressure has to hold
+    const peak = opts && opts.peakRes && opts.peakRes.ok ? opts.peakRes : solveRes;
     const bridges = Spatial.findGraphBridges(network.nodes, network.links);
     const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
     const adj = new Map(network.nodes.map((n) => [n.id, []]));
@@ -77,7 +79,7 @@
     bridges.forEach((linkId) => {
       const l = linkMap.get(linkId);
       if (!l || l.type !== 'pipe') return;
-      const lr = solveRes.linkResults[l.id];
+      const lr = peak.linkResults[l.id];
       if (!lr || !lr.active || Math.abs(lr.flowLps) < 0.05) return;
       const downId = lr.flowLps >= 0 ? l.to : l.from;
 
@@ -96,9 +98,11 @@
         });
       }
       if (!sub.length) return;
-      const ps = sub.map((n) => solveRes.nodeResults[n.id] ? solveRes.nodeResults[n.id].pressure : 0);
+      const pressureIn = (r, id) => (r.nodeResults[id] ? r.nodeResults[id].pressure : 0);
+      const ps = sub.map((n) => pressureIn(solveRes, n.id));
       const maxSubP = Math.max(...ps);
-      const minSubP = Math.min(...ps);
+      // The valve holds one outlet pressure all day: at the peak it takes away less, by what the pressure there has already fallen
+      const minSubP = Math.min(...sub.map((n) => pressureIn(peak, n.id))) + pressureIn(solveRes, downId) - pressureIn(peak, downId);
       const overCount = ps.filter((p) => p > maxP).length;
       if (overCount >= 1 && minSubP - (maxSubP - maxP) >= minP - 2) {
         const drop = Math.min(maxSubP - maxP, Math.max(0, minSubP - minP));
@@ -523,7 +527,9 @@
     const junctions = (network.nodes || []).filter((n) => n.type === 'junction');
     const baseDemands = junctions.map((j) => num(j.demand, 0));
     // The least pressure has to hold with the tank down to its lowest supply level (CPHEEO 2024 Sec. 12.3.1, p. 681 and
-    // 12.11.3, p. 704), so everything is sized at that level. Only the upper pressure limit is checked at the usual level.
+    // 12.11.3, p. 704), so everything is sized at that level. Only the upper pressure limit is checked at the usual level, and
+    // at night: with hardly any flow the pipes take no pressure away, so that is when it is highest.
+    const nightMult = Math.min(pfMult, above0(cr.nightFactor, 0.35)); // least hour of the draw-off pattern
     const allTanks = (network.nodes || []).filter((n) => n.type === 'tank');
     const usualDepth = (t) => num(t.initialLevel, 3.5);
     const lowestDepth = (t) => Math.min(num(t.minLevel, 0.8), usualDepth(t));
@@ -690,7 +696,7 @@
           t.stagingM = nextStg;
           t.elevation = Number((num(t.elevation, 100) + actDelta).toFixed(1));
         };
-        const usual = solveAtFactor(pfMult, true);
+        const usual = solveAtFactor(nightMult, true);
         hydroComps.forEach((comp) => {
           const built = comp.tanks.filter(isBuilt);
           if (built.length) {
@@ -738,7 +744,7 @@
     };
     // Per supply: junctions short of minP, then junctions above maxP
     const scoreSupplies = () => {
-      const sc = supplies.map(() => ({ low: 0, high: 0 })), usual = solveAtFactor(pfMult, true);
+      const sc = supplies.map(() => ({ low: 0, high: 0 })), usual = solveAtFactor(nightMult, true);
       junctions.forEach((j) => {
         const nr = res.nodeResults[j.id], s = sc[supplyOf.get(j.id)];
         if (!nr || !nr.connected) return;
@@ -1031,9 +1037,9 @@
     const cutOffCount = shortfallReasons.filter((r) => r.code === 'disconnected').length;
     const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
-    const atUsual = solveAtFactor(pfMult, true);
+    const atNight = solveAtFactor(nightMult, true);
     const evalStage = (key, label, year, ratio) => {
-      const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult), top = ratio === 1.0 ? atUsual : solveAtFactor(ratio * pfMult, true);
+      const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult), top = ratio === 1.0 ? atNight : solveAtFactor(ratio * nightMult, true);
       return {
         key, label, year, ratio: Number(ratio.toFixed(2)),
         designed: key === loadStage,
@@ -1054,7 +1060,7 @@
     ];
 
     // Greedy PRV suggestions if enabled
-    const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, atUsual, { maxPressureM: maxP, minPressureM: minP }) : [];
+    const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, atNight, { maxPressureM: maxP, minPressureM: minP, peakRes: res }) : [];
 
     // Rising Main + Surge calculation: use actual placed Rising Mains if present, else daily avg pumping (16 hr)
     const srcCnt = Math.max(1, (network.nodes || []).filter((n) => n.type !== 'junction').length);
@@ -1075,7 +1081,7 @@
     }
 
     // Mains-Only Surge & Water Hammer Report (Placed Rising Mains + Pump-Connected Transmission Mains ONLY!)
-    const surgeReport = analyzeMainsSurge(network, atUsual, { applyUpgrades: true });
+    const surgeReport = analyzeMainsSurge(network, solveAtFactor(pfMult, true), { applyUpgrades: true });
     surgeReport.upsizedForSurge = upsizedForSurge;
 
     // Checklist (Surge checked strictly on Rising / Pumped Mains per CPHEEO Sec. 6.16)
@@ -1088,7 +1094,7 @@
     const checks = [
       { key: 'connected', label: 'All junctions connected to a source', val: cutOffCount ? `${cutOffCount} cut off` : 'OK', pass: res.ok && cutOffCount === 0 },
       { key: 'minP', label: `Residual Head ≥ ${minP} m (${pfMult}× Peak${allTanks.length ? ', tank at LSL' : ''}${minorPct ? `, pipe losses +${minorPct}%` : ''})`, val: `${res.ok ? fx2(res.summary.minPressure).toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
-      { key: 'maxP', label: `Max Pressure ≤ ${maxP} m`, val: `${atUsual.ok ? fx2(atUsual.summary.maxPressure).toFixed(2) : '-'} m`, pass: atUsual.ok && atUsual.summary.maxPressure <= maxP },
+      { key: 'maxP', label: `Max Pressure ≤ ${maxP} m (night, ${nightMult}× flow)`, val: `${atNight.ok ? fx2(atNight.summary.maxPressure).toFixed(2) : '-'} m`, pass: atNight.ok && atNight.summary.maxPressure <= maxP },
       { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
       { key: 'surge', label: `Rising / Pumped Main Surge (${govSurgeClass})`, val: risingMain.outOfRange ? `${govSurgePeak} • V ${risingMain.velocityMs} m/s > 2` : govSurgePeak, pass: surgeReport.overMopCount === 0 && !risingMain.outOfRange }
     ];

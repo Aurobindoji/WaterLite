@@ -154,6 +154,9 @@
     const extraLoads = o.extraLoads || [];
     const fireNodes = o.fireNodes || [];
 
+    // The peak of the design, unless the pattern goes higher
+    const peakMult = Math.max(...pattern, num(o.peakFactor, 0) >= 1 ? num(o.peakFactor) : 1.8);
+
     // Always run 3 standard Design Load Cases (Average, Peak, Night, Fire)
     const runCase = (name, mult, addFire) => {
       const cl = JSON.parse(JSON.stringify(network));
@@ -173,7 +176,7 @@
 
     const loadCases = [
       runCase('Average (×1.0)', 1.0, false),
-      runCase('Peak (Design)', Math.max(...pattern, 1.8), false),
+      runCase(`Peak (Design, ×${Number(peakMult.toFixed(2))})`, peakMult, false),
       runCase('Night (Min Hr)', Math.min(...pattern, 0.35), false)
     ];
     let fireScreening = null;
@@ -200,7 +203,7 @@
 
     if (mode === 'ssa') {
       let mult = 1.0;
-      if (o.ssaLoad === 'peak') mult = Math.max(...pattern, 1.8);
+      if (o.ssaLoad === 'peak') mult = peakMult;
       else if (o.ssaLoad === 'night') mult = Math.min(...pattern, 0.35);
       else if (o.ssaLoad === 'hour') mult = pattern[Math.max(0, Math.min(23, Math.round(num(o.ssaHour, 7))))] || 1.0;
       else if (o.ssaLoad === 'custom') mult = Math.max(0.1, num(o.ssaFactor, 1.5));
@@ -234,6 +237,19 @@
       if (n.type !== 'junction' || !zoneOf(n)) return;
       zoneDailyMap.set(zoneOf(n), (zoneDailyMap.get(zoneOf(n)) || 0) + num(n.demand, 0) * stageScale * 86.4 * (patMean || 1));
     });
+    // Tanks that a reservoir (with or without a pump) feeds through the pipes get their water from the network. Only the others
+    // are filled by a rising main of their own, which is not drawn: their day's draw-off, spread over the filling hours.
+    const fedByPipes = new Set();
+    {
+      const next = new Map();
+      (baseClone.links || []).forEach((l) => {
+        if (l.status === 'closed') return;
+        [[l.from, l.to], [l.to, l.from]].forEach(([a, b]) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); });
+      });
+      const queue = (baseClone.nodes || []).filter((n) => n.type === 'reservoir').map((n) => n.id);
+      queue.forEach((id) => fedByPipes.add(id));
+      for (let i = 0; i < queue.length; i++) (next.get(queue[i]) || []).forEach((id) => { if (!fedByPipes.has(id)) { fedByPipes.add(id); queue.push(id); } });
+    }
     const tankState = tanks.map((t) => {
       const maxLvl = Math.max(2, num(t.maxLevel, 5.0));
       const minLvl = Math.max(0.3, num(t.minLevel, 0.8));
@@ -247,7 +263,9 @@
       const dailyOutM3 = avgOutLps > 0.05
         ? avgOutLps * 86.4 * (patMean || 1)
         : (zoneDailyMap.get(zoneOf(t)) > 0 ? zoneDailyMap.get(zoneOf(t)) : (tanks.length ? totalDailyM3 / tanks.length : 0));
-      const inflowPerFillHrM3 = dailyOutM3 / fillCount;
+      // A tank that another one fills through shared pipes needs no filling of its own either
+      const filledByOthers = fedByPipes.has(t.id) || Boolean(avgNr && avgNr.connected && num(avgNr.demand, 0) > 0.05);
+      const inflowPerFillHrM3 = filledByOthers ? 0 : dailyOutM3 / fillCount;
       return {
         id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,
         dailyOutM3: Number(dailyOutM3.toFixed(1)),
@@ -281,6 +299,8 @@
         const nr = r.ok && r.nodeResults[ts.id];
         return (nr ? Math.max(0, -nr.demand) : (ts.dailyOutM3 / 86.4) * mult) * 3.6;
       };
+      // Water that comes back into the tank through the pipes
+      const returnM3 = (r, ts) => { const nr = r.ok && r.nodeResults[ts.id]; return nr ? Math.max(0, nr.demand) * 3.6 : 0; };
       const dry = new Set();
       let res = solveStep(dry);
       for (let pass = 0; pass < tankState.length && res.ok; pass++) {
@@ -296,7 +316,7 @@
 
       const snapTanks = tankState.map((ts) => {
         const isDry = dry.has(ts.id);
-        let nextLvl = isDry ? ts.minLvl : ts.level + (inflowM3(ts) - outflowM3(res, ts)) / Math.max(1, ts.areaM2);
+        let nextLvl = isDry ? ts.minLvl : ts.level + (inflowM3(ts) + returnM3(res, ts) - outflowM3(res, ts)) / Math.max(1, ts.areaM2);
         if (isDry) ts.shortageHrs++;
         if (nextLvl > ts.maxLvl) { ts.overflowHrs++; nextLvl = ts.maxLvl; }
         if (nextLvl < ts.minLvl) nextLvl = ts.minLvl;

@@ -1116,9 +1116,58 @@ def test_case_m_labels_pushed_aside(tmp_dir):
     print("  [PASS] Adv Case M (Labels Pushed Aside in PDF/DXF/Sewer, Text Alignments, Doubtful Names Reported): OK")
 
 
+def test_case_n_tank_texts(tmp_dir):
+    """Case N: capacity, height and state of a tank as written beside it; tanks named but not drawn; zones without a tank."""
+    from universal_extractor.schema import to_waterlite_extracted
+    from universal_extractor.tanks import attach_tank_facts, tank_facts, zones_without_tank
+
+    def said(net):
+        tanks = [n for n in net["nodes"] if n["type"] == "tank"]
+        assert len(tanks) == 1, f"Case N: {tanks}"
+        app = next(n for n in to_waterlite_extracted(net)["nodes"] if n["type"] == "tank")
+        return tanks[0]["label"], app.get("tankCapacityKl"), app.get("tankHeightM"), app.get("tankExisting")
+
+    def kinds(net, kind):
+        return [a["label"] for a in net["certification"]["anomalies"] if a["kind"] == kind]
+
+    def tank_pdf(*texts):
+        def extra(pg):
+            pg.draw_line((80, 300), (80, 250), color=(0, 0, 1), width=0.7)
+            for x, y, t in texts:
+                pg.insert_text((x, y), t, fontsize=3)
+        return _grid_pdf(os.path.join(tmp_dir, "adv_n.pdf"), extra=extra)
+
+    # The tank keeps its own name although the pump stands nearer; a note far off belongs to no tank and is not reported
+    net = tank_pdf((86, 244, "T-1"), (81, 249, "PMP-1"), (62, 230, "EX. OHT 750 KL/20M for Zone-3"), (700, 650, "TOTAL CAPACITY OF OHT 2250 KL"))
+    assert said(net) == ("T-1", 750, 20.0, True), f"Case N PDF: {said(net)}"
+    assert kinds(net, "tank_from_text") == ["T-1"] and not kinds(net, "unused_tank_label"), "Case N PDF: told once"
+    # Written in the middle of the pipes, no tank there: the engineer hears of it
+    net = tank_pdf((86, 244, "T-1"), (255, 372, "EXISTING ESR 500 KL"))
+    assert said(net) == ("T-1", None, None, None) and kinds(net, "unused_tank_label") == ["EXISTING ESR 500 KL"], f"Case N PDF: {kinds(net, 'unused_tank_label')}"
+
+    def tank_dxf(msp):
+        msp.add_line((0, 0), (0, 50), dxfattribs={"layer": "PIPE"})
+        for x, y, t in ((3, 52, "OHT-1"), (3, 58, "CAPACITY 1,200 KL"), (3, 63, "18 M STAGING")):
+            msp.add_text(t, height=2, dxfattribs={"layer": "TXT", "insert": (x, y)})
+    net = _street_dxf(os.path.join(tmp_dir, "adv_n.dxf"), extra=tank_dxf)
+    assert said(net) == ("OHT-1", 1200, 18.0, None), f"Case N DXF: {said(net)}"
+
+    for text, want in (("135 KLD", None), ("450 KL/DAY", None), ("EXPRESS WAY", None), ("OHT Land for Zone-10", None), ("OHT 5 KL", None),
+                       ("GSR CAP. 2.5 ML", (2500, None, None)), ("OHT 500KL @ 16 mtr", (500, 16.0, None)), ("STAGING=22M", (None, 22.0, None))):
+        got = tank_facts(text)
+        assert (tuple(got.values()) if got else None) == want, f"Case N {text}: {got}"
+    # Between two tanks nobody can say whose it is
+    a, b = {}, {}
+    attach_tank_facts([(0, 0, a), (40, 0, b)], [{"text": "750 KL", "x": 20, "y": 0, "size": 3}], [(0, 0), (40, 0)])
+    assert not a and not b, "Case N: a guess was made"
+    zones = [{"zone": f"ZONE-{z}", "type": "tank" if i == 0 and z != 3 else "junction"} for z in range(1, 5) for i in range(30)]
+    assert zones_without_tank(zones) == ["ZONE-3"] and zones_without_tank([dict(n, type="junction") for n in zones]) == [], "Case N: zones"
+    print("  [PASS] Adv Case N (Tank Capacity/Height/State from Texts, Tanks Not Drawn, Zones Without a Tank): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 13-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 14-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -1134,8 +1183,9 @@ def run_all():
         test_case_k_vision_ai_evidence(tmp)
         test_case_l_import_checks(tmp)
         test_case_m_labels_pushed_aside(tmp)
+        test_case_n_tank_texts(tmp)
     print("=" * 96)
-    print("ALL 13/13 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 14/14 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

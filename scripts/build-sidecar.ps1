@@ -46,6 +46,7 @@ python -m PyInstaller `
   --hidden-import universal_extractor.planar_graph `
   --hidden-import universal_extractor.dxf_pipes `
   --hidden-import universal_extractor.review `
+  --hidden-import universal_extractor.tanks `
   --hidden-import universal_extractor.scanned_extractor `
   --hidden-import universal_extractor.vision_ai `
   --hidden-import PIL.Image `

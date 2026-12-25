@@ -52,6 +52,9 @@
     minSlopeInv: minSlopeTable313(dia).inv
   }));
 
+  // Issues that fail a sewer; the others are notes for the engineer
+  const HARD_ISSUES = ['min_dia', 'min_slope', 'max_fill', 'max_vel', 'min_cover', 'max_depth_project'];
+
   // CPHEEO Table 3.16 (p. 3-56) Flushing Water Needed per Flush (Litres)
   // Flattest tabulated slope is 1 in 200 (flatter slopes use 1 in 200 row per field rule)
   const TABLE_3_16 = {
@@ -279,6 +282,7 @@
     const slowSewers = [];
     const dropManholes = [];
     const undersizedLinks = []; // flow exceeds even the largest catalogue sewer
+    const arrivesAt = new Map(); // link -> its invert at the lower manhole, which may lie above the one that leaves it
 
     topo.forEach((id) => {
       const nd = nodeMap.get(id);
@@ -416,6 +420,7 @@
 
       // Record downstream incoming invert, crown & max upstream diameter
       const arriveIl = startIl - chosenSlope * len;
+      arrivesAt.set(link, arriveIl);
       const arriveCrown = arriveIl + chosen.dia / 1000;
       if (!inInverts.has(pInfo.parentId)) inInverts.set(pInfo.parentId, []);
       inInverts.get(pInfo.parentId).push({ fromId: id, linkId: link.id, il: arriveIl, diaMm: chosen.dia });
@@ -461,6 +466,12 @@
     });
     const collectedLps = sinks.reduce((s, n) => s + (cumQ.get(n.id) || 0), 0);
 
+    // Fall inside the lower manhole (m). Kept with the sewer: its own slope ends there, not at the invert of the manhole
+    links.forEach((l) => {
+      const end = arrivesAt.has(l) ? nodeMap.get(l.to) : null, fall = end ? r3(arrivesAt.get(l) - num(end.il, 0)) : 0;
+      if (fall > 0.005) l.dropM = fall; else delete l.dropM;
+    });
+
     // Solve hydraulics with exact Manning partial-flow solver (Ultimate Peak)
     const res = SewerSolver.solveSewerNetwork(network);
 
@@ -494,6 +505,7 @@
 
     // S-DES-1: Explicit Per-Conduit CPHEEO 2013 Compliance Checks (NEVER silent!)
     const linkChecks = {};
+    let betweenManholes = 0; // manholes needed along sewers longer than the greatest spacing
     let passLinks = 0, failLinks = 0, deepOver6mCount = 0, overProjectDepthCount = 0;
     const earthworkBands = { '0-1.5m': 0, '1.5-3.0m': 0, '3.0-4.5m': 0, '4.5-6.0m': 0, '>6.0m': 0 };
     let maxDepthM = 0;
@@ -504,7 +516,7 @@
       const dMm = num(l.diameter, 200);
       const len = Math.max(1, num(l.length, 30));
       const d1 = Math.max(0.7, num(a.elevation, 100) - num(a.il, 99));
-      const d2 = Math.max(0.7, num(b.elevation, 100) - num(b.il, 99));
+      const d2 = Math.max(0.7, num(b.elevation, 100) - num(b.il, 99) - num(l.dropM, 0));
       const maxEndD = Math.max(d1, d2);
       const avgD = (d1 + d2) * 0.5;
       if (maxEndD > maxDepthM) maxDepthM = maxEndD;
@@ -529,22 +541,31 @@
       if (lrBase && Math.abs(lrBase.flowLps) > 0.02 && lrBase.velocity < minVelBase - 0.01) issues.push({ code: 'init_vel_low', msg: `Init Peak Vel ${r2(lrBase.velocity)} < ${minVelBase} m/s (Table 3.9)` });
       const cover1 = d1 - dMm / 1000, cover2 = d2 - dMm / 1000;
       if (Math.min(cover1, cover2) < minCoverM - 0.02) issues.push({ code: 'min_cover', msg: `Cover ${r2(Math.min(cover1, cover2))}m < ${r2(minCoverM)}m (CPHEEO Sec. 3.70)` });
-      if (maxEndD > maxDepthCpheeoM) {
-        deepOver6mCount++;
-        if (maxEndD > maxDepthProjectM) {
-          overProjectDepthCount++;
-          issues.push({ code: 'max_depth_project', msg: `Invert depth ${r2(maxEndD)}m > project limit ${maxDepthProjectM}m — new zone + SPS required (no lift stations)` });
-        } else {
-          issues.push({ code: 'deep_over_6m', msg: `Invert depth ${r2(maxEndD)}m > 6.0m CPHEEO Table 3.15 (justify in DPR)` });
-        }
+      if (maxEndD > maxDepthCpheeoM) deepOver6mCount++;
+      if (maxEndD > maxDepthProjectM) { // the project may set less than the 6 m of the manual
+        overProjectDepthCount++;
+        issues.push({ code: 'max_depth_project', msg: `Invert depth ${r2(maxEndD)}m > project limit ${maxDepthProjectM}m — new zone + SPS required (no lift stations)` });
+      } else if (maxEndD > maxDepthCpheeoM) {
+        issues.push({ code: 'deep_over_6m', msg: `Invert depth ${r2(maxEndD)}m > 6.0m CPHEEO Table 3.15 (justify in DPR)` });
       }
-      if (!l.isTrunk && len > maxMhSpacingM + 0.5) {
-        issues.push({ code: 'mh_spacing', msg: `Length ${r2(len)}m > ${maxMhSpacingM}m max MH spacing (Table 3.31)` });
+      if (!l.isTrunk && l.status !== 'closed' && len > maxMhSpacingM + 0.5) {
+        const more = Math.ceil((len - 0.5) / maxMhSpacingM) - 1;
+        betweenManholes += more;
+        issues.push({ code: 'mh_spacing', msg: `Length ${r2(len)}m > ${maxMhSpacingM}m max MH spacing (Table 3.31): ${more} manhole(s) between` });
       }
-      const hasHardFail = issues.some((x) => ['min_dia', 'min_slope', 'max_fill', 'max_vel', 'min_cover', 'max_depth_project'].includes(x.code));
+      const hasHardFail = issues.some((x) => HARD_ISSUES.includes(x.code));
       if (hasHardFail) failLinks++; else passLinks++;
       linkChecks[l.id] = { pass: !hasHardFail, issues };
     });
+
+    // The same by kind of issue, for the screen: how many sewers, and the first of them by name
+    const issueSummary = new Map();
+    links.forEach((l) => (linkChecks[l.id] ? linkChecks[l.id].issues : []).forEach(({ code }) => {
+      if (!issueSummary.has(code)) issueSummary.set(code, { code, hard: HARD_ISSUES.includes(code), count: 0, labels: [] });
+      const s = issueSummary.get(code);
+      s.count++;
+      if (s.labels.length < 6) s.labels.push(l.label || l.id);
+    }));
 
     Object.keys(earthworkBands).forEach((k) => { earthworkBands[k] = Number(earthworkBands[k].toFixed(1)); });
     const stages = [stBase, stInter, stUlt].map(({ _res, ...rest }) => rest);
@@ -573,6 +594,9 @@
       earthworkBands,
       stages,
       linkChecks,
+      issueSummary: Array.from(issueSummary.values()).sort((a, b) => b.hard - a.hard || b.count - a.count),
+      betweenManholes,
+      limits: { maxDepthM: maxDepthProjectM, maxMhSpacingM },
       checkSummary: {
         totalLinks: links.length,
         passLinks,

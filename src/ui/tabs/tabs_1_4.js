@@ -54,7 +54,7 @@
         <div class="field-row">
           <button id="t1SaveBtn" class="btn-primary">💾 ${isHi ? 'सेव करें' : 'Save'}</button>
           <button id="t1NewBtn" class="btn">📄 ${isHi ? 'नया खाली' : 'New Empty'}</button>
-          <button id="t1ExportJsonBtn" class="btn-sm adv-only">⬇ JSON</button>
+          <button id="t1ExportJsonBtn" class="btn-sm adv-only" title="${isHi ? 'पूरा प्रोजेक्ट एक फ़ाइल में: नेटवर्क, आबादी, सीमाएँ, ज़ोनिंग और डिज़ाइन' : 'The whole project in one file: network, population, limits, zoning and design'}">⬇ JSON</button>
           <button id="t1ImportJsonBtn" class="btn-sm adv-only">⬆ JSON</button>
         </div>
         <div class="field">
@@ -98,7 +98,7 @@
       if (k) ctxApi.openSavedProject(k);
     });
     host.querySelector('#t1ExportJsonBtn').addEventListener('click', () => {
-      root.WL.UI.downloadText(JSON.stringify(st.network, null, 2), `${root.WL.UI.safeSlug(st.projectName)}.json`, 'application/json');
+      root.WL.UI.downloadText(JSON.stringify(root.WL.State.projectFile(), null, 2), `${root.WL.UI.safeSlug(st.projectName)}.json`, 'application/json');
     });
     host.querySelector('#t1ImportJsonBtn').addEventListener('click', () => document.getElementById('fileJsonOpen').click());
     host.querySelector('#t1SampWater1').addEventListener('click', () => ctxApi.loadSample('water_gravity', 'water'));
@@ -864,7 +864,7 @@
       const cmp = st.zoning && st.zoning.options ? st.zoning : null;
       const optRows = cmp ? cmp.options.map((o) => {
         const sel = (st.sewerSelectedOpt || cmp.recommendedId) === o.id;
-        return `<tr class="clickable${sel ? ' sel' : ''}" data-sopt="${o.id}">
+        return `<tr class="clickable${sel ? ' sel' : ''}" data-sopt="${esc(o.id)}">
           <td><b>${esc(o.id)}</b>${o.id === cmp.recommendedId ? ' <span class="badge ok">Best</span>' : ''}</td>
           <td>${o.zones}/${o.subZones}</td>
           <td>${o.psCount}</td>

@@ -150,6 +150,22 @@ def certify_network(canonical):
             "message": (f"{u['label']} and {u['other']} stand so close that they may be the other way round" if u["other"]
                         else f"{u['label']} may belong to the junction without a name beside it"),
         })
+    for u in metrics.get("zonesWithoutTank") or []:
+        anomalies.append({
+            "gate": "G2", "severity": "warn", "kind": "zone_without_tank", "entityId": "",
+            "label": u["label"], "x": u["x"], "y": u["y"],
+            "message": f"{u['label']} has pipes but no tank in the drawing",
+        })
+    for n in nodes:
+        capacity, height, existing = n.get("tank_capacity_kl"), n.get("tank_height_m"), n.get("tank_existing")
+        if capacity is None and height is None and not existing:
+            continue
+        says = ", ".join(([f"{capacity} KL"] if capacity else []) + ([f"{height:g} m high"] if height else []) + (["existing"] if existing else []))
+        anomalies.append({
+            "gate": "G2", "severity": "info", "kind": "tank_from_text", "entityId": n["id"],
+            "label": n["label"], "x": n["x"], "y": n["y"], "capacityKl": capacity, "heightM": height, "existing": bool(existing),
+            "message": f"Tank {n['label']} taken as written beside it: {says}",
+        })
     for u in lost_lines:
         anomalies.append({
             "gate": "G1", "severity": "warn", "kind": "unused_line", "entityId": "",

@@ -215,13 +215,19 @@ fn run_cmd_managed(cmd: &mut std::process::Command) -> std::io::Result<std::proc
     child.wait_with_output()
 }
 
+/// Full path of a program that belongs to Windows. By its bare name a file of that name lying beside the app would start instead.
+#[cfg(target_os = "windows")]
+fn system32(program: &str) -> std::path::PathBuf {
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    std::path::Path::new(&sys).join("System32").join(program)
+}
+
 /// Kill a child together with the processes it started (PyInstaller runs the engine in a second process).
 fn kill_process_tree(child: &mut std::process::Child) {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
-        let _ = std::process::Command::new(std::path::Path::new(&sys).join("System32").join("taskkill.exe"))
+        let _ = std::process::Command::new(system32("taskkill.exe"))
             .args(["/PID", &child.id().to_string(), "/T", "/F"])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -1330,7 +1336,7 @@ fn open_external_url(url: String) -> SaveFileResponse {
         }
     };
     #[cfg(target_os = "windows")]
-    let spawn_res = std::process::Command::new("rundll32")
+    let spawn_res = std::process::Command::new(system32("rundll32.exe"))
         .args(["url.dll,FileProtocolHandler", &normalized])
         .spawn();
     #[cfg(target_os = "macos")]
@@ -1501,6 +1507,7 @@ const EMBEDDED_U4_FILES: &[(&str, &str)] = &[
     ("dxf_extractor.py", include_str!("../../universal_extractor/dxf_extractor.py")),
     ("dxf_pipes.py", include_str!("../../universal_extractor/dxf_pipes.py")),
     ("review.py", include_str!("../../universal_extractor/review.py")),
+    ("tanks.py", include_str!("../../universal_extractor/tanks.py")),
     ("ocr_fallback.py", include_str!("../../universal_extractor/ocr_fallback.py")),
     ("certifier.py", include_str!("../../universal_extractor/certifier.py")),
     ("exporters.py", include_str!("../../universal_extractor/exporters.py")),
@@ -2521,7 +2528,12 @@ fn resolve_u4_command() -> Result<(String, Vec<String>, Option<std::path::PathBu
         ));
     }
 
-    // 2. Dev / source fallback: use embedded Python modules with local Python
+    // An installed app runs its own reader only: a python.exe found somewhere on the PC may be anybody's
+    if !cfg!(debug_assertions) {
+        return Err("ड्रॉइंग पढ़ने वाला हिस्सा (sidecar) app के फ़ोल्डर में नहीं मिला — app दोबारा इंस्टॉल करें। (The drawing reader that belongs to the app is missing: install the app again.)".into());
+    }
+
+    // 2. Development build: the Python modules of the source with a local Python
     let root = find_u4_script_root()?;
     let cands = python_candidates(&root);
     let mut last_err = String::from("Python 3.10+ with pymupdf/scipy/ezdxf not found");
@@ -3153,7 +3165,7 @@ fn open_local_qa_report(path: String) -> SaveFileResponse {
     }
     let target_str = strip_windows_verbatim_prefix(&target);
     #[cfg(target_os = "windows")]
-    let res = std::process::Command::new("rundll32")
+    let res = std::process::Command::new(system32("rundll32.exe"))
         .args(["url.dll,FileProtocolHandler", &target_str])
         .spawn();
     #[cfg(target_os = "macos")]

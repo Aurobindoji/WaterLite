@@ -20,16 +20,13 @@ def dedup_tokens_spatial(toks, tol=2.0):
     if not toks:
         return []
     out = []
-    by_val = defaultdict(list)
+    kept = defaultdict(list)  # (text, square of the size of tol) -> prints kept there: a town plan says "110 mm" thousands of times
     for tk in toks:
-        dup = False
-        for prev in by_val[tk["val"]]:
-            if math.hypot(prev["x"] - tk["x"], prev["y"] - tk["y"]) <= tol:
-                dup = True
-                break
-        if not dup:
+        i, j = math.floor(tk["x"] / tol), math.floor(tk["y"] / tol)
+        if not any(math.hypot(prev["x"] - tk["x"], prev["y"] - tk["y"]) <= tol
+                   for di in (-1, 0, 1) for dj in (-1, 0, 1) for prev in kept.get((tk["val"], i + di, j + dj), ())):
             out.append(tk)
-            by_val[tk["val"]].append(tk)
+            kept[(tk["val"], i, j)].append(tk)
     return out
 
 

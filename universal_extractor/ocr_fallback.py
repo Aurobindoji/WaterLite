@@ -82,6 +82,19 @@ def _run_ocr_on_rgb(img_rgb):
     return out
 
 
+class PageView:
+    """Pictures of parts of a page. page.get_pixmap() prepares the whole page anew for each of them (0.7 s on a town plan)."""
+
+    def __init__(self, page):
+        self._page, self._list = page, None
+
+    def crop(self, scale, clip):
+        import pymupdf
+        if self._list is None:
+            self._list = self._page.get_displaylist()
+        return self._list.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+
+
 def tiled_page_ocr(page, dpi=220, tile_pt=450.0, overlap_pt=40.0):
     """
     Full-page tiled offline OCR for SHX-stroked or scanned PDFs lacking embedded PDF text.
@@ -97,6 +110,7 @@ def tiled_page_ocr(page, dpi=220, tile_pt=450.0, overlap_pt=40.0):
     seen = set()
     max_tiles = 64
     tiles_run = 0
+    view = PageView(page)
 
     y = rect.y0
     while y < rect.y1 and tiles_run < max_tiles:
@@ -106,7 +120,7 @@ def tiled_page_ocr(page, dpi=220, tile_pt=450.0, overlap_pt=40.0):
             tiles_run += 1
             x_end = min(x + tile_pt, rect.x1)
             clip = pymupdf.Rect(x, y, x_end, y_end)
-            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+            pix = view.crop(scale, clip)
             arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)
             for txt, sc, box in _run_ocr_on_rgb(arr):
                 xs = [p[0] / scale + x for p in box]
@@ -163,6 +177,7 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
     rect = page.rect
 
     taken = {n["label"] for n in nodes if n.get("label")}
+    view = PageView(page)
 
     # 1. Recover missing direct GL / Node labels (Stage 0 already normalized _pdf_xy to upright page.rect space!)
     missing_nodes = [n for n in nodes if n.get("_pdf_xy") and (n.get("gl") is None or n.get("label") is None)]
@@ -171,7 +186,7 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
         clip = pymupdf.Rect(max(rect.x0, px - pad_n), max(rect.y0, py - pad_n), min(rect.x1, px + pad_n), min(rect.y1, py + pad_n))
         if clip.width < 2 or clip.height < 2:
             continue
-        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+        pix = view.crop(scale, clip)
         if pix.width < 2 or pix.height < 2:
             continue
         arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)
@@ -209,7 +224,7 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
         clip = pymupdf.Rect(max(rect.x0, px - pad_e), max(rect.y0, py - pad_e), min(rect.x1, px + pad_e), min(rect.y1, py + pad_e))
         if clip.width < 2 or clip.height < 2:
             continue
-        pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
+        pix = view.crop(scale, clip)
         if pix.width < 2 or pix.height < 2:
             continue
         arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)

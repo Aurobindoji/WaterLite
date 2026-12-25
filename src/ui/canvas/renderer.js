@@ -109,6 +109,9 @@
     c.restore();
   }
 
+  // Pipes and junctions that no water reaches (an empty tank, a closed valve): not to be taken for good or bad ones
+  const NO_WATER = '#64748b', NO_WATER_DASH = [3, 5];
+
   function pipeColorFor(l, lr, viewMode, isSewer) {
     if (l.status === 'closed') return '#94a3b8';
     const st = S();
@@ -135,6 +138,8 @@
       if (lr.velocity < 0.3) return dia <= 110 ? '#38bdf8' : '#f59e0b';
       return '#16a34a';
     }
+    if (lr) return NO_WATER;
+    // Not solved yet: by size
     const d = l.diameter || 110;
     return d <= 110 ? '#38bdf8' : d <= 160 ? '#10b981' : d <= 250 ? '#f59e0b' : '#ef4444';
   }
@@ -152,6 +157,7 @@
       if (nr.pressure > maxP) return '#9333ea';
       return '#16a34a';
     }
+    if (!isSewer && nr) return NO_WATER;
     return '#16a34a';
   }
 
@@ -741,7 +747,9 @@
         }
         c.strokeStyle = col;
         c.lineWidth = Math.max(1.3, 1.7 * st.display.pipeWidthMult);
+        if (col === NO_WATER && st.viewMode === 'design') c.setLineDash(NO_WATER_DASH);
         c.stroke();
+        c.setLineDash([]);
       });
       if (selBatch.length) {
         c.beginPath();
@@ -783,6 +791,7 @@
         c.strokeStyle = col;
         c.lineWidth = Math.max(2, (l.diameter >= 250 ? 4.2 : 2.8) * st.display.pipeWidthMult);
         if (l.status === 'closed') c.setLineDash([5, 4]);
+        else if (col === NO_WATER && st.viewMode === 'design') c.setLineDash(NO_WATER_DASH);
         c.stroke();
         c.setLineDash([]);
 
@@ -828,7 +837,9 @@
             linkLblCells.add(lck);
             c.font = '600 10px Segoe UI';
             let vStr = '';
-            if (!isLayoutView && lr && lr.velocity != null) {
+            if (!isLayoutView && !isSewer && lr && lr.active === false && l.status !== 'closed') {
+              vStr = st.lang === 'hi' ? ' • पानी नहीं' : ' • no water';
+            } else if (!isLayoutView && lr && lr.velocity != null) {
               const vAbs = Math.abs(lr.velocity);
               const vFmt = vAbs >= 0.005 ? vAbs.toFixed(2) : (vAbs >= 0.0005 ? vAbs.toFixed(3) : '0.00');
               vStr = ` • ${vFmt}m/s`;
@@ -903,6 +914,8 @@
             suffix = `${glTxt}${ilTxt}`;
           } else if (!isLayoutView && nr && nr.pressure != null) {
             suffix = `${glTxt} • P:${nr.pressure.toFixed(1)}m`;
+          } else if (!isLayoutView && nr && nr.connected === false) {
+            suffix = `${glTxt}${st.lang === 'hi' ? ' • पानी नहीं' : ' • no water'}`;
           } else {
             suffix = glTxt;
           }
@@ -1816,6 +1829,9 @@
     drawScene,
     drawOverlay,
     drawRefPip,
-    drawMarchingAnts
+    drawMarchingAnts,
+    pipeColorFor,
+    nodeColorFor,
+    NO_WATER
   };
 });

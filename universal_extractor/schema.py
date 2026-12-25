@@ -175,6 +175,10 @@ def to_waterlite_extracted(canonical):
             "zone": n.get("zone"),
             "demand": 0.25 if domain == "water" else 0.0,
         })
+        # What the drawing writes beside a tank
+        for ours, theirs in (("tank_capacity_kl", "tankCapacityKl"), ("tank_height_m", "tankHeightM"), ("tank_existing", "tankExisting")):
+            if n.get(ours) is not None:
+                wl_nodes[-1][theirs] = n[ours]
 
     wl_links = []
     dia_matched = 0

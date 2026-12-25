@@ -143,12 +143,14 @@
     const D = Math.max(effectivePipeInnerDiaMm(link, solveOpts) / 1000.0, 0.005);
     const Qabs = Math.abs(Q);
     const sign = Q >= 0 ? 1.0 : -1.0;
+    // The pipe's own loss coefficient K (from an EPANET file): h = K V^2 / 2g
+    const Rk = Number(link.minorLoss) > 0 ? (8.0 * Number(link.minorLoss)) / (Math.PI * Math.PI * GRAVITY * Math.pow(D, 4)) : 0;
 
     if (formula === 'DW') {
       const epsM = Math.max(Number(link.roughnessDW ?? 0.1), 0.0001) / 1000.0;
       const Qreg = Math.max(Qabs, Q_MIN);
       const f = darcyFrictionFactor(Qreg, D, epsM);
-      const R = (8.0 * f * L) / (Math.PI * Math.PI * GRAVITY * Math.pow(D, 5));
+      const R = (8.0 * f * L) / (Math.PI * Math.PI * GRAVITY * Math.pow(D, 5)) + Rk;
       if (Qabs < Q_MIN) {
         const slope = 2.0 * R * Q_MIN;
         return { h: slope * Q, dh: Math.max(slope, 1e-6) };
@@ -160,10 +162,10 @@
     const n = 1.852;
     const R = (10.67 * L) / (Math.pow(C, n) * Math.pow(D, 4.8704));
     if (Qabs < Q_MIN) {
-      const slope = n * R * Math.pow(Q_MIN, n - 1);
+      const slope = n * R * Math.pow(Q_MIN, n - 1) + 2.0 * Rk * Q_MIN;
       return { h: slope * Q, dh: Math.max(slope, 1e-6) };
     }
-    return { h: sign * R * Math.pow(Qabs, n), dh: Math.max(n * R * Math.pow(Qabs, n - 1), 1e-6) };
+    return { h: sign * (R * Math.pow(Qabs, n) + Rk * Qabs * Qabs), dh: Math.max(n * R * Math.pow(Qabs, n - 1) + 2.0 * Rk * Qabs, 1e-6) };
   }
 
   /**

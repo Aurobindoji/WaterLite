@@ -72,7 +72,12 @@
       ...r, lengthM: r1(r.lengthM), amount: Math.round(r1(r.lengthM) * r.rate)
     }));
 
-    const mhCount = ((network && network.nodes) || []).filter((n) => n.type === 'junction').length;
+    // Manholes of the network, and those needed along sewers longer than the greatest spacing (30 m, CPHEEO Table 3.31)
+    const drawnMh = ((network && network.nodes) || []).filter((n) => n.type === 'junction').length;
+    const betweenMh = sewerDesign && Number.isFinite(sewerDesign.betweenManholes)
+      ? sewerDesign.betweenManholes
+      : ((network && network.links) || []).reduce((s, l) => s + (l.isTrunk || l.status === 'closed' ? 0 : Math.max(0, Math.ceil((num(l.length, 30) - 0.5) / 30) - 1)), 0);
+    const mhCount = drawnMh + betweenMh;
     const dropMhCount = (sewerDesign && sewerDesign.dropManholes) ? sewerDesign.dropManholes.length : 0;
     const flushMhCount = (sewerDesign && sewerDesign.flushingDetails) ? sewerDesign.flushingDetails.length : 0;
     const pipeCost = pipeRows.reduce((s, r) => s + r.amount, 0);
@@ -166,7 +171,7 @@
     return {
       notes, designState,
       projectName: projName || (network && network.name) || 'Municipal Sewerage Scheme DPR',
-      mhCount, dropMhCount, flushMhCount, houseConnQty, houseConnBasis, roadLenM,
+      mhCount, drawnMh, betweenMh, dropMhCount, flushMhCount, houseConnQty, houseConnBasis, roadLenM,
       totalLenM: Math.round(totalLenM), totalLenKm: r2(totalLenM / 1000),
       psCount, pipeRows, excavRows, earthworkBands: bands, totalExcavM3,
       usedDias: Array.from(usedDias),
@@ -263,7 +268,7 @@
     ewSheet.push({ style: 6, cells: ['', 'Sub-Total Trench Excavation & Shoring', { f: `SUM(C${exStart}:C${exEnd})`, v: dpr.totalExcavM3 }, 'Cum', '', { f: `SUM(F${exStart}:F${exEnd})`, v: c.excavCost }] });
 
     const mhStart = ewSheet.length + 1;
-    ewSheet.push(['2.1', 'Brick / RCC Circular Manholes', dpr.mhCount, 'No.', { f: sorRef('SW-MH'), v: s.mhUnitRate }, { f: `ROUND(C${mhStart}*E${mhStart},0)`, v: dpr.mhCount * s.mhUnitRate }]);
+    ewSheet.push(['2.1', `Brick / RCC Circular Manholes${dpr.betweenMh ? ` (${dpr.drawnMh} on the plan + ${dpr.betweenMh} along long sewers)` : ''}`, dpr.mhCount, 'No.', { f: sorRef('SW-MH'), v: s.mhUnitRate }, { f: `ROUND(C${mhStart}*E${mhStart},0)`, v: dpr.mhCount * s.mhUnitRate }]);
     ewSheet.push(['2.2', 'Vertical Drop Manhole Arrangements (>0.60m)', dpr.dropMhCount, 'No.', { f: sorRef('SW-DRP'), v: s.dropMhExtraRate }, { f: `ROUND(C${mhStart + 1}*E${mhStart + 1},0)`, v: dpr.dropMhCount * s.dropMhExtraRate }]);
     ewSheet.push(['2.3', 'Flushing Manhole Valves (CPHEEO Table 3.16)', dpr.flushMhCount, 'No.', { f: sorRef('SW-FLS'), v: s.flushValveRate }, { f: `ROUND(C${mhStart + 2}*E${mhStart + 2},0)`, v: dpr.flushMhCount * s.flushValveRate }]);
     const mhTotRow = ewSheet.length + 1;

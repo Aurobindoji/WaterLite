@@ -81,15 +81,41 @@
     return Number.isFinite(v) ? v : fallback;
   }
 
-  function normalizePatternTo24(arr) {
+  // 24 hourly multipliers out of a pattern whose steps are stepMin long; hours with several steps get their mean
+  function normalizePatternTo24(arr, stepMin = 60) {
     if (!Array.isArray(arr) || arr.length === 0) return null;
     const nums = arr.map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0);
     if (nums.length === 0) return null;
-    const out = [];
+    const step = Math.max(1, stepMin), out = [];
     for (let i = 0; i < 24; i++) {
-      out.push(nums[i % nums.length]);
+      const end = (i + 1) * 60;
+      let sum = 0;
+      for (let t = i * 60; t < end - 1e-6;) {
+        const k = Math.floor(t / step + 1e-9), until = Math.min(end, (k + 1) * step);
+        sum += nums[k % nums.length] * (until - t);
+        t = until;
+      }
+      out.push(+(sum / 60).toFixed(4));
     }
     return out;
+  }
+
+  // "2:00", "1:30:00", "2" (hours) or "90 MIN" in minutes; null when it is no time
+  function timeToMin(toks) {
+    const [v, unit] = toks;
+    if (/^\d+(:\d+){1,2}$/.test(v || '')) {
+      const p = v.split(':').map(Number);
+      return p[0] * 60 + p[1] + (p[2] || 0) / 60;
+    }
+    const x = parseFloat(v), u = String(unit || '').toUpperCase();
+    if (!(x > 0)) return null;
+    return x * (u.startsWith('SEC') ? 1 / 60 : u.startsWith('MIN') ? 1 : u.startsWith('DAY') ? 1440 : 60);
+  }
+
+  // The Hazen-Williams C that loses as much head as Manning's n in the same pipe at 1 m/s
+  function manningToHazenC(n, boreMm) {
+    const nn = n > 0 && n < 0.2 ? n : 0.011, R = Math.max(boreMm, 10) / 4000;
+    return Math.pow(R, 0.09) / (0.849 * Math.pow(nn, 1.08));
   }
 
   function parsePumpCurve(pts, flowToLps, headToM) {
@@ -139,8 +165,14 @@
     const options = {
       units: '', // EPANET's own default is GPM when UNITS is absent
       headloss: 'H-W',
-      pattern: ''
+      pattern: '',
+      demandMult: 1,
+      patternStepMin: 60
     };
+    const left = { controls: 0, rules: 0, emitters: 0, headPatterns: 0, pumpPatterns: 0 }; // what WaterLite has no place for
+    const settingMap = new Map();   // linkId -> number given in [STATUS]: speed of a pump, setting of a valve
+    const demandPattern = new Map(); // nodeId -> pattern of its first line in [DEMANDS]
+    const otherUse = new Set();     // patterns that belong to pumps and reservoirs, not to demands
 
     const rawJunctions = [];
     const rawReservoirs = [];
@@ -180,8 +212,21 @@
           if (k === 'UNITS' && tok[1]) options.units = tok[1].toUpperCase();
           else if (k === 'HEADLOSS' && tok[1]) options.headloss = tok[1].toUpperCase();
           else if (k === 'PATTERN' && tok[1]) options.pattern = tok[1];
+          else if (k === 'DEMAND' && /^MULT/i.test(tok[1] || '')) options.demandMult = Math.max(0, numOr(tok[2], 1));
           break;
         }
+        case 'TIMES':
+          if (/^PATTERN$/i.test(tok[0]) && /^TIMESTEP$/i.test(tok[1] || '')) options.patternStepMin = timeToMin(tok.slice(2)) || 60;
+          break;
+        case 'CONTROLS':
+          left.controls++;
+          break;
+        case 'RULES':
+          if (/^RULE$/i.test(tok[0])) left.rules++;
+          break;
+        case 'EMITTERS':
+          if (parseFloat(tok[1]) > 0) left.emitters++;
+          break;
         case 'JUNCTIONS': {
           if (tok.length < 2) break;
           rawJunctions.push({
@@ -198,6 +243,7 @@
           const val = parseFloat(tok[1]);
           if (Number.isFinite(val)) {
             demandsMap.set(nid, (demandsMap.get(nid) || 0) + val);
+            if (tok[2] && !demandPattern.has(nid)) demandPattern.set(nid, tok[2]);
           }
           break;
         }
@@ -207,6 +253,7 @@
             id: tok[0],
             head: numOr(tok[1], 100)
           });
+          if (tok[2]) { left.headPatterns++; otherUse.add(tok[2]); }
           break;
         }
         case 'TANKS': {
@@ -242,18 +289,21 @@
         case 'PUMPS': {
           if (tok.length < 3) break;
           let curveId = '';
-          let power = null;
+          let power = null, speed = 1;
           for (let k = 3; k < tok.length - 1; k++) {
             const key = tok[k].toUpperCase();
             if (key === 'HEAD') { curveId = tok[k + 1]; k++; }
             else if (key === 'POWER') { power = parseFloat(tok[k + 1]); k++; }
+            else if (key === 'SPEED') { speed = numOr(tok[k + 1], 1); k++; }
+            else if (key === 'PATTERN') { left.pumpPatterns++; otherUse.add(tok[k + 1]); k++; }
           }
           rawPumps.push({
             id: tok[0],
             from: tok[1],
             to: tok[2],
             curveId,
-            power
+            power,
+            speed
           });
           break;
         }
@@ -296,6 +346,7 @@
           const val = tok[1].toLowerCase();
           if (val === 'closed' || val === '0') statusMap.set(tok[0], 'closed');
           else if (val === 'open') statusMap.set(tok[0], 'open');
+          else if (parseFloat(val) > 0) settingMap.set(tok[0], parseFloat(val));
           break;
         }
         case 'COORDINATES': {
@@ -340,6 +391,13 @@
     const diaToMm = isUS ? 25.4 : 1.0;        // in -> mm
     const pressToM = isUS ? 0.70307 : 1.0;    // psi -> m head
     const isDW = options.headloss === 'D-W' || options.headloss === 'DW';
+    const isCM = options.headloss === 'C-M' || options.headloss === 'CM';
+    if (isCM) warnings.push('The file uses the Chezy-Manning formula, which WaterLite does not have. Every Manning n was turned into the Hazen-Williams C that loses the same head at 1 m/s; at other velocities the losses differ a little.');
+    if (options.demandMult !== 1) warnings.push(`All demands were multiplied by ${options.demandMult} (Demand Multiplier of the file).`);
+    if (left.controls || left.rules) warnings.push(`${left.controls} control(s) and ${left.rules} rule(s) were not taken over: WaterLite has none. Pumps, valves and pipes keep the state they have at the start.`);
+    if (left.emitters) warnings.push(`${left.emitters} emitter(s) (sprinklers, leaks) were not taken over. Add their flow to the demand of the junctions.`);
+    if (left.headPatterns) warnings.push(`${left.headPatterns} reservoir(s) have a level that changes with time. WaterLite keeps it at the value given in [RESERVOIRS].`);
+    if (left.pumpPatterns) warnings.push(`${left.pumpPatterns} pump(s) have a speed that changes with time. WaterLite runs them at one speed.`);
     // Minor losses that exportToEPANET folded into C (or, with Darcy-Weisbach, into the lengths)
     const lossMark = /^;WaterLite minor losses \+([\d.]+) %/m.exec(inpText);
     const minorLossPct = lossMark ? Number(lossMark[1]) : 0;
@@ -474,7 +532,7 @@
         type: 'junction',
         label: j.id,
         elevation: +(j.elev * lenToM).toFixed(3),
-        demand: +(baseDemRaw * flowToLps).toFixed(5)
+        demand: +(baseDemRaw * options.demandMult * flowToLps).toFixed(5)
       }, pos);
       nodes.push(node);
       nodeIdMap.set(j.id, node.id);
@@ -514,7 +572,7 @@
       }
       const diaMm = p.diameter > 0 ? +(p.diameter * diaToMm).toFixed(1) : 110;
       const lenM = Math.max(0.5, +(p.length * lenToM / (isDW ? lossF : 1)).toFixed(2));
-      const roughHW = isDW ? 130 : Math.max(20, Math.min(160, lossMark ? +(p.roughness * Math.pow(lossF, 1 / 1.852)).toFixed(2) : p.roughness || 130));
+      const roughHW = isDW ? 130 : isCM ? +Math.max(20, Math.min(160, manningToHazenC(p.roughness, diaMm))).toFixed(1) : Math.max(20, Math.min(160, lossMark ? +(p.roughness * Math.pow(lossF, 1 / 1.852)).toFixed(2) : p.roughness || 130));
       const roughDW = isDW ? Math.max(0.001, +(p.roughness * (isUS ? 0.3048 : 1.0)).toFixed(4)) : 0.1;
       const st = statusMap.has(p.id) ? statusMap.get(p.id) : p.status;
       const link = {
@@ -538,6 +596,7 @@
         if (diaMm === link.diameter && getSolver().HDPE_OD_TO_ID_PN6[diaMm]) hdpeAtOd++;
       }
       if (p.checkValve) link.checkValve = true;
+      if (p.minorLoss > 0) link.minorLoss = p.minorLoss;
       const verts = buildVertices(p.id, n1, n2);
       if (verts) link.vertices = verts;
       links.push(link);
@@ -563,6 +622,11 @@
       } else {
         spec = { designHead: 35, designFlow: 40, shutoffHead: 47 };
       }
+      // Another speed moves the curve: flow with the speed, head with its square
+      const speed = settingMap.has(pmp.id) ? settingMap.get(pmp.id) : pmp.speed;
+      if (speed > 0 && speed !== 1) {
+        spec = { designFlow: +(spec.designFlow * speed).toFixed(3), designHead: +(spec.designHead * speed * speed).toFixed(3), shutoffHead: +(spec.shutoffHead * speed * speed).toFixed(3) };
+      }
       links.push({
         id: pmp.id,
         type: 'pump',
@@ -573,7 +637,7 @@
         designFlow: spec.designFlow,
         shutoffHead: spec.shutoffHead,
         efficiency: 0.75,
-        status: statusMap.has(pmp.id) ? statusMap.get(pmp.id) : 'open'
+        status: statusMap.has(pmp.id) ? statusMap.get(pmp.id) : speed > 0 ? 'open' : 'closed'
       });
     });
 
@@ -586,9 +650,10 @@
       }
       const diaMm = +(v.diameter * diaToMm).toFixed(1);
       if (v.valveType === 'PRV' || v.valveType === 'FCV') {
+        const given = settingMap.has(v.id) ? settingMap.get(v.id) : v.setting;
         const setting = v.valveType === 'PRV'
-          ? +(v.setting * pressToM).toFixed(2)
-          : +(v.setting * flowToLps).toFixed(2);
+          ? +(given * pressToM).toFixed(2)
+          : +(given * flowToLps).toFixed(2);
         links.push({
           id: v.id,
           type: 'valve',
@@ -619,12 +684,21 @@
     });
 
     // Choose default 24-hour pattern if present
-    let chosenPattern = null;
-    if (options.pattern && patterns.has(options.pattern)) {
-      chosenPattern = normalizePatternTo24(patterns.get(options.pattern));
-    } else if (patterns.size > 0) {
-      chosenPattern = normalizePatternTo24(patterns.values().next().value);
-    }
+    // WaterLite has one pattern for all demands: the one that most of the demand follows
+    const defaultPattern = options.pattern && patterns.has(options.pattern) ? options.pattern : (patterns.has('1') ? '1' : '');
+    const demandBy = new Map(), nodesBy = new Map();
+    rawJunctions.forEach((j) => {
+      const base = Math.abs(demandsMap.has(j.id) ? demandsMap.get(j.id) : j.demand);
+      const own = demandPattern.get(j.id) || j.pattern, id = patterns.has(own) ? own : defaultPattern;
+      if (!(base > 0) || !id) return;
+      demandBy.set(id, (demandBy.get(id) || 0) + base);
+      nodesBy.set(id, (nodesBy.get(id) || 0) + 1);
+    });
+    const patternId = Array.from(demandBy.keys()).sort((a, b) => demandBy.get(b) - demandBy.get(a))[0]
+      || defaultPattern || Array.from(patterns.keys()).find((id) => !otherUse.has(id));
+    const chosenPattern = patternId ? normalizePatternTo24(patterns.get(patternId), options.patternStepMin) : null;
+    const elsewhere = Array.from(nodesBy.entries()).reduce((s, [id, n]) => s + (id === patternId ? 0 : n), 0);
+    if (elsewhere) warnings.push(`${elsewhere} junction(s) follow another demand pattern than "${patternId}". WaterLite has one pattern for the whole network, so "${patternId}" is used for them too.`);
 
     const baseName = titleLines[0]
       || (fileName ? fileName.replace(/\.inp$/i, '') : '')
@@ -658,21 +732,25 @@
         mode: 'utm',
         zone: utmZone,
         hemi: utmHemi,
-        worldMinX: wMinX,
-        worldMaxY: wMaxY,
         canvasOriginX: padX,
         canvasOriginY: padY,
-        canvasScale: scale,
+        worldOriginX: wMinX,
+        worldOriginY: wMaxY,
+        metersPerCanvasPx: 1 / scale,
         shiftEasting: 0,
         shiftNorthing: 0,
-        rotationDeg: 0
+        rotationDeg: 0,
+        locked: true // surveyed: drawings and maps are written at these coordinates
       };
+      network.georef = network.geo;
+      if (isUtmLike) warnings.push(`The file has UTM coordinates but does not say in which zone. Zone ${utmZone}${utmHemi} was taken; if the network lies elsewhere on the map, change the zone under Georeferencing.`);
     }
 
     return {
       ok: true,
       network,
       warnings,
+      pattern: chosenPattern, // null when the file has none
       stats: {
         junctions: rawJunctions.length,
         reservoirs: rawReservoirs.length,
@@ -734,7 +812,7 @@
     links.filter((l) => l.type === 'pipe').forEach((l) => {
       const n1 = nodeId.get(l.from), n2 = nodeId.get(l.to);
       if (!n1 || !n2) return;
-      out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt((l.length ?? 100) * lenFactor, 2).padEnd(11)} ${fmt(getSolver().effectivePipeInnerDiaMm(l), 1).padEnd(11)} ${fmt(isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 140) * cFactor, 3).padEnd(11)} 0           ${l.status === 'closed' ? 'Closed' : l.checkValve ? 'CV' : 'Open'} ;${pipeNote(l)}`);
+      out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt((l.length ?? 100) * lenFactor, 2).padEnd(11)} ${fmt(getSolver().effectivePipeInnerDiaMm(l), 1).padEnd(11)} ${fmt(isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 140) * cFactor, 3).padEnd(11)} ${String(Number(l.minorLoss) > 0 ? Number(l.minorLoss) : 0).padEnd(11)} ${l.status === 'closed' ? 'Closed' : l.checkValve ? 'CV' : 'Open'} ;${pipeNote(l)}`);
     });
     const pumps = links.filter((l) => l.type === 'pump');
     out.push('', '[PUMPS]', ';ID              Node1            Node2            Parameters');

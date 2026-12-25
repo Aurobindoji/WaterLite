@@ -150,6 +150,13 @@
     const sb = typeof document !== 'undefined' && document.getElementById('busySub');
     if (tx) tx.textContent = msg || 'Processing…';
     if (sb) sb.textContent = sub || '';
+    offerBusyCancel(onCancel);
+    if (ov) ov.classList.remove('hidden');
+  }
+
+  // A cancel button under the text of the busy screen; none without a function to call
+  function offerBusyCancel(onCancel) {
+    const sb = typeof document !== 'undefined' && document.getElementById('busySub');
     removeBusyCancel();
     if (sb && typeof onCancel === 'function') {
       const isHi = document.documentElement.lang === 'hi';
@@ -166,7 +173,6 @@
       });
       sb.after(b);
     }
-    if (ov) ov.classList.remove('hidden');
   }
 
   function removeBusyCancel() {
@@ -190,8 +196,11 @@
             const res = await fn();
             resolve(res);
           } catch (err) {
-            console.error('[WL Busy]', err);
-            toast(`Error: ${err && err.message ? err.message : err}`);
+            if (err && err.message === 'CANCELLED') toast(document.documentElement.lang === 'hi' ? 'गणना रोक दी गई; पाइप के व्यास नहीं बदले।' : 'Stopped; the pipe sizes have not changed.');
+            else {
+              console.error('[WL Busy]', err);
+              toast(`Error: ${err && err.message ? err.message : err}`);
+            }
             resolve(null);
           } finally {
             hideBusy();
@@ -211,6 +220,7 @@
     readNumber,
     safeSlug,
     showBusy,
+    offerBusyCancel,
     hideBusy,
     withBusy
   };

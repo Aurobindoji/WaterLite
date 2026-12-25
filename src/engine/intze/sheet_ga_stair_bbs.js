@@ -66,11 +66,17 @@
         V.rect(rx - colR, s.fBeamTop, rx + colR, s.B3_bot, 'OUTLINE', i === cutCol ? CONCRETE : '');
       }
     }
-    // Brace tiers (left section & right elevation)
-    const bd = g.braceD / 1000;
+    // Brace tiers (left section & right elevation). Their names stand between the columns and the line of the staging height,
+    // which moves out for them as far as its own names leave room
+    const bd = g.braceD / 1000, CHAR = 0.72, nameEnd = V.p(-s.r0 - 0.8, 0)[0];
+    const widest = (rows, h) => Math.max(...rows.map((r) => r.length)) * h * CHAR;
+    let braceNames = s.braceZ.map((zb, idx) => `${ord(idx + 1)} BRACE (RL +${zb.toFixed(2)}m)`);
+    const lxMin = 18 + widest([`TOP OF DOME +${s.crownTop.toFixed(2)}m`], 1.55);
+    const lx = Math.max(Math.min(V.p(-Ro - 1.2, 0)[0], nameEnd - widest(braceNames, 1.5) + 0.5), Math.min(lxMin, V.p(-Ro - 1.2, 0)[0]));
+    if (nameEnd - widest(braceNames, 1.5) < lx - 1.5) braceNames = s.braceZ.map((zb, idx) => `${ord(idx + 1)} BR. +${zb.toFixed(2)}`);
     s.braceZ.forEach((zb, idx) => {
       V.rect(-s.r0, zb - bd / 2, s.r0, zb + bd / 2, 'OUTLINE');
-      sh.text(`${ord(idx + 1)} BRACE (RL +${zb.toFixed(2)}m)`, [V.p(-s.r0 - 0.8, zb)[0], V.p(0, zb)[1]], 1.5, 'MR', 'TEXT');
+      sh.text(braceNames[idx], [nameEnd, V.p(0, zb)[1]], 1.5, 'MR', 'TEXT');
     });
 
     // Tapered Annular Raft + 100 mm PCC + Ground Line
@@ -99,7 +105,6 @@
     });
 
     // Left Level Triangles (standard elevation markers)
-    const lx = V.p(-Ro - 1.2, 0)[0];
     sh.level(lx, V.p(0, s.crownTop)[1], `TOP OF DOME +${s.crownTop.toFixed(2)}m`, true, 1.55);
     sh.level(lx, V.p(0, s.B1_top)[1], `TOP RING +${s.B1_top.toFixed(2)}m`, true, 1.55);
     sh.level(lx, V.p(0, s.B2_top)[1], `BALCONY +${s.B2_top.toFixed(2)}m`, true, 1.55);
@@ -396,6 +401,11 @@
         const ha = Math.asin(Math.min(0.9, (sp / 2 + 0.9) / s.xBalcOut));
         V.poly(arcPts(-xCol, 0, s.xOuterWall, -ha, ha, 24), 'OUTLINE');
         V.poly(arcPts(-xCol, 0, s.xBalcOut, -ha, ha, 24), 'THIN');
+        if (sc.stairOutM > 0 && !showRoofCut) {
+          // The landing reaches over to the balcony where the staircase stands further out
+          V.rect(s.xBalcOut - xCol, sp / 2, tieL - fw + 0.2, sp / 2 + fw - 0.1, 'OUTLINE');
+          sh.text(`LANDING + ${Math.round(sc.stairOutM * 1000)}`, V.p(tieL - fw, sp / 2 + fw + 0.1), 1.5, 'BC', 'DIM');
+        }
       }
       if (showRoofCut) {
         // Horizontal Section 14-14 cut line with crisp SOLID arrows clear of wall arc & vertical dim
