@@ -79,6 +79,14 @@
   }
 
   /**
+   * Losses at bends, tees and valves, as a share of the pipe's own friction loss (network.settings.minorLossPct; the design
+   * sets it, 10 % by CPHEEO 2024 Sec. 6.6, p. 292: "the length of pipes can be increased by 10%"). Not given: none.
+   */
+  function pipeLossFactor(network) {
+    return 1 + Math.max(0, Number(network && network.settings && network.settings.minorLossPct) || 0) / 100;
+  }
+
+  /**
    * Evaluate headloss (m) and derivative dh/dQ for Pipes, Pumps, Open PRVs, and FCVs
    */
   function evaluateLink(link, Q, formula, solveOpts) {
@@ -131,7 +139,7 @@
     }
 
     // Pipe
-    const L = Math.max(Number(link.length) || 100, 0.01);
+    const L = Math.max(Number(link.length) || 100, 0.01) * ((solveOpts && solveOpts.lossFactor) || 1);
     const D = Math.max(effectivePipeInnerDiaMm(link, solveOpts) / 1000.0, 0.005);
     const Qabs = Math.abs(Q);
     const sign = Q >= 0 ? 1.0 : -1.0;
@@ -419,6 +427,7 @@
     const formula = (network.settings && network.settings.formula) || network.formula || 'HW';
     const demandMult = options.demandMultiplier !== undefined ? options.demandMultiplier : 1.0;
     const tankLevelsOverride = options.tankLevels || null;
+    const linkOpts = Object.assign({}, options, { lossFactor: pipeLossFactor(network) });
     const warnings = [];
     const errors = [];
 
@@ -606,7 +615,7 @@
           const link = solvableLinks[k];
           if (activePrvIds.has(link.id)) continue;
 
-          const ev = evaluateLink(link, Q[k], formula, options);
+          const ev = evaluateLink(link, Q[k], formula, linkOpts);
           evals[k] = ev;
 
           const p = 1.0 / ev.dh;
@@ -1110,6 +1119,7 @@
     solveNetwork,
     solveEPS,
     evaluateLink,
+    pipeLossFactor,
     darcyFrictionFactor,
     effectivePipeInnerDiaMm,
     isHdpePipe,

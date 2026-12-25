@@ -19,11 +19,12 @@
   const Drawings = (root.WL && root.WL.IntzeDrawings) || (typeof require === 'function' ? (() => {
     try { return require('./intze_drawings.js'); } catch (_) { return null; }
   })() : null);
-  const api = factory(Xlsx, Drawings, root);
+  const Bars = (root.WL && root.WL.IntzeBarSchedule) || (typeof require === 'function' ? require('./bar_schedule.js') : null);
+  const api = factory(Xlsx, Drawings, Bars, root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.Intze = api;
-})(typeof self !== 'undefined' ? self : this, function (Xlsx, DrawingsInit, root) {
+})(typeof self !== 'undefined' ? self : this, function (Xlsx, DrawingsInit, Bars, root) {
   'use strict';
 
   const getDrawings = () => (root && root.WL && root.WL.IntzeDrawings) || DrawingsInit;
@@ -939,12 +940,10 @@
     const waistMm = 120;
     const rlBalconyM = r2(stagingM + Hcone);
     const rlRoofM = r2(stagingM + Hcone + Hcyl);
-    const nFlightsToBalc = Math.max(4, Math.round(rlBalconyM / 2.18));
-    const nFlightsBalcToRoof = Math.max(2, Math.round((rlRoofM - rlBalconyM) / 1.80));
-    const nFlights = nFlightsToBalc + nFlightsBalcToRoof;
-    const risePerFlightM = r3(rlBalconyM / nFlightsToBalc);
-    const risersPerFlight = 12;
-    const riserMm = Math.round((risePerFlightM * 1000) / risersPerFlight);
+    // Flights that land exactly on the balcony and on the roof, and what each landing beam rests on
+    const stair = Bars.stairLayout({ D_in, D0, balcW, balcThickMm, tWallTop, tWallBot, tConeTop, tConeBot, coneAngleDeg, botRingW, botRingD, topRingW, stagingM, nCols, rlBalconyM, rlRoofM, stairWidthMm });
+    const nFlightsToBalc = stair.nToBalcony, nFlightsBalcToRoof = stair.nToRoof, nFlights = stair.flights.length;
+    const riserMm = stair.flights[0].riserMm;
     const treadMm = 262;
     const stairSpanM = r3(Math.max(2.6, Math.min(3.4, Lb_cc)));
     const landingSpanM = 1.15;
@@ -990,115 +989,36 @@
     const c_stairFlights = r2(nFlights * (stairSpanM * (stairWidthMm / 1000) * (waistMm / 1000) * 1.45 + 1.15 * 1.15 * (waistMm / 1000)));
     const c_stairBeamsColsFoot = r2(
       2 * (Math.PI * 0.15 * 0.15) * (rlRoofM + foundingFromMadeUpM)
-      + nFlights * (0.25 * 0.25 * 5.2)
+      + Object.values(stair.beams).reduce((sum, b) => sum + b.nos * b.lenM, 0) * 0.25 * 0.30
       + 2 * stairFootingSizeM * stairFootingSizeM * ((stairFootThickMm + 150) / 2000)
     );
     const c_stair = r2(c_stairFlights + c_stairBeamsColsFoot);
 
-    // True Bar-by-Bar BBS Engine (exact geometric lengths + 40D/50D laps!)
-    const bbs = [];
-    const addBar = (mark, element, grade, shape, barDiaMm, detail, nos, cutLenM) => {
-      const n = Math.max(1, Math.round(nos));
-      const cl = r2(Math.max(0.5, cutLenM));
-      const totalLenM = r1(n * cl);
-      const weightKg = Math.round(totalLenM * barUnitWt(barDiaMm));
-      bbs.push({ mark, element, grade, shape, barDiaMm, detail, nos: n, cutLenM: cl, totalLenM, weightKg });
-      return weightKg;
-    };
-
-    const lap40 = (d) => (40 * d) / 1000;
-    const lap50 = (d) => (50 * d) / 1000;
-    const hoopLen = (diaM, dBar, lapMul) => {
-      const circ = Math.PI * diaM;
-      const nLaps = Math.max(1, Math.ceil(circ / 11.2));
-      return circ + nLaps * ((lapMul * dBar) / 1000);
-    };
-
-    // 1. Top Dome
-    const topDomeArcM = r2(RmTopDome * Math.asin(sinThetaTop));
-    const w_td = addBar('TD-1', 'Top Dome — Meridional & Hoops (B/W)', tankGrade, 'curved', topDomeBars.dia, `Ø${topDomeBars.dia} @ ${topDomeBars.spacingMm} c/c B/W`, Math.ceil((Math.PI * D_in * 1000) / topDomeBars.spacingMm) * 1.25, topDomeArcM + 0.6)
-      + addBar('TD-2', 'Top Dome — Edge Continuity Radial & Hoops', tankGrade, 'L-bend', 10, `Ø10 @ 180 edge (${topDomeEdgeBandMm}mm) + ${topDomeEdgeHoopNos} hoops`, Math.ceil((Math.PI * D_in * 1000) / 180) + topDomeEdgeHoopNos * 2, topDomeEdgeBandMm / 1000 + 0.8);
-
-    // 2. Top Ring Beam B1
-    const w_b1 = addBar('B1-1', 'Top Ring Beam (B1) — Main Hoops', tankGrade, 'hoop', topRingPick.dia, `${topRingPick.nos}-Ø${topRingPick.dia} continuous hoops`, topRingPick.nos, hoopLen(D_cl_top, topRingPick.dia, 40))
-      + addBar('B1-2', 'Top Ring Beam (B1) — Stirrups', tankGrade, 'stirrup', 8, `2L-Ø8 @ 200 c/c`, Math.ceil((Math.PI * D_cl_top) / 0.20), 2 * ((topRingW - 60) + (topRingD - 60)) / 1000 + 0.20);
-
-    // 3. Cylindrical Wall (all 5 hoop bands + inner/outer verticals)
-    let w_wall = 0;
-    wallBands.forEach((b) => {
-      w_wall += addBar(`W-H${b.band}`, `Cyl. Wall Band ${b.band} (${b.zFromMm}–${b.zToMm}mm)`, tankGrade, 'hoop', b.hoopDiaMm, `${b.hoopNos}-Ø${b.hoopDiaMm} hoops (both faces)`, b.hoopNos, hoopLen(D_cl_top, b.hoopDiaMm, 40));
-    });
-    w_wall += addBar('W-V1', 'Cyl. Wall — Outer Verticals', tankGrade, 'L-bend', wallVertOuter.dia, `${wallVertOuter.nos}-Ø${wallVertOuter.dia} @ ${wallVertOuter.spacingMm} c/c`, wallVertOuter.nos, Hcyl + 0.75);
-    w_wall += addBar('W-V2', 'Cyl. Wall — Inner Verticals (Curtailed)', tankGrade, 'L-bend', wallVertInnerBot.dia, `${wallVertInnerBot.nos}-Ø${wallVertInnerBot.dia} @ ${wallVertInnerBot.spacingMm} c/c`, wallVertInnerBot.nos, Hcyl * 0.65 + 0.65);
-
-    // 4. Balcony & Ring Beam B2
-    const w_balc = addBar('B2-1', 'Balcony Ring Beam (B2) — Hoops', tankGrade, 'hoop', b2HoopPick.dia, `${b2HoopPick.nos}-Ø${b2HoopPick.dia} hoops`, b2HoopPick.nos, hoopLen(D_cl_top + 0.4, b2HoopPick.dia, 40))
-      + addBar('B2-2', 'Balcony Slab — Cantilever Radial Bars', tankGrade, 'U-hook', 12, `Ø12 @ 180 T&B radial`, Math.ceil((Math.PI * (D_cl_top + 1.0)) / 0.18), 2 * (balcW + 0.65));
-
-    // 5. Conical Dome
-    const w_cone = addBar('CN-1', 'Conical Wall — Main Hoops (Both Faces)', tankGrade, 'hoop', coneHoopPick.dia, `${coneHoopPick.nos}-Ø${coneHoopPick.dia} (${coneHoopPick.nos / 2}/face)`, coneHoopPick.nos, hoopLen((D_cl_bot + D0) / 2, coneHoopPick.dia, 40))
-      + addBar('CN-2', 'Conical Wall — Meridional Bars (T&B)', tankGrade, 'straight', coneMeridInner.dia, `${coneMeridInner.nos}-Ø${coneMeridInner.dia} in + ${coneMeridOuter.nos}-Ø${coneMeridOuter.dia} out`, coneMeridInner.nos + coneMeridOuter.nos, coneSlantM + 1.10);
-
-    // 6. Bottom Spherical Dome
-    const botDomeArcM = r2(RmBotDome * Math.asin(sinAlphaBD));
-    const w_bd = addBar('BD-1', 'Bottom Dome — Main Mesh (Both Faces)', tankGrade, 'curved', 10, `Ø10 @ 200 c/c B/W (both faces)`, Math.ceil((Math.PI * D0) / 0.20) * 2.1, botDomeArcM + 0.70)
-      + addBar('BD-2', 'Bottom Dome — Edge Continuity Radial & Hoops', tankGrade, 'L-bend', botDomeEdgeRad.dia, `${botDomeEdgeRad.nos}-Ø${botDomeEdgeRad.dia} @ ${botDomeEdgeRad.spacingMm} (${botDomeEdgeBandMm}mm) + ${botDomeEdgeHoopNos} hoops`, botDomeEdgeRad.nos + botDomeEdgeHoopNos * 2, botDomeEdgeBandMm / 1000 + 0.80);
-
-    // 7. Bottom Circular Ring Girder
-    const w_br = addBar('RG-1', 'Bottom Ring Girder — Top & Extra Support', tankGrade, 'hoop', ringTopPick.dia, `${ringTopPick.nos}-Ø${ringTopPick.dia} top hoops`, ringTopPick.nos, hoopLen(D0, ringTopPick.dia, 40))
-      + addBar('RG-2', 'Bottom Ring Girder — Bottom Hoops', tankGrade, 'hoop', ringBotPick.dia, `${ringBotPick.nos}-Ø${ringBotPick.dia} bottom hoops`, ringBotPick.nos, hoopLen(D0, ringBotPick.dia, 40))
-      + addBar('RG-3', 'Bottom Ring Girder — Stirrups (Confined Ends)', tankGrade, 'stirrup', ringStirrDia, `2L-Ø${ringStirrDia} (6+10+6 per span)`, nCols * 22, 2 * ((botRingW - 80) + (botRingD - 80)) / 1000 + 0.28);
-
-    // 8. Staging Columns
-    const colMainCutLen = r2(colTotalLenM + 1.60 + Math.floor(colTotalLenM / 11) * lap40(colBarPick.dia));
-    const colRingsPerCol = Math.ceil(colTotalLenM / 0.16) + (nBraceTiers + 1) * 8; // includes 7-Ø8@100 confining zones
-    const w_cols = addBar('CL-1', `Staging Columns (${nCols} Nos) — Main Bars`, tankGrade, 'L-bend', colBarPick.dia, `${colBarPick.nos}-Ø${colBarPick.dia} per col`, nCols * colBarPick.nos, colMainCutLen)
-      + addBar('CL-2', `Staging Columns — Circular Ties (Confined)`, tankGrade, 'ring', 8, `Ø8 @ 100 (joints) / 200 c/c`, nCols * colRingsPerCol, Math.PI * (colDiaM - 0.08) + 0.22);
-
-    // 9. Staging Braces
-    const w_braces = addBar('BR-1', `Staging Braces (${nBraceTiers} Tiers) — Top & Bot`, tankGrade, 'straight', braceBarPick.dia, `${braceBarPick.nos}-Ø${braceBarPick.dia} each face`, nCols * nBraceTiers * braceBarPick.nos * 2, Lb_cc + 0.80)
-      + addBar('BR-2', `Staging Braces — 2L Stirrups (6+8+6)`, tankGrade, 'stirrup', braceStirrDia, `2L-Ø8 @ 100 ends / 165 mid`, nCols * nBraceTiers * 20, 2 * ((braceW - 80) + (braceD - 80)) / 1000 + 0.22);
-
-    // 10. Annular Raft Slab (Curtailed Radial + Concentric Hoops + Top Mesh)
-    const raftRadAvgLen = r2(raftWidthM * 0.72 + 0.40); // accounting for N -> N/2 -> N/4 curtailment
-    const nHoopsRaft = Math.ceil(raftWidthM / 0.175);
-    const w_raft = addBar('RF-1', 'Annular Raft — Curtailed Radial Bottom', foundGrade, 'U-hook', raftRadPick.dia, `${raftRadPick.nos}-Ø${raftRadPick.dia} @ ${raftRadPick.spacingMm} (curtailed)`, raftRadPick.nos, raftRadAvgLen)
-      + addBar('RF-2', 'Annular Raft — Concentric Bottom Hoops', foundGrade, 'hoop', 12, `${nHoopsRaft}-Ø12 hoops (in & out)`, nHoopsRaft, hoopLen(D0, 12, 50))
-      + addBar('RF-3', 'Annular Raft — Top Distribution Mesh', foundGrade, 'straight', 10, `Ø10 @ 200 c/c B/W top face`, Math.ceil((Math.PI * D0) / 0.20) + Math.ceil(raftWidthM / 0.20), raftWidthM + 0.4);
-
-    // 11. Foundation Ring Beam
-    const w_fb = addBar('FB-1', 'Foundation Ring Beam — Top & Bot Hoops', foundGrade, 'hoop', fbBotPick.dia, `${fbBotPick.nos}-Ø${fbBotPick.dia} bot + ${fbTopPick.nos}-Ø${fbTopPick.dia} top`, fbBotPick.nos + fbTopPick.nos, hoopLen(D0, fbBotPick.dia, 50))
-      + addBar('FB-2', 'Foundation Ring Beam — 2L Stirrups', foundGrade, 'stirrup', 12, `2L-Ø12 (6+8+6 per span)`, nCols * 20, 2 * ((foundRingW - 140) + (foundRingD - 140)) / 1000 + 0.28);
-
-    // 12. Independent External RCC Staircase
-    const w_stair = addBar('ST-1', `Staircase Flights (${nFlights}) & Landings`, foundGrade, 'cranked', flightBarPick.dia, `${flightBarPick.nos}-Ø${flightBarPick.dia} main + Ø8 @ 200`, nFlights * (flightBarPick.nos + 18), stairSpanM + 1.40)
-      + addBar('ST-2', 'Staircase Beams (B1–B5) & 2 Columns', foundGrade, 'straight', 12, `3-Ø12 T&B beams + 8-Ø12 cols`, nFlights * 6 + 16, 4.60)
-      + addBar('ST-3', 'Staircase Isolated Footings (2 Nos)', foundGrade, 'U-hook', 10, `Ø10 @ 150 c/c B/W (${stairFootingSizeM}m sq)`, 2 * 2 * Math.ceil(stairFootingSizeM / 0.15), stairFootingSizeM + 0.35);
+    // Stirrups of one span of each beam between the columns, and the top bars of the ring girder: the sheets draw these
+    const braceStirrups = Bars.stirrupsOfSpan(braceClearSpanM, braceD, 6, 8);
+    const foundStirrups = Bars.stirrupsOfSpan(braceClearSpanM, foundRingD, 6, 8);
+    const girderStirrups = Bars.stirrupsOfSpan(braceClearSpanM, botRingD, 6, 10);
+    const girderTop = Bars.ringGirderTopBars(ringTopPick.nos, Lb_cc);
 
     const components = [
-      { id: 'C1',  name: 'Top Spherical Dome',           grade: tankGrade,  size: `t=${tTopDome}→${tTopDomeEdge}mm, R=${RmTopDome}m, Rise=${hTopDomeIn}m`, bar: `Ø${topDomeBars.dia}@${topDomeBars.spacingMm} B/W + ${topDomeEdgeHoopNos}-Ø10 edge`, concM3: c_topDome, steelKg: w_td },
-      { id: 'C2',  name: 'Top Ring Beam (B1)',           grade: tankGrade,  size: `${topRingW}×${topRingD} mm @ Ø${D_cl_top}m`, bar: `${topRingPick.nos}-Ø${topRingPick.dia} + Ø8@200`, concM3: c_topRing, steelKg: w_b1 },
-      { id: 'C3',  name: 'Cylindrical Tank Wall (5-Band)', grade: tankGrade, size: `t=${tWallTop}→${tWallBot}mm, H=${Hcyl}m, Ø${D_in}m`, bar: `5 Bands Ø12/Ø16 + Ø${wallVertInnerBot.dia}@${wallVertInnerBot.spacingMm} vert`, concM3: c_cylWall, steelKg: w_wall },
-      { id: 'C4',  name: 'Balcony & Ring Beam (B2)',     grade: tankGrade,  size: `W=1.0m, t=${balcThickMm}mm`, bar: `${b2HoopPick.nos}-Ø${b2HoopPick.dia} hoops + Ø12@180 rad`, concM3: c_balc, steelKg: w_balc },
-      { id: 'C5',  name: `Conical Wall (${coneAngleDeg}°)`, grade: tankGrade, size: `t=${tConeTop}→${tConeBot}mm, H=${Hcone}m`, bar: `${coneHoopPick.nos}-Ø${coneHoopPick.dia} hoops + Ø${coneMeridInner.dia}@${coneMeridInner.spacingMm}`, concM3: c_cone, steelKg: w_cone },
-      { id: 'C6',  name: 'Bottom Spherical Dome',        grade: tankGrade,  size: `t=${tBotDome}→${tBotDomeEdge}mm, R=${RmBotDome}m, Rise=${hBotDomeMean}m`, bar: `Ø10@200 B/W + ${botDomeEdgeRad.nos}-Ø${botDomeEdgeRad.dia} edge`, concM3: c_botDome, steelKg: w_bd },
-      { id: 'C7',  name: 'Bottom Circular Ring Girder',  grade: tankGrade,  size: `${botRingW}×${botRingD} mm @ Ø${D0}m`, bar: `${ringTopPick.nos}-Ø${ringTopPick.dia}T / ${ringBotPick.nos}-Ø${ringBotPick.dia}B + Ø${ringStirrDia}`, concM3: c_botRing, steelKg: w_br },
-      { id: 'C8',  name: `Staging Columns (${nCols} Nos)`, grade: tankGrade, size: `Ø${colDiaMm}mm × ${colTotalLenM}m`, bar: `${colBarPick.nos}-Ø${colBarPick.dia} + Ø8@100/200 rings`, concM3: c_cols, steelKg: w_cols },
-      { id: 'C9',  name: `Staging Braces (${nBraceTiers} Tiers)`, grade: tankGrade, size: `${braceW}×${braceD} mm (span ${braceClearSpanM}m)`, bar: `${braceBarPick.nos}-Ø${braceBarPick.dia} T&B + Ø8@100/165`, concM3: c_braces, steelKg: w_braces },
-      { id: 'C10', name: 'Tapered Annular Raft Slab',    grade: foundGrade, size: `OD ${raftOuterD}m / ID ${raftInnerD}m, t=${raftThickMm}→${raftEdgeThickMm}mm`, bar: `${raftRadPick.nos}-Ø${raftRadPick.dia}@${raftRadPick.spacingMm} rad + Ø12 hoops`, concM3: c_raft, steelKg: w_raft },
-      { id: 'C11', name: 'Foundation Ring Beam',         grade: foundGrade, size: `${foundRingW}×${foundRingD} mm @ Ø${D0}m`, bar: `${fbBotPick.nos}-Ø${fbBotPick.dia}B / ${fbTopPick.nos}-Ø${fbTopPick.dia}T + Ø12`, concM3: c_foundRing, steelKg: w_fb },
-      { id: 'C12', name: `External RCC Staircase (${nFlights} Flt)`, grade: foundGrade, size: `W=${stairWidthMm}mm, Waist=${waistMm}mm, 2×Ø300 Col`, bar: `${flightBarPick.nos}-Ø${flightBarPick.dia} main + B1–B5 + ${stairFootingSizeM}m ftg`, concM3: c_stair, steelKg: w_stair }
+      { id: 'C1',  name: 'Top Spherical Dome',           grade: tankGrade,  size: `t=${tTopDome}→${tTopDomeEdge}mm, R=${RmTopDome}m, Rise=${hTopDomeIn}m`, bar: `Ø${topDomeBars.dia}@${topDomeBars.spacingMm} B/W + ${topDomeEdgeHoopNos}-Ø10 edge`, concM3: c_topDome, steelKg: 0 },
+      { id: 'C2',  name: 'Top Ring Beam (B1)',           grade: tankGrade,  size: `${topRingW}×${topRingD} mm @ Ø${D_cl_top}m`, bar: `${topRingPick.nos}-Ø${topRingPick.dia} + Ø8@200`, concM3: c_topRing, steelKg: 0 },
+      { id: 'C3',  name: 'Cylindrical Tank Wall (5-Band)', grade: tankGrade, size: `t=${tWallTop}→${tWallBot}mm, H=${Hcyl}m, Ø${D_in}m`, bar: `5 Bands Ø12/Ø16 + Ø${wallVertInnerBot.dia}@${wallVertInnerBot.spacingMm} vert`, concM3: c_cylWall, steelKg: 0 },
+      { id: 'C4',  name: 'Balcony & Ring Beam (B2)',     grade: tankGrade,  size: `W=1.0m, t=${balcThickMm}mm`, bar: `${b2HoopPick.nos}-Ø${b2HoopPick.dia} hoops + Ø12@180 rad`, concM3: c_balc, steelKg: 0 },
+      { id: 'C5',  name: `Conical Wall (${coneAngleDeg}°)`, grade: tankGrade, size: `t=${tConeTop}→${tConeBot}mm, H=${Hcone}m`, bar: `${coneHoopPick.nos}-Ø${coneHoopPick.dia} hoops + Ø${coneMeridInner.dia}@${coneMeridInner.spacingMm}`, concM3: c_cone, steelKg: 0 },
+      { id: 'C6',  name: 'Bottom Spherical Dome',        grade: tankGrade,  size: `t=${tBotDome}→${tBotDomeEdge}mm, R=${RmBotDome}m, Rise=${hBotDomeMean}m`, bar: `Ø10@200 B/W + ${botDomeEdgeRad.nos}-Ø${botDomeEdgeRad.dia} edge`, concM3: c_botDome, steelKg: 0 },
+      { id: 'C7',  name: 'Bottom Circular Ring Girder',  grade: tankGrade,  size: `${botRingW}×${botRingD} mm @ Ø${D0}m`, bar: `${ringTopPick.nos}-Ø${ringTopPick.dia}T / ${ringBotPick.nos}-Ø${ringBotPick.dia}B + Ø${ringStirrDia}`, concM3: c_botRing, steelKg: 0 },
+      { id: 'C8',  name: `Staging Columns (${nCols} Nos)`, grade: tankGrade, size: `Ø${colDiaMm}mm × ${colTotalLenM}m`, bar: `${colBarPick.nos}-Ø${colBarPick.dia} + Ø8@100/200 rings`, concM3: c_cols, steelKg: 0 },
+      { id: 'C9',  name: `Staging Braces (${nBraceTiers} Tiers)`, grade: tankGrade, size: `${braceW}×${braceD} mm (span ${braceClearSpanM}m)`, bar: `${braceBarPick.nos}-Ø${braceBarPick.dia} T&B + Ø8@${braceStirrups.endMm}/${braceStirrups.midMm}`, concM3: c_braces, steelKg: 0 },
+      { id: 'C10', name: 'Tapered Annular Raft Slab',    grade: foundGrade, size: `OD ${raftOuterD}m / ID ${raftInnerD}m, t=${raftThickMm}→${raftEdgeThickMm}mm`, bar: `${raftRadPick.nos}-Ø${raftRadPick.dia}@${raftRadPick.spacingMm} rad + Ø12 hoops`, concM3: c_raft, steelKg: 0 },
+      { id: 'C11', name: 'Foundation Ring Beam',         grade: foundGrade, size: `${foundRingW}×${foundRingD} mm @ Ø${D0}m`, bar: `${fbBotPick.nos}-Ø${fbBotPick.dia}B / ${fbTopPick.nos}-Ø${fbTopPick.dia}T + Ø12`, concM3: c_foundRing, steelKg: 0 },
+      { id: 'C12', name: `External RCC Staircase (${nFlights} Flt)`, grade: foundGrade, size: `W=${stairWidthMm}mm, Waist=${waistMm}mm, 2×Ø300 Col`, bar: `${flightBarPick.nos}-Ø${flightBarPick.dia} main + B1–B5 + ${stairFootingSizeM}m ftg`, concM3: c_stair, steelKg: 0 }
     ];
 
-    // Dia-wise Steel & Grade-wise Concrete Summary
-    const diaSummary = {};
-    bbs.forEach((b) => { diaSummary[b.barDiaMm] = (diaSummary[b.barDiaMm] || 0) + b.weightKg; });
+    // Grade-wise Concrete Summary
     const concM30 = r2(components.filter((c) => c.grade === tankGrade).reduce((s, c) => s + c.concM3, 0));
     const concM25 = r2(components.filter((c) => c.grade === foundGrade).reduce((s, c) => s + c.concM3, 0));
     const totalConcM3 = r2(concM30 + concM25);
-    const totalSteelKg = components.reduce((s, c) => s + c.steelKg, 0);
-    const totalSteelMT = r2(totalSteelKg / 1000);
-    const steelRatioKgPerM3 = r1(totalSteelKg / Math.max(1, totalConcM3));
 
     // W-INT-2 (IS 1893 Pt 2 Cl. 4.11): If autoRaiseFreeboard is enabled and sloshing wave exceeds freeboard,
     // automatically raise freeboard in 5 cm steps to >= sloshingWaveM and re-design once so every element & drawing stays consistent!
@@ -1124,7 +1044,7 @@
     if (!upliftSafe) warnings.push(`राफ्ट न्यूनतम दाब ${Math.min(qMinSeis_kPa, qMinEmpty_kPa)} kPa < 0 (टैंक खाली/भूकंप में अपलिफ्ट) — राफ्ट व्यास बढ़ाएँ।`);
     if (!raftShearSafe) warnings.push(`राफ्ट वन-वे शीयर ${tauV_raft} MPa > τ_c ${tauC_raft} MPa — राफ्ट मोटाई बढ़ाएँ।`);
 
-    return {
+    const des = {
       ok: true,
       standard: 'IS 3370:2021 + IS 1893 (Pt 2):2014 + IS 875 (Pt 3):2015 + IS 13920:2016 + IS 456:2000 (CPHEEO / UPJN)',
       tankName,
@@ -1159,7 +1079,7 @@
           load_kN: loadBotRing_kN, fAlpha_kNm, coeffs: cRing,
           M_hog_kNm: M_hog_ring, M_sag_kNm: M_sag_ring, T_tor_kNm: T_tor_ring,
           V_kN: V_ring_kN, Ve_kN: VeRing_kN, tauV_Mpa: tauV_ring, tauC_Mpa: tauC_ring,
-          topBars: ringTopPick, botBars: ringBotPick, stirrDia: ringStirrDia
+          topBars: ringTopPick, botBars: ringBotPick, stirrDia: ringStirrDia, stirrups: girderStirrups, top: girderTop
         }
       },
       continuity: {
@@ -1173,17 +1093,17 @@
         hydrodynamic: { Qiw, piw_kPa, Qcw_bot, pcw_bot_kPa, pcw_top_kPa, pww_kPa, pv_kPa, P_hydro_kPa, hydroPct, hydroSafe },
         wind: { VzCont, VzStag, pzCont_kPa, pzStag_kPa, projAreaCont, windCont_kN, windColPanel_kN, windBraceTier_kN, windPerPanel_kN, V_wind_base_kN, M_wind_kNm },
         column: { totalColBase_kN, loadPerCol_kN, addThrustLeeward_kN, M_col_kNm, Pu_col_kN, Mu_col_kNm, puByFckD2, muByFckD3, pByFckCol, astColReq, bars: colBarPick, Pu_leeward_kN, Pu_colCap_kN, colSafe },
-        brace: { M_brace_kNm, Mu_brace_kNm, Vu_brace_kN, astBraceReq, bars: braceBarPick, stirrDia: braceStirrDia, scwbRatio, scwbSafe }
+        brace: { M_brace_kNm, Mu_brace_kNm, Vu_brace_kN, astBraceReq, bars: braceBarPick, stirrDia: braceStirrDia, stirrups: braceStirrups, scwbRatio, scwbSafe }
       },
       foundation: {
         surcharge_kN, loadFound_kN, loadFoundEmpty_kN, reqAreaM2, raftAreaM2, raftInertiaM4, raftZ_m3,
         qStatic_kPa, qOtm_kPa, qMaxSeis_kPa, qMinSeis_kPa, qEmptyStatic_kPa, qMinEmpty_kPa,
         M_raftOut_kNm, M_raftIn_kNm, astRaftRad, radBars: raftRadPick,
         VuRaft_kN_m, tauV_raft, tauC_raft, raftShearSafe,
-        ringBeam: { ratioFound: r3(ratioFound), M_sag_kNm: M_fbSag_kNm, M_hog_kNm: M_fbHog_kNm, V_kN: V_fb_kN, botBars: fbBotPick, topBars: fbTopPick }
+        ringBeam: { ratioFound: r3(ratioFound), M_sag_kNm: M_fbSag_kNm, M_hog_kNm: M_fbHog_kNm, V_kN: V_fb_kN, botBars: fbBotPick, topBars: fbTopPick, stirrups: foundStirrups }
       },
       staircase: {
-        nFlights, nFlightsToBalc, nFlightsBalcToRoof, riserMm, treadMm, stairSpanM,
+        nFlights, nFlightsToBalc, nFlightsBalcToRoof, flights: stair.flights, beams: stair.beams, axisM: stair.axisM, riserMm, treadMm, stairSpanM,
         MuFlight_kNm, astFlight, flightBars: flightBarPick,
         stairColLoad_kN, stairFootingSizeM, stairFootQ_kPa, MuStairFoot_kNm, stairFootThickMm
       },
@@ -1214,13 +1134,19 @@
       },
       warnings,
       components,
-      bbs,
-      totals: {
-        concM30, concM25, concPcc: c_pcc,
-        totalConcM3, totalSteelKg, totalSteelMT, steelRatioKgPerM3,
-        diaSummary
-      }
+      bbs: [],
+      totals: { concM30, concM25, concPcc: c_pcc, totalConcM3 }
     };
+
+    // Bar bending schedule, and the steel of every component from it
+    const { bbs, kg } = Bars.buildBarSchedule(des);
+    des.bbs = bbs;
+    components.forEach((c) => { c.steelKg = kg[c.id] || 0; });
+    const diaSummary = {};
+    bbs.forEach((b) => { diaSummary[b.barDiaMm] = (diaSummary[b.barDiaMm] || 0) + b.weightKg; });
+    const totalSteelKg = bbs.reduce((sum, b) => sum + b.weightKg, 0);
+    Object.assign(des.totals, { totalSteelKg, totalSteelMT: r2(totalSteelKg / 1000), steelRatioKgPerM3: r1(totalSteelKg / Math.max(1, totalConcM3)), diaSummary });
+    return des;
   }
   const r4 = (v) => Number(Number(v).toFixed(4));
 
@@ -1535,7 +1461,7 @@
       ${ln('Design Forces &amp; Bars', `M<sub>hog</sub> = ${f1(f.ringBeam.M_hog_kNm)} kNm, M<sub>sag</sub> = ${f1(f.ringBeam.M_sag_kNm)} kNm, V = ${f1(f.ringBeam.V_kN)} kN &nbsp;→&nbsp; Top <b>${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia}</b>, Bot <b>${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia}</b>, 2L-Ø12.`)}
 
       <div class="sec">7.0 STAIR CASE (${inp.foundGrade}) &amp; HYDRAULIC PIPING</div>
-      ${ln('Staircase Layout', `Width = ${g.stairWidthMm} mm &nbsp;;&nbsp; RL Balcony = ${f2(g.rlBalconyM)} m, RL Roof = ${f2(g.rlRoofM)} m &nbsp;;&nbsp; ${sc.nFlights} Flights (${sc.nFlightsToBalc} + ${sc.nFlightsBalcToRoof}), Riser ${sc.riserMm} mm, Tread ${sc.treadMm} mm`)}
+      ${ln('Staircase Layout', `Width = ${g.stairWidthMm} mm &nbsp;;&nbsp; RL Balcony = ${f2(g.rlBalconyM)} m, RL Roof = ${f2(g.rlRoofM)} m &nbsp;;&nbsp; ${sc.nFlights} Flights (${sc.nFlightsToBalc} + ${sc.nFlightsBalcToRoof}), Risers ${[...new Set(sc.flights.map((x) => `${x.risers} × ${x.riserMm} mm`))].join(' / ')}, Tread ${sc.treadMm} mm`)}
       ${ln('7.1 Flights &amp; Landings (Waist ' + g.waistMm + ' mm)', `Span = ${f2(sc.stairSpanM)} m &nbsp;;&nbsp; M<sub>u</sub> = ${f2(sc.MuFlight_kNm)} kNm &nbsp;;&nbsp; A<sub>st</sub> = ${f2(sc.astFlight)} cm² &nbsp;→&nbsp; <b>${sc.flightBars.nos}-Ø${sc.flightBars.dia}</b> main + Ø8@200 dist, <b>OK.</b>`)}
       ${ln('7.2 Columns &amp; Isolated Footing', `2 Nos Ø${g.stairColDiaMm} mm (Load = ${f1(sc.stairColLoad_kN)} kN, 8-Ø12 + Ø8@100/190) &nbsp;;&nbsp; Footing <b>${f2(sc.stairFootingSizeM)}×${f2(sc.stairFootingSizeM)} m</b> (t=${sc.stairFootThickMm}→150 mm, q=${f1(sc.stairFootQ_kPa)} kPa), Ø10@150 B/W.`)}
       ${ln('7.3 Auto-Sized Pipes (' + des.pipes.pipeClass + ')', `Inlet <b>Ø${des.pipes.inletMm} mm</b> &nbsp;;&nbsp; Outlet <b>Ø${des.pipes.outletMm} mm</b> &nbsp;;&nbsp; Overflow <b>Ø${des.pipes.overflowMm} mm</b> &nbsp;;&nbsp; Scour <b>Ø${des.pipes.scourMm} mm</b>`)}
@@ -1615,7 +1541,7 @@
 
     return Xlsx.buildWorkbook([
       { name: 'Intze_BOQ_Summary', colWidths: [8, 30, 8, 32, 30, 12, 14], rows: rows1 },
-      { name: 'Intze_Bar_by_Bar_BBS', colWidths: [10, 32, 8, 10, 10, 28, 10, 12, 13, 14], rows: rows2 }
+      { name: 'Intze_Bar_by_Bar_BBS', colWidths: [10, 52, 8, 10, 10, 38, 10, 12, 13, 14], rows: rows2 }
     ]);
   }
 

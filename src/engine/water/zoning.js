@@ -69,16 +69,51 @@
     return Math.ceil(workingTw * 0.33);
   }
 
+  // Head lost between a tank and its junctions at peak flow, m per km of newly designed pipe: what the app's own designs
+  // come to (about 1 to 2 on average, 2 where the pressure is lowest)
+  const NEW_PIPE_LOSS = 2;
+
+  // Water depth in the app's own tanks (m): lowest supply level, usual, full. Pressures are designed for the lowest
+  // (CPHEEO 2024 Sec. 12.3.1, p. 681); the upper limit is checked at the usual depth.
+  const DEPTH = { lowest: 0.8, usual: 3.5, full: 5.0 };
+
+  /**
+   * Lowest supply level (LSL) of a tank that is already built; null for every other start of a zone. The lower one of two on a
+   * campus. With `usual` the water level it normally has.
+   */
+  function builtWaterLevel(roots, usual) {
+    const depth = (s) => (usual ? num(s.initialLevel, DEPTH.usual) : Math.min(num(s.minLevel, DEPTH.lowest), num(s.initialLevel, DEPTH.usual)));
+    const levels = roots.filter((s) => s.isExisting === true && s.type !== 'junction')
+      .map((s) => (s.type === 'reservoir' ? num(s.head, num(s.elevation, 100)) : num(s.elevation, 100) + depth(s)));
+    return levels.length ? Math.min(...levels) : null;
+  }
+
+  /**
+   * Ground spread (m) that one new tank can serve between `minP` at its lowest level and `maxP` at its usual one, with 2 m left
+   * for head loss in the pipes; never less than the target `dGl`. 17-28 m -> 6.3 m.
+   */
+  function groundSpan(minP, maxP, dGl) {
+    return Number(Math.max(dGl, Math.max(minP + 4, maxP) - minP - (DEPTH.usual - DEPTH.lowest) - 2).toFixed(2));
+  }
+
   /**
    * Fixed-tank zoning of ONE barrier-bounded piece of the network.
    * Every tank grows its zone along the pipes at the same time (each junction goes to its nearest tank). A zone stops at the
    * people limit (never crossed) or its tank's capacity, and keeps its ground spread within dGl where it can; it may go up
    * to `span`, the spread that still fits the pressure range. What is left over: a large part becomes the next zone, cut the
    * same way; a small pocket joins a neighbour (reported in `pockets`) instead of getting a tank of its own.
+   *
+   * A tank that is already built (Existing) comes first (CPHEEO 2024 Sec. 12.11.2-3, p. 702-705). Its height is fixed, so its
+   * zone is the area to which it can still give `minP` through new pipes: water level - ground - head loss on the way. It gets
+   * all of that area up to its capacity and the people limit; new tanks serve the rest. A last pocket may load it up to 5%
+   * beyond its capacity (as in the standard mode) rather than need a tank of its own. Small high pockets inside its area, too
+   * few people for a new tank, stay with it and get a booster on their branch (Sec. 12.3.2, p. 682; Annexure 12.3, p. 1134).
+   * A built tank too low to give that pressure to anyone worth mentioning keeps a zone by its capacity, and the plan says that
+   * it needs a booster (Table 2.7 S.No. 10, p. 77).
    */
   function growTankZones(p) {
-    const { nodes, adj, sources, extraSeeds, popOf, mldOf, capPop, capMldOf, dGl, span, smallPop, forcedCount } = p;
-    const EPS = 1e-6;
+    const { nodes, adj, sources, extraSeeds, popOf, mldOf, capPop, capMldOf, dGl, span, smallPop, forcedCount, minP, maxP } = p;
+    const EPS = 1e-6, OVERLOAD = 1.05;
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const isJ = (n) => n.type === 'junction';
     const glOf = (n) => num(n.elevation, 100);
@@ -141,11 +176,20 @@
 
     // starts: [{ roots, w }] - w > 1 makes a zone grow slower, so its neighbours take more of the border.
     // capped = false only measures how many people each start would draw; nothing is left over for people or capacity then.
+    // Can a built tank with this water level serve ground `gl`, `metres` of pipe away? Ground a little below the tank's own is
+    // always its business: too much pressure there is a matter for a PRV, not for another tank.
+    const top = (level, metres) => level - minP - 0.3 - NEW_PIPE_LOSS * metres / 1000;
+    const floorOf = (roots, level) => {
+      const beside = (adj.get(roots[0].id) || []).map((e) => byId.get(e.to)).find((n) => n && isJ(n));
+      return Math.min(builtWaterLevel(roots, true) - maxP, num(roots[0].groundGl, beside ? glOf(beside) : level) - dGl);
+    };
     const build = (starts, capped) => {
       const owner = new Map(), distOf = new Map(), zones = [], pockets = new Map();
-      const fits = (z, n, limit) => !isJ(n) || (
+      const fits = (z, n, limit, metres) => !isJ(n) || (
         (!capped || (z.pop + (popOf.get(n.id) || 0) <= capPop + EPS && z.mld + (mldOf.get(n.id) || 0) <= z.capMld + EPS))
-        && (odd.has(n.id) || Math.max(z.hi, glOf(n)) - Math.min(z.lo, glOf(n)) <= limit + EPS));
+        && (odd.has(n.id) || (z.level !== null // null: a new tank, or a built one that needs a booster anyway
+          ? glOf(n) <= top(z.level, metres) + EPS && glOf(n) >= z.floor - EPS
+          : Math.max(z.hi, glOf(n)) - Math.min(z.lo, glOf(n)) <= limit + EPS)));
       const take = (z, n, d) => {
         owner.set(n.id, z);
         distOf.set(n.id, d);
@@ -157,7 +201,9 @@
         z.hi = Math.max(z.hi, glOf(n));
       };
       const addZone = (roots, w) => {
-        const z = { w: w || 1, root: roots[0], hasTank: !isJ(roots[0]), capMld: capMldOf(roots), pop: 0, mld: 0, lo: Infinity, hi: -Infinity };
+        const water = builtWaterLevel(roots), level = tooLow.has(roots[0].id) ? null : water;
+        const z = { w: w || 1, root: roots[0], hasTank: !isJ(roots[0]), capMld: capMldOf(roots), pop: 0, mld: 0, lo: Infinity, hi: -Infinity,
+          water, usual: builtWaterLevel(roots, true), level, floor: level === null ? 0 : floorOf(roots, level), dry: 0 };
         zones.push(z);
         roots.forEach((n) => take(z, n, 0));
         return z;
@@ -196,7 +242,7 @@
         Array.from(owner.keys()).forEach((id) => { if (from.has(owner.get(id))) spread(id); });
         while (heap.length) {
           const it = pop(), n = byId.get(it.id);
-          if (owner.has(it.id) || !fits(it.z, n, limit)) continue;
+          if (owner.has(it.id) || !fits(it.z, n, limit, it.d / it.z.w)) continue;
           take(it.z, n, it.d);
           spread(it.id);
         }
@@ -238,14 +284,24 @@
           const mld = part.ids.reduce((a, id) => a + (mldOf.get(id) || 0), 0);
           const near = new Set();
           part.ids.forEach((id) => (adj.get(id) || []).forEach((e) => { if (owner.has(e.to)) near.add(owner.get(e.to)); }));
+          const dryIn = (z) => (z.level === null ? 0 : popSum(js.filter((n) => !odd.has(n.id) && glOf(n) > top(z.level, 0)).map((n) => n.id)));
           let best = null, bestS = Infinity;
-          near.forEach((z) => {
-            if (!forcedCount && (z.pop + part.pop > capPop + EPS || z.mld + mld > z.capMld + EPS)) return;
-            const s = js.length ? Math.max(z.hi, hi) - Math.min(z.lo, lo) : 0;
-            if (s < bestS) { bestS = s; best = z; }
-          });
+          for (const slack of [1, OVERLOAD]) {
+            near.forEach((z) => {
+              if (!forcedCount && (z.pop + part.pop > capPop + EPS || z.mld + mld > z.capMld * slack + EPS)) return;
+              let s = js.length ? Math.max(z.hi, hi) - Math.min(z.lo, lo) : 0;
+              if (z.level !== null) {
+                const dry = dryIn(z); // a neighbour that can reach them is better; many people need a tank that can
+                if (!forcedCount && dry > 0 && z.dry + dry > smallPop) return;
+                s = dry > 0 ? 1000 + dry : 0;
+              }
+              if (s < bestS) { bestS = s; best = z; }
+            });
+            if (best) break;
+          }
           if (!best) continue;
           joined = true;
+          best.dry += dryIn(best);
           const { lo: zLo, hi: zHi } = best; // the zone's own ground range stays as it was, so one odd pocket cannot pull in more
           part.ids.forEach((id) => take(best, byId.get(id), 0));
           best.lo = zLo;
@@ -257,31 +313,85 @@
         rest[0].ids.forEach((id) => { if (!owner.has(id)) take(one, byId.get(id), 0); });
         small++;
       }
+      let misfit = 0; // people outside what their tank can serve; a built tank's low ground only needs a PRV
       owner.forEach((z, id) => {
         const n = byId.get(id);
         if (!isJ(n)) return;
-        if (glOf(n) < z.hi - span - EPS) pockets.set(id, 'low');
-        else if (glOf(n) > z.lo + span + EPS) pockets.set(id, 'high');
+        const low = z.water !== null ? glOf(n) < z.usual - maxP - EPS : glOf(n) < z.hi - span - EPS;
+        const high = z.water !== null ? glOf(n) > top(z.water, 0) + EPS : glOf(n) > z.lo + span + EPS;
+        if (!low && !high) return;
+        pockets.set(id, low ? 'low' : 'high');
+        if (z.water === null || (high && z.level !== null)) misfit += popOf.get(id) || 0;
       });
-      return { owner, zones, pockets, score: zones.length + small * 2 + popSum(Array.from(pockets.keys())) / capPop };
+      return { owner, zones, pockets, score: zones.length + small * 2 + misfit / capPop + 2 * unused(owner, zones).reduce((a, v) => a + v, 0) };
+    };
+
+    const FULL = 0.97; // a built tank with this share of its load counts as filled
+    const loadOf = (z) => Math.max(z.pop / capPop, z.mld / z.capMld);
+    // Everything each built tank could give the pressure to, were it alone
+    const tooLow = new Set();
+    const reach = campuses.map((roots) => {
+      const level = builtWaterLevel(roots);
+      if (level === null) return null;
+      const floor = floorOf(roots, level), dist = new Map(roots.map((s) => [s.id, 0])), done = new Set();
+      let ring = roots.map((s) => s.id);
+      while (ring.length) { // shortest way by repeated rounds; the ways are short, so a few rounds are enough
+        const next = new Set();
+        ring.forEach((id) => (adj.get(id) || []).forEach((e) => {
+          const n = byId.get(e.to), d = dist.get(id) + e.w;
+          if (!n || d >= (dist.get(e.to) ?? Infinity) - EPS) return;
+          if (isJ(n) && !odd.has(n.id) && (glOf(n) > top(level, d) + EPS || glOf(n) < floor - EPS)) return;
+          dist.set(e.to, d);
+          next.add(e.to);
+        }));
+        ring = Array.from(next);
+      }
+      dist.forEach((_, id) => { if (isJ(byId.get(id))) done.add(id); });
+      const mld = Array.from(done).reduce((a, id) => a + (mldOf.get(id) || 0), 0), all = nodes.filter(isJ);
+      const could = Math.min(1, capPop / Math.max(EPS, totalPop), capMldOf(roots) / Math.max(EPS, all.reduce((a, n) => a + (mldOf.get(n.id) || 0), 0)));
+      if (popSum(Array.from(done)) >= 0.1 * could * totalPop && mld > 0) return done;
+      tooLow.add(roots[0].id);
+      return new Set(all.map((n) => n.id));
+    });
+    // For each built tank: the part of its load that it could take from new tanks and does not (0 = serves all it can)
+    const unused = (owner, zones) => {
+      const out = [];
+      reach.forEach((ids, k) => {
+        const z = ids && owner.get(campuses[k][0].id);
+        if (!z) return;
+        const room = FULL - loadOf(z);
+        if (room <= 0) { out.push(0); return; }
+        let pop = 0, mld = 0;
+        ids.forEach((id) => { const o = owner.get(id); if (o && o.water === null) { pop += popOf.get(id) || 0; mld += mldOf.get(id) || 0; } });
+        out.push(Math.min(room, Math.max(pop / capPop, mld / z.capMld)));
+      });
+      return out;
     };
 
     const attempt = (count) => {
-      let starts = campuses.map((roots) => ({ roots, w: 1 }));
-      const extra = count - campuses.length;
-      if (extra > 0) {
-        const picked = !campuses.length && extra === 1 ? [bestStart(nodes.map((n) => n.id))] : extraSeeds(extra);
-        starts = starts.concat(picked.map((n) => ({ roots: [n], w: 1 })));
-      }
+      const extra = count - campuses.length, tanks = campuses.map((roots) => ({ roots, w: 1 }));
+      if (extra <= 0) return share(tanks, 0);
+      const spots = !campuses.length && extra === 1 ? [[bestStart(nodes.map((n) => n.id))]] : [extraSeeds(extra)];
+      // Beside a built tank it matters on which side the new one stands, so that the rest stays in one piece
+      if (extra === 1 && reach.some(Boolean)) extraSeeds(4).slice(1).forEach((n) => spots.push([n]));
+      return spots.map((s) => share(tanks.concat(s.map((n) => ({ roots: [n], w: 1 }))), extra)).reduce((a, r) => (r.score < a.score - EPS ? r : a));
+    };
+    const share = (starts, extra) => {
+      const isBuilt = starts.map((_, k) => Boolean(reach[k]));
+      const builtFirst = isBuilt.some(Boolean) && !isBuilt.every(Boolean);
       if (starts.length < 2) return build(starts, true);
       // Share people between the starts before the limits are applied: new zones move to the middle of the area they draw,
       // and overloaded ones give up border streets. A tank never moves.
-      let best = null;
+      let best = null, bestResult = null;
       const rounds = nodes.length > 15000 ? 12 : 30;
       for (let i = 0; i < rounds; i++) {
+        if (builtFirst) { // judge every step by its real result: the rest should not fall apart into more zones than needed
+          const r = build(starts, true);
+          if (!bestResult || r.score < bestResult.score - EPS) bestResult = r;
+        }
         const { owner, zones } = build(starts, false);
-        const load = zones.map((z) => Math.max(z.pop / capPop, z.mld / z.capMld));
-        const over = load.reduce((a, v) => a + Math.max(0, v - 1), 0);
+        const load = zones.map(loadOf), left = builtFirst ? unused(owner, zones) : [];
+        const over = load.reduce((a, v) => a + Math.max(0, v - 1), 0) + left.reduce((a, v) => a + v, 0);
         if (zones.length === starts.length && (!best || over < best.over - EPS)) best = { over, starts };
         const settle = extra > 0 && (i === 0 || i === 1 || i === 6);
         if (over <= EPS && !settle) break;
@@ -300,18 +410,22 @@
           starts = starts.map((st, k) => ({ roots: zones[k].hasTank || !near.has(zones[k]) ? st.roots : [near.get(zones[k]).n], w: 1 }));
           continue;
         }
-        const avg = load.reduce((a, v) => a + v, 0) / load.length || 1;
-        starts = starts.map((st, k) => ({ roots: st.roots, w: Math.max(0.1, Math.min(10, st.w * Math.pow(Math.max(0.1, load[k] / avg), i < 12 ? 0.5 : 0.2))) }));
+        const mean = (list) => list.reduce((a, v) => a + v, 0) / list.length || 1;
+        const avg = mean(builtFirst ? load.filter((_, k) => !isBuilt[k]) : load);
+        const stepBack = 1 + (left.length ? mean(left) : 0) * 3;
+        const push = load.map((v, k) => (!builtFirst ? v / avg : isBuilt[k] ? Math.max(1, v) : v / avg * stepBack));
+        starts = starts.map((st, k) => ({ roots: st.roots, w: Math.max(0.1, Math.min(10, st.w * Math.pow(Math.max(0.1, push[k]), i < 12 ? 0.5 : 0.2))) }));
       }
-      return build((best || { starts }).starts, true);
+      return bestResult || build((best || { starts }).starts, true);
     };
 
     if (forcedCount) return attempt(Math.max(1, forcedCount));
     // Fewest zones first; a few more starting points are tried when that leaves pockets nobody has room for
     const mldTotal = nodes.reduce((a, n) => a + (mldOf.get(n.id) || 0), 0), popPerMld = mldTotal > 0 ? totalPop / mldTotal : Infinity;
-    const servedByTanks = campuses.reduce((a, g) => a + Math.min(capPop, capMldOf(g) * popPerMld), 0);
+    const servedByTanks = campuses.reduce((a, g, k) => a + Math.min(capPop, capMldOf(g) * OVERLOAD * popPerMld, reach[k] ? popSum(Array.from(reach[k])) : Infinity), 0);
     const first = Math.max(1, campuses.length + Math.ceil(Math.max(0, totalPop - servedByTanks) / capPop - EPS));
     let best = null;
+    if (reach.some(Boolean) && first > campuses.length) best = attempt(campuses.length); // built tanks alone, then the rest
     for (let k = first; k < first + 4; k++) {
       const r = attempt(k);
       if (!best || r.score < best.score - EPS) best = r;
@@ -351,7 +465,7 @@
     const effMaxOzPop = Math.round(maxOzPop * (1 + ozPopTolPct / 100));
     const maxDmaHsc = isHilly ? 1500 : 3000;
     const minDmaPop = (isHilly ? 300 : 500) * pph;
-    const minRes = num(o.minPressureM, 19);
+    const minRes = num(o.minPressureM, 17);
     const fillHours = o.ohtFillHours || '5-12, 13-22';
     const gapWarnM = num(o.gapWarnM, 50);
     const storageShare = computeMassBalanceShare(fillHours, o.pattern24);
@@ -667,9 +781,9 @@
     const bandWidthM = Math.max(2, num(o.glBandM, maxElevSpread));
     const nodeBand = new Map();
     let elevBandMeta = null;
-    // Fixed-tank mode: ground spread that still fits minP..maxP, keeping 2.5 m for head loss in the pipes (19-28 m -> 6.5 m)
+    // Fixed-tank mode: ground spread that still fits minP..maxP
     const useTankMode = o.zoningMode === 'tank';
-    const pressureSpanM = Number(Math.max(maxElevSpread, Math.max(minRes + 4, num(o.maxPressureM, 28)) - minRes - 2.5).toFixed(2));
+    const pressureSpanM = groundSpan(minRes, num(o.maxPressureM, 28), maxElevSpread);
     const pocketOf = new Map(); // junction -> 'low' | 'high': ground outside what its zone's tank can serve within the pressure range
 
     if (o.customNodeZone && typeof o.customNodeZone === 'object') {
@@ -1080,7 +1194,7 @@
             const kl = roots.reduce((a, s) => a + (s.isExisting === true ? num(s.ohtCapKl, 0) : 0), 0);
             return kl > 0 ? kl / Math.max(0.33, storageShare) / 1000 : Infinity;
           },
-          forcedCount: userForcedK > 0 ? kP : 0
+          forcedCount: userForcedK > 0 ? kP : 0, minP: minRes, maxP: Math.max(minRes + 4, num(o.maxPressureM, 28))
         });
         const idOf = new Map(grown.zones.map((z) => [z, allocOzId()]));
         const rootFrags = new Set(grown.zones.map((z) => fragOf.get(z.root.id)));
@@ -1681,7 +1795,10 @@
           while (manualZoneSet.has(`OZ-${seqNum}`)) seqNum++;
           remap.set(oldId, `OZ-${seqNum++}`);
         });
+        const lone = sources.filter((s) => nodeZone.has(s.id) && !remap.has(nodeZone.get(s.id)) && !manualZoneSet.has(nodeZone.get(s.id)));
         nodeZone.forEach((oldId, nid) => { if (remap.has(oldId)) nodeZone.set(nid, remap.get(oldId)); });
+        // A source whose zone has no junction belongs to the zone it is joined to, not to whichever gets its old number
+        lone.forEach((s) => { const e = (adj.get(s.id) || []).find((x) => nodeMap.get(x.to).type === 'junction'); if (e) nodeZone.set(s.id, nodeZone.get(e.to)); });
         const newRoot = new Map();
         zoneRootNode.forEach((rid, oldId) => { newRoot.set(remap.get(oldId) || oldId, rid); });
         zoneRootNode.clear(); newRoot.forEach((v, k) => zoneRootNode.set(k, v));
@@ -1782,11 +1899,10 @@
       const ohtKl = Math.max(50, Math.ceil((balKl + fireKld / 3) / ohtRoundKl) * ohtRoundKl);
       const maxRes = Math.max(minRes + 4, num(o.maxPressureM, 28));
       const maxStg = Math.max(12, num(o.maxStagingM, 25));
-      const initWaterLvl = 3.5;
-      const needHgl = maxGl + minRes + 2.5;
-      const capHgl = minGl + maxRes - 0.5;
-      const targetHgl = capHgl >= needHgl ? (needHgl + capHgl) * 0.5 : Math.max(maxGl + minRes + 1.0, capHgl);
-      const cmdLsl = Number((targetHgl - initWaterLvl).toFixed(1));
+      // Tank floor: high enough for minRes at the lowest supply level, low enough for maxRes at the usual one
+      const needFloor = maxGl + minRes + 2.5 - DEPTH.lowest;
+      const capFloor = minGl + maxRes - 0.5 - DEPTH.usual;
+      const cmdLsl = Number((capFloor >= needFloor ? (needFloor + capFloor) * 0.5 : Math.max(needFloor - 1.5, capFloor)).toFixed(1));
       const siteGl = Number((sumGl / jList.length).toFixed(1));
       const stagingM = Math.max(12, Math.min(maxStg, Math.round(cmdLsl - siteGl)));
 
@@ -1993,14 +2109,25 @@
       const lowPocket = jList.filter((j) => pocketOf.get(j.id) === 'low').length;
       const highPocket = jList.filter((j) => pocketOf.get(j.id) === 'high').length;
       if (useTankMode && !manualZoneSet.has(zId) && !manualEditZones.has(zId)) {
-        whyHiParts.push(`टंकी से पाइप के साथ बढ़ाया गया ज़ोन: आबादी सीमा ${effMaxOzPop.toLocaleString()}, ΔGL ${zSpread} m (लक्ष्य ${maxElevSpread} m, दबाव के हिसाब से ${pressureSpanM} m तक)`);
-        whyEnParts.push(`Grown along the pipes from its tank: people limit ${effMaxOzPop.toLocaleString()}, ΔGL ${zSpread} m (target ${maxElevSpread} m, up to ${pressureSpanM} m by pressure)`);
+        const level = builtWaterLevel(zoneSources);
+        if (level !== null) {
+          const used = isExistingEsr ? Math.round(100 * zMld * 1000 * storageShare / existingOhtKl) : 0;
+          whyHiParts.push(`पुरानी टंकी (सबसे नीचे का पानी, LSL ${level.toFixed(1)} m) का ज़ोन पहले तय हुआ: नए पाइपों से जहाँ तक ${minRes} m दबाव मिले और क्षमता साथ दे (CPHEEO 2024 Sec. 12.11.3, p. 704)${used ? `; क्षमता का ${used}% काम में` : ''}; ΔGL ${zSpread} m`);
+          whyEnParts.push(`The existing tank's zone (lowest supply level ${level.toFixed(1)} m) comes first: as far as it gives ${minRes} m through new pipes and its capacity lasts (CPHEEO 2024 Sec. 12.11.3, p. 704)${used ? `; ${used}% of its capacity used` : ''}; ΔGL ${zSpread} m`);
+        } else {
+          whyHiParts.push(`टंकी से पाइप के साथ बढ़ाया गया ज़ोन: आबादी सीमा ${effMaxOzPop.toLocaleString()}, ΔGL ${zSpread} m (लक्ष्य ${maxElevSpread} m, दबाव के हिसाब से ${pressureSpanM} m तक)`);
+          whyEnParts.push(`Grown along the pipes from its tank: people limit ${effMaxOzPop.toLocaleString()}, ΔGL ${zSpread} m (target ${maxElevSpread} m, up to ${pressureSpanM} m by pressure)`);
+        }
         whyTags.push('Fixed Tank');
         if (lowPocket) {
           whyHiParts.push(`${lowPocket} नीचे वाले जंक्शन पर दबाव ज़्यादा हो सकता है — पहले GL जाँचें, फिर नई टंकी से पहले PRV देखें`);
           whyEnParts.push(`${lowPocket} low-lying junction(s) may get too much pressure — check their GL, then a PRV before a new tank`);
         }
-        if (highPocket) {
+        if (highPocket && level !== null) {
+          const most = highPocket > jList.length / 2; // the tank as a whole is too low, or only some high plots
+          whyHiParts.push(`${highPocket} जंक्शन पर पुरानी टंकी से ${minRes} m दबाव नहीं मिलेगा — ${most ? 'टंकी के निकास पर VFD booster (CPHEEO 2024 Table 2.7 S.No. 10, p. 77; Annexure 12.3, p. 1134) या नई टंकी' : 'उनकी शाखा पर booster (CPHEEO 2024 Sec. 12.3.2, p. 682; Annexure 12.3, p. 1134)'}`);
+          whyEnParts.push(`${highPocket} junction(s) will not get ${minRes} m from the existing tank — ${most ? 'a VFD booster at its outlet (CPHEEO 2024 Table 2.7 S.No. 10, p. 77; Annexure 12.3, p. 1134) or a new tank' : 'a booster on their branch (CPHEEO 2024 Sec. 12.3.2, p. 682; Annexure 12.3, p. 1134)'}`);
+        } else if (highPocket) {
           whyHiParts.push(`${highPocket} ऊँचे जंक्शन पर दबाव कम रह सकता है — GL जाँचें, फिर staging या बूस्टर देखें`);
           whyEnParts.push(`${highPocket} high-lying junction(s) may get too little pressure — check their GL, then staging or a booster`);
         }
@@ -2033,11 +2160,16 @@
       if (zPop > ozPopLim) warnings.push(`Pop ${zPop.toLocaleString()} > ${ozPopLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
       if (hsc > ozHscLim) warnings.push(`HSC ${hsc.toLocaleString()} > ${ozHscLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
       if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (CPHEEO 2024 Table 2.7 S.No. 18, p. 84)`);
-      if (lowPocket) warnings.push(`${lowPocket} low-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then a PRV`);
-      if (highPocket) warnings.push(`${highPocket} high-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then staging or a booster`);
+      const builtZone = useTankMode && builtWaterLevel(zoneSources) !== null;
+      if (lowPocket) warnings.push(builtZone ? `${lowPocket} junction(s) may get more than ${maxRes} m from the existing tank — check a PRV`
+        : `${lowPocket} low-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then a PRV`);
+      if (highPocket) warnings.push(builtZone ? `${highPocket} junction(s) get less than ${minRes} m from the existing tank — ${highPocket > jList.length / 2 ? 'VFD booster at its outlet or a new tank (CPHEEO 2024 Table 2.7 S.No. 10, p. 77; Annexure 12.3, p. 1134)' : 'booster on their branch (CPHEEO 2024 Sec. 12.3.2, p. 682; Annexure 12.3, p. 1134)'}`
+        : `${highPocket} high-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then staging or a booster`);
       if (isGroundwater && lossPct > 11) warnings.push(`Groundwater loss ${lossPct}% > 11% ceiling (CPHEEO 2024 Table 2.7 S.No. 6, p. 76)`);
+      const beyond = isExistingEsr ? zMld * 1000 / (3 * existingOhtKl) - 1 : 0;
+      if (builtZone && beyond > 0.005) warnings.push(`Demand is ${(beyond * 100).toFixed(1)}% above three times the existing tank's ${existingOhtKl} KL (CPHEEO 2024 Sec. 12.11.2, p. 703; Annexure 12.1, p. 1129)`);
       if (isExistingEsr && requiredOhtKl > existingOhtKl * 1.08) warnings.push(`Existing ESR ${existingOhtKl} KL < required ${requiredOhtKl} KL — trim command area or supplement`);
-      if (isExistingEsr && existingStagingM > 0 && existingStagingM < stagingM - 1) warnings.push(`Existing ESR staging ${existingStagingM}m < required ${stagingM}m — consider booster or lower zone`);
+      if (isExistingEsr && !builtZone && existingStagingM > 0 && existingStagingM < stagingM - 1) warnings.push(`Existing ESR staging ${existingStagingM}m < required ${stagingM}m — consider booster or lower zone`);
 
       zones.push({
         zoneId: zId, color, junctions: jList.length, pop: zPop, hsc,
@@ -2153,6 +2285,23 @@
     };
   }
 
+  /** Capacity entered for a tank: the diameter that holds it in 4.5 m of water, with the levels of the app's own tanks. */
+  function setTankCapacity(tank, kl) {
+    tank.ohtCapKl = kl;
+    tank.diameter = Number(Math.sqrt((kl / 4.5) * 4 / Math.PI).toFixed(2));
+    if (tank.type === 'tank') Object.assign(tank, { initialLevel: DEPTH.usual, minLevel: DEPTH.lowest, maxLevel: DEPTH.full });
+  }
+
+  /**
+   * Existing or proposed, as chosen by the user. Only a tank that zoning itself suggested goes back to being a suggestion
+   * (the next zoning run replaces those); a drawn or hand-placed tank stays in the network either way.
+   */
+  function setTankStatus(tank, existing) {
+    if (tank.isSuggested) tank.fromZoning = true;
+    tank.isExisting = existing;
+    tank.isSuggested = !existing && tank.fromZoning === true;
+  }
+
   function applyZoningToNetwork(network, plan, placeSuggestedOhts = false) {
     if (!network || !plan || !plan.ok) return;
     const zColor = new Map(plan.zones.map((z) => [z.zoneId, z.color]));
@@ -2212,7 +2361,7 @@
           x: so.x, y: so.y,
           elevation: Number((so.elevation + so.stagingM).toFixed(1)),
           groundGl: Number(so.elevation.toFixed(1)),
-          initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0,
+          initialLevel: DEPTH.usual, minLevel: DEPTH.lowest, maxLevel: DEPTH.full,
           diameter: Number(Math.sqrt((so.ohtCapKl / 4.5) * 4 / Math.PI).toFixed(2)),
           demand: 0, zone: so.zoneId, zoneColor: zColor.get(so.zoneId),
           ohtCapKl: so.ohtCapKl, stagingM: so.stagingM, isSuggested: true
@@ -2790,9 +2939,12 @@
     parseFillingWindows,
     computeMassBalanceShare,
     computeStandbyTubewells,
+    groundSpan,
     runWaterZoning,
     reassignNodesToZone,
     mergeZones,
+    setTankCapacity,
+    setTankStatus,
     applyZoningToNetwork,
     placeTubewellsAndRisingMains,
     updateTubewellRisingMain

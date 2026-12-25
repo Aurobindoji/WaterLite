@@ -2,7 +2,8 @@
  * WaterLite v3.0 — Full CPHEEO 2013 / UPJN Gravity Sewer Auto-Designer & Verifier
  * Implements ALL verified CPHEEO Sewerage Manual rules:
  *  - Exact Table 3.13 Minimum Slopes (150:1/170, 200:1/250, 250:1/360, 300:1/450, 375:1/670, 450:1/830, >=525:1/1000)
- *  - Exact Table 3.2 Contributory Population Peak Factor (3.0 / 2.5 / 2.25 / 2.0)
+ *  - Every sewer at its own peak: average flow x Table 3.2 factor (3.0 / 2.5 / 2.25 / 2.0) of the people it collects from
+ *  - Every manhole by the cheapest way to the outfall (length + climb); a loop is cut at a new head manhole
  *  - Strict no_size_reduction_downstream (Sec. 3.17.1) & Crown-to-Crown Matching (Sec. 3.20.3)
  *  - 30 mm drop ONLY at turns > 10° (straight_run_tolerance_deg) or multi-inlet junctions
  *  - Drop Manhole detection when invert drop > 0.60 m (Sec. 3.25)
@@ -49,15 +50,6 @@
     dia,
     minSlopeInv: minSlopeTable313(dia).inv
   }));
-
-  // CPHEEO Table 3.2 Contributory Population Peak Factor
-  function peakFactorTable32(pop) {
-    const p = Math.max(0, num(pop, 0));
-    if (p <= 20000) return 3.0;
-    if (p <= 50000) return 2.5;
-    if (p <= 750000) return 2.25;
-    return 2.0;
-  }
 
   // CPHEEO Table 3.16 (p. 3-56) Flushing Water Needed per Flush (Litres)
   // Flattest tabulated slope is 1 in 200 (flatter slopes use 1 in 200 row per field rule)
@@ -106,12 +98,116 @@
     return { qFullLps: mf.qLps, vFull: mf.vFull, velocity: mf.vFull, depthRatio: qLps / Math.max(1e-6, mf.qLps) };
   }
 
+  /** Undo the loop cuts of an earlier design: every head manhole it made goes back into the manhole it stands beside. */
+  function joinLoopCuts(network) {
+    const byId = new Map(network.nodes.map((n) => [n.id, n]));
+    const back = new Map(network.nodes.filter((n) => n.cutOf && byId.has(n.cutOf)).map((n) => [n.id, byId.get(n.cutOf)]));
+    if (!back.size) return;
+    network.links.forEach((l) => {
+      ['from', 'to'].forEach((end) => {
+        const cut = byId.get(l[end]), orig = back.get(l[end]);
+        if (!orig) return;
+        l[end] = orig.id;
+        if (Array.isArray(l.vertices) && l.vertices.length >= 2) {
+          const last = l.vertices.length - 1, d = (p) => Math.hypot(p.x - cut.x, p.y - cut.y);
+          l.vertices[d(l.vertices[0]) <= d(l.vertices[last]) ? 0 : last] = { x: orig.x, y: orig.y };
+        }
+      });
+    });
+    back.forEach((orig, id) => { orig.demand = num(orig.demand, 0) + num(byId.get(id).demand, 0); });
+    network.nodes = network.nodes.filter((n) => !back.has(n.id));
+  }
+
+  /**
+   * One way to the outfall for every manhole: the least length + rise / minSlope, since each metre a street climbs costs the
+   * sewer below it as much depth as that length at its least slope. A gravity sewer cannot run in a loop, so every other
+   * sewer becomes a branch of its own: it starts at a new head manhole beside its higher end and falls to the lower one.
+   * It takes its share (by length) of the flow of the manhole it left. Links are turned to run downstream.
+   * Returns { order: manholes, upstream first; parent: id -> { parentId, link }; cuts; undrained: manholes without a way }.
+   */
+  function routeToOutfall(network, outfall, minSlope) {
+    joinLoopCuts(network);
+    const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
+    const gl = (n) => num(n.elevation, 100), len = (l) => Math.max(1, num(l.length, 30));
+    const adj = new Map(network.nodes.map((n) => [n.id, []]));
+    const open = network.links.filter((l) => l.status !== 'closed' && l.from !== l.to && adj.has(l.from) && adj.has(l.to));
+    open.forEach((l) => { adj.get(l.from).push({ to: l.to, link: l }); adj.get(l.to).push({ to: l.from, link: l }); });
+
+    const parent = new Map(), cost = new Map([[outfall.id, 0]]), settled = [], done = new Set();
+    const heap = [{ id: outfall.id, d: 0 }];
+    const less = (i, j) => heap[i].d < heap[j].d, swap = (i, j) => { const t = heap[i]; heap[i] = heap[j]; heap[j] = t; };
+    const push = (item) => {
+      heap.push(item);
+      for (let i = heap.length - 1; i > 0;) { const p = (i - 1) >> 1; if (!less(i, p)) break; swap(i, p); i = p; }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let i = 0; ;) {
+          let s = i;
+          for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && less(c, s)) s = c;
+          if (s === i) break;
+          swap(i, s); i = s;
+        }
+      }
+      return top;
+    };
+    while (heap.length) {
+      const { id } = pop();
+      if (done.has(id)) continue;
+      done.add(id);
+      settled.push(id);
+      adj.get(id).forEach((e) => { // sewage would flow e.to -> id
+        if (done.has(e.to)) return;
+        const d = cost.get(id) + len(e.link) + Math.max(0, gl(nodeMap.get(id)) - gl(nodeMap.get(e.to))) / minSlope;
+        if (d < (cost.get(e.to) ?? Infinity)) { cost.set(e.to, d); parent.set(e.to, { parentId: id, link: e.link }); push({ id: e.to, d }); }
+      });
+    }
+
+    const inTree = new Set(Array.from(parent.values(), (p) => p.link)), cuts = [], heads = [];
+    const given = new Map(network.nodes.map((n) => [n.id, num(n.demand, 0)]));
+    open.filter((l) => !inTree.has(l) && done.has(l.from)).forEach((l) => {
+      const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+      const up = a === outfall ? b : b === outfall ? a : gl(a) > gl(b) || (gl(a) === gl(b) && a.id > b.id) ? a : b;
+      const down = up === a ? b : a;
+      let k = 1;
+      while (nodeMap.has(`${up.id}_C${k}`)) k++;
+      const share = given.get(up.id) * len(l) / adj.get(up.id).reduce((s, e) => s + len(e.link), 0);
+      // 2 m along the sewer from the manhole it left (drawing units), so that both can be seen and picked
+      const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : null;
+      const atStart = !pts || Math.hypot(pts[0].x - up.x, pts[0].y - up.y) <= Math.hypot(pts[pts.length - 1].x - up.x, pts[pts.length - 1].y - up.y);
+      const next = pts ? pts[atStart ? 1 : pts.length - 2] : down;
+      const step = Math.min(0.3, 2 / len(l));
+      const head = {
+        id: `${up.id}_C${k}`, type: 'junction', label: `${up.label || up.id}-C${k}`, cutOf: up.id, elevation: up.elevation, demand: share,
+        x: up.x + (next.x - up.x) * step, y: up.y + (next.y - up.y) * step
+      };
+      ['zone', 'zoneId', 'zoneColor', 'glSource'].forEach((key) => { if (up[key] !== undefined) head[key] = up[key]; });
+      if (up.type === 'junction') up.demand = num(up.demand, 0) - share;
+      if (pts) pts[atStart ? 0 : pts.length - 1] = { x: head.x, y: head.y };
+      l[up === a ? 'from' : 'to'] = head.id;
+      nodeMap.set(head.id, head);
+      network.nodes.push(head);
+      parent.set(head.id, { parentId: down.id, link: l });
+      heads.push(head.id);
+      cuts.push({ linkId: l.id, label: l.label, atLabel: up.label || up.id, headId: head.id, headLabel: head.label });
+    });
+
+    parent.forEach(({ parentId, link }, id) => {
+      if (link.from === id && link.to === parentId) return;
+      link.from = id;
+      link.to = parentId;
+      if (Array.isArray(link.vertices)) link.vertices.reverse();
+    });
+    return { order: heads.concat(settled.reverse()), parent, cuts, undrained: network.nodes.filter((n) => n.type === 'junction' && !done.has(n.id) && !n.cutOf) };
+  }
+
   function runSewerDesign(network, criteria, popForecast) {
     if (!network || !SewerSolver) return { ok: false, error: 'Sewer network or solver missing.' };
     const cr = criteria || {};
-    const nodes = network.nodes || [];
     const links = network.links || [];
-    if (nodes.length < 2 || !links.length) return { ok: false, error: 'Need at least 2 manholes and 1 conduit.' };
+    if ((network.nodes || []).length < 2 || !links.length) return { ok: false, error: 'Need at least 2 manholes and 1 conduit.' };
 
     const nVal = num(cr.manningN, 0.013);
     const minDiaMm = Math.max(150, num(cr.minDiameterMm, 200));
@@ -135,53 +231,32 @@
     const activeCatalog = SEWER_CATALOG.filter((c) => c.dia >= minDiaMm);
     if (!activeCatalog.length) activeCatalog.push(SEWER_CATALOG[1]);
 
-    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
     // 1. Identify outfall (STP/reservoir or lowest GL node)
-    let outfall = nodes.find((n) => n.id === cr.stpNodeId) || nodes.find((n) => n.type !== 'junction');
-    if (!outfall) outfall = nodes.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
+    let outfall = network.nodes.find((n) => n.id === cr.stpNodeId) || network.nodes.find((n) => n.type !== 'junction');
+    if (!outfall) outfall = network.nodes.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
 
-    // 2. Build spanning tree oriented toward outfall (BFS from outfall -> upstream -> downstream)
-    const adj = new Map(nodes.map((n) => [n.id, []]));
-    links.forEach((l) => {
-      if (adj.has(l.from) && adj.has(l.to)) {
-        adj.get(l.from).push({ to: l.to, link: l });
-        adj.get(l.to).push({ to: l.from, link: l });
-      }
-    });
+    // 2. One way to the outfall for every manhole; loops are cut
+    const { order: topo, parent: parentLink, cuts: loopCuts, undrained } = routeToOutfall(network, outfall, minSlopeTable313(minDiaMm).slope);
+    const nodes = network.nodes;
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
-    const parentLink = new Map();
-    const childrenOf = new Map(nodes.map((n) => [n.id, []]));
-    const depthRank = new Map([[outfall.id, 0]]);
-    const q = [outfall.id];
-    while (q.length) {
-      const u = q.shift();
-      const du = depthRank.get(u);
-      (adj.get(u) || []).forEach((e) => {
-        if (!depthRank.has(e.to)) {
-          depthRank.set(e.to, du + 1);
-          parentLink.set(e.to, { parentId: u, link: e.link });
-          childrenOf.get(u).push({ childId: e.to, link: e.link });
-          e.link.from = e.to;
-          e.link.to = u;
-          q.push(e.to);
-        }
-      });
-    }
-
-    // Topological order from farthest head manholes -> outfall
-    const topo = Array.from(depthRank.entries()).sort((a, b) => b[1] - a[1]).map(([id]) => id);
-    const cumQ = new Map();
+    // Manhole flows are averages; every sewer is designed for its own peak. Kept with the network for later solves.
+    const peakBasis = SewerSolver.sewerPeakBasis(cr, popForecast);
+    network.settings = Object.assign(network.settings || {}, { sewerPeak: peakBasis });
+    const largestIn = new Map(); // manhole -> largest peak flow arriving
+    // Highest invert a sewer of this size may have under ground level g: least cover and start depth
+    const shallowestIl = (g, diaMm) => Math.min(g - minCoverM - diaMm / 1000, g - startDepth);
+    const cumQ = new Map(); // manhole -> average flow collected (L/s)
     const inCrowns = new Map(); // manhole -> lowest incoming crown elevation (m)
     const inInverts = new Map(); // manhole -> array of { fromId, linkId, il, diaMm }
     const maxUpDia = new Map();  // manhole -> max incoming diameter mm (for no_size_reduction_downstream!)
-    const flushingManholes = [];
-    const flushingDetails = [];
+    const slowSewers = [];
     const dropManholes = [];
     const undersizedLinks = []; // flow exceeds even the largest catalogue sewer
 
     topo.forEach((id) => {
       const nd = nodeMap.get(id);
-      const localQ = nd.type === 'junction' ? Math.max(0.05, num(nd.demand, 0.5)) : 0;
+      const localQ = nd.type === 'junction' ? Math.max(0, num(nd.demand, 0)) : 0;
       cumQ.set(id, (cumQ.get(id) || 0) + localQ);
       const gl = num(nd.elevation, 100);
 
@@ -199,8 +274,9 @@
       const dn = nodeMap.get(pInfo.parentId);
       const link = pInfo.link;
       const len = Math.max(1, num(link.length, 30));
-      const flowLps = cumQ.get(id);
-      cumQ.set(pInfo.parentId, (cumQ.get(pInfo.parentId) || 0) + flowLps);
+      const flowLps = SewerSolver.sewerPeakLps(cumQ.get(id), peakBasis, largestIn.get(id));
+      cumQ.set(pInfo.parentId, (cumQ.get(pInfo.parentId) || 0) + cumQ.get(id));
+      largestIn.set(pInfo.parentId, Math.max(largestIn.get(pInfo.parentId) || 0, flowLps));
 
       // Determine bend/junction 30 mm drop (CPHEEO Sec. 3.20.3: ONLY at turn > 10° or >=2 incoming sewers!)
       let applyBendDrop = false;
@@ -220,8 +296,7 @@
 
       const computeStartIlForDia = (diaMm) => {
         const dM = diaMm / 1000;
-        const coverIl = gl - minCoverM - dM;
-        const startLimitIl = Math.min(coverIl, gl - startDepth);
+        const startLimitIl = shallowestIl(gl, diaMm);
         if (!inList.length) return startLimitIl;
         const minInCrown = inCrowns.get(id);
         const crownMatchedIl = minInCrown - dM - (applyBendDrop ? bendDropM : 0);
@@ -230,6 +305,9 @@
       };
 
       const dnGl = num(dn.elevation, gl);
+      // The least slope of the size, and more only where the sewer would lose its cover at the lower manhole. A sewer that is
+      // already deep does not follow falling ground: that is where it gets its depth back.
+      const baseSlope = (diaMm, minSl, il) => Math.max(minSl, (il - shallowestIl(dnGl, diaMm)) / len);
       let chosen = pickPool[0];
       let chosenSlope = 1 / chosen.minSlopeInv;
       let startIl = computeStartIlForDia(chosen.dia);
@@ -240,16 +318,14 @@
         const tbl = minSlopeTable313(fixedDia);
         chosen = { dia: fixedDia, minSlopeInv: tbl.inv };
         startIl = computeStartIlForDia(fixedDia);
-        const gSl = (gl - dnGl) / len;
-        chosenSlope = Math.max(tbl.slope, gSl > 0 ? gSl : tbl.slope);
+        chosenSlope = baseSlope(fixedDia, tbl.slope, startIl);
       } else {
         let fitted = false;
         for (let i = 0; i < pickPool.length; i++) {
           const cand = pickPool[i];
           const minSl = 1 / cand.minSlopeInv;
           const sIl = computeStartIlForDia(cand.dia);
-          const gSl = (gl - dnGl) / len;
-          let trialSlope = Math.max(minSl, gSl > 0 ? gSl : minSl);
+          let trialSlope = baseSlope(cand.dia, minSl, sIl);
 
           // Check capacity at d/D <= maxFill (0.80) using exact Manning partial-flow solver!
           let pm = partialFlowMetrics(flowLps, cand.dia, trialSlope, nVal);
@@ -287,9 +363,8 @@
         if (!fitted) {
           // Nothing carries this flow: use the largest size (never the smallest) and report it
           chosen = pickPool[pickPool.length - 1];
-          const gSl = (gl - dnGl) / len;
-          chosenSlope = Math.max(1 / chosen.minSlopeInv, gSl);
           startIl = computeStartIlForDia(chosen.dia);
+          chosenSlope = baseSlope(chosen.dia, 1 / chosen.minSlopeInv, startIl);
           undersizedLinks.push({ linkId: link.id, label: link.label, flowLps: r2(flowLps), diaMm: chosen.dia });
         }
         link.diameter = chosen.dia;
@@ -326,8 +401,7 @@
       }
 
       if (needsFlushing) {
-        flushingManholes.push(nd.label);
-        flushingDetails.push({
+        slowSewers.push({
           manholeId: nd.id,
           label: nd.label,
           linkId: link.id,
@@ -336,6 +410,16 @@
           waterLitres: flushingWaterLitres(chosen.dia, chosenSlope)
         });
       }
+    });
+
+    // One flushing manhole at the head of every run of slow sewers (CPHEEO Sec. 3.29: at the head of a sewer): its water
+    // washes the whole run below, so the slow sewers further down need none of their own
+    const slowAt = new Map(slowSewers.map((f) => [f.manholeId, f]));
+    const fedBySlow = new Set(slowSewers.map((f) => parentLink.get(f.manholeId).parentId));
+    const flushingDetails = slowSewers.filter((f) => !fedBySlow.has(f.manholeId)).map((f) => {
+      let runLengthM = 0, runSewers = 0;
+      for (let id = f.manholeId; slowAt.has(id); id = parentLink.get(id).parentId) { runSewers++; runLengthM += num(parentLink.get(id).link.length, 0); }
+      return Object.assign({ runSewers, runLengthM: Number(runLengthM.toFixed(1)) }, f);
     });
 
     // Finalize outfall IL & head
@@ -351,7 +435,7 @@
     const baseRatio = popForecast && ultPop > 0 ? popForecast.designPopBase / ultPop : 0.62;
     const interRatio = popForecast && ultPop > 0 ? popForecast.designPopInter / ultPop : 0.81;
     const baseYr = popForecast ? popForecast.baseYear : 2026;
-    const pfAdopted = popForecast ? peakFactorTable32(ultPop) : num(cr.peakFactor, 2.5);
+    const pfAdopted = SewerSolver.peakFactorTable32((cumQ.get(outfall.id) || 0) * peakBasis.peoplePerLps); // at the outfall
 
     const evalStage = (label, yr, ratio, minVReq) => {
       const cl = JSON.parse(JSON.stringify(network));
@@ -360,11 +444,10 @@
       const lrVals = sr.ok ? Object.values(sr.linkResults || {}) : [];
       const minV = lrVals.length ? Math.min(...lrVals.map((r) => num(r.velocity, 0))) : 0;
       const maxDd = lrVals.length ? Math.max(...lrVals.map((r) => num(r.depthRatio, 0))) : 0;
-      const totalLps = sr.ok && sr.summary ? num(sr.summary.totalDemandLps ?? sr.summary.totalInflow, 0) : 0;
       return {
         label, year: yr, ratio: r2(ratio),
-        peakLps: r2(totalLps),
-        avgMld: r2((totalLps * 0.0864) / pfAdopted),
+        peakLps: r2(sr.ok ? sr.summary.totalSupplyLps : 0), // arriving at the outfall
+        avgMld: r2((sr.ok ? sr.summary.totalDemandLps : 0) * 0.0864),
         minVelMs: r2(minV),
         maxFillRatio: r2(maxDd),
         pass: sr.ok && maxDd <= maxFill && minV >= minVReq * 0.75,
@@ -442,12 +525,14 @@
       outfallLabel: outfall.label,
       peakFactorTable32: pfAdopted,
       maxDepthM: r2(maxDepthM),
-      flushingManholes: flushingManholes.slice(0, 20),
+      population: Math.round((cumQ.get(outfall.id) || 0) * peakBasis.peoplePerLps), // behind the outfall
       flushingDetails,
       flushingWaterLpd,
       tankerTripsPerDay,
       dropManholes,
       undersizedLinks,
+      loopCuts,
+      undrained: undrained.map((n) => n.label || n.id),
       earthworkBands,
       stages,
       linkChecks,
@@ -456,6 +541,7 @@
         passLinks,
         failLinks,
         flushingCount: flushingDetails.length,
+        slowSewerCount: slowSewers.length,
         dropManholeCount: dropManholes.length,
         deepOver6mCount,
         overProjectDepthCount
@@ -467,7 +553,8 @@
     SEWER_CATALOG,
     TABLE_3_13,
     minSlopeTable313,
-    peakFactorTable32,
+    peakFactorTable32: SewerSolver && SewerSolver.peakFactorTable32,
+    routeToOutfall,
     flushingWaterLitres,
     runSewerDesign
   };

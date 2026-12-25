@@ -29,6 +29,8 @@
     LEVEL:   { aci: 3, col: '#15803d', sw: 0.24, dash: '',              ltype: 'CONTINUOUS', dxfW: 0 }
   };
 
+  const CONCRETE = 'concrete'; // fill of concrete that is cut through: hatched, on light grey on the screen
+
   // Pure 7-bit ASCII sanitizer for AC1009 (R12) AutoCAD DXF (prevents UTF-8 mojibake like â€” / â€¢!)
   function dxfAscii(str) {
     return String(str == null ? '' : str)
@@ -219,6 +221,44 @@
       }
     }
 
+    // Hatch of a closed outline of cut concrete: lines at 45 degrees, left open where a text stands. R12 has no HATCH entity.
+    hatchOf(pts, step = 2.2) {
+      const q = Math.SQRT1_2, lines = [];
+      const uv = pts.map(([x, y]) => [(x + y) * q, (y - x) * q]); // along and across the hatch
+      const vs = uv.map((p) => p[1]), us = uv.map((p) => p[0]), uMin = Math.min(...us), uMax = Math.max(...us), vMin = Math.min(...vs), vMax = Math.max(...vs);
+      const texts = this.ents.filter((e) => e.t === 'T' && e.s).map((e) => {
+        const w = tw(e.s, e.h), r = (e.rot * Math.PI) / 180, dx = { L: w / 2, C: 0, R: -w / 2 }[e.align[1]] || 0, dy = { B: e.h / 2, M: 0, T: -e.h / 2 }[e.align[0]] || 0;
+        const x = e.p[0] + dx * Math.cos(r) - dy * Math.sin(r), y = e.p[1] + dx * Math.sin(r) + dy * Math.cos(r), a = Math.PI / 4 - r;
+        return { u: (x + y) * q, v: (y - x) * q, reach: Math.hypot(w, e.h) / 2 + 0.6, hw: w / 2 + 0.6, hh: e.h / 2 + 0.6, c: Math.cos(a), s: Math.sin(a) };
+      }).filter((b) => b.u + b.reach > uMin && b.u - b.reach < uMax && b.v + b.reach > vMin && b.v - b.reach < vMax);
+      for (let v = (Math.floor(vMin / step) + 0.5) * step; v < vMax; v += step) {
+        const cutsAt = [];
+        for (let i = 0; i < uv.length; i++) {
+          const a = uv[i], b = uv[(i + 1) % uv.length];
+          if ((a[1] <= v) !== (b[1] <= v)) cutsAt.push(a[0] + ((v - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+        }
+        cutsAt.sort((a, b) => a - b);
+        for (let i = 0; i + 1 < cutsAt.length; i += 2) {
+          let runs = [[cutsAt[i], cutsAt[i + 1]]];
+          texts.forEach((b) => {
+            if (Math.abs(v - b.v) >= b.reach) return;
+            // where the line is inside the box of the text
+            let lo = -Infinity, hi = Infinity;
+            [[b.c, -(v - b.v) * b.s, b.hw], [b.s, (v - b.v) * b.c, b.hh]].forEach(([k, off, half]) => {
+              if (Math.abs(k) < 1e-9) { if (Math.abs(off) > half) hi = -Infinity; return; }
+              const t1 = (-half - off) / k, t2 = (half - off) / k;
+              lo = Math.max(lo, Math.min(t1, t2)); hi = Math.min(hi, Math.max(t1, t2));
+            });
+            if (hi <= lo) return;
+            const from = b.u + lo, to = b.u + hi;
+            runs = runs.flatMap(([a1, a2]) => (to <= a1 || from >= a2 ? [[a1, a2]] : [[a1, from], [to, a2]].filter(([x1, x2]) => x2 - x1 > 0.15)));
+          });
+          runs.forEach(([a1, a2]) => { if (a2 - a1 > 0.15) lines.push([(a1 - v) * q, (a1 + v) * q, (a2 - v) * q, (a2 + v) * q]); });
+        }
+      }
+      return lines;
+    }
+
     text(s, p, h = 2.1, align = 'ML', layer = 'TEXT', rot = 0, bold = false) {
       this.ents.push({ t: 'T', s: String(s == null ? '' : s), p, h, align, layer, rot, bold });
     }
@@ -321,8 +361,12 @@
         } else if (e.t === 'P') {
           const ps = e.pts.map((pt) => `${pt[0].toFixed(2)},${ty(pt[1]).toFixed(2)}`).join(' ');
           const tag = e.closed ? 'polygon' : 'polyline';
-          const fillAttr = e.closed && e.fill ? e.fill : 'none';
+          const fillAttr = !(e.closed && e.fill) ? 'none' : e.fill === CONCRETE ? '#e5e7eb' : e.fill;
           parts.push(`<${tag} points="${ps}" fill="${fillAttr}" stroke="${ls.col}" stroke-width="${ls.sw}"${capJoin}${dash}/>`);
+          if (e.closed && e.fill === CONCRETE) {
+            const d = this.hatchOf(e.pts).map(([x1, y1, x2, y2]) => `M${x1.toFixed(1)} ${ty(y1).toFixed(1)}L${x2.toFixed(1)} ${ty(y2).toFixed(1)}`).join('');
+            if (d) parts.push(`<path d="${d}" fill="none" stroke="${LAYERS.HATCH.col}" stroke-width="${LAYERS.HATCH.sw}"/>`);
+          }
         } else if (e.t === 'C') {
           parts.push(`<circle cx="${e.c[0].toFixed(2)}" cy="${ty(e.c[1]).toFixed(2)}" r="${e.r.toFixed(2)}" fill="none" stroke="${ls.col}" stroke-width="${ls.sw}"${dash}/>`);
         } else if (e.t === 'D') {
@@ -384,6 +428,7 @@
           } else {
             for (let i = 0; i < e.pts.length - 1; i++) line(e.layer, e.pts[i][0], e.pts[i][1], e.pts[i + 1][0], e.pts[i + 1][1]);
             if (e.closed && e.pts.length > 2) line(e.layer, e.pts[e.pts.length - 1][0], e.pts[e.pts.length - 1][1], e.pts[0][0], e.pts[0][1]);
+            if (e.closed && e.fill === CONCRETE) this.hatchOf(e.pts).forEach(([x1, y1, x2, y2]) => line('HATCH', x1, y1, x2, y2));
           }
         } else if (e.t === 'C') {
           out.push('0', 'CIRCLE', '8', e.layer, '10', (ox + e.c[0]).toFixed(2), '20', e.c[1].toFixed(2), '30', '0', '40', e.r.toFixed(2));
@@ -595,7 +640,7 @@
   }
 
   return {
-    SW, SH, GAP, SCALES, LAYERS,
+    SW, SH, GAP, SCALES, LAYERS, CONCRETE,
     dxfAscii, esc, tw, dist, ord, fitScale, arcPts,
     CadSheet, CadView, getLevelsAndShapes, raftPoly
   };

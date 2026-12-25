@@ -100,7 +100,10 @@
     const spsEmCost = Math.round(psCount * spsUnitRate * 0.40);
     const spsCost = spsCivilCost + spsEmCost;
 
-    const houseConnQty = Math.max(10, Math.round(totalLenM / 12)); // ~1 HSC per 12 m street frontage
+    // One connection for a household of the design population; without a population, one per 12 m of street
+    const people = num(sewerDesign && sewerDesign.population, 0), personsPerConn = Math.max(1, num(sor.personsPerConn, 6));
+    const houseConnQty = people > 0 ? Math.ceil(people / personsPerConn) : Math.max(10, Math.round(totalLenM / 12));
+    const houseConnBasis = people > 0 ? `${people} people / ${personsPerConn}` : '1 per 12 m of sewer';
     const houseConnRate = num(sor.sewerHscRate, 5500);
     const houseConnCost = houseConnQty * houseConnRate;
 
@@ -147,7 +150,7 @@
     return {
       notes,
       projectName: projName || (network && network.name) || 'Municipal Sewerage Scheme DPR',
-      mhCount, dropMhCount, flushMhCount, houseConnQty, roadLenM,
+      mhCount, dropMhCount, flushMhCount, houseConnQty, houseConnBasis, roadLenM,
       totalLenM: Math.round(totalLenM), totalLenKm: r2(totalLenM / 1000),
       psCount, pipeRows, excavRows, earthworkBands: bands, totalExcavM3,
       usedDias: Array.from(usedDias),
@@ -251,7 +254,7 @@
     ewSheet.push({ style: 6, cells: ['', 'Sub-Total Manholes & Appurtenances', '', '', '', { f: `SUM(F${mhStart}:F${mhStart + 2})`, v: c.mhCost }] });
 
     const hscRow = ewSheet.length + 1;
-    ewSheet.push(['3.1', 'House Sewer Connections with Inspection Chambers', dpr.houseConnQty, 'No.', { f: sorRef('SW-HSC'), v: s.houseConnRate }, { f: `ROUND(C${hscRow}*E${hscRow},0)`, v: c.houseConnCost }]);
+    ewSheet.push(['3.1', `House Sewer Connections with Inspection Chambers (${dpr.houseConnBasis})`, dpr.houseConnQty, 'No.', { f: sorRef('SW-HSC'), v: s.houseConnRate }, { f: `ROUND(C${hscRow}*E${hscRow},0)`, v: c.houseConnCost }]);
     const rdRow = ewSheet.length + 1;
     ewSheet.push(['4.1', 'Road Dismantling & Reinstatement (70% Paved)', dpr.roadLenM, 'Rmt', { f: sorRef('SW-RD'), v: s.roadRate }, { f: `ROUND(C${rdRow}*E${rdRow},0)`, v: c.roadCost }]);
     const spsCivRow = ewSheet.length + 1;
@@ -307,7 +310,7 @@
       { style: 3, cells: ['CPHEEO 2013 COMPLIANCE & FLUSHING SUMMARY', 'Value', 'Reference', '', '', '', ''] },
       ['Total Conduits Checked / Passed / Failed', `${cs.totalLinks} / ${cs.passLinks} / ${cs.failLinks}`, 'CPHEEO Sec. 3.15–3.71'],
       ['Drop Manholes (> 0.60 m invert drop)', cs.dropManholeCount, 'CPHEEO Sec. 3.25'],
-      ['Flushing Manholes (Bounded Self-Cleansing)', cs.flushingCount, 'CPHEEO Table 3.16'],
+      ['Flushing Manholes (head of each slow run)', cs.flushingCount, 'CPHEEO Sec. 3.29, Table 3.16'],
       ['Daily Flushing Water Required (L/day)', dpr.flushingWaterLpd, 'CPHEEO Table 3.16'],
       ['6,000 L Sewer Tanker Trips / Day', dpr.tankerTripsPerDay, 'CPHEEO Sec. 3.29'],
       ['Conduits Deeper than 6.0 m (Justify in DPR)', cs.deepOver6mCount, 'CPHEEO Table 3.15'],

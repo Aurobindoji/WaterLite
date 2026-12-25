@@ -13,6 +13,7 @@
   'use strict';
 
   const MLD_TO_LPS = 1000 / 86.4;
+  const SEWER_INFILTRATION = 0.05; // groundwater entering the sewers, as a share of the sewage
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
 
   const WARD_CHARACTERS = {
@@ -257,7 +258,7 @@
       if (isSewer) {
         const sewageLpcd = num(p.sewageLpcd, Math.round(lpcd * 0.8));
         const net = (pop * sewageLpcd + floatPop * 36) / 1e6;
-        return net * 1.05; // +5% groundwater infiltration
+        return net * (1 + SEWER_INFILTRATION);
       }
       const net = (pop * lpcd + floatPop * 45) / 1e6;
       // CPHEEO March 2024 Table 2.7 S.No. 13 (p. 80-81): >=50k -> 100*sqrt(P_k); <50k -> compute for 50k & scale down!
@@ -280,6 +281,7 @@
       designPopBase, designPopInter, designPopUlt, isDirectPop,
       baseMld, interMld, ultMld,
       ultAvgLps: ultMld * MLD_TO_LPS,
+      infilShare: isSewer ? SEWER_INFILTRATION / (1 + SEWER_INFILTRATION) : 0, // part of the average flow without a peak
       ultPeakLps: ultMld * MLD_TO_LPS * peakFactor,
       saturationTriggered: chosen.projectUlt > saturationPop
     };

@@ -9,7 +9,7 @@
   root.WL.IntzeSheetContainer = api;
 })(typeof self !== 'undefined' ? self : this, function (Prim) {
   'use strict';
-  const { SW, SH, GAP, SCALES, LAYERS, dxfAscii, esc, tw, dist, ord, fitScale, arcPts, CadSheet, CadView, getLevelsAndShapes, raftPoly } = Prim;
+  const { SW, SH, GAP, SCALES, LAYERS, CONCRETE, dxfAscii, esc, tw, dist, ord, fitScale, arcPts, CadSheet, CadView, getLevelsAndShapes, raftPoly } = Prim;
 
   // =========================================================================
   // SHEET 2 (DRG-02): TANK CONTAINER, ENLARGED JOINTS & ACCESSORIES (A1)
@@ -19,7 +19,7 @@
     const g = des.geometry, m = des.membrane, c = des.continuity, st = des.staging, p = des.pipes, inp = des.inputs;
     const s = getLevelsAndShapes(des);
     const colR = g.colDiaMm / 2000;
-    const GREY = '#e5e7eb';
+    const GREY = '#e5e7eb'; // plain fill: plans, where nothing is cut
     sh.frame(des);
 
     // ---------------------------------------------------------------------
@@ -43,7 +43,7 @@
     VC.line([0, s.LWL], [s.r0 - s.b3 / 2, s.LWL], 'HIDDEN');
 
     // Merged Single Continuous Concrete Profile (Light Grey Fill in SVG, Crisp Outline in DXF!)
-    VC.poly(s.out, 'OUTLINE', true, GREY);
+    VC.poly(s.out, 'OUTLINE', true, CONCRETE);
 
     // ---- 1A. TOP DOME REBAR, CROWN CURB (200x200), DENSE HOOP DOTS & RADIAL DIMS ----
     // Crown curb closed stirrup + 4-8# HOOPS + 90-deg upward hook of dome radial bar (clean cover inside stirrup!)
@@ -51,7 +51,7 @@
     const cc1 = [s.rVent + 0.052, s.zCurbTop - 0.052], cc2 = [s.rCurbOut - 0.052, s.zCurbTop - 0.052];
     const cc3 = [s.rVent + 0.052, s.zVentIn + 0.052], cc4 = [s.rCurbOut - 0.052, s.zVentIn + 0.052];
     [cc1, cc2, cc3, cc4].forEach((pt) => VC.dot(pt, 0.30));
-    sh.forkLeader([VC.p(cc1[0], cc1[1]), VC.p(cc2[0], cc2[1])], [VC.p(s.rVent, 0)[0] + 6, VC.p(0, s.zCurbTop)[1] + 6.5], '4 - Ø8 HOOPS', 1.45, true, false);
+    sh.forkLeader([VC.p(cc1[0], cc1[1]), VC.p(cc2[0], cc2[1])], [VC.p(s.rVent, 0)[0] + 6, VC.p(0, s.zCurbTop)[1] + 6.5], ['4 - Ø8 HOOPS', 'Ø8 STIRRUPS @ 150'], 1.45, true, false);
     // Crown opening horizontal dims (200 | R=750) & vertical curb depth (200) & Top Dome Rise
     const yCurbDim = VC.p(0, s.zVentIn)[1] - 5.5;
     sh.dimH(VC.p(s.rCurbOut, 0)[0], VC.p(s.rVent, 0)[0], yCurbDim, `${Math.round(s.curbW * 1000)}`, VC.p(s.rCurbOut, s.zVentIn)[1], 1.4, true);
@@ -395,7 +395,7 @@
     VT.poly([
       [-tbStep, 0.05], [0.02, 0.05], [0.42, 0.29], [0.47, 0.21],
       [s.twTop, -0.05], [s.twTop, -0.45], [0, -0.45], [0, -s.d1b + 0.05], [-tbStep, -s.d1b + 0.05]
-    ], 'OUTLINE', true, GREY);
+    ], 'OUTLINE', true, CONCRETE);
     // Zig-zag break lines at bottom of wall & right edge of dome
     VT.breakLine([0, -0.45], [s.twTop, -0.45], 'THIN', 1.2);
     VT.breakLine([0.42, 0.29], [0.47, 0.21], 'THIN', 1.1);
@@ -420,8 +420,8 @@
     // ---------------------------------------------------------------------
     const VV = new CadView(sh, 214, 502, 22, 0, 0);
     // Curved Top Dome stubs + 200x200 Crown Curbs (both sides)
-    VV.poly([[-1.25, -0.05], [-0.95, 0.02], [-0.95, 0.14], [-0.75, 0.14], [-0.75, -0.06], [-1.25, -0.15]], 'OUTLINE', true, GREY);
-    VV.poly([[1.25, -0.05], [0.95, 0.02], [0.95, 0.14], [0.75, 0.14], [0.75, -0.06], [1.25, -0.15]], 'OUTLINE', true, GREY);
+    VV.poly([[-1.25, -0.05], [-0.95, 0.02], [-0.95, 0.14], [-0.75, 0.14], [-0.75, -0.06], [-1.25, -0.15]], 'OUTLINE', true, CONCRETE);
+    VV.poly([[1.25, -0.05], [0.95, 0.02], [0.95, 0.14], [0.75, 0.14], [0.75, -0.06], [1.25, -0.15]], 'OUTLINE', true, CONCRETE);
     VV.breakLine([-1.25, -0.05], [-1.25, -0.15], 'THIN', 1.0);
     VV.breakLine([1.25, -0.05], [1.25, -0.15], 'THIN', 1.0);
     VV.line([-0.75, -0.06], [0.75, -0.06], 'THIN');
@@ -430,7 +430,7 @@
     VV.rect(0.79, 0.14, 0.85, 0.74, 'OUTLINE');
     VV.line([-0.79, 0.70], [0.79, 0.70], 'THIN'); // ISA 50x50x6 ring
     // Tapered Overhang Roof Slab (100mm center -> 80mm edge) with Grey Fill + Mesh Bar & 12 Dots!
-    VV.poly([[-1.02, 0.74], [1.02, 0.74], [1.02, 0.82], [0, 0.84], [-1.02, 0.82]], 'OUTLINE', true, GREY);
+    VV.poly([[-1.02, 0.74], [1.02, 0.74], [1.02, 0.82], [0, 0.84], [-1.02, 0.82]], 'OUTLINE', true, CONCRETE);
     VV.line([-0.98, 0.765], [0.98, 0.765], 'REBAR');
     const vDots = [];
     for (let i = 0; i < 11; i++) {
@@ -480,7 +480,7 @@
       [s.xi3, s.zBotDomeSoffAtB3], pBdBotEnd, pBdTopEnd,
       [s.r0 - 0.07, s.zValley], [s.xConeInBot, s.zConeInBot],
       [s.xConeInTop, s.zConeInTop], [s.xInnerWallBot, s.B2_top], [s.xInnerWallBot, zWallStub]
-    ], 'OUTLINE', true, GREY);
+    ], 'OUTLINE', true, CONCRETE);
     VG.breakLine([s.xOuterWall, zWallStub], [s.xInnerWallBot, zWallStub], 'THIN', 1.1);
     VG.breakLine(pBdBotEnd, pBdTopEnd, 'THIN', 1.1);
     // Intersecting Shell Centerlines (Balcony, Wall, Cone, Bottom Dome)
@@ -517,8 +517,8 @@
     const mAng = 0.28, mC = Math.cos(mAng), mS = Math.sin(mAng);
     const mPt = (u, v) => [u * mC - v * mS, u * mS + v * mC]; // rotated along dome slope
     // Left & Right Top Dome sloping concrete slabs + 200mm collar curb
-    VM.poly([mPt(-0.85, -0.05), mPt(-0.30, -0.05), mPt(-0.30, 0.11), mPt(-0.44, 0.11), mPt(-0.44, 0.05), mPt(-0.85, 0.05)], 'OUTLINE', true, GREY);
-    VM.poly([mPt(0.30, -0.05), mPt(0.85, -0.05), mPt(0.85, 0.05), mPt(0.44, 0.05), mPt(0.44, 0.11), mPt(0.30, 0.11)], 'OUTLINE', true, GREY);
+    VM.poly([mPt(-0.85, -0.05), mPt(-0.30, -0.05), mPt(-0.30, 0.11), mPt(-0.44, 0.11), mPt(-0.44, 0.05), mPt(-0.85, 0.05)], 'OUTLINE', true, CONCRETE);
+    VM.poly([mPt(0.30, -0.05), mPt(0.85, -0.05), mPt(0.85, 0.05), mPt(0.44, 0.05), mPt(0.44, 0.11), mPt(0.30, 0.11)], 'OUTLINE', true, CONCRETE);
     VM.breakLine(mPt(-0.85, -0.05), mPt(-0.85, 0.05), 'THIN', 0.9);
     VM.breakLine(mPt(0.85, -0.05), mPt(0.85, 0.05), 'THIN', 0.9);
     // Opening frame lines + ISA 50x50x6 corner angles + 6 dia anchor bars (300 long)
@@ -693,10 +693,9 @@
     // 9. PART L-SECTION OF BOTTOM RING BEAM + DYNAMIC SECTION A-A (Y=274..390)
     // ---------------------------------------------------------------------
     const nTopTot = Math.max(4, m.bottomRing.topBars.nos);
-    const nTopCont = Math.max(2, Math.ceil(nTopTot * 0.56));
-    const nTopExtra = Math.max(2, nTopTot - nTopCont);
+    const nTopCont = m.bottomRing.top.cont, nTopExtra = m.bottomRing.top.extra;
     const nBotTot = Math.max(4, m.bottomRing.botBars.nos);
-    const extraLenMm = Math.round(Math.max(1500, g.Lb_cc * 1000 * 0.96) / 100) * 100;
+    const extraLenMm = m.bottomRing.top.extraLenMm;
     const spBR = g.Lb_cc;
     const clearSpanM = Math.max(0.8, spBR - g.colDiaMm / 1000);
     const scBR = fitScale(spBR + colR * 4.4, s.d3 + 1.6, 170, 72);
@@ -722,13 +721,9 @@
     VBR.poly([[spBR - xExt - 0.045, zTopL2 - 0.045], [spBR - xExt, zTopL2], [spBR + colR * 2.0, zTopL2], [spBR + colR * 2.04, zTopL2 - 0.045]], 'REBAR');
     VBR.line([-colR * 2.0, 0.065], [spBR + colR * 2.0, 0.065], 'REBAR');
 
-    // TRUE VARIABLE STIRRUP SPACING (6 + 10 + 6): 5 tight end gaps + 11 midspan gaps + horizontal tick chain!
-    const spEndM = Math.min(0.10, clearSpanM / 22);
-    const spMidM = Math.max(spEndM, (clearSpanM - 10 * spEndM - 0.10) / 11);
-    const stirrX = [];
-    for (let k = 0; k <= 5; k++) stirrX.push(colR + 0.05 + k * spEndM);
-    for (let k = 1; k <= 10; k++) stirrX.push(colR + 0.05 + 5 * spEndM + k * spMidM);
-    for (let k = 0; k <= 5; k++) stirrX.push(spBR - colR - 0.05 - (5 - k) * spEndM);
+    // Stirrups at their own spacing, closer at both ends, with a chain of ticks
+    const bst = m.bottomRing.stirrups, spEndM = bst.endMm / 1000, spMidM = bst.midMm / 1000;
+    const stirrX = bst.atM.map((x) => colR + x);
     stirrX.forEach((sx) => VBR.line([sx, 0.065], [sx, zTopL1], 'REBAR2'));
     // Support stirrups extending outside columns too
     for (let sx = -colR * 1.9; sx < colR; sx += spEndM * 1.2) VBR.line([sx, 0.065], [sx, zTopL1], 'REBAR2');
@@ -776,7 +771,7 @@
     sh.dimH(VBR.p(-colR, 0)[0], VBR.p(colR, 0)[0], yColBot - 5.2, `${g.colDiaMm}`, yColBot, 1.3, true);
     sh.dimH(VBR.p(colR, 0)[0], VBR.p(spBR - colR, 0)[0], yColBot - 5.2, `${Math.round(clearSpanM * 1000)}`, yColBot, 1.35, true);
     sh.dimH(VBR.p(spBR - colR, 0)[0], VBR.p(spBR + colR, 0)[0], yColBot - 5.2, `${g.colDiaMm}`, yColBot, 1.3, true);
-    sh.dimH(VBR.p(colR, 0)[0], VBR.p(spBR - colR, 0)[0], VBR.p(0, -0.82)[1], `(6+10+6) - Ø${m.bottomRing.stirrDia} STIRRUPS`, null, 1.3);
+    sh.dimH(VBR.p(colR, 0)[0], VBR.p(spBR - colR, 0)[0], VBR.p(0, -0.82)[1], `(${bst.text}) - Ø${m.bottomRing.stirrDia} STIRRUPS`, null, 1.3);
     sh.leader(VBR.p(-colR * 1.5, s.d3 - 0.06), [550, yBeamTop + 7.5], `${nTopCont}-Ø${m.bottomRing.topBars.dia} HOOPS + ${nTopExtra}-Ø${m.bottomRing.topBars.dia}, ${extraLenMm} LONG`, 1.28, true, 0.22);
     sh.leader(VBR.p(spBR * 0.45, s.d3 - 0.06), [VBR.p(spBR * 0.46, 0)[0], yBeamTop + 11.2], [`${nTopCont}-Ø${m.bottomRing.topBars.dia} HOOPS`, '(OVERLAP NEAR MIDSPAN ONLY)'], 1.25, true, 0.22);
     sh.leader(VBR.p(spBR * 0.35, 0.065), [VBR.p(spBR * 0.38, 0)[0], VBR.p(0, -0.35)[1]], [`${nBotTot}-Ø${m.bottomRing.botBars.dia} HOOPS`, '(OVERLAP NEAR SUPPORT ONLY)'], 1.25, true, 0.22);
@@ -802,7 +797,7 @@
     VAA.poly([
       [0, 0], [s.b3, 0], [s.b3, s.d3 * 0.56], [s.b3 + 0.36, s.d3 * 0.85], [s.b3 + 0.25, s.d3 * 1.04],
       [s.b3 * 0.62, s.d3], [s.b3 * 0.38, s.d3], [-0.22, s.d3 * 1.12], [-0.38, s.d3 * 0.90], [0, s.d3 * 0.52]
-    ], 'OUTLINE', true, GREY);
+    ], 'OUTLINE', true, CONCRETE);
     VAA.breakLine([-0.22, s.d3 * 1.12], [-0.38, s.d3 * 0.90], 'THIN', 0.9);
     VAA.breakLine([s.b3 + 0.36, s.d3 * 0.85], [s.b3 + 0.25, s.d3 * 1.04], 'THIN', 0.9);
     // 120mm cone chamfer dimension on left stub
@@ -861,8 +856,8 @@
     const zBotP = (x) => slP * x - 0.06;
     const zTopP = (x) => zBotP(x) + tSlP;
     // Left & Right sloping Bottom Dome slab sections around vertical pipe sleeve
-    VPS.poly([[-0.72, zBotP(-0.72)], [-0.18, zBotP(-0.18)], [-0.18, zTopP(-0.18)], [-0.72, zTopP(-0.72)]], 'OUTLINE', true, GREY);
-    VPS.poly([[0.18, zBotP(0.18)], [0.72, zBotP(0.72)], [0.72, zTopP(0.72)], [0.18, zTopP(0.18)]], 'OUTLINE', true, GREY);
+    VPS.poly([[-0.72, zBotP(-0.72)], [-0.18, zBotP(-0.18)], [-0.18, zTopP(-0.18)], [-0.72, zTopP(-0.72)]], 'OUTLINE', true, CONCRETE);
+    VPS.poly([[0.18, zBotP(0.18)], [0.72, zBotP(0.72)], [0.72, zTopP(0.72)], [0.18, zTopP(0.18)]], 'OUTLINE', true, CONCRETE);
     VPS.breakLine([-0.72, zBotP(-0.72)], [-0.72, zTopP(-0.72)], 'THIN', 0.9);
     VPS.breakLine([0.72, zBotP(0.72)], [0.72, zTopP(0.72)], 'THIN', 0.9);
     // Vertical pipe passing straight through dome (break lines at top & bottom)
@@ -946,7 +941,7 @@
       [s.xi3, s.zBotDomeSoffAtB3], pBdBotEnd, pBdTopEnd,
       [s.r0 - 0.07, s.zValley], [s.xConeInBot, s.zConeInBot],
       [s.xConeInTop, s.zConeInTop], [s.xInnerWallBot, s.B2_top], [s.xInnerWallBot, zWallStub]
-    ], 'OUTLINE', true, GREY);
+    ], 'OUTLINE', true, CONCRETE);
     VJ.breakLine([s.xOuterWall, zWallStub], [s.xInnerWallBot, zWallStub], 'THIN', 1.0);
     VJ.breakLine(pBdBotEnd, pBdTopEnd, 'THIN', 1.0);
     // All 8 Exact Straight Parallel Longitudinal / Continuity Bending Bars (COMPACT 35-40mm BENDS, 100% INSIDE WALL STUB!)

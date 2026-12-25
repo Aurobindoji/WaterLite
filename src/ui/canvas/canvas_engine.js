@@ -971,7 +971,7 @@
       html = `<strong>${isHi ? 'सीवर भराव (d/D)' : 'Sewer Fill (d/D)'}</strong><div>🟢 ≤0.65 • 🟠 0.65–0.85 • 🔴 >0.85</div>`;
     } else {
       const cr = st.waterCriteria || {};
-      const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 19;
+      const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 17;
       const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
       const maxV = Number.isFinite(Number(cr.maxVelocityMs)) ? Number(cr.maxVelocityMs) : 3;
       const dot = (col) => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};vertical-align:middle;margin:0 2px"></span>`;

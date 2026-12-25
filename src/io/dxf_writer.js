@@ -72,6 +72,69 @@
     if (rot) out.push('50', rot.toFixed(1));
   }
 
+  const CHAR_W = 0.8; // width of a letter in text heights: labels are written with width factor 0.8, and no CAD font is wider than its height
+
+  // One line of text with its middle at (cx, cy), turned by rot (radians)
+  function dxfLabel(out, layer, cx, cy, h, txt, rot, aci) {
+    const w = CHAR_W * h * txt.length, c = Math.cos(rot), sn = Math.sin(rot);
+    out.push('0', 'TEXT', '8', layer);
+    if (aci != null) out.push('62', String(aci));
+    out.push('10', (cx - (c * w - sn * h) / 2).toFixed(3), '20', (cy - (sn * w + c * h) / 2).toFixed(3), '30', '0.0', '40', h.toFixed(3), '1', txt, '41', String(CHAR_W));
+    if (Math.abs(rot) > 1e-3) out.push('50', (rot * 180 / Math.PI).toFixed(1));
+    out.push('72', '1', '11', cx.toFixed(3), '21', cy.toFixed(3), '31', '0.0', '73', '2');
+  }
+
+  /**
+   * Finds free places for labels. Everything drawn is a turned box { x, y, w, h, rot } (x, y = its middle) with a weight:
+   * a label takes the first of its places that touches nothing, else the one with the least weight under it.
+   */
+  function labelPlacer(cell) {
+    const grid = new Map();
+    const eachCell = (b, fn) => {
+      const c = Math.abs(Math.cos(b.rot)), sn = Math.abs(Math.sin(b.rot)), rx = (b.w * c + b.h * sn) / 2, ry = (b.w * sn + b.h * c) / 2;
+      for (let i = Math.floor((b.x - rx) / cell); i <= Math.floor((b.x + rx) / cell); i++) {
+        for (let j = Math.floor((b.y - ry) / cell); j <= Math.floor((b.y + ry) / cell); j++) fn(`${i},${j}`);
+      }
+    };
+    const apart = (a, b, rot) => [rot, rot + Math.PI / 2].some((t) => {
+      const reach = (k) => (k.w * Math.abs(Math.cos(t - k.rot)) + k.h * Math.abs(Math.sin(t - k.rot))) / 2;
+      return Math.abs((b.x - a.x) * Math.cos(t) + (b.y - a.y) * Math.sin(t)) >= reach(a) + reach(b);
+    });
+    const add = (box, weight, key) => {
+      const b = Object.assign({ weight, key }, box);
+      eachCell(b, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); });
+    };
+    return {
+      add,
+      addLine(p, q, weight, key) {
+        const L = Math.hypot(q.x - p.x, q.y - p.y), n = Math.max(1, Math.ceil(L / cell)), rot = Math.atan2(q.y - p.y, q.x - p.x);
+        for (let i = 0; i < n; i++) add({ x: p.x + (q.x - p.x) * (i + 0.5) / n, y: p.y + (q.y - p.y) * (i + 0.5) / n, w: L / n, h: 0, rot }, weight, key);
+      },
+      // The best of the places { boxes: one a row, extra: cost of the place itself }; own = key of the pipe the label belongs to
+      best(places, own) {
+        let pick = null, least = Infinity;
+        for (const pl of places) {
+          const seen = new Map();
+          pl.boxes.forEach((box) => eachCell(box, (k) => (grid.get(k) || []).forEach((b) => {
+            if (b.key !== own && !seen.has(b.key) && !apart(box, b, box.rot) && !apart(box, b, b.rot)) seen.set(b.key, b.weight);
+          })));
+          let cost = pl.extra || 0;
+          seen.forEach((w) => { cost += w; });
+          if (cost < least) { least = cost; pick = pl; }
+          if (!least) break;
+        }
+        return pick;
+      }
+    };
+  }
+
+  // Which way a sewer flows: +1 from -> to, -1 back, 0 not known
+  function sewerFlowDir(l, a, b, results) {
+    const lr = results && results.linkResults ? results.linkResults[l.id] : null, q = num(lr && lr.flowLps, 0);
+    if (q) return Math.sign(q);
+    return a.il != null && b.il != null ? Math.sign(num(a.il, 0) - num(b.il, 0)) : 0;
+  }
+
   function resolveZoningList(zoning, sewerSelectedOpt) {
     if (!zoning) return { zones: [], valves: [], isSewerZones: false };
     if (Array.isArray(zoning.zones)) {
@@ -103,7 +166,8 @@
    * Production Plan / Zoning / Design DXF (Water or Sewer) with:
    * - Size-colored pipe layers
    * - OZ/DMA polygons & Barriers
-   * - Collision-avoiding pipe labels with leader lines
+   * - Labels along the pipes (number, size and slope above, length and velocity below) that keep off each other; leader lines
+   *   where there is no room at the pipe; arrows the way the sewage flows
    */
   function exportPlanDXF(network, results, opts) {
     const o = opts || {};
@@ -119,6 +183,7 @@
       ['WL_BARRIERS', [1, 'CONTINUOUS']], ['WL_LEADERS', [8, 'CONTINUOUS']],
       ['WL_TUBEWELLS', [6, 'CONTINUOUS']], ['WL_RISING_MAIN', [6, 'DASHED']]
     ]);
+    if (isSewer) layerMap.set('WL_FLOW', [5, 'CONTINUOUS']);
     links.forEach((l) => {
       if (l.type === 'pipe') {
         const sl = sizeLayer(l.diameter, l.material, isSewer);
@@ -143,36 +208,84 @@
 
     const layerRows = Array.from(layerMap.entries()).map(([name, val]) => [name, val[0], val[1]]);
     const out = dxfHeader(layerRows, useUtm ? 6 : null);
-    const placedBoxes = [];
+    // Labels are placed after everything is drawn: job = { rank, layer, aci, h, rows, at(h) -> places, own, from: start of a leader }
+    const TEXT = 10, RING = 4, PIPE = 1; // what a label must not lie on, by weight
+    const jobs = [];
+    const widthOf = (rows, h) => CHAR_W * h * Math.max(...rows.map((r) => r.length));
+    // Rows one below the other, beside a point: right, left, above, below and the four corners, near and further off
+    const besidePoint = (x, y, r, rows) => (h) => {
+      const w = widthOf(rows, h), H = rows.length * 1.4 * h, g = r + 0.4 * h, places = [];
+      const put = (dx, dy, extra, leader) => places.push({ x: x + dx, y: y + dy, w, h: H, rot: 0, extra, leader });
+      const sides = [[1, 1], [-1, 1], [1, -1], [-1, -1]];
+      sides.forEach(([sx, sy]) => put(sx * (g + w / 2), sy * (H / 2 + 0.3 * h), 0));
+      [1, -1].forEach((d) => { put(0, d * (g + H / 2), 0); put(d * (g + w / 2), 0, 0); });
+      sides.forEach(([sx, sy]) => put(sx * (w / 2 + 0.3 * h), sy * (H / 2 + Math.max(g, 2.4 * h)), 0.1)); // clear of a label under the pipe
+      [2, 4, 7].forEach((k) => sides.concat([[0, 1], [0, -1]]).forEach(([sx, sy]) => put(sx * (g + k * h + w / 2), sy * (g + k * h + H / 2), k / 2, true)));
+      return places;
+    };
+    // Rows along a line: half above and half below it (split), or all on one side; as far from its bends as possible
+    const alongLine = (pts, rows) => (h) => {
+      const w = widthOf(rows, h), H = rows.length * 1.4 * h, places = [];
+      const segs = pts.slice(1).map((q, i) => ({ p: pts[i], q, L: Math.hypot(q.x - pts[i].x, q.y - pts[i].y) })).filter((g) => g.L > 0).sort((a, b) => b.L - a.L).slice(0, 2);
+      segs.forEach((g, i) => {
+        let rot = Math.atan2(g.q.y - g.p.y, g.q.x - g.p.x);
+        if (rot > Math.PI / 2 + 1e-6) rot -= Math.PI; else if (rot <= -Math.PI / 2 + 1e-6) rot += Math.PI; // never upside down
+        const nx = -Math.sin(rot), ny = Math.cos(rot);
+        const put = (t, side, extra, leader) => places.push({ x: g.p.x + (g.q.x - g.p.x) * t + nx * side, y: g.p.y + (g.q.y - g.p.y) * t + ny * side, w, h: side ? H : H + 0.9 * h, rot, split: !side, extra: extra + i * 0.5, leader });
+        const tries = [0.5, 0.35, 0.65, 0.2, 0.8].filter((t) => t === 0.5 || g.L > w * 0.6);
+        if (rows.length > 1) tries.forEach((t) => put(t, 0, 0));
+        [1, -1].forEach((d) => tries.forEach((t) => put(t, d * (H / 2 + 0.45 * h), rows.length > 1 ? 0.2 : 0)));
+        [2.2, 3.6, 5].forEach((k) => [1, -1].forEach((d) => tries.forEach((t) => put(t, d * k * H, k * 0.7, true))));
+      });
+      return places;
+    };
 
-    const overlaps = (x, y, w, h) => placedBoxes.some((b) => Math.abs(b.x - x) < (b.w + w) * 0.5 && Math.abs(b.y - y) < (b.h + h) * 0.5);
-
-    // 1. Pipes / Conduits with collision-avoiding labels
+    // Pipes / conduits: [number, size, slope] above, [length, velocity] below
+    const pipeRows = (l) => {
+      const lr = results && results.linkResults ? results.linkResults[l.id] : null;
+      if (l.type !== 'pipe') return [asciiOnly(`${l.label} (${l.valveType || l.type})`)];
+      // The slope as designed; from the levels where they have been changed since
+      const set = /^1:(\d+)$/.exec(String(l.slope || '')), real = lr && lr.slope > 1e-6 ? 1 / lr.slope : 0;
+      const slope = !isSewer || !(set || real) ? '' : ` 1:${set && (!real || Math.abs(Number(set[1]) / real - 1) < 0.03) ? set[1] : Math.round(real)}`;
+      return [asciiOnly(`${l.label} D${l.diameter}${slope}`), `L${Math.round(l.length || 0)}${lr && lr.velocity != null ? ` V${fmt(lr.velocity, 1)}` : ''}`];
+    };
+    const drawn = [];
     links.forEach((l) => {
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
       if (!a || !b) return;
-      const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
+      const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]).map((q) => toXY(q.x, q.y));
+      drawn.push({ l, a, b, pts, rows: pipeRows(l), len: pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0) });
+    });
+    // One text height for the whole plan: 2.4, smaller where the usual pipe is too short for its label
+    const midOf = (v) => (v.length ? v.slice().sort((x, y) => x - y)[Math.floor(v.length / 2)] : 0);
+    const textH = drawn.length ? Math.max(1.2, Math.min(2.4, 0.95 * midOf(drawn.map((d) => d.len)) / (CHAR_W * midOf(drawn.map((d) => d.rows[0].length))))) : 2.4;
+    const placer = labelPlacer(textH * 12);
+
+    // Half way along a pipe, and its direction there
+    const middleOf = (pts, len) => {
+      const step = (k) => Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].y - pts[k].y);
+      let i = 0, left = len / 2;
+      while (i < pts.length - 2 && left > step(i)) left -= step(i++);
+      const L = step(i) || 1, ux = (pts[i + 1].x - pts[i].x) / L, uy = (pts[i + 1].y - pts[i].y) / L;
+      return { x: pts[i].x + ux * left, y: pts[i].y + uy * left, ux, uy };
+    };
+
+    // 1. Pipes / Conduits
+    drawn.forEach(({ l, a, b, pts, rows, len }) => {
       const sl = l.type === 'pipe' ? sizeLayer(l.diameter, l.material, isSewer) : { name: 'WL_VALVES', aci: 6 };
       for (let i = 0; i < pts.length - 1; i++) {
-        const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
-        dxfLine(out, sl.name, p1.x, p1.y, p2.x, p2.y, sl.aci);
+        dxfLine(out, sl.name, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, sl.aci);
+        placer.addLine(pts[i], pts[i + 1], PIPE, l.id);
       }
-      const mid = pts[Math.floor(pts.length / 2)];
-      const prev = pts[Math.max(0, Math.floor(pts.length / 2) - 1)];
-      const m1 = toXY(mid.x, mid.y), m0 = toXY(prev.x, prev.y);
-      const mx = (m1.x + m0.x) * 0.5, my = (m1.y + m0.y) * 0.5;
-      const lr = results && results.linkResults ? results.linkResults[l.id] : null;
-      const lbl = l.type === 'pipe'
-        ? `${l.label} D${l.diameter} L${Math.round(l.length || 0)}${lr && lr.velocity != null ? ` V${fmt(lr.velocity, 1)}` : ''}`
-        : `${l.label} (${l.valveType || l.type})`;
-      let lx = mx, ly = my + 3.5;
-      if (overlaps(lx, ly, 26, 4.5)) {
-        ly += 8;
-        lx += 6;
-        dxfLine(out, 'WL_LEADERS', mx, my, lx, ly, 8);
+      const dir = isSewer && l.type === 'pipe' ? sewerFlowDir(l, a, b, results) : 0;
+      if (dir) { // arrow head in the middle of the sewer
+        const { x, y, ux, uy } = middleOf(pts, len), k = Math.min(textH, len * 0.3) * 0.7 * dir;
+        const tip = [x + ux * k, y + uy * k], back = [x - ux * k, y - uy * k], e = Math.abs(k) * 0.55;
+        const c1 = [back[0] - uy * e, back[1] + ux * e], c2 = [back[0] + uy * e, back[1] - ux * e];
+        out.push('0', 'SOLID', '8', 'WL_FLOW', '62', '5');
+        [tip, c1, c2, c2].forEach((q, n) => out.push(`1${n}`, q[0].toFixed(3), `2${n}`, q[1].toFixed(3), `3${n}`, '0.0'));
       }
-      placedBoxes.push({ x: lx, y: ly, w: 26, h: 4.5 });
-      dxfText(out, 'WL_LABELS', lx, ly, 2.4, lbl, 0, 7);
+      jobs.push({ rank: 2, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: alongLine(pts, rows), own: l.id, from: middleOf(pts, len) });
     });
 
     // 2. Nodes (Junctions/Manholes + OHT/Reservoirs/STP)
@@ -185,14 +298,18 @@
       const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
       if (n.type === 'junction') {
         dxfCircle(out, 'WL_NODES', nx, ny, 2.2, 3);
+        placer.add({ x: nx, y: ny, w: 4.4, h: 4.4, rot: 0 }, RING, `ring ${n.id}`);
         const info = isSewer
-          ? `${n.label} GL:${fmt(n.elevation, 2)} IL:${fmt(n.il ?? (n.elevation - 1.2), 2)}`
-          : `${n.label} GL:${fmt(n.elevation, 1)}${nr && nr.pressure != null ? ` P:${fmt(nr.pressure, 1)}m` : ''}`;
-        dxfText(out, 'WL_LABELS', nx + 3, ny + 2, 2.2, info, 0, 7);
+          ? [n.label, `GL:${fmt(n.elevation, 2)}`, `IL:${fmt(n.il ?? (n.elevation - 1.2), 2)}`]
+          : [n.label, `GL:${fmt(n.elevation, 1)}`].concat(nr && nr.pressure != null ? [`P:${fmt(nr.pressure, 1)}m`] : []);
+        const rows = info.map(asciiOnly);
+        jobs.push({ rank: 3, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: besidePoint(nx, ny, 2.2, rows), from: pOut, ring: 2.2 });
       } else {
         dxfCircle(out, 'WL_SOURCES', nx, ny, 5.5, 5);
         dxfCircle(out, 'WL_SOURCES', nx, ny, 3.2, 5);
-        dxfText(out, 'WL_SOURCES', nx + 6.5, ny + 2, 3.2, `${n.label} (${n.ohtCapKl ? n.ohtCapKl + ' KL' : n.type.toUpperCase()})`, 0, 5);
+        placer.add({ x: nx, y: ny, w: 11, h: 11, rot: 0 }, RING, `ring ${n.id}`);
+        const rows = [asciiOnly(`${n.label} (${n.ohtCapKl ? n.ohtCapKl + ' KL' : n.type.toUpperCase()})`)];
+        jobs.push({ rank: 0, layer: 'WL_SOURCES', aci: 5, h: 3.2, rows, at: besidePoint(nx, ny, 5.5, rows), from: pOut, ring: 5.5 });
       }
     });
 
@@ -204,20 +321,34 @@
         dxfLine(out, 'WL_RISING_MAIN', p1.x, p1.y, p2.x, p2.y, 6);
       }
       if (pts.length >= 2) {
-        const mp = toXY(pts[Math.floor(pts.length / 2)].x, pts[Math.floor(pts.length / 2)].y);
-        dxfText(out, 'WL_RISING_MAIN', mp.x + 2, mp.y + 2, 2.2, `RM D${rm.diameterMm || 200} ${rm.material || 'DI'} (${rm.lengthM || 0}m)`, 0, 6);
+        const line = pts.map((q) => toXY(q.x, q.y)), rows = [asciiOnly(`RM D${rm.diameterMm || 200} ${rm.material || 'DI'} (${rm.lengthM || 0}m)`)], own = `rising ${rm.id || jobs.length}`;
+        line.slice(1).forEach((q, i) => placer.addLine(line[i], q, PIPE, own));
+        jobs.push({ rank: 1, layer: 'WL_RISING_MAIN', aci: 6, h: textH, rows, at: alongLine(line, rows), own, from: line[Math.floor(line.length / 2)] });
       }
     });
     (network.tubewells || []).forEach((tw) => {
       const tp = toXY(tw.x, tw.y);
       dxfCircle(out, 'WL_TUBEWELLS', tp.x, tp.y, 3.8, 6);
       dxfCircle(out, 'WL_TUBEWELLS', tp.x, tp.y, 1.8, 6);
-      dxfText(out, 'WL_TUBEWELLS', tp.x + 4.5, tp.y + 1.5, 2.5, `${tw.label} (${tw.dischargeLpm || 1500} LPM)`, 0, 6);
+      placer.add({ x: tp.x, y: tp.y, w: 7.6, h: 7.6, rot: 0 }, RING, `ring ${tw.id || tw.label}`);
+      const rows = [asciiOnly(`${tw.label} (${tw.dischargeLpm || 1500} LPM)`)];
+      jobs.push({ rank: 0, layer: 'WL_TUBEWELLS', aci: 6, h: 2.5, rows, at: besidePoint(tp.x, tp.y, 3.8, rows), from: tp, ring: 3.8 });
     });
 
     // 3. Auto-Generated OZ / DMA / Sewer Sub-Zone Boundaries, Labels & Closed Boundary Valves
     const zInfo = resolveZoningList(o.zoning, o.sewerSelectedOpt);
     const zAciPalette = [4, 3, 30, 6, 5, 1, 2, 140];
+    // The name of a zone: somewhere near the middle of the zone, on open ground if there is any
+    const aroundSpot = (x, y, rows) => (h) => {
+      const w = widthOf(rows, h), places = [];
+      for (let ring = 0; ring <= 6; ring++) {
+        for (let k = 0; k < Math.max(1, ring * 6); k++) {
+          const t = (2 * Math.PI * k) / Math.max(1, ring * 6);
+          places.push({ x: x + ring * 3 * h * 1.6 * Math.cos(t), y: y + ring * 3 * h * Math.sin(t), w, h: 1.4 * h, rot: 0, extra: ring * 0.3 });
+        }
+      }
+      return places;
+    };
     zInfo.zones.forEach((z, idx) => {
       const aci = zAciPalette[idx % zAciPalette.length];
       const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
@@ -230,10 +361,8 @@
         const zLbl = zInfo.isSewerZones
           ? `${z.zoneId} | ${z.outfallType || 'Basin'} | MaxD ${z.maxDepthM || 0}m`
           : `${z.zoneId} | ${z.ohtKl || 0} KL @${z.stagingM || 18}m | Pop ${z.pop || 0}`;
-        let lx = lp.x, ly = lp.y + 15;
-        if (overlaps(lx, ly, 48, 7)) ly += 12;
-        placedBoxes.push({ x: lx, y: ly, w: 48, h: 7 });
-        dxfText(out, 'WL_ZONE_LABELS', lx, ly, 4.2, zLbl, 0, aci);
+        const rows = [asciiOnly(zLbl)];
+        jobs.push({ rank: 1, layer: 'WL_ZONE_LABELS', aci, h: 4.2, rows, at: aroundSpot(lp.x, lp.y, rows) });
       }
       if (Array.isArray(z.dmas) && z.dmas.length > 1) {
         z.dmas.forEach((dma) => {
@@ -244,10 +373,8 @@
           });
           if (dma.labelPt) {
             const dp = toXY(dma.labelPt.x, dma.labelPt.y);
-            let dx = dp.x, dy = dp.y - 11;
-            if (overlaps(dx, dy, 34, 5.5)) dy -= 9;
-            placedBoxes.push({ x: dx, y: dy, w: 34, h: 5.5 });
-            dxfText(out, 'WL_ZONE_LABELS', dx, dy, 3.0, `${dma.dmaId} (${dma.hsc || 0} HSC)`, 0, aci);
+            const rows = [asciiOnly(`${dma.dmaId} (${dma.hsc || 0} HSC)`)];
+            jobs.push({ rank: 1, layer: 'WL_ZONE_LABELS', aci, h: 3.0, rows, at: aroundSpot(dp.x, dp.y, rows) });
           }
         });
       }
@@ -273,6 +400,35 @@
       for (let i = 0; i < pts.length - 1; i++) {
         const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
         dxfLine(out, 'WL_BARRIERS', p1.x, p1.y, p2.x, p2.y, 1);
+      }
+    });
+
+    // 5. Labels: sources first, then zones and rising mains, pipes and last the junctions, which have the most places to go to
+    let textNo = 0;
+    jobs.sort((a, b) => a.rank - b.rank).forEach((j) => {
+      const n = j.rows.length, places = [];
+      (j.rank >= 2 ? [1, 0.8, 0.65] : [1]).forEach((f, k) => {
+        const h = j.h * f;
+        j.at(h).forEach((pl) => {
+          const nx = -Math.sin(pl.rot), ny = Math.cos(pl.rot);
+          const boxes = j.rows.map((row, i) => {
+            const up = ((n - 1) / 2 - i) * 1.4 * h + (pl.split ? (i < n / 2 ? 0.25 : -0.25) * h : 0);
+            return { x: pl.x + nx * up, y: pl.y + ny * up, w: CHAR_W * h * row.length, h: 1.3 * h, rot: pl.rot };
+          });
+          places.push(Object.assign(pl, { boxes, textH: h, nx, ny, extra: (pl.extra || 0) + k * 1.5 }));
+        });
+      });
+      const pl = placer.best(places.sort((a, b) => a.extra - b.extra), j.own);
+      if (!pl) return;
+      j.rows.forEach((row, i) => {
+        dxfLabel(out, j.layer, pl.boxes[i].x, pl.boxes[i].y, pl.textH, row, pl.rot, j.aci);
+        placer.add(pl.boxes[i], TEXT, `text ${textNo++}`);
+      });
+      if (pl.leader && j.from) {
+        // from the edge of the ring to the middle of the side of the label that faces it
+        const side = Math.sign((j.from.x - pl.x) * pl.nx + (j.from.y - pl.y) * pl.ny) || 1;
+        const q = { x: pl.x + pl.nx * side * pl.h / 2, y: pl.y + pl.ny * side * pl.h / 2 }, L = Math.hypot(q.x - j.from.x, q.y - j.from.y), f = Math.min(1, (j.ring || 0) / (L || 1));
+        dxfLine(out, 'WL_LEADERS', j.from.x + (q.x - j.from.x) * f, j.from.y + (q.y - j.from.y) * f, q.x, q.y, 8);
       }
     });
 
@@ -318,6 +474,26 @@
     // BFS longest path (or shortest to chosen endId)
     let pathNodes = [];
     let pathLinks = [];
+    if (isSewer && !(o.endNodeId && nodeMap.has(o.endNodeId))) {
+      // Down the sewers, the way the sewage flows: from the head with the longest way to its outfall (or the given manhole)
+      const down = new Map();
+      links.forEach((l) => {
+        const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+        if (!a || !b || a === b) return;
+        const lr = results && results.linkResults ? results.linkResults[l.id] : null, q = num(lr && lr.flowLps, 0);
+        const back = sewerFlowDir(l, a, b, results) < 0, from = back ? b.id : a.id, had = down.get(from);
+        if (!had || Math.abs(q) > had.q) down.set(from, { to: back ? a.id : b.id, link: l, q: Math.abs(q) });
+      });
+      const wayFrom = (id) => {
+        const way = { ids: [id], links: [], len: 0 }, seen = new Set([id]);
+        for (let d = down.get(id); d && !seen.has(d.to); d = down.get(d.to)) { seen.add(d.to); way.ids.push(d.to); way.links.push(d.link); way.len += Math.max(1, num(d.link.length, 50)); }
+        return way;
+      };
+      const fed = new Set(Array.from(down.values(), (d) => d.to));
+      let best = o.startNodeId && nodeMap.has(o.startNodeId) ? wayFrom(o.startNodeId) : null;
+      if (!best) nodes.forEach((n) => { if (down.has(n.id) && !fed.has(n.id)) { const w = wayFrom(n.id); if (!best || w.len > best.len) best = w; } });
+      if (best) { pathNodes = best.ids.map((id) => nodeMap.get(id)); pathLinks = best.links; }
+    }
     if (o.endNodeId && nodeMap.has(o.endNodeId) && Spatial && Spatial.dijkstraPath) {
       const dp = Spatial.dijkstraPath(nodes, links, startId, o.endNodeId);
       if (dp) {
@@ -375,12 +551,16 @@
         ch += len;
         const lr = results && results.linkResults ? results.linkResults[l.id] : null;
         const prevSt = stations[i - 1];
-        const slope = Math.abs(prevSt.il - il) / len;
+        // The sewer may come in above the invert of the manhole (drop): then its own slope counts, not the fall between inverts
+        const own = isSewer ? /^1:(\d+)$/.exec(String(l.slope || '')) : null, arriveIl = own ? prevSt.il - len / Number(own[1]) : null;
+        const drops = arriveIl != null && arriveIl > il + 0.02;
+        const slope = arriveIl != null && arriveIl > il - 0.02 ? 1 / Number(own[1]) : Math.abs(prevSt.il - il) / len;
         const slopeRatio = slope > 1e-5 ? `1:${Math.round(1 / slope)}` : 'Flat';
         segments.push({
           id: l.id, label: l.label, length: len, diameter: l.diameter || 200,
           material: l.material || (isSewer ? 'RCC NP3' : 'DI'),
           slopeRatio,
+          endIl: drops ? Number(arriveIl.toFixed(3)) : il,
           velocity: lr && Number.isFinite(lr.velocity) ? lr.velocity : null,
           depthRatio: lr && Number.isFinite(lr.depthRatio) ? lr.depthRatio : null
         });
@@ -478,13 +658,16 @@
         const p = prof.stations[i - 1];
         const seg = prof.segments[i - 1];
         dxfLine(out, 'LSEC_GL', xOf(p.chainage), yOf(p.gl), x, yOf(s.gl), 3);
-        dxfLine(out, 'LSEC_PIPE', xOf(p.chainage), yOf(p.il), x, yOf(s.il), 1);
+        const endIl = seg.endIl != null ? seg.endIl : s.il;
+        dxfLine(out, 'LSEC_PIPE', xOf(p.chainage), yOf(p.il), x, yOf(endIl), 1);
+        if (endIl > s.il) dxfLine(out, 'LSEC_PIPE', x, yOf(endIl), x, yOf(s.il), 1); // drop manhole
         if (p.hgl != null && s.hgl != null) {
           dxfLine(out, 'LSEC_HGL', xOf(p.chainage), yOf(p.hgl), x, yOf(s.hgl), 5);
         }
         const mx = (xOf(p.chainage) + x) * 0.5;
-        dxfText(out, 'LSEC_TEXT', mx, -68, 2.4, `D${seg.diameter} ${seg.material}`, 0, 7);
-        dxfText(out, 'LSEC_TEXT', mx, -80, 2.4, prof.isSewer ? `${seg.slopeRatio} d/D=${seg.depthRatio ?? '-'}` : `P=${s.pressure != null ? s.pressure.toFixed(1) : '-'}m`, 0, 5);
+        const between = (y, txt, aci) => dxfLabel(out, 'LSEC_TEXT', mx, y, Math.min(2.4, 0.95 * (x - xOf(p.chainage)) / (CHAR_W * txt.length)), txt, 0, aci);
+        between(-66.8, asciiOnly(`D${seg.diameter} ${seg.material}`), 7);
+        between(-78.8, prof.isSewer ? `${seg.slopeRatio} d/D=${seg.depthRatio != null ? fmt(seg.depthRatio, 2) : '-'}` : `P=${s.pressure != null ? s.pressure.toFixed(1) : '-'}m`, 5);
       }
     }
     return dxfEnd(out);

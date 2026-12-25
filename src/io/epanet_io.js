@@ -340,6 +340,10 @@
     const diaToMm = isUS ? 25.4 : 1.0;        // in -> mm
     const pressToM = isUS ? 0.70307 : 1.0;    // psi -> m head
     const isDW = options.headloss === 'D-W' || options.headloss === 'DW';
+    // Minor losses that exportToEPANET folded into C (or, with Darcy-Weisbach, into the lengths)
+    const lossMark = /^;WaterLite minor losses \+([\d.]+) %/m.exec(inpText);
+    const minorLossPct = lossMark ? Number(lossMark[1]) : 0;
+    const lossF = 1 + minorLossPct / 100;
 
     if (isUS) {
       warnings.push(`Auto-converted US units (${options.units}, ft, in, psi) to WaterLite SI (L/s, m, mm).`);
@@ -509,8 +513,8 @@
         return;
       }
       const diaMm = p.diameter > 0 ? +(p.diameter * diaToMm).toFixed(1) : 110;
-      const lenM = Math.max(0.5, +(p.length * lenToM).toFixed(2));
-      const roughHW = isDW ? 130 : Math.max(20, Math.min(160, p.roughness || 130));
+      const lenM = Math.max(0.5, +(p.length * lenToM / (isDW ? lossF : 1)).toFixed(2));
+      const roughHW = isDW ? 130 : Math.max(20, Math.min(160, lossMark ? +(p.roughness * Math.pow(lossF, 1 / 1.852)).toFixed(2) : p.roughness || 130));
       const roughDW = isDW ? Math.max(0.001, +(p.roughness * (isUS ? 0.3048 : 1.0)).toFixed(4)) : 0.1;
       const st = statusMap.has(p.id) ? statusMap.get(p.id) : p.status;
       const link = {
@@ -645,6 +649,7 @@
       nodes,
       links
     };
+    if (minorLossPct > 0) network.settings.minorLossPct = minorLossPct;
 
     // Attach automatic georeferencing if UTM or Lat/Lng coordinates were detected
     if (hasCoords && (isUtmLike || isLatLng)) {
@@ -707,6 +712,11 @@
     links.forEach((l, i) => {
       if (nodeId.has(l.from) && nodeId.has(l.to)) linkIds.set(l, uniqueId(usedLinks, san(l.label, `L${i + 1}`)));
     });
+    // EPANET has no "+10 % for bends and valves": the same losses come from a lower C (CPHEEO 2024 Sec. 6.6, p. 292), with
+    // Darcy-Weisbach from longer pipes. The note lets parseEPANET give the real C and lengths back.
+    const lossF = getSolver().pipeLossFactor(network);
+    const cFactor = isDW ? 1 : Math.pow(lossF, -1 / 1.852), lenFactor = isDW ? lossF : 1;
+    const lossNote = lossF > 1 ? [`;WaterLite minor losses +${Number(((lossF - 1) * 100).toFixed(3))} % of the pipe friction, given here by ${isDW ? 'longer pipes' : 'a lower C'}`] : [];
     const out = ['[TITLE]', String((network && network.name) || 'WaterLite v3.0 Network').replace(/[\r\n\[\]]+/g, ' '), 'Exported from WaterLite v3.0', ''];
     out.push('[JUNCTIONS]', ';ID              Elev        Demand      Pattern');
     nodes.filter((n) => n.type === 'junction').forEach((n) => {
@@ -720,11 +730,11 @@
     nodes.filter((n) => n.type === 'tank').forEach((n) => {
       out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.elevation, 2).padEnd(11)} ${fmt(n.initialLevel ?? 3.5, 2).padEnd(11)} ${fmt(n.minLevel ?? 0.8, 2).padEnd(11)} ${fmt(n.maxLevel ?? 5.0, 2).padEnd(11)} ${fmt(n.diameter ?? 12, 2).padEnd(11)} 0 ;`);
     });
-    out.push('', '[PIPES]', ';ID              Node1            Node2            Length      Diameter    Roughness   MinorLoss   Status');
+    out.push('', '[PIPES]', ...lossNote, ';ID              Node1            Node2            Length      Diameter    Roughness   MinorLoss   Status');
     links.filter((l) => l.type === 'pipe').forEach((l) => {
       const n1 = nodeId.get(l.from), n2 = nodeId.get(l.to);
       if (!n1 || !n2) return;
-      out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(l.length ?? 100, 2).padEnd(11)} ${fmt(getSolver().effectivePipeInnerDiaMm(l), 1).padEnd(11)} ${fmt(isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 140), 3).padEnd(11)} 0           ${l.status === 'closed' ? 'Closed' : l.checkValve ? 'CV' : 'Open'} ;${pipeNote(l)}`);
+      out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt((l.length ?? 100) * lenFactor, 2).padEnd(11)} ${fmt(getSolver().effectivePipeInnerDiaMm(l), 1).padEnd(11)} ${fmt(isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 140) * cFactor, 3).padEnd(11)} 0           ${l.status === 'closed' ? 'Closed' : l.checkValve ? 'CV' : 'Open'} ;${pipeNote(l)}`);
     });
     const pumps = links.filter((l) => l.type === 'pump');
     out.push('', '[PUMPS]', ';ID              Node1            Node2            Parameters');

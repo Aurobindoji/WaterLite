@@ -61,7 +61,7 @@
       const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
       // No population entered: keep the demands already in the network (e.g. from an EPANET file) instead of zeroing them
       const alloc = pf.noPopulationData ? null : P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
-      const loadKey = `${pop.allocMethod}:${pop.stageUse}:${stageMld.toFixed(4)}:${(st.network && st.network.nodes || []).length}:${isSewer ? 'S' : 'W'}`;
+      const loadKey = `${pop.allocMethod}:${pop.stageUse}:${stageMld.toFixed(4)}:${(st.network && st.network.nodes || []).filter((n) => !n.cutOf).length}:${isSewer ? 'S' : 'W'}`;
       return { pf, stageMld, alloc, loadKey };
     };
 
@@ -116,6 +116,7 @@
         if (cur.pf && cur.pf.noPopulationData) { toastNoPop(); return; }
         root.WL.State.snapshotNetwork();
         const cnt = cur.alloc ? P.applyNodalDemands(st.network, cur.alloc) : 0;
+        if (isSewer) st.network.settings = Object.assign(st.network.settings || {}, { sewerPeak: root.WL.SewerSolver.sewerPeakBasis(st.sewerCriteria, cur.pf) });
         pop._lastAppliedKey = cur.loadKey;
         st.stepDone.population = true;
         ctxApi.renderCanvasAndDrawer();
@@ -148,8 +149,16 @@
           <div class="kpi-grid">
             <div class="kpi hi"><div class="kpi-l">Outfall</div><div class="kpi-v">${esc(sd.outfallLabel)}</div></div>
             <div class="kpi ${sd.maxDepthM > 6 ? 'warn' : 'ok'}"><div class="kpi-l">Max Depth</div><div class="kpi-v">${sd.maxDepthM} m</div></div>
-            <div class="kpi"><div class="kpi-l">Flushing MHs</div><div class="kpi-v">${sd.flushingManholes.length}</div></div>
+            <div class="kpi"><div class="kpi-l">Flushing MHs</div><div class="kpi-v">${sd.flushingDetails.length}</div></div>
           </div>
+          <div class="callout">${isHi
+            ? `पीक प्रवाह = औसत × peak factor, हर सीवर की अपनी आबादी से (CPHEEO Table 3.2: 3.0 / 2.5 / 2.25 / 2.0); निकास पर ×${sd.peakFactorTable32}।`
+            : `Peak flow = average × peak factor from the people each sewer collects (CPHEEO Table 3.2: 3.0 / 2.5 / 2.25 / 2.0); ×${sd.peakFactorTable32} at the outfall.`}${sd.loopCuts.length ? `<br/>✂ ${isHi
+            ? `${sd.loopCuts.length} loop काटे गए; वहाँ नया शीर्ष मैनहोल बना: ${esc(sd.loopCuts.slice(0, 6).map((c) => c.headLabel).join(', '))}${sd.loopCuts.length > 6 ? ' …' : ''}`
+            : `${sd.loopCuts.length} loop(s) cut, each at a new head manhole: ${esc(sd.loopCuts.slice(0, 6).map((c) => c.headLabel).join(', '))}${sd.loopCuts.length > 6 ? ' …' : ''}`}` : ''}</div>
+          ${sd.undrained.length ? `<div class="callout warn">⚠ ${isHi
+            ? `${sd.undrained.length} मैनहोल से निकास तक कोई रास्ता नहीं, इसलिए उनका डिज़ाइन नहीं हुआ: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`
+            : `${sd.undrained.length} manhole(s) have no way to the outfall and were not designed: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`}</div>` : ''}
           <div class="card">
             <div class="card-head"><span>📊 ${isHi ? 'चरण-वार हाइड्रॉलिक जाँच (Base / +15 / +30)' : 'Stage-Wise Verification (Base / +15 / +30)'}</span></div>
             <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Stage</th><th>Yr</th><th>Peak Q</th><th>Min V</th><th>Max d/D</th><th>Check</th></tr></thead><tbody>${stageRows}</tbody></table></div>
@@ -174,6 +183,8 @@
           if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
           st.design = res;
           st.results = res.results;
+          root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
+          if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
           st.stepDone.design = true;
           ctxApi.setViewMode('design');
           ctxApi.renderCanvasAndDrawer();
@@ -215,7 +226,7 @@
         <div class="card-head"><span>⚙️ ${isHi ? 'पेयजल नेटवर्क डिज़ाइन (CPHEEO Optimizer)' : 'Water Network Design (CPHEEO Optimizer)'}</span></div>
         <div class="grid-3">
           <label class="field"><span>Peak Factor</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
-          <label class="field"><span>${isHi ? 'न्यूनतम दाब (m)' : 'Min Head (m)'}</span><input id="t5MinP" type="number" step="0.5" min="5" max="60" value="${cr.minPressureM}"/></label>
+          <label class="field"><span title="${isHi ? 'टंकी में पानी सबसे नीचे (LSL) होने पर' : 'With the tank at its lowest supply level (LSL)'}">${isHi ? 'न्यूनतम दाब, LSL पर (m)' : 'Min Head at LSL (m)'}</span><input id="t5MinP" type="number" step="0.5" min="5" max="60" value="${cr.minPressureM}"/></label>
           <label class="field"><span>${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
         </div>
         <label class="field" style="margin-top:6px"><span>${isHi ? 'पाइप साइज़ लाइब्रेरी' : 'Pipe size library'}</span>
@@ -232,7 +243,8 @@
             <label class="field"><span>Max Ø (mm)</span><input id="t5MaxD" type="number" value="${cr.maxPipeMm}"/></label>
             <label class="field"><span>Max HDPE (mm)</span><input id="t5Hdpe" type="number" value="${cr.maxHdpeMm}"/></label>
           </div>
-          <div class="grid-2" style="margin-top:6px">
+          <div class="grid-3" style="margin-top:6px">
+            <label class="field"><span title="${isHi ? 'मोड़, टी और वॉल्व का घाटा, पाइप के घर्षण का % (CPHEEO 2024 Sec. 6.6, p. 292: 10%)। अगले डिज़ाइन से लागू।' : 'Losses at bends, tees and valves, % of the pipe friction (CPHEEO 2024 Sec. 6.6, p. 292: 10%). Used from the next design run.'}">${isHi ? 'मोड़/वॉल्व घाटा (%)' : 'Minor Losses (%)'}</span><input id="t5Minor" type="number" min="0" max="50" step="1" value="${cr.minorLossPct}"/></label>
             <label class="field"><span>Max Headloss/km</span><input id="t5HlKm" type="number" value="${cr.maxHeadlossPerKm}"/></label>
             <label class="field"><span>Max Staging (m)</span><input id="t5Stag" type="number" value="${cr.maxStagingM}"/></label>
           </div>
@@ -251,6 +263,9 @@
         <div class="card">
           <div class="card-head"><span>✅ ${isHi ? 'डिज़ाइन जाँच सूची व राइज़िंग मेन सर्ज' : 'Design Checklist & Rising Main Surge'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><tbody>${chkHtml}</tbody></table></div>
+          ${(wd.builtTankLimits || []).map((t) => `<div class="callout warn">🏛️ ${isHi
+            ? `मौजूदा टंकी <b>${esc(t.label)}</b> की ऊँचाई ${t.stagingM} m ही रखी गई है।${t.low ? ` ${t.low} जंक्शन पर दबाव ${cr.minPressureM} m से कम है: booster या नई टंकी देखें।` : ''}${t.high ? ` ${t.high} जंक्शन पर ${cr.maxPressureM} m से ज़्यादा है: PRV देखें।` : ''}`
+            : `Existing tank <b>${esc(t.label)}</b> keeps its height of ${t.stagingM} m.${t.low ? ` ${t.low} junction(s) are below ${cr.minPressureM} m: consider a booster or a new tank.` : ''}${t.high ? ` ${t.high} junction(s) are above ${cr.maxPressureM} m: consider a PRV.` : ''}`}</div>`).join('')}
           <div class="callout">Rising Main (30-yr Eco): <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • a=${wd.risingMain.waveSpeedMs} m/s • Tc=${wd.risingMain.critTimeS ?? '—'}s • Surge +${wd.risingMain.surgeHeadM}m (Max ${wd.risingMain.maxPressureHeadM}m)${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
         </div>
         ${sr && sr.evaluatedMains > 0 ? `<div class="card">
@@ -289,7 +304,7 @@
     bind('#t5MaxP', 'maxPressureM', true);
     host.querySelector('#t5PipeLib').addEventListener('change', (e) => { cr.pipeLibrary = e.target.value; renderTabDesign(host, ctxApi); });
     bind('#t5MinD', 'minPipeMm', true); bind('#t5MaxD', 'maxPipeMm', true);
-    bind('#t5Hdpe', 'maxHdpeMm', true); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Stag', 'maxStagingM', false);
+    bind('#t5Hdpe', 'maxHdpeMm', true); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Minor', 'minorLossPct', false); bind('#t5Stag', 'maxStagingM', false);
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
 
     wireLoadAlloc();
@@ -537,7 +552,7 @@
           x: nd.x, y: nd.y,
           pressure: w.pressure,
           gl: w.gl,
-          minPressureM: (st.waterCriteria && st.waterCriteria.minPressureM) || 19
+          minPressureM: (st.waterCriteria && st.waterCriteria.minPressureM) || 17
         });
       } else {
         root.WL.Canvas.zoomTo(nd.x, nd.y, 8.0);

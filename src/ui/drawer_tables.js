@@ -50,14 +50,14 @@
         if (q && !String(n.label).toLowerCase().includes(q) && !String(n.zone || '').toLowerCase().includes(q)) return false;
         if (onlyFail && res && res.nodeResults && res.nodeResults[n.id]) {
           const p = res.nodeResults[n.id].pressure;
-          const minP = Number(st.waterCriteria && st.waterCriteria.minPressureM) || 19;
+          const minP = Number(st.waterCriteria && st.waterCriteria.minPressureM) || 17;
           const maxP = Number(st.waterCriteria && st.waterCriteria.maxPressureM) || 28;
           if (!isSewer && p != null && p >= minP && p <= maxP) return false;
         }
         return true;
       }).slice(0, 300);
 
-      const minPThr = Number(st.waterCriteria && st.waterCriteria.minPressureM) || 19;
+      const minPThr = Number(st.waterCriteria && st.waterCriteria.minPressureM) || 17;
       const maxPThr = Number(st.waterCriteria && st.waterCriteria.maxPressureM) || 28;
       body.innerHTML = `<table class="wl-tbl"><thead><tr><th>Label</th><th>Type</th><th>Zone</th><th>GL (m)</th><th>${isSewer ? 'IL (m)' : 'Demand (L/s)'}</th><th>${isSewer ? 'Depth (m)' : 'Pressure (m)'}</th></tr></thead><tbody>${list.map((n) => {
         const nr = res && res.nodeResults ? res.nodeResults[n.id] : null;
@@ -182,7 +182,7 @@
     const isSewer = st && st.module === 'sewer';
     const onlyFail = Boolean(opts && opts.onlyFail);
     const q = String((opts && opts.search) || '').trim().toLowerCase();
-    const minPThr = Number(st && st.waterCriteria && st.waterCriteria.minPressureM) || 19;
+    const minPThr = Number(st && st.waterCriteria && st.waterCriteria.minPressureM) || 17;
     const maxPThr = Number(st && st.waterCriteria && st.waterCriteria.maxPressureM) || 28;
     const nodeMap = new Map((net.nodes || []).map((n) => [n.id, n]));
 

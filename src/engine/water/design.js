@@ -57,7 +57,7 @@
   function suggestBridgePRVs(network, solveRes, opts) {
     if (!network || !solveRes || !solveRes.ok) return [];
     const maxP = num(opts && opts.maxPressureM, 28);
-    const minP = num(opts && opts.minPressureM, 19);
+    const minP = num(opts && opts.minPressureM, 17);
     const bridges = Spatial.findGraphBridges(network.nodes, network.links);
     const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
     const adj = new Map(network.nodes.map((n) => [n.id, []]));
@@ -485,6 +485,11 @@
     return best;
   }
 
+  /** Is this tank already built? Older project files only say so in the label ("Existing OHT-1"). */
+  function isBuiltTank(t) {
+    return t.isExisting === true || (t.isExisting === undefined && !t.isSuggested && /^existing/i.test(t.label || ''));
+  }
+
   /**
    * CPHEEO Multi-Constraint Iterative Pipe Sizer (with Peak Factor!) + Batch Economiser
    * + OHT Staging Check (up to Max Staging) + Multi-Stage Check (Base / +15 / +30)
@@ -493,10 +498,13 @@
     if (!network || !Solver) return { ok: false, error: 'Solver or network missing.' };
     const cr = criteria || {};
     const pfMult = Math.max(1.0, num(cr.peakFactor, 2.5));
-    const minP = num(cr.minPressureM, 19);
+    const minP = num(cr.minPressureM, 17);
     const maxP = num(cr.maxPressureM, 28);
     const maxV = num(cr.maxVelocityMs, 3.0);
     const maxHlPerKm = num(cr.maxHeadlossPerKm, 10);
+    // Kept with the network, so that solving, simulating and exporting the designed network use the same losses
+    const minorPct = Math.max(0, num(cr.minorLossPct, 10));
+    network.settings = Object.assign(network.settings || {}, { minorLossPct: minorPct });
     const maxHdpe = num(cr.maxHdpeMm, 160);
     const maxStagingM = Math.max(12, num(cr.maxStagingM, 25));
     const catalog = pipeCatalog(cr);
@@ -510,12 +518,20 @@
     // Helper: solve at a given demand multiplier without mutating base nodal demands!
     const junctions = (network.nodes || []).filter((n) => n.type === 'junction');
     const baseDemands = junctions.map((j) => num(j.demand, 0));
-    const solveAtFactor = (factor) => {
+    // The least pressure has to hold with the tank down to its lowest supply level (CPHEEO 2024 Sec. 12.3.1, p. 681 and
+    // 12.11.3, p. 704), so everything is sized at that level. Only the upper pressure limit is checked at the usual level.
+    const allTanks = (network.nodes || []).filter((n) => n.type === 'tank');
+    const usualDepth = (t) => num(t.initialLevel, 3.5);
+    const lowestDepth = (t) => Math.min(num(t.minLevel, 0.8), usualDepth(t));
+    const solveAtFactor = (factor, usualLevel = false) => {
+      const levels = allTanks.map((t) => t.initialLevel), depths = allTanks.map(usualLevel ? usualDepth : lowestDepth);
       for (let i = 0; i < junctions.length; i++) junctions[i].demand = baseDemands[i] * factor;
+      allTanks.forEach((t, i) => { t.initialLevel = depths[i]; });
       try {
         return Solver.solveNetwork(network);
       } finally {
         for (let i = 0; i < junctions.length; i++) junctions[i].demand = baseDemands[i];
+        allTanks.forEach((t, i) => { if (levels[i] === undefined) delete t.initialLevel; else t.initialLevel = levels[i]; });
       }
     };
 
@@ -557,9 +573,12 @@
       });
       (network.links || []).forEach((l) => { if (l.type === 'pump' && l.status !== 'closed' && supplyOf.has(l.from)) supplies[supplyOf.get(l.from)].pumped = true; });
     }
-    // Highest water level feeding a supply; no junction can get more head than this without a pump
-    const sourceHead = (s) => Math.max(-Infinity,
-      ...s.tanks.map((t) => num(t.elevation, 100) + num(t.initialLevel, 3.5)),
+    // A tank that is already built keeps its height, whatever the pressures say
+    const isBuilt = isBuiltTank;
+    const tankLevel = (t) => num(t.elevation, 100) + lowestDepth(t);
+    // Highest water level feeding a supply that can be counted on; no junction can get more head than this without a pump
+    const sourceHead = (s, depth = lowestDepth) => Math.max(-Infinity,
+      ...s.tanks.map((t) => num(t.elevation, 100) + depth(t)),
       ...s.reservoirs.map((r) => num(r.head ?? r.elevation, 100)));
 
     // Pick the pipes to enlarge for every junction below minP: follow the water back to its source and, on that path,
@@ -658,14 +677,31 @@
       const minStagingM = 10;
       for (let tPass = 0; tPass < 2 && hydroComps.length; tPass++) {
         const saved = [];
-        let anyTuned = false;
+        const moveTank = (t, delta) => {
+          const curStg = num(t.stagingM, 18);
+          const nextStg = Math.max(minStagingM, Math.min(maxStagingM, Number((curStg + delta).toFixed(1))));
+          const actDelta = Number((nextStg - curStg).toFixed(1));
+          if (Math.abs(actDelta) < 0.25) return;
+          saved.push({ t, elev: t.elevation, stg: t.stagingM });
+          t.stagingM = nextStg;
+          t.elevation = Number((num(t.elevation, 100) + actDelta).toFixed(1));
+        };
+        const usual = solveAtFactor(pfMult, true);
         hydroComps.forEach((comp) => {
+          const built = comp.tanks.filter(isBuilt);
+          if (built.length) {
+            // New tanks on the same pipes as a built one take its water level, so that neither empties into the other
+            const level = Math.max(...built.map(tankLevel));
+            comp.tanks.forEach((t) => { if (!isBuilt(t)) moveTank(t, level - tankLevel(t)); });
+            return;
+          }
           let cMin = Infinity, cMax = -Infinity;
           for (let i = 0; i < comp.juncs.length; i++) {
             const nr = res.nodeResults[comp.juncs[i].id];
             if (!nr || !nr.connected) continue;
             if (nr.pressure < cMin) cMin = nr.pressure;
-            if (nr.pressure > cMax) cMax = nr.pressure;
+            const up = usual.ok ? usual.nodeResults[comp.juncs[i].id].pressure : nr.pressure;
+            if (up > cMax) cMax = up;
           }
           if (!Number.isFinite(cMin) || !Number.isFinite(cMax)) return;
           let delta = 0;
@@ -677,25 +713,15 @@
             delta = Math.min(minP - cMin + 0.25, maxP - cMax - 0.15);
             if (nightSafe) {
               const lowestGl = comp.juncs.reduce((a, j) => Math.min(a, num(j.elevation, 0)), Infinity);
-              delta = Math.max(0, Math.floor(Math.min(delta, maxP - (sourceHead(comp) - lowestGl)) * 2) / 2);
+              delta = Math.max(0, Math.floor(Math.min(delta, maxP - (sourceHead(comp, usualDepth) - lowestGl)) * 2) / 2);
             }
           }
           if (Math.abs(delta) < 0.2) return;
           const roundedDelta = Math.round(delta * 2) / 2; // clean 0.5m increments
           if (Math.abs(roundedDelta) < 0.25) return;
-          comp.tanks.forEach((t) => {
-            const curStg = num(t.stagingM, 18);
-            const nextStg = Math.max(minStagingM, Math.min(maxStagingM, Number((curStg + roundedDelta).toFixed(1))));
-            const actDelta = Number((nextStg - curStg).toFixed(1));
-            if (Math.abs(actDelta) >= 0.25) {
-              saved.push({ t, elev: t.elevation, stg: t.stagingM });
-              t.stagingM = nextStg;
-              t.elevation = Number((num(t.elevation, 100) + actDelta).toFixed(1));
-              anyTuned = true;
-            }
-          });
+          comp.tanks.forEach((t) => moveTank(t, roundedDelta));
         });
-        if (!anyTuned) break;
+        if (!saved.length) break;
         const trial = solveAtFactor(pfMult);
         if (trial.ok) {
           res = trial;
@@ -708,11 +734,11 @@
     };
     // Per supply: junctions short of minP, then junctions above maxP
     const scoreSupplies = () => {
-      const sc = supplies.map(() => ({ low: 0, high: 0 }));
+      const sc = supplies.map(() => ({ low: 0, high: 0 })), usual = solveAtFactor(pfMult, true);
       junctions.forEach((j) => {
         const nr = res.nodeResults[j.id], s = sc[supplyOf.get(j.id)];
         if (!nr || !nr.connected) return;
-        if (nr.pressure < minP) s.low++; else if (nr.pressure > maxP) s.high++;
+        if (nr.pressure < minP) s.low++; else if (usual.ok && usual.nodeResults[j.id].pressure > maxP) s.high++;
       });
       return sc;
     };
@@ -734,7 +760,7 @@
     sizeAll(true);
     // Supplies still short of pressure: try again with the tank raised freely first, and keep the better result of each
     const first = res.ok ? scoreSupplies() : [];
-    const retry = first.map((s, i) => s.low > 0 && supplies[i].tanks.length > 0 && !supplies[i].reservoirs.length);
+    const retry = first.map((s, i) => s.low > 0 && supplies[i].tanks.length > 0 && !supplies[i].tanks.some(isBuilt) && !supplies[i].reservoirs.length);
     if (retry.some(Boolean)) {
       const firstState = keep(), firstRes = res;
       putBack(start, (i) => retry[i]);
@@ -855,7 +881,7 @@
     const hasPumps = (network.links || []).some((l) => l.type === 'pump' && l.status !== 'closed');
     if (res.ok && hasPumps) {
       for (let sPass = 0; sPass < 6; sPass++) {
-        const sChk = analyzeMainsSurge(network, res, { applyUpgrades: true });
+        const sChk = analyzeMainsSurge(network, solveAtFactor(pfMult, true), { applyUpgrades: true });
         if (sChk.overMopCount === 0) break;
         let sChanged = false;
         pipes.forEach((p) => {
@@ -955,7 +981,7 @@
     // W-DES-1: Every junction below residual head target carries its explicit diagnostic reason!
     const shortfallReasons = [];
     if (res.ok && res.nodeResults) {
-      const srcHeads = supplies.map(sourceHead); // each junction is judged against the sources that really feed it
+      const srcHeads = supplies.map((s) => sourceHead(s)); // each junction is judged against the sources that really feed it
       const pipeByNode = new Map();
       pipes.forEach((p) => {
         if (!pipeByNode.has(p.from)) pipeByNode.set(p.from, []);
@@ -986,6 +1012,11 @@
       });
     }
 
+    // Built tanks whose fixed height leaves junctions outside the pressure range: pipes alone could not solve these
+    const builtTankLimits = !res.ok ? [] : scoreSupplies().flatMap((s, i) => (s.low || s.high
+      ? supplies[i].tanks.filter(isBuilt).map((t) => ({ id: t.id, label: t.label, stagingM: num(t.stagingM, 0), low: s.low, high: s.high }))
+      : []));
+
     // Multi-Stage Checks: Base (0 yr), Intermediate (+15 yr), Ultimate (+30 yr) — all checked at Peak Factor!
     const ultPop = popForecast ? popForecast.designPopUlt : 100000;
     const baseRatio = popForecast && ultPop > 0 ? (popForecast.designPopBase / ultPop) : 0.65;
@@ -997,15 +1028,16 @@
     const cutOffCount = shortfallReasons.filter((r) => r.code === 'disconnected').length;
     const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
+    const atUsual = solveAtFactor(pfMult, true);
     const evalStage = (label, year, ratio) => {
-      const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult);
+      const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult), top = ratio === 1.0 ? atUsual : solveAtFactor(ratio * pfMult, true);
       return {
         label, year, ratio: Number(ratio.toFixed(2)),
         ok: sr.ok,
         totalMld: Number((avgBaseLps * ratio * 0.0864).toFixed(2)),
         peakMld: Number((avgBaseLps * ratio * pfMult * 0.0864).toFixed(2)),
         minPressureM: sr.ok ? fx2(sr.summary.minPressure) : 0,
-        maxPressureM: sr.ok ? fx2(sr.summary.maxPressure) : 0,
+        maxPressureM: top.ok ? fx2(top.summary.maxPressure) : 0,
         maxVelocityMs: sr.ok ? Number(sr.summary.maxVelocity.toFixed(2)) : 0,
         pass: sr.ok && cutOffCount === 0 && sr.summary.minPressure >= minP && sr.summary.maxVelocity <= maxV
       };
@@ -1018,7 +1050,7 @@
     ];
 
     // Greedy PRV suggestions if enabled
-    const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, res, { maxPressureM: maxP, minPressureM: minP }) : [];
+    const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, atUsual, { maxPressureM: maxP, minPressureM: minP }) : [];
 
     // Rising Main + Surge calculation: use actual placed Rising Mains if present, else daily avg pumping (16 hr)
     const srcCnt = Math.max(1, (network.nodes || []).filter((n) => n.type !== 'junction').length);
@@ -1039,7 +1071,7 @@
     }
 
     // Mains-Only Surge & Water Hammer Report (Placed Rising Mains + Pump-Connected Transmission Mains ONLY!)
-    const surgeReport = analyzeMainsSurge(network, res, { applyUpgrades: true });
+    const surgeReport = analyzeMainsSurge(network, atUsual, { applyUpgrades: true });
     surgeReport.upsizedForSurge = upsizedForSurge;
 
     // Checklist (Surge checked strictly on Rising / Pumped Mains per CPHEEO Sec. 6.16)
@@ -1051,8 +1083,8 @@
       : `Ø${risingMain.diameterMm}mm • ${risingMain.maxPressureHeadM}m`;
     const checks = [
       { key: 'connected', label: 'All junctions connected to a source', val: cutOffCount ? `${cutOffCount} cut off` : 'OK', pass: res.ok && cutOffCount === 0 },
-      { key: 'minP', label: `Residual Head ≥ ${minP} m (${pfMult}× Peak)`, val: `${res.ok ? fx2(res.summary.minPressure).toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
-      { key: 'maxP', label: `Max Pressure ≤ ${maxP} m`, val: `${res.ok ? fx2(res.summary.maxPressure).toFixed(2) : '-'} m`, pass: res.ok && res.summary.maxPressure <= maxP },
+      { key: 'minP', label: `Residual Head ≥ ${minP} m (${pfMult}× Peak${allTanks.length ? ', tank at LSL' : ''}${minorPct ? `, pipe losses +${minorPct}%` : ''})`, val: `${res.ok ? fx2(res.summary.minPressure).toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
+      { key: 'maxP', label: `Max Pressure ≤ ${maxP} m`, val: `${atUsual.ok ? fx2(atUsual.summary.maxPressure).toFixed(2) : '-'} m`, pass: atUsual.ok && atUsual.summary.maxPressure <= maxP },
       { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
       { key: 'surge', label: `Rising / Pumped Main Surge (${govSurgeClass})`, val: risingMain.outOfRange ? `${govSurgePeak} • V ${risingMain.velocityMs} m/s > 2` : govSurgePeak, pass: surgeReport.overMopCount === 0 && !risingMain.outOfRange }
     ];
@@ -1079,6 +1111,7 @@
       risingMain,
       surgeReport,
       shortfallReasons,
+      builtTankLimits,
       mainOutReport
     };
   }
@@ -1093,6 +1126,7 @@
     analyzeMainsSurge,
     suggestBridgePRVs,
     designRisingMainAndSurge,
+    isBuiltTank,
     runWaterDesign
   };
 });

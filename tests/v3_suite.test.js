@@ -2733,7 +2733,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const net = { nodes, links, spots: [], barriers: [], crossings: [], roads: [], risingMains: [] };
   const cr = State.defaultWaterCriteria();
   const d1 = WaterDesign.runWaterDesign(net, cr, null);
-  assert(d1.ok && d1.shortfallReasons.length === 0 && d1.results.summary.minPressure >= 19, `Every junction reaches 19 m (got ${d1.results.summary.minPressure.toFixed(2)} m)`);
+  assert(d1.ok && d1.shortfallReasons.length === 0 && d1.results.summary.minPressure >= cr.minPressureM, `Every junction reaches ${cr.minPressureM} m (got ${d1.results.summary.minPressure.toFixed(2)} m)`);
   assert(links.filter((l) => l.diameter > 110).length < links.length * 0.4, 'Only the mains are enlarged, not the whole town');
   assert.strictEqual(WaterDesign.runWaterDesign(net, cr, null).upsized, 0, 'Pressing Design again changes nothing more');
   // A PRV elsewhere forces the general solver; pressures of the town must not change
@@ -2743,7 +2743,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     links: links.concat([{ id: 'x1', type: 'pipe', label: 'x1', from: 'T2', to: 'X', length: 50, diameter: 150, roughness: 140, status: 'open' }, { id: 'x2', type: 'valve', valveType: 'PRV', label: 'x2', from: 'X', to: 'Y', diameter: 150, setting: 20, status: 'open' }])
   }));
   assert(plain.converged && withPrv.converged && nodes.every((n) => Math.abs(plain.nodeResults[n.id].head - withPrv.nodeResults[n.id].head) < 1e-5), 'Fast and general solver agree');
-  console.log('  [PASS] Test 54: Path-based pipe sizing (all Ø110 -> 19 m everywhere, repeatable) & fast sparse solver');
+  console.log('  [PASS] Test 54: Path-based pipe sizing (all Ø110 -> required pressure everywhere, repeatable) & fast sparse solver');
 }
 
 {
@@ -2866,12 +2866,12 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert.strictEqual(side.size, 1, `${q.zoneId} stays on its side of the barrier`);
   });
 
-  // dGL 5.8 m: one zone with a note, because 19-28 m still fits; 14 m of slope: several zones, none wider than 6.5 m
+  // dGL 5.8 m: one zone with a note, because 17-28 m still fits; 14 m of slope: several zones, none wider than 6.3 m
   const c = grid((x) => 100 + (x / (NX - 1)) * 5.8, [[14, 9]]), zc = run(c, 30000);
   assert(zc.zoneCount === 1 && zc.zones[0].warnings.some((w) => /5\.8m > 5m/.test(w)) && !zc.zones[0].warnings.some((w) => /pressure window/.test(w)));
   const d = grid((x) => 100 + (x / (NX - 1)) * 14, [[14, 9]]), zd = run(d, 60000);
   check(d, zd, 'Slope');
-  assert(zd.zoneCount >= 3 && zd.zones.every((q) => q.glSpread <= 6.5), `Slope: ${zd.zones.map((q) => q.glSpread)}`);
+  assert(zd.zoneCount >= 3 && zd.zones.every((q) => q.glSpread <= 6.3), `Slope: ${zd.zones.map((q) => q.glSpread)}`);
 
   // One wrong GL neither moves the zone nor gets a tank of its own; it is pointed out instead
   const e = grid((x, y) => (x === 13 && y === 9 ? 93 : 100 + (x / (NX - 1)) * 5), [[14, 9]]), ze = run(e, 30000);
@@ -2971,7 +2971,338 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   console.log('  [PASS] Test 58: Import review list, two-point scale, embedded reader files & simulation that cannot be solved');
 }
 
-  console.log('\nAll 58 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+// Test 59: a tank that is already built keeps its height in the design; only new tanks are raised or lowered
+{
+  const J = (id, x, gl, d = 2) => ({ id, type: 'junction', label: id, x, y: 0, elevation: gl, demand: d });
+  const T = (id, x, o) => Object.assign({ id, type: 'tank', label: id, x, y: 0, groundGl: 80, elevation: 100, stagingM: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0 }, o);
+  const L = (id, a, b) => ({ id, type: 'pipe', label: id, from: a, to: b, length: 200, diameter: 110, roughness: 140, material: 'HDPE PN6', status: 'open' });
+  const N = (nodes, links) => ({ nodes, links, spots: [], barriers: [], crossings: [], roads: [], risingMains: [] });
+  const design = (net) => WaterDesign.runWaterDesign(net, State.defaultWaterCriteria(), null);
+  const line = (tank, gl) => N([tank, J('A', 200, gl), J('B', 400, gl)], [L('p', tank.id, 'A'), L('q', 'A', 'B')]);
+  const built = { isExisting: true, ohtCapKl: 500 };
+  const height = (net) => net.nodes.filter((n) => n.type === 'tank').map((n) => [n.stagingM, n.elevation]);
+
+  // Ground far below the tank: too much pressure. Ground too high for it: too little. New tanks move, built ones do not.
+  for (const [gl, side] of [[70, 'high'], [86, 'low']]) {
+    const isNew = line(T('T', 0), gl), old = line(T('T', 0, built), gl);
+    assert(design(isNew).ok && height(isNew)[0][0] !== 20, `A new tank is adjusted at GL ${gl}`);
+    const d = design(old);
+    assert.deepStrictEqual(height(old), [[20, 100]], `A built tank keeps its height at GL ${gl}`);
+    assert(!d.allPass && d.stagingAdjusted === 0 && d.builtTankLimits.length === 1 && d.builtTankLimits[0][side] === 2, `and the design says what is wrong: ${JSON.stringify(d.builtTankLimits)}`);
+  }
+  // Pipes still do what they can: thin pipes under a built tank are enlarged until the pressure is right
+  const thin = line(T('T', 0, built), 79);
+  thin.nodes.forEach((n) => { if (n.type === 'junction') n.demand = 14; });
+  const dThin = design(thin);
+  assert(dThin.allPass && dThin.builtTankLimits.length === 0 && thin.links[0].diameter > 110 && height(thin)[0][0] === 20, 'Enlarged pipes, same tank');
+  // A hand-placed "Existing OHT" from an older project file counts as built; switched to Proposed it does not
+  const named = line(T('T', 0, { label: 'Existing OHT-1' }), 70), switched = line(T('T', 0, { label: 'Existing OHT-1', isExisting: false }), 70);
+  design(named); design(switched);
+  assert(height(named)[0][0] === 20 && height(switched)[0][0] !== 20, 'The status decides');
+  // Two separate supplies: only the new tank moves. On the same pipes the new tank takes the level of the built one.
+  const two = N([T('E', 0, built), J('A', 200, 70), T('P', 1000), J('B', 1200, 70)], [L('p', 'E', 'A'), L('q', 'P', 'B')]);
+  design(two);
+  assert(height(two)[0][0] === 20 && height(two)[1][0] < 20, 'Each supply on its own');
+  const shared = N([T('E', 0, built), J('A', 200, 77), T('P', 400, { groundGl: 79, stagingM: 15, elevation: 94 })], [L('p', 'E', 'A'), L('q', 'P', 'A')]);
+  design(shared);
+  assert.deepStrictEqual(height(shared), [[20, 100], [21, 100]], 'Same water level on shared pipes');
+
+  // Capacity entered in the panel: 750 KL fit into the water depth that the levels say, not into the 6 m guessed at import
+  const imported = T('T', 0, { initialLevel: 6, minLevel: 1, maxLevel: 10 });
+  WaterZoning.setTankCapacity(imported, 750);
+  assert(Math.abs(Math.PI / 4 * imported.diameter ** 2 * 4.5 - 750) < 1 && imported.initialLevel <= 4.5 && imported.maxLevel === 5 && imported.ohtCapKl === 750);
+
+  // Status switched in the panel: a drawn tank stays through the next zoning, a tank suggested by zoning is replaced by it
+  const street = () => N([T('T', 0, { label: 'T-1' }), ...[1, 2, 3, 4].map((k) => J(`A${k}`, k * 200, 80))],
+    [L('p0', 'T', 'A1'), ...[1, 2, 3].map((k) => L(`p${k}`, `A${k}`, `A${k + 1}`))]);
+  const zoneAgain = (net) => {
+    const z = WaterZoning.runWaterZoning(net, Object.assign(State.defaultWaterCriteria(), { totalPop: 4000, totalDemandMld: 0.6 }));
+    WaterZoning.applyZoningToNetwork(net, z, false);
+    return net.nodes.some((n) => n.id === 'T') && net.links.length === 4;
+  };
+  for (const clicks of [[false], [true, false], [true], [false, true, false]]) {
+    const net = street(), tank = net.nodes[0];
+    clicks.forEach((v) => WaterZoning.setTankStatus(tank, v));
+    assert(zoneAgain(net) && WaterDesign.isBuiltTank(tank) === clicks[clicks.length - 1], `A drawn tank stays after ${JSON.stringify(clicks)}`);
+  }
+  const sug = street();
+  sug.nodes[0].isSuggested = true;
+  WaterZoning.setTankStatus(sug.nodes[0], true);
+  assert(!sug.nodes[0].isSuggested && WaterDesign.isBuiltTank(sug.nodes[0]), 'A suggested tank can be kept as existing');
+  WaterZoning.setTankStatus(sug.nodes[0], false);
+  assert(sug.nodes[0].isSuggested && !zoneAgain(sug), 'Back to a suggestion, zoning replaces it');
+  console.log('  [PASS] Test 59: Built tanks keep their height, new ones adapt, and the design names a built tank that does not fit');
+}
+
+// Test 60: an existing tank's zone comes first: as far as its fixed height gives the pressure, within its capacity (CPHEEO 12.11)
+{
+  const NX = 24, NY = 14;
+  const town = (rise, tanks) => {
+    const nodes = [], links = [], gl = (x) => 100 + rise * x / (NX - 1);
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+      const id = `J${x}_${y}`, pipe = (o) => ({ id: o[0] + id, type: 'pipe', label: o[0] + id, from: o[1], to: id, length: 60, diameter: 110, roughness: 140, material: 'HDPE PN6', status: 'open' });
+      nodes.push({ id, type: 'junction', label: id, x: x * 60, y: y * 60, elevation: gl(x), demand: 1 });
+      if (x) links.push(pipe(['H', `J${x - 1}_${y}`]));
+      if (y) links.push(pipe(['V', `J${x}_${y - 1}`]));
+    }
+    tanks.forEach(([x, stagingM, kl], i) => {
+      const t = { id: `T${i + 1}`, type: 'tank', label: `T-${i + 1}`, x: x * 60 + 5, y: 425, groundGl: gl(x), stagingM, elevation: gl(x) + stagingM, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0 };
+      if (kl) { WaterZoning.setTankStatus(t, true); WaterZoning.setTankCapacity(t, kl); }
+      nodes.push(t);
+      links.push({ id: `F${i}`, type: 'pipe', label: `F${i}`, from: t.id, to: `J${x}_7`, length: 10, diameter: 300, roughness: 140, material: 'DI K-9', status: 'open' });
+    });
+    return { nodes, links, barriers: [], crossings: [], zonePolys: [], roads: [], spots: [], risingMains: [] };
+  };
+  const cr = Object.assign(State.defaultWaterCriteria(), { zoningMode: 'tank' });
+  const run = (net, people) => {
+    const mld = people * 155 / 1e6, js = net.nodes.filter((n) => n.type === 'junction');
+    js.forEach((j) => { j.demand = mld * 1000 / 86.4 / js.length; });
+    const z = WaterZoning.runWaterZoning(net, Object.assign({}, cr, { totalPop: people, totalDemandMld: mld }));
+    WaterZoning.applyZoningToNetwork(net, z, false);
+    if (z.suggestedOhts.length) WaterZoning.applyZoningToNetwork(net, z, true);
+    const d = WaterDesign.runWaterDesign(net, cr, null), own = z.zones.find((q) => q.zoneId === z.nodeZone.T1), mine = js.filter((j) => z.nodeZone[j.id] === z.nodeZone.T1);
+    return { z, d, own, mine, low: (list) => list.filter((j) => d.results.nodeResults[j.id].pressure < cr.minPressureM - 0.01).length, js };
+  };
+
+  // Ground rising 9 m: the old tank keeps what it can reach, a new tank stands on the high side, and everybody gets the pressure
+  const sizes = [18, 20, 22, 24].map((stg) => {
+    const net = town(9, [[4, stg, 3000]]), r = run(net, 40000);
+    assert(r.z.zoneCount === 2 && r.z.suggestedOhts.length === 1, `Staging ${stg} m: ${r.z.zoneCount} zones, ${r.z.suggestedOhts.length} new tanks`);
+    assert((r.d.allPass || r.own.warnings.some((w) => /more than 28 m .* PRV/.test(w))) && r.low(r.js) === 0 && net.nodes.find((n) => n.id === 'T1').stagingM === stg, `Staging ${stg} m: enough pressure everywhere, old tank as it is`);
+    assert(Math.max(...r.mine.map((j) => j.elevation)) < Math.min(...r.js.filter((j) => !r.mine.includes(j)).map((j) => j.elevation)) + 1, 'The high side goes to the new tank');
+    assert(r.own.why.hi.includes('12.11.3') || JSON.stringify(r.own.why).includes('12.11.3'), 'The plan says why');
+    return r.mine.length;
+  });
+  assert(sizes[0] < sizes[1] && sizes[1] < sizes[2] && sizes[2] < sizes[3], `A higher tank serves a larger zone: ${sizes}`);
+
+  // Flat ground: the height is enough everywhere, so the capacity decides, and the old tank is filled before a new one is asked for
+  const share = (kl, people) => { const r = run(town(1, [[4, 20, kl]]), people), cap = kl / 0.33 / 1000; return [r.own.demandMld / cap, r.z.suggestedOhts.length, r]; };
+  const [full, extra] = share(800, 30000);
+  assert(full > 0.93 && full <= 1.051 && extra === 1, `800 KL: ${Math.round(full * 100)}% used, ${extra} new tank(s)`);
+  const [nearly, none, over] = share(800, 15900); // a little more than it can serve: no new tank for that, but a note
+  assert(nearly > 1 && nearly <= 1.05 && none === 0, `Just over: ${nearly.toFixed(3)}, ${none} new tank(s)`);
+  assert(over.own.warnings.some((w) => /^Demand is 2\.7% above three times .* 800 KL/.test(w)), over.own.warnings.join(' | '));
+
+  // A few high plots stay with the old tank and get a booster note; a tank too low for everybody keeps its zone and gets one at its outlet
+  const hill = town(1, [[4, 21, 3000]]);
+  hill.nodes.filter((n) => /^J1[12]_[23]$/.test(n.id)).forEach((n) => { n.elevation = 107; });
+  const h = run(hill, 30000);
+  assert(h.z.zoneCount === 1 && h.own.warnings.some((w) => /^4 junction.*branch.*12\.3\.2/.test(w)), h.own.warnings.join(' | '));
+  const tiny = town(1, [[4, 12, 3000]]), low = run(tiny, 30000);
+  assert(low.z.zoneCount === 1 && low.mine.length === NX * NY && low.own.warnings.some((w) => /outlet.*Table 2\.7 S\.No\. 10/.test(w)), low.own.warnings.join(' | '));
+  assert(!low.d.allPass && low.d.builtTankLimits[0].low > 0, 'and the design does not pass');
+  // Without an existing tank nothing of this applies
+  assert(!run(town(9, [[4, 18, 0]]), 40000).z.zones.some((q) => q.warnings.some((w) => /existing tank/.test(w))));
+  console.log('  [PASS] Test 60: Existing tank first: zone by pressure and capacity, new tanks for the rest, booster notes');
+}
+
+// Test 61: the least pressure is designed for the lowest water in the tank (LSL, CPHEEO 12.3.1 / 12.11.3), the upper limit for the usual one
+{
+  const J = (id, x, gl, d = 2) => ({ id, type: 'junction', label: id, x, y: 0, elevation: gl, demand: d });
+  const T = (o) => Object.assign({ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, groundGl: 80, elevation: 95, stagingM: 15, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0 }, o);
+  const L = (id, a, b, len = 200) => ({ id, type: 'pipe', label: id, from: a, to: b, length: len, diameter: 110, roughness: 140, material: 'HDPE PN6', status: 'open' });
+  const N = (tank, ...gls) => ({ nodes: [tank, ...gls.map((g, i) => J(`J${i}`, (i + 1) * 200, g))], links: gls.map((_, i) => L(`P${i}`, i ? `J${i - 1}` : tank.id, `J${i}`)), spots: [], barriers: [], crossings: [], roads: [], risingMains: [] });
+  const cr = State.defaultWaterCriteria();
+  assert.deepStrictEqual([cr.minPressureM, cr.maxPressureM], [17, 28]);
+  // Pressures at peak with a given depth of water in the tank
+  const at = (net, depth) => {
+    const c = JSON.parse(JSON.stringify(net));
+    c.nodes.forEach((n) => { if (n.type === 'junction') n.demand *= cr.peakFactor; else if (depth !== undefined) n.initialLevel = depth; });
+    return WaterSolver.solveNetwork(c).summary;
+  };
+  for (const min of [0, 0.8, 1.5]) {
+    const net = N(T({ minLevel: min }), 80, 82, 83), d = WaterDesign.runWaterDesign(net, cr, null), tank = net.nodes[0];
+    assert(d.allPass && at(net, min).minPressure >= 17 && Math.abs(at(net, min).minPressure - d.results.summary.minPressure) < 1e-6, `Lowest level ${min} m: ${at(net, min).minPressure}`);
+    assert(tank.initialLevel === 3.5 && tank.minLevel === min, 'The water levels of the tank stay as they were');
+    assert(Math.abs(Number(d.checks.find((c) => c.key === 'maxP').val.split(' ')[0]) - at(net).maxPressure) < 0.01, 'The upper limit is read at the usual level');
+    assert(/LSL/.test(d.checks.find((c) => c.key === 'minP').label));
+  }
+  // Fine at the usual level, short at the lowest one: a built tank does not pass. Too much at the usual level: not either.
+  const built = { isExisting: true, ohtCapKl: 700 };
+  const shortNet = N(T({ ...built }), 80.3), short = WaterDesign.runWaterDesign(shortNet, cr, null);
+  assert(at(shortNet).minPressure > 17 && !short.allPass && short.builtTankLimits[0].low === 1, `${at(shortNet).minPressure} at the usual level`);
+  const tallNet = N(T({ ...built, elevation: 106, stagingM: 26 }), 80), tall = WaterDesign.runWaterDesign(tallNet, cr, null);
+  assert(at(tallNet, 0.8).maxPressure < 28 && at(tallNet).maxPressure > 28 && !tall.allPass && tall.builtTankLimits[0].high === 1);
+  // A tank without written levels keeps having none; a reservoir has no lowest level
+  const bare = T(); delete bare.initialLevel; delete bare.minLevel;
+  const bareNet = N(bare, 80), res = N({ id: 'R', type: 'reservoir', label: 'R', x: 0, y: 0, head: 98, elevation: 98 }, 80);
+  WaterDesign.runWaterDesign(bareNet, cr, null);
+  assert(!('initialLevel' in bareNet.nodes[0]) && !('minLevel' in bareNet.nodes[0]));
+  assert(Math.abs(WaterDesign.runWaterDesign(res, cr, null).results.summary.minPressure - at(res).minPressure) < 1e-6);
+  // Zoning asks for tanks that are high enough at their lowest level, and the ground range follows from the pressures
+  assert.deepStrictEqual([WaterZoning.groundSpan(17, 28, 5), WaterZoning.groundSpan(19, 28, 5), WaterZoning.groundSpan(17, 40, 5)], [6.3, 5, 18.3]);
+  const town = { nodes: [], links: [], barriers: [], crossings: [], zonePolys: [] };
+  for (let i = 0; i < 60; i++) { town.nodes.push(J(`K${i}`, i * 50, 80 + (i % 5) * 0.5)); if (i) town.links.push(L(`Q${i}`, `K${i - 1}`, `K${i}`, 50)); }
+  const z = WaterZoning.runWaterZoning(town, Object.assign({}, cr, { totalPop: 9000, totalDemandMld: 1.4 })), so = z.suggestedOhts[0];
+  assert(so.elevation + so.stagingM + 0.8 >= 82 + 17, `Suggested tank: floor ${so.elevation + so.stagingM} m`);
+  // A drawing gives no water levels: the same depths as in the app's own tanks
+  const F = require('../src/io/dxf_finalize.js').toWaterLiteNetwork({ nodes: [{ id: '1', type: 'tank', label: 'T-1', x: 0, y: 0, gl: 80, degree: 1, component: 1 }, { id: '2', type: 'junction', label: 'J-1', x: 100, y: 0, gl: 80, degree: 1, component: 1 }],
+    links: [{ id: 'a', label: 'P-1', from: '1', to: '2', component: 1, length: 100, geomLength: 100, textLength: null, diameter: 110, pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }], components: [{ index: 1, nodeCount: 2, linkCount: 1 }], finalizeChoices: {}, stats: {} }, { name: 'x' }).network.nodes.find((n) => n.type === 'tank');
+  assert.deepStrictEqual([F.initialLevel, F.minLevel, F.maxLevel], [3.5, 0.8, 5]);
+  console.log('  [PASS] Test 61: Least pressure at the lowest supply level of the tank, upper limit at the usual level');
+}
+
+// Test 62: losses at bends and valves (+10 % of the pipe friction, CPHEEO 6.6) in design, solving and EPANET files
+{
+  const J = (id, x, gl, d) => ({ id, type: 'junction', label: id, x, y: 0, elevation: gl, demand: d });
+  const L = (id, a, b, o) => Object.assign({ id, type: 'pipe', label: id, from: a, to: b, length: 400, diameter: 110, roughness: 145, roughnessDW: 0.05, material: 'HDPE PN6', status: 'open' }, o);
+  const N = (settings) => ({ settings, nodes: [{ id: 'R', type: 'reservoir', label: 'R', x: 0, y: 0, head: 100, elevation: 80 }, J('A', 400, 78, 2), J('B', 800, 77, 1.5), J('C', 400, 76, 1)],
+    links: [L('p', 'R', 'A', { diameter: 160 }), L('q', 'A', 'B'), L('r', 'A', 'C'), L('s', 'C', 'B', { length: 700 })], spots: [], barriers: [], crossings: [], roads: [], risingMains: [] });
+  const solve = (n) => WaterSolver.solveNetwork(n), loss = (r) => 100 - r.nodeResults.B.head;
+  for (const formula of ['HW', 'DW']) {
+    const plain = solve(N({ formula })), more = solve(N({ formula, minorLossPct: 10 }));
+    assert(Math.abs(loss(more) / loss(plain) - 1.1) < 1e-4, `${formula}: ${loss(more) / loss(plain)}`);
+    assert(Math.abs(more.linkResults.s.flowLps - plain.linkResults.s.flowLps) < 1e-4, 'The flows round a loop stay the same');
+    // The file has no such loss of its own, so it is folded in; reading it back gives the real pipes again
+    const src = N({ formula, minorLossPct: 10 }), text = Epanet.exportToEPANET(src), back = Epanet.parseEPANET(text, 'x').network;
+    assert.strictEqual(back.settings.minorLossPct, 10);
+    assert.deepStrictEqual(back.links.map((l) => [l.length, formula === 'HW' ? l.roughness : 145]), src.links.map((l) => [l.length, 145]), `${formula}: real lengths and C come back`);
+    assert(Math.abs(solve(back).nodeResults.B.pressure - more.nodeResults.B.pressure) < 0.01);
+    const foreign = Epanet.parseEPANET(text.replace(/^;WaterLite minor.*$/m, ''), 'x').network; // any other program ignores the note
+    assert(foreign.settings.minorLossPct === undefined && Math.abs(solve(foreign).nodeResults.B.pressure - more.nodeResults.B.pressure) < 0.01, `${formula}: same pressures without the note`);
+    assert(!/WaterLite minor/.test(Epanet.exportToEPANET(N({ formula }))));
+  }
+  // The design uses it by default, keeps it with the network, and can be told another value
+  const cr = State.defaultWaterCriteria();
+  assert.strictEqual(cr.minorLossPct, 10);
+  const run = (pct) => {
+    const net = N(), d = WaterDesign.runWaterDesign(net, Object.assign({}, cr, pct === undefined ? {} : { minorLossPct: pct }), null);
+    const peak = JSON.parse(JSON.stringify(net)); peak.nodes.forEach((n) => { if (n.demand) n.demand *= cr.peakFactor; });
+    return { net, d, solved: solve(peak).summary.minPressure };
+  };
+  const ten = run(), none = run(0);
+  assert(ten.net.settings.minorLossPct === 10 && none.net.settings.minorLossPct === 0);
+  assert(ten.d.results.summary.minPressure >= 17 && Math.abs(ten.solved - ten.d.results.summary.minPressure) < 1e-6, 'Solving the designed network gives the pressures of the design');
+  assert(/pipe losses \+10%/.test(ten.d.checks.find((c) => c.key === 'minP').label) && !/pipe losses/.test(none.d.checks.find((c) => c.key === 'minP').label));
+  console.log('  [PASS] Test 62: Losses at bends and valves (+10 %) in design, solving and EPANET files');
+}
+
+// Test 63: every sewer is designed for its own peak flow: average x factor by the people it collects from (Table 3.2)
+{
+  const cr = State.defaultSewerCriteria(), pfS = Population.computeForecast({ censusSeries: [], directUltPop: 60000, areaHa: 1e5, sewageLpcd: 108, floatingPct: 5, isSewer: true });
+  pfS.designPopBase = 30000; // half the people in the base year
+  const basis = SewerSolver.sewerPeakBasis(cr, pfS), lps = (pop) => pop / basis.peoplePerLps;
+  assert(Math.abs(basis.peoplePerLps * pfS.ultAvgLps - 60000) < 1e-6 && Math.abs(basis.infilShare - 0.05 / 1.05) < 1e-12);
+  // Six manholes of 10,000 people in a row: 10, 20, 30 ... 60 thousand behind each sewer
+  const row = () => ({ nodes: [...Array(6).keys()].map((i) => ({ id: `M${i}`, type: 'junction', label: `M${i}`, x: i * 60, y: 0, elevation: 100 - i * 0.3, demand: lps(10000) })).concat({ id: 'O', type: 'outfall', label: 'O', x: 360, y: 0, elevation: 98, demand: 0 }),
+    links: [...Array(6).keys()].map((i) => ({ id: `S${i}`, type: 'pipe', label: `S${i}`, from: `M${i}`, to: i < 5 ? `M${i + 1}` : 'O', length: 60, diameter: 200, status: 'open' })) });
+  const net = row(), d = SewerDesign.runSewerDesign(net, cr, pfS);
+  const peak = (pop, f) => lps(pop) * ((1 - basis.infilShare) * f + basis.infilShare);
+  const want = [peak(10000, 3), peak(20000, 3), Math.max(peak(30000, 2.5), peak(20000, 3)), peak(40000, 2.5), peak(50000, 2.5), Math.max(peak(60000, 2.25), peak(50000, 2.5))];
+  want.forEach((q, i) => assert(Math.abs(d.results.linkResults[`S${i}`].flowLps - q) < 1e-6, `S${i}: ${d.results.linkResults[`S${i}`].flowLps} instead of ${q}`));
+  assert(want.every((q, i) => !i || q >= want[i - 1]), 'The flow never falls on the way down');
+  assert(Math.abs(SewerSolver.solveSewerNetwork(net).summary.totalSupplyLps - want[5]) < 1e-6, 'Solving later gives the same peak');
+  assert(Math.abs(d.stages[2].peakLps - want[5]) < 0.011 && Math.abs(d.stages[2].avgMld - pfS.ultMld) < 0.01 && d.peakFactorTable32 === 2.25, JSON.stringify(d.stages[2]));
+  assert(Math.abs(d.stages[0].peakLps - want[2]) < 0.011, `Base year, 30,000 people at their own factor: ${d.stages[0].peakLps} instead of ${want[2]}`);
+  assert(d.checkSummary.failLinks === 0 && d.results.summary.maxFillRatio <= 0.8, JSON.stringify(d.checkSummary));
+  // Without a population the people come from the sewage per person; a flow given to the solver alone is used as it is
+  assert.deepStrictEqual(SewerSolver.sewerPeakBasis(cr, Population.computeForecast({ censusSeries: [], directUltPop: 60000, isSewer: false })), { peoplePerLps: 800, infilShare: 0 });
+  assert(Math.abs(SewerSolver.solveSewerNetwork(Object.assign(row(), { settings: {} })).summary.totalSupplyLps - 6 * lps(10000)) < 1e-6);
+  // Small manholes keep their real flow
+  const small = row(); small.nodes.forEach((n) => { if (n.type === 'junction') n.demand = 0.01; });
+  assert(Math.abs(SewerDesign.runSewerDesign(small, cr, null).results.linkResults.S5.flowLps - 0.18) < 1e-9);
+  console.log('  [PASS] Test 63: Sewers designed for the peak flow of the people each one collects from');
+}
+
+// Test 64: a sewer network with loops: cheapest way to the outfall, loops cut at new head manholes, nothing uphill
+{
+  const cr = State.defaultSewerCriteria(), NX = 9, NY = 7;
+  const grid = () => {
+    const nodes = [], links = [];
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      nodes.push({ id: `G${j}_${i}`, type: 'junction', label: `MH-${j}-${i}`, x: i * 60, y: j * 60, elevation: Number((100 + 0.004 * Math.abs(i * 60 - 200) + 0.002 * j * 60 + 0.3 * Math.sin(i * 1.3) * Math.cos(j)).toFixed(3)), demand: 0.2 });
+      if (i) links.push({ id: `h${j}_${i}`, type: 'pipe', label: `h${j}_${i}`, from: `G${j}_${i - 1}`, to: `G${j}_${i}`, length: 60, diameter: 200, status: 'open', vertices: [{ x: (i - 1) * 60, y: j * 60 }, { x: i * 60 - 30, y: j * 60 + 4 }, { x: i * 60, y: j * 60 }] });
+      if (j) links.push({ id: `v${j}_${i}`, type: 'pipe', label: `v${j}_${i}`, from: `G${j - 1}_${i}`, to: `G${j}_${i}`, length: 60, diameter: 200, status: 'open' });
+    }
+    return { nodes, links };
+  };
+  const sum = (n) => n.nodes.reduce((s, x) => s + x.demand, 0), ids = (n) => n.links.map((l) => l.id).join();
+  const net = grid(), flow = sum(net), order = ids(net), loops = net.links.length - (net.nodes.length - 1), d = SewerDesign.runSewerDesign(net, cr, null);
+  const at = new Map(net.nodes.map((n) => [n.id, n])), heads = net.nodes.filter((n) => n.cutOf);
+  assert(d.ok && d.loopCuts.length === loops && heads.length === loops && d.undrained.length === 0, `${d.loopCuts.length} of ${loops} loops cut`);
+  assert(net.links.length === net.nodes.length - 1 && ids(net) === order && Math.abs(sum(net) - flow) < 1e-9, 'A tree of the same sewers with the same total flow');
+  net.links.forEach((l) => {
+    const a = at.get(l.from), b = at.get(l.to), slope = (a.il - b.il) / l.length;
+    assert(slope >= SewerDesign.minSlopeTable313(l.diameter).slope * 0.98, `${l.id}: 1 in ${1 / slope}`);
+    if (l.vertices) assert(Math.hypot(l.vertices[0].x - a.x, l.vertices[0].y - a.y) + Math.hypot(l.vertices[2].x - b.x, l.vertices[2].y - b.y) < 1e-9, `${l.id}: drawn from its upper to its lower manhole`);
+  });
+  assert(d.checkSummary.failLinks === 0 && Math.abs(d.results.summary.totalSupplyLps - 3 * flow) < 1e-6, JSON.stringify(d.checkSummary));
+  heads.forEach((h) => { const o = at.get(h.cutOf), dist = Math.hypot(h.x - o.x, h.y - o.y); assert(h.elevation === o.elevation && dist > 1 && dist < 3 && h.demand > 0, h.id); });
+  // Again on the result: the same design, not more and more manholes; and Auto-Join does not close the loops again
+  const pick = (x) => JSON.stringify([x.maxDepthM, x.earthworkBands, x.loopCuts.length, x.stages]), n1 = net.nodes.length;
+  assert.strictEqual(Layout.autoJoinPipes(net, { maxDistM: 20, previewOnly: true }).joins.length, 0);
+  assert.strictEqual(pick(SewerDesign.runSewerDesign(net, cr, null)), pick(d));
+  assert.strictEqual(net.nodes.length, n1);
+  // The way round a hill, though it is longer
+  const J = (id, x, y, gl) => ({ id, type: 'junction', label: id, x, y, elevation: gl, demand: 0.5 }), P = (id, a, b, length) => ({ id, type: 'pipe', label: id, from: a, to: b, length, diameter: 200, status: 'open' });
+  const hill = () => ({ nodes: [J('A', 0, 0, 100), J('H', 60, 0, 103), J('B', 0, 60, 99.8), J('C', 60, 60, 99.6), { id: 'O', type: 'outfall', label: 'O', x: 120, y: 0, elevation: 99.4, demand: 0 }],
+    links: [P('ah', 'A', 'H', 60), P('ho', 'H', 'O', 60), P('ab', 'A', 'B', 60), P('bc', 'B', 'C', 60), P('co', 'C', 'O', 85)] });
+  const hNet = hill(), h = SewerDesign.runSewerDesign(hNet, cr, null), way = (id) => hNet.links.find((l) => l.id === id);
+  assert(way('ab').from === 'A' && way('bc').from === 'B' && h.loopCuts.length === 1 && h.loopCuts[0].atLabel === 'H' && way('ah').to === 'A' && h.maxDepthM < 2, JSON.stringify([h.maxDepthM, h.loopCuts]));
+  // A closed sewer is no way, and a part without one is named instead of being left out silently
+  const apart = hill(); apart.nodes.push(J('X', 300, 0, 99), J('Y', 360, 0, 99)); apart.links.push(P('xy', 'X', 'Y', 60)); apart.links.find((l) => l.id === 'co').status = 'closed';
+  const ap = SewerDesign.runSewerDesign(apart, cr, null);
+  assert.deepStrictEqual([ap.undrained, ap.loopCuts.length], [['X', 'Y'], 0]);
+  console.log(`  [PASS] Test 64: Sewer loops (${loops}) cut at head manholes, cheapest way to the outfall, no sewer uphill`);
+}
+
+// Test 65: a sewer follows falling ground only to keep its cover; one that is already deep gets its depth back there
+{
+  const cr = Object.assign(State.defaultSewerCriteria(), { bendDrop30mm: false }), S = 60;
+  const run = (gls, o) => {
+    const net = { nodes: gls.map((g, i) => ({ id: `K${i}`, type: i < gls.length - 1 ? 'junction' : 'outfall', label: `K${i}`, x: i * S, y: 0, elevation: g, demand: i < gls.length - 1 ? 0.3 : 0 })),
+      links: gls.slice(1).map((_, i) => Object.assign({ id: `C${i}`, type: 'pipe', label: `C${i}`, from: `K${i}`, to: `K${i + 1}`, length: S, diameter: 200, status: 'open' }, o)) };
+    const d = SewerDesign.runSewerDesign(net, cr, null);
+    return { net, d, depth: net.nodes.map((n) => n.elevation - n.il), slope: net.links.map((l, i) => (net.nodes[i].il - net.nodes[i + 1].il) / l.length) };
+  };
+  const least = SewerDesign.minSlopeTable313(200).slope, near = (a, b, tol) => Math.abs(a - b) <= tol;
+  for (const [what, o] of [['chosen size', {}], ['size given by the user', { fixed: true }]]) {
+    // Over a 1.5 m hill, then down 3.5 m again: deep below the hill, back to the start depth behind it
+    const hill = run([100, 100.5, 101, 101.5, 100.8, 100.1, 99.4, 98.7, 98], o), top = Math.max(...hill.depth);
+    assert(near(top, 0.7 + 1.5 + 3 * S * least, 0.01) && top === hill.depth[3], `${what}: ${hill.depth.map((x) => x.toFixed(2))}`);
+    assert(near(hill.depth[8], 0.7, 0.01) && hill.d.maxDepthM < 3, `${what}: behind the hill ${hill.depth.map((x) => x.toFixed(2))}`);
+    assert(hill.slope.slice(0, 7).every((s) => near(s, least, 2e-5)), `${what}: least slope while it is deep: ${hill.slope}`);
+    // Ground falling all the way: the sewer falls with it at the least cover, never out of the ground
+    const down = run([100, 99, 98, 96.5, 96, 95.9], o);
+    assert(down.depth.slice(0, 5).every((x) => near(x, 0.7, 0.002)) && down.d.checkSummary.failLinks === 0, `${what}: ${down.depth.map((x) => x.toFixed(2))}`);
+  }
+  console.log('  [PASS] Test 65: A deep sewer does not follow falling ground, a shallow one keeps its cover');
+}
+
+  // Test 66: one flushing manhole per slow run, house connections by people, L-section down to the outfall, plan labels, tank detailing
+  {
+    const D66 = require('../src/engine/sewer/design.js'), Dpr66 = require('../src/engine/sewer/dpr_sewer.js'), P66 = require('../src/engine/common/population.js');
+    const St66 = require('../src/core/state.js'), Dx66 = require('../src/io/dxf_writer.js'), Iz66 = require('../src/engine/intze/intze.js');
+    // Two branches fall to the outfall O; the shorter one starts higher
+    const at = [['A1', 0, 104], ['A2', 60, 103.6], ['A3', 120, 103.2], ['A4', 180, 102.8], ['O', 240, 102], ['B2', 300, 105], ['B1', 360, 108]];
+    const net = St66.ensureNetworkArrays({ name: 't66', nodes: at.map(([id, x, e]) => ({ id, label: id, type: 'junction', x, y: 0, elevation: e, demand: 0.05 })),
+      links: at.slice(1).map((p, i) => ({ id: `S${i}`, label: `S${i}`, type: 'pipe', from: i < 4 ? at[i][0] : p[0], to: i < 4 ? p[0] : at[i][0], length: 60, diameter: 200, status: 'open' })) });
+    const pf = P66.computeForecast({ censusSeries: [], directUltPop: 600, areaHa: 5, sewageLpcd: 108, isSewer: true });
+    P66.applyNodalDemands(net, P66.allocateNodalDemands(net, { method: 'pipeLength', totalDemandMld: pf.ultMld }));
+    const d = D66.runSewerDesign(net, Object.assign(St66.defaultSewerCriteria(), { stpNodeId: 'O' }), pf);
+    assert(d.checkSummary.slowSewerCount > d.flushingDetails.length && d.flushingDetails.length >= 1 && d.flushingDetails.length <= 2, `flushing ${d.flushingDetails.length} of ${d.checkSummary.slowSewerCount} slow sewers`);
+    const dpr = Dpr66.computeSewerDpr(net, d, null, St66.defaultSor(), 't66');
+    assert(Math.abs(d.population - 600) < 30 && dpr.houseConnQty === Math.ceil(d.population / 6), `connections ${dpr.houseConnQty} for ${d.population} people`);
+    const prof = Dx66.extractTrunkProfile(net, d.results, { isSewer: true });
+    assert.deepStrictEqual(prof.stations.map((x) => x.id), ['A1', 'A2', 'A3', 'A4', 'O'], 'the profile ends at the outfall');
+    assert(!/d\/D=\d\.\d{3}/.test(Dx66.exportLSectionDXF(prof)), 'd/D is rounded');
+    const dxf = Dx66.exportPlanDXF(net, d.results, { isSewer: true });
+    assert(/D\d+ 1:\d+/.test(dxf) && dxf.includes('WL_FLOW'), 'sewer labels carry the slope, sewers an arrow');
+
+    for (const [kl, h] of [[900, 22], [2700, 24], [100, 12]]) {
+      const z = Iz66.designIntzeTank({ tankName: 'T', capacityKl: kl, stagingM: h, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 }), fl = z.staircase.flights;
+      assert(fl.every((f, i) => f.from === (i ? fl[i - 1].to : 0) && f.riserMm <= 190 && Math.abs(f.risers * f.riserMm / 1000 - (f.to - f.from)) < 0.003), `${kl} KL: risers fill every flight`);
+      assert(fl.some((f) => f.to === z.geometry.rlBalconyM) && fl[fl.length - 1].to === z.geometry.rlRoofM && fl.every((f, i) => !i || f.inner !== fl[i - 1].inner), `${kl} KL: landings at the balcony and the roof`);
+      const st = z.staging.brace.stirrups;
+      assert(st.atM.length === st.nos && Math.abs(st.atM[1] - st.atM[0] - st.endMm / 1000) < 0.002 && Math.abs(st.atM[7] - st.atM[6] - st.midMm / 1000) < 0.002, `${kl} KL: stirrups ${JSON.stringify(st)}`);
+      assert(z.bbs.length >= 60 && new Set(z.bbs.map((b) => b.mark)).size === z.bbs.length && z.bbs.reduce((s, b) => s + b.weightKg, 0) === z.totals.totalSteelKg && z.components.reduce((s, c) => s + c.steelKg, 0) === z.totals.totalSteelKg, `${kl} KL: ${z.bbs.length} marks add up`);
+      const zDxf = Iz66.exportIntze4SheetDXF(z);
+      assert(zDxf.split('\nHATCH\n').length > 300 && !/NaN|undefined/.test(zDxf), `${kl} KL: cut concrete is hatched`);
+    }
+    console.log('  [PASS] Test 66: Flushing per slow run, connections by people, L-section to the outfall, plan labels, tank flights / stirrups / hatch / bar marks');
+  }
+
+  console.log('\nAll 66 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

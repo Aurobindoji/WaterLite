@@ -145,7 +145,7 @@
     if (viewMode === 'zones') return n.zoneColor || '#0284c7';
     if (!isSewer && nr && nr.connected) {
       const cr = S().waterCriteria || {};
-      const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 19;
+      const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 17;
       const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
       if (nr.pressure < 0) return '#dc2626';
       if (nr.pressure < minP) return '#f59e0b';
@@ -921,7 +921,7 @@
         if (!isSewer && n.type !== 'junction') {
           const isProp = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
           const cleanNm = String(n.label || n.id).replace(/^Proposed\s+/i, '').replace(/^Prop-/i, '').replace(/^Existing\s+/i, '');
-          baseLbl = isProp ? `Proposed ${cleanNm}` : `Existing ${cleanNm}`;
+          baseLbl = isProp ? `Proposed ${cleanNm}` : root.WL.WaterDesign.isBuiltTank(n) ? `Existing ${cleanNm}` : cleanNm;
         }
         const lblTxt = `${baseLbl}${suffix}`;
         const tw = c.measureText(lblTxt).width + 4;

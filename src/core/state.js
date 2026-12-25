@@ -145,13 +145,14 @@
       ozPopTolPct: 0,
       zoningMode: 'standard', // 'standard' | 'tank' (grown from the fixed tanks) | 'elevation' (GL Contour Bands)
       maxElevSpreadM: 5,
-      minPressureM: 19,
+      minPressureM: 17, // at the tank's lowest supply level; CPHEEO 2024 Table 2.7 S.No. 10 (p. 77): 17-21 m, Class I and II cities
       maxPressureM: 28,
       pipeLibrary: 'india', // 'india' | 'global' — pipe sizes automatic design may choose
       minPipeMm: 110,
       maxPipeMm: 600,
       maxHdpeMm: 160,
       maxHeadlossPerKm: 10,
+      minorLossPct: 10, // bends, tees and valves, % of the friction loss; CPHEEO 2024 Sec. 6.6 (p. 292)
       maxStagingM: 25,
       ohtCapacityRoundKl: 50,
       ohtMarginPct: 10,

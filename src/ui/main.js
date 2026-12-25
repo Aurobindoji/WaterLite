@@ -125,7 +125,7 @@
         : '—';
       pill.textContent = res && res.ok
         ? (st.module === 'sewer'
-          ? `Sewer OK (${Number(res.summary && (res.summary.totalDemandLps ?? res.summary.totalInflow) || 0).toFixed(1)} L/s)`
+          ? `Sewer OK (${Number(res.summary && res.summary.totalSupplyLps || 0).toFixed(1)} L/s)`
           : `Balanced (MinP ${minPVal})`)
         : 'Check Network';
     }
@@ -424,6 +424,8 @@
     const st = S();
     if (st.module === 'sewer') {
       st.design = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
+      root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
+      if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
       applySolveResult(st.design.results, st);
     } else {
       st.design = root.WL.WaterDesign.runWaterDesign(st.network, st.waterCriteria, st.population.lastForecast);

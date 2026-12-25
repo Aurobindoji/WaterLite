@@ -445,10 +445,10 @@
         base.groundGl = Number(effGl.toFixed(2));
         base.stagingM = 15;
         base.elevation = Number((effGl + 15).toFixed(2));
-        base.initialLevel = 6;
-        base.minLevel = 1;
-        base.maxLevel = 10;
-        base.diameter = 14;
+        base.initialLevel = 3.5; // same water depths as the app's own tanks; the size is a guess until the capacity is entered
+        base.minLevel = 0.8;
+        base.maxLevel = 5;
+        base.diameter = 20.5;
       } else {
         base.demand = Number(n.demand || 0.25);
       }

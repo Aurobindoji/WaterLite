@@ -248,7 +248,8 @@
       adj.add(`${l.to}|${l.from}`);
     });
 
-    const deadEnds = nodes.filter((n) => (deg.get(n.id) || 0) <= 1);
+    // A head manhole where the sewer design cut a loop (cutOf) ends there on purpose: joining it would close the loop again
+    const deadEnds = nodes.filter((n) => (deg.get(n.id) || 0) <= 1 && !n.cutOf);
     const candidates = [];
     let skippedByBarrier = 0;
 
@@ -1163,7 +1164,7 @@
 
     if (kind === 'low_pressure') {
       const pVal = Number.isFinite(Number(p.pressure)) ? `${Number(p.pressure).toFixed(2)} m` : '';
-      const minP = Number.isFinite(Number(p.minPressureM)) ? `${Number(p.minPressureM)} m` : '19 m';
+      const minP = Number.isFinite(Number(p.minPressureM)) ? `${Number(p.minPressureM)} m` : '17 m';
       return {
         severity: 'error',
         badge: 'low_pressure',

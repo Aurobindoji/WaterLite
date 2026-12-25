@@ -180,8 +180,38 @@
     };
   }
 
+  // CPHEEO Sewerage Manual Table 3.2: peak factor by the population a sewer collects
+  function peakFactorTable32(pop) {
+    const p = Math.max(0, Number(pop) || 0);
+    if (p <= 20000) return 3.0;
+    if (p <= 50000) return 2.5;
+    if (p <= 750000) return 2.25;
+    return 2.0;
+  }
+
+  /**
+   * How the average flow (L/s) on the manholes becomes the peak flow of each sewer: how many people stand behind 1 L/s, and
+   * the share of it that is infiltration, which has no peak. From the sewage forecast the flows were spread from; without
+   * one, from the sewage per person. Kept in network.settings.sewerPeak, so that design and solving agree.
+   */
+  function sewerPeakBasis(criteria, popForecast) {
+    const f = popForecast && popForecast.isSewer && popForecast.designPopUlt > 0 && popForecast.ultAvgLps > 0 ? popForecast : null;
+    if (f) return { peoplePerLps: f.designPopUlt / f.ultAvgLps, infilShare: Number(f.infilShare) || 0 };
+    return { peoplePerLps: 86400 / Math.max(1, Number(criteria && criteria.sewageLpcd) || 108), infilShare: 0 };
+  }
+
+  /**
+   * Peak flow (L/s) of a sewer collecting avgLps. The table falls in steps (3.0 -> 2.5 at 20,000 people), which would make a
+   * sewer just below such a step carry less than the one feeding it: never less than the largest peak coming in.
+   */
+  function sewerPeakLps(avgLps, basis, largestInLps = 0) {
+    const infil = avgLps * basis.infilShare;
+    return Math.max((avgLps - infil) * peakFactorTable32(avgLps * basis.peoplePerLps) + infil, largestInLps);
+  }
+
   /**
    * Solve an entire Gravity Sewer network using Manning's Equation & Cumulative Gravity Flow Routing.
+   * With settings.sewerPeak the manhole flows are averages and every sewer gets its own peak factor; else they are used as given.
    */
   function solveSewerNetwork(network) {
     const nodes = (network && network.nodes) || [];
@@ -192,7 +222,8 @@
       return { ok: false, isSewer: true, errors: ['Network has no manholes/nodes.'], warnings: [] };
     }
 
-    const peakFactor = Math.max(0.1, Number(settings.sewerPeakFactor ?? 1.0));
+    const peakBasis = settings.sewerPeak && settings.sewerPeak.peoplePerLps > 0 ? settings.sewerPeak : null;
+    const peakFactor = peakBasis ? 1 : Math.max(0.1, Number(settings.sewerPeakFactor ?? 1.0));
     const minSelfCleanVel = Number(settings.minSelfCleanVel ?? 0.60);
     const maxSewerVel = Number(settings.maxSewerVel ?? 3.0);
     const maxFillRatio = Number(settings.maxFillRatio ?? 0.80);
@@ -327,9 +358,13 @@
 
     const pipeFlowLps = new Map();
     const processedNodes = new Set();
+    const nodePeakFlow = new Map();  // flow leaving a manhole (peak, when the network has a peak basis)
+    const largestIn = new Map();     // largest peak flow arriving at a manhole
     topoOrder.forEach((nid) => {
       processedNodes.add(nid);
       const qTotal = nodeCumFlow.get(nid) || 0;
+      const qPeak = peakBasis ? sewerPeakLps(qTotal, peakBasis, largestIn.get(nid)) : qTotal;
+      nodePeakFlow.set(nid, qPeak);
       const allOuts = outgoing.get(nid) || [];
       if (allOuts.length === 0) return;
       // Prefer forward (unprocessed) edges to prevent flat-slope cycle mass-loss
@@ -342,10 +377,10 @@
       for (let i = 0; i < outs.length; i++) {
         const m = outs[i];
         const frac = sumK > 0 ? m.kFull / sumK : 1 / outs.length;
-        const qBranch = qTotal * frac;
-        pipeFlowLps.set(m.link.id, qBranch);
+        pipeFlowLps.set(m.link.id, qPeak * frac);
         if (!processedNodes.has(m.downId)) {
-          nodeCumFlow.set(m.downId, (nodeCumFlow.get(m.downId) || 0) + qBranch);
+          nodeCumFlow.set(m.downId, (nodeCumFlow.get(m.downId) || 0) + qTotal * frac);
+          largestIn.set(m.downId, Math.max(largestIn.get(m.downId) || 0, qPeak * frac));
         }
       }
     });
@@ -453,7 +488,7 @@
       const pipeD = nodeMaxDiaM.get(n.id) || 0.2;
       const cover = depth - pipeD;
       const localQ = nodeLocalFlow.get(n.id) || 0;
-      const cumQ = nodeCumFlow.get(n.id) || 0;
+      const cumQ = nodePeakFlow.get(n.id) || 0;
       const outs = outgoing.get(n.id) || [];
       const isOutfall = outs.length === 0 || n.type !== 'junction';
 
@@ -489,7 +524,7 @@
         depth,
         cover,
         localDemand: localQ,
-        demand: cumQ,                  // Cumulative sewage flow passing through manhole (L/s)
+        demand: cumQ,                  // Sewage flow passing through the manhole (L/s), as its outgoing sewer carries it
         tankLevel: null,
         status
       };
@@ -524,8 +559,8 @@
       errors: [],
       warnings,
       summary: {
-        totalDemandLps: totalInflowLps,
-        totalSupplyLps: totalOutfallLps,
+        totalDemandLps: totalInflowLps,   // sum of the manhole flows (averages, with a peak basis)
+        totalSupplyLps: totalOutfallLps,  // flow arriving at the outfalls (peak, with a peak basis)
         minPressure: minCoverFound === Infinity ? null : minCoverFound, // Min Cover (m)
         maxPressure: maxFill,                                            // Max d/D ratio
         maxVelocity,
@@ -546,6 +581,9 @@
     parseSlopeString,
     getNodeInvert,
     solveCircularPipeManning,
+    peakFactorTable32,
+    sewerPeakBasis,
+    sewerPeakLps,
     solveSewerNetwork
   };
 });
