@@ -4,6 +4,7 @@ Evaluates every extracted network against 5 strict engineering gates and returns
 a structured Certification Report + clickable Anomaly Audit list.
 
 A drawing is graded A+ or A only when its scale is proven by printed lengths and no label or pipe line was left out.
+A+ also needs every junction name to belong to one junction beyond doubt.
 """
 from collections import Counter, defaultdict
 import numpy as np
@@ -141,6 +142,14 @@ def certify_network(canonical):
             "label": u["label"], "x": u["x"], "y": u["y"],
             "message": f"{what} label {u['label']} is in the drawing but not in the network",
         })
+    doubtful = metrics.get("doubtfulLabels") or []
+    for u in doubtful:
+        anomalies.append({
+            "gate": "G2", "severity": "warn", "kind": "doubtful_label", "entityId": "",
+            "label": u["label"], "other": u["other"], "x": u["x"], "y": u["y"],
+            "message": (f"{u['label']} and {u['other']} stand so close that they may be the other way round" if u["other"]
+                        else f"{u['label']} may belong to the junction without a name beside it"),
+        })
     for u in lost_lines:
         anomalies.append({
             "gate": "G1", "severity": "warn", "kind": "unused_line", "entityId": "",
@@ -155,10 +164,12 @@ def certify_network(canonical):
         })
 
     g2_score = round(0.45 * gl_pct + 0.30 * pipe_attr_pct + 0.25 * node_lbl_pct, 2)
-    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0 and not unused
+    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0 and not unused and not doubtful
     g2_detail = f"Direct GL {direct_gl_nodes}/{len(nodes)} ({gl_pct:.2f}%), Node IDs {labeled_nodes} ({node_lbl_pct:.2f}%), Pipe Dia {dia_pipes}/{len(links)}, Pipe Len {tlen_pipes}/{len(links)}"
     if unused:
         g2_detail += f", {len(unused)} drawing label(s) not used"
+    if doubtful:
+        g2_detail += f", {len(doubtful)} place(s) where a junction name may belong to the next junction"
 
     # -------------------------------------------------------------------------
     # GATE 3: Length & Scale Integrity (Geom vs Printed Text + Abstract Check)

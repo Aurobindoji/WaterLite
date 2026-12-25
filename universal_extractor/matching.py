@@ -3,6 +3,7 @@ Fast O(N) Spatial Indexing, Connected-Component Sparse Optimal 1-to-1 Matching,
 and Pipe-Path Harmonic GL Interpolation.
 """
 import math
+import re
 from collections import defaultdict
 import numpy as np
 from scipy.spatial import cKDTree
@@ -104,6 +105,221 @@ def sparse_bipartite_match(n_rows, n_cols, edges_rc_cost):
                     matches.append((comp_r[ri], comp_c[ci], float(w_val)))
     return matches
 
+
+def text_box(x, y, length, height, ang):
+    """The rectangle a text fills, around its middle (x, y): (x, y, half length, half height, angle)."""
+    return (x, y, max(length, 0.3 * height) / 2.0, height / 2.0, ang)
+
+
+def _gap_to_boxes(boxes, pts):
+    """Distance from each point to its text rectangle, and the point of the rectangle closest to it (row by row)."""
+    c, s = np.cos(boxes[:, 4]), np.sin(boxes[:, 4])
+    dx, dy = pts[:, 0] - boxes[:, 0], pts[:, 1] - boxes[:, 1]
+    a, b = dx * c + dy * s, dy * c - dx * s
+    ca, cb = np.clip(a, -boxes[:, 2], boxes[:, 2]), np.clip(b, -boxes[:, 3], boxes[:, 3])
+    near = np.column_stack([boxes[:, 0] + ca * c - cb * s, boxes[:, 1] + ca * s + cb * c])
+    return np.hypot(a - ca, b - cb), near
+
+
+def labels_in_reach(nodes_xy, boxes, reach):
+    """[(node, label)] for every junction no farther than `reach` from the edge of the label's text."""
+    at, boxes = np.array(nodes_xy, dtype=float), np.array(boxes, dtype=float)
+    hits = cKDTree(at).query_ball_point(boxes[:, :2], reach + np.hypot(boxes[:, 2], boxes[:, 3]))
+    pairs = [(n, l) for l, h in enumerate(hits) for n in h]
+    if not pairs:
+        return []
+    ni, li = np.array(pairs).T
+    return [p for p, d in zip(pairs, _gap_to_boxes(boxes[li], at[ni])[0]) if d <= reach]
+
+def _pipe_between(start, end, node, pipes):
+    """For each row: does a pipe that does not end at junction `node` run between the points `start` and `end`?"""
+    out = np.zeros(len(start), dtype=bool)
+    segs, ends = [], []
+    for u, v, pts in pipes:
+        for p, q in zip(pts, pts[1:]):
+            segs.append((p[0], p[1], q[0], q[1]))
+            ends.append((u, v))
+    if not segs or not len(start):
+        return out
+    segs, ends = np.array(segs, dtype=float), np.array(ends)
+    seg_len = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+    half = np.hypot(*(end - start).T) / 2.0
+    piece = max(4.0 * float(np.median(half)), float(seg_len.sum()) / 400000.0, 1e-9)
+    count = np.minimum(np.maximum(np.ceil(seg_len / piece), 1), 100000).astype(int)
+    owner = np.repeat(np.arange(len(segs)), count)
+    f = (np.arange(len(owner)) - np.repeat(np.cumsum(count) - count, count) + 0.5) / count[owner]
+    mids = segs[owner, :2] + f[:, None] * (segs[owner, 2:] - segs[owner, :2])
+    reach = half + (seg_len / count).max() / 2.0 + 1e-9
+    hits = cKDTree(mids).query_ball_point((start + end) / 2.0, reach)
+    n_hits = np.array([len(h) for h in hits])
+    if not n_hits.sum():
+        return out
+    row = np.repeat(np.arange(len(start)), n_hits)
+    seg = owner[np.concatenate([np.asarray(h, dtype=int) for h in hits])]
+    keep = (ends[seg, 0] != node[row]) & (ends[seg, 1] != node[row])
+    row, seg = row[keep], seg[keep]
+    p, q, a, b = start[row], end[row], segs[seg, :2], segs[seg, 2:]
+
+    def side(o, d, t):
+        return (d[:, 0] - o[:, 0]) * (t[:, 1] - o[:, 1]) - (d[:, 1] - o[:, 1]) * (t[:, 0] - o[:, 0])
+
+    out[row[(side(p, q, a) * side(p, q, b) < 0) & (side(a, b, p) * side(a, b, q) < 0)]] = True
+    return out
+
+
+def _log_odds(p, q):
+    return math.log(p * (1.0 - q) / (q * (1.0 - p)))
+
+
+DOUBT = math.log(4.0)  # a second way to place a label that is at least a quarter as likely is reported
+
+
+def match_junction_labels(nodes_xy, labels, pairs, pipes):
+    """
+    Which label names which junction. Distance alone swaps two labels as soon as one is pushed aside, so three things
+    count, each weighed by what this drawing itself shows:
+      1. the gap between the junction and the edge of the text (not its middle: long texts reach far),
+      2. a pipe running between the two (rare for the right junction, common for the one next to it),
+      3. junctions numbered one after the other along the pipes, as far as this drawing does that.
+    `labels` = [(text, text_box)], `pairs` = [(node, label)] allowed, `pipes` = [(u, v, points)].
+    Returns ([(node, label)], [(label, node, other label or None, other node)]); the second list names the places
+    where another reading is nearly as good.
+    """
+    pairs = sorted(set(pairs))
+    if not pairs:
+        return [], []
+    ni, li = np.array(pairs).T
+    xy = np.array(nodes_xy, dtype=float)
+    boxes = np.array([b for _, b in labels], dtype=float)
+    gap, near = _gap_to_boxes(boxes[li], xy[ni])
+    behind = _pipe_between(near, xy[ni], ni, pipes)
+    index = {p: k for k, p in enumerate(pairs)}
+    text_h = 2.0 * float(np.median(boxes[:, 3]))
+
+    def solve(cost):
+        cost = cost - min(0.0, float(cost.min()))
+        got = sparse_bipartite_match(len(xy), len(labels), list(zip(ni.tolist(), li.tolist(), cost.tolist())))
+        return {l: n for n, l, _ in got}
+
+    of_label = defaultdict(list)
+    for k in np.argsort(gap, kind="stable").tolist():
+        of_label[int(li[k])].append(k)
+
+    def next_best(place):
+        """For every placed label the closest other junction: what a wrong reading looks like in this drawing."""
+        return [next((k for k in of_label[l] if ni[k] != n), None) for l, n in place.items()]
+
+    # Weights 1 and 2, from a first reading by distance. The added counts keep a small drawing near usual values.
+    place = solve(gap)
+    for _ in range(2):
+        right = np.array([index[(n, l)] for l, n in place.items()])
+        wrong = np.array([k for k in next_best(place) if k is not None], dtype=int)
+        spread = max(float(np.percentile(gap[right], 90)) / math.log(10.0), 0.1 * text_h, 1e-9)
+        p_right = (behind[right].sum() + 1.0) / (len(right) + 20.0)
+        p_wrong = (behind[wrong].sum() + 5.0) / (len(wrong) + 20.0)
+        cost = gap / spread + behind * max(0.0, _log_odds(p_wrong, p_right))
+        place = solve(cost)
+
+    # Weight 3: how often a pipe joins consecutive numbers, against how often it would with a label moved one junction on
+    number = []
+    for text, _ in labels:
+        m = re.match(r"^(.*?)(\d+)$", text)
+        number.append((m.group(1).upper(), int(m.group(2))) if m else None)
+
+    def follows(a, b):
+        a, b = (number[x] if x is not None else None for x in (a, b))
+        return a is not None and b is not None and a[0] == b[0] and abs(a[1] - b[1]) == 1
+
+    around = defaultdict(set)
+    for u, v, _ in pipes:
+        if u != v:
+            around[u].add(v)
+            around[v].add(u)
+    name = {n: l for l, n in place.items()}
+    runs = [follows(name[u], name[v]) for u in around for v in around[u] if u < v and u in name and v in name]
+    chance = [follows(name[a], name[b]) for via in around.values() for a in via for b in via if a < b and a in name and b in name]
+    for (l, n), k in zip(place.items(), next_best(place)):
+        if k is not None:
+            chance += [follows(l, name[o]) for o in around[int(ni[k])] if o in name and o != n]
+    run_gain = 0.0
+    if runs and chance:
+        both = (sum(runs) + sum(chance) + 1.0) / (len(runs) + len(chance) + 2.0)
+        run_gain = max(0.0, _log_odds((sum(runs) + 20.0 * both) / (len(runs) + 20.0), (sum(chance) + 20.0 * both) / (len(chance) + 20.0)))
+
+    # Trade places as long as that explains the drawing better
+    cost, node_of = cost.tolist(), ni.tolist()
+
+    def dearer(l, n):
+        """How much worse label `l` fits junction `n` than its present one; None when it is too far away."""
+        k = index.get((n, l))
+        return None if k is None else cost[k] - cost[index[(place[l], l)]]
+
+    def change(moves):
+        """How much worse the drawing is explained after `moves` = {label: its new junction}."""
+        d = sum(dearer(l, n) for l, n in moves.items())
+        if run_gain:
+            after = {place[l]: None for l in moves}
+            after.update((n, l) for l, n in moves.items())
+            for n, l in after.items():
+                for o in around[n]:
+                    if o not in after or o > n:
+                        d += run_gain * (follows(name.get(n), name.get(o)) - follows(l, after[o] if o in after else name.get(o)))
+        return d
+
+    def trades(l):
+        """Every way to give `l` another junction: a free one, a swap with its label, or a ring of three."""
+        n, most = place[l], DOUBT + 4.0 * run_gain
+        for k in of_label[l]:
+            n2 = node_of[k]
+            if n2 == n:
+                continue
+            l2 = name.get(n2)
+            if l2 is None:
+                yield {l: n2}
+                continue
+            if (n, l2) in index:
+                yield {l: n2, l2: n}
+            first = dearer(l, n2)
+            for k2 in of_label[l2] if first <= most else ():
+                n3 = node_of[k2]
+                if n3 in (n, n2) or first + dearer(l2, n3) > most:
+                    continue
+                l3 = name.get(n3)
+                if l3 is None:
+                    yield {l: n2, l2: n3}
+                elif (n, l3) in index:
+                    yield {l: n2, l2: n3, l3: n}
+
+    queue = sorted(place)
+    for _ in range(20):
+        moved = set()
+        for l in queue:
+            d, _, moves = min(((change(t), i, t) for i, t in enumerate(trades(l))), default=(0.0, 0, None))
+            if d < -1e-6:
+                left = {place[x] for x in moves}
+                for n in left:
+                    del name[n]
+                for x, n in moves.items():
+                    place[x], name[n] = n, x
+                moved |= left.union(moves.values())
+        if not moved:
+            break
+        touched = moved.union(*(around[n] for n in moved))
+        queue = sorted({l for l, n in zip(li.tolist(), node_of) if n in touched and l in place})
+
+    close = []
+    for l in place:
+        for t in trades(l):
+            d = change(t)
+            if d < DOUBT:
+                close.append((d, l, t[l]))
+    doubtful, told = [], set()
+    for _, l, n2 in sorted(close):
+        l2 = name.get(n2)
+        if l not in told and l2 not in told:
+            told.update(x for x in (l, l2) if x is not None)
+            doubtful.append((l, place[l], l2, n2))
+    return [(n, l) for l, n in sorted(place.items())], doubtful
 
 def build_polyline_sample_tree(edges, step=10.0, pts_key="pts"):
     """Build a KD-tree over uniformly sampled points along every multi-vertex polyline."""

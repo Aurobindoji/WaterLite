@@ -999,9 +999,126 @@ def test_case_l_import_checks(tmp_dir):
     print("  [PASS] Adv Case L (DXF Bends/Through Lines/Tank Text/MTEXT/Twin Pipes, Left-outs, Joins, Unknown Scale, Neighbour GL): OK")
 
 
+def _two_streets(close=False, numbers=None, prefix="J"):
+    """
+    A street of eight junctions and one of five that starts just above the fourth, without touching it. The labels of
+    these two are pushed aside, so that the middles of the texts lie nearer the wrong junctions. With `close` both
+    labels lie exactly between the two junctions. y grows downwards. Returns (junctions, pipes, middles of the labels).
+    """
+    at = [(100.0 + 40 * k, 300.0) for k in range(8)]
+    ax, ay = at[3]
+    bx, by = (ax, ay - 6.0) if close else (ax - 5.9, ay - 4.4)
+    at += [(bx, by - 40.0 * k) for k in range(5)]
+    pipes = [(k, k + 1) for k in range(7)] + [(k, k + 1) for k in range(8, 12)] + [(12, 0)]
+    mid = [(x + 2, y + 7) for x, y in at[:8]] + [(x + 12, y) for x, y in at[8:]]
+    mid[3], mid[8] = ((ax - 10, ay - 3), (ax + 10, ay - 3)) if close else ((ax - 14.7, ay + 6.9), (ax + 3.7, ay - 5.7))
+    names = [f"{prefix}-{n}" for n in (numbers or range(101, 114))]
+    return dict(zip(names, at)), [(names[a], names[b]) for a, b in pipes], dict(zip(names, mid))
+
+
+def _streets_pdf(path, layout, turned=False):
+    at, pipes, mid = layout
+    doc = pymupdf.open()
+    pg = doc.new_page(width=600, height=420)
+
+    def text(x, y, t, turn=False):
+        w, s = pymupdf.get_text_length(t, fontsize=4.7) / 2, -1 if turn else 1
+        pg.insert_text((x - s * w, y + s * 1.6), t, fontsize=4.7, rotate=180 if turn else 0)
+
+    for x, y in at.values():
+        sh = pg.new_shape()
+        _draw_bezier_circle(sh, x, y)
+        sh.commit()
+    for i, (n, (x, y)) in enumerate(mid.items()):
+        text(x, y, n, turned)
+        if n[0] == "J":
+            text(x, y + 6, f"GL-{78 + i * 0.01:.3f}")
+    for k, (a, b) in enumerate(pipes):
+        (x0, y0), (x1, y1) = at[a], at[b]
+        pg.draw_line((x0, y0), (x1, y1), color=(0, 0, 1), width=0.7)
+        x, y, length = (x0 + x1) / 2, (y0 + y1) / 2, f"L-{5 * math.dist(at[a], at[b]):.0f}m"
+        for t, dx, dy in ((("HDPE-110", 0, -17), (f"P-{k + 1}", -11, -11), (length, 5, -11)) if abs(y1 - y0) < 1 else
+                          ((f"P-{k + 1}", -11, -5), (length, -11, 1), ("HDPE-110", -11, 7))):
+            text(x + dx, y + dy, t)
+    doc.save(path)
+    doc.close()
+    return extract_network(path, domain_override="sewer" if next(iter(at))[0] == "M" else None)
+
+
+def _streets_dxf(path, layout, how="LEFT"):
+    at, pipes, mid = layout
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    msp = doc.modelspace()
+    h = 3.0
+
+    def text(x, y, t, how="LEFT"):
+        if how.startswith("MTEXT"):
+            col, row = int(how[-1]) % 3, (int(how[-1]) - 1) // 3
+            w = 0.8 * h * len(t) / 2
+            msp.add_mtext(t, dxfattribs={"char_height": h, "attachment_point": int(how[-1]),
+                                         "insert": (x + {1: -w, 2: 0, 0: w}[col], -y + (1 - row) * h / 2)})
+        else:
+            w = 0.8 * h * len(t) / 2
+            place = {"LEFT": (x - w, -y - h / 2), "MIDDLE_CENTER": (x, -y), "TOP_RIGHT": (x + w, -y + h / 2)}[how]
+            msp.add_text(t, height=h).set_placement(place, align=ezdxf.enums.TextEntityAlignment[how])
+
+    for x, y in at.values():
+        msp.add_circle((x, -y), 0.8)
+    for n, (x, y) in mid.items():
+        text(x, y, n, how)
+    for k, (a, b) in enumerate(pipes):
+        (x0, y0), (x1, y1) = at[a], at[b]
+        msp.add_line((x0, -y0), (x1, -y1))
+        text((x0 + x1) / 2, (y0 + y1) / 2 - 10, f"P-{k + 1}")
+        text((x0 + x1) / 2, (y0 + y1) / 2 - 5, f"L={math.dist(at[a], at[b]):.2f} m")
+    doc.saveas(path)
+    return extract_network(path, domain_override="sewer" if next(iter(at))[0] == "M" else None)
+
+
+def test_case_m_labels_pushed_aside(tmp_dir):
+    """A label pushed beside the next junction still names its own one, and where nobody can tell, the reader says so."""
+    pdf, dxf = os.path.join(tmp_dir, "case_m.pdf"), os.path.join(tmp_dir, "case_m.dxf")
+    mixed = [41, 7, 88, 63, 19, 75, 30, 52, 96, 11, 67, 24, 83]  # no two neighbours in a row: numbers give no hint
+    readers = {
+        "PDF": lambda lay: _streets_pdf(pdf, lay),
+        "PDF upside down": lambda lay: _streets_pdf(pdf, lay, turned=True),
+        **{f"DXF {how}": (lambda lay, how=how: _streets_dxf(dxf, lay, how))
+           for how in ("LEFT", "MIDDLE_CENTER", "TOP_RIGHT", "MTEXT 1", "MTEXT 5", "MTEXT 9")},
+    }
+
+    def pipes_of(net):
+        lab = [n["label"] for n in net["nodes"]]
+        return sorted(sorted((lab[l["u"]], lab[l["v"]])) for l in net["links"])
+
+    def doubts(net):
+        return [{a["label"], a["other"]} for a in net["certification"]["anomalies"] if a["kind"] == "doubtful_label"]
+
+    for prefix in ("J", "MH"):
+        for numbers in (None, mixed):
+            layout = _two_streets(numbers=numbers, prefix=prefix)
+            want = sorted(sorted(p) for p in layout[1])
+            for what, read in readers.items():
+                net = read(layout)
+                got = pipes_of(net)
+                assert got == want, f"Case M {prefix} {what} numbers={numbers}: {[p for p in got if p not in want]}"
+                cert = net["certification"]
+                assert not doubts(net), f"Case M {prefix} {what}: {doubts(net)}"
+                assert cert["grade"] == "CERTIFIED A+" or what[:3] == "DXF" or prefix == "MH", f"Case M {what}: {cert['grade']} {cert['anomalies']}"
+
+    # Both labels exactly between the two junctions: numbers in a row decide, without them the engineer has to look
+    for what, read in readers.items():
+        layout = _two_streets(close=True)
+        assert pipes_of(read(layout)) == sorted(sorted(p) for p in layout[1]), f"Case M {what}: numbers in a row"
+        net = read(_two_streets(close=True, numbers=mixed))
+        assert doubts(net) == [{"J-63", "J-96"}], f"Case M {what}: {doubts(net)}"
+        assert net["certification"]["grade"] != "CERTIFIED A+", f"Case M {what}: a doubtful name and still A+"
+    print("  [PASS] Adv Case M (Labels Pushed Aside in PDF/DXF/Sewer, Text Alignments, Doubtful Names Reported): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 12-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 13-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -1016,8 +1133,9 @@ def run_all():
         test_case_j_imperfect_drafting(tmp)
         test_case_k_vision_ai_evidence(tmp)
         test_case_l_import_checks(tmp)
+        test_case_m_labels_pushed_aside(tmp)
     print("=" * 96)
-    print("ALL 12/12 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 13/13 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

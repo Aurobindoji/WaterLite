@@ -2913,7 +2913,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
         { kind: 'auto_join', label: 'J-2', x: 70, y: 20, value: 0.4 },
         { kind: 'gl_neighbour', label: 'J-3', x: 70, y: 80, value: 74.4, expected: 78.05 },
         { kind: 'unused_junction_label', label: '<img src=x>', x: 30, y: 30 },
-        { kind: 'something_new', label: 'Q', message: 'Later kind', x: 1, y: 1 }
+        { kind: 'something_new', label: 'Q', message: 'Later kind', x: 1, y: 1 },
+        { kind: 'doubtful_label', label: 'J-1', other: 'J-2', x: 10, y: 20 },
+        { kind: 'doubtful_label', label: 'J-3', other: '', x: 70, y: 80 }
       ]
     }
   });
@@ -2922,8 +2924,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const ext = read();
   const groups = U.reviewGroups(ext, true);
   assert.deepStrictEqual(groups.map((g) => [g.kind, g.count, g.items[0].index]),
-    [['unused_junction_label', 1, 2], ['gl_neighbour', 400, 1], ['auto_join', 1, 0], ['something_new', 1, 3]]);
-  assert(/J-3: GL 74\.4 m/.test(groups[1].items[0].text) && groups[3].items[0].text === 'Later kind');
+    [['unused_junction_label', 1, 2], ['doubtful_label', 2, 4], ['gl_neighbour', 400, 1], ['auto_join', 1, 0], ['something_new', 1, 3]]);
+  assert(/J-3: GL 74\.4 m/.test(groups[2].items[0].text) && groups[4].items[0].text === 'Later kind');
+  assert(/J-1.*J-2/.test(groups[1].items[0].text) && !/undefined/.test(groups[1].items[1].text), 'Doubtful junction numbers');
   const html = U.renderCertificationBanner(ext, true);
   assert(html.includes('dxfSetScaleBtn') && html.includes('data-review="1"') && html.includes('(400)') && !html.includes('<img src=x>'));
   const bridge = src('src', 'io', 'universal_bridge.js');

@@ -34,6 +34,8 @@ from .geometry import (
 from .matching import (
     dedup_tokens_spatial,
     sparse_bipartite_match,
+    match_junction_labels,
+    text_box,
     build_polyline_sample_tree,
     compute_components,
 )
@@ -48,6 +50,13 @@ from .planar_graph import (
 )
 from .review import attach_review, loose_lines, merge_places, unused_tanks
 from .schema import build_canonical_network
+
+
+def _span_box(s):
+    """The rectangle filled by a text of the page; the page only gives the upright frame around a slanted one."""
+    b = s["bbox"]
+    around = (b[2] - b[0] + b[3] - b[1]) / (abs(math.cos(s["ang"])) + abs(math.sin(s["ang"])))
+    return text_box(s["x"], s["y"], around - 1.2 * s["size"], 0.8 * s["size"], s["ang"])
 
 
 def _extract_zone_headers(raw_spans, main_font_sz):
@@ -595,7 +604,7 @@ def extract_pdf_network(
 
         if domain == "sewer":
             if re.match(r"^(?:MH|M|IC|SMH|DMH|OF|O)[-_]\d+$", t, re.I):
-                node_id_toks.append({"val": t, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+                node_id_toks.append({"val": t, "x": s["x"], "y": s["y"], "box": _span_box(s), "ang": s["ang"], "color": s["color"], "size": sz})
             elif re.match(r"^GL[-:=_\s]*(\d{1,4}\.\d+)\s*m?$", t, re.I):
                 v = float(re.search(r"(\d{1,4}\.\d+)", t).group(1))
                 gl_explicit.append({"val": v, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
@@ -619,7 +628,7 @@ def extract_pdf_network(
                 slope_toks.append({"val": t, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
         else:
             for m in re.finditer(r"\b(J-\d+)\b", t):
-                node_id_toks.append({"val": m.group(1), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+                node_id_toks.append({"val": m.group(1), "x": s["x"], "y": s["y"], "box": _span_box(s), "ang": s["ang"], "color": s["color"], "size": sz})
             for m in re.finditer(r"\b(?:E|GL|G\.L|RL)[-:=_\s]*(\d{1,4}\.\d{1,4})\s*m?\b", t, re.I):
                 gl_explicit.append({"val": float(m.group(1)), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             if re.match(r"^\d{2,3}\.\d{1,4}\s*m?$", t, re.I):
@@ -674,7 +683,7 @@ def extract_pdf_network(
             for bk, rx in alt_node_patterns:
                 m = re.match(rx, t, re.I)
                 if m:
-                    alt_node_buckets[bk].append({"val": m.group(1), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+                    alt_node_buckets[bk].append({"val": m.group(1), "x": s["x"], "y": s["y"], "box": _span_box(s), "ang": s["ang"], "color": s["color"], "size": sz})
                     break
         if alt_node_buckets:
             best_bk = max(alt_node_buckets.keys(), key=lambda k: len(alt_node_buckets[k]))
@@ -1396,7 +1405,8 @@ def extract_pdf_network(
     # =========================================================================
     # STAGE 6: SPARSE OPTIMAL 1-TO-1 ATTRIBUTE MATCHING (WATER + SEWER)
     # =========================================================================
-    spare_nodes = {}
+    spare_nodes, doubts = {}, []
+    pipe_lines = [(e["u"], e["v"], e["_pdf_pts"]) for e in edges]
     nd_arr = np.array([n["_pdf_xy"] for n in nodes])
     nd_tree = cKDTree(nd_arr)
 
@@ -1436,9 +1446,10 @@ def extract_pdf_network(
         r_mh = max(6.5, main_font_sz * 6.5)
         for mi, m in enumerate(node_id_toks):
             for ni in nd_tree.query_ball_point([m["x"], m["y"]], r_mh):
-                nm_edges.append((ni, mi, math.hypot(nodes[ni]["_pdf_xy"][0] - m["x"], nodes[ni]["_pdf_xy"][1] - m["y"])))
+                nm_edges.append((ni, mi))
         spare_nodes.update(enumerate(node_id_toks))
-        for ni, mi, _ in sparse_bipartite_match(len(nodes), len(node_id_toks), nm_edges):
+        named, doubts = match_junction_labels(nd_arr, [(t["val"], t["box"]) for t in node_id_toks], nm_edges, pipe_lines)
+        for ni, mi in named:
             spare_nodes.pop(mi, None)
             nodes[ni]["label"] = node_id_toks[mi]["val"]
             nodes[ni]["label_source"] = "text"
@@ -1474,8 +1485,9 @@ def extract_pdf_network(
             for ni in nd_tree.query_ball_point([jt["x"], jt["y"]], r_node_adapt):
                 if nodes[ni]["type"] == "tank":
                     continue
-                nm_edges.append((ni, ji, math.hypot(nodes[ni]["_pdf_xy"][0] - jt["x"], nodes[ni]["_pdf_xy"][1] - jt["y"])))
-        for ni, ji, _ in sparse_bipartite_match(len(nodes), len(node_id_toks), nm_edges):
+                nm_edges.append((ni, ji))
+        named, doubts = match_junction_labels(nd_arr, [(t["val"], t["box"]) for t in node_id_toks], nm_edges, pipe_lines)
+        for ni, ji in named:
             spare_nodes.pop(ji, None)
             nodes[ni]["label"] = node_id_toks[ji]["val"]
             nodes[ni]["label_source"] = "text"
@@ -1671,6 +1683,11 @@ def extract_pdf_network(
     zone_headers = _extract_zone_headers(raw_spans, main_font_sz)
     zones_summary = _assign_zones_by_nearest_header(nodes, edges, zone_headers, pdf_h, scale_m_per_pt)
 
+    # Labels that could as well name the junction next to theirs; a free junction only counts while it has no name
+    free = [n["_pdf_xy"] for n in nodes if not n["label"]]
+    doubts = [(node_id_toks[l]["val"], node_id_toks[l2]["val"] if l2 is not None else "", *nd_arr[at]) for l, at, l2, at2 in doubts
+              if l2 is not None or any(math.dist(p, nd_arr[at2]) <= 0.01 for p in free)]
+
     # Stage 0 already normalized all coordinates to upright `page.rect` space — convert straight to North-UP meters!
     for i, n in enumerate(nodes):
         dx, dy = n["_pdf_xy"]
@@ -1706,7 +1723,7 @@ def extract_pdf_network(
     lines = loose_lines(notes["lines"], [e["pdf_pts"] for e in edges], center_tol, max(jn_r * 6.0, main_font_sz * 1.5), main_font_sz * 12.0)
     attach_review(metrics, nodes, lambda x, y: (x * scale_m_per_pt, (pdf_h - y) * scale_m_per_pt), scale_m_per_pt,
                   left_out, lines, merge_places(notes["joins"], jn_r * 3.0), [e["label"] for e in edges],
-                  main_font_sz * 20.0 * scale_m_per_pt)
+                  main_font_sz * 20.0 * scale_m_per_pt, doubts)
     metrics["scaleSamples"] = len(ratios)
 
     components = compute_components(nodes, edges)

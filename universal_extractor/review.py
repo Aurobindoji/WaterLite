@@ -90,12 +90,13 @@ def unused_tanks(tokens, nodes_xy, tol):
     return out
 
 
-def attach_review(metrics, nodes, to_xy, scale, labels, lines, joins, pipe_names=(), far=100.0):
+def attach_review(metrics, nodes, to_xy, scale, labels, lines, joins, pipe_names=(), far=100.0, doubts=()):
     """
-    Store the three lists in `metrics` with network coordinates (m), each named after the nearest junction where the
+    Store the lists in `metrics` with network coordinates (m), each named after the nearest junction where the
     drawing gives no name of its own. A name that is used in the network and stands again more than `far` m from every
     junction belongs to a table or key plan and is not reported.
-    `labels` = [(kind, text, x, y)], `lines` and `joins` = [(x, y, size)] in drawing units.
+    `labels` = [(kind, text, x, y)], `lines` and `joins` = [(x, y, size)] in drawing units; `doubts` = [(name, other, x, y)]:
+    names that fit the junction of `other` (or, when empty, a nameless one) nearly as well as their own.
     """
     named = [n for n in nodes if n.get("label")]
     tree = cKDTree(np.array([(n["x"], n["y"]) for n in named])) if named else None
@@ -120,3 +121,4 @@ def attach_review(metrics, nodes, to_xy, scale, labels, lines, joins, pipe_names
             p = place(x, y)
             rows.append({"near": beside(p["x"], p["y"]), "sizeM": round(size * scale, 2), **p})
         metrics[key] = rows
+    metrics["doubtfulLabels"] = [{"label": a, "other": b, **place(x, y)} for a, b, x, y in doubts]

@@ -24,6 +24,9 @@ from .geometry import (
 from .matching import (
     dedup_tokens_spatial,
     sparse_bipartite_match,
+    labels_in_reach,
+    match_junction_labels,
+    text_box,
     build_polyline_sample_tree,
     compute_components,
 )
@@ -44,14 +47,35 @@ def _clean_mtext(raw):
     return s.strip()
 
 
-def _text_lines(raw, x, y, ang, height):
+def _box_from(x, y, ang, text, height, right, up, width=1.0):
+    """The rectangle of a text whose anchor (x, y) lies `right` text lengths and `up` text heights before its middle."""
+    length = 0.8 * height * width * len(text)
+    a, b = right * length, up * height
+    return text_box(x + a * math.cos(ang) - b * math.sin(ang), y + a * math.sin(ang) + b * math.cos(ang), length, height, ang)
+
+
+def _single_line_box(e, text, unit):
+    """The rectangle of a TEXT or ATTRIB: a centred or right-aligned one is anchored at its second point."""
+    h, ang, side = float(e.dxf.height or 0.0) * unit, math.radians(float(e.dxf.rotation or 0.0)), int(e.dxf.halign or 0)
+    p, right, up = e.dxf.insert, 0.5, 0.5
+    if (side in (1, 2, 4) or (side == 0 and e.dxf.valign)) and e.dxf.hasattr("align_point"):
+        p, right = e.dxf.align_point, {0: 0.5, 2: -0.5}.get(side, 0.0)
+        up = 0.0 if side == 4 else {2: 0.0, 3: -0.5}.get(int(e.dxf.valign or 0), 0.5)
+    return _box_from(float(p.x) * unit, float(p.y) * unit, ang, text, h, right, up, float(e.dxf.width or 1.0))
+
+
+def _text_lines(raw, x, y, ang, height, attach=1):
     """The lines of a text block, each at its own place: one MTEXT often holds the junction's name and its level."""
     lines = [t.strip() for t in re.split(r"[\r\n]+|\\P", raw or "")]
+    right = {1: 0.5, 2: 0.0, 0: -0.5}[attach % 3]
+    above = (len(lines) - 1) * 1.66 * [0.0, 0.5, 1.0][min(2, max(0, attach - 1) // 3)]
+    up = [-0.5, 0.0, 0.5][min(2, max(0, attach - 1) // 3)]
     for k, t in enumerate(lines):
         t = _clean_mtext(t)
         if t:
             down = k * 1.66 * height
-            yield t, x + down * math.sin(ang), y - down * math.cos(ang)
+            yield (t, x + down * math.sin(ang), y - down * math.cos(ang),
+                   _box_from(x, y, ang, t, height, right, up + above - k * 1.66))
 
 
 def _bare_levels(node_toks, explicit, bare, whole):
@@ -139,7 +163,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                         ap = att.dxf.insert
                         ax, ay = float(ap.x) * u_s, float(ap.y) * u_s
                         if _ok_xy(ax, ay):
-                            raw_texts.append({"text": val, "x": ax, "y": ay, "ang": 0.0, "lyr": lyr, "tag": att.dxf.tag})
+                            raw_texts.append({"text": val, "x": ax, "y": ay, "ang": 0.0, "lyr": lyr, "tag": att.dxf.tag,
+                                              "box": _single_line_box(att, val, u_s)})
         elif et == "CIRCLE":
             p = e.dxf.center
             cx, cy = float(p.x) * u_s, float(p.y) * u_s
@@ -173,14 +198,15 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                 tx, ty = float(p.x) * u_s, float(p.y) * u_s
                 if _ok_xy(tx, ty):
                     raw_texts.append({"text": txt, "x": tx, "y": ty, "ang": math.radians(float(e.dxf.rotation or 0.0)), "lyr": lyr,
-                                      "h": float(e.dxf.height or 0.0) * u_s})
+                                      "h": float(e.dxf.height or 0.0) * u_s, "box": _single_line_box(e, txt, u_s)})
         elif et == "MTEXT":
             p = e.dxf.insert
             tx, ty = float(p.x) * u_s, float(p.y) * u_s
             ang, h = math.radians(float(getattr(e.dxf, "rotation", 0.0) or 0.0)), float(e.dxf.char_height or 0.0) * u_s
             if _ok_xy(tx, ty):
-                for txt, lx, ly in _text_lines(e.plain_text() if hasattr(e, "plain_text") else e.text, tx, ty, ang, h):
-                    raw_texts.append({"text": txt, "x": lx, "y": ly, "ang": ang, "lyr": lyr, "h": h})
+                for txt, lx, ly, box in _text_lines(e.plain_text() if hasattr(e, "plain_text") else e.text, tx, ty, ang, h,
+                                                    int(e.dxf.attachment_point or 1)):
+                    raw_texts.append({"text": txt, "x": lx, "y": ly, "ang": ang, "lyr": lyr, "h": h, "box": box})
 
     # 2. Auto-detect Domain (Sewer vs Water) & Parse Text Tokens
     mh_hits = sum(1 for t in raw_texts if re.match(r"^MH[-_]?\d+$", t["text"], re.I))
@@ -202,9 +228,9 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         txt = tk["text"]
         x, y, ang = tk["x"], tk["y"], tk["ang"]
         if re.match(r"^(?:MH|M|IC|SMH|DMH)[-_]\d+$", txt, re.I):
-            node_id_toks.append({"val": txt, "x": x, "y": y})
+            node_id_toks.append({"val": txt, "x": x, "y": y, "box": tk["box"]})
         elif re.match(r"^J[-_]\d+$", txt, re.I):
-            node_id_toks.append({"val": txt, "x": x, "y": y})
+            node_id_toks.append({"val": txt, "x": x, "y": y, "box": tk["box"]})
         elif re.match(r"^(?:GL|E|RL)[-:=_\s]*(\d{1,4}\.\d+)\s*m?$", txt, re.I):
             v = float(re.search(r"(\d{1,4}\.\d+)", txt).group(1))
             gl_explicit.append({"val": v, "x": x, "y": y})
@@ -337,7 +363,6 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     nodes = act_nodes
 
     # 6. Sparse Optimal 1-to-1 Node & Pipe Attribute Matching
-    nd_tree2 = cKDTree(np.array([(n["x"], n["y"]) for n in nodes]))
     used_meter_as_gl = set()
     mh_to_gl = {}
 
@@ -361,14 +386,13 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             mh_to_gl[mi] = meter_toks[ti]["val"]
             used_meter_as_gl.add(ti)
 
-    spare_nodes = dict(enumerate(node_id_toks))
+    spare_nodes, doubts = dict(enumerate(node_id_toks)), []
     if node_id_toks:
-        nm_edges = []
-        for mi, m in enumerate(node_id_toks):
-            for ni in nd_tree2.query_ball_point([m["x"], m["y"]], 18.0):
-                if nodes[ni]["type"] not in ("outfall", "tank"):
-                    nm_edges.append((ni, mi, math.hypot(nodes[ni]["x"] - m["x"], nodes[ni]["y"] - m["y"])))
-        for ni, mi, _ in sparse_bipartite_match(len(nodes), len(node_id_toks), nm_edges):
+        nodes_xy, labels = [(n["x"], n["y"]) for n in nodes], [(t["val"], t["box"]) for t in node_id_toks]
+        nm_edges = [(ni, mi) for ni, mi in labels_in_reach(nodes_xy, [b for _, b in labels], 18.0)
+                    if nodes[ni]["type"] not in ("outfall", "tank")]
+        named, doubts = match_junction_labels(nodes_xy, labels, nm_edges, [(e["u"], e["v"], e["pts"]) for e in edges])
+        for ni, mi in named:
             spare_nodes.pop(mi, None)
             nodes[ni]["label"] = node_id_toks[mi]["val"]
             nodes[ni]["label_source"] = "text"
@@ -481,6 +505,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         left_out += [("tank", t["val"], t["x"], t["y"]) for t in unused_tanks(
             [t for t in src_toks if re.search(r"(?:OHT|ESR|ELSR|OHSR|GSR|CWR|\bT)[-_ ]?\d", t["val"], re.I)], tanks, 40.0)]
     lost_lines = loose_lines(loose, [e["pts"] for e in edges], 0.5, 5.0, 100.0)
+    doubts = [(node_id_toks[l]["val"], node_id_toks[l2]["val"] if l2 is not None else "", nodes[at]["x"], nodes[at]["y"])
+              for l, at, l2, at2 in doubts if l2 is not None or not nodes[at2]["label"]]
 
     for i, n in enumerate(nodes):
         n.pop("r", None)
@@ -512,7 +538,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     }
     s = scale_m_per_unit
     attach_review(metrics, nodes, lambda x, y: (x * s, y * s), s, left_out, lost_lines, merge_places(joins, 1.0),
-                  [e["label"] for e in edges])
+                  [e["label"] for e in edges], doubts=doubts)
 
     return build_canonical_network(
         source_file=os.path.basename(dxf_path),
