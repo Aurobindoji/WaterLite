@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.5') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.5 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.5 README verified`);
+  assert(readmeTxt33.includes('3.9.6') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.6 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.6 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.5', 'Updater CURRENT_VERSION matches v3.9.5');
-  assert.strictEqual(Updater42.compareVersions('v3.9.5', '3.9.0'), 1, 'v3.9.5 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.6', 'Updater CURRENT_VERSION matches v3.9.6');
+  assert.strictEqual(Updater42.compareVersions('v3.9.6', '3.9.0'), 1, 'v3.9.6 > 3.9.0');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -3518,7 +3518,10 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert.strictEqual(rows, nodes.length * 2 + links.length * 2);
     // Where there is room no label lies on another one
     const wide = DxfWriter.exportPlanDXF({ nodes: nodes.map((n) => ({ ...n, x: n.x * 6, y: n.y * 6 })), links }, null, { isSewer: false });
-    const at = wide.split('\nTEXT\n8\nWL_LABELS\n').slice(1).map((e) => { const l = e.split('\n'), g = (c) => Number(l[l.findIndex((x, i) => i % 2 === 0 && x === String(c)) + 1]); return { x: g(11), y: g(21), h: g(40), w: 0.8 * g(40) * l[l.findIndex((x, i) => i % 2 === 0 && x === '1') + 1].length, rot: g(50) || 0 }; }).filter((b) => Math.abs(b.rot) < 0.01);
+    const at = wide.split('\nTEXT\n8\nWL_LABELS\n').slice(1).map((e) => {
+      const l = e.split('\n'), code = (c) => l.findIndex((x, i) => i % 2 === 0 && x === String(c)), g = (c) => (code(c) < 0 ? 0 : Number(l[code(c) + 1]));
+      return { x: g(11), y: g(21), h: g(40), w: 0.8 * g(40) * l[code(1) + 1].length, rot: g(50) }; // a level text carries no angle
+    }).filter((b) => Math.abs(b.rot) < 0.01);
     at.sort((a, b) => a.x - b.x);
     let over = 0;
     for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length && at[b].x - at[a].x < 40; b++) if (Math.abs(at[a].x - at[b].x) < (at[a].w + at[b].w) / 2 - 1e-6 && Math.abs(at[a].y - at[b].y) < (at[a].h + at[b].h) / 2 - 1e-6) over++;
@@ -3526,7 +3529,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log(`  [PASS] Test 73: Crowded plan of ${nodes.length} nodes with all labels, none on another where there is room`);
   }
 
-  console.log('\nAll 73 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  console.log('\nAll 73 WaterLite v3.9.6 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
