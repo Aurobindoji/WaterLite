@@ -81,7 +81,7 @@
         const f = inp.getAttribute('data-nf');
         const nd = net.nodes.find((x) => x.id === id);
         const v = nd ? root.WL.UI.readNumber(inp, nd[f]) : null;
-        if (v !== null) { nd[f] = v; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshDesignState(); }
+        if (v !== null) { nd[f] = v; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshResultState(); }
       }));
       body.querySelectorAll('tr[data-nid]').forEach((tr) => tr.addEventListener('click', (e) => {
         if (e.target.tagName === 'INPUT') return;
@@ -129,7 +129,7 @@
       const f = inp.getAttribute('data-lf');
       const lk = net.links.find((x) => x.id === id);
       const v = lk ? root.WL.UI.readNumber(inp, lk[f], { min: f === 'diameter' ? 10 : 0.1 }) : null;
-      if (v !== null) { lk[f] = v; lk.fixed = true; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshDesignState(); }
+      if (v !== null) { lk[f] = v; lk.fixed = true; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshResultState(); }
     }));
     body.querySelectorAll('tr[data-lid]').forEach((tr) => tr.addEventListener('click', (e) => {
       if (e.target.tagName === 'INPUT') return;

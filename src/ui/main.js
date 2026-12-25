@@ -181,9 +181,10 @@
     const st = S();
     const list = st.module === 'sewer' ? SEWER_TABS : WATER_TABS;
     if (!list.some((x) => x.id === st.activeTab)) st.activeTab = 'project';
+    const stale = root.WL.State.staleResults(); // { design, simulation }: a tick only for results of the network as it is
     bar.innerHTML = list.map((tb) => {
       const lbl = root.WL.I18n.t(tb.key, st.lang);
-      const ok = st.stepDone[tb.id] && !(tb.id === 'design' && root.WL.State.designIsStale()) ? ' <span class="dot-ok">✓</span>' : '';
+      const ok = st.stepDone[tb.id] && !stale[tb.id] ?' <span class="dot-ok">✓</span>' : '';
       return `<button class="step-tab${st.activeTab === tb.id ? ' active' : ''}" data-tab="${tb.id}">${lbl}${ok}</button>`;
     }).join('');
     bar.querySelectorAll('[data-tab]').forEach((btn) => btn.addEventListener('click', () => {
@@ -208,11 +209,11 @@
     else if (t === 'outputs') T58.renderTabOutputs(host, ctxApi);
   }
 
-  /** After a change of the network: the design tick and the tabs that show design figures must not go on saying "pass". */
-  function refreshDesignState() {
-    if (!S().design) return;
+  /** After a change of the network: the ticks and the tabs that show design or simulation figures must not go on as if they still held. */
+  function refreshResultState() {
+    if (!S().design && !S().sim.lastRun) return;
     renderStepTabs();
-    if (S().activeTab === 'design' || S().activeTab === 'outputs') renderActiveTab();
+    if (['design', 'simulation', 'outputs'].includes(S().activeTab)) renderActiveTab();
   }
 
   function setViewMode(mode) {
@@ -300,13 +301,9 @@
   function resetProjectAnalysisState(st) {
     solveSeq++; // Invalidate any in-flight async Web Worker solve from previous project!
     root.WL.State.resetAnalysisState();
-    st.sim.extraLoads = [];
-    st.sim.fireNodes = [];
+    root.WL.State.clearProjectWork();
     st.population.lastForecast = null;
     st.population.loadStage = ''; // the loads of the new network are its own
-    st.intze.designedTanks = {};
-    st.outputsLog = [];
-    st.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
     st.display.showContours = false;
     const chkCt = document.getElementById('chkContours');
     if (chkCt) chkCt.checked = false;
@@ -539,7 +536,7 @@
   const ctxApi = {
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
     quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
-    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, sewerCost, rerunDesignFromEdits, refreshDesignState,
+    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, sewerCost, rerunDesignFromEdits, refreshResultState,
     performUndo, performRedo,
     openDrawer: (t) => root.WL.Drawer.open(t)
   };
@@ -910,7 +907,7 @@
         quickSolve();
       }
       if (S().activeTab === 'network' || S().activeTab === 'zoning') renderActiveTab();
-      if (!NON_HYDRAULIC_REASONS.has(reason)) refreshDesignState();
+      if (!NON_HYDRAULIC_REASONS.has(reason)) refreshResultState();
     });
     root.WL.State.bus.on('selection:changed', () => { if (S().activeTab === 'network') renderActiveTab(); });
     root.WL.State.bus.on('ui:refreshTab', () => renderActiveTab());

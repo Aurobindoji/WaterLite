@@ -3470,7 +3470,41 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 71: Emptied fields keep the old value, unknown areas do not shrink the population');
   }
 
-  console.log('\nAll 71 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 72: an opened project brings nothing along from the one before, and an old simulation is known to be old
+  {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), mem = new Map(), st = State.store;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => mem.get(k) ?? null, removeItem: (k) => mem.delete(k), setItem: (k, v) => mem.set(k, v) } });
+    const keep = [st.network, st.module, st.zoning, st.projectName, st.design], simKeep = JSON.stringify(st.sim), fill = st.waterCriteria.ohtFillHours;
+    try {
+      st.module = 'water'; st.zoning = null; st.design = null; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity'));
+      State.saveCurrentProject('T72');
+      // Work done in another project
+      st.intze.designedTanks = { OHT1: { of: 'another project' } }; st.sim.extraLoads = [{ nodeId: 'J1', lps: 5 }]; st.sim.fireNodes = [{ nodeId: 'J1', lps: 15 }]; st.outputsLog = [{ id: 'x' }];
+      Object.keys(st.stepDone).forEach((k) => { st.stepDone[k] = true; });
+      State.loadSavedProject('T72');
+      assert.deepStrictEqual([st.intze.designedTanks, st.sim.extraLoads, st.sim.fireNodes, st.outputsLog], [{}, [], [], []]);
+      assert.deepStrictEqual(st.stepDone, { project: true, network: true, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false });
+
+      const run = () => State.setSimulation(WaterSim.runSimulation(st.network, { mode: 'eps', epsHours: 24, pattern: st.sim.pattern }));
+      assert(!State.simulationIsStale(), 'nothing run yet'); run(); assert(!State.simulationIsStale());
+      const node = st.network.nodes.find((n) => n.type === 'junction'), link = st.network.links[0], was = JSON.stringify(st.network), set = JSON.stringify(st.sim.pattern);
+      node.x += 9; node.label = 'moved'; assert(!State.simulationIsStale(), 'places and names change no result');
+      for (const edit of [() => { link.diameter += 50; }, () => { node.demand += 1; }, () => { st.sim.pattern[3] += 0.1; }, () => { st.sim.stage = 'base'; }, () => { st.sim.epsHours = 48; }, () => { st.sim.mode = 'ssa'; }, () => { st.sim.fireNodes.push({ nodeId: node.id, lps: 15 }); }, () => { st.waterCriteria.ohtFillHours = '1-2'; }]) {
+        edit(); assert(State.simulationIsStale() && State.staleResults().design === false, String(edit));
+        const w = JSON.parse(was); link.diameter = w.links[0].diameter; node.demand = w.nodes.find((n) => n.id === node.id).demand;
+        Object.assign(st.sim, { pattern: JSON.parse(set), stage: 'ult', epsHours: 24, mode: 'eps', fireNodes: [] }); st.waterCriteria.ohtFillHours = fill;
+        assert(!State.simulationIsStale(), 'back again');
+      }
+      // A design changes the pipes: the simulation from before it is old, the design is not
+      State.setDesign(WaterDesign.runWaterDesign(st.network, State.defaultWaterCriteria(), null)); link.diameter += 0; assert(State.simulationIsStale() && !State.designIsStale());
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
+      State.resetAnalysisState(); [st.network, st.module, st.zoning, st.projectName, st.design] = keep; Object.assign(st.sim, JSON.parse(simKeep), { lastRun: null }); State.resetPopulation('sample');
+    }
+    console.log('  [PASS] Test 72: Nothing left over from the project before, an old simulation is recognised');
+  }
+
+  console.log('\nAll 72 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

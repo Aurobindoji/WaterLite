@@ -434,7 +434,7 @@
     });
 
     // Selected inspector live updates
-    const wireSel = (id, fn) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { fn(el.value); ctxApi.renderCanvasAndDrawer(); ctxApi.refreshDesignState(); }); };
+    const wireSel = (id, fn) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { fn(el.value); ctxApi.renderCanvasAndDrawer(); ctxApi.refreshResultState(); }); };
     const wireNum = (id, old, fn, lim) => { const el = host.querySelector(id); if (el) wireSel(id, () => { const v = root.WL.UI.readNumber(el, old(), lim); if (v !== null) fn(v); }); };
     if (st.selected && st.selected.kind === 'node') {
       const nd = (net.nodes || []).find((n) => n.id === st.selected.id);

@@ -422,7 +422,7 @@
         lk.type = 'valve'; lk.valveType = 'PRV'; lk.setting = sug.recommendedSettingM;
         root.WL.UI.toast(`Converted ${lk.label} to PRV (${sug.recommendedSettingM}m) — re-running!`);
         ctxApi.quickSolve();
-        ctxApi.refreshDesignState();
+        ctxApi.refreshResultState();
       }
     }));
   }
@@ -465,6 +465,9 @@
         <button id="t6RunSim" class="btn-primary">▶ ${isHi ? 'सिमुलेशन चलाएँ' : 'Run Simulation'}</button>
       </div>
       ${last ? `
+        <div id="t6Stale" class="callout warn hidden">⚠ ${isHi
+          ? 'यह नतीजा पुराना है: सिमुलेशन के बाद नेटवर्क या ऊपर की सेटिंग बदली है। नीचे के अंक बदलाव से पहले के हैं; सिमुलेशन दोबारा चलाएँ।'
+          : 'These results are out of date: the network or the settings above were changed after the run. The figures below are from before the change; run the simulation again.'}</div>
         ${last.mode === 'eps' ? `<div class="card">
           <div class="field-row">
             <button id="t6PlayBtn" class="btn-sm">${sim.playing ? '⏸ Pause' : '▶ Play'}</button>
@@ -483,13 +486,25 @@
           <div class="tbl-wrap"><table class="wl-tbl"><tbody>${weakRows}</tbody></table></div>
         </div>` : ''}`;
 
+    // Hours of an old run belong to another network: they are not to be painted on this one. Without drawing the tab again,
+    // so that typing the 24 hours of the pattern goes on undisturbed.
+    const syncStale = () => {
+      if (!last) return;
+      const stale = root.WL.State.simulationIsStale(), play = host.querySelector('#t6PlayBtn');
+      host.querySelector('#t6Stale').classList.toggle('hidden', !stale);
+      [play, host.querySelector('#t6Slider')].forEach((el) => { if (el) el.disabled = stale; });
+      if (stale && sim.playing) { stopSimPlayback(); if (play) play.textContent = '▶ Play'; }
+      ctxApi.renderStepTabs();
+    };
+    syncStale();
+
     host.querySelector('#t6Mode').addEventListener('change', (e) => { sim.mode = e.target.value; renderTabSimulation(host, ctxApi); });
-    host.querySelector('#t6Stage').addEventListener('change', (e) => { sim.stage = e.target.value; });
-    const hrs = host.querySelector('#t6Hrs'); if (hrs) hrs.addEventListener('change', (e) => { sim.epsHours = Number(e.target.value); });
-    const sl = host.querySelector('#t6SsaLoad'); if (sl) sl.addEventListener('change', (e) => { sim.ssaLoad = e.target.value; });
+    host.querySelector('#t6Stage').addEventListener('change', (e) => { sim.stage = e.target.value; syncStale(); });
+    const hrs = host.querySelector('#t6Hrs'); if (hrs) hrs.addEventListener('change', (e) => { sim.epsHours = Number(e.target.value); syncStale(); });
+    const sl = host.querySelector('#t6SsaLoad'); if (sl) sl.addEventListener('change', (e) => { sim.ssaLoad = e.target.value; syncStale(); });
     host.querySelectorAll('[data-pat]').forEach((el) => el.addEventListener('change', () => {
       const h = Number(el.getAttribute('data-pat')), v = root.WL.UI.readNumber(el, sim.pattern[h], { min: 0, max: 24 });
-      if (v !== null) sim.pattern[h] = v;
+      if (v !== null) { sim.pattern[h] = v; syncStale(); }
     }));
     const rp = host.querySelector('#t6ResetPat'); if (rp) rp.addEventListener('click', () => { sim.pattern = root.WL.State.defaultDrawOffPattern(); renderTabSimulation(host, ctxApi); });
     host.querySelector('#t6PickExtra').addEventListener('click', () => { st.tool = 'pickExtraLoad'; root.WL.UI.toast('Click any junction on the map to add +5 L/s load'); });
@@ -527,7 +542,7 @@
           root.WL.UI.toast(`⚠ ${isHi ? 'सिमुलेशन नहीं चला' : 'Simulation did not run'}: ${res.error || ''}`, 7000);
           return;
         }
-        sim.lastRun = res;
+        root.WL.State.setSimulation(res);
         sim.currentHour = 0;
         st.results = res.steps[0].res;
         st.stepDone.simulation = true;

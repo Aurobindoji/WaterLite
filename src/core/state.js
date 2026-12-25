@@ -416,6 +416,15 @@
     bus.emit('analysis:reset', opts);
   }
 
+  /** Work that belongs to one project but is not kept in its file: it must not turn up in the next project. */
+  function clearProjectWork() {
+    store.sim.extraLoads = [];
+    store.sim.fireNodes = [];
+    store.intze.designedTanks = {};
+    store.outputsLog = [];
+    store.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
+  }
+
   function undo() {
     if (!store.history.length) return false;
     syncParallelUndoStacks();
@@ -545,10 +554,28 @@
     if (store.design) store.design.stamp = designStamp();
   }
 
-  /** True when the network (or the chosen sewer zoning option) was changed after the design was made. */
-  function designIsStale() {
-    return Boolean(store.design) && store.design.stamp !== designStamp();
+  // A simulation depends on the network and on what is set in its own tab
+  function simulationStamp(networkStamp) {
+    const s = store.sim;
+    return fingerprint([networkStamp, s.mode, s.mode === 'ssa' ? [s.ssaLoad, s.ssaFactor] : s.epsHours, s.stage, s.pattern, s.extraLoads, s.fireNodes,
+      store.waterCriteria.ohtFillHours, store.population.loadStage || '']);
   }
+
+  /** Keep a simulation together with the network and the settings it was run for. */
+  function setSimulation(run) {
+    store.sim.lastRun = run || null;
+    if (run) run.stamp = simulationStamp(designStamp());
+  }
+
+  /** Which results no longer belong to what is on the screen: the network, the sewer zoning option or the simulation settings changed. */
+  function staleResults() {
+    const run = store.sim.lastRun;
+    if (!store.design && !run) return { design: false, simulation: false };
+    const now = designStamp();
+    return { design: Boolean(store.design) && store.design.stamp !== now, simulation: Boolean(run) && run.stamp !== simulationStamp(now) };
+  }
+  const designIsStale = () => staleResults().design;
+  const simulationIsStale = () => staleResults().simulation;
 
   /** The design for the cost estimate, marked when it no longer belongs to the network. */
   function designForCost() {
@@ -614,12 +641,14 @@
     Object.assign(store.waterCriteria, defaultWaterCriteria(), rec.waterCriteria ? copy(rec.waterCriteria) : {});
     Object.assign(store.sewerCriteria, defaultSewerCriteria(), rec.sewerCriteria ? copy(rec.sewerCriteria) : {});
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
+    clearProjectWork();
     if (rec.zoning) {
       store.zoning = copy(rec.zoning);
       store.sewerSelectedOpt = rec.sewerSelectedOpt || null;
     }
     store.design = rec.design ? copy(rec.design) : null; // with its own stamp: a design saved out of date stays out of date
-    store.stepDone.design = Boolean(store.design);
+    // The ticks of this project, not those of the one that was open before
+    Object.assign(store.stepDone, { network: store.network.nodes.length > 0, population: Boolean(store.population.loadStage), zoning: Boolean(store.zoning), design: Boolean(store.design) });
     bus.emit('project:loaded', rec);
     return true;
   }
@@ -693,8 +722,12 @@
     dropSamplePopulation,
     markWorkClean,
     hasUnsavedWork,
+    clearProjectWork,
     setDesign,
+    setSimulation,
+    staleResults,
     designIsStale,
+    simulationIsStale,
     designForCost,
     defaultWaterCriteria,
     defaultSewerCriteria,
