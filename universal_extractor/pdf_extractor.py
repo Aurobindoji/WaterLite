@@ -46,6 +46,7 @@ from .planar_graph import (
     detect_no_circle_anchors,
     extract_unified_stroked_graph,
 )
+from .review import attach_review, loose_lines, merge_places, unused_tanks
 from .schema import build_canonical_network
 
 
@@ -137,10 +138,10 @@ def _join_cut_off_parts(pipes, jn_circles, src_tree, reach):
     Water networks: a part with no tank or reservoir whose junction circle lies within `reach` (pt) of a pipe of
     another part was drawn slightly off that pipe. Join it there, nearest gap first. Parts with their own source
     are never joined, nor are large parts: on a sheet with several zones those are zones of their own whose tank
-    was not found, and must be reported instead of fed from a neighbour. Returns (pipes, number of joins).
+    was not found, and must be reported instead of fed from a neighbour. Returns (pipes, joins as (x, y, gap)).
     """
     if src_tree is None:
-        return pipes, 0
+        return pipes, []
     parent = {}
 
     def find(a):
@@ -162,7 +163,7 @@ def _join_cut_off_parts(pipes, jn_circles, src_tree, reach):
     fed = {find(key(p, end)) for p in pipes for end in (0, 1)
            if not (p["hit1"] if end else p["hit0"])[0] and src_tree.query(p["pts"][-1 if end else 0])[0] <= 22.0}
     if not fed:
-        return pipes, 0
+        return pipes, []
 
     # Every (gap, circle, pipe) with a circle of an unfed part near a pipe of another part
     size = Counter(find(key(p, 0)) for p in pipes)
@@ -171,7 +172,7 @@ def _join_cut_off_parts(pipes, jn_circles, src_tree, reach):
     step = max(2.0, reach)
     tree, owner = build_polyline_sample_tree(pipes, step=step, pts_key="pts")
     if tree is None or not circles:
-        return pipes, 0
+        return pipes, []
     gaps = []
     for ci in circles:
         c = (jn_circles[ci]["x"], jn_circles[ci]["y"])
@@ -183,8 +184,8 @@ def _join_cut_off_parts(pipes, jn_circles, src_tree, reach):
 
     parts = {}  # pipe index -> the pieces it has been cut into
     links = []
-    joins = 0
-    for _, ci, pi in sorted(gaps):
+    joins = []
+    for gap, ci, pi in sorted(gaps):
         root, other = find(ci), find(key(pipes[pi], 0))
         if root in fed or root == other or size[root] > small:
             continue
@@ -206,15 +207,16 @@ def _join_cut_off_parts(pipes, jn_circles, src_tree, reach):
                                  {**p, "pts": b_pts, "len": poly_len(b_pts), "hit0": here}]
         parent[root] = other
         size[other] += size[root]
-        joins += 1
+        joins.append((*c, gap))
     return [q for pi, p in enumerate(pipes) for q in parts.get(pi, [p])] + links, joins
 
 
-def _extend_open_chains(open_chains, floating, src_tree=None, feeder_gap=0.0):
+def _extend_open_chains(open_chains, floating, src_tree=None, feeder_gap=0.0, joins=None):
     """
     Carry a pipe that stops in the open on through loose same-colour pieces: the next piece must start within 1.5 pt,
     or within 6.5 pt straight ahead. A long feeder is often drawn shortened, with break marks: a wider gap (feeder_gap)
-    is crossed only when both ends lie on one straight line and the far end is at a tank label. Changes open_chains in place and returns the number of pieces used.
+    is crossed only when both ends lie on one straight line and the far end is at a tank label. Changes open_chains in
+    place, adds the gaps crossed to `joins` as (x, y, gap), and returns (number of pieces used, pieces left over).
     """
     left = list(floating)
     used = 0
@@ -245,6 +247,9 @@ def _extend_open_chains(open_chains, floating, src_tree=None, feeder_gap=0.0):
             if best is None:
                 break
             q = left.pop(best[1])
+            if joins is not None and best[0] > 1.5:
+                start = q[-1] if best[2] else q[0]
+                joins.append(((end[0] + start[0]) * 0.5, (end[1] + start[1]) * 0.5, best[0]))
             pts.extend(reversed(q) if best[2] else q)
             used += 1
             grown = True
@@ -252,13 +257,14 @@ def _extend_open_chains(open_chains, floating, src_tree=None, feeder_gap=0.0):
             c["pts"] = pts if c["open_end"] == 1 else list(reversed(pts))
             c["len"] = poly_len(pts)
             c["open_pt"] = pts[-1]
-    return used
+    return used, left
 
 
-def _merge_unlabelled_stubs(nodes, edges, max_len):
+def _merge_unlabelled_stubs(nodes, edges, max_len, joins):
     """
     A branch leaving a pipe just beside a junction circle belongs to that junction. Where the short stub between
-    them has a junction label at only one end, make it one node at the circle. Returns the number merged.
+    them has a junction label at only one end, make it one node at the circle. Adds each place to `joins` as
+    (x, y, length) and returns the number merged.
     """
     done = 0
     while True:
@@ -273,6 +279,7 @@ def _merge_unlabelled_stubs(nodes, edges, max_len):
         if hit is None:
             return done
         keep, drop = (hit["u"], hit["v"]) if nodes[hit["u"]].get("_circle") else (hit["v"], hit["u"])
+        joins.append((*nodes[keep]["_pdf_xy"], hit["len_pt"]))
         for k in ("label", "label_source", "gl", "gl_source"):
             if nodes[keep].get(k) is None and nodes[drop].get(k) is not None:
                 nodes[keep][k] = nodes[drop][k]
@@ -950,6 +957,7 @@ def extract_pdf_network(
     }
 
     candidate_pipes = []
+    notes = {"lines": [], "joins": []}  # pipe-like lines left unused, gaps closed: page points, for the review list
 
     # --- 4D. Encoding D: Consecutive Paired 3-Line 'f' Triangles (Microsoft Print to PDF!) ---
     # Check if this drawing primarily encodes conduits as paired 3-line filled triangles (e.g. Lahartara Sewer PDF!)
@@ -1146,7 +1154,9 @@ def extract_pdf_network(
                     elif not n0 and not n1 and L >= 1.0 and len(adj[path[0]]) == 1 and len(adj[path[-1]]) == 1:
                         floating.append(pts)
 
-            metrics["gapsBridged"] += _extend_open_chains(open_chains, floating, src_tree, main_font_sz * 8.0)
+            col_start = len(candidate_pipes)
+            pieces, loose = _extend_open_chains(open_chains, floating, src_tree, main_font_sz * 8.0, notes["joins"])
+            metrics["gapsBridged"] += pieces
 
             # Bridge collinear valve/crossing gaps (same color, <=6.5pt) & attach Tanks/Multi-way Junctions
             used_oc = set()
@@ -1189,6 +1199,9 @@ def extract_pdf_network(
                         "has_arrow": False, "arrow_dir": None, "enc": "quad_bridged",
                     })
                     metrics["gapsBridged"] += 1
+                    if best_d > 1.5:
+                        pb = b["open_pt"]
+                        notes["joins"].append(((pa[0] + pb[0]) * 0.5, (pa[1] + pb[1]) * 0.5, best_d))
                     b_pipes_added += 1
                     used_oc.add(i)
                     used_oc.add(best_j)
@@ -1207,6 +1220,9 @@ def extract_pdf_network(
                     })
                     b_pipes_added += 1
                     used_oc.add(i)
+            if len(candidate_pipes) - col_start >= 3:
+                notes["lines"].extend(loose)
+                notes["lines"].extend(c["pts"] for i, c in enumerate(open_chains) if i not in used_oc)
         if b_pipes_added > 0:
             metrics["encodingUsed"].append("B_quad_ribbons")
 
@@ -1230,6 +1246,7 @@ def extract_pdf_network(
             main_font_sz=main_font_sz,
             near_seam_fn=near_seam,
             road_pair_idxs=road_pair_idxs,
+            notes=notes,
         )
         candidate_pipes.extend(cand_a)
         if a_cnt > 0:
@@ -1308,7 +1325,9 @@ def extract_pdf_network(
         final_pipes.append(p)
 
     if domain != "sewer":
-        final_pipes, metrics["cutOffPartsJoined"] = _join_cut_off_parts(final_pipes, jn_circles, src_tree, main_font_sz * 0.75)
+        final_pipes, parts_joined = _join_cut_off_parts(final_pipes, jn_circles, src_tree, main_font_sz * 0.75)
+        metrics["cutOffPartsJoined"] = len(parts_joined)
+        notes["joins"].extend(parts_joined)
 
     # =========================================================================
     # STAGE 5: BUILD GRAPH, ORIENT ALONG FLOW ARROWS & DROP DEGREE-0 ORPHANS
@@ -1418,7 +1437,9 @@ def extract_pdf_network(
         for mi, m in enumerate(node_id_toks):
             for ni in nd_tree.query_ball_point([m["x"], m["y"]], r_mh):
                 nm_edges.append((ni, mi, math.hypot(nodes[ni]["_pdf_xy"][0] - m["x"], nodes[ni]["_pdf_xy"][1] - m["y"])))
+        spare_nodes.update(enumerate(node_id_toks))
         for ni, mi, _ in sparse_bipartite_match(len(nodes), len(node_id_toks), nm_edges):
+            spare_nodes.pop(mi, None)
             nodes[ni]["label"] = node_id_toks[mi]["val"]
             nodes[ni]["label_source"] = "text"
             gi = mh_to_gl_idx.get(mi)
@@ -1463,7 +1484,7 @@ def extract_pdf_network(
                 nodes[ni]["gl_source"] = "text"
 
         if domain != "sewer":
-            metrics["stubsMerged"] = _merge_unlabelled_stubs(nodes, edges, main_font_sz * 0.9)
+            metrics["stubsMerged"] = _merge_unlabelled_stubs(nodes, edges, main_font_sz * 0.9, notes["joins"])
 
         # Match remaining GLs to Tank nodes & any GL-only / unlabeled nodes right beside an unused GL token
         if gl_tree is not None:
@@ -1540,6 +1561,7 @@ def extract_pdf_network(
                 a_to_mat[ai] = dia_toks[di]["mat"]
 
     a_to_sec = {}
+    used_sec = set()
     if sec_tree is not None and anchors:
         r_s = max(3.5, main_font_sz * 7.5) if not anchor_on_len else max(3.5, main_font_sz * 3.8)
         as_edges = []
@@ -1553,6 +1575,7 @@ def extract_pdf_network(
                 as_edges.append((ai, si, dd + c_pen + abs(math.sin(st["ang"] - at["ang"])) * 2.5))
         for ai, si, _ in sparse_bipartite_match(len(anchors), len(sec_toks), as_edges):
             a_to_sec[ai] = sec_toks[si]["val"]
+            used_sec.add(si)
 
     p_bundles = []
     for ai, at in enumerate(anchors):
@@ -1668,6 +1691,23 @@ def extract_pdf_network(
         del e["_pdf_pts"]
         del e["_pdf_mid"]
         e.pop("_label_xy", None)
+
+    # What the engineer has to look at: labels and lines that were left out, and the joins made on the way
+    left_out = [("junction", t["val"], t["x"], t["y"]) for t in spare_nodes.values()]
+    left_out += [("pipe", b["label"], b["x"], b["y"]) for b in spare_pipes.values() if b["label"]]
+    if anchor_on_len:
+        left_out += [("pipe", t["val"], t["x"], t["y"]) for i, t in enumerate(sec_toks) if i not in used_sec]
+        if len(pipe_id_toks) < 0.5 * len(len_toks):  # lengths are the only pipe labels of this drawing
+            left_out += [("pipe", f"L-{b['len']:g}", b["x"], b["y"]) for b in spare_pipes.values() if not b["label"]]
+    if domain != "sewer":
+        tanks = [(n["pdf_x"], n["pdf_y"]) for n in nodes if n["type"] == "tank"]
+        left_out += [("tank", t["val"], t["x"], t["y"]) for t in unused_tanks(
+            [t for t in src_toks if re.match(r"(?:T|OHT|ESR|ELSR|OHSR|GSR|CWR)[-_ ]?\d", t["val"], re.I)], tanks, main_font_sz * 12.0)]
+    lines = loose_lines(notes["lines"], [e["pdf_pts"] for e in edges], center_tol, max(jn_r * 6.0, main_font_sz * 1.5), main_font_sz * 12.0)
+    attach_review(metrics, nodes, lambda x, y: (x * scale_m_per_pt, (pdf_h - y) * scale_m_per_pt), scale_m_per_pt,
+                  left_out, lines, merge_places(notes["joins"], jn_r * 3.0), [e["label"] for e in edges],
+                  main_font_sz * 20.0 * scale_m_per_pt)
+    metrics["scaleSamples"] = len(ratios)
 
     components = compute_components(nodes, edges)
     abstract_total = _extract_pipe_abstract_total(raw_spans)

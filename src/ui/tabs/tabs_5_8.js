@@ -449,6 +449,7 @@
     const cl = host.querySelector('#t6ClearLoads'); if (cl) cl.addEventListener('click', () => { sim.extraLoads = []; sim.fireNodes = []; renderTabSimulation(host, ctxApi); });
 
     host.querySelector('#t6RunSim').addEventListener('click', () => {
+      stopSimPlayback();
       root.WL.UI.withBusy(isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / EPS) चल रहा है…' : 'Running Hydraulic Simulation (SSA / EPS)…', () => {
         let autoPlacedOhts = 0;
         const hasSrcBeforeSim = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
@@ -474,7 +475,10 @@
           epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
           extraLoads: sim.extraLoads, fireNodes: sim.fireNodes
         });
-        if (!res.ok) { root.WL.UI.toast(res.error || 'Simulation error', 4500); return; }
+        if (!res.ok) {
+          root.WL.UI.toast(`⚠ ${isHi ? 'सिमुलेशन नहीं चला' : 'Simulation did not run'}: ${res.error || ''}`, 7000);
+          return;
+        }
         sim.lastRun = res;
         sim.currentHour = 0;
         st.results = res.steps[0].res;
@@ -484,7 +488,8 @@
         renderTabSimulation(host, ctxApi);
         root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))` + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
           + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे (पीक)` : ` • 🔥 fire at ${res.fireHour}:00 (peak)`) : '')
-          + (res.dryHours ? (isHi ? ` • ⚠ ${res.dryHours} घंटे OHT खाली रही, उन घंटों में आपूर्ति बंद मानी गई` : ` • ⚠ OHT empty for ${res.dryHours} h — supply is cut in those hours`) : ''), res.dryHours ? 7000 : 3200);
+          + (res.dryHours ? (isHi ? ` • ⚠ ${res.dryHours} घंटे OHT खाली रही, उन घंटों में आपूर्ति बंद मानी गई` : ` • ⚠ OHT empty for ${res.dryHours} h — supply is cut in those hours`) : '')
+          + (res.failedHours ? (isHi ? ` • ⚠ ${res.failedHours} घंटों की गणना नहीं हो सकी` : ` • ⚠ ${res.failedHours} hour(s) could not be solved`) : ''), (res.dryHours || res.failedHours) ? 7000 : 3200);
       });
     });
 
@@ -504,7 +509,7 @@
         if (sim.playing) {
           simPlayTimer = setInterval(() => {
             const curSt = S();
-            if (!curSt || !curSt.sim || !curSt.sim.playing || curSt.sim.lastRun !== last || curSt.activeTab !== 'simulate') {
+            if (!curSt || !curSt.sim || !curSt.sim.playing || curSt.sim.lastRun !== last || curSt.activeTab !== 'simulation' || !slider.isConnected) {
               stopSimPlayback();
               return;
             }

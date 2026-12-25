@@ -594,6 +594,7 @@ def extract_unified_stroked_graph(
     main_font_sz,
     near_seam_fn,
     road_pair_idxs=None,
+    notes=None,
 ):
     """
     Unified Planar Graph Builder for Encoding A (Stroked Polylines) & Encoding C (Triangulated Strips):
@@ -609,6 +610,7 @@ def extract_unified_stroked_graph(
       4. Phase 2 Iterative T-Snap & Bend Continuation Growth (strict `0.15pt` contact + confirmed pipe style).
       5. Phase 3 Multi-Circle + T-Intersection + X-Crossing Splitting + Tier-2 Conservative OSNAP
          (ONLY on confirmed pipe endpoints!) + Degree-2 Non-Circle Bend Chaining.
+    `notes`, when given, collects the lines in pipe style left unused and the gaps closed at junction circles.
     Returns `(candidate_pipes, a_cnt, c_cnt)`.
     """
     if not stroked_polylines:
@@ -763,6 +765,21 @@ def extract_unified_stroked_graph(
 
     if not accepted_a:
         return [], 0, 0
+    joins = []
+    if notes is not None:
+        joins = notes["joins"]
+        # A pipe style is one whose lines mostly became pipes: a few pipes can be drawn in the style of the roads
+        drawn, taken = Counter(), Counter()
+        for pi, pl in enumerate(stroked_polylines):
+            style = (pl["color"], pl["width"], pl["layer"])
+            drawn[style] += pl["len"]
+            if pi in accepted_a:
+                taken[style] += pl["len"]
+        notes["lines"].extend(
+            pl["pts"] for pi, pl in enumerate(stroked_polylines)
+            if pi not in accepted_a
+            and 2.0 * taken[(pl["color"], pl["width"], pl["layer"])] >= drawn[(pl["color"], pl["width"], pl["layer"])]
+        )
 
     # Phase 3: Split every confirmed pipe at intermediate junction circles + T-endpoints + Tier-2 OSNAP!
     acc_indices = sorted(accepted_a)
@@ -793,6 +810,7 @@ def extract_unified_stroked_graph(
                 and (src_tree is None or src_tree.query(end_pt)[0] > src_r)
             ):
                 events.append((end_s, (jn_circles[int(ci)]["x"], jn_circles[int(ci)]["y"]), int(ci)))
+                joins.append((*events[-1][1], float(dc)))
             else:
                 events.append((end_s, end_pt, -1))
 
@@ -893,6 +911,7 @@ def extract_unified_stroked_graph(
             if dc <= lone_tol and int(ci) not in used_circles and not near_seam_fn((mx, my)):
                 # Pipes meet just beside a junction circle that nothing else reaches: that circle is their junction
                 vid = int(ci)
+                joins.append((*v_pos[vid], float(dc)))
             else:
                 v_pos.append((mx, my))
                 v_is_circle.append(False)

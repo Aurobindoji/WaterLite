@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 
+import ezdxf
 import pymupdf
 from PIL import Image
 
@@ -853,9 +854,154 @@ def test_case_k_vision_ai_evidence(tmp_dir):
     print("  [PASS] Adv Case K (Vision AI Evidence: Own Name, Neighbour's Values, IL/Length/Grade Mix-ups, Scale, Label Places): OK")
 
 
+def _street_dxf(path, gl="GL {:.3f}", pipes=None, extra=None, mtext=False, lengths=True):
+    """Eight junctions 100 m apart on a straight street; `pipes` replaces the seven LINEs, `extra(msp)` adds to them."""
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 6
+    msp = doc.modelspace()
+
+    def text(x, y, t):
+        msp.add_text(t, height=2, dxfattribs={"layer": "TXT", "insert": (x, y)})
+
+    for i in range(8):
+        msp.add_circle((i * 100, 0), 1.0, dxfattribs={"layer": "NODE"})
+        level = gl.format(78 + i * 0.1)
+        if mtext:
+            msp.add_mtext(f"J-{i + 1}\\P{level}", dxfattribs={"layer": "TXT", "insert": (i * 100 + 2, 9), "char_height": 2})
+        else:
+            text(i * 100 + 2, 4, f"J-{i + 1}")
+            text(i * 100 + 2, 7, level)
+    for i in range(7):
+        text(i * 100 + 50, 2, f"P-{i + 1}")
+        text(i * 100 + 50, -3, "110 mm")
+        if lengths:
+            text(i * 100 + 56, 2, "L=100.00 m")
+    for pts in pipes if pipes is not None else [[(i * 100, 0), (i * 100 + 100, 0)] for i in range(7)]:
+        for a, c in zip(pts, pts[1:]):
+            msp.add_line(a, c, dxfattribs={"layer": "PIPE"})
+    if extra:
+        extra(msp)
+    doc.saveas(path)
+    return extract_network(path)
+
+
+def _grid_pdf(path, lengths=True, gl=lambda i: 78.4 + (i % 5) * 0.1, extra=None):
+    """A 6 x 4 street grid, 60 pt between junctions; the printed lengths make one point 5 m."""
+    doc = pymupdf.open()
+    pg = doc.new_page(width=1000, height=700)
+    at = {(r, c): (80 + c * 60, 300 + r * 60) for r in range(4) for c in range(6)}
+    p = 0
+    for (r, c), (x, y) in at.items():
+        n = r * 6 + c + 1
+        sh = pg.new_shape()
+        _draw_bezier_circle(sh, x, y)
+        sh.commit()
+        pg.insert_text((x + 2, y - 5), f"J-{n}", fontsize=3)
+        pg.insert_text((x + 2, y - 2), f"{gl(n):.3f}", fontsize=3)
+        for q in ((r, c + 1), (r + 1, c)):
+            if q in at:
+                p += 1
+                pg.draw_line((x, y), at[q], color=(0, 0, 1), width=0.7)
+                mx, my = (x + at[q][0]) / 2, (y + at[q][1]) / 2
+                pg.insert_text((mx, my - 2), f"P-{p}", fontsize=3)
+                pg.insert_text((mx, my + 4), "HDPE-110", fontsize=3)
+                if lengths:
+                    pg.insert_text((mx + 7, my - 2), "L-300m", fontsize=3)
+    if extra:
+        extra(pg)
+    doc.save(path)
+    doc.close()
+    return extract_network(path)
+
+
+def test_case_l_import_checks(tmp_dir):
+    """Nothing of a drawing may get lost without a word, and an unproven scale never earns an A."""
+    path = os.path.join(tmp_dir, "case_l")
+    street = [[(i * 100, 0), (i * 100 + 100, 0)] for i in range(7)]
+
+    def names(net):
+        lab = [n["label"] for n in net["nodes"]]
+        return {frozenset((lab[l["u"]], lab[l["v"]])) for l in net["links"]}
+
+    def kinds(net):
+        return set(net["certification"]["anomalyKinds"])
+
+    whole = {frozenset((f"J-{i}", f"J-{i + 1}")) for i in range(1, 8)}
+    drawings = {
+        "plain": {},
+        "levels without GL": {"gl": "{:.3f}"},
+        "name and level in one MTEXT": {"gl": "{:.3f}", "mtext": True},
+        "bend made of two LINEs": {"pipes": [[(0, 0), (50, 10), (100, 0)]] + street[1:]},
+        "one LINE through J-2": {"pipes": [[(0, 0), (200, 0)]] + street[2:]},
+        "a pipe printed twice": {"pipes": street + street[:1]},
+    }
+    for what, how in drawings.items():
+        net = _street_dxf(path + ".dxf", **how)
+        cert = net["certification"]
+        assert names(net) == whole and len(net["links"]) == 7, f"Case L {what}: {names(net)}"
+        assert all(abs(n["gl"] - 78 - 0.1 * (int(n["label"][2:]) - 1)) < 1e-6 for n in net["nodes"]), f"Case L {what}: GL"
+        assert cert["grade"] == "CERTIFIED A+" and not cert["anomalies"], f"Case L {what}: {cert['grade']} {cert['anomalies']}"
+
+    # A tank that is only a text at an open pipe end
+    def tank(msp):
+        msp.add_line((0, 0), (0, 60), dxfattribs={"layer": "PIPE"})
+        msp.add_text("OHT-1", height=2, dxfattribs={"insert": (2, 62)})
+
+    net = _street_dxf(path + ".dxf", extra=tank)
+    assert [n["label"] for n in net["nodes"] if n["type"] == "tank"] == ["OHT-1"], "Case L: tank named by text"
+    assert names(net) == whole | {frozenset(("OHT-1", "J-1"))} and net["certification"]["grade"] == "CERTIFIED A"
+
+    # A second pipe between the same two junctions, and a branch leaving a pipe between junctions
+    net = _street_dxf(path + ".dxf", pipes=street + [[(0, 0), (50, 40), (100, 0)]])
+    assert len(net["links"]) == 8 and names(net) == whole, "Case L: second pipe between J-1 and J-2"
+    net = _street_dxf(path + ".dxf", pipes=street[:6] + [[(600, 0), (650, 0), (700, 0)], [(150, 0), (150, 50), (250, 50), (250, 0)]])
+    assert (len(net["nodes"]), len(net["links"])) == (10, 10), f"Case L branch: {len(net['nodes'])} {len(net['links'])}"
+
+    # Ends 0.3 m apart are joined and listed; 3 m apart they are not, and the grade says so
+    net = _street_dxf(path + ".dxf", pipes=[[(0, 0), (50, 0)], [(50.3, 0), (100, 0)]] + street[1:])
+    cert = net["certification"]
+    assert names(net) == whole and kinds(net) == {"auto_join"} and cert["grade"] == "CERTIFIED A+", f"Case L gap: {cert['anomalyKinds']}"
+    assert abs(cert["anomalies"][0]["value"] - 0.3) < 0.01 and abs(cert["anomalies"][0]["x"] - 50) < 1, cert["anomalies"]
+    net = _street_dxf(path + ".dxf", pipes=street[:3] + [[(300, 0), (350, 0)], [(353, 0), (400, 0)]] + street[4:])
+    cert = net["certification"]
+    assert names(net) == whole - {frozenset(("J-4", "J-5"))}, f"Case L: {names(net)}"
+    assert kinds(net) >= {"unused_line", "unused_pipe_label"} and cert["grade"] == "REVIEW B", f"Case L wide gap: {cert['grade']} {kinds(net)}"
+
+    # No printed length: the scale is unknown in a DXF as in a PDF, and the grade waits for it
+    for net in (_street_dxf(path + ".dxf", lengths=False), _grid_pdf(path + ".pdf", lengths=False)):
+        cert = net["certification"]
+        assert not cert["scaleKnown"] and cert["grade"] == "REVIEW B" and cert["overallScore"] < 92, f"Case L scale: {cert['grade']}"
+        assert cert["whenScaleSet"]["grade"] == "CERTIFIED A+" and "Scale unknown" in cert["gates"][2]["detail"], cert["whenScaleSet"]
+
+    net = _grid_pdf(path + ".pdf")
+    cert = net["certification"]
+    assert cert["grade"] == "CERTIFIED A+" and cert["scaleKnown"] and "whenScaleSet" not in cert, f"Case L grid: {cert['grade']}"
+    assert abs(net["scaleMetersPerUnit"] - 5.0) < 0.01, net["scaleMetersPerUnit"]
+
+    # One mistyped level stands out against its neighbours although it is inside the range of the drawing
+    net = _grid_pdf(path + ".pdf", gl=lambda i: 74.443 if i == 9 else 78.4 + (i % 5) * 0.1)
+    odd = [a for a in net["certification"]["anomalies"] if a["kind"] == "gl_neighbour"]
+    assert [a["label"] for a in odd] == ["J-9"] and odd[0]["value"] == 74.443 and 78.4 <= odd[0]["expected"] <= 78.8, odd
+    assert net["certification"]["grade"] != "CERTIFIED A+", "Case L: a wrong level and still A+"
+    slope = _grid_pdf(path + ".pdf", gl=lambda i: 80 + 3.0 * ((i - 1) % 6))
+    assert "gl_neighbour" not in kinds(slope), f"Case L hillside: {slope['certification']['anomalies'][:3]}"
+
+    # A pipe line and a junction name that lead nowhere
+    def stray(pg):
+        pg.draw_line((80, 510), (140, 510), color=(0, 0, 1), width=0.7)
+        pg.insert_text((112, 516), "J-99", fontsize=3)
+
+    net = _grid_pdf(path + ".pdf", extra=stray)
+    cert = net["certification"]
+    assert len(net["nodes"]) == 24 and kinds(net) == {"unused_line", "unused_junction_label"}, f"Case L stray: {kinds(net)}"
+    line = next(a for a in cert["anomalies"] if a["kind"] == "unused_line")
+    assert abs(line["value"] - 300) < 3 and abs(line["x"] - 110 * 5) < 5 and cert["grade"] == "REVIEW B", line
+    print("  [PASS] Adv Case L (DXF Bends/Through Lines/Tank Text/MTEXT/Twin Pipes, Left-outs, Joins, Unknown Scale, Neighbour GL): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 11-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 12-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -869,8 +1015,9 @@ def run_all():
         test_case_i_multimodel_vision_pack_routing(tmp)
         test_case_j_imperfect_drafting(tmp)
         test_case_k_vision_ai_evidence(tmp)
+        test_case_l_import_checks(tmp)
     print("=" * 96)
-    print("ALL 11/11 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 12/12 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

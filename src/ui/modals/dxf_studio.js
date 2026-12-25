@@ -25,7 +25,9 @@
     calibHover: null,
     similarMode: false,
     similarMatch: null,
-    similarUndoStack: []
+    similarUndoStack: [],
+    scalePick: null,   // two-point scale of the network map: { pts: [{x, y, label}], hover, drawn }
+    focusAt: null      // place of the review list shown on the network map: { x, y }
   };
 
   // DOM References
@@ -565,6 +567,153 @@
     return true;
   }
 
+  // --- Review list: show one place on the network map ---
+  function focusNetMap(x, y) {
+    const ext = dxfState.extracted;
+    if (!ext || !Number.isFinite(x) || !Number.isFinite(y)) return;
+    dxfState.focusAt = { x, y };
+    if (dxfState.compIndex > 0) {
+      dxfState.compIndex = 0;
+      compSelect.value = '0';
+    }
+    updateStep2MapBounds(false);
+    // About eight pipes across, whatever the size of the drawing
+    const lens = ext.links.map((l) => l.geomLength || 0).filter((v) => v > 0).sort((a, b) => a - b);
+    const width = 8 * (lens[lens.length >> 1] || 50);
+    netMap.zoom = Math.min(Math.max(Math.min(netMap.W, netMap.H) / width / netMap.baseScale, 1), 60);
+    const b = netMap.bounds, s = netMap.baseScale * netMap.zoom;
+    netMap.panX = -(x - (b.minX + b.maxX) / 2) * s;
+    netMap.panY = (y - (b.minY + b.maxY) / 2) * s;
+    netMap.draw();
+  }
+
+  // --- Two-point scale on the network map (drawings without printed lengths) ---
+  const scaleBar = document.getElementById('dxfScaleBar');
+  const scaleMsg = document.getElementById('dxfScaleMsg');
+  const scaleInput = document.getElementById('dxfScaleMeters');
+  const scaleApplyBtn = document.getElementById('dxfScaleApplyBtn');
+  const scalePickBtn = document.getElementById('dxfPScaleBtn');
+
+  function updateScaleBar() {
+    const pick = dxfState.scalePick;
+    const isHi = document.documentElement.lang === 'hi';
+    scaleBar.classList.toggle('hidden', !pick);
+    scalePickBtn.classList.toggle('active', Boolean(pick));
+    netMap.canvas.classList.toggle('dxf-calib-cursor', Boolean(pick) || dxfState.similarMode);
+    const ready = Boolean(pick && pick.pts.length === 2);
+    scaleInput.classList.toggle('hidden', !ready);
+    scaleApplyBtn.classList.toggle('hidden', !ready);
+    if (!pick) return;
+    const names = pick.pts.map((p, i) => p.label || (isHi ? `बिंदु ${i + 1}` : `point ${i + 1}`));
+    if (ready) {
+      scaleMsg.textContent = isHi
+        ? `📏 ${names[0]} से ${names[1]} की असली सीधी दूरी (मीटर):`
+        : `📏 Real straight distance from ${names[0]} to ${names[1]} (metres):`;
+    } else if (pick.pts.length === 1) {
+      scaleMsg.textContent = isHi ? `📏 ${names[0]} चुना गया। अब दूसरे बिंदु पर क्लिक करें।` : `📏 ${names[0]} picked. Now click the second point.`;
+    } else {
+      scaleMsg.textContent = isHi
+        ? '📏 पहले बिंदु पर क्लिक करें। बिंदु जितने दूर होंगे, स्केल उतना सही होगा। नक्शा खिसकाने के लिए Shift दबाकर खींचें।'
+        : '📏 Click the first point. The farther apart the two are, the better the scale. Hold Shift and drag to move the map.';
+    }
+  }
+
+  function startScalePick() {
+    if (!dxfState.extracted || !dxfState.extracted.certification) return;
+    if (dxfState.similarMode) exitSimilarMode();
+    dxfState.scalePick = { pts: [], hover: null, drawn: 0 };
+    scaleInput.value = '';
+    updateScaleBar();
+    netMap.draw();
+  }
+
+  function exitScalePick() {
+    if (!dxfState.scalePick) return;
+    dxfState.scalePick = null;
+    updateScaleBar();
+    netMap.draw();
+  }
+
+  /** The junction within 14 px of the mouse, or the bare place. */
+  function scalePointAt(e, map) {
+    const rect = map.canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    let best = null, bestPx = 14;
+    dxfState.extracted.nodes.forEach((n) => {
+      const sp = map.worldToScreen(n.x, n.y);
+      const d = Math.hypot(sp.x - sx, sp.y - sy);
+      if (d < bestPx) { bestPx = d; best = n; }
+    });
+    return best ? { x: best.x, y: best.y, label: best.label } : Object.assign(map.screenToWorld(sx, sy), { label: '' });
+  }
+
+  function handleScalePick(e, map) {
+    const pick = dxfState.scalePick;
+    if (!pick || !dxfState.extracted || e.button !== 0 || e.shiftKey) return false;
+    const p = scalePointAt(e, map);
+    if (pick.pts.length === 2) pick.pts = [];
+    if (pick.pts.length === 1 && Math.hypot(p.x - pick.pts[0].x, p.y - pick.pts[0].y) < 1e-6) return true;
+    pick.pts.push(p);
+    if (pick.pts.length === 2) {
+      pick.drawn = Math.hypot(pick.pts[1].x - pick.pts[0].x, pick.pts[1].y - pick.pts[0].y);
+      scaleInput.value = '';
+      setTimeout(() => scaleInput.focus(), 0);
+    }
+    updateScaleBar();
+    map.draw();
+    return true;
+  }
+
+  function applyScalePick() {
+    const pick = dxfState.scalePick, ext = dxfState.extracted;
+    if (!pick || !ext || pick.pts.length !== 2) return;
+    const isHi = document.documentElement.lang === 'hi';
+    const metres = parseFloat(scaleInput.value);
+    const f = window.WaterLiteUniversal.setScaleFromTwoPoints(ext, pick.drawn, metres);
+    if (!f) {
+      if (window.WL && window.WL.UI) window.WL.UI.toast(isHi ? '⚠ दूरी 0 से बड़ी संख्या में लिखें' : '⚠ Enter a distance greater than 0', 4000);
+      scaleInput.focus();
+      return;
+    }
+    // Undo steps and marks of the map hold the old size
+    dxfState.similarUndoStack = [];
+    dxfState.similarMatch = null;
+    dxfState.focusAt = null;
+    dxfState.scalePick = null;
+    window.WaterLiteDXF.applyFinalizeOptions(ext, ext.finalizeChoices || {});
+    updateSimilarBar();
+    updateScaleBar();
+    showUniversalMeta(ext);
+    renderPreviewStep(true);
+    if (window.WL && window.WL.UI) {
+      const km = (ext.stats.totalLengthM / 1000).toFixed(2);
+      window.WL.UI.toast(isHi ? `📏 स्केल तय हुआ। पाइप की कुल लंबाई अब ${km} km है।` : `📏 Scale set. Total pipe length is now ${km} km.`, 5000);
+    }
+  }
+
+  function drawMapMarks(map) {
+    const ctx = map.ctx;
+    ctx.save();
+    if (dxfState.focusAt) {
+      const p = map.worldToScreen(dxfState.focusAt.x, dxfState.focusAt.y);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, Math.PI * 2); ctx.stroke();
+    }
+    const pick = dxfState.scalePick;
+    if (pick && pick.pts.length > 0) {
+      const ends = pick.pts.concat(pick.pts.length === 1 && pick.hover ? [pick.hover] : []).map((q) => map.worldToScreen(q.x, q.y));
+      ctx.strokeStyle = ctx.fillStyle = '#dc2626';
+      ctx.lineWidth = 2;
+      if (ends.length === 2) {
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(ends[0].x, ends[0].y); ctx.lineTo(ends[1].x, ends[1].y); ctx.stroke();
+      }
+      ends.forEach((q) => { ctx.beginPath(); ctx.arc(q.x, q.y, 5, 0, Math.PI * 2); ctx.fill(); });
+    }
+    ctx.restore();
+  }
+
   const netMap = createInteractiveMap({
     canvasId: 'dxfPreviewCanvas',
     zoomValId: 'dxfPZoomVal',
@@ -573,12 +722,24 @@
     fitId: 'dxfPFit',
     expandId: 'dxfPExpand',
     splitEl: step2Split,
-    onCanvasClick: handleStep2SimilarPick,
-    renderFn: drawStep2NetPreview
+    onCanvasClick: (e, map) => handleScalePick(e, map) || handleStep2SimilarPick(e, map),
+    renderFn: (map) => { drawStep2NetPreview(map); drawMapMarks(map); }
+  });
+
+  scalePickBtn.addEventListener('click', () => (dxfState.scalePick ? exitScalePick() : startScalePick()));
+  scaleApplyBtn.addEventListener('click', applyScalePick);
+  scaleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyScalePick(); } });
+  document.getElementById('dxfScaleCancelBtn').addEventListener('click', exitScalePick);
+  netMap.canvas.addEventListener('mousemove', (e) => {
+    const pick = dxfState.scalePick;
+    if (!pick || pick.pts.length !== 1 || !dxfState.extracted) return;
+    pick.hover = scalePointAt(e, netMap);
+    netMap.draw();
   });
 
   if (similarBtn) {
     similarBtn.addEventListener('click', () => {
+      exitScalePick();
       dxfState.similarMode = !dxfState.similarMode;
       if (!dxfState.similarMode) dxfState.similarMatch = null;
       updateSimilarBar();
@@ -866,6 +1027,7 @@
   function closeModal() {
     exitCalibMode();
     exitSimilarMode();
+    exitScalePick();
     // Release large raw upload/PDF buffers when closing DXF/PDF Studio to reclaim RAM
     dxfState.rawFileBytes = null;
     dxfState.pdfBuffer = null;
@@ -1084,6 +1246,8 @@
     const u4Art = ext._u4Artifacts || null;
     if (openQaBtn) openQaBtn.classList.toggle('hidden', !(u4Art && u4Art.qaHtmlPath));
     if (exportCleanDxfBtn) exportCleanDxfBtn.classList.toggle('hidden', !(u4Art && u4Art.cleanDxfPath));
+    scalePickBtn.classList.toggle('hidden', !ext.certification);
+    updateScaleBar();
 
     updateStep2MapBounds(resetMapZoom);
     renderPreviewTable();
@@ -1423,6 +1587,17 @@
       });
     }
 
+    previewTableBody.querySelectorAll('[data-review]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const a = ext.certification.anomalies[Number(btn.dataset.review)];
+        previewTableBody.querySelectorAll('[data-review].active').forEach((el) => el.classList.remove('active'));
+        btn.classList.add('active');
+        focusNetMap(a.x, a.y);
+      });
+    });
+    const setScaleBtn = previewTableBody.querySelector('#dxfSetScaleBtn');
+    if (setScaleBtn) setScaleBtn.addEventListener('click', startScalePick);
+
     const inlineQaBtn = previewTableBody.querySelector('#dxfInlineQaBtn');
     if (inlineQaBtn && ext._u4Artifacts && ext._u4Artifacts.qaHtmlPath && window.WaterLiteUniversal) {
       inlineQaBtn.addEventListener('click', () => window.WaterLiteUniversal.openQaOverlay(ext._u4Artifacts.qaHtmlPath));
@@ -1728,6 +1903,12 @@
     }
   }
 
+  function showUniversalMeta(ext) {
+    const cert = ext.certification || {};
+    const grade = cert.grade ? `${cert.grade} • ${cert.overallScore}/100` : '—';
+    fileMeta.textContent = `⚡ Universal v4 (${grade}) • ${dxfState.fileName} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${ext.nodes.length.toLocaleString()} nodes • ${ext.links.length.toLocaleString()} pipes (${ext.elapsedSec}s)`;
+  }
+
   async function runUniversalExtractFile(file, rawBytes, opts = {}) {
     if (!window.WaterLiteUniversal) return false;
     const st = await window.WaterLiteUniversal.checkAvailable();
@@ -1781,12 +1962,12 @@
       dxfState.similarMode = false;
       dxfState.similarMatch = null;
       dxfState.similarUndoStack = [];
+      dxfState.scalePick = null;
+      dxfState.focusAt = null;
       updateSimilarBar();
       dxfState.compIndex = 0;
       dxfState.previewTab = 'qa';
-      const grade = (ext.certification && ext.certification.grade) || 'CERTIFIED';
-      const score = (ext.certification && ext.certification.overallScore) || 100;
-      fileMeta.textContent = `⚡ Universal v4 (${grade} • ${score}/100) • ${file.name} (${dxfState.fileSizeMb.toFixed(2)} MB) • ${ext.nodes.length.toLocaleString()} nodes • ${ext.links.length.toLocaleString()} pipes (${ext.elapsedSec}s)`;
+      showUniversalMeta(ext);
       document.querySelectorAll('.dxf-ptab').forEach((b) => b.classList.toggle('active', b.dataset.ptab === 'qa'));
       step1.classList.add('hidden');
       step2.classList.remove('hidden');
@@ -2077,8 +2258,28 @@
     downloadFile(JSON.stringify(payload, null, 2), `${base}-topology.json`, 'application/json');
   });
 
-  document.getElementById('dxfLoadBtn').addEventListener('click', function onLoadClick(ev) {
+  /** Every length, pressure and cost rests on the scale: ask before loading a network whose scale nobody knows. */
+  function askAboutScale(next) {
+    const isHi = document.documentElement.lang === 'hi';
+    window.WL.UI.openModal(
+      isHi ? '📏 स्केल अज्ञात है' : '📏 The scale is unknown',
+      `<div style="font-size:13px;line-height:1.55">${isHi
+        ? 'नक्शे में पाइप की लंबाई नहीं लिखी है। स्केल दिए बिना लोड करने पर लंबाई, दबाव और लागत ग़लत आ सकती हैं।'
+        : 'No pipe length is printed in the drawing. Loaded without a scale, lengths, pressures and costs may be wrong.'}</div>`,
+      [
+        { label: isHi ? 'बिना स्केल लोड करें' : 'Load without scale', cls: 'btn', onClick: () => { window.WL.UI.closeModal(); next(); } },
+        { label: isHi ? 'स्केल दें' : 'Set scale', cls: 'btn-primary', onClick: () => { window.WL.UI.closeModal(); startScalePick(); } }
+      ],
+      { warnGlow: true }
+    );
+  }
+
+  document.getElementById('dxfLoadBtn').addEventListener('click', function onLoadClick(ev, scaleAsked) {
     if (!dxfState.extracted || !window.WaterLiteApp) return;
+    if (ev && !scaleAsked && window.WaterLiteUniversal && window.WaterLiteUniversal.needsScale(dxfState.extracted)) {
+      askAboutScale(() => onLoadClick(ev, true));
+      return;
+    }
     // Loading replaces the open project: ask first if it has unsaved work, then come back with ev = null
     if (ev && window.WaterLiteApp.guardUnsaved) { window.WaterLiteApp.guardUnsaved(() => onLoadClick(null)); return; }
     const runLoad = () => {
@@ -2234,6 +2435,8 @@
     e.preventDefault();
     if (dxfState.calibMode) {
       exitCalibMode();
+    } else if (dxfState.scalePick) {
+      exitScalePick();
     } else if (dxfState.similarMatch) {
       dxfState.similarMatch = null;
       updateSimilarBar();

@@ -447,6 +447,124 @@
       .replace(/'/g, '&#39;');
   }
 
+  // --- What to check after a drawing was read: the certification's findings in the user's language, most urgent first ---
+  const m1 = (v) => Number(v || 0).toFixed(1);
+  const REVIEW_KINDS = [
+    ['unused_line', 'नेटवर्क में न आई लाइनें', 'Lines left out',
+      (a) => `${a.label} के पास ${m1(a.value)} m की पाइप जैसी लाइन`, (a) => `${m1(a.value)} m line drawn like a pipe near ${a.label}`],
+    ['unused_junction_label', 'किसी जंक्शन से न जुड़े लेबल', 'Junction labels left out', (a) => a.label, (a) => a.label],
+    ['unused_pipe_label', 'किसी पाइप से न जुड़े लेबल', 'Pipe labels left out', (a) => a.label, (a) => a.label],
+    ['unused_tank_label', 'नेटवर्क में न आई टंकियाँ', 'Tanks left out', (a) => a.label, (a) => a.label],
+    ['no_source', 'बिना टंकी वाले हिस्से', 'Parts without a tank', (a) => `${a.label} वाला हिस्सा`, (a) => `The part with ${a.label}`],
+    ['gl_neighbour', 'आसपास से अलग GL', 'Ground levels unlike their neighbours',
+      (a) => `${a.label}: GL ${a.value} m, आसपास लगभग ${a.expected} m`, (a) => `${a.label}: GL ${a.value} m, about ${a.expected} m around it`],
+    ['gl_outlier', 'पूरे नक्शे से अलग GL', 'Ground levels outside the range of the drawing', (a) => a.label, (a) => a.label],
+    ['length_mismatch', 'लिखी और खिंची लंबाई में बड़ा फ़र्क', 'Printed and drawn length differ', (a) => a.label, (a) => a.label],
+    ['gl_il_depth_mismatch', 'GL, IL और गहराई का मेल नहीं', 'GL, IL and depth do not agree', (a) => a.label, (a) => a.label],
+    ['adverse_slope', 'उल्टी ढलान वाले पाइप', 'Pipes sloping the wrong way', (a) => a.label, (a) => a.label],
+    ['missing_gl', 'बिना GL वाले जंक्शन', 'Junctions without a ground level', (a) => a.label, (a) => a.label],
+    ['auto_join', 'app के खुद जोड़े हुए जोड़', 'Gaps the reader closed',
+      (a) => `${a.label} के पास ${m1(a.value)} m का गैप`, (a) => `${m1(a.value)} m gap near ${a.label}`]
+  ];
+
+  /** [{ kind, title, count, items: [{ index, text, x, y }] }]; `index` points into certification.anomalies. */
+  function reviewGroups(ext, isHi) {
+    const cert = (ext && ext.certification) || {};
+    const byKind = new Map();
+    (cert.anomalies || []).forEach((a, index) => {
+      if (!byKind.has(a.kind)) byKind.set(a.kind, []);
+      byKind.get(a.kind).push({ a, index });
+    });
+    const known = REVIEW_KINDS.filter(([kind]) => byKind.has(kind));
+    const others = Array.from(byKind.keys()).filter((k) => !REVIEW_KINDS.some(([kind]) => kind === k))
+      .map((k) => [k, k, k, (a) => a.message, (a) => a.message]);
+    return known.concat(others).map(([kind, hi, en, textHi, textEn]) => {
+      const rows = byKind.get(kind);
+      return {
+        kind,
+        title: isHi ? hi : en,
+        count: Math.max(rows.length, Number(cert.anomalyKinds && cert.anomalyKinds[kind]) || 0),
+        items: rows.map(({ a, index }) => ({ index, text: String((isHi ? textHi : textEn)(a) || a.message || ''), x: a.x, y: a.y }))
+      };
+    });
+  }
+
+  function renderReviewList(ext, isHi) {
+    const groups = reviewGroups(ext, isHi);
+    if (groups.length === 0) return '';
+    return `
+      <div class="dxf-review">
+        <div class="dxf-review-head">📋 ${isHi ? 'जाँचने की जगहें — क्लिक करने पर नक्शा वहीं पहुँचेगा' : 'Places to check: click one to see it on the map'}</div>
+        ${groups.map((g, i) => `
+          <details ${i === 0 ? 'open' : ''}>
+            <summary>${escHtml(g.title)} (${g.count.toLocaleString()})</summary>
+            <div class="dxf-review-items">${g.items.map((it) => `<button type="button" data-review="${it.index}">${escHtml(it.text)}</button>`).join('')}</div>
+            ${g.count > g.items.length ? `<div class="dxf-review-more">${isHi ? `सूची में पहली ${g.items.length} जगहें हैं` : `The list shows the first ${g.items.length}`}</div>` : ''}
+          </details>`).join('')}
+      </div>`;
+  }
+
+  /** True when no printed length proves the drawing's scale and nobody has set it yet. */
+  function needsScale(ext) {
+    return Boolean(ext && ext.certification && ext.certification.scaleKnown === false);
+  }
+
+  function renderScaleNotice(ext, isHi) {
+    const set = ext && ext.certification && ext.certification.scaleSetByUser;
+    if (set) {
+      return `<div class="dxf-scale-note ok">📏 ${isHi ? `स्केल दो बिंदुओं से तय किया गया (${set.meters} m)` : `Scale set from two points (${set.meters} m)`}</div>`;
+    }
+    if (!needsScale(ext)) return '';
+    return `
+      <div class="dxf-scale-note">
+        <span>📏 <b>${isHi ? 'स्केल अज्ञात है।' : 'The scale is unknown.'}</b> ${isHi
+          ? 'नक्शे में पाइप की लंबाई नहीं लिखी है, इसलिए अभी दिख रही लंबाइयाँ ग़लत हो सकती हैं। ऐसे दो बिंदु चुनें जिनके बीच की असली दूरी आपको पता हो।'
+          : 'No pipe length is printed in the drawing, so the lengths shown may be wrong. Pick two points whose real distance you know.'}</span>
+        <button type="button" id="dxfSetScaleBtn" class="dxf-preset-btn active">${isHi ? 'दो बिंदुओं से स्केल दें' : 'Set scale from two points'}</button>
+      </div>`;
+  }
+
+  /**
+   * Set the true size of an extracted network: two points drawn `drawn` m apart are really `meters` m apart.
+   * Printed pipe lengths stay as they are. Returns the factor, or 0 when the numbers cannot give one.
+   */
+  function setScaleFromTwoPoints(ext, drawn, meters) {
+    const f = Number(meters) / Number(drawn);
+    if (!ext || !(Number(drawn) > 0) || !(Number(meters) > 0) || !Number.isFinite(f)) return 0;
+    const r = (v, digits) => Number((v * f).toFixed(digits));
+    ext.nodes.forEach((n) => { n.x = r(n.x, 4); n.y = r(n.y, 4); });
+    const perComp = new Map();
+    let total = 0;
+    ext.links.forEach((l) => {
+      l.pts.forEach((p) => { p.x = r(p.x, 4); p.y = r(p.y, 4); });
+      l.geomLength = r(l.geomLength || 0, 2);
+      if (l.textLength === null || l.textLength === undefined) l.length = Math.max(l.geomLength, 0.5);
+      total += l.length || 0;
+      perComp.set(l.component, (perComp.get(l.component) || 0) + (l.length || 0));
+    });
+    (ext.components || []).forEach((c) => { c.lengthM = Number((perComp.get(c.index) || 0).toFixed(2)); });
+    if (ext._rawMeta) ext._rawMeta.totalLengthM = Number(total.toFixed(2));
+    ext.scaleMetersPerUnit = (Number(ext.scaleMetersPerUnit) || 1) * f;
+
+    const cert = ext.certification;
+    if (cert) {
+      (cert.anomalies || []).forEach((a) => {
+        a.x = r(a.x, 3); a.y = r(a.y, 3);
+        if (a.kind === 'unused_line' || a.kind === 'auto_join') a.value = r(a.value, 2);
+      });
+      const g3 = (cert.gates || []).find((g) => g.id === 'G3');
+      if (g3 && cert.scaleKnown === false) Object.assign(g3, { passed: true, score: 100, detail: 'Scale set from two points by the user' });
+      if (cert.whenScaleSet) Object.assign(cert, cert.whenScaleSet);
+      delete cert.whenScaleSet;
+      cert.scaleKnown = true;
+      cert.scaleSetByUser = { meters: Number(meters) };
+      if (cert.summary) cert.summary.totalGeomKm = Number((ext.links.reduce((s, l) => s + l.geomLength, 0) / 1000).toFixed(3));
+    }
+    // Files written by the reader still have the old size: the app's own exporters take over
+    if (ext._u4Artifacts) ['epanetPath', 'swmmPath', 'cleanDxfPath', 'geojsonPath'].forEach((k) => { ext._u4Artifacts[k] = null; });
+    return f;
+  }
+
   function renderCertificationBanner(ext, isHi) {
     const sd = ext && (ext.scannedDiagnostics || (ext.metrics && ext.metrics.scannedDiagnostics));
     if (sd && sd.isScanned) {
@@ -521,7 +639,9 @@
           <div style="font-size:11px;margin-top:6px;padding:6px 8px;background:rgba(255,255,255,0.78);border-radius:5px;border:1px solid rgba(37,99,235,0.2);color:#1e293b">
             <b>${isInst ? '🧠' : '💡'} ${isHi ? 'ऐप सुझाव:' : 'Engine Diagnosis:'}</b> ${reasonTxt}
           </div>
+          ${renderScaleNotice(ext, isHi)}
           ${vpControls}
+          ${renderReviewList(ext, isHi)}
         </div>
       `;
     }
@@ -590,7 +710,9 @@
           <strong style="font-size:12.5px;color:#0f172a">⚡ Universal v4.6 Engine • ${domLbl} (${Number(ext.elapsedSec) || 0}s)</strong>
           <span style="background:${badgeBg};color:#fff;padding:2px 9px;border-radius:99px;font-weight:700;font-size:11px">${escHtml(cert.grade)} (${Number(cert.overallScore) || 0}/100)</span>
         </div>
+        ${renderScaleNotice(ext, isHi)}
         <div style="margin-top:5px">${gatesHtml}</div>
+        ${renderReviewList(ext, isHi)}
         ${qrBadge}
         ${(qaBtn || qwenBtn || vecUpgradeBtn) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${qaBtn}${qwenBtn}${vecUpgradeBtn}</div>` : ''}
         ${qrProgHtml}
@@ -619,6 +741,9 @@
     cancelRecoverMissing,
     exportEpanetInpJS,
     exportSwmmInpJS,
+    reviewGroups,
+    needsScale,
+    setScaleFromTwoPoints,
     renderCertificationBanner
   };
 });

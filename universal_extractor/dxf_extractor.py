@@ -27,7 +27,12 @@ from .matching import (
     build_polyline_sample_tree,
     compute_components,
 )
+from .dxf_pipes import build_pipes
+from .review import attach_review, loose_lines, merge_places, unused_tanks
 from .schema import build_canonical_network
+
+SOURCE_RX = r"\b(?:OHT|ESR|ELSR|OHSR|GSR|CWR|WTP|T-\d+|STP|SPS|OF-\d+)\b"
+NOT_A_SOURCE_RX = r"LOCATION|LAND\s+FOR|\bSITE|\bZONE\s*$|PLAN|DRAWING"
 
 
 def _clean_mtext(raw):
@@ -37,6 +42,39 @@ def _clean_mtext(raw):
     s = re.sub(r"\\[A-Za-z][^;]*;", "", s)
     s = s.replace("{", "").replace("}", "")
     return s.strip()
+
+
+def _text_lines(raw, x, y, ang, height):
+    """The lines of a text block, each at its own place: one MTEXT often holds the junction's name and its level."""
+    lines = [t.strip() for t in re.split(r"[\r\n]+|\\P", raw or "")]
+    for k, t in enumerate(lines):
+        t = _clean_mtext(t)
+        if t:
+            down = k * 1.66 * height
+            yield t, x + down * math.sin(ang), y - down * math.cos(ang)
+
+
+def _bare_levels(node_toks, explicit, bare, whole):
+    """
+    Ground levels written as a plain number (78.443) beside the junction's name. Taken only when most junctions without
+    a "GL" text have such a number, so that a stray number is never read as a level. Once decimals show the usual range,
+    a whole number (79) beside a junction counts too.
+    """
+    if not node_toks or not bare:
+        return []
+    ex = cKDTree(np.array([(t["x"], t["y"]) for t in explicit])) if explicit else None
+    open_toks = [t for t in node_toks if ex is None or ex.query((t["x"], t["y"]))[0] > 10.0]
+    if not open_toks:
+        return []
+    names = cKDTree(np.array([(t["x"], t["y"]) for t in open_toks]))
+    near = [t for t in bare if names.query((t["x"], t["y"]))[0] <= 10.0]
+    served = set()
+    for t in near:
+        served.update(names.query_ball_point((t["x"], t["y"]), 10.0))
+    if len(served) < max(3, 0.6 * len(open_toks)):
+        return []
+    lo, hi = np.percentile([t["val"] for t in near], [1, 99])
+    return near + [t for t in whole if lo - 5.0 <= t["val"] <= hi + 5.0 and names.query((t["x"], t["y"]))[0] <= 10.0]
 
 
 def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
@@ -52,9 +90,11 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     # Read DXF $INSUNITS to normalize millimeter/centimeter/feet drawings cleanly to meters
     insunits = int(dxf.header.get("$INSUNITS", 0) or 0)
     unit_to_m = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0}.get(insunits, 1.0)
+    unit_name = {1: "inches", 2: "feet", 4: "millimetres", 5: "centimetres", 6: "metres"}.get(insunits)
 
     # 1. Pure Geometric Block Classification (ZERO reliance on block names when blind_mode=True!)
     block_geom_type = {}
+    block_r = {}
     for blk in dxf.blocks:
         if blk.name.startswith("*"):
             continue
@@ -62,6 +102,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         etypes = Counter(e.dxftype() for e in ents)
         if len(ents) in (1, 2) and etypes.get("CIRCLE", 0) == len(ents):
             block_geom_type[blk.name] = "circle_anchor"
+            block_r[blk.name] = max(float(e.dxf.radius or 0.0) for e in ents)
         elif len(ents) == 1 and etypes.get("LWPOLYLINE", 0) == 1:
             pts = list(ents[0].get_points("xy"))
             if len(pts) in (3, 4):
@@ -87,7 +128,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             px, py = float(p.x) * u_s, float(p.y) * u_s
             if gtype and _ok_xy(px, py):
                 key = (gtype, "BLIND" if blind_mode else bn)
-                inserts_by_sig[key].append({"x": px, "y": py, "rot": float(e.dxf.rotation or 0.0), "lyr": lyr, "bn": bn})
+                inserts_by_sig[key].append({"x": px, "y": py, "rot": float(e.dxf.rotation or 0.0), "lyr": lyr, "bn": bn,
+                                              "r": block_r.get(bn, 0.0) * abs(float(e.dxf.xscale or 1.0)) * u_s})
                 blocks_decoded += 1
             # Also collect block ATTRIBs if any
             if hasattr(e, "attribs"):
@@ -109,13 +151,13 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             if len(pts) >= 2:
                 L = poly_len(pts)
                 if L >= 0.05:
-                    all_polylines.append({"pts": pts, "len": L, "lyr": lyr})
+                    all_polylines.append({"pts": pts, "len": L, "lyr": lyr, "color": e.dxf.color})
         elif et == "POLYLINE":
             pts = [(float(v.dxf.location.x) * u_s, float(v.dxf.location.y) * u_s) for v in e.vertices if _ok_xy(float(v.dxf.location.x), float(v.dxf.location.y))]
             if len(pts) >= 2:
                 L = poly_len(pts)
                 if L >= 0.05:
-                    all_polylines.append({"pts": pts, "len": L, "lyr": lyr})
+                    all_polylines.append({"pts": pts, "len": L, "lyr": lyr, "color": e.dxf.color})
         elif et == "LINE":
             sx, sy = float(e.dxf.start.x) * u_s, float(e.dxf.start.y) * u_s
             ex, ey = float(e.dxf.end.x) * u_s, float(e.dxf.end.y) * u_s
@@ -123,21 +165,22 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                 pts = [(sx, sy), (ex, ey)]
                 L = poly_len(pts)
                 if L >= 0.05:
-                    all_polylines.append({"pts": pts, "len": L, "lyr": lyr})
+                    all_polylines.append({"pts": pts, "len": L, "lyr": lyr, "color": e.dxf.color})
         elif et == "TEXT":
             txt = (e.dxf.text or "").strip()
             if txt:
                 p = e.dxf.insert
                 tx, ty = float(p.x) * u_s, float(p.y) * u_s
                 if _ok_xy(tx, ty):
-                    raw_texts.append({"text": txt, "x": tx, "y": ty, "ang": math.radians(float(e.dxf.rotation or 0.0)), "lyr": lyr})
+                    raw_texts.append({"text": txt, "x": tx, "y": ty, "ang": math.radians(float(e.dxf.rotation or 0.0)), "lyr": lyr,
+                                      "h": float(e.dxf.height or 0.0) * u_s})
         elif et == "MTEXT":
-            txt = _clean_mtext(e.plain_text() if hasattr(e, "plain_text") else e.text)
-            if txt:
-                p = e.dxf.insert
-                tx, ty = float(p.x) * u_s, float(p.y) * u_s
-                if _ok_xy(tx, ty):
-                    raw_texts.append({"text": txt, "x": tx, "y": ty, "ang": math.radians(float(getattr(e.dxf, "rotation", 0.0) or 0.0)), "lyr": lyr})
+            p = e.dxf.insert
+            tx, ty = float(p.x) * u_s, float(p.y) * u_s
+            ang, h = math.radians(float(getattr(e.dxf, "rotation", 0.0) or 0.0)), float(e.dxf.char_height or 0.0) * u_s
+            if _ok_xy(tx, ty):
+                for txt, lx, ly in _text_lines(e.plain_text() if hasattr(e, "plain_text") else e.text, tx, ty, ang, h):
+                    raw_texts.append({"text": txt, "x": lx, "y": ly, "ang": ang, "lyr": lyr, "h": h})
 
     # 2. Auto-detect Domain (Sewer vs Water) & Parse Text Tokens
     mh_hits = sum(1 for t in raw_texts if re.match(r"^MH[-_]?\d+$", t["text"], re.I))
@@ -153,6 +196,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     node_id_toks, gl_explicit, il_toks, dep_toks = [], [], [], []
     p_toks, slope_toks, dia_toks, meter_toks = [], [], [], []
     src_toks = []
+    gl_bare, gl_whole = [], []
 
     for tk in raw_texts:
         txt = tk["text"]
@@ -191,8 +235,14 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             v = float(re.search(r"([\d,]+(?:\.\d+)?)", txt).group(1).replace(",", ""))
             is_prefixed_l = txt.upper().startswith("L")
             meter_toks.append({"val": v, "x": x, "y": y, "ang": ang, "prefixed_l": is_prefixed_l})
-        elif re.match(r"^(?:OHT|ELSR|OHSR|T-\d|STP|SPS|OF-\d)", txt, re.I):
-            src_toks.append({"val": txt, "x": x, "y": y})
+        elif re.match(r"^\d{1,4}\.\d{1,4}$", txt):
+            gl_bare.append({"val": float(txt), "x": x, "y": y})
+        elif re.match(r"^\d{2,4}$", txt):
+            gl_whole.append({"val": float(txt), "x": x, "y": y})
+        elif len(txt) <= 40 and re.search(SOURCE_RX, txt, re.I) and not re.search(NOT_A_SOURCE_RX, txt, re.I):
+            src_toks.append({"val": txt, "x": x, "y": y, "h": tk.get("h", 0.0)})
+    if domain == "water":
+        gl_explicit += _bare_levels(node_id_toks, gl_explicit, gl_bare, gl_whole)
 
     # 3. Identify Node Anchors & Flow Arrows PURELY Geometrically
     nid_tree = cKDTree(np.array([(t["x"], t["y"]) for t in node_id_toks])) if node_id_toks else None
@@ -205,11 +255,9 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             if nid_tree is not None:
                 ds, _ = nid_tree.query(np.array([(c["x"], c["y"]) for c in lst]))
                 if float(np.mean(ds <= 25.0)) >= 0.80:
-                    for c in lst:
-                        nodes.append({"x": c["x"], "y": c["y"], "type": default_ntype, "label": None, "gl": None, "il": None, "depth": None})
+                    nodes.extend({"x": c["x"], "y": c["y"], "r": c["r"]} for c in lst)
             else:
-                for c in lst:
-                    nodes.append({"x": c["x"], "y": c["y"], "type": default_ntype, "label": None, "gl": None, "il": None, "depth": None})
+                nodes.extend({"x": c["x"], "y": c["y"], "r": c["r"]} for c in lst)
         elif gtype == "small_poly_3_4":
             small_polys.extend(lst)
 
@@ -224,8 +272,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             if nid_tree is not None:
                 ds, _ = nid_tree.query(np.array([(c["x"], c["y"]) for c in clist]))
                 if float(np.mean(ds <= 25.0)) >= 0.78:
-                    for c in clist:
-                        nodes.append({"x": c["x"], "y": c["y"], "type": default_ntype, "label": None, "gl": None, "il": None, "depth": None})
+                    nodes.extend({"x": c["x"], "y": c["y"], "r": c["r"]} for c in clist)
 
     if not nodes:
         raise ValueError("Could not detect junction/manhole anchors in DXF.")
@@ -244,60 +291,19 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         dedup_nodes.append({
             "x": float(np.mean(nd_raw_arr[nb, 0])),
             "y": float(np.mean(nd_raw_arr[nb, 1])),
+            "r": max(nodes[j]["r"] for j in nb),
             "type": default_ntype, "label": None, "gl": None, "il": None, "depth": None,
         })
     nodes = dedup_nodes
-    nd_tree = cKDTree(np.array([(n["x"], n["y"]) for n in nodes]))
 
-    # 4. Extract Pipes hitting Node Anchors + Outfall / Tank endpoints (separating TRIANGLE outfalls from FLOWARROWs!)
-    anchor_tol = 0.5
-    edges = []
-    open_ep_cands = []
-    seen_ek = set()
-
-    for pl in all_polylines:
-        p0, p1 = pl["pts"][0], pl["pts"][-1]
-        d0, i0 = nd_tree.query(p0)
-        d1, i1 = nd_tree.query(p1)
-        h0, h1 = d0 <= anchor_tol, d1 <= anchor_tol
-        if h0 and h1 and i0 != i1:
-            ek = (min(int(i0), int(i1)), max(int(i0), int(i1)))
-            if ek in seen_ek:
-                continue
-            seen_ek.add(ek)
-            edges.append({
-                "u": int(i0), "v": int(i1), "pts": pl["pts"], "len": pl["len"], "layer": pl["lyr"],
-                "label": None, "dia_mm": None, "material": "", "slope_str": "", "slope_ratio": None,
-                "text_len_m": None, "flow_oriented": False, "color": "#0080ff",
-            })
-        elif h0 != h1:
-            open_ep_cands.append((pl, h0, int(i0) if h0 else -1, int(i1) if h1 else -1, p1 if h0 else p0))
-
-    if open_ep_cands and small_polys:
-        sp_tree = cKDTree(np.array([(f["x"], f["y"]) for f in small_polys]))
-        for pl, h0, i0, i1, opt in open_ep_cands:
-            df, _ = sp_tree.query(opt)
-            if df <= 0.5:
-                nid = -1
-                for k_i in range(len(nodes)):
-                    if nodes[k_i]["type"] in ("outfall", "tank") and math.hypot(nodes[k_i]["x"] - opt[0], nodes[k_i]["y"] - opt[1]) <= 0.5:
-                        nid = k_i
-                        break
-                if nid < 0:
-                    nid = len(nodes)
-                    ntype = "outfall" if domain == "sewer" else "tank"
-                    cnt = sum(1 for n in nodes if n["type"] == ntype) + 1
-                    nodes.append({"x": opt[0], "y": opt[1], "type": ntype, "label": f"{'OF' if domain=='sewer' else 'OHT'}-{cnt}", "gl": None, "il": None, "depth": None})
-                u = i0 if h0 else nid
-                v = nid if h0 else i1
-                ek = (min(u, v), max(u, v))
-                if ek not in seen_ek:
-                    seen_ek.add(ek)
-                    edges.append({
-                        "u": u, "v": v, "pts": pl["pts"], "len": pl["len"], "layer": pl["lyr"],
-                        "label": None, "dia_mm": None, "material": "", "slope_str": "", "slope_ratio": None,
-                        "text_len_m": None, "flow_oriented": False, "color": "#0080ff",
-                    })
+    # 4. Pipes between the anchors, with bends drawn in pieces, junctions passed straight through and tanks named by text
+    pipes, joins, loose = build_pipes(all_polylines, nodes, small_polys, src_toks, domain)
+    edges = [{
+        **p, "label": None, "dia_mm": None, "material": "", "slope_str": "", "slope_ratio": None,
+        "text_len_m": None, "flow_oriented": False, "color": "#0080ff",
+    } for p in pipes]
+    if not edges:
+        raise ValueError("Found junction marks but no pipe line between them in the DXF.")
 
     # 5. Orient Pipes along FLOWARROW Insert Rotation using True Polyline Midpoint!
     oriented_cnt = 0
@@ -355,6 +361,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             mh_to_gl[mi] = meter_toks[ti]["val"]
             used_meter_as_gl.add(ti)
 
+    spare_nodes = dict(enumerate(node_id_toks))
     if node_id_toks:
         nm_edges = []
         for mi, m in enumerate(node_id_toks):
@@ -362,11 +369,22 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                 if nodes[ni]["type"] not in ("outfall", "tank"):
                     nm_edges.append((ni, mi, math.hypot(nodes[ni]["x"] - m["x"], nodes[ni]["y"] - m["y"])))
         for ni, mi, _ in sparse_bipartite_match(len(nodes), len(node_id_toks), nm_edges):
+            spare_nodes.pop(mi, None)
             nodes[ni]["label"] = node_id_toks[mi]["val"]
             nodes[ni]["label_source"] = "text"
             if mi in mh_to_gl:
                 nodes[ni]["gl"] = mh_to_gl[mi]
                 nodes[ni]["gl_source"] = "text"
+
+    # A tank drawn with the same circle as the junctions: no junction name of its own, but a tank text beside it
+    if domain != "sewer" and src_toks:
+        src_tree = cKDTree(np.array([(t["x"], t["y"]) for t in src_toks]))
+        for n in nodes:
+            if n["type"] == default_ntype and n.get("r") and not n["label"]:
+                d, si = src_tree.query((n["x"], n["y"]))
+                if d <= 10.0 and not any(m["type"] == "tank" and m["label"] == src_toks[int(si)]["val"]
+                                         and math.dist((m["x"], m["y"]), (n["x"], n["y"])) <= 30.0 for m in nodes):
+                    n["type"], n["label"] = "tank", src_toks[int(si)]["val"]
 
     # Match Outfall Elevations / Depths from remaining meter_toks sitting right at Outfall nodes
     for n in nodes:
@@ -442,7 +460,9 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                 lpen = (min(abs(e["len"] * scale_m_per_unit - plen) / max(plen, 2.0), 3.0) * 8.0) if plen is not None else 0.0
                 pe_edges.append((ei, pi, dd + abs(math.sin(pt["ang"] - ang_e)) * 2.0 + lpen))
 
+    spare_pipes = dict(enumerate(p_toks))
     for ei, pi, _ in sparse_bipartite_match(len(edges), len(p_toks), pe_edges):
+        spare_pipes.pop(pi, None)
         edges[ei]["label"] = p_toks[pi]["val"]
         edges[ei]["label_source"] = "text"
         if pi in p_to_slope:
@@ -454,7 +474,16 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         if pi in p_to_len:
             edges[ei]["text_len_m"] = float(p_to_len[pi]["val"])
 
+    left_out = [("junction", t["val"], t["x"], t["y"]) for t in spare_nodes.values()]
+    left_out += [("pipe", t["val"], t["x"], t["y"]) for t in spare_pipes.values()]
+    if domain != "sewer":
+        tanks = [(n["x"], n["y"]) for n in nodes if n["type"] == "tank"]
+        left_out += [("tank", t["val"], t["x"], t["y"]) for t in unused_tanks(
+            [t for t in src_toks if re.search(r"(?:OHT|ESR|ELSR|OHSR|GSR|CWR|\bT)[-_ ]?\d", t["val"], re.I)], tanks, 40.0)]
+    lost_lines = loose_lines(loose, [e["pts"] for e in edges], 0.5, 5.0, 100.0)
+
     for i, n in enumerate(nodes):
+        n.pop("r", None)
         n["id"] = f"N{i + 1}"
         if scale_m_per_unit != 1.0:
             n["x"] = round(n["x"] * scale_m_per_unit, 4)
@@ -478,7 +507,12 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         "blindMode": bool(blind_mode),
         "dxfVersion": dxf.dxfversion,
         "encodingUsed": ["DXF_LWPOLYLINE_INSERT"],
+        "drawingUnit": unit_name,
+        "scaleSamples": len(ratios),
     }
+    s = scale_m_per_unit
+    attach_review(metrics, nodes, lambda x, y: (x * s, y * s), s, left_out, lost_lines, merge_places(joins, 1.0),
+                  [e["label"] for e in edges])
 
     return build_canonical_network(
         source_file=os.path.basename(dxf_path),

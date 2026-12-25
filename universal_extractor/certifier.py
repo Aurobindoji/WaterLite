@@ -2,9 +2,54 @@
 5-Gate Hydraulic Network Quality Certification Engine.
 Evaluates every extracted network against 5 strict engineering gates and returns
 a structured Certification Report + clickable Anomaly Audit list.
+
+A drawing is graded A+ or A only when its scale is proven by printed lengths and no label or pipe line was left out.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 import numpy as np
+
+MAX_PER_KIND = 150  # places listed for one kind of problem; the counts always cover all of them
+TOP_WHEN_UNPROVEN = 91.0  # score limit of a drawing that must be reviewed (A starts at 92)
+
+
+class _Anomalies(list):
+    """The list shown to the engineer: at most MAX_PER_KIND places per kind, with the true number of each kind."""
+
+    def __init__(self):
+        super().__init__()
+        self.counts = Counter()
+
+    def append(self, item):
+        self.counts[item["kind"]] += 1
+        if self.counts[item["kind"]] <= MAX_PER_KIND:
+            super().append(item)
+
+
+def gl_against_neighbours(nodes, links):
+    """
+    Ground levels that do not fit those around them: the level is compared with the median of all junctions within two
+    pipes. The limit is 2 m, or more on hilly ground: 4.5 times the usual difference in this drawing, or twice the usual
+    rise along one pipe (the first junction of an even slope is lower than everything around it).
+    Returns (limit, [(node, median around it)]), largest difference first.
+    """
+    around = defaultdict(set)
+    for l in links:
+        if l["u"] != l["v"]:
+            around[l["u"]].add(l["v"])
+            around[l["v"]].add(l["u"])
+    diffs = []
+    for i, n in enumerate(nodes):
+        if n.get("gl") is None or n["type"] in ("tank", "reservoir", "outfall"):
+            continue
+        near = set(around[i]).union(*(around[j] for j in around[i])) - {i}
+        gls = [nodes[j]["gl"] for j in near if nodes[j].get("gl") is not None]
+        if len(gls) >= 2:
+            mid = float(np.median(gls))
+            diffs.append((abs(n["gl"] - mid), n, mid))
+    steps = [abs(nodes[l["u"]]["gl"] - nodes[l["v"]]["gl"]) for l in links
+             if nodes[l["u"]].get("gl") is not None and nodes[l["v"]].get("gl") is not None]
+    limit = max(2.0, 4.5 * float(np.median([d for d, _, _ in diffs])), 2.0 * float(np.median(steps))) if diffs else 2.0
+    return limit, [(n, mid) for d, n, mid in sorted(diffs, key=lambda t: -t[0]) if d > limit]
 
 
 def certify_network(canonical):
@@ -18,7 +63,7 @@ def certify_network(canonical):
     n_nodes = max(len(nodes), 1)
     n_links = max(len(links), 1)
 
-    anomalies = []
+    anomalies = _Anomalies()
 
     # -------------------------------------------------------------------------
     # GATE 1: Topology Purity (Connectivity, Orphans, Self-Loops, Tree Check)
@@ -36,7 +81,7 @@ def certify_network(canonical):
     cut_nodes = sum(c["nodeCount"] for c in cut_off)
     for c in cut_off:
         first = next((n for n in nodes if n.get("component") == c["index"]), None)
-        if first is not None and len(anomalies) < 200:
+        if first is not None:
             anomalies.append({
                 "gate": "G1",
                 "severity": "warn",
@@ -73,7 +118,7 @@ def certify_network(canonical):
     pipe_attr_pct = min(100.0, 100.0 * max(labeled_pipes, tlen_pipes, dia_pipes) / min(n_links, in_p_toks))
 
     for n in nodes:
-        if n.get("gl") is None and len(anomalies) < 200:
+        if n.get("gl") is None:
             anomalies.append({
                 "gate": "G2",
                 "severity": "warn",
@@ -85,24 +130,35 @@ def certify_network(canonical):
                 "message": f"Node {n['label']} missing direct Ground Level (GL)",
             })
 
-    unused = [(k, v) for k, what in (("Junction", "unusedNodeLabels"), ("Pipe", "unusedPipeLabels")) for v in metrics.get(what) or []]
-    if unused:
+    # Labels and pipe lines of the drawing that did not get into the network, and joins the reader made itself
+    unused = metrics.get("unusedLabels") or []
+    lost_lines = metrics.get("unusedLines") or []
+    joins = metrics.get("joinsMade") or []
+    for u in unused:
+        what = {"junction": "Junction", "pipe": "Pipe", "tank": "Tank"}[u["kind"]]
         anomalies.append({
-            "gate": "G2",
-            "severity": "warn",
-            "kind": "unused_labels",
-            "entityId": "",
-            "label": unused[0][1],
-            "x": nodes[0]["x"] if nodes else 0.0,
-            "y": nodes[0]["y"] if nodes else 0.0,
-            "message": f"{len(unused)} label(s) in the drawing were not matched to the network: " + ", ".join(v for _, v in unused[:12]),
+            "gate": "G2", "severity": "warn", "kind": f"unused_{u['kind']}_label", "entityId": "",
+            "label": u["label"], "x": u["x"], "y": u["y"],
+            "message": f"{what} label {u['label']} is in the drawing but not in the network",
+        })
+    for u in lost_lines:
+        anomalies.append({
+            "gate": "G1", "severity": "warn", "kind": "unused_line", "entityId": "",
+            "label": u["near"], "x": u["x"], "y": u["y"], "value": u["sizeM"],
+            "message": f"A line drawn like a pipe near {u['near']} ({u['sizeM']:.0f} m) is not in the network",
+        })
+    for u in joins:
+        anomalies.append({
+            "gate": "G1", "severity": "info", "kind": "auto_join", "entityId": "",
+            "label": u["near"], "x": u["x"], "y": u["y"], "value": u["sizeM"],
+            "message": f"Pipes do not touch in the drawing near {u['near']} (gap {u['sizeM']:.1f} m); the reader joined them",
         })
 
     g2_score = round(0.45 * gl_pct + 0.30 * pipe_attr_pct + 0.25 * node_lbl_pct, 2)
-    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0
+    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0 and not unused
     g2_detail = f"Direct GL {direct_gl_nodes}/{len(nodes)} ({gl_pct:.2f}%), Node IDs {labeled_nodes} ({node_lbl_pct:.2f}%), Pipe Dia {dia_pipes}/{len(links)}, Pipe Len {tlen_pipes}/{len(links)}"
     if unused:
-        g2_detail += f", {len(unused)} drawing label(s) unmatched"
+        g2_detail += f", {len(unused)} drawing label(s) not used"
 
     # -------------------------------------------------------------------------
     # GATE 3: Length & Scale Integrity (Geom vs Printed Text + Abstract Check)
@@ -110,19 +166,21 @@ def certify_network(canonical):
     within5 = within15 = checked_len = 0
     tot_geom = 0.0
     tot_text = 0.0
+    printed_geom = 0.0  # drawn length of the pipes that have a printed one
     for l in links:
         gm = float(l.get("geom_len_m", 0.0))
         tot_geom += gm
         tl = l.get("text_len_m")
         if tl is not None and tl > 0:
             tot_text += tl
+            printed_geom += gm
             checked_len += 1
             rel = abs(gm - tl) / max(tl, 1.5)
             if rel <= 0.05:
                 within5 += 1
             if rel <= 0.15:
                 within15 += 1
-            elif rel > 0.35 and tl >= 20.0 and len(anomalies) < 200:
+            elif rel > 0.35 and tl >= 20.0:
                 mid = l["pts"][len(l["pts"]) // 2]
                 anomalies.append({
                     "gate": "G3",
@@ -135,16 +193,24 @@ def certify_network(canonical):
                     "message": f"Pipe {l['label']}: geom={gm:.1f}m vs printed={tl:.1f}m ({rel * 100:.0f}% diff — check schematic break-line)",
                 })
 
-    pct15 = (100.0 * within15 / checked_len) if checked_len > 0 else 100.0
-    drift_pct = (100.0 * abs(tot_geom - tot_text) / max(tot_text, 1.0)) if tot_text > 0 else 0.0
+    # Without printed lengths nothing proves the scale: sizes come from the DXF units, or are plain page units in a PDF
+    # (a scan counts as known when its "1:1000" was read from the sheet)
+    scan_diag = metrics.get("scannedDiagnostics") if isinstance(metrics, dict) else None
+    is_scan = isinstance(scan_diag, dict) and bool(scan_diag.get("isScanned"))
+    scale_known = checked_len > 0 or bool(is_scan and scan_diag.get("detectedScale"))
+    unit = metrics.get("drawingUnit")
+    pct15 = (100.0 * within15 / checked_len) if checked_len > 0 else 100.0 if scale_known else 0.0
+    drift_pct = (100.0 * abs(printed_geom - tot_text) / max(tot_text, 1.0)) if tot_text > 0 else 0.0
     abstract_m = metrics.get("abstractTotalM")
     abstract_diff_pct = (100.0 * abs(tot_text - abstract_m) / abstract_m) if (abstract_m and tot_text > 0) else None
 
-    g3_pass = pct15 >= 92.0 and drift_pct <= 6.0
-    g3_score = round(min(100.0, 0.7 * pct15 + 0.3 * max(0.0, 100.0 - drift_pct * 5.0)), 2)
-    g3_detail = f"Geom vs Text <=15%: {within15}/{checked_len} ({pct15:.1f}%), Total Geom={tot_geom/1000:.2f} km vs Text={tot_text/1000:.2f} km (drift {drift_pct:.2f}%)"
+    g3_pass = scale_known and pct15 >= 92.0 and drift_pct <= 6.0
+    g3_score = round(min(100.0, 0.7 * pct15 + 0.3 * max(0.0, 100.0 - drift_pct * 5.0)), 2) if scale_known else 50.0
+    g3_detail = f"Geom vs Text <=15%: {within15}/{checked_len} ({pct15:.1f}%), Total Geom={printed_geom/1000:.2f} km vs Text={tot_text/1000:.2f} km (drift {drift_pct:.2f}%)"
     if abstract_m:
         g3_detail += f", Abstract={abstract_m:.0f}m"
+    if not scale_known:
+        g3_detail = "Scale unknown: no pipe length is printed in the drawing" + (f" (sizes taken from its unit, {unit})" if unit else "")
 
     # -------------------------------------------------------------------------
     # GATE 4: Hydraulic & Gravity Sewer Physics Verification
@@ -156,7 +222,7 @@ def certify_network(canonical):
                 phys_chk += 1
                 if abs((n["gl"] - n["il"]) - n["depth"]) <= 0.03:
                     phys_ok += 1
-                elif len(anomalies) < 200:
+                else:
                     anomalies.append({
                         "gate": "G4",
                         "severity": "warn",
@@ -175,7 +241,7 @@ def certify_network(canonical):
                 grav_chk += 1
                 if nu["il"] >= nv["il"] - 0.02:
                     grav_ok += 1
-                elif len(anomalies) < 200:
+                else:
                     mid = l["pts"][len(l["pts"]) // 2]
                     anomalies.append({
                         "gate": "G4",
@@ -218,21 +284,29 @@ def certify_network(canonical):
         for n in nodes:
             if n.get("gl") is not None and not (lo <= n["gl"] <= hi):
                 outliers += 1
-                if len(anomalies) < 200:
-                    anomalies.append({
-                        "gate": "G5",
-                        "severity": "warn",
-                        "kind": "gl_outlier",
-                        "entityId": n["id"],
-                        "label": n["label"],
-                        "x": n["x"],
-                        "y": n["y"],
-                        "message": f"GL outlier on {n['label']}: {n['gl']}m (expected {lo:.1f}..{hi:.1f}m)",
-                    })
+                anomalies.append({
+                    "gate": "G5",
+                    "severity": "warn",
+                    "kind": "gl_outlier",
+                    "entityId": n["id"],
+                    "label": n["label"],
+                    "x": n["x"],
+                    "y": n["y"],
+                    "message": f"GL outlier on {n['label']}: {n['gl']}m (expected {lo:.1f}..{hi:.1f}m)",
+                })
 
-    g5_pass = outliers <= max(2, int(n_nodes * 0.005))
-    g5_score = round(max(0.0, 100.0 - (100.0 * outliers / n_nodes) * 10.0), 2)
-    g5_detail = f"{outliers} GL outlier(s) out of {len(gl_vals)} elevations; {metrics.get('chevronsFiltered', 0)} flow chevrons cleanly separated"
+    gl_limit, gl_odd = gl_against_neighbours(nodes, links)
+    for n, mid in gl_odd:
+        anomalies.append({
+            "gate": "G5", "severity": "warn", "kind": "gl_neighbour", "entityId": n["id"],
+            "label": n["label"], "x": n["x"], "y": n["y"], "value": n["gl"], "expected": round(mid, 2),
+            "message": f"GL of {n['label']} is {n['gl']} m, but about {mid:.2f} m around it",
+        })
+
+    g5_pass = outliers + len(gl_odd) == 0
+    g5_score = round(max(0.0, 100.0 - (100.0 * max(outliers, len(gl_odd)) / n_nodes) * 10.0), 2)
+    g5_detail = (f"{outliers} GL outlier(s) and {len(gl_odd)} GL(s) more than {gl_limit:.1f} m off their neighbours, "
+                 f"out of {len(gl_vals)} elevations")
 
     # Diameter summary table (meters by diameter mm)
     dia_summary = Counter()
@@ -240,18 +314,17 @@ def certify_network(canonical):
         d = l.get("dia_mm") or canonical.get("defaultDia", 110)
         dia_summary[int(d)] += float(l.get("length_m", 0.0))
 
-    overall = round(0.25 * g1_score + 0.25 * g2_score + 0.20 * g3_score + 0.20 * g4_score + 0.10 * g5_score, 2)
-    scan_diag = metrics.get("scannedDiagnostics") if isinstance(metrics, dict) else None
-    if isinstance(scan_diag, dict) and scan_diag.get("isScanned"):
+    def rate(g3_ok, g3):
+        score = round(0.25 * g1_score + 0.25 * g2_score + 0.20 * g3 + 0.20 * g4_score + 0.10 * g5_score, 2)
+        if not (g1_pass and g3_ok) or unused or lost_lines:
+            score = min(score, TOP_WHEN_UNPROVEN)
+        if score >= 97.5 and g2_pass and g5_pass:
+            return "CERTIFIED A+", score
+        return ("CERTIFIED A" if score >= 92.0 else "REVIEW B" if score >= 80.0 else "FLAGGED C"), score
+
+    grade, overall = rate(g3_pass, g3_score)
+    if is_scan:
         grade = "SCANNED AI" if scan_diag.get("vlmUsed") else "SCANNED TRACE"
-    elif overall >= 97.5 and g1_pass and g2_pass:
-        grade = "CERTIFIED A+"
-    elif overall >= 92.0 and g1_pass:
-        grade = "CERTIFIED A"
-    elif overall >= 80.0:
-        grade = "REVIEW B"
-    else:
-        grade = "FLAGGED C"
 
     cert = {
         "grade": grade,
@@ -277,8 +350,15 @@ def certify_network(canonical):
             "abstractDiffPct": round(abstract_diff_pct, 3) if abstract_diff_pct is not None else None,
             "diaTotalsM": {str(k): round(v, 1) for k, v in sorted(dia_summary.items())},
         },
-        "anomalyCount": len(anomalies),
-        "anomalies": anomalies,
+        "scaleKnown": scale_known,
+        "anomalyCount": sum(anomalies.counts.values()),
+        "anomalyKinds": dict(anomalies.counts),
+        "anomalies": list(anomalies),
     }
+    if not scale_known:
+        # What the app shows once the engineer has set the scale from two points
+        cert["whenScaleSet"] = dict(zip(("grade", "overallScore"), rate(True, 100.0)))
+        if is_scan:
+            cert["whenScaleSet"]["grade"] = grade
     canonical["certification"] = cert
     return cert

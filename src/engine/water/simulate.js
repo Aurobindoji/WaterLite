@@ -33,6 +33,10 @@
 
   const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
+  // The solver's own reason, so a run that cannot be solved is never shown as finished with 0 m everywhere
+  const solveError = (res) => (res && Array.isArray(res.errors) && res.errors[0])
+    || 'The network could not be solved. Check closed pipes, valves and the link to the OHT.';
+
   function extractWeakSpots(network, res, opts) {
     const cutAsZero = Boolean(opts && opts.cutAsZero); // hour with an empty OHT: nodes it fed have 0 m, not "no data"
     if (!res || !res.ok) return { lowestHead: [], highestHead: [], fastestPipes: [] };
@@ -203,8 +207,9 @@
       const cl = JSON.parse(JSON.stringify(network));
       applyExtraAndFire(cl, mult * stageScale, extraLoads, fireNodes);
       const res = Solver.solveNetwork(cl);
+      if (!res.ok) return { ok: false, error: solveError(res) };
       return {
-        ok: res.ok,
+        ok: true,
         mode: 'ssa',
         mult,
         steps: [{ hour: 0, mult, res, tanks: [] }],
@@ -308,6 +313,9 @@
       steps.push({ hour: h, hour24: h24, mult, res, tanks: snapTanks, cutOff, minPressureM });
     }
 
+    const failedHours = steps.filter((s) => !s.res.ok).length;
+    if (failedHours === steps.length) return { ok: false, error: solveError(steps[0].res) };
+
     const worstStep = steps.reduce((w, s) => {
       const p = s.res.ok ? s.minPressureM : 999;
       return p < w.p ? { p, step: s } : w;
@@ -323,6 +331,7 @@
       weakSpots: extractWeakSpots(network, worstStep.res, { cutAsZero: worstStep.cutOff }),
       fireHour: fireNodes.length ? fireHour : null,
       dryHours: steps.filter((s) => s.tanks.some((t) => t.dry)).length,
+      failedHours,
       tankSummary: tankState
     };
   }

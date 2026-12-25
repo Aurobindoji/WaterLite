@@ -72,7 +72,8 @@ def run_suite():
         assert exp["min_pipes"] <= s["links"] <= exp["max_pipes"], f"{name}: pipes {s['links']} out of [{exp['min_pipes']}, {exp['max_pipes']}]"
         assert s["directGlPct"] >= exp["min_gl_pct"], f"{name}: Direct GL {s['directGlPct']}% < {exp['min_gl_pct']}%"
         assert s["components"] <= exp["max_comps"], f"{name}: comps {s['components']} > {exp['max_comps']}"
-        assert "CERTIFIED" in cert["grade"], f"{name}: grade {cert['grade']} not CERTIFIED"
+        # REVIEW B is right for a drawing with labels or lines left out; the report must then say which
+        assert "CERTIFIED" in cert["grade"] or (cert["grade"] == "REVIEW B" and cert["anomalyCount"] > 0), f"{name}: grade {cert['grade']}"
         if exp["expected_text_m"] is not None:
             got_m = round(s["totalTextKm"] * 1000.0)
             assert abs(got_m - exp["expected_text_m"]) <= 2, f"{name}: total text {got_m}m != {exp['expected_text_m']}m"

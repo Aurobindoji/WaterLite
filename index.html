@@ -507,11 +507,20 @@
               <canvas id="dxfPreviewCanvas" width="380" height="250"></canvas>
               <div class="dxf-map-toolbar">
                 <button type="button" id="dxfPSimilarBtn" title="एक जैसे गुच्छे (भवन/मंदिर/हैंडपंप/तालाब) चुनें व एक साथ हटाएँ (नाला/क्रॉसिंग सुरक्षित)">🎯 एक जैसे</button>
+                <button type="button" id="dxfPScaleBtn" class="hidden" title="दो बिंदुओं की असली दूरी से स्केल तय करें">📏 स्केल</button>
                 <button type="button" id="dxfPZoomOut" title="Zoom Out">−</button>
                 <span id="dxfPZoomVal">100%</span>
                 <button type="button" id="dxfPZoomIn" title="Zoom In">+</button>
                 <button type="button" id="dxfPFit" data-i18n="fit">फ़िट</button>
                 <button type="button" id="dxfPExpand" title="Expand / Restore">⛶</button>
+              </div>
+            </div>
+            <div id="dxfScaleBar" class="dxf-similar-bar dxf-scale-bar hidden">
+              <span id="dxfScaleMsg"></span>
+              <div class="dxf-similar-actions">
+                <input type="number" id="dxfScaleMeters" class="hidden" min="0" step="any" placeholder="m" />
+                <button type="button" id="dxfScaleApplyBtn" class="btn-primary hidden">लागू करें</button>
+                <button type="button" id="dxfScaleCancelBtn" class="btn-ghost">✕</button>
               </div>
             </div>
             <div id="dxfSimilarBar" class="dxf-similar-bar hidden">

@@ -1499,6 +1499,8 @@ const EMBEDDED_U4_FILES: &[(&str, &str)] = &[
     ("schema.py", include_str!("../../universal_extractor/schema.py")),
     ("pdf_extractor.py", include_str!("../../universal_extractor/pdf_extractor.py")),
     ("dxf_extractor.py", include_str!("../../universal_extractor/dxf_extractor.py")),
+    ("dxf_pipes.py", include_str!("../../universal_extractor/dxf_pipes.py")),
+    ("review.py", include_str!("../../universal_extractor/review.py")),
     ("ocr_fallback.py", include_str!("../../universal_extractor/ocr_fallback.py")),
     ("certifier.py", include_str!("../../universal_extractor/certifier.py")),
     ("exporters.py", include_str!("../../universal_extractor/exporters.py")),

@@ -2889,7 +2889,86 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   console.log('  [PASS] Test 57: Fixed-tank zoning (tanks, barriers, people limit, flexible dGL, tank capacity)');
 }
 
-  console.log('\nAll 57 WaterLite v3.9.3 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+// Test 58: Import review list, two-point scale, and simulation runs that cannot be solved
+{
+  const U = require('../src/io/universal_bridge.js');
+  const dir = path.join(__dirname, '..');
+  const src = (...p) => fs.readFileSync(path.join(dir, ...p), 'utf8');
+  const node = (id, x, y, gl) => ({ id, label: `J-${id}`, x, y, gl, _rawGl: gl });
+  const read = () => U.hydrateExtracted({
+    engine: 'universal_v4', domain: 'water', scaleMetersPerUnit: 1, elapsedSec: 0.1,
+    nodes: [node('1', 10, 20, 78), node('2', 70, 20, 78.1), node('3', 70, 80, 74.4)],
+    links: [
+      { id: 'P1', from: '1', to: '2', component: 1, geomLength: 60, textLength: null, length: 60, _rawDia: 110, pts: [{ x: 10, y: 20 }, { x: 70, y: 20 }] },
+      { id: 'P2', from: '2', to: '3', component: 1, geomLength: 60, textLength: 310, length: 310, _rawDia: 110, pts: [{ x: 70, y: 20 }, { x: 70, y: 80 }] }
+    ],
+    components: [{ index: 1, nodeCount: 3, linkCount: 2, lengthM: 370 }],
+    _rawMeta: { totalLengthM: 370 },
+    _u4Artifacts: { epanetPath: 'a', swmmPath: 'b', cleanDxfPath: 'c', geojsonPath: 'd', qaHtmlPath: 'e' },
+    certification: {
+      grade: 'REVIEW B', overallScore: 90, scaleKnown: false, whenScaleSet: { grade: 'CERTIFIED A', overallScore: 96 },
+      gates: [{ id: 'G3', name: 'Length', passed: false, score: 50, detail: 'Scale unknown' }], summary: { totalGeomKm: 0.12 },
+      anomalyKinds: { auto_join: 1, gl_neighbour: 400, unused_junction_label: 1 },
+      anomalies: [
+        { kind: 'auto_join', label: 'J-2', x: 70, y: 20, value: 0.4 },
+        { kind: 'gl_neighbour', label: 'J-3', x: 70, y: 80, value: 74.4, expected: 78.05 },
+        { kind: 'unused_junction_label', label: '<img src=x>', x: 30, y: 30 },
+        { kind: 'something_new', label: 'Q', message: 'Later kind', x: 1, y: 1 }
+      ]
+    }
+  });
+
+  // The list: most urgent first, true counts, own words for every kind, no raw drawing text in the page
+  const ext = read();
+  const groups = U.reviewGroups(ext, true);
+  assert.deepStrictEqual(groups.map((g) => [g.kind, g.count, g.items[0].index]),
+    [['unused_junction_label', 1, 2], ['gl_neighbour', 400, 1], ['auto_join', 1, 0], ['something_new', 1, 3]]);
+  assert(/J-3: GL 74\.4 m/.test(groups[1].items[0].text) && groups[3].items[0].text === 'Later kind');
+  const html = U.renderCertificationBanner(ext, true);
+  assert(html.includes('dxfSetScaleBtn') && html.includes('data-review="1"') && html.includes('(400)') && !html.includes('<img src=x>'));
+  const bridge = src('src', 'io', 'universal_bridge.js');
+  const kinds = Array.from(src('universal_extractor', 'certifier.py').matchAll(/"kind": "(\w+)"/g), (k) => k[1])
+    .concat(['junction', 'pipe', 'tank'].map((k) => `unused_${k}_label`));
+  assert(kinds.length >= 12);
+  kinds.forEach((k) => assert(bridge.includes(`['${k}'`), `The list has words for ${k}`));
+
+  // 60 m drawn are really 300 m: everything drawn grows five times, a printed length stays
+  assert(U.needsScale(ext));
+  assert.strictEqual(U.setScaleFromTwoPoints(ext, 60, 300), 5);
+  assert.deepStrictEqual([ext.nodes[2].x, ext.nodes[2].y, ext.links[0].pts[1].x], [350, 400, 350]);
+  assert.deepStrictEqual(ext.links.map((l) => [l.geomLength, l.length]), [[300, 300], [300, 310]]);
+  assert(ext._rawMeta.totalLengthM === 610 && ext.components[0].lengthM === 610 && ext.scaleMetersPerUnit === 5);
+  const cert = ext.certification;
+  assert(cert.grade === 'CERTIFIED A' && cert.overallScore === 96 && cert.gates[0].passed && !U.needsScale(ext));
+  assert.deepStrictEqual(cert.anomalies.slice(0, 2).map((a) => [a.x, a.y, a.value]), [[350, 100, 2], [350, 400, 74.4]], 'Places and gaps grow, a level does not');
+  assert(ext._u4Artifacts.epanetPath === null && ext._u4Artifacts.cleanDxfPath === null && ext._u4Artifacts.qaHtmlPath === 'e', 'Files of the old size are not offered');
+  assert(!U.renderCertificationBanner(ext, true).includes('dxfSetScaleBtn'));
+  [[0, 5], [5, 0], [5, -1], [5, NaN]].forEach(([d, m]) => {
+    const e = read();
+    assert(U.setScaleFromTwoPoints(e, d, m) === 0 && e.nodes[1].x === 70 && U.needsScale(e), `No scale from ${d}, ${m}`);
+  });
+
+  // Every module of the reader is inside the desktop app, or the reader cannot start there
+  const rust = src('src-tauri', 'src', 'lib.rs');
+  fs.readdirSync(path.join(dir, 'universal_extractor')).filter((f) => f.endsWith('.py') && !['entry_sidecar.py', '__main__.py'].includes(f))
+    .forEach((f) => assert(rust.includes(`universal_extractor/${f}")`), `${f} is embedded in the app`));
+
+  // Simulation: a network that cannot be solved is an error, not a finished run with 0 m; the playback stays on its own tab
+  const T = { id: 'T', type: 'tank', label: 'OHT', x: 0, y: 0, elevation: 100, initialLevel: 3, minLevel: 0.5, maxLevel: 5, diameter: 20, demand: 0 };
+  const J = { id: 'A', type: 'junction', label: 'A', x: 100, y: 0, elevation: 80, demand: 5 };
+  const pipe = { id: 'p', type: 'pipe', label: 'P', from: 'T', to: 'A', length: 100, diameter: 200, roughness: 140, status: 'open' };
+  const run = (nodes, mode) => WaterSim.runSimulation({ nodes, links: [{ ...pipe }] }, { mode, epsHours: 24, pattern: State.defaultDrawOffPattern() });
+  ['ssa', 'eps'].forEach((mode) => {
+    const ok = run([{ ...T }, { ...J }], mode), bad = run([{ ...J, id: 'T', demand: 0 }, { ...J }], mode);
+    assert(ok.ok && ok.steps.length === (mode === 'eps' ? 24 : 1), `${mode} runs`);
+    assert(bad.ok === false && typeof bad.error === 'string' && bad.error.length > 5, `${mode} without a source: ${JSON.stringify(bad).slice(0, 120)}`);
+  });
+  const tabKey = src('src', 'ui', 'tabs', 'tabs_5_8.js').match(/curSt\.activeTab !== '(\w+)'/)[1];
+  assert(src('src', 'ui', 'main.js').includes(`{ id: '${tabKey}',`), `Playback runs on a real tab, not "${tabKey}"`);
+  console.log('  [PASS] Test 58: Import review list, two-point scale, embedded reader files & simulation that cannot be solved');
+}
+
+  console.log('\nAll 58 WaterLite v3.9.3 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -99,6 +99,7 @@ WaterLite/
 │   ├── scanned_extractor.py          # Color-corridor & B&W photocopy raster tracer
 │   ├── planar_graph.py, matching.py  # Dashed stitching, road-pair filtering, sparse bipartite matching
 │   ├── ocr_fallback.py, vision_ai.py # RapidOCR offline fallback & authenticated local Qwen3-VL / Qwen2.5-VL session
+│   ├── dxf_pipes.py, review.py       # DXF pipes from drawn lines; lines, labels and joins to check
 │   └── schema.py, certifier.py, exporters.py, geometry.py
 ├── src-tauri/                        # Tauri v2 Rust desktop backend (21 hardened IPC commands + unit tests)
 ├── scripts/                          # build-sidecar.ps1 (PyInstaller offline bundle), prepare-web.js
