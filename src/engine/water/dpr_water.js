@@ -24,7 +24,8 @@
   const r2 = (v) => Number(Number(v || 0).toFixed(2));
   const r1 = (v) => Number(Number(v || 0).toFixed(1));
 
-  // Authentic UPJN / AMRUT 2.0 Standard Reference Rates (INR)
+  // The app's only list of water pipe rates (INR per metre): HDPE up to 160 mm, DI above. Supply + laying of 110 mm = 375,
+  // confirmed by the user against the sanctioned rate (December 2026).
   const DEFAULT_SUPPLY_RATES = {
     90: 195, 110: 282, 140: 451, 160: 587,
     200: 2127, 250: 2795, 300: 3589, 350: 4417, 400: 5372, 450: 6337, 500: 7557, 600: 9891
@@ -77,7 +78,7 @@
     const allDias = BASE_DIAS.concat(Array.from(bigUsed).sort((a, b) => a - b));
     const estimatedDias = [];
 
-    // Derive Supply + Laying rates seamlessly (if user edited combined pipeRates in Tab 8, scale supply/laying proportionally!)
+    // Supply and laying from the schedule; a combined rate of the user's own (sor.pipeRates) is split in the same proportion
     const supplyRates = {};
     const layingRates = {};
     allDias.forEach((d) => {
@@ -876,7 +877,7 @@
       { style: 4, cells: ['gstPct', 'GST (%)', '%', num(s.gstPct, 18)] },
       { style: 4, cells: ['contingencyPct', 'Contingency (%) — UPJN Form-J', '%', num(s.contingencyPct, 2)] }
     ];
-    const pr = s.pipeRates || {};
+    const pr = Object.assign({}, computeWaterDpr(null, null, null, s, '').sor.pipeRates, s.pipeRates); // the rates the DPR uses
     Object.keys(pr).map(Number).sort((a, b) => a - b).forEach((d) => {
       rows.push({ style: usedDias.includes(d) ? 4 : 0, cells: [`pipe_${d}`, `Pipe Ø${d} mm (Supply + Laying)`, 'Rmt', pr[d]] });
     });

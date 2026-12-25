@@ -195,12 +195,10 @@
     ];
   }
 
+  // Water pipe rates are not listed here: the schedule (supply and laying apart) is in dpr_water.js. A pipeRates list of the
+  // user's own (size -> supply + laying, per metre) goes before it.
   function defaultSor() {
     return {
-      pipeRates: {
-        90: 620, 110: 780, 140: 1080, 160: 1320, 200: 2450,
-        250: 3250, 300: 4100, 350: 5150, 400: 6300, 450: 7600, 500: 9100, 600: 11800
-      },
       sewerRates: {
         150: 1150, 200: 1480, 250: 1950, 300: 2550, 350: 3150,
         400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900
@@ -215,6 +213,17 @@
       gstPct: 18,
       contingencyPct: 3
     };
+  }
+
+  // Up to 3.9.6 a second list of pipe rates stood in defaultSor, with about twice the HDPE rates of the schedule. It was saved
+  // along with any other rate the user changed, so it is taken out again; a list that differs from it is the user's own.
+  const OLD_PIPE_RATES = { 90: 620, 110: 780, 140: 1080, 160: 1320, 200: 2450, 250: 3250, 300: 4100, 350: 5150, 400: 6300, 450: 7600, 500: 9100, 600: 11800 };
+  function savedSor() {
+    const saved = safeStorageGet(STORAGE_KEYS.customSor, null);
+    if (!saved || typeof saved !== 'object') return null;
+    const sizes = Object.keys(saved.pipeRates || {});
+    if (sizes.length === Object.keys(OLD_PIPE_RATES).length && sizes.every((d) => Number(saved.pipeRates[d]) === OLD_PIPE_RATES[d])) delete saved.pipeRates;
+    return saved;
   }
 
   const savedPrefs = safeStorageGet(STORAGE_KEYS.prefs, {});
@@ -275,8 +284,8 @@
       tankSbcOverrides: '',
       designedTanks: {} // tankId -> IntzeDesignResult
     },
-    sor: Object.assign(defaultSor(), safeStorageGet(STORAGE_KEYS.customSor, {})),
-    customSorLoaded: Boolean(safeStorageGet(STORAGE_KEYS.customSor, null)),
+    sor: Object.assign(defaultSor(), savedSor()),
+    customSorLoaded: Boolean(savedSor()),
     materials: loadMaterialLibrary(),
     outputsLog: [], // [{ id, kind, title, detail, timestamp, generator }]
 

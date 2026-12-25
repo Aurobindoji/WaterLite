@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.6') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.6 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.6 README verified`);
+  assert(readmeTxt33.includes('3.9.7') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.7 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.7 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.6', 'Updater CURRENT_VERSION matches v3.9.6');
-  assert.strictEqual(Updater42.compareVersions('v3.9.6', '3.9.0'), 1, 'v3.9.6 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.7', 'Updater CURRENT_VERSION matches v3.9.7');
+  assert.strictEqual(Updater42.compareVersions('v3.9.7', '3.9.0'), 1, 'v3.9.7 > 3.9.0');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -2683,7 +2683,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     L('a', 'pipe', 'T', 'A', { material: 'DI K-9' }), L('b', 'pipe', 'A', 'B'), L('c', 'pipe', 'B', 'C', { diameter: 800 })]);
   const dpr = WaterDpr.computeWaterDpr(dNet, pf, null, State.defaultSor(), 'T52');
   assert.deepStrictEqual(dpr.pipeRows.map((r) => `${r.dia} ${r.mat}`), ['200 DI K-7', '200 DI K-9', '800 DI K-7'], 'K-9 is billed as K-9 and Ø800 as Ø800');
-  assert(dpr.pipeRows[2].rate > State.defaultSor().pipeRates[600] && dpr.notes.some((n) => /ESTIMATE/.test(n.en)), 'Ø800 costs more than Ø600 and is flagged as an estimate');
+  assert(dpr.pipeRows[2].rate > dpr.sor.pipeRates[600] && dpr.sor.pipeRates[600] === 11181 && dpr.notes.some((n) => /ESTIMATE/.test(n.en)), 'Ø800 costs more than Ø600 and is flagged as an estimate');
   assert(Math.abs(dpr.baseMld - pf.baseMld) < 0.01 && Math.abs(dpr.designMld - pf.ultMld) < 0.01, 'All stages use the forecast demand');
   const sor = State.defaultSor(); sor.pipeRates = Object.assign({}, sor.pipeRates, { 800: 55555 });
   const own = WaterDpr.computeWaterDpr(dNet, pf, null, sor, 'T52');
@@ -3529,7 +3529,31 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log(`  [PASS] Test 73: Crowded plan of ${nodes.length} nodes with all labels, none on another where there is room`);
   }
 
-  console.log('\nAll 73 WaterLite v3.9.6 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 74: one list of water pipe rates in the whole app, also for those who saved the old one with their own rates
+  {
+    const cost = (sor, d = 110) => WaterDpr.computeWaterDpr({ nodes: [], links: [{ type: 'pipe', from: 'a', to: 'b', diameter: d, length: 1000, material: d > 160 ? 'DI K-7' : 'HDPE PN6' }] }, null, null, sor, 'x');
+    const std = cost(State.defaultSor());
+    assert.deepStrictEqual([std.pipeRows[0].supplyRate, std.pipeRows[0].layingRate, std.pipeRows[0].rate], [282, 93, 375], '110 mm: 375 per metre');
+    assert.deepStrictEqual(std.sor.pipeRates, cost({}).sor.pipeRates, 'the standard rates of the app are those of the schedule');
+    assert.strictEqual(State.defaultSor().pipeRates, undefined, 'no second list');
+    assert(cost(Object.assign(State.defaultSor(), { pipeRates: { 110: 400 } })).pipeRows[0].rate === 400, 'a rate of the user goes first');
+    const xl = Buffer.from(WaterDpr.exportSorRatesXlsx(State.defaultSor(), [110])).toString('utf8');
+    assert(/pipe_110/.test(xl) && /pipe_600/.test(xl) && /<v>375<\/v>/.test(xl) && !/<v>780<\/v>/.test(xl), 'the exported rate sheet shows the rates that are used');
+    // What was saved by 3.9.6 and earlier, read by a freshly started app
+    const vm = require('vm'), old = { 90: 620, 110: 780, 140: 1080, 160: 1320, 200: 2450, 250: 3250, 300: 4100, 350: 5150, 400: 6300, 450: 7600, 500: 9100, 600: 11800 };
+    const start = (saved) => {
+      const box = { console, localStorage: { getItem: (k) => (saved && k === State.STORAGE_KEYS.customSor ? JSON.stringify(saved) : null), setItem() {}, removeItem() {} } }; box.self = box;
+      vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'state.js'), 'utf8'), box); return box.WL.State.store;
+    };
+    const was = start({ pipeRates: old, ohtRatePerKl: 26000, gstPct: 12 });
+    assert(was.sor.pipeRates === undefined && was.sor.ohtRatePerKl === 26000 && was.sor.gstPct === 12 && was.customSorLoaded, 'the old list goes, the rates the user changed stay');
+    assert.strictEqual(cost(JSON.parse(JSON.stringify(was.sor))).pipeRows[0].rate, 375);
+    assert.strictEqual(start({ pipeRates: Object.assign({}, old, { 110: 410 }) }).sor.pipeRates[110], 410, 'a list of the user\'s own stays');
+    assert(start(null).customSorLoaded === false && start(null).sor.gstPct === 18);
+    console.log('  [PASS] Test 74: One list of water pipe rates (110 mm: 375 per metre), the old second list is dropped from saved rates');
+  }
+
+  console.log('\nAll 74 WaterLite v3.9.7 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
