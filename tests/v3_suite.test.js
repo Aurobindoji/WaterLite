@@ -3302,7 +3302,175 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 66: Flushing per slow run, connections by people, L-section to the outfall, plan labels, tank flights / stirrups / hatch / bar marks');
   }
 
-  console.log('\nAll 66 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 67: a tank that already stands is not paid for in the DPR, and every zone gets the length of its own pipes
+  {
+    const net = { name: 't67', nodes: [], links: [], barriers: [], crossings: [] }, sor = State.defaultSor();
+    const J = (id, x, y) => net.nodes.push({ id, type: 'junction', label: id, x, y, elevation: 80, demand: 0.1 });
+    const L = (id, a, b, len) => net.links.push({ id, type: 'pipe', label: id, from: a, to: b, length: len, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' });
+    const T = (id, o) => net.nodes.push(Object.assign({ id, type: 'tank', label: id, x: 0, y: 5, elevation: 100, stagingM: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0 }, o));
+    for (let i = 0; i < 6; i++) { J(`A${i}`, i * 100, 0); J(`B${i}`, i * 100, 500); if (i) { L(`a${i}`, `A${i - 1}`, `A${i}`, 100); L(`b${i}`, `B${i - 1}`, `B${i}`, 400); } }
+    T('TA', { isExisting: true, ohtCapKl: 750 }); T('TB', { y: 505 }); L('fa', 'TA', 'A0', 10); L('fb', 'TB', 'B0', 10);
+    const zone = (id, kl, old) => ({ zoneId: id, ohtKl: kl, isExistingEsr: old, stagingM: 20, junctions: 6, pop: 3000, hsc: 500, demandMld: 0.5, cwrKl: 0, workingTw: 1, standbyTw: 1, totalTw: 2, dmas: [] });
+    const plan = { ok: true, zones: [zone('OZ-1', 750, true), zone('OZ-2', 500, false)], nodeZone: {}, nodeDma: {} };
+    net.nodes.forEach((n) => { plan.nodeZone[n.id] = /A/.test(n.id) ? 'OZ-1' : 'OZ-2'; });
+    WaterZoning.applyZoningToNetwork(net, plan, false);
+    const dpr = (p) => WaterDpr.computeWaterDpr(net, null, p, sor, 't67'), d = dpr(plan);
+    assert.deepStrictEqual([d.existingOhtKl, d.newOhtKl, d.totalOhtKl, d.costs.ohtCost], [750, 500, 1250, 500 * sor.ohtRatePerKl]);
+    assert(d.notes.some((n) => /Existing tanks \(750 KL\)/.test(n.en) && /मौजूदा/.test(n.hi)), 'and the report says so');
+    assert.deepStrictEqual(d.zones.map((z) => z.pipeLenM), [510, 2010], 'own pipes, not equal shares');
+    // The same from what zoning wrote on the network, when the plan has lost its list of junctions
+    assert.deepStrictEqual(dpr(Object.assign({}, plan, { nodeZone: null })).zones.map((z) => z.pipeLenM), [510, 2010]);
+    // All tanks new: both are paid for. A pipe outside every zone is named, not lost.
+    const allNew = Object.assign({}, plan, { zones: [zone('OZ-1', 750, false), zone('OZ-2', 500, false)] });
+    assert(dpr(allNew).costs.ohtCost === 1250 * sor.ohtRatePerKl && !dpr(allNew).notes.some((n) => /Existing tanks/.test(n.en)));
+    J('C0', 0, 900); J('C1', 70, 900); L('c1', 'C0', 'C1', 70);
+    assert(dpr(plan).unzonedPipeM === 70 && dpr(plan).notes.some((n) => /^70 m of pipe lies in no zone/.test(n.en)));
+    // Without zoning the capacity that already stands is taken off the need
+    const need = dpr(null); assert(need.existingOhtKl === 750 && need.newOhtKl === need.totalOhtKl - 750 && need.costs.ohtCost === need.newOhtKl * sor.ohtRatePerKl);
+    const xl = Buffer.from(WaterDpr.buildWaterDprXlsx(d)).toString('utf8');
+    assert(/existing 750 KL not priced/.test(xl) && /OHT Status/.test(xl));
+    // Real zoning, real network: the lengths of the zones add up to the network
+    const town = Samples.getSample('water_gravity'), tz = WaterZoning.runWaterZoning(town, Object.assign(State.defaultWaterCriteria(), { totalPop: 20000, targetZones: 2 }));
+    WaterZoning.applyZoningToNetwork(town, tz, false);
+    const td = WaterDpr.computeWaterDpr(town, null, tz, sor, 'x');
+    assert(Math.abs(td.zones.reduce((s, z) => s + z.pipeLenM, 0) + td.unzonedPipeM - td.totalPipeM) <= 3, 'zones add up');
+    console.log('  [PASS] Test 67: Existing tanks are not priced as new, zone table with the real pipe lengths');
+  }
+
+  // Test 68: every outfall and every pumping station of the chosen zoning option gets its own sewers, and the DPR pays for the stations
+  {
+    const SZ = require('../src/engine/sewer/zoning.js'), cr = State.defaultSewerCriteria(), sor = State.defaultSor(), NX = 16;
+    const grid = (gl, outs) => {
+      const nodes = [], links = [];
+      for (let j = 0; j < NX; j++) for (let i = 0; i < NX; i++) {
+        nodes.push({ id: `G${j}_${i}`, type: 'junction', label: `MH-${j}-${i}`, x: i * 60, y: j * 60, elevation: Number(gl(i, j).toFixed(3)), demand: 0.08 });
+        if (i) links.push({ id: `h${j}_${i}`, type: 'pipe', label: `h${j}_${i}`, from: `G${j}_${i - 1}`, to: `G${j}_${i}`, length: 60, diameter: 200, status: 'open' });
+        if (j && i % 5 === 0) links.push({ id: `v${j}_${i}`, type: 'pipe', label: `v${j}_${i}`, from: `G${j - 1}_${i}`, to: `G${j}_${i}`, length: 60, diameter: 200, status: 'open' });
+      }
+      outs.forEach(([id, name]) => Object.assign(nodes.find((n) => n.id === id), { type: 'outfall', label: name, demand: 0 }));
+      return { nodes, links };
+    };
+    const total = (n) => n.nodes.reduce((s, x) => s + (x.type === 'junction' ? x.demand : 0), 0);
+    // A ridge between two outfalls: each side drains to its own
+    const two = grid((i) => 100 - Math.abs(i - 7.5) * 0.3, [['G8_0', 'STP-W'], ['G8_15', 'STP-E']]), flow = total(two), d2 = SewerDesign.runSewerDesign(two, cr, null);
+    assert(d2.outfalls.length === 2 && d2.outfalls.every((o) => o.avgLps > flow * 0.35) && Math.abs(d2.outfalls.reduce((s, o) => s + o.avgLps, 0) - flow) < 0.03, JSON.stringify(d2.outfalls));
+    assert(Math.abs(d2.population - flow * 800) < 2 && d2.undrained.length === 0 && d2.checkSummary.failLinks === 0, 'people of both sides');
+    const one = grid((i) => 100 - Math.abs(i - 7.5) * 0.3, [['G8_0', 'STP-W']]);
+    assert(d2.maxDepthM < SewerDesign.runSewerDesign(one, cr, null).maxDepthM - 1, 'and the sewers need not cross the ridge');
+
+    // Flat ground: options with pumping stations. The design follows the option, basin by basin
+    const flat = () => grid((i, j) => 100 - 0.004 * i * j, [['G0_15', 'STP']]), cmp = SZ.compareSewerZoningOptions(flat(), cr, sor);
+    const opt = cmp.options.find((o) => o.psCount >= 2), run = (o, extra) => { const net = flat(), d = SewerDesign.runSewerDesign(net, cr, null, Object.assign({ zoneOption: o }, extra)); return { net, d, dpr: SDprOf(net, d, o) }; };
+    const SDprOf = (net, d, o) => SewerDpr.computeSewerDpr(net, d, o, sor, 'x');
+    assert(opt, 'an option with stations');
+    const ps = run(opt), plain = run(null);
+    assert(ps.d.zoneOptionId === opt.id && ps.d.pumpingStations.length === opt.psCount && ps.dpr.psCount === opt.psCount && ps.dpr.costs.spsCost === opt.psCount * sor.spsUnitRate, `${ps.dpr.psCount} of ${opt.psCount} stations`);
+    assert(ps.d.pumpingStations.every((s) => s.avgLps > 0) && ps.d.maxDepthM < plain.d.maxDepthM - 1, `${ps.d.maxDepthM} m instead of ${plain.d.maxDepthM} m`);
+    assert(Math.abs(ps.d.outfalls.concat(ps.d.pumpingStations).reduce((s, o) => s + o.avgLps, 0) - total(flat())) < 0.05, 'no sewage lost or counted twice');
+    const zoneAt = (net, n) => (opt.nodeZone[n.cutOf || n.id] || {}).zoneId, byId = new Map(ps.net.nodes.map((n) => [n.id, n]));
+    const crossing = ps.net.links.filter((l) => zoneAt(ps.net, byId.get(l.from)) !== zoneAt(ps.net, byId.get(l.to)));
+    assert(crossing.every((l) => byId.get(l.from).cutOf), 'only head sewers at a boundary cross it');
+    assert(plain.dpr.psCount === 0 && plain.d.pumpingStations.length === 0);
+    // An option saved by an older version only names the manhole; a design for another option leaves the count to the option
+    const old = JSON.parse(JSON.stringify(opt)); old.subzones.forEach((z) => { delete z.outfallId; });
+    assert.deepStrictEqual(run(old).d.pumpingStations, ps.d.pumpingStations);
+    assert.strictEqual(SDprOf(plain.net, plain.d, opt).psCount, opt.psCount);
+    assert(SZ.selectedOption(cmp, opt.id) === opt && SZ.selectedOption(cmp, null).id === cmp.recommendedId && SZ.selectedOption(null, 'T1') === null);
+    // No design, or one from before a change: the cost says that it is not final, also in the workbook
+    const states = [null, Object.assign({}, ps.d, { outdated: true }), ps.d].map((d) => SDprOf(ps.net, d, opt));
+    assert.deepStrictEqual(states.map((x) => x.designState), ['missing', 'outdated', 'current']);
+    states.forEach((x, i) => assert.strictEqual(/NOT A FINAL COST/.test(Buffer.from(SewerDpr.buildSewerDprXlsx(x)).toString('utf8')), i < 2));
+    console.log(`  [PASS] Test 68: Sewers to every outfall, ${opt.psCount} pumping stations designed and priced (${plain.d.maxDepthM} -> ${ps.d.maxDepthM} m deep)`);
+  }
+
+  // Test 69: a design is saved with its project, and is known to be out of date as soon as the network is another one
+  {
+    const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), mem = new Map(), st = State.store; let quota = Infinity;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => mem.get(k) ?? null, removeItem: (k) => mem.delete(k), setItem: (k, v) => { if (v.length > quota) { const e = new Error('q'); e.name = 'QuotaExceededError'; throw e; } mem.set(k, v); } } });
+    const keep = [st.network, st.module, st.zoning, st.projectName, st.design];
+    try {
+      st.module = 'sewer'; st.zoning = null; st.sewerSelectedOpt = null;
+      st.network = State.ensureNetworkArrays(Samples.getSample('sewer_trunk'));
+      const cost = () => SewerDpr.computeSewerDpr(st.network, State.designForCost(), null, st.sor, 'x');
+      assert(!State.designIsStale() && cost().designState === 'missing', 'no design yet');
+      const design = () => State.setDesign(SewerDesign.runSewerDesign(st.network, st.sewerCriteria, null));
+      design(); const before = cost();
+      assert(before.designState === 'current' && !State.designIsStale());
+      State.saveCurrentProject('T69'); st.design = null; st.network = State.ensureNetworkArrays({ nodes: [], links: [] });
+      assert(!JSON.parse(mem.get(State.STORAGE_KEYS.projects)).T69.design.results, 'pipe results are not stored');
+      State.loadSavedProject('T69');
+      assert(st.design && st.stepDone.design && !State.designIsStale(), 'the design comes back with the project');
+      assert.deepStrictEqual([cost().costs, cost().totalExcavM3, cost().designState], [before.costs, before.totalExcavM3, 'current'], 'the same cost after opening');
+      // What changes a result makes it stale; what does not, does not. Undo brings it back.
+      const l = st.network.links[0], n = st.network.nodes[0], was = JSON.stringify(st.network);
+      n.label = 'other'; n.x += 5; assert(!State.designIsStale(), 'names and places');
+      for (const edit of [() => { l.diameter += 50; }, () => { l.length += 1; }, () => { n.elevation += 0.5; }, () => { n.demand = 9; }, () => { l.status = 'closed'; }, () => { st.network.links.pop(); }, () => { st.sewerSelectedOpt = 'T2'; }]) {
+        edit(); assert(State.designIsStale() && cost().designState === 'outdated', String(edit));
+        st.network = JSON.parse(was); st.sewerSelectedOpt = null; assert(!State.designIsStale(), 'back again');
+        Object.assign(l, st.network.links[0]); st.network.links[0] = l; st.network.nodes[0] = Object.assign(n, st.network.nodes[0]);
+      }
+      State.resetAnalysisState(); st.network.nodes[0].demand = 0.5; design(); State.snapshotNetwork(); st.network.links[0].diameter = 900;
+      assert(State.designIsStale()); State.undo(); assert(st.design && !State.designIsStale(), 'after Undo');
+      // Saved out of date it is opened out of date; without room for it the network is still kept
+      st.network.links[0].length += 7; State.saveCurrentProject('T69b'); State.loadSavedProject('T69b'); assert(State.designIsStale());
+      quota = JSON.stringify(st.network).length * 3; mem.clear(); st.design.filler = 'x'.repeat(quota); State.saveCurrentProject('T69c');
+      assert(st.lastSaveOk && st.lastSaveSkippedZoning); State.loadSavedProject('T69c'); assert(st.design === null && st.network.links.length > 0 && cost().designState === 'missing');
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
+      State.resetAnalysisState(); [st.network, st.module, st.zoning, st.projectName, st.design] = keep; State.resetPopulation('sample');
+    }
+    console.log('  [PASS] Test 69: The design is saved with its project and recognised when it is out of date');
+  }
+
+  // Test 70: the stage table shows the true stages, whichever stage the loads on the junctions belong to
+  {
+    const pf70 = { designPopUlt: 30000, designPopBase: 15000, designPopInter: 24000, baseYear: 2026 };
+    const town = (f) => ({ settings: {}, nodes: [{ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 100, stagingM: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0 }].concat([1, 2, 3, 4].map((k) => ({ id: `J${k}`, type: 'junction', label: `J${k}`, x: k * 200, y: 0, elevation: 80, demand: 6 * f }))),
+      links: [1, 2, 3, 4].map((k) => ({ id: `P${k}`, type: 'pipe', label: `P${k}`, from: k > 1 ? `J${k - 1}` : 'T', to: `J${k}`, length: 200, diameter: 110, roughness: 145, material: 'HDPE PN6', status: 'open' })) });
+    const cr = State.defaultWaterCriteria(), ult = WaterDesign.runWaterDesign(town(1), cr, pf70), base = WaterDesign.runWaterDesign(town(0.5), cr, pf70, { loadStage: 'base' });
+    assert.deepStrictEqual(base.stages.map((s) => s.totalMld), ult.stages.map((s) => s.totalMld), 'the same demand in every stage');
+    assert.deepStrictEqual([base, ult].map((d) => d.stages.map((s) => s.designed)), [[true, false, false], [false, false, true]]);
+    assert(ult.stages.every((s) => s.pass) && base.stages[0].pass && !base.stages[2].pass, 'pipes for the base year do not pass for +30 years');
+    const row = (f) => ({ nodes: [...Array(5).keys()].map((i) => ({ id: `M${i}`, type: 'junction', label: `M${i}`, x: i * 60, y: 0, elevation: 100 - i * 0.3, demand: 4 * f })).concat({ id: 'O', type: 'outfall', label: 'O', x: 300, y: 0, elevation: 98, demand: 0 }), links: [...Array(5).keys()].map((i) => ({ id: `S${i}`, type: 'pipe', label: `S${i}`, from: `M${i}`, to: i < 4 ? `M${i + 1}` : 'O', length: 60, diameter: 200, status: 'open' })) });
+    const sU = SewerDesign.runSewerDesign(row(1), State.defaultSewerCriteria(), pf70), sB = SewerDesign.runSewerDesign(row(0.5), State.defaultSewerCriteria(), pf70, { loadStage: 'base' });
+    assert.deepStrictEqual(sB.stages.map((s) => s.avgMld), sU.stages.map((s) => s.avgMld), 'sewers likewise');
+    assert.deepStrictEqual(Population.stageRatios(pf70, 'inter', {}), { base: 0.625, inter: 1, ult: 1.25 });
+    assert.deepStrictEqual(Population.stageRatios(null, 'ult', { base: 0.65, inter: 0.82 }), { base: 0.65, inter: 0.82, ult: 1 });
+    assert.deepStrictEqual([{}, { loadStage: 'base' }, { loadStage: 'base', lastForecast: { noPopulationData: true } }].map(Population.loadedStage), ['ult', 'base', 'ult'], 'loads that came with the network count as ultimate');
+    console.log('  [PASS] Test 70: Stage table right for loads of the base, +15 and +30 year stage');
+  }
+
+  // Test 71: an emptied field never becomes a 0 in a design
+  {
+    const UI = require('../src/ui/utils.js'), had = Object.getOwnPropertyDescriptor(globalThis, 'document'), bar = { classList: { add() {}, remove() {} } };
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { lang: 'hi' }, getElementById: () => bar } });
+    try {
+      const read = (value, old, lim) => { const el = { value }; bar.textContent = ''; return [UI.readNumber(el, old, lim), el.value, bar.textContent !== '']; };
+      assert.deepStrictEqual(read('', 2.5, { min: 1, max: 10 }), [null, '2.5', true]);
+      assert(/1 से 10 के बीच/.test(bar.textContent), bar.textContent);
+      assert.deepStrictEqual(read('  ', 17), [null, '17', true]);
+      assert.deepStrictEqual(read('0', 2.5, { min: 1 }), [null, '2.5', true]);
+      assert.deepStrictEqual(read('99', 2.5, { min: 1, max: 10 }), [null, '2.5', true]);
+      assert.deepStrictEqual(read('abc', undefined), [null, '', true]);
+      assert.deepStrictEqual(read('3', 2.5, { min: 1, max: 10 }), [3, '3', false]);
+      assert.deepStrictEqual(read('0', 5, { min: 0 }), [0, '0', false]);
+      assert.deepStrictEqual(read('', 500, { min: 0, empty: 0 }), [0, '', false], 'empty has a meaning of its own');
+    } finally {
+      if (had) Object.defineProperty(globalThis, 'document', had); else delete globalThis.document;
+    }
+    // Project files written while a 0 could still get in: the design uses the standard value
+    const net = { nodes: [{ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 100, stagingM: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14 }, { id: 'J', type: 'junction', label: 'J', x: 100, y: 0, elevation: 80, demand: 5 }], links: [{ id: 'P', type: 'pipe', label: 'P', from: 'T', to: 'J', length: 100, diameter: 110, roughness: 145, material: 'HDPE PN6', status: 'open' }] };
+    const d = WaterDesign.runWaterDesign(net, Object.assign(State.defaultWaterCriteria(), { peakFactor: 0, minPressureM: 0, maxPressureM: 0, maxHeadlossPerKm: 0, maxStagingM: 0 }), null);
+    assert(d.peakFactor === 2.5 && d.allPass && /≥ 17 m/.test(d.checks.find((c) => c.key === 'minP').label) && /≤ 28 m/.test(d.checks.find((c) => c.key === 'maxP').label));
+    // An unknown area does not shrink the town, and a limit by density is told
+    const f = (areaHa) => Population.computeForecast({ censusSeries: State.defaultCensus(), projectCurrentPop: 0, baseYear: 2026, areaHa, lpcd: 135 });
+    assert(f(0).designPopUlt === f(450).designPopUlt && f('').designPopUlt === f(450).designPopUlt && f(0).designPopUlt > 100000);
+    assert(!f(450).warnings.some((w) => w.code === 'saturation_cap') && f(10).designPopUlt === 18800 && f(10).warnings.some((w) => w.code === 'saturation_cap' && /18,800/.test(w.en)));
+    assert(Population.computeWardModel([{ name: 'W', character: 'core', pop: 24500, areaHa: 0 }]).totalAreaHa === 50);
+    console.log('  [PASS] Test 71: Emptied fields keep the old value, unknown areas do not shrink the population');
+  }
+
+  console.log('\nAll 71 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

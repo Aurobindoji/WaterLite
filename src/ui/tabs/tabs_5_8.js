@@ -65,6 +65,15 @@
       return { pf, stageMld, alloc, loadKey };
     };
 
+    // A design made before the last change of the network is still shown, but never as passed
+    const stale = root.WL.State.designIsStale();
+    const verdict = (pass, yes, no, noCls) => (stale ? '<span class="badge">?</span>' : `<span class="badge ${pass ? 'ok' : noCls}">${pass ? yes : no}</span>`);
+    const staleHtml = stale ? `<div id="t5Stale" class="callout warn">⚠ ${isHi
+      ? 'यह नतीजा पुराना है: डिज़ाइन के बाद नेटवर्क बदला है। नीचे के अंक बदलाव से पहले के हैं; डिज़ाइन दोबारा चलाएँ।'
+      : 'These results are out of date: the network was changed after the design. The figures below are from before the change; run the design again.'}</div>` : '';
+    const STAGE_NAME = { base: isHi ? 'आधार वर्ष' : 'Base year', inter: '+15 yr', ult: '+30 yr' };
+    const stageLabel = (g) => `${esc(g.label)}${g.designed ? ` <span class="badge info" title="${isHi ? 'डिज़ाइन इसी चरण के लोड पर हुआ है' : 'The design was made for the loads of this stage'}">${isHi ? 'डिज़ाइन' : 'design'}</span>` : ''}`;
+
     const noDemandAtAll = (cur) => Boolean(cur.pf && cur.pf.noPopulationData) &&
       !((st.network && st.network.nodes) || []).some((n) => n.type === 'junction' && Number(n.demand) > 0);
     const toastNoPop = () => root.WL.UI.toast(isHi ? '⚠ आबादी दर्ज नहीं है — पहले Tab ③ (आबादी) में वार्ड, जनगणना या सीधी अंतिम आबादी डालें।' : '⚠ No population entered — add wards, census or a Direct Ultimate Pop in Tab ③ first.', 5000);
@@ -118,17 +127,23 @@
         const cnt = cur.alloc ? P.applyNodalDemands(st.network, cur.alloc) : 0;
         if (isSewer) st.network.settings = Object.assign(st.network.settings || {}, { sewerPeak: root.WL.SewerSolver.sewerPeakBasis(st.sewerCriteria, cur.pf) });
         pop._lastAppliedKey = cur.loadKey;
+        pop.loadStage = pop.stageUse;
         st.stepDone.population = true;
         ctxApi.renderCanvasAndDrawer();
         ctxApi.renderStepTabs();
+        renderTabDesign(host, ctxApi);
         root.WL.UI.toast(isHi ? `${cnt.toLocaleString()} जंक्शनों पर ${cur.stageMld.toFixed(2)} MLD लोड लागू हुआ (${pop.allocMethod})!` : `Applied ${cur.stageMld.toFixed(2)} MLD across ${cnt.toLocaleString()} junctions (${pop.allocMethod})!`);
       });
     };
 
     if (isSewer) {
       const sd = st.design && st.design.earthworkBands ? st.design : null;
-      const optId = st.sewerSelectedOpt || 'CURRENT';
-      const stageRows = sd ? sd.stages.map((g) => `<tr><td>${esc(g.label)}</td><td>${g.year}</td><td>${g.peakLps} L/s</td><td>${g.minVelMs} m/s</td><td>${g.maxFillRatio}</td><td><span class="badge ${g.pass ? 'ok' : 'warn'}">${g.pass ? 'PASS' : 'CHECK'}</span></td></tr>`).join('') : '';
+      const zoneOption = root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt);
+      const optId = zoneOption ? zoneOption.id : 'CURRENT';
+      const stageRows = sd ? sd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.peakLps} L/s</td><td>${g.minVelMs} m/s</td><td>${g.maxFillRatio}</td><td>${verdict(g.pass, 'PASS', 'CHECK', 'warn')}</td></tr>`).join('') : '';
+      const ends = sd ? (sd.outfalls || []).filter((o) => o.avgLps > 0).map((o) => ({ ...o, kind: isHi ? 'निकास' : 'Outfall' }))
+        .concat((sd.pumpingStations || []).map((o) => ({ ...o, kind: isHi ? 'पंपिंग स्टेशन' : 'Pumping station' }))) : [];
+      const endRows = ends.map((o) => `<tr><td>${o.kind}${o.zoneId ? ` (${esc(o.zoneId)})` : ''}</td><td><b>${esc(o.label)}</b></td><td>${o.peakLps} L/s</td><td>${o.depthM} m</td></tr>`).join('');
       const ewRows = sd ? Object.entries(sd.earthworkBands).map(([k, v]) => `<tr><td>${k}</td><td><b>${v} m³</b></td></tr>`).join('') : '';
 
       host.innerHTML = `
@@ -136,7 +151,7 @@
         <div class="card">
           <div class="card-head"><span>⚙️ ${isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन (CPHEEO 2013)' : 'Gravity Sewer Auto-Design (CPHEEO 2013)'}</span><span class="badge info">${esc(optId)}</span></div>
           <div class="field-row">
-            <button id="t5RunSewerDes" class="btn-primary">▶ ${isHi ? `डिज़ाइन चलाएँ (${optId})` : `Design: ${optId}`}</button>
+            <button id="t5RunSewerDes" class="btn-primary">▶ ${isHi ? `डिज़ाइन चलाएँ (${esc(optId)})` : `Design: ${esc(optId)}`}</button>
             <button id="t5OpenFlex" class="btn-sm">☷ ${isHi ? 'मैनहोल/पाइप तालिका' : 'Conduit/MH Tables'}</button>
           </div>
           <div class="tool-grid">
@@ -146,6 +161,7 @@
           </div>
         </div>
         ${sd ? `
+          ${staleHtml}
           <div class="kpi-grid">
             <div class="kpi hi"><div class="kpi-l">Outfall</div><div class="kpi-v">${esc(sd.outfallLabel)}</div></div>
             <div class="kpi ${sd.maxDepthM > 6 ? 'warn' : 'ok'}"><div class="kpi-l">Max Depth</div><div class="kpi-v">${sd.maxDepthM} m</div></div>
@@ -159,6 +175,13 @@
           ${sd.undrained.length ? `<div class="callout warn">⚠ ${isHi
             ? `${sd.undrained.length} मैनहोल से निकास तक कोई रास्ता नहीं, इसलिए उनका डिज़ाइन नहीं हुआ: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`
             : `${sd.undrained.length} manhole(s) have no way to the outfall and were not designed: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`}</div>` : ''}
+          ${ends.length > 1 ? `<div class="card">
+            <div class="card-head"><span>🚰 ${isHi ? 'सीवेज कहाँ पहुँचता है' : 'Where the Sewage Arrives'}</span></div>
+            <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th></th><th></th><th>Peak Q</th><th>Depth</th></tr></thead><tbody>${endRows}</tbody></table></div>
+            ${(sd.pumpingStations || []).length ? `<div style="font-size:10.5px;color:var(--text-dim);margin-top:3px">${isHi
+              ? 'माना है कि पंपिंग स्टेशन की rising main सीधे मुख्य निकास तक जाती है; उसका प्रवाह दूसरे सीवर में नहीं जोड़ा गया।'
+              : 'Each rising main is taken to go straight to the main outfall; its flow is not added to other sewers.'}</div>` : ''}
+          </div>` : ''}
           <div class="card">
             <div class="card-head"><span>📊 ${isHi ? 'चरण-वार हाइड्रॉलिक जाँच (Base / +15 / +30)' : 'Stage-Wise Verification (Base / +15 / +30)'}</span></div>
             <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Stage</th><th>Yr</th><th>Peak Q</th><th>Min V</th><th>Max d/D</th><th>Check</th></tr></thead><tbody>${stageRows}</tbody></table></div>
@@ -177,17 +200,19 @@
           if (cur.alloc && pop._lastAppliedKey !== cur.loadKey) {
             P.applyNodalDemands(st.network, cur.alloc);
             pop._lastAppliedKey = cur.loadKey;
+            pop.loadStage = pop.stageUse;
             st.stepDone.population = true;
           }
-          const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, cur.pf || st.population.lastForecast);
+          const res = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, cur.pf || st.population.lastForecast, { zoneOption, loadStage: P.loadedStage(pop) });
           if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
-          st.design = res;
+          root.WL.State.setDesign(res);
           st.results = res.results;
           root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
           if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
           st.stepDone.design = true;
           ctxApi.setViewMode('design');
           ctxApi.renderCanvasAndDrawer();
+          ctxApi.renderStepTabs();
           renderTabDesign(host, ctxApi);
           const over = res.undersizedLinks || [];
           if (over.length) {
@@ -209,8 +234,8 @@
     // Water Design Tab
     const cr = st.waterCriteria;
     const wd = st.design && st.design.checks ? st.design : null;
-    const chkHtml = wd ? wd.checks.map((c) => `<tr><td>${esc(c.label)}</td><td><b>${esc(c.val)}</b></td><td><span class="badge ${c.pass ? 'ok' : 'err'}">${c.pass ? '✔ PASS' : '✖ CHECK'}</span></td></tr>`).join('') : '';
-    const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${esc(g.label)}</td><td>${g.year}</td><td>${g.totalMld} MLD</td><td>${g.minPressureM}m</td><td>${g.maxVelocityMs}m/s</td><td><span class="badge ${g.pass ? 'ok' : 'warn'}">${g.pass ? 'OK' : 'WARN'}</span></td></tr>`).join('') : '';
+    const chkHtml = wd ? wd.checks.map((c) => `<tr><td>${esc(c.label)}</td><td><b>${esc(c.val)}</b></td><td>${verdict(c.pass, '✔ PASS', '✖ CHECK', 'err')}</td></tr>`).join('') : '';
+    const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.totalMld} MLD</td><td>${g.minPressureM}m</td><td>${g.maxVelocityMs}m/s</td><td>${verdict(g.pass, 'OK', 'WARN', 'warn')}</td></tr>`).join('') : '';
     const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
     const sr = wd && wd.surgeReport ? wd.surgeReport : null;
     const surgeCritRows = sr && sr.criticalMains && sr.criticalMains.length
@@ -255,8 +280,9 @@
         </div>
       </div>
       ${wd ? `
+        ${staleHtml}
         <div class="kpi-grid">
-          <div class="kpi ${wd.allPass ? 'ok' : 'warn'}"><div class="kpi-l">Status</div><div class="kpi-v">${wd.allPass ? 'ALL PASS' : 'CHECK'}</div></div>
+          <div class="kpi ${wd.allPass && !stale ? 'ok' : 'warn'}"><div class="kpi-l">Status</div><div class="kpi-v">${stale ? (isHi ? 'पुराना' : 'OUT OF DATE') : wd.allPass ? 'ALL PASS' : 'CHECK'}</div><div class="kpi-s">${STAGE_NAME[wd.loadStage] || ''}</div></div>
           <div class="kpi"><div class="kpi-l">Upsized</div><div class="kpi-v">+${wd.upsized}</div></div>
           <div class="kpi"><div class="kpi-l">Economised</div><div class="kpi-v">-${wd.downsized}</div></div>
         </div>
@@ -289,22 +315,25 @@
         </div>
         ${prvHtml ? `<div class="card"><div class="card-head"><span>🔧 ${isHi ? 'PRV सुझाव (अधिक दाब कम करें)' : 'PRV Bridge Suggestions'}</span></div><div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Pipe</th><th>Setting</th><th>Nodes</th><th></th></tr></thead><tbody>${prvHtml}</tbody></table></div></div>` : ''}` : ''}`;
 
-    const bind = (id, key, refresh) => {
+    const bind = (id, key, refresh, lim) => {
       const el = host.querySelector(id);
       if (el) el.addEventListener('change', () => {
-        cr[key] = Number(el.value);
+        const v = root.WL.UI.readNumber(el, cr[key], lim);
+        if (v === null) return;
+        cr[key] = v;
         if (refresh) {
           ctxApi.renderCanvasAndDrawer();
           renderTabDesign(host, ctxApi);
         }
       });
     };
-    bind('#t5Pf', 'peakFactor', false);
-    bind('#t5MinP', 'minPressureM', true);
-    bind('#t5MaxP', 'maxPressureM', true);
+    bind('#t5Pf', 'peakFactor', false, { min: 1, max: 10 });
+    bind('#t5MinP', 'minPressureM', true, { min: 1, max: 100 });
+    bind('#t5MaxP', 'maxPressureM', true, { min: 5, max: 200 });
     host.querySelector('#t5PipeLib').addEventListener('change', (e) => { cr.pipeLibrary = e.target.value; renderTabDesign(host, ctxApi); });
-    bind('#t5MinD', 'minPipeMm', true); bind('#t5MaxD', 'maxPipeMm', true);
-    bind('#t5Hdpe', 'maxHdpeMm', true); bind('#t5HlKm', 'maxHeadlossPerKm', false); bind('#t5Minor', 'minorLossPct', false); bind('#t5Stag', 'maxStagingM', false);
+    bind('#t5MinD', 'minPipeMm', true, { min: 20, max: 3000 }); bind('#t5MaxD', 'maxPipeMm', true, { min: 20, max: 3000 });
+    bind('#t5Hdpe', 'maxHdpeMm', true, { min: 0, max: 3000 }); bind('#t5HlKm', 'maxHeadlossPerKm', false, { min: 0.1, max: 100 });
+    bind('#t5Minor', 'minorLossPct', false, { min: 0, max: 50 }); bind('#t5Stag', 'maxStagingM', false, { min: 12, max: 60 });
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
 
     wireLoadAlloc();
@@ -333,12 +362,13 @@
         if (cur.alloc && pop._lastAppliedKey !== cur.loadKey && st.network && (st.network.nodes || []).length > 0) {
           P.applyNodalDemands(st.network, cur.alloc);
           pop._lastAppliedKey = cur.loadKey;
+          pop.loadStage = pop.stageUse;
           st.stepDone.population = true;
           autoLoaded = true;
         }
-        const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, pf);
+        const res = root.WL.WaterDesign.runWaterDesign(st.network, cr, pf, { loadStage: P.loadedStage(pop) });
         if (!res.ok) { root.WL.UI.toast(res.error || (res.errors && res.errors[0]) || 'Design failed'); return; }
-        st.design = res;
+        root.WL.State.setDesign(res);
         st.stepDone.design = true;
         if (ctxApi.applySolveResult) ctxApi.applySolveResult(res.results, st);
         else { st.results = res.results; ctxApi.renderCanvasAndDrawer(); }
@@ -392,7 +422,7 @@
         lk.type = 'valve'; lk.valveType = 'PRV'; lk.setting = sug.recommendedSettingM;
         root.WL.UI.toast(`Converted ${lk.label} to PRV (${sug.recommendedSettingM}m) — re-running!`);
         ctxApi.quickSolve();
-        renderTabDesign(host, ctxApi);
+        ctxApi.refreshDesignState();
       }
     }));
   }
@@ -457,7 +487,10 @@
     host.querySelector('#t6Stage').addEventListener('change', (e) => { sim.stage = e.target.value; });
     const hrs = host.querySelector('#t6Hrs'); if (hrs) hrs.addEventListener('change', (e) => { sim.epsHours = Number(e.target.value); });
     const sl = host.querySelector('#t6SsaLoad'); if (sl) sl.addEventListener('change', (e) => { sim.ssaLoad = e.target.value; });
-    host.querySelectorAll('[data-pat]').forEach((el) => el.addEventListener('change', () => { sim.pattern[Number(el.getAttribute('data-pat'))] = Number(el.value); }));
+    host.querySelectorAll('[data-pat]').forEach((el) => el.addEventListener('change', () => {
+      const h = Number(el.getAttribute('data-pat')), v = root.WL.UI.readNumber(el, sim.pattern[h], { min: 0, max: 24 });
+      if (v !== null) sim.pattern[h] = v;
+    }));
     const rp = host.querySelector('#t6ResetPat'); if (rp) rp.addEventListener('click', () => { sim.pattern = root.WL.State.defaultDrawOffPattern(); renderTabSimulation(host, ctxApi); });
     host.querySelector('#t6PickExtra').addEventListener('click', () => { st.tool = 'pickExtraLoad'; root.WL.UI.toast('Click any junction on the map to add +5 L/s load'); });
     host.querySelector('#t6PickFire').addEventListener('click', () => { st.tool = 'pickFireNode'; root.WL.UI.toast('Click any junction on the map to add 15 L/s Fire demand'); });
@@ -483,8 +516,8 @@
           }
         }
         const lf = st.population.lastForecast;
-        const pf = lf && lf.designPopUlt > 0 ? lf : null;
-        const scale = sim.stage === 'base' ? (pf ? pf.designPopBase / pf.designPopUlt : 0.65) : sim.stage === 'inter' ? (pf ? pf.designPopInter / pf.designPopUlt : 0.82) : 1.0;
+        // The loads on the junctions may already be those of the base or the +15 year stage
+        const scale = root.WL.Population.stageRatios(lf, root.WL.Population.loadedStage(st.population), { base: 0.65, inter: 0.82 })[sim.stage] || 1.0;
         const res = root.WL.WaterSim.runSimulation(st.network, {
           mode: sim.mode, stageScale: scale, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
           epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
@@ -711,11 +744,12 @@
         </div>` : ''}`;
 
     host.querySelector('#t7Seis').addEventListener('change', (e) => { iz.seismicZone = e.target.value; });
-    host.querySelector('#t7Sbc').addEventListener('change', (e) => { iz.sbcKpa = Number(e.target.value); });
+    const bindIz = (sel, key, lim) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, iz[key], lim); if (v !== null) iz[key] = v; }); };
+    bindIz('#t7Sbc', 'sbcKpa', { min: 20, max: 2000 });
     host.querySelector('#t7Soil').addEventListener('change', (e) => { iz.soilType = e.target.value; });
-    const w = host.querySelector('#t7Wind'); if (w) w.addEventListener('change', (e) => { iz.windSpeedMs = Number(e.target.value); });
-    const fd = host.querySelector('#t7Found'); if (fd) fd.addEventListener('change', (e) => { iz.foundingDepthM = Number(e.target.value); });
-    const fb = host.querySelector('#t7Fb'); if (fb) fb.addEventListener('change', (e) => { iz.freeboardM = Math.max(0.20, Number(e.target.value)); });
+    bindIz('#t7Wind', 'windSpeedMs', { min: 10, max: 100 });
+    bindIz('#t7Found', 'foundingDepthM', { min: 0.5, max: 20 });
+    bindIz('#t7Fb', 'freeboardM', { min: 0.2, max: 3 });
     const afb = host.querySelector('#t7AutoFb'); if (afb) afb.addEventListener('change', (e) => { iz.autoRaiseFreeboard = Boolean(e.target.checked); });
     const gr = host.querySelector('#t7Grade'); if (gr) gr.addEventListener('change', (e) => { iz.tankGrade = e.target.value; });
     const fgr = host.querySelector('#t7FGrade'); if (fgr) fgr.addEventListener('change', (e) => { iz.foundGrade = e.target.value; });
@@ -902,7 +936,7 @@
     const sor = st.sor;
 
     const previewDpr = isSewer
-      ? root.WL.SewerDpr.computeSewerDpr(st.network, st.design, null, sor, st.projectName)
+      ? ctxApi.sewerCost(st)
       : root.WL.WaterDpr.computeWaterDpr(st.network, root.WL.Population.forecastForState(st), st.zoning, sor, st.projectName);
 
     host.innerHTML = `
@@ -970,7 +1004,9 @@
     const bindSor = (id, key) => {
       const el = host.querySelector(id);
       if (el) el.addEventListener('change', () => {
-        sor[key] = Number(el.value);
+        const v = root.WL.UI.readNumber(el, sor[key], { min: 0 });
+        if (v === null) return;
+        sor[key] = v;
         root.WL.State.saveCustomSor(sor);
         renderTabOutputs(host, ctxApi);
       });

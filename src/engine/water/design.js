@@ -6,14 +6,16 @@
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
   const Solver = root.WaterLiteSolver || (typeof require === 'function' ? require('./hydraulics.js') : null);
-  const api = factory(Spatial, Solver);
+  const Population = (root.WL && root.WL.Population) || (typeof require === 'function' ? require('../common/population.js') : null);
+  const api = factory(Spatial, Solver, Population);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.WaterDesign = api;
-})(typeof self !== 'undefined' ? self : this, function (Spatial, Solver) {
+})(typeof self !== 'undefined' ? self : this, function (Spatial, Solver, Population) {
   'use strict';
 
   const num = Spatial.num;
+  const above0 = (v, fallback) => (num(v, 0) > 0 ? num(v) : fallback); // an emptied field (0) is not a design value
   const DEFAULT_CATALOG = [110, 140, 160, 200, 250, 300, 350, 400, 450, 500, 600];
 
   // Sizes automatic design may choose (mm): HDPE by outside diameter, DI by nominal diameter.
@@ -493,20 +495,22 @@
   /**
    * CPHEEO Multi-Constraint Iterative Pipe Sizer (with Peak Factor!) + Batch Economiser
    * + OHT Staging Check (up to Max Staging) + Multi-Stage Check (Base / +15 / +30)
+   * opts.loadStage: the stage whose loads stand on the junctions ('base' | 'inter' | 'ult', the default)
    */
-  function runWaterDesign(network, criteria, popForecast) {
+  function runWaterDesign(network, criteria, popForecast, opts) {
     if (!network || !Solver) return { ok: false, error: 'Solver or network missing.' };
     const cr = criteria || {};
-    const pfMult = Math.max(1.0, num(cr.peakFactor, 2.5));
-    const minP = num(cr.minPressureM, 17);
-    const maxP = num(cr.maxPressureM, 28);
-    const maxV = num(cr.maxVelocityMs, 3.0);
-    const maxHlPerKm = num(cr.maxHeadlossPerKm, 10);
+    const loadStage = (opts && opts.loadStage) || 'ult';
+    const pfMult = Math.max(1.0, above0(cr.peakFactor, 2.5));
+    const minP = above0(cr.minPressureM, 17);
+    const maxP = above0(cr.maxPressureM, 28);
+    const maxV = above0(cr.maxVelocityMs, 3.0);
+    const maxHlPerKm = above0(cr.maxHeadlossPerKm, 10);
     // Kept with the network, so that solving, simulating and exporting the designed network use the same losses
     const minorPct = Math.max(0, num(cr.minorLossPct, 10));
     network.settings = Object.assign(network.settings || {}, { minorLossPct: minorPct });
     const maxHdpe = num(cr.maxHdpeMm, 160);
-    const maxStagingM = Math.max(12, num(cr.maxStagingM, 25));
+    const maxStagingM = Math.max(12, above0(cr.maxStagingM, 25));
     const catalog = pipeCatalog(cr);
     if (!catalog.length) catalog.push(110, 160, 200, 300);
 
@@ -910,13 +914,13 @@
     let mainOutReport = { enabled: false, minHeadTargetM: 0, testedCount: 0, failedCount: 0, minHeadObservedM: null, upsizedForBreak: 0, criticalLinks: [] };
     if (res.ok && mainOutMinHeadM > 0) {
       const bridges = Spatial.findGraphBridges(network.nodes, network.links);
-      const nodeZoneMap = new Map((network.nodes || []).map((n) => [n.id, n.zoneId || 'Z1']));
+      const nodeZoneMap = new Map((network.nodes || []).map((n) => [n.id, n.zone || n.zoneId || 'Z1']));
       const byOzLooped = new Map();
       pipes.forEach((p) => {
         if (bridges.has(p.id)) return; // bridges have no alternate path
         const lr = res.linkResults[p.id];
         if (!lr || !lr.active || Math.abs(lr.flowLps) < 0.05) return;
-        const oz = p.zoneId || nodeZoneMap.get(p.from) || 'Z1';
+        const oz = p.zone || p.zoneId || nodeZoneMap.get(p.from) || 'Z1';
         if (!byOzLooped.has(oz)) byOzLooped.set(oz, []);
         byOzLooped.get(oz).push({ p, flow: Math.abs(lr.flowLps) });
       });
@@ -1018,9 +1022,8 @@
       : []));
 
     // Multi-Stage Checks: Base (0 yr), Intermediate (+15 yr), Ultimate (+30 yr) — all checked at Peak Factor!
-    const ultPop = popForecast ? popForecast.designPopUlt : 100000;
-    const baseRatio = popForecast && ultPop > 0 ? (popForecast.designPopBase / ultPop) : 0.65;
-    const interRatio = popForecast && ultPop > 0 ? (popForecast.designPopInter / ultPop) : 0.82;
+    // relative to the loads this design was made for
+    const shares = Population.stageRatios(popForecast, loadStage, { base: 0.65, inter: 0.82 });
     const baseYr = popForecast ? popForecast.baseYear : 2026;
     const avgBaseLps = baseDemands.reduce((s, d) => s + Math.max(0, d), 0);
 
@@ -1029,10 +1032,11 @@
     const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
     const atUsual = solveAtFactor(pfMult, true);
-    const evalStage = (label, year, ratio) => {
+    const evalStage = (key, label, year, ratio) => {
       const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult), top = ratio === 1.0 ? atUsual : solveAtFactor(ratio * pfMult, true);
       return {
-        label, year, ratio: Number(ratio.toFixed(2)),
+        key, label, year, ratio: Number(ratio.toFixed(2)),
+        designed: key === loadStage,
         ok: sr.ok,
         totalMld: Number((avgBaseLps * ratio * 0.0864).toFixed(2)),
         peakMld: Number((avgBaseLps * ratio * pfMult * 0.0864).toFixed(2)),
@@ -1044,9 +1048,9 @@
     };
 
     const stages = [
-      evalStage('Base Year', baseYr, baseRatio),
-      evalStage('+15 Years', baseYr + 15, interRatio),
-      evalStage('+30 Years (Design)', baseYr + 30, 1.0)
+      evalStage('base', 'Base Year', baseYr, shares.base),
+      evalStage('inter', '+15 Years', baseYr + 15, shares.inter),
+      evalStage('ult', '+30 Years (Design)', baseYr + 30, shares.ult)
     ];
 
     // Greedy PRV suggestions if enabled
@@ -1101,6 +1105,7 @@
       ok: res.ok,
       results: res,
       peakFactor: pfMult,
+      loadStage,
       upsized,
       downsized,
       stagingAdjusted,

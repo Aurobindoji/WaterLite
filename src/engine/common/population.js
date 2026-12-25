@@ -46,7 +46,7 @@
       const pop = Math.max(0, Math.round(num(w.pop, 0)));
       const pct = Math.max(0, Math.min(100, num(w.pctCovered, 100)));
       const covPop = Math.round(pop * (pct / 100));
-      const areaHa = Math.max(0.5, num(w.areaHa, 50));
+      const areaHa = Math.max(0.5, num(w.areaHa, 0) > 0 ? num(w.areaHa) : 50); // 0 or empty = not known
       const hh = Math.max(0, Math.round(num(w.households, Math.round(pop / 5))));
       const chKey = WARD_CHARACTERS[w.character] ? w.character : 'medium';
       const cm = WARD_CHARACTERS[chKey];
@@ -120,7 +120,7 @@
     const baseYear = Math.max(last.year, Math.round(num(p.baseYear, Math.max(2026, last.year + 5))));
     const interYear = baseYear + 15;
     const ultYear = baseYear + 30;
-    const areaHa = Math.max(1, num(p.areaHa, 450));
+    const areaHa = Math.max(1, num(p.areaHa, 0) > 0 ? num(p.areaHa) : 450); // 0 or empty = not known
     const maxDensityPpha = Math.max(10, num(p.maxDensityPpha, 1880));
     const saturationPop = Math.round(areaHa * maxDensityPpha);
     const lpcd = Math.max(40, num(p.lpcd, 135));
@@ -269,6 +269,13 @@
       return net / Math.max(0.5, 1 - lossPct / 100) + fire;
     };
 
+    if (!isDirectPop && !noPopulationData && cap && chosen.projectUlt > saturationPop) {
+      warnings.push({
+        code: 'saturation_cap',
+        en: `Population held at ${saturationPop.toLocaleString()} (${areaHa} ha x ${maxDensityPpha}/ha) instead of the forecast ${chosen.projectUlt.toLocaleString()} — check the ward areas or enter a Direct Ultimate Pop.`,
+        hi: `आबादी ${saturationPop.toLocaleString()} पर रोकी गई है (${areaHa} ha × ${maxDensityPpha}/ha), जबकि अनुमान ${chosen.projectUlt.toLocaleString()} है — वार्ड का क्षेत्रफल जाँचें या सीधी अंतिम आबादी डालें।`
+      });
+    }
     const baseMld = toMld(designPopBase);
     const interMld = toMld(designPopInter);
     const ultMld = toMld(designPopUlt);
@@ -285,6 +292,27 @@
       ultPeakLps: ultMld * MLD_TO_LPS * peakFactor,
       saturationTriggered: chosen.projectUlt > saturationPop
     };
+  }
+
+  /**
+   * People of each stage, relative to the stage whose loads stand on the junctions ('base' | 'inter' | 'ult'): with the loads
+   * of the base year on the network the +30 year stage is a factor above 1, not 1. fallback: shares of the ultimate population.
+   */
+  function stageRatios(popForecast, loadStage, fallback) {
+    const pf = popForecast && popForecast.designPopUlt > 0 ? popForecast : null;
+    const share = {
+      base: pf ? pf.designPopBase / pf.designPopUlt : fallback.base,
+      inter: pf ? pf.designPopInter / pf.designPopUlt : fallback.inter,
+      ult: 1
+    };
+    const at = share[loadStage] > 0 ? share[loadStage] : 1;
+    return { base: share.base / at, inter: share.inter / at, ult: 1 / at };
+  }
+
+  /** The stage whose loads the population tab last put on the junctions; loads that came with the network count as ultimate. */
+  function loadedStage(pop) {
+    const known = pop && pop.lastForecast && pop.lastForecast.noPopulationData ? '' : pop && pop.loadStage;
+    return known === 'base' || known === 'inter' ? known : 'ult';
   }
 
   /** Forecast for the open project (cached on the population state, same inputs as Tab 3). */
@@ -532,6 +560,8 @@
     parseCensus,
     forecastForState,
     computeForecast,
+    stageRatios,
+    loadedStage,
     buildChartSVG,
     allocateNodalDemands,
     applyNodalDemands

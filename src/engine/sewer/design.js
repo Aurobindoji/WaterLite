@@ -14,11 +14,12 @@
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
   const SewerSolver = root.WaterLiteSewerSolver || (typeof require === 'function' ? require('./hydraulics.js') : null);
-  const api = factory(Spatial, SewerSolver);
+  const Population = (root.WL && root.WL.Population) || (typeof require === 'function' ? require('../common/population.js') : null);
+  const api = factory(Spatial, SewerSolver, Population);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.SewerDesign = api;
-})(typeof self !== 'undefined' ? self : this, function (Spatial, SewerSolver) {
+})(typeof self !== 'undefined' ? self : this, function (Spatial, SewerSolver, Population) {
   'use strict';
 
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
@@ -119,13 +120,14 @@
   }
 
   /**
-   * One way to the outfall for every manhole: the least length + rise / minSlope, since each metre a street climbs costs the
-   * sewer below it as much depth as that length at its least slope. A gravity sewer cannot run in a loop, so every other
+   * One way to an outfall for every manhole: the least length + rise / minSlope, since each metre a street climbs costs the
+   * sewer below it as much depth as that length at its least slope. outfalls: one node or several (outfalls and pumping
+   * stations). A manhole leaves its own zone (zoneOf: node id -> zone) only when there is no way inside it. A gravity sewer cannot run in a loop, so every other
    * sewer becomes a branch of its own: it starts at a new head manhole beside its higher end and falls to the lower one.
    * It takes its share (by length) of the flow of the manhole it left. Links are turned to run downstream.
    * Returns { order: manholes, upstream first; parent: id -> { parentId, link }; cuts; undrained: manholes without a way }.
    */
-  function routeToOutfall(network, outfall, minSlope) {
+  function routeToOutfall(network, outfalls, minSlope, zoneOf) {
     joinLoopCuts(network);
     const nodeMap = new Map(network.nodes.map((n) => [n.id, n]));
     const gl = (n) => num(n.elevation, 100), len = (l) => Math.max(1, num(l.length, 30));
@@ -133,8 +135,11 @@
     const open = network.links.filter((l) => l.status !== 'closed' && l.from !== l.to && adj.has(l.from) && adj.has(l.to));
     open.forEach((l) => { adj.get(l.from).push({ to: l.to, link: l }); adj.get(l.to).push({ to: l.from, link: l }); });
 
-    const parent = new Map(), cost = new Map([[outfall.id, 0]]), settled = [], done = new Set();
-    const heap = [{ id: outfall.id, d: 0 }];
+    const sinks = new Set([].concat(outfalls).map((n) => n.id));
+    const LEAVE_ZONE = 1e9; // far above any real length + climb
+    const leaves = (a, b) => { const za = zoneOf && zoneOf(a), zb = zoneOf && zoneOf(b); return za && zb && za !== zb ? LEAVE_ZONE : 0; };
+    const parent = new Map(), cost = new Map(Array.from(sinks, (id) => [id, 0])), settled = [], done = new Set();
+    const heap = Array.from(sinks, (id) => ({ id, d: 0 }));
     const less = (i, j) => heap[i].d < heap[j].d, swap = (i, j) => { const t = heap[i]; heap[i] = heap[j]; heap[j] = t; };
     const push = (item) => {
       heap.push(item);
@@ -160,7 +165,7 @@
       settled.push(id);
       adj.get(id).forEach((e) => { // sewage would flow e.to -> id
         if (done.has(e.to)) return;
-        const d = cost.get(id) + len(e.link) + Math.max(0, gl(nodeMap.get(id)) - gl(nodeMap.get(e.to))) / minSlope;
+        const d = cost.get(id) + len(e.link) + Math.max(0, gl(nodeMap.get(id)) - gl(nodeMap.get(e.to))) / minSlope + leaves(id, e.to);
         if (d < (cost.get(e.to) ?? Infinity)) { cost.set(e.to, d); parent.set(e.to, { parentId: id, link: e.link }); push({ id: e.to, d }); }
       });
     }
@@ -169,7 +174,7 @@
     const given = new Map(network.nodes.map((n) => [n.id, num(n.demand, 0)]));
     open.filter((l) => !inTree.has(l) && done.has(l.from)).forEach((l) => {
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
-      const up = a === outfall ? b : b === outfall ? a : gl(a) > gl(b) || (gl(a) === gl(b) && a.id > b.id) ? a : b;
+      const up = sinks.has(a.id) !== sinks.has(b.id) ? (sinks.has(a.id) ? b : a) : gl(a) > gl(b) || (gl(a) === gl(b) && a.id > b.id) ? a : b;
       const down = up === a ? b : a;
       let k = 1;
       while (nodeMap.has(`${up.id}_C${k}`)) k++;
@@ -203,9 +208,23 @@
     return { order: heads.concat(settled.reverse()), parent, cuts, undrained: network.nodes.filter((n) => n.type === 'junction' && !done.has(n.id) && !n.cutOf) };
   }
 
-  function runSewerDesign(network, criteria, popForecast) {
+  // The manholes at which a zoning option puts a pumping station (options saved by older versions only name them)
+  function pumpingManholes(network, option) {
+    const nodes = network.nodes || [], zoneOf = (id) => ((option.nodeZone || {})[id] || {}).zoneId;
+    return ((option && option.subzones) || []).filter((sz) => /^PS/.test(sz.outfallType || ''))
+      .map((sz) => ({ zoneId: sz.zoneId, node: nodes.find((n) => n.id === sz.outfallId) || nodes.find((n) => n.label === sz.outfallNode && zoneOf(n.id) === sz.zoneId) }))
+      .filter((s) => s.node);
+  }
+
+  /**
+   * opts.zoneOption: the zoning option the user chose; each of its basins with a pumping station drains to that station, whose
+   * rising main goes straight to the main outfall (its flow is not added to other sewers).
+   * opts.loadStage: the stage whose loads stand on the manholes ('base' | 'inter' | 'ult', the default).
+   */
+  function runSewerDesign(network, criteria, popForecast, opts) {
     if (!network || !SewerSolver) return { ok: false, error: 'Sewer network or solver missing.' };
     const cr = criteria || {};
+    const zoneOption = (opts && opts.zoneOption) || null, loadStage = (opts && opts.loadStage) || 'ult';
     const links = network.links || [];
     if ((network.nodes || []).length < 2 || !links.length) return { ok: false, error: 'Need at least 2 manholes and 1 conduit.' };
 
@@ -235,8 +254,15 @@
     let outfall = network.nodes.find((n) => n.id === cr.stpNodeId) || network.nodes.find((n) => n.type !== 'junction');
     if (!outfall) outfall = network.nodes.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
 
-    // 2. One way to the outfall for every manhole; loops are cut
-    const { order: topo, parent: parentLink, cuts: loopCuts, undrained } = routeToOutfall(network, outfall, minSlopeTable313(minDiaMm).slope);
+    // Every other outfall takes its share too, and so does every pumping station of the chosen zoning option
+    const stations = pumpingManholes(network, zoneOption);
+    const outfalls = [outfall].concat(network.nodes.filter((n) => n !== outfall && n.type !== 'junction'));
+    const sinks = outfalls.concat(stations.map((s) => s.node).filter((n) => !outfalls.includes(n)));
+
+    // 2. One way to an outfall for every manhole; loops are cut
+    const optionZone = (zoneOption && zoneOption.nodeZone) || null;
+    const { order: topo, parent: parentLink, cuts: loopCuts, undrained } = routeToOutfall(network, sinks, minSlopeTable313(minDiaMm).slope,
+      optionZone && ((id) => optionZone[id] && optionZone[id].zoneId));
     const nodes = network.nodes;
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
@@ -423,21 +449,28 @@
     });
 
     // Finalize outfall IL & head
-    const outIn = inInverts.get(outfall.id) || [];
-    outfall.il = r3(outIn.length ? Math.min(...outIn.map((x) => x.il)) : (num(outfall.elevation, 100) - 2.0));
-    outfall.head = outfall.il;
+    outfalls.forEach((o) => {
+      const outIn = inInverts.get(o.id) || [];
+      o.il = r3(outIn.length ? Math.min(...outIn.map((x) => x.il)) : (num(o.elevation, 100) - 2.0));
+      o.head = o.il;
+    });
+    const endOf = (n) => ({
+      id: n.id, label: n.label || n.id, avgLps: r2(cumQ.get(n.id)),
+      peakLps: r2(SewerSolver.sewerPeakLps(cumQ.get(n.id) || 0, peakBasis, largestIn.get(n.id))),
+      depthM: r2(num(n.elevation, 100) - num(n.il, 99))
+    });
+    const collectedLps = sinks.reduce((s, n) => s + (cumQ.get(n.id) || 0), 0);
 
     // Solve hydraulics with exact Manning partial-flow solver (Ultimate Peak)
     const res = SewerSolver.solveSewerNetwork(network);
 
     // Multi-Stage Checks: Base (0 yr), +15 yr (Pump/STP), +30 yr (Sewer Design)
-    const ultPop = popForecast ? popForecast.designPopUlt : 100000;
-    const baseRatio = popForecast && ultPop > 0 ? popForecast.designPopBase / ultPop : 0.62;
-    const interRatio = popForecast && ultPop > 0 ? popForecast.designPopInter / ultPop : 0.81;
+    // relative to the loads this design was made for
+    const shares = Population.stageRatios(popForecast, loadStage, { base: 0.62, inter: 0.81 });
     const baseYr = popForecast ? popForecast.baseYear : 2026;
     const pfAdopted = SewerSolver.peakFactorTable32((cumQ.get(outfall.id) || 0) * peakBasis.peoplePerLps); // at the outfall
 
-    const evalStage = (label, yr, ratio, minVReq) => {
+    const evalStage = (key, label, yr, ratio, minVReq) => {
       const cl = JSON.parse(JSON.stringify(network));
       cl.nodes.forEach((n) => { if (n.type === 'junction') n.demand = num(n.demand, 0) * ratio; });
       const sr = SewerSolver.solveSewerNetwork(cl);
@@ -445,7 +478,7 @@
       const minV = lrVals.length ? Math.min(...lrVals.map((r) => num(r.velocity, 0))) : 0;
       const maxDd = lrVals.length ? Math.max(...lrVals.map((r) => num(r.depthRatio, 0))) : 0;
       return {
-        label, year: yr, ratio: r2(ratio),
+        key, label, year: yr, ratio: r2(ratio), designed: key === loadStage,
         peakLps: r2(sr.ok ? sr.summary.totalSupplyLps : 0), // arriving at the outfall
         avgMld: r2((sr.ok ? sr.summary.totalDemandLps : 0) * 0.0864),
         minVelMs: r2(minV),
@@ -455,9 +488,9 @@
       };
     };
 
-    const stBase = evalStage('Base Year', baseYr, baseRatio, minVelBase);
-    const stInter = evalStage('+15 Years (Pumps/STP)', baseYr + 15, interRatio, minVelBase);
-    const stUlt = evalStage('+30 Years (Sewer Design)', baseYr + 30, 1.0, minVelDesign);
+    const stBase = evalStage('base', 'Base Year', baseYr, shares.base, minVelBase);
+    const stInter = evalStage('inter', '+15 Years (Pumps/STP)', baseYr + 15, shares.inter, minVelBase);
+    const stUlt = evalStage('ult', '+30 Years (Sewer Design)', baseYr + 30, shares.ult, minVelDesign);
 
     // S-DES-1: Explicit Per-Conduit CPHEEO 2013 Compliance Checks (NEVER silent!)
     const linkChecks = {};
@@ -522,10 +555,14 @@
     return {
       ok: res.ok,
       results: res,
+      loadStage,
       outfallLabel: outfall.label,
+      outfalls: outfalls.map(endOf),
+      pumpingStations: stations.map((s) => Object.assign({ zoneId: s.zoneId }, endOf(s.node))),
+      zoneOptionId: zoneOption ? zoneOption.id : null,
       peakFactorTable32: pfAdopted,
       maxDepthM: r2(maxDepthM),
-      population: Math.round((cumQ.get(outfall.id) || 0) * peakBasis.peoplePerLps), // behind the outfall
+      population: Math.round(collectedLps * peakBasis.peoplePerLps), // behind all outfalls and stations
       flushingDetails,
       flushingWaterLpd,
       tankerTripsPerDay,

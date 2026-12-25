@@ -108,10 +108,14 @@
     const usedDias = new Set();
     const otherMaterials = new Map(); // material -> pipe count priced at the HDPE / DI rate of its size
 
+    // The zone of a pipe: the plan knows best; else what zoning wrote on the network
+    const planZone = (zoning && zoning.nodeZone) || {};
     const nodeZoneMap = new Map();
     ((network && network.nodes) || []).forEach((n) => {
-      if (n.zoneId) nodeZoneMap.set(n.id, n.zoneId);
+      const z = planZone[n.id] || n.zone || n.zoneId;
+      if (z) nodeZoneMap.set(n.id, z);
     });
+    const addToZone = (zId, len) => zonePipeLen.set(zId, (zonePipeLen.get(zId) || 0) + len);
 
     ((network && network.links) || []).filter((l) => l.type === 'pipe').forEach((l) => {
       const d = snapDia(Math.round(num(l.diameter, 110)));
@@ -132,8 +136,7 @@
       excavM3Exact += len * trW * trD;
       roadAreaTotalSqm += len * trW;
 
-      const zId = l.zoneId || nodeZoneMap.get(l.from) || nodeZoneMap.get(l.to) || 'Z1';
-      zonePipeLen.set(zId, (zonePipeLen.get(zId) || 0) + len);
+      addToZone(nodeZoneMap.get(l.from) || nodeZoneMap.get(l.to) || l.zone || l.zoneId || '', len);
 
       if (!pipeMap.has(k)) {
         pipeMap.set(k, {
@@ -162,6 +165,7 @@
       const k = `${d}|${mat}`;
       totalPipeM += len;
       diPipeLenM += len;
+      addToZone(rm.zoneId || '', len);
       usedDias.add(d);
       const odM = d / 1000;
       const trW = Math.max(0.60, odM + 0.40);
@@ -210,12 +214,21 @@
     };
     const hscCount = Math.max(50, Math.round(designPop / 6));
 
-    const zones = ((zoning && zoning.zones) || []).map((z) => ({
+    const planZones = (zoning && zoning.zones) || [];
+    // No pipe knows its zone (a plan without its junctions): only then is the length shared out equally
+    const zonesKnown = planZones.some((z) => zonePipeLen.has(z.zoneId));
+    const zones = planZones.map((z) => ({
       ...z,
-      pipeLenM: Math.round(zonePipeLen.get(z.zoneId) || (totalPipeM / Math.max(1, (zoning && zoning.zones && zoning.zones.length) || 1)))
+      pipeLenM: Math.round(zonesKnown ? (zonePipeLen.get(z.zoneId) || 0) : totalPipeM / planZones.length)
     }));
+    const unzonedPipeM = zonesKnown ? Math.max(0, Math.round(totalPipeM - zones.reduce((s, z) => s + (zonePipeLen.get(z.zoneId) || 0), 0))) : 0;
     const nZones = Math.max(1, zones.length);
-    const totalOhtKl = zones.length ? zones.reduce((s, z) => s + z.ohtKl, 0) : Math.ceil((designMld * 330) / 25) * 25;
+    // Tanks that already stand are used, not built again: they count in the capacity, never in the cost
+    const builtKl = ((network && network.nodes) || []).reduce((s, n) => s + (n.isExisting === true && n.type !== 'junction' ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
+    const neededKl = Math.ceil((designMld * 330) / 25) * 25;
+    const existingOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.ohtKl) : 0), 0) : builtKl;
+    const newOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? 0 : num(z.ohtKl)), 0) : Math.max(0, neededKl - builtKl);
+    const totalOhtKl = existingOhtKl + newOhtKl;
     const totalCwrKl = zones.length ? zones.reduce((s, z) => s + z.cwrKl, 0) : 0;
     const totalTw = zones.length ? zones.reduce((s, z) => s + z.totalTw, 0) : Math.max(2, Math.ceil(designMld / 1.44) + 1);
 
@@ -281,7 +294,7 @@
     const ohtRatePerKl = num(sor.ohtRatePerKl, 24500);
     const cwrRatePerKl = num(sor.cwrRatePerKl, 16800);
     const twUnitRate = num(sor.twUnitRate, 2850000);
-    const ohtCost = Math.round(totalOhtKl * ohtRatePerKl);
+    const ohtCost = Math.round(newOhtKl * ohtRatePerKl);
     const cwrCost = Math.round(totalCwrKl * cwrRatePerKl);
     const twCost = Math.round(totalTw * twUnitRate);
     const siteDevCost = Math.round((ohtCost + cwrCost) * 0.05); // Boundary wall, gate, internal road, campus recharge
@@ -347,6 +360,18 @@
         hi: `Ø${ds.join(', ')} mm ${hi} की दर अनुमानित है (500–600 mm के रुझान से) — इसकी जगह स्वीकृत SOR दर डालें।`
       });
     };
+    if (existingOhtKl > 0) {
+      notes.push({
+        en: `Existing tanks (${existingOhtKl} KL) are kept in use and are not in the cost; only ${newOhtKl} KL of new tanks is priced.`,
+        hi: `मौजूदा टंकियाँ (${existingOhtKl} KL) काम में ली गई हैं, उनकी लागत नहीं जोड़ी गई; दर सिर्फ़ ${newOhtKl} KL नई टंकी पर लगी है।`
+      });
+    }
+    if (unzonedPipeM > 0) {
+      notes.push({
+        en: `${unzonedPipeM} m of pipe lies in no zone: it is in the cost, but not in the zone table (sheet T2).`,
+        hi: `${unzonedPipeM} m पाइप किसी ज़ोन में नहीं है: लागत में जुड़ी है, पर ज़ोन की तालिका (शीट T2) में नहीं।`
+      });
+    }
     estimateNote('Pipe', 'पाइप', estimatedDias);
     estimateNote('Sluice valve', 'स्लूस वाल्व', svRows.map((r) => r.dia).filter((d) => d > 600));
     if (pipeRows.some((r) => r.mat === 'DI K-9')) {
@@ -374,7 +399,7 @@
       totalPipeKm: r2(totalPipeM / 1000),
       totalPipeM: Math.round(totalPipeM),
       diPipeLenM: Math.round(diPipeLenM),
-      totalOhtKl, totalCwrKl, totalTw, excavM3,
+      totalOhtKl, existingOhtKl, newOhtKl, unzonedPipeM, totalCwrKl, totalTw, excavM3,
       usedDias: Array.from(usedDias),
       pipeRows,
       roadRows,
@@ -633,7 +658,7 @@
       { style: 3, cells: ['A', 'CIVIL HEADWORKS & STORAGE STRUCTURES', '', '', '', ''] }
     ];
     const s1OhtRow = s1Rows.length + 1;
-    s1Rows.push(['1.1', `RCC Intze Overhead Tanks (${dpr.zones.length || 1} Zone(s) Total)`, dpr.totalOhtKl, 'KL', { f: sorRef('SOR-OHT'), v: s.ohtRatePerKl }, { f: `ROUND(C${s1OhtRow}*E${s1OhtRow},0)`, v: c.ohtCost }]);
+    s1Rows.push(['1.1', `New RCC Intze Overhead Tanks (${dpr.zones.length ? dpr.zones.filter((z) => !z.isExistingEsr).length : 1} Zone(s))${dpr.existingOhtKl ? `; existing ${dpr.existingOhtKl} KL not priced` : ''}`, dpr.newOhtKl, 'KL', { f: sorRef('SOR-OHT'), v: s.ohtRatePerKl }, { f: `ROUND(C${s1OhtRow}*E${s1OhtRow},0)`, v: c.ohtCost }]);
     const s1CwrRow = s1Rows.length + 1;
     s1Rows.push(['1.2', 'RCC Clear Water Reservoir (CWR / Sump)', dpr.totalCwrKl, 'KL', { f: sorRef('SOR-CWR'), v: s.cwrRatePerKl }, { f: `ROUND(C${s1CwrRow}*E${s1CwrRow},0)`, v: c.cwrCost }]);
     const s1TwRow = s1Rows.length + 1;
@@ -759,7 +784,7 @@
       ['', `Gross Ultimate Water Demand (${dpr.demandBasis.lpcd} LPCD, ${dpr.demandBasis.lossPct}% losses, floating + fire)`, dpr.designMld, 'MLD'],
       ['', 'Functional Household Tap Connections (FHTC)', dpr.hscCount, 'Nos'],
       ['', 'Total Distribution Network Length', dpr.totalPipeKm, 'km'],
-      ['', 'Total RCC Intze OHT Capacity', dpr.totalOhtKl, 'KL'],
+      ['', dpr.existingOhtKl ? `Total RCC OHT Capacity (new ${dpr.newOhtKl} KL + existing ${dpr.existingOhtKl} KL)` : 'Total RCC Intze OHT Capacity', dpr.totalOhtKl, 'KL'],
       ['', 'Total RCC CWR / Sump Capacity', dpr.totalCwrKl, 'KL'],
       ['', 'Total Tubewells (Working + Standby)', dpr.totalTw, 'Nos'],
       ['', 'Total Capital Cost (₹ Crores)', { f: 'ROUND(E21/100,2)', v: c.capitalCrores }, '₹ Cr'],
@@ -799,10 +824,10 @@
     // =========================================================================
     const t2Rows = [
       { style: 1, cells: ['T2 — OPERATIONAL ZONE (OZ), DISTRIBUTION LENGTH, OHT, CWR & SOURCE SUMMARY'] },
-      { style: 2, cells: ['Zone', 'Junctions', 'Population', 'FHTC', 'Demand (MLD)', 'Pipe Len (m)', 'OHT (KL)', 'Staging (m)', 'CWR (KL)', 'TW (W+S)'] }
+      { style: 2, cells: ['Zone', 'Junctions', 'Population', 'FHTC', 'Demand (MLD)', 'Pipe Len (m)', 'OHT (KL)', 'Staging (m)', 'CWR (KL)', 'TW (W+S)', 'OHT Status'] }
     ];
     dpr.zones.forEach((z) => {
-      t2Rows.push([z.zoneId, z.junctions, z.pop, z.hsc, z.demandMld, z.pipeLenM, z.ohtKl, z.stagingM, z.cwrKl, `${z.workingTw}+${z.standbyTw}`]);
+      t2Rows.push([z.zoneId, z.junctions, z.pop, z.hsc, z.demandMld, z.pipeLenM, z.ohtKl, z.stagingM, z.cwrKl, `${z.workingTw}+${z.standbyTw}`, z.isExistingEsr ? 'Existing' : 'New']);
     });
     if (dpr.zones.length) {
       const zEnd = 2 + dpr.zones.length;
@@ -818,7 +843,8 @@
           { f: `SUM(G3:G${zEnd})`, v: dpr.totalOhtKl },
           '',
           { f: `SUM(I3:I${zEnd})`, v: dpr.totalCwrKl },
-          `${dpr.totalTw} Nos`
+          `${dpr.totalTw} Nos`,
+          ''
         ]
       });
     }
@@ -827,7 +853,7 @@
       { name: 'Form_J_Salient',      colWidths: [7, 44, 15, 10, 15, 14, 14, 12], rows: formJ },
       { name: 'Abstract_Summary',    colWidths: [6, 48, 20, 16, 16], rows: absRows },
       { name: 'T1_Pop_Demand',       colWidths: [34, 14, 18, 16, 14, 12], rows: t1Rows },
-      { name: 'T2_Zones_OHT_CWR',    colWidths: [10, 10, 14, 10, 13, 13, 12, 12, 12, 10], rows: t2Rows },
+      { name: 'T2_Zones_OHT_CWR',    colWidths: [10, 10, 14, 10, 13, 13, 12, 12, 12, 10, 11], rows: t2Rows },
       { name: 'D1_Pipe_BOQ',         colWidths: [7, 46, 8, 14, 8, 14, 16], rows: d1Rows },
       { name: 'D2_Valves_Road_FHTC', colWidths: [8, 52, 13, 8, 14, 16], rows: d2Rows },
       { name: 'S1_Structures_EM',    colWidths: [8, 52, 12, 8, 14, 16], rows: s1Rows },

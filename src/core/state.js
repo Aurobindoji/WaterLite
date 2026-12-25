@@ -89,6 +89,7 @@
       selectedMethod: 'recommended',
       allocMethod: 'pipeLength',
       stageUse: 'ult',
+      loadStage: '', // stage whose loads now stand on the junctions; '' = the loads came with the network
       directUltPop: 0,
       wards: defaultWards(),
       census: defaultCensus(),
@@ -495,7 +496,7 @@
     return {
       baseYear: p.baseYear, areaHa: p.areaHa, satDensity: p.satDensity, lpcd: p.lpcd,
       floatingPct: p.floatingPct, selectedMethod: p.selectedMethod, allocMethod: p.allocMethod,
-      stageUse: p.stageUse, directUltPop: Number(p.directUltPop) || 0, wards: p.wards, census: p.census
+      stageUse: p.stageUse, loadStage: p.loadStage || '', directUltPop: Number(p.directUltPop) || 0, wards: p.wards, census: p.census
     };
   }
 
@@ -516,10 +517,8 @@
     return dropped;
   }
 
-  // --- Unsaved-work tracking: fingerprint of everything the user can edit in a project ---
-  let cleanMark = null;
-  function workFingerprint() {
-    const s = JSON.stringify([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria]);
+  function fingerprint(value) {
+    const s = JSON.stringify(value);
     let h1 = 0x811c9dc5, h2 = 5381;
     for (let i = 0; i < s.length; i++) {
       const c = s.charCodeAt(i);
@@ -527,6 +526,39 @@
       h2 = (Math.imul(h2, 33) + c) | 0;
     }
     return `${s.length}:${h1}:${h2}`;
+  }
+
+  // --- Is the design still that of the network on the screen? ---
+  // Everything a design depends on or decides. Places, names and colours are left out: changing them changes no result.
+  const DESIGN_NODE_KEYS = ['id', 'type', 'elevation', 'head', 'demand', 'il', 'stagingM', 'initialLevel', 'minLevel', 'maxLevel', 'diameter', 'isExisting'];
+  const DESIGN_LINK_KEYS = ['id', 'type', 'from', 'to', 'length', 'diameter', 'roughness', 'material', 'pressureClass', 'manningN', 'slope', 'status', 'fixed',
+    'valveType', 'setting', 'designHead', 'designFlow', 'shutoffHead', 'checkValve'];
+  function designStamp() {
+    const net = store.network || {}, pick = (keys) => (x) => keys.map((k) => (x[k] === undefined ? null : x[k]));
+    return fingerprint([store.module, store.module === 'sewer' ? store.sewerSelectedOpt : null, (net.settings || {}).minorLossPct || 0,
+      (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), (net.links || []).map(pick(DESIGN_LINK_KEYS))]);
+  }
+
+  /** Keep a design together with the state of the network it belongs to. */
+  function setDesign(design) {
+    store.design = design || null;
+    if (store.design) store.design.stamp = designStamp();
+  }
+
+  /** True when the network (or the chosen sewer zoning option) was changed after the design was made. */
+  function designIsStale() {
+    return Boolean(store.design) && store.design.stamp !== designStamp();
+  }
+
+  /** The design for the cost estimate, marked when it no longer belongs to the network. */
+  function designForCost() {
+    return store.design ? Object.assign({}, store.design, { outdated: designIsStale() }) : null;
+  }
+
+  // --- Unsaved-work tracking: fingerprint of everything the user can edit in a project ---
+  let cleanMark = null;
+  function workFingerprint() {
+    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria]);
   }
   function markWorkClean() { cleanMark = workFingerprint(); }
   function hasUnsavedWork() { return cleanMark !== null && workFingerprint() !== cleanMark; }
@@ -547,13 +579,16 @@
       waterCriteria: store.waterCriteria,
       sewerCriteria: store.sewerCriteria,
       zoning: store.zoning || null,
-      sewerSelectedOpt: store.sewerSelectedOpt || null
+      sewerSelectedOpt: store.sewerSelectedOpt || null,
+      // Without the results of every pipe, which are solved again on opening; the cost estimate needs the rest
+      design: store.design ? Object.assign({}, store.design, { results: null, linkChecks: null }) : null
     };
     let res = safeStorageSet(STORAGE_KEYS.projects, all);
     store.lastSaveSkippedZoning = false;
-    if (!res.ok && all[projName].zoning) {
-      // Zoning can be recomputed; the network cannot. Keep the network if both do not fit.
+    if (!res.ok && (all[projName].zoning || all[projName].design)) {
+      // Zoning and design can be recomputed; the network cannot. Keep the network if they do not fit with it.
       all[projName].zoning = null;
+      all[projName].design = null;
       res = safeStorageSet(STORAGE_KEYS.projects, all);
       store.lastSaveSkippedZoning = res.ok;
     }
@@ -583,6 +618,8 @@
       store.zoning = copy(rec.zoning);
       store.sewerSelectedOpt = rec.sewerSelectedOpt || null;
     }
+    store.design = rec.design ? copy(rec.design) : null; // with its own stamp: a design saved out of date stays out of date
+    store.stepDone.design = Boolean(store.design);
     bus.emit('project:loaded', rec);
     return true;
   }
@@ -656,6 +693,9 @@
     dropSamplePopulation,
     markWorkClean,
     hasUnsavedWork,
+    setDesign,
+    designIsStale,
+    designForCost,
     defaultWaterCriteria,
     defaultSewerCriteria,
     defaultDrawOffPattern,

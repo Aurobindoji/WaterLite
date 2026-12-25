@@ -251,6 +251,7 @@
         color: col,
         outfallType: needsPs ? 'PS (Lift/SPS)' : 'STP (Gravity)',
         outfallNode: needsPs ? lowMh.label : (rec.sink ? rec.sink.label : stp.label),
+        outfallId: needsPs ? lowMh.id : (rec.sink ? rec.sink.id : stp.id),
         manholes: slice.length,
         flowLps: Number(subQ.toFixed(2)),
         maxDepthM: Number(estDepth.toFixed(2)),
@@ -319,6 +320,12 @@
     return { ok: valid.length > 0, options: valid, recommendedId: valid[0] ? valid[0].id : 'CURRENT' };
   }
 
+  /** The option the user works with: the one picked in the zoning tab, else the recommended one. */
+  function selectedOption(zoning, selectedId) {
+    const list = (zoning && zoning.options) || [];
+    return list.find((o) => o.id === (selectedId || zoning.recommendedId)) || null;
+  }
+
   function applySewerZoneOption(network, opt) {
     if (!network || !opt || !opt.nodeZone) return;
     (network.nodes || []).forEach((n) => {
@@ -333,6 +340,7 @@
 
   return {
     compareSewerZoningOptions,
+    selectedOption,
     applySewerZoneOption
   };
 });

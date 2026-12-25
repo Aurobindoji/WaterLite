@@ -15,6 +15,7 @@
   'use strict';
 
   const num = Spatial.num;
+  const zoneOf = (n) => n.zone || n.zoneId; // zoning writes .zone; .zoneId comes from older files
 
   function applyExtraAndFire(clone, mult, extraLoads, fireNodes) {
     (clone.nodes || []).forEach((n) => {
@@ -87,7 +88,7 @@
       if (n.type !== 'junction') return;
       const nr = baseRes.nodeResults[n.id];
       if (!nr || !nr.connected) return;
-      const oz = n.zoneId || 'Z1';
+      const oz = zoneOf(n) || 'Z1';
       if (!byOz.has(oz)) byOz.set(oz, []);
       const gSum = Math.max(1e-9, condMap.get(n.id) || 1e-9);
       const estDrop = Math.pow(qFire / 1000, 1.852) / gSum;
@@ -230,8 +231,8 @@
     const tanks = (baseClone.nodes || []).filter((n) => n.type === 'tank');
     const zoneDailyMap = new Map();
     (baseClone.nodes || []).forEach((n) => {
-      if (n.type !== 'junction' || !n.zoneId) return;
-      zoneDailyMap.set(n.zoneId, (zoneDailyMap.get(n.zoneId) || 0) + num(n.demand, 0) * stageScale * 86.4 * (patMean || 1));
+      if (n.type !== 'junction' || !zoneOf(n)) return;
+      zoneDailyMap.set(zoneOf(n), (zoneDailyMap.get(zoneOf(n)) || 0) + num(n.demand, 0) * stageScale * 86.4 * (patMean || 1));
     });
     const tankState = tanks.map((t) => {
       const maxLvl = Math.max(2, num(t.maxLevel, 5.0));
@@ -245,7 +246,7 @@
       const avgOutLps = avgNr && avgNr.connected ? Math.max(0, -num(avgNr.demand, 0)) : 0;
       const dailyOutM3 = avgOutLps > 0.05
         ? avgOutLps * 86.4 * (patMean || 1)
-        : (t.zoneId && zoneDailyMap.get(t.zoneId) > 0 ? zoneDailyMap.get(t.zoneId) : (tanks.length ? totalDailyM3 / tanks.length : 0));
+        : (zoneDailyMap.get(zoneOf(t)) > 0 ? zoneDailyMap.get(zoneOf(t)) : (tanks.length ? totalDailyM3 / tanks.length : 0));
       const inflowPerFillHrM3 = dailyOutM3 / fillCount;
       return {
         id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,

@@ -434,24 +434,23 @@
     });
 
     // Selected inspector live updates
-    const wireSel = (id, fn) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { fn(el.value); ctxApi.renderCanvasAndDrawer(); }); };
+    const wireSel = (id, fn) => { const el = host.querySelector(id); if (el) el.addEventListener('change', () => { fn(el.value); ctxApi.renderCanvasAndDrawer(); ctxApi.refreshDesignState(); }); };
+    const wireNum = (id, old, fn, lim) => { const el = host.querySelector(id); if (el) wireSel(id, () => { const v = root.WL.UI.readNumber(el, old(), lim); if (v !== null) fn(v); }); };
     if (st.selected && st.selected.kind === 'node') {
       const nd = (net.nodes || []).find((n) => n.id === st.selected.id);
       if (nd) {
         wireSel('#selNLabel', (v) => { nd.label = v; });
-        wireSel('#selNGl', (v) => { nd.elevation = Number(v); });
-        wireSel('#selNVal', (v) => { if (isSewer) nd.il = Number(v); else nd.demand = Number(v); });
+        wireNum('#selNGl', () => nd.elevation, (v) => { nd.elevation = v; });
+        wireNum('#selNVal', () => (isSewer ? nd.il : nd.demand), (v) => { if (isSewer) nd.il = v; else nd.demand = v; });
         const syncOhtElev = () => {
           const g = Number.isFinite(Number(nd.groundGl)) ? Number(nd.groundGl) : 100;
           const s = Number.isFinite(Number(nd.stagingM)) ? Number(nd.stagingM) : 18;
           if (nd.type === 'tank') nd.elevation = Number((g + s).toFixed(2));
           else if (nd.type === 'reservoir') { nd.elevation = g; nd.head = Number((g + s + 3.5).toFixed(2)); }
         };
-        wireSel('#selOhtGl', (v) => { nd.groundGl = Number(v); syncOhtElev(); });
-        wireSel('#selOhtStg', (v) => { nd.stagingM = Math.max(6, Number(v) || 18); syncOhtElev(); });
-        wireSel('#selOhtCap', (v) => {
-          root.WL.WaterZoning.setTankCapacity(nd, Math.max(50, Number(v) || 500));
-        });
+        wireNum('#selOhtGl', () => nd.groundGl, (v) => { nd.groundGl = v; syncOhtElev(); });
+        wireNum('#selOhtStg', () => nd.stagingM, (v) => { nd.stagingM = v; syncOhtElev(); }, { min: 6, max: 60 });
+        wireNum('#selOhtCap', () => nd.ohtCapKl, (v) => { root.WL.WaterZoning.setTankCapacity(nd, v); }, { min: 50, max: 20000 });
         wireSel('#selOhtExTw', (v) => { nd.existingTw = Math.max(0, Math.round(Number(v) || 0)); });
         wireSel('#selOhtStatus', (v) => root.WL.WaterZoning.setTankStatus(nd, v === 'existing'));
       }
@@ -470,7 +469,7 @@
         const twLpm = host.querySelector('#selTwLpm');
         if (twLpm) twLpm.addEventListener('change', () => { tw.dischargeLpm = Math.max(300, Number(twLpm.value) || 1500); refreshTw(); });
         const twGl = host.querySelector('#selTwGl');
-        if (twGl) twGl.addEventListener('change', () => { tw.gl = Number(twGl.value); refreshTw(); });
+        if (twGl) twGl.addEventListener('change', () => { const v = root.WL.UI.readNumber(twGl, tw.gl); if (v !== null) { tw.gl = v; refreshTw(); } });
         const twDel = host.querySelector('#selTwDel');
         if (twDel) twDel.addEventListener('click', () => {
           root.WL.State.snapshotNetwork();
@@ -485,8 +484,8 @@
       const lk = (net.links || []).find((l) => l.id === st.selected.id);
       if (lk) {
         wireSel('#selLLabel', (v) => { lk.label = v; });
-        wireSel('#selLDia', (v) => { lk.diameter = Number(v); });
-        wireSel('#selLLen', (v) => { lk.length = Number(v); });
+        wireNum('#selLDia', () => lk.diameter, (v) => { lk.diameter = v; }, { min: 10 });
+        wireNum('#selLLen', () => lk.length, (v) => { lk.length = v; }, { min: 0.1 });
       }
     } else if (st.selected && st.selected.kind === 'spot') {
       const sp = (net.spots || []).find((s) => s.id === st.selected.id);
@@ -795,7 +794,9 @@
 
     host.querySelectorAll('[data-wf]').forEach((el) => el.addEventListener('change', () => {
       const i = Number(el.closest('tr').getAttribute('data-wi')), f = el.getAttribute('data-wf');
-      pop.wards[i][f] = (f === 'name' || f === 'character') ? el.value : Number(el.value);
+      const v = (f === 'name' || f === 'character') ? el.value : root.WL.UI.readNumber(el, pop.wards[i][f], { min: f === 'areaHa' ? 0.1 : 0 });
+      if (v === null) return;
+      pop.wards[i][f] = v;
       renderTabPopulation(host, ctxApi);
     }));
     host.querySelectorAll('[data-wdel]').forEach((b) => b.addEventListener('click', () => { pop.wards.splice(Number(b.getAttribute('data-wdel')), 1); renderTabPopulation(host, ctxApi); }));
@@ -812,7 +813,8 @@
     });
     host.querySelectorAll('[data-cf]').forEach((el) => el.addEventListener('change', () => {
       const i = Number(el.closest('tr').getAttribute('data-ci')), f = el.getAttribute('data-cf');
-      pop.census[i][f] = Number(el.value); renderTabPopulation(host, ctxApi);
+      const v = root.WL.UI.readNumber(el, pop.census[i][f], f === 'year' ? { min: 1800, max: 2200 } : { min: 0 });
+      if (v !== null) { pop.census[i][f] = v; renderTabPopulation(host, ctxApi); }
     }));
     host.querySelectorAll('[data-cdel]').forEach((b) => b.addEventListener('click', () => { if (pop.census.length > 2) { pop.census.splice(Number(b.getAttribute('data-cdel')), 1); renderTabPopulation(host, ctxApi); } }));
     host.querySelector('#t3AddDec').addEventListener('click', () => {
@@ -821,9 +823,10 @@
       pop.census.push(last ? { year: last.year + 10, pop: Math.round(last.pop * 1.22) } : { year: 2001, pop: 0 });
       renderTabPopulation(host, ctxApi);
     });
-    const bindNum = (sel, key) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { pop[key] = Number(el.value); renderTabPopulation(host, ctxApi); }); };
-    bindNum('#t3DirectPop', 'directUltPop');
-    bindNum('#t3BaseYr', 'baseYear'); bindNum('#t3Lpcd', 'lpcd'); bindNum('#t3Float', 'floatingPct'); bindNum('#t3Sat', 'satDensity');
+    const bindNum = (sel, key, lim) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, pop[key], lim); if (v !== null) { pop[key] = v; renderTabPopulation(host, ctxApi); } }); };
+    bindNum('#t3DirectPop', 'directUltPop', { min: 0, empty: 0 }); // empty = forecast from the census
+    bindNum('#t3BaseYr', 'baseYear', { min: 1900, max: 2200 }); bindNum('#t3Lpcd', 'lpcd', { min: 40, max: 500 });
+    bindNum('#t3Float', 'floatingPct', { min: 0, max: 30 }); bindNum('#t3Sat', 'satDensity', { min: 50 });
     host.querySelector('#t3Stage').addEventListener('change', (e) => { pop.stageUse = e.target.value; renderTabPopulation(host, ctxApi); });
     host.querySelectorAll('[data-pm]').forEach((tr) => tr.addEventListener('click', () => { pop.selectedMethod = tr.getAttribute('data-pm'); renderTabPopulation(host, ctxApi); }));
     const openBigChart = () => {
@@ -895,10 +898,11 @@
 
       host.querySelector('#t4SCat').addEventListener('change', (e) => { cr.catalog = e.target.value; });
       host.querySelector('#t4SMode').addEventListener('change', (e) => { cr.zoningMode = e.target.value; });
-      host.querySelector('#t4SLpcd').addEventListener('change', (e) => { cr.sewageLpcd = Number(e.target.value); });
-      host.querySelector('#t4SMaxD').addEventListener('change', (e) => { cr.maxDepthM = Number(e.target.value); });
-      const sd = host.querySelector('#t4SStartD'); if (sd) sd.addEventListener('change', (e) => { cr.startDepthM = Number(e.target.value); });
-      const sz = host.querySelector('#t4SMaxZ'); if (sz) sz.addEventListener('change', (e) => { cr.maxTerrainZones = Number(e.target.value); });
+      const bindCr = (sel, key, lim) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, cr[key], lim); if (v !== null) cr[key] = v; }); };
+      bindCr('#t4SLpcd', 'sewageLpcd', { min: 20, max: 500 });
+      bindCr('#t4SMaxD', 'maxDepthM', { min: 3.5, max: 30 });
+      bindCr('#t4SStartD', 'startDepthM', { min: 0.7, max: 10 });
+      bindCr('#t4SMaxZ', 'maxTerrainZones', { min: 1, max: 8 });
       host.querySelector('#t4SDrop').addEventListener('change', (e) => { cr.bendDrop30mm = e.target.checked; });
       host.querySelector('#t4RunSewerZone').addEventListener('click', () => {
         const res = root.WL.SewerZoning.compareSewerZoningOptions(st.network, cr, st.sor);
@@ -907,6 +911,7 @@
         const selObj = res.options.find((o) => o.id === st.sewerSelectedOpt);
         if (selObj) root.WL.SewerZoning.applySewerZoneOption(st.network, selObj);
         st.stepDone.zoning = true;
+        ctxApi.renderStepTabs(); // a design made for another option is out of date now
         ctxApi.setViewMode('zones');
         renderTabZoning(host, ctxApi);
         root.WL.UI.toast(`Sewer Zoning: ${res.options.length} options compared — Best: ${res.recommendedId}`);
@@ -920,6 +925,7 @@
         st.sewerSelectedOpt = tr.getAttribute('data-sopt');
         const selObj = cmp.options.find((o) => o.id === st.sewerSelectedOpt);
         if (selObj) root.WL.SewerZoning.applySewerZoneOption(st.network, selObj);
+        ctxApi.renderStepTabs();
         ctxApi.setViewMode('zones');
         renderTabZoning(host, ctxApi);
       }));
@@ -1127,12 +1133,13 @@
       cr.ozPopTolPct = Number.isFinite(v) ? Math.max(0, Math.min(50, v)) : 0;
       syncOzCapUi();
     });
-    host.querySelector('#t4Pph').addEventListener('change', (e) => { cr.personsPerConn = Number(e.target.value); });
+    const bindCr = (sel, key, lim, after) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, cr[key], lim); if (v !== null) { cr[key] = v; if (after) after(); } }); };
+    bindCr('#t4Pph', 'personsPerConn', { min: 1, max: 50 });
     host.querySelector('#t4Fill').addEventListener('change', (e) => { cr.ohtFillHours = e.target.value; });
-    host.querySelector('#t4Targ').addEventListener('change', (e) => { cr.targetZones = Number(e.target.value); });
-    const mg = host.querySelector('#t4MaxGl'); if (mg) mg.addEventListener('change', (e) => { cr.maxElevSpreadM = Number(e.target.value); renderTabZoning(host, ctxApi); });
+    bindCr('#t4Targ', 'targetZones', { min: 0, max: 80, empty: 0 }); // 0 = automatic
+    bindCr('#t4MaxGl', 'maxElevSpreadM', { min: 1, max: 500 }, () => renderTabZoning(host, ctxApi));
+    bindCr('#t4GapM', 'gapWarnM', { min: 0 });
     const twd = host.querySelector('#t4TwDist'); if (twd) twd.addEventListener('change', (e) => { cr.twSpacingM = Math.max(30, Number(e.target.value) || 200); renderTabZoning(host, ctxApi); });
-    const gp = host.querySelector('#t4GapM'); if (gp) gp.addEventListener('change', (e) => { cr.gapWarnM = Number(e.target.value); });
     host.querySelector('#t4DrawBarrier').addEventListener('click', () => {
       if (root.WL.Canvas && root.WL.Canvas.commitActiveChain) root.WL.Canvas.commitActiveChain(true);
       st.tool = st.tool === 'barrier' ? 'select' : 'barrier';
@@ -1193,6 +1200,7 @@
             const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld });
             P.applyNodalDemands(st.network, alloc);
             pop._lastAppliedKey = loadKey;
+            pop.loadStage = pop.stageUse;
           }
         }
         const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, {

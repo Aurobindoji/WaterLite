@@ -123,6 +123,23 @@
     if (modal) modal.classList.add('hidden');
   }
 
+  /**
+   * The number typed into a field. An empty field or one outside min..max gives null, says so and shows the old value
+   * again, so that a cleared field never turns into a 0. opts.empty: what an empty field stands for, where that has a meaning.
+   */
+  function readNumber(el, old, opts) {
+    const o = opts || {}, raw = String(el.value).trim(), v = Number(raw);
+    if (raw === '' && o.empty !== undefined) return o.empty;
+    if (raw !== '' && Number.isFinite(v) && v >= (o.min ?? -Infinity) && v <= (o.max ?? Infinity)) return v;
+    el.value = Number.isFinite(Number(old)) && old !== null && old !== undefined ? String(old) : '';
+    const isHi = document.documentElement.lang !== 'en', both = o.min !== undefined && o.max !== undefined;
+    const range = both
+      ? (isHi ? `${o.min} से ${o.max} के बीच की ` : ` from ${o.min} to ${o.max}`)
+      : o.min !== undefined ? (isHi ? `${o.min} या उससे बड़ी ` : ` of ${o.min} or more`) : '';
+    toast(isHi ? `⚠ यहाँ ${range}संख्या चाहिए — पुराना मान रखा गया है।` : `⚠ Enter a number${range} — the old value was kept.`, 4500);
+    return null;
+  }
+
   function safeSlug(s) {
     return String(s || 'waterlite').toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'waterlite';
   }
@@ -191,6 +208,7 @@
     downloadBytes,
     openModal,
     closeModal,
+    readNumber,
     safeSlug,
     showBusy,
     hideBusy,

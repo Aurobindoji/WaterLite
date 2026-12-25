@@ -94,7 +94,9 @@
     const totalExcavM3 = Math.round(excavRows.reduce((s, r) => s + r.vol, 0));
     const excavCost = excavRows.reduce((s, r) => s + r.amount, 0);
 
-    const psCount = sewerOpt ? num(sewerOpt.psCount, 0) : 0;
+    // Pumping stations as designed; without a design for this option, as the zoning option estimates them
+    const designedOption = Boolean(sewerDesign && sewerDesign.zoneOptionId && (!sewerOpt || sewerOpt.id === sewerDesign.zoneOptionId));
+    const psCount = designedOption ? sewerDesign.pumpingStations.length : (sewerOpt ? num(sewerOpt.psCount, 0) : 0);
     const spsUnitRate = num(sor.spsUnitRate, 4200000);
     const spsCivilCost = Math.round(psCount * spsUnitRate * 0.60);
     const spsEmCost = Math.round(psCount * spsUnitRate * 0.40);
@@ -147,8 +149,22 @@
       hi: `Ø${estList} mm की दर अनुमानित है (दर-सूची के रुझान से) — इसकी जगह स्वीकृत SOR दर डालें।`
     }] : [];
 
+    // Depths, drop and flushing manholes and connections come from the design: say so when it is missing or out of date
+    const designState = !(sewerDesign && sewerDesign.earthworkBands) ? 'missing' : sewerDesign.outdated ? 'outdated' : 'current';
+    if (designState === 'missing') {
+      notes.unshift({
+        en: 'NOT A FINAL COST: the sewer design has not been run, so excavation, manholes and house connections are rough guesses. Run the design first.',
+        hi: 'यह अंतिम लागत नहीं है: सीवर का डिज़ाइन नहीं चला है, इसलिए खुदाई, मैनहोल और घर कनेक्शन मोटा अंदाज़ा हैं। पहले डिज़ाइन चलाएँ।'
+      });
+    } else if (designState === 'outdated') {
+      notes.unshift({
+        en: 'NOT A FINAL COST: the network or the zoning option was changed after the design. Run the sewer design again.',
+        hi: 'यह अंतिम लागत नहीं है: डिज़ाइन के बाद नेटवर्क या ज़ोनिंग का विकल्प बदला है। सीवर का डिज़ाइन दोबारा चलाएँ।'
+      });
+    }
+
     return {
-      notes,
+      notes, designState,
       projectName: projName || (network && network.name) || 'Municipal Sewerage Scheme DPR',
       mhCount, dropMhCount, flushMhCount, houseConnQty, houseConnBasis, roadLenM,
       totalLenM: Math.round(totalLenM), totalLenKm: r2(totalLenM / 1000),
@@ -279,6 +295,8 @@
       { style: 6, cells: ['', 'TOTAL WORKS (PART A + PART B)', '', { f: 'D10+D12', v: c.subTotal }, { f: 'ROUND(E10+E12,2)', v: fj.subTotalWorkLakhs }] },
       { style: 6, cells: ['', 'GRAND TOTAL SEWER DPR (WITH CENTAGE, GST & 5-YR O&M)', 'Form_J_Sewer', { f: `'Form_J_Sewer'!E17*100000`, v: c.grandTotalInr }, { f: `'Form_J_Sewer'!E17`, v: fj.grandTotalLakhs }] }
     ];
+
+    if (dpr.designState !== 'current') absSheet.push(['', `NOTE: ${dpr.notes[0].en}`]);
 
     // Sheet 1: Form_J_Sewer (Official UPJN Sewerage Form-J Comprehensive in ₹ Lakhs)
     const formJSheet = [

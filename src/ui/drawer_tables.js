@@ -80,7 +80,8 @@
         const id = inp.closest('tr').getAttribute('data-nid');
         const f = inp.getAttribute('data-nf');
         const nd = net.nodes.find((x) => x.id === id);
-        if (nd) { nd[f] = Number(inp.value); root.WL.Canvas.render(); }
+        const v = nd ? root.WL.UI.readNumber(inp, nd[f]) : null;
+        if (v !== null) { nd[f] = v; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshDesignState(); }
       }));
       body.querySelectorAll('tr[data-nid]').forEach((tr) => tr.addEventListener('click', (e) => {
         if (e.target.tagName === 'INPUT') return;
@@ -127,7 +128,8 @@
       const id = inp.closest('tr').getAttribute('data-lid');
       const f = inp.getAttribute('data-lf');
       const lk = net.links.find((x) => x.id === id);
-      if (lk) { lk[f] = Number(inp.value); lk.fixed = true; root.WL.Canvas.render(); }
+      const v = lk ? root.WL.UI.readNumber(inp, lk[f], { min: f === 'diameter' ? 10 : 0.1 }) : null;
+      if (v !== null) { lk[f] = v; lk.fixed = true; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshDesignState(); }
     }));
     body.querySelectorAll('tr[data-lid]').forEach((tr) => tr.addEventListener('click', (e) => {
       if (e.target.tagName === 'INPUT') return;

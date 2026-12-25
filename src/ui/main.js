@@ -183,7 +183,7 @@
     if (!list.some((x) => x.id === st.activeTab)) st.activeTab = 'project';
     bar.innerHTML = list.map((tb) => {
       const lbl = root.WL.I18n.t(tb.key, st.lang);
-      const ok = st.stepDone[tb.id] ? ' <span class="dot-ok">✓</span>' : '';
+      const ok = st.stepDone[tb.id] && !(tb.id === 'design' && root.WL.State.designIsStale()) ? ' <span class="dot-ok">✓</span>' : '';
       return `<button class="step-tab${st.activeTab === tb.id ? ' active' : ''}" data-tab="${tb.id}">${lbl}${ok}</button>`;
     }).join('');
     bar.querySelectorAll('[data-tab]').forEach((btn) => btn.addEventListener('click', () => {
@@ -206,6 +206,13 @@
     else if (t === 'simulation') T58.renderTabSimulation(host, ctxApi);
     else if (t === 'tank') T58.renderTabTank(host, ctxApi);
     else if (t === 'outputs') T58.renderTabOutputs(host, ctxApi);
+  }
+
+  /** After a change of the network: the design tick and the tabs that show design figures must not go on saying "pass". */
+  function refreshDesignState() {
+    if (!S().design) return;
+    renderStepTabs();
+    if (S().activeTab === 'design' || S().activeTab === 'outputs') renderActiveTab();
   }
 
   function setViewMode(mode) {
@@ -296,6 +303,7 @@
     st.sim.extraLoads = [];
     st.sim.fireNodes = [];
     st.population.lastForecast = null;
+    st.population.loadStage = ''; // the loads of the new network are its own
     st.intze.designedTanks = {};
     st.outputsLog = [];
     st.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
@@ -396,14 +404,21 @@
     root.WL.UI.toast('Created new empty project');
   }
 
+  /** Cost of the sewer project as it stands: its design and the zoning option in use, with the pumping stations of both. */
+  function sewerCost(st) {
+    const option = root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt);
+    return root.WL.SewerDpr.computeSewerDpr(st.network, root.WL.State.designForCost(), option, st.sor, st.projectName);
+  }
+
   function downloadDpr() {
     const st = S();
     const slug = root.WL.UI.safeSlug(st.projectName);
     if (st.module === 'sewer') {
-      const dpr = root.WL.SewerDpr.computeSewerDpr(st.network, st.design, null, st.sor, st.projectName);
+      const dpr = sewerCost(st);
       root.WL.UI.downloadBytes(root.WL.SewerDpr.buildSewerDprXlsx(dpr), `${slug}-sewer-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       root.WL.State.registerOutput({ id: 'sewer_dpr', kind: 'XLSX', title: 'Sewer DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
-      root.WL.UI.toast(`Sewer DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
+      if (dpr.designState === 'current') root.WL.UI.toast(`Sewer DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
+      else root.WL.UI.toast(`⚠ ${st.lang === 'hi' ? dpr.notes[0].hi : dpr.notes[0].en}`, 8000);
     } else {
       const pf = root.WL.Population.forecastForState(st);
       if (pf.noPopulationData) {
@@ -421,16 +436,18 @@
   }
 
   function rerunDesignFromEdits() {
-    const st = S();
+    const st = S(), loadStage = root.WL.Population.loadedStage(st.population);
+    const res = st.module === 'sewer'
+      ? root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast, { loadStage, zoneOption: root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt) })
+      : root.WL.WaterDesign.runWaterDesign(st.network, st.waterCriteria, st.population.lastForecast, { loadStage });
+    if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
     if (st.module === 'sewer') {
-      st.design = root.WL.SewerDesign.runSewerDesign(st.network, st.sewerCriteria, st.population.lastForecast);
       root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
       if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
-      applySolveResult(st.design.results, st);
-    } else {
-      st.design = root.WL.WaterDesign.runWaterDesign(st.network, st.waterCriteria, st.population.lastForecast);
-      applySolveResult(st.design.results, st);
     }
+    root.WL.State.setDesign(res);
+    applySolveResult(res.results, st);
+    renderStepTabs();
     renderActiveTab();
     root.WL.UI.toast('Re-ran design with your FlexTable edits!');
   }
@@ -522,7 +539,7 @@
   const ctxApi = {
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
     quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
-    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, rerunDesignFromEdits,
+    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, sewerCost, rerunDesignFromEdits, refreshDesignState,
     performUndo, performRedo,
     openDrawer: (t) => root.WL.Drawer.open(t)
   };
@@ -893,6 +910,7 @@
         quickSolve();
       }
       if (S().activeTab === 'network' || S().activeTab === 'zoning') renderActiveTab();
+      if (!NON_HYDRAULIC_REASONS.has(reason)) refreshDesignState();
     });
     root.WL.State.bus.on('selection:changed', () => { if (S().activeTab === 'network') renderActiveTab(); });
     root.WL.State.bus.on('ui:refreshTab', () => renderActiveTab());

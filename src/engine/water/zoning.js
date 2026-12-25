@@ -2921,7 +2921,7 @@
     if (!network || !tw) return null;
     const nodes = network.nodes || [];
     let esrNode = nodes.find((n) => n.id === tw.esrId);
-    if (!esrNode) esrNode = nodes.find((n) => (n.type === 'tank' || n.type === 'reservoir') && n.zoneId === tw.zoneId);
+    if (!esrNode) esrNode = nodes.find((n) => (n.type === 'tank' || n.type === 'reservoir') && (n.zone || n.zoneId) === tw.zoneId);
     if (!esrNode) esrNode = nodes.find((n) => n.type === 'tank' || n.type === 'reservoir');
     if (!esrNode) return null;
     tw.distFromEsrM = Math.round(Spatial.dist2D(esrNode.x, esrNode.y, tw.x, tw.y));
