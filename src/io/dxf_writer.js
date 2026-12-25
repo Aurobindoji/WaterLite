@@ -87,22 +87,58 @@
   /**
    * Finds free places for labels. Everything drawn is a turned box { x, y, w, h, rot } (x, y = its middle) with a weight:
    * a label takes the first of its places that touches nothing, else the one with the least weight under it.
+   * A town plan asks this for some million places, so a place is left as soon as it cannot be the best one any more.
    */
   function labelPlacer(cell) {
-    const grid = new Map();
-    const eachCell = (b, fn) => {
-      const c = Math.abs(Math.cos(b.rot)), sn = Math.abs(Math.sin(b.rot)), rx = (b.w * c + b.h * sn) / 2, ry = (b.w * sn + b.h * c) / 2;
-      for (let i = Math.floor((b.x - rx) / cell); i <= Math.floor((b.x + rx) / cell); i++) {
-        for (let j = Math.floor((b.y - ry) / cell); j <= Math.floor((b.y + ry) / cell); j++) fn(`${i},${j}`);
+    const grid = new Map(), numbers = new Map(); // cell -> boxes; key -> number of the thing drawn
+    const counted = []; // number of a thing -> the last place it was counted for
+    let turn = 0;
+    // Half sizes, direction and half the upright frame of a box
+    const shape = (b) => {
+      const c = Math.cos(b.rot), s = Math.sin(b.rot), hw = b.w / 2, hh = b.h / 2, ac = Math.abs(c), as = Math.abs(s);
+      return { x: b.x, y: b.y, c, s, hw, hh, rx: hw * ac + hh * as, ry: hw * as + hh * ac, id: 0, weight: 0 };
+    };
+    const at = (v) => Math.floor(v / cell), cellNo = (i, j) => i * 8388608 + j;
+    // Two turned boxes are apart when one of their four directions separates them
+    const touch = (a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      if (Math.abs(dx) >= a.rx + b.rx || Math.abs(dy) >= a.ry + b.ry) return false;
+      const C = Math.abs(a.c * b.c + a.s * b.s), S = Math.abs(a.s * b.c - a.c * b.s);
+      return Math.abs(dx * a.c + dy * a.s) < a.hw + b.hw * C + b.hh * S && Math.abs(dy * a.c - dx * a.s) < a.hh + b.hw * S + b.hh * C
+        && Math.abs(dx * b.c + dy * b.s) < b.hw + a.hw * C + a.hh * S && Math.abs(dy * b.c - dx * b.s) < b.hh + a.hw * S + a.hh * C;
+    };
+    const add = (box, weight, key) => {
+      const b = shape(box);
+      if (!numbers.has(key)) { numbers.set(key, numbers.size); counted.push(0); }
+      b.id = numbers.get(key); b.weight = weight;
+      for (let i = at(b.x - b.rx), i1 = at(b.x + b.rx); i <= i1; i++) {
+        for (let j = at(b.y - b.ry), j1 = at(b.y + b.ry); j <= j1; j++) {
+          const k = cellNo(i, j), list = grid.get(k);
+          if (list) list.push(b); else grid.set(k, [b]);
+        }
       }
     };
-    const apart = (a, b, rot) => [rot, rot + Math.PI / 2].some((t) => {
-      const reach = (k) => (k.w * Math.abs(Math.cos(t - k.rot)) + k.h * Math.abs(Math.sin(t - k.rot))) / 2;
-      return Math.abs((b.x - a.x) * Math.cos(t) + (b.y - a.y) * Math.sin(t)) >= reach(a) + reach(b);
-    });
-    const add = (box, weight, key) => {
-      const b = Object.assign({ weight, key }, box);
-      eachCell(b, (k) => { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(b); });
+    // Weight of the things under the boxes, each counted once; stops when it reaches `enough`
+    const weightUnder = (boxes, ownId, start, enough) => {
+      let cost = start;
+      turn++;
+      for (const box of boxes) {
+        const a = shape(box);
+        for (let i = at(a.x - a.rx), i1 = at(a.x + a.rx); i <= i1; i++) {
+          for (let j = at(a.y - a.ry), j1 = at(a.y + a.ry); j <= j1; j++) {
+            const list = grid.get(cellNo(i, j));
+            if (!list) continue;
+            for (let n = 0; n < list.length; n++) {
+              const b = list[n];
+              if (b.id === ownId || counted[b.id] === turn || !touch(a, b)) continue;
+              counted[b.id] = turn;
+              cost += b.weight;
+              if (cost >= enough) return cost;
+            }
+          }
+        }
+      }
+      return cost;
     };
     return {
       add,
@@ -110,18 +146,16 @@
         const L = Math.hypot(q.x - p.x, q.y - p.y), n = Math.max(1, Math.ceil(L / cell)), rot = Math.atan2(q.y - p.y, q.x - p.x);
         for (let i = 0; i < n; i++) add({ x: p.x + (q.x - p.x) * (i + 0.5) / n, y: p.y + (q.y - p.y) * (i + 0.5) / n, w: L / n, h: 0, rot }, weight, key);
       },
-      // The best of the places { boxes: one a row, extra: cost of the place itself }; own = key of the pipe the label belongs to
-      best(places, own) {
+      // The best of the places, sorted by { extra: cost of the place itself }; boxesOf(place): its boxes, one a row;
+      // own = key of the pipe the label belongs to
+      best(places, boxesOf, own) {
+        const ownId = numbers.has(own) ? numbers.get(own) : -1;
         let pick = null, least = Infinity;
         for (const pl of places) {
-          const seen = new Map();
-          pl.boxes.forEach((box) => eachCell(box, (k) => (grid.get(k) || []).forEach((b) => {
-            if (b.key !== own && !seen.has(b.key) && !apart(box, b, box.rot) && !apart(box, b, b.rot)) seen.set(b.key, b.weight);
-          })));
-          let cost = pl.extra || 0;
-          seen.forEach((w) => { cost += w; });
+          if (pl.extra >= least) break;
+          pl.boxes = boxesOf(pl);
+          const cost = weightUnder(pl.boxes, ownId, pl.extra, least);
           if (cost < least) { least = cost; pick = pl; }
-          if (!least) break;
         }
         return pick;
       }
@@ -409,16 +443,17 @@
       const n = j.rows.length, places = [];
       (j.rank >= 2 ? [1, 0.8, 0.65] : [1]).forEach((f, k) => {
         const h = j.h * f;
-        j.at(h).forEach((pl) => {
-          const nx = -Math.sin(pl.rot), ny = Math.cos(pl.rot);
-          const boxes = j.rows.map((row, i) => {
-            const up = ((n - 1) / 2 - i) * 1.4 * h + (pl.split ? (i < n / 2 ? 0.25 : -0.25) * h : 0);
-            return { x: pl.x + nx * up, y: pl.y + ny * up, w: CHAR_W * h * row.length, h: 1.3 * h, rot: pl.rot };
-          });
-          places.push(Object.assign(pl, { boxes, textH: h, nx, ny, extra: (pl.extra || 0) + k * 1.5 }));
-        });
+        j.at(h).forEach((pl) => { pl.textH = h; pl.extra = (pl.extra || 0) + k * 1.5; places.push(pl); });
       });
-      const pl = placer.best(places.sort((a, b) => a.extra - b.extra), j.own);
+      const boxesOf = (pl) => {
+        const h = pl.textH;
+        pl.nx = -Math.sin(pl.rot); pl.ny = Math.cos(pl.rot);
+        return j.rows.map((row, i) => {
+          const up = ((n - 1) / 2 - i) * 1.4 * h + (pl.split ? (i < n / 2 ? 0.25 : -0.25) * h : 0);
+          return { x: pl.x + pl.nx * up, y: pl.y + pl.ny * up, w: CHAR_W * h * row.length, h: 1.3 * h, rot: pl.rot };
+        });
+      };
+      const pl = placer.best(places.sort((a, b) => a.extra - b.extra), boxesOf, j.own);
       if (!pl) return;
       j.rows.forEach((row, i) => {
         dxfLabel(out, j.layer, pl.boxes[i].x, pl.boxes[i].y, pl.textH, row, pl.rot, j.aci);

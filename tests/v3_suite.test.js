@@ -3504,7 +3504,29 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 72: Nothing left over from the project before, an old simulation is recognised');
   }
 
-  console.log('\nAll 72 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 73: a crowded town plan (streets of 15 drawing units, as in a 6,000 node map) is written without a long wait
+  {
+    const NX = 40, nodes = [], links = [];
+    for (let j = 0; j < NX; j++) for (let i = 0; i < NX; i++) {
+      nodes.push({ id: `D${i}_${j}`, type: 'junction', label: `J-${j * NX + i + 1}`, x: i * 15 + (j % 3), y: j * 15 + (i % 4), elevation: 80, demand: 0.1 });
+      if (i) links.push({ id: `e${i}_${j}`, type: 'pipe', label: `P-${j * NX + i}`, from: `D${i - 1}_${j}`, to: `D${i}_${j}`, length: 33, diameter: 110, material: 'HDPE PN6', status: 'open' });
+    }
+    const t = Date.now(), dxf = DxfWriter.exportPlanDXF({ nodes, links }, null, { isSewer: false }), ms = Date.now() - t;
+    assert(ms < 5000, `${nodes.length} nodes took ${ms} ms`);
+    // Every label is there, and none was given up because of the crowd
+    const rows = dxf.split('\nTEXT\n8\nWL_LABELS\n').length - 1;
+    assert.strictEqual(rows, nodes.length * 2 + links.length * 2);
+    // Where there is room no label lies on another one
+    const wide = DxfWriter.exportPlanDXF({ nodes: nodes.map((n) => ({ ...n, x: n.x * 6, y: n.y * 6 })), links }, null, { isSewer: false });
+    const at = wide.split('\nTEXT\n8\nWL_LABELS\n').slice(1).map((e) => { const l = e.split('\n'), g = (c) => Number(l[l.findIndex((x, i) => i % 2 === 0 && x === String(c)) + 1]); return { x: g(11), y: g(21), h: g(40), w: 0.8 * g(40) * l[l.findIndex((x, i) => i % 2 === 0 && x === '1') + 1].length, rot: g(50) || 0 }; }).filter((b) => Math.abs(b.rot) < 0.01);
+    at.sort((a, b) => a.x - b.x);
+    let over = 0;
+    for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length && at[b].x - at[a].x < 40; b++) if (Math.abs(at[a].x - at[b].x) < (at[a].w + at[b].w) / 2 - 1e-6 && Math.abs(at[a].y - at[b].y) < (at[a].h + at[b].h) / 2 - 1e-6) over++;
+    assert(at.length > 2000 && over === 0, `${over} of ${at.length} level labels lie on another`);
+    console.log(`  [PASS] Test 73: Crowded plan of ${nodes.length} nodes with all labels, none on another where there is room`);
+  }
+
+  console.log('\nAll 73 WaterLite v3.9.5 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
