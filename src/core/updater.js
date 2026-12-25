@@ -1,5 +1,5 @@
 /**
- * WaterLite v3.9.4 — Dual-Runtime GitHub Releases Updater (Tauri v2 + Offline Web)
+ * WaterLite v3.9.5 — Dual-Runtime GitHub Releases Updater (Tauri v2 + Offline Web)
  */
 (function (root, factory) {
   const api = factory(root);
@@ -9,7 +9,7 @@
 })(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  const CURRENT_VERSION = '3.9.4';
+  const CURRENT_VERSION = '3.9.5';
   const REPO_OWNER = 'Aurobindoji';
   const REPO_NAME = 'WaterLite';
   const RELEASES_API_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;
