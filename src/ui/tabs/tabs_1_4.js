@@ -971,6 +971,8 @@
     const zpCnt = (st.network && st.network.zonePolys && st.network.zonePolys.length) || 0;
     const elevInfo = root.WL.Contours ? root.WL.Contours.analyzeElevationBands(st.network, cr.maxElevSpreadM || 5) : { ok: false };
     const isElevMode = cr.zoningMode === 'elevation';
+    const isTankMode = cr.zoningMode === 'tank';
+    const tankSpanM = Number(Math.max(Number(cr.maxElevSpreadM) || 5, Math.max((Number(cr.minPressureM) || 19) + 4, Number(cr.maxPressureM) || 28) - (Number(cr.minPressureM) || 19) - 2.5).toFixed(1));
     const bandPillsHtml = (elevInfo.ok && elevInfo.bands.length)
       ? elevInfo.bands.map((b) => `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:10px;font-size:10px;border:1px solid ${b.color};color:${b.color};background:rgba(15,23,42,0.06)">● ${esc(isHi ? b.nameHi : b.nameEn)} ${b.minGl}–${b.maxGl}m (${b.pct}%)</span>`).join(' ')
       : '';
@@ -1017,9 +1019,13 @@
         <div class="field" style="margin-bottom:5px">
           <span>${isHi ? 'ज़ोनिंग विधि (Zoning Strategy)' : 'Zoning Strategy'}</span>
           <div class="seg-pill" style="width:100%">
-            <button type="button" id="t4ModeStd" class="${!isElevMode ? 'active' : ''}" style="flex:1">${isHi ? `मानक (≤${effOzCapVal.toLocaleString()} + OHT)` : `Standard (≤${effOzCapVal.toLocaleString()} + OHT)`}</button>
+            <button type="button" id="t4ModeStd" class="${!isElevMode && !isTankMode ? 'active' : ''}" style="flex:1">${isHi ? `मानक (≤${effOzCapVal.toLocaleString()} + OHT)` : `Standard (≤${effOzCapVal.toLocaleString()} + OHT)`}</button>
+            <button type="button" id="t4ModeTank" class="${isTankMode ? 'active' : ''}" style="flex:1" title="${isHi ? 'हर टंकी अपना ज़ोन पाइप के साथ बढ़ाती है: बैरियर के अंदर, आबादी सीमा तक, ΔGL लक्ष्य के आसपास' : 'Each tank grows its own zone along the pipes: inside barriers, up to the people limit, near the ΔGL target'}">${isHi ? 'तय टंकी + ΔGL' : 'Fixed Tank + ΔGL'}</button>
             <button type="button" id="t4ModeElev" class="${isElevMode ? 'active' : ''}" style="flex:1">⛰️ ${isHi ? 'कंटूर / GL बैंड' : 'Contour / GL Bands'}</button>
           </div>
+          ${isTankMode ? `<div id="t4TankInfo" style="font-size:10.5px;color:var(--text-dim);margin-top:3px">${isHi
+            ? `हर टंकी से ज़ोन एक साथ बढ़ते हैं और बैरियर पार नहीं करते। आबादी सीमा पक्की है। ΔGL ${esc(cr.maxElevSpreadM)} m लक्ष्य है; ${esc(cr.minPressureM)}–${esc(cr.maxPressureM)} m दबाव के लिए ${tankSpanM} m तक जा सकता है। छोटे टुकड़े पड़ोसी ज़ोन में मिलते हैं।`
+            : `Zones grow from every tank at once and never cross a barrier. The people limit is firm. ΔGL ${esc(cr.maxElevSpreadM)} m is a target and may reach ${tankSpanM} m to fit ${esc(cr.minPressureM)}–${esc(cr.maxPressureM)} m pressure. Small pockets join a neighbouring zone.`}</div>` : ''}
         </div>
         <div class="grid-3">
           <label class="field"><span>${isHi ? 'ज़ोन आबादी सीमा' : 'Max Pop / OZ'}</span><input id="t4MaxOzPop" type="number" min="1000" max="500000" step="1000" value="${maxOzPopVal}" title="${isHi ? 'प्रति ज़ोन अधिकतम आबादी सीमा (डिफ़ॉल्ट 50,000)' : 'Maximum population limit per OZ (default 50,000)'}"/></label>
@@ -1028,7 +1034,7 @@
           <label class="field"><span>Persons/HSC</span><input id="t4Pph" type="number" value="${cr.personsPerConn}"/></label>
           <label class="field"><span>Fill Hours</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
           <label class="field"><span>${isHi ? 'TW दूरी (m)' : 'TW Dist (m)'}</span><input id="t4TwDist" type="number" min="30" max="1500" step="10" value="${cr.twSpacingM ?? 200}" title="${isHi ? '1 TW सदैव ESR कैंपस में रहेगा; बाकी नए TW इस दूरी (डिफ़ॉल्ट 200m) पर लगेंगे' : 'TW #1 stays in ESR campus; remaining new TWs placed at this spacing (default 200m)'}"/></label>
-          <label class="field${isElevMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : 'ΔGL Warn (m)'}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
+          <label class="field${isElevMode || isTankMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : isTankMode ? (isHi ? 'ΔGL लक्ष्य (m)' : 'ΔGL Target (m)') : 'ΔGL Warn (m)'}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
           <label class="field adv-only"><span>Gap Warn (m)</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
         </div>
         <div id="t4EffCapInfo" style="font-size:10.5px;color:var(--text-dim);margin-top:3px">🎯 ${isHi ? `प्रभावी ज़ोन सीमा: <b>${maxOzPopVal.toLocaleString()}</b> + <b>${ozTolPctVal}%</b> = <b>${effOzCapVal.toLocaleString()}</b> प्रति OZ` : `Effective OZ Cap: <b>${maxOzPopVal.toLocaleString()}</b> + <b>${ozTolPctVal}%</b> = <b>${effOzCapVal.toLocaleString()}</b> / OZ`}</div>
@@ -1040,7 +1046,7 @@
           ${zpCnt ? `<button id="t4ClearZoneLoops" class="btn-tiny btn-danger">× ${isHi ? 'लूप' : 'Loops'}</button>` : ''}
         </div>
         <div class="field-row" style="margin-top:4px">
-          <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isElevMode ? (isHi ? 'कंटूर / GL ज़ोनिंग चलाएँ' : 'Run Contour / GL Zoning') : (isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)')}</button>
+          <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isElevMode ? (isHi ? 'कंटूर / GL ज़ोनिंग चलाएँ' : 'Run Contour / GL Zoning') : isTankMode ? (isHi ? 'तय टंकी से ज़ोनिंग चलाएँ' : 'Run Fixed-Tank Zoning') : (isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)')}</button>
           <button id="t4ExpZoneDxf" class="btn-sm">⬇ Zoning DXF</button>
         </div>
       </div>
@@ -1084,8 +1090,8 @@
       if (root.WL.Canvas) root.WL.Canvas.render();
       renderTabZoning(host, ctxApi);
     });
-    host.querySelector('#t4ModeStd').addEventListener('click', () => {
-      cr.zoningMode = 'standard';
+    const pickMode = (mode) => {
+      cr.zoningMode = mode;
       if (st.display.showContours) {
         st.display.showContours = false;
         const chk = document.getElementById('chkContours');
@@ -1093,7 +1099,9 @@
         if (root.WL.Canvas) root.WL.Canvas.render();
       }
       renderTabZoning(host, ctxApi);
-    });
+    };
+    host.querySelector('#t4ModeStd').addEventListener('click', () => pickMode('standard'));
+    host.querySelector('#t4ModeTank').addEventListener('click', () => pickMode('tank'));
     host.querySelector('#t4ModeElev').addEventListener('click', () => {
       cr.zoningMode = 'elevation';
       if (!st.display.showContours) {

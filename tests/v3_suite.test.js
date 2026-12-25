@@ -2515,6 +2515,19 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     pyCliSrc48.includes('"activeModelLabel"'),
     'Python vision_ai.py & cli.py support Qwen3-VL-4B/8B + --jinja + evidence_text anti-hallucination guards & activeModel status forwarding'
   );
+  // AI answers refused for want of evidence must not be reported as "no text in the drawing"
+  const qrBanner48 = (rejected, isHi) => UniversalBridge44.renderCertificationBanner({
+    sourceKind: 'pdf', domain: 'water', certification: { grade: 'CERTIFIED A', overallScore: 95, gates: [] },
+    nodes: [{ _rawGl: null, _qwenChecked: true }], links: [],
+    qwenRecovery: { ran: true, checked: 3, recoveredGl: 2, recoveredDia: 0, elapsedSec: 30, rejected }
+  }, isHi);
+  assert(
+    qrBanner48(1, true).includes('1 में AI का उत्तर ड्राइंग के टेक्स्ट से पुष्ट नहीं हुआ') && !qrBanner48(1, true).includes('टेक्स्ट नहीं मिला') &&
+    qrBanner48(1, false).includes('1 AI answers did not match the drawing text') &&
+    qrBanner48(0, true).includes('शेष पर मूल ड्राइंग में टेक्स्ट नहीं मिला') && qrBanner48(undefined, false).includes('remaining have no label in CAD PDF') &&
+    !qrBanner48('<img src=x>', true).includes('<img'),
+    'Result badge says how many AI answers were refused, and older results without that count still read as before'
+  );
   console.log('  [PASS] Test 48: Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B Recommended, Qwen3-VL-8B Pro, Qwen2.5-VL-3B Fast), Anti-Hallucination Evidence Guards, CLI activeModel Status & Rust SHA-256 Manifest verified');
 
 {
@@ -2794,7 +2807,89 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   console.log('  [PASS] Test 56: HDPE inside diameter in solver, design & EPANET files');
 }
 
-  console.log('\nAll 56 WaterLite v3.9.2 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+// Test 57: Fixed-tank zoning - zones grow from the tanks, inside barriers, to the people limit; dGL is a target, not a wall
+{
+  const NX = 30, NY = 20;
+  const grid = (glOf, tanks, extra) => {
+    const nodes = [], links = [];
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+      const id = `J${x}_${y}`;
+      nodes.push({ id, type: 'junction', label: id, x: x * 50, y: y * 50, elevation: glOf(x, y), demand: 0.05 });
+      if (x) links.push({ id: `H${x}_${y}`, type: 'pipe', from: `J${x - 1}_${y}`, to: id, length: 50, diameter: 110, status: 'open' });
+      if (y) links.push({ id: `V${x}_${y}`, type: 'pipe', from: `J${x}_${y - 1}`, to: id, length: 50, diameter: 110, status: 'open' });
+    }
+    tanks.forEach(([x, y, more], i) => {
+      nodes.push(Object.assign({ id: `T${i + 1}`, type: 'tank', label: `T-${i + 1}`, x: x * 50 + 5, y: y * 50 + 5, elevation: glOf(x, y) + 20 }, more));
+      links.push({ id: `F${i + 1}`, type: 'pipe', from: `T${i + 1}`, to: `J${x}_${y}`, length: 10, diameter: 300, status: 'open' });
+    });
+    return Object.assign({ nodes, links, barriers: [], crossings: [], zonePolys: [] }, extra);
+  };
+  const run = (net, totalPop, more) => WaterZoning.runWaterZoning(net, Object.assign({}, State.defaultWaterCriteria(), { zoningMode: 'tank', totalPop }, more));
+  // Every node has a zone, and each zone is one connected group of pipes
+  const check = (net, z, what) => {
+    assert(z.ok && net.nodes.every((n) => z.nodeZone[n.id]), `${what}: every node has a zone`);
+    const adj = new Map(net.nodes.map((n) => [n.id, []]));
+    net.links.forEach((l) => { if (!z.barrierBlocked.includes(l.id)) { adj.get(l.from).push(l.to); adj.get(l.to).push(l.from); } });
+    z.zones.forEach((q) => {
+      const ids = new Set(net.nodes.filter((n) => z.nodeZone[n.id] === q.zoneId).map((n) => n.id)), st = [ids.values().next().value];
+      ids.delete(st[0]);
+      while (st.length) adj.get(st.pop()).forEach((v) => { if (ids.delete(v)) st.push(v); });
+      assert.strictEqual(ids.size, 0, `${what}: ${q.zoneId} is in one piece`);
+    });
+  };
+  const flat = () => 100, two = [[6, 9], [23, 9]];
+
+  // Two tanks on one pipe network keep a zone each (the standard mode folds them into one when the people fit)
+  const a = grid(flat, two), za = run(a, 36000);
+  check(a, za, 'Two tanks');
+  assert.strictEqual(za.zoneCount, 2);
+  assert(za.nodeZone.T1 !== za.nodeZone.T2 && za.suggestedOhts.length === 0 && za.zones.every((q) => q.hasExistingSrc && q.why.tags.includes('Fixed Tank')));
+  assert.strictEqual(run(a, 36000, { zoningMode: 'standard' }).zoneCount, 1, 'Standard mode is unchanged');
+  // Two tanks on one campus feed one zone
+  assert.strictEqual(run(grid(flat, [[6, 9], [6, 9, { x: 330 }]]), 36000).zoneCount, 1);
+
+  // The people limit is never crossed, and no more zones are cut than needed plus one
+  [90000, 145000, 240000].forEach((people) => {
+    const n = grid(flat, two), z = run(n, people), need = Math.max(2, Math.ceil(people / 50000));
+    check(n, z, `${people} people`);
+    assert(z.zones.every((q) => q.pop <= 50000), `${people}: ${z.zones.map((q) => q.pop)}`);
+    assert(z.zoneCount <= need + 1, `${people} people need ${need} zones, got ${z.zoneCount}`);
+    assert.strictEqual(z.suggestedOhts.length, z.zoneCount - 2, 'Only zones without a tank ask for a new one');
+  });
+
+  // No zone reaches across a barrier
+  const b = grid(flat, [[6, 9]], { barriers: [{ id: 'B1', points: [{ x: 725, y: -200 }, { x: 725, y: 1200 }] }] }), zb = run(b, 40000);
+  check(b, zb, 'Barrier');
+  assert.strictEqual(zb.zoneCount, 2);
+  zb.zones.forEach((q) => {
+    const side = new Set(b.nodes.filter((n) => zb.nodeZone[n.id] === q.zoneId).map((n) => n.x < 725));
+    assert.strictEqual(side.size, 1, `${q.zoneId} stays on its side of the barrier`);
+  });
+
+  // dGL 5.8 m: one zone with a note, because 19-28 m still fits; 14 m of slope: several zones, none wider than 6.5 m
+  const c = grid((x) => 100 + (x / (NX - 1)) * 5.8, [[14, 9]]), zc = run(c, 30000);
+  assert(zc.zoneCount === 1 && zc.zones[0].warnings.some((w) => /5\.8m > 5m/.test(w)) && !zc.zones[0].warnings.some((w) => /pressure window/.test(w)));
+  const d = grid((x) => 100 + (x / (NX - 1)) * 14, [[14, 9]]), zd = run(d, 60000);
+  check(d, zd, 'Slope');
+  assert(zd.zoneCount >= 3 && zd.zones.every((q) => q.glSpread <= 6.5), `Slope: ${zd.zones.map((q) => q.glSpread)}`);
+
+  // One wrong GL neither moves the zone nor gets a tank of its own; it is pointed out instead
+  const e = grid((x, y) => (x === 13 && y === 9 ? 93 : 100 + (x / (NX - 1)) * 5), [[14, 9]]), ze = run(e, 30000);
+  assert(ze.zoneCount === 1 && ze.zones[0].warnings.some((w) => /^1 low-lying junction/.test(w)), ze.zones.map((q) => q.warnings).join());
+
+  // A tank marked Existing with its KL serves no more than its storage allows
+  const f = grid(flat, [[6, 9, { isExisting: true, ohtCapKl: 500 }], [23, 9]]), zf = run(f, 45000, { totalDemandMld: 45000 * 135 * 1.15 / 1e6 });
+  check(f, zf, 'Capacity');
+  const small = zf.zones.find((q) => q.zoneId === zf.nodeZone.T1);
+  assert(small.demandMld <= 500 / 0.33 / 1000 + 0.01 && small.pop < 10000 && zf.suggestedOhts.length === 0, `500 KL tank got ${small.demandMld} MLD, ${zf.suggestedOhts.length} new tanks`);
+
+  // The button is there and leads to this mode
+  const tab = fs.readFileSync(path.join(__dirname, '../src/ui/tabs/tabs_1_4.js'), 'utf8');
+  assert(/id="t4ModeTank"/.test(tab) && /pickMode\('tank'\)/.test(tab));
+  console.log('  [PASS] Test 57: Fixed-tank zoning (tanks, barriers, people limit, flexible dGL, tank capacity)');
+}
+
+  console.log('\nAll 57 WaterLite v3.9.2 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

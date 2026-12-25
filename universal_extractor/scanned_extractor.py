@@ -923,34 +923,25 @@ def extract_scanned_pdf_network(
                             except Exception:
                                 pass
 
-                # Analyze top 3 dense network crops with Qwen2.5-VL for degraded labels / OHTs (~55s total!)
+                # Read the 3 densest network crops; each label goes to the junction nearest to where it is printed
+                crops_rotated = vlm_flipped_crops or ocr_probe["upside_down"]
                 for rect, cim, _ in ocr_probe["sample_crops"][:3]:
                     crop_for_vlm = cim.rotate(180) if vlm_flipped_crops else cim
                     c_res = analyze_network_crop_vlm(vlm, crop_for_vlm, domain=domain)
-                    if not c_res:
-                        continue
-                    for oht_name in (c_res.get("oht_tanks") or []):
-                        if oht_name:
-                            clean_oht = re.sub(r"[^A-Za-z0-9._/\-\s]", "", str(oht_name)).strip()[:18]
-                            if clean_oht:
-                                vlm_extra_ohts.append((clean_oht, 0.5 * (rect.x0 + rect.x1), 0.5 * (rect.y0 + rect.y1)))
-                    for j_obj in (c_res.get("junctions") or []):
-                        if isinstance(j_obj, dict) and j_obj.get("gl") is not None:
-                            try:
-                                gv = float(j_obj["gl"])
-                                if 5.0 <= gv <= 2500.0:
-                                    vlm_extra_juncs += 1
-                                    ocr_probe["found_gls"].append((gv, 0.5 * (rect.x0 + rect.x1), 0.5 * (rect.y0 + rect.y1)))
-                            except Exception:
-                                pass
-                    for p_obj in (c_res.get("pipes") or []):
-                        if isinstance(p_obj, dict) and p_obj.get("dia_mm") is not None:
-                            try:
-                                dv = int(p_obj["dia_mm"])
-                                if 50 <= dv <= 2000:
-                                    ocr_probe["found_dias"].append(dv)
-                            except Exception:
-                                pass
+
+                    def _on_page(fx, fy):
+                        if crops_rotated:
+                            fx, fy = 1.0 - fx, 1.0 - fy
+                        return rect.x0 + fx * rect.width, rect.y0 + fy * rect.height
+
+                    for oht_name, fx, fy in c_res["tanks"]:
+                        clean_oht = re.sub(r"[^A-Za-z0-9._/\-\s]", "", oht_name).strip()[:18]
+                        if clean_oht:
+                            vlm_extra_ohts.append((clean_oht, *_on_page(fx, fy)))
+                    for gv, fx, fy in c_res["gls"]:
+                        vlm_extra_juncs += 1
+                        ocr_probe["found_gls"].append((gv, *_on_page(fx, fy)))
+                    ocr_probe["found_dias"].extend(dv for dv in c_res["dias"] if 50 <= dv <= 2000)
             else:
                 vlm_status = f"error: {vlm.error or 'startup_failed'}"
     elif use_vision_ai and not pack_info.get("vlmReady"):

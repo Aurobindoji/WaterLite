@@ -560,14 +560,18 @@
               : ((qr && qr.ran) ? `Check Remaining Unchecked (${unchkGl} GL, ${unchkDia} Dia) with ${vecActiveLbl}` : `Recover Missing (${unchkGl} GL, ${unchkDia} Dia) with ${vecActiveLbl}`)}</button>`
           : `<button type="button" id="dxfQwenOpenMgrBtn" class="dxf-preset-btn" style="border-color:#8b5cf6;color:#6d28d9">🧠 ${isHi ? `छूटे तत्वों (${unchkGl} GL, ${unchkDia} Dia) हेतु Qwen3-VL Vision Pack चुनें…` : `Get Qwen3-VL Vision Pack for Missing (${unchkGl} GL, ${unchkDia} Dia)…`}</button>`)
       : '';
+    const qrRejected = Number(qr && qr.rejected) || 0;
+    const qrRejTxt = qrRejected > 0
+      ? (isHi ? ` • ${qrRejected} में AI का उत्तर ड्राइंग के टेक्स्ट से पुष्ट नहीं हुआ, इसलिए खाली छोड़े` : ` • ${qrRejected} AI answers did not match the drawing text and were left blank`)
+      : '';
     const qrBadge = (qr && qr.ran)
       ? (!hasUnchecked
           ? `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#ecfdf5;border:1px solid #86efac;font-size:11px;color:#065f46">✅ <b>${isHi ? `${vecActiveLbl} जाँच पूर्ण:` : `${vecActiveLbl} Complete:`}</b> ${isHi
-              ? `सभी ${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले${(missGl > 0 || missDia > 0) ? ' • शेष पर मूल ड्राइंग में टेक्स्ट नहीं मिला' : ' • 100% पूर्ण!'}`
-              : `All ${qr.checked} missing crops inspected (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b>${(missGl > 0 || missDia > 0) ? ' • remaining have no label in CAD PDF' : ' • 100% complete!'}`}</div>`
+              ? `सभी ${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले${(missGl > 0 || missDia > 0) ? (qrRejTxt || ' • शेष पर मूल ड्राइंग में टेक्स्ट नहीं मिला') : ' • 100% पूर्ण!'}`
+              : `All ${qr.checked} missing crops inspected (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b>${(missGl > 0 || missDia > 0) ? (qrRejTxt || ' • remaining have no label in CAD PDF') : ' • 100% complete!'}`}</div>`
           : `<div style="margin-top:5px;padding:4px 8px;border-radius:5px;background:#f5f3ff;border:1px solid #c4b5fd;font-size:11px;color:#4c1d95">🧠 <b>${vecActiveLbl}:</b> ${isHi
-              ? `${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले • अभी <b>${unchkGl} GL, ${unchkDia} Dia</b> अनजाँचे बचे हैं${qr.cancelled ? ' (रोका गया)' : ''}`
-              : `Inspected ${qr.checked} missing crops (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> • <b>${unchkGl} GL, ${unchkDia} Dia</b> unchecked left${qr.cancelled ? ' (cancelled)' : ''}`}</div>`)
+              ? `${qr.checked} छूटे तत्व जाँचे गए (${qr.elapsedSec}s) → <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> मिले • अभी <b>${unchkGl} GL, ${unchkDia} Dia</b> अनजाँचे बचे हैं${qrRejTxt}${qr.cancelled ? ' (रोका गया)' : ''}`
+              : `Inspected ${qr.checked} missing crops (${qr.elapsedSec}s) → recovered <b>+${qr.recoveredGl} GL</b>, <b>+${qr.recoveredDia} Dia</b> • <b>${unchkGl} GL, ${unchkDia} Dia</b> unchecked left${qrRejTxt}${qr.cancelled ? ' (cancelled)' : ''}`}</div>`)
       : '';
     const qrProgHtml = (hasSrcPdf && hasUnchecked && vpReady)
       ? `<div id="dxfQrProgWrap" class="hidden" style="margin-top:6px;padding:7px 9px;background:#fff;border:1px solid #c4b5fd;border-radius:6px">

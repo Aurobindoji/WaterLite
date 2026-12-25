@@ -663,9 +663,199 @@ def test_case_j_imperfect_drafting(tmp_dir):
     print(f"  [PASS] Adv Case J (Short Lines + Odd Circle + Passed Junction + Off-Pipe Branch): N={len(res['nodes'])} P={len(res['links'])} C=1")
 
 
+class _FakeVLM:
+    """Stands in for the local Qwen server: returns scripted answers and records what it was asked."""
+
+    def __init__(self, answer, model_id="qwen3-4b"):
+        self.answer, self.model_id = answer, model_id
+        self.ready, self.error, self.last_transport_error = True, None, False
+        self.prompts, self.sizes = [], []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def ask_json(self, img, prompt, **_kw):
+        self.prompts.append(prompt)
+        self.sizes.append(img.size)
+        return self.answer(prompt) if callable(self.answer) else self.answer
+
+
+def test_case_k_vision_ai_evidence(tmp_dir):
+    """Case K: an AI answer is used only when the text copied from the drawing carries it, for the right item and place."""
+    import copy
+    import re
+    from unittest.mock import patch
+    from PIL import ImageDraw
+    from universal_extractor import scanned_extractor, vision_ai
+
+    pdf = os.path.join(tmp_dir, "adv_ai.pdf")
+    doc = pymupdf.open()
+    doc.new_page(width=400, height=300)
+    doc.save(pdf)
+    doc.close()
+
+    def node(i, x, gl, src="text"):
+        return {"id": f"N{i}", "label": f"J-{i}", "labelSource": src, "x": x, "y": 150.0, "degree": 1, "component": 1,
+                "gl": gl, "_rawGl": gl, "_rawIl": None, "il": None}
+
+    def pipe(i, a, b, dia, tlen=None):
+        x = {"N1": 100.0, "N2": 130.0, "N3": 160.0}
+        return {"id": f"P{i}", "label": f"P-{i}", "labelSource": "text", "from": a, "to": b, "component": 1, "length": 30.0,
+                "geomLength": 30.0, "textLength": tlen, "diameter": dia or 110, "_rawDia": dia, "material": "DI", "_rawMaterial": "",
+                "pts": [{"x": x[a], "y": 150.0}, {"x": x[b], "y": 150.0}]}
+
+    def recover(answer, gl=78.601, dia=110, domain="water", src="text", tlen=None):
+        """One gap (J-2's GL or P-1's diameter) next to complete neighbours; returns the item, the result and the prompts."""
+        ext = {"domain": domain, "scaleMetersPerUnit": 1.0, "metrics": {},
+               "nodes": [node(1, 100.0, 78.566), node(2, 130.0, gl, src), node(3, 160.0, 78.562)],
+               "links": [pipe(1, "N1", "N2", dia, tlen), pipe(2, "N2", "N3", 160)]}
+        fake = _FakeVLM(copy.deepcopy(answer))
+        with patch.object(vision_ai, "LocalQwenVLSession", lambda *a, **k: fake), \
+                patch.object(vision_ai, "inspect_vision_pack", lambda *a, **k: {"vlmReady": True}):
+            res = vision_ai.recover_missing_elements_with_vlm(pdf, ext)
+        assert res["ok"] and res["checked"] == 1, res
+        assert ext["qwenRecovery"]["rejected"] == res["rejected"], ext["qwenRecovery"]
+        return ext["nodes"][1] if gl is None else ext["links"][0], res, fake.prompts
+
+    # 1. Ground level of J-2: (evidence, gl, accepted?)
+    for ev, gl, ok in [
+        ("J-2 78.601", 78.601, True),
+        ("J 2\nGL: 78.601m", 78.601, True),
+        (None, 78.601, False),                  # no evidence
+        ("", 78.601, False),
+        ("78.601", 78.601, False),              # whose level is it?
+        ("J-1 78.601", 78.601, False),          # the neighbour's text
+        ("J-20 78.601", 78.601, False),
+        ("J-2 J-3 78.601", 78.601, False),      # two junctions run together
+        ("J-2 78.566", 78.566, False),          # J-1's level under J-2's name
+        ("J-2 L:78M", 78.0, False),             # a length
+        ("J-2 78.601", 78.9, False),            # not what was copied
+        ("J-2 GL 78.90 IL 77.40", 77.4, False), # the invert level
+    ]:
+        n, res, prompts = recover({"evidence_text": ev, "label": None, "gl": gl, "il": None}, gl=None)
+        assert (n["_rawGl"] == gl) is ok and res["rejected"] == (0 if ok else 1), f"Case K GL {ev!r}/{gl}: {n['_rawGl']}, {res}"
+    n, res, _ = recover({"label": "J-2", "gl": 78.601}, gl=None)
+    assert n["_rawGl"] is None and res["rejected"] == 1, "Case K: an answer without evidence_text must be refused"
+    n, res, _ = recover({"evidence_text": "", "label": None, "gl": None, "il": None}, gl=None)
+    assert n["_rawGl"] is None and res["rejected"] == 0, "Case K: 'nothing printed' is not a refused answer"
+
+    # The invert level needs its own mark in the copied text
+    n, _, _ = recover({"evidence_text": "J-2 GL 78.90 IL 77.40", "gl": 78.9, "il": 77.4}, gl=None, domain="sewer")
+    assert n["_rawGl"] == 78.9 and n["_rawIl"] == 77.4, n
+    n, _, _ = recover({"evidence_text": "J-2 78.90", "gl": 78.9, "il": 77.4}, gl=None, domain="sewer")
+    assert n["_rawGl"] == 78.9 and n["_rawIl"] is None, n
+
+    # A junction with no printed name takes one only from the copied text, and never one already in use
+    n, _, _ = recover({"evidence_text": "J-9 78.601", "label": "J-9", "gl": 78.601}, gl=None, src="auto")
+    assert (n["label"], n["_rawGl"]) == ("J-9", 78.601), n
+    n, _, _ = recover({"evidence_text": "78.601", "label": "J-9", "gl": 78.601}, gl=None, src="auto")
+    assert (n["label"], n["_rawGl"]) == ("J-2", 78.601), n
+    n, _, _ = recover({"evidence_text": "J-3 78.601", "label": "J-3", "gl": 78.601}, gl=None, src="auto")
+    assert (n["label"], n["_rawGl"]) == ("J-2", None), n
+
+    # 2. Diameter of P-1: (evidence, diameter, accepted?)
+    for ev, dia, ok in [
+        ("P-1 L:30M HD-110", 110, True),
+        ("P-1 HDPE PE100 125 MM", 125, True),
+        ("P-1 HDPE PE100 125 MM", 100, False),  # PE100 is the grade
+        (None, 110, False),
+        ("HD-110", 110, False),
+        ("P-2 HD-110", 110, False),
+        ("P-1 L:110M", 110, False),
+        ("P-1 110M DI 200", 110, False),
+        ("P-1 110", 110, False),                # nothing says it is a diameter
+    ]:
+        l, res, _ = recover({"evidence_text": ev, "dia_mm": dia, "material": None, "length_m": None}, dia=None)
+        assert (l["_rawDia"] == dia) is ok and res["rejected"] == (0 if ok else 1), f"Case K Dia {ev!r}/{dia}: {l['_rawDia']}, {res}"
+    l, _, _ = recover({"evidence_text": "P-1 L:31M HD-110", "dia_mm": 110, "material": "HDPE", "length_m": 31}, dia=None)
+    assert (l["material"], l["textLength"], l["length"]) == ("HDPE", 31.0, 31.0), l
+    l, _, _ = recover({"evidence_text": "P-1 HD-110", "dia_mm": 110, "material": "CI", "length_m": 31}, dia=None)
+    assert (l["material"], l["textLength"], l["length"]) == ("DI", None, 30.0), l
+    l, _, _ = recover({"evidence_text": "P-1 L:31M HD-110", "dia_mm": 110, "length_m": 31}, dia=None, tlen=29.0)
+    assert l["textLength"] == 29.0, "Case K: a length read from the drawing must not be replaced"
+
+    # 3. The prompts give away neither the name nor any level or size
+    for kw in ({"gl": None}, {"dia": None}):
+        _, _, prompts = recover({}, **kw)
+        assert len(prompts) == 1 and not re.search(r"J-\d|P-\d|\d{2}", prompts[0]), prompts
+    assert vision_ai._label_in_text("P-89", "P-89 L:50M") and not vision_ai._label_in_text("P-89", "P-890")
+    assert vision_ai._evidence_is_for("P-89 HD-110", {"label": "P-89a", "labelSource": "text"}, [])
+
+    # 4. Title block: scale and legend sizes must be in the copied text
+    title = {"title": "ZONE 1", "domain": "water", "scale_text": "SCALE 1:2,000", "scale_denom": 2000, "upside_down": False,
+             "legend_text": "RED 110 MM", "color_legend": {"red": 110, "blue": 200}}
+    im = Image.new("RGB", (768, 768), (255, 255, 255))
+    ans = vision_ai.analyze_title_and_legend_vlm(_FakeVLM(title), im)
+    assert ans["scale_denom"] == 2000 and ans["color_legend"] == {"red": 110}, ans
+    for text in (None, "SCALE 1:1000", "NTS"):
+        assert vision_ai.analyze_title_and_legend_vlm(_FakeVLM({**title, "scale_text": text}), im)["scale_denom"] is None, text
+
+    # 5. Scan crop: values come from the copied text, places from point_2d (0-1000 grid for Qwen3, sent pixels for Qwen2.5)
+    crop = {"junctions": [{"text": "J-12 81.25", "point_2d": [250, 500]}, {"text": "J-13 80", "point_2d": [100, 100]},
+                          {"text": "J-14 81.40"}, {"text": "J-15 81.50", "point_2d": [1500, 20]}, {"text": "47", "point_2d": [300, 300]}],
+            "tanks": [{"text": "OHT-1", "point_2d": [900, 900]}, {"text": "TEMPLE", "point_2d": [800, 800]}],
+            "pipes": [{"text": "HD-110"}, {"text": "P-160"}]}
+    got = vision_ai.analyze_network_crop_vlm(_FakeVLM(crop), im)
+    assert got == {"gls": [(81.25, 0.25, 0.5), (80.0, 0.1, 0.1)], "tanks": [("OHT-1", 0.9, 0.9)], "dias": [110]}, got
+    old = _FakeVLM({"junctions": [{"text": "J-12 81.25", "point_2d": [144, 288]}]}, model_id="qwen25-3b")
+    assert vision_ai.analyze_network_crop_vlm(old, im)["gls"] == [(81.25, 0.25, 0.5)] and old.sizes == [(576, 576)], old.sizes
+    same = {"junctions": [{"text": "J-1 81.1", "point_2d": [500, 500]}, {"text": "J-2 81.2", "point_2d": [500, 500]}]}
+    for bad in (same, None, {"junctions": "J-1"}, {"junctions": [None, {"text": 5}]}):
+        assert vision_ai.analyze_network_crop_vlm(_FakeVLM(bad), im) == {"gls": [], "tanks": [], "dias": []}, bad
+
+    # 6. On a whole scan the level lands on the junction nearest to its label, also when the sheet is upside-down
+    scan = Image.new("RGB", (1200, 900), (246, 245, 242))
+    dr = ImageDraw.Draw(scan)
+    for x in range(200, 1001, 100):
+        dr.line((x, 150, x, 750), fill=(30, 70, 215), width=8)
+    for y in range(150, 751, 100):
+        dr.line((200, y, 1000, y), fill=(30, 70, 215), width=8)
+    img_path, scan_pdf = os.path.join(tmp_dir, "ai_scan.png"), os.path.join(tmp_dir, "ai_scan.pdf")
+    scan.save(img_path)
+    doc = pymupdf.open()
+    pg = doc.new_page(width=600, height=450)
+    pg.insert_image(pg.rect, filename=img_path)
+    doc.save(scan_pdf)
+    doc.close()
+    real_probe = scanned_extractor._probe_title_and_tiles_ocr
+    for flipped in (False, True):
+        seen = {}
+
+        def probe(*a, **k):
+            out = real_probe(*a, **k)
+            out["upside_down"] = flipped
+            out["sample_crops"] = out["sample_crops"][:1]
+            r = out["sample_crops"][0][0]
+            # The label sits beside the leftmost junction of the crop, not beside the one in its middle
+            left = min(q for q in a[5] if r.x0 + 8 < q[0] < r.x1 - 8 and r.y0 + 8 < q[1] < r.y1 - 8)
+            at = (left[0] - 5, left[1] - 5)
+            seen["node"] = min(a[5], key=lambda q: math.dist(q, at))
+            assert math.dist(seen["node"], ((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2)) > 25, seen
+            fx, fy = (at[0] - r.x0) / r.width, (at[1] - r.y0) / r.height
+            seen["point"] = [round(1000 * (1 - v if flipped else v)) for v in (fx, fy)]
+            return out
+
+        def answer(prompt):
+            if '"junctions"' not in prompt:
+                return {**title, "domain": None}
+            return {"junctions": [{"text": "J-12 81.25", "point_2d": seen["point"]}], "tanks": [], "pipes": []}
+
+        with patch.object(scanned_extractor, "_probe_title_and_tiles_ocr", probe), \
+                patch.object(scanned_extractor, "LocalQwenVLSession", lambda *a, **k: _FakeVLM(answer)), \
+                patch.object(scanned_extractor, "inspect_vision_pack", lambda *a, **k: {"installed": True, "vlmReady": True, "ocrServerReady": True}):
+            res = scanned_extractor.extract_scanned_pdf_network(scan_pdf, use_vision_ai=True, ocr_mode="off")
+        with_gl = [(n["pdf_x"], n["pdf_y"], n["gl"]) for n in res["nodes"] if n["gl"] is not None]
+        assert len(with_gl) == 1 and with_gl[0][2] == 81.25, f"Case K flipped={flipped}: {with_gl}"
+        assert math.dist(with_gl[0][:2], seen["node"]) < 0.01, f"Case K flipped={flipped}: {with_gl} for {seen}"
+    print("  [PASS] Adv Case K (Vision AI Evidence: Own Name, Neighbour's Values, IL/Length/Grade Mix-ups, Scale, Label Places): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 10-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 11-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -678,8 +868,9 @@ def run_all():
         test_case_h_security_and_functional_hardening(tmp)
         test_case_i_multimodel_vision_pack_routing(tmp)
         test_case_j_imperfect_drafting(tmp)
+        test_case_k_vision_ai_evidence(tmp)
     print("=" * 96)
-    print("ALL 10/10 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 11/11 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

@@ -70,6 +70,257 @@
   }
 
   /**
+   * Fixed-tank zoning of ONE barrier-bounded piece of the network.
+   * Every tank grows its zone along the pipes at the same time (each junction goes to its nearest tank). A zone stops at the
+   * people limit (never crossed) or its tank's capacity, and keeps its ground spread within dGl where it can; it may go up
+   * to `span`, the spread that still fits the pressure range. What is left over: a large part becomes the next zone, cut the
+   * same way; a small pocket joins a neighbour (reported in `pockets`) instead of getting a tank of its own.
+   */
+  function growTankZones(p) {
+    const { nodes, adj, sources, extraSeeds, popOf, mldOf, capPop, capMldOf, dGl, span, smallPop, forcedCount } = p;
+    const EPS = 1e-6;
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const isJ = (n) => n.type === 'junction';
+    const glOf = (n) => num(n.elevation, 100);
+    const popSum = (ids) => ids.reduce((a, id) => a + (popOf.get(id) || 0), 0);
+    const totalPop = popSum(nodes.map((n) => n.id));
+
+    // A junction whose GL is more than 2 m off its neighbours (two pipes around) is probably a survey or drawing slip:
+    // it stays with its neighbours and does not set the ground range of the zone. When more than 2% are like that, nobody can
+    // tell which ones are wrong, so every GL counts.
+    const odd = new Set();
+    nodes.forEach((n) => {
+      if (!isJ(n)) return;
+      const seen = new Set([n.id]);
+      let ring = [n.id];
+      for (let hop = 0; hop < 2; hop++) {
+        const next = [];
+        ring.forEach((id) => (adj.get(id) || []).forEach((e) => { if (byId.has(e.to) && !seen.has(e.to)) { seen.add(e.to); next.push(e.to); } }));
+        ring = next;
+      }
+      seen.delete(n.id);
+      const g = Array.from(seen, (id) => byId.get(id)).filter(isJ).map(glOf).sort((a, b) => a - b);
+      if (g.length >= 3 && Math.abs(glOf(n) - (g[(g.length - 1) >> 1] + g[g.length >> 1]) / 2) > 2) odd.add(n.id);
+    });
+    if (odd.size > Math.max(1, nodes.length * 0.02)) odd.clear();
+
+    // Tanks on one campus (within 60 m along the pipes) feed one zone together
+    const campuses = [];
+    {
+      const left = new Set(sources.map((s) => s.id));
+      sources.forEach((s) => {
+        if (!left.delete(s.id)) return;
+        const group = [s], dist = new Map([[s.id, 0]]), queue = [s.id];
+        for (let i = 0; i < queue.length; i++) {
+          (adj.get(queue[i]) || []).forEach((e) => {
+            const d = dist.get(queue[i]) + e.w;
+            if (d > 60 || !byId.has(e.to) || d >= (dist.get(e.to) ?? Infinity)) return;
+            dist.set(e.to, d);
+            queue.push(e.to);
+            if (left.delete(e.to)) group.push(byId.get(e.to));
+          });
+        }
+        campuses.push(group);
+      });
+    }
+
+    // Where to start a zone that has no tank: the middle of the largest group of people living within one dGl of ground
+    const bestStart = (ids) => {
+      const js = ids.map((id) => byId.get(id)).filter(isJ).sort((a, b) => glOf(a) - glOf(b));
+      if (!js.length) return byId.get(ids[0]);
+      let lo = 0, sum = 0, best = -1, from = 0, to = 0;
+      for (let hi = 0; hi < js.length; hi++) {
+        sum += popOf.get(js[hi].id) || 0;
+        while (glOf(js[hi]) - glOf(js[lo]) > dGl + EPS) sum -= popOf.get(js[lo++].id) || 0;
+        if (sum > best) { best = sum; from = lo; to = hi; }
+      }
+      const pick = js.slice(from, to + 1);
+      const cx = pick.reduce((a, n) => a + n.x, 0) / pick.length, cy = pick.reduce((a, n) => a + n.y, 0) / pick.length;
+      return pick.reduce((a, n) => (Spatial.dist2D(n.x, n.y, cx, cy) < Spatial.dist2D(a.x, a.y, cx, cy) ? n : a));
+    };
+
+    // starts: [{ roots, w }] - w > 1 makes a zone grow slower, so its neighbours take more of the border.
+    // capped = false only measures how many people each start would draw; nothing is left over for people or capacity then.
+    const build = (starts, capped) => {
+      const owner = new Map(), distOf = new Map(), zones = [], pockets = new Map();
+      const fits = (z, n, limit) => !isJ(n) || (
+        (!capped || (z.pop + (popOf.get(n.id) || 0) <= capPop + EPS && z.mld + (mldOf.get(n.id) || 0) <= z.capMld + EPS))
+        && (odd.has(n.id) || Math.max(z.hi, glOf(n)) - Math.min(z.lo, glOf(n)) <= limit + EPS));
+      const take = (z, n, d) => {
+        owner.set(n.id, z);
+        distOf.set(n.id, d);
+        if (!isJ(n)) return;
+        z.pop += popOf.get(n.id) || 0;
+        z.mld += mldOf.get(n.id) || 0;
+        if (odd.has(n.id)) return;
+        z.lo = Math.min(z.lo, glOf(n));
+        z.hi = Math.max(z.hi, glOf(n));
+      };
+      const addZone = (roots, w) => {
+        const z = { w: w || 1, root: roots[0], hasTank: !isJ(roots[0]), capMld: capMldOf(roots), pop: 0, mld: 0, lo: Infinity, hi: -Infinity };
+        zones.push(z);
+        roots.forEach((n) => take(z, n, 0));
+        return z;
+      };
+      // Nearest first, over all zones that take part. A junction that does not fit now can never fit later at the same limit.
+      const grow = (from, limit) => {
+        const heap = [];
+        const push = (it) => {
+          let i = heap.push(it) - 1;
+          while (i > 0) {
+            const up = (i - 1) >> 1;
+            if (heap[up].d <= heap[i].d) break;
+            [heap[up], heap[i]] = [heap[i], heap[up]];
+            i = up;
+          }
+        };
+        const pop = () => {
+          const top = heap[0], last = heap.pop();
+          if (heap.length) {
+            heap[0] = last;
+            for (let i = 0; ;) {
+              const l = 2 * i + 1, r = l + 1;
+              let s = i;
+              if (l < heap.length && heap[l].d < heap[s].d) s = l;
+              if (r < heap.length && heap[r].d < heap[s].d) s = r;
+              if (s === i) break;
+              [heap[s], heap[i]] = [heap[i], heap[s]];
+              i = s;
+            }
+          }
+          return top;
+        };
+        const spread = (id) => (adj.get(id) || []).forEach((e) => {
+          if (byId.has(e.to) && !owner.has(e.to)) push({ id: e.to, z: owner.get(id), d: distOf.get(id) + e.w * owner.get(id).w });
+        });
+        Array.from(owner.keys()).forEach((id) => { if (from.has(owner.get(id))) spread(id); });
+        while (heap.length) {
+          const it = pop(), n = byId.get(it.id);
+          if (owner.has(it.id) || !fits(it.z, n, limit)) continue;
+          take(it.z, n, it.d);
+          spread(it.id);
+        }
+      };
+      const leftovers = () => {
+        const seen = new Set(), out = [];
+        nodes.forEach((n) => {
+          if (owner.has(n.id) || seen.has(n.id)) return;
+          const ids = [n.id];
+          seen.add(n.id);
+          for (let i = 0; i < ids.length; i++) {
+            (adj.get(ids[i]) || []).forEach((e) => {
+              if (byId.has(e.to) && !owner.has(e.to) && !seen.has(e.to)) { seen.add(e.to); ids.push(e.to); }
+            });
+          }
+          out.push({ ids, pop: popSum(ids) });
+        });
+        return out.sort((a, b) => b.pop - a.pop);
+      };
+
+      starts.forEach((st) => { if (!owner.has(st.roots[0].id)) addZone(st.roots, st.w); });
+      const all = new Set(zones);
+      grow(all, dGl);
+      grow(all, span);
+      if (!capped) return { owner, zones };
+
+      let small = 0;
+      for (let rest = leftovers(); rest.length; rest = leftovers()) {
+        if (rest[0].pop > smallPop && !forcedCount) {
+          const one = new Set([addZone([bestStart(rest[0].ids)])]);
+          grow(one, dGl);
+          grow(one, span);
+          continue;
+        }
+        let joined = false;
+        for (const part of rest) {
+          const js = part.ids.map((id) => byId.get(id)).filter(isJ);
+          const lo = Math.min(...js.map(glOf)), hi = Math.max(...js.map(glOf));
+          const mld = part.ids.reduce((a, id) => a + (mldOf.get(id) || 0), 0);
+          const near = new Set();
+          part.ids.forEach((id) => (adj.get(id) || []).forEach((e) => { if (owner.has(e.to)) near.add(owner.get(e.to)); }));
+          let best = null, bestS = Infinity;
+          near.forEach((z) => {
+            if (!forcedCount && (z.pop + part.pop > capPop + EPS || z.mld + mld > z.capMld + EPS)) return;
+            const s = js.length ? Math.max(z.hi, hi) - Math.min(z.lo, lo) : 0;
+            if (s < bestS) { bestS = s; best = z; }
+          });
+          if (!best) continue;
+          joined = true;
+          const { lo: zLo, hi: zHi } = best; // the zone's own ground range stays as it was, so one odd pocket cannot pull in more
+          part.ids.forEach((id) => take(best, byId.get(id), 0));
+          best.lo = zLo;
+          best.hi = zHi;
+        }
+        if (joined) continue;
+        // Every neighbour is full: the pocket needs a zone of its own
+        const one = addZone([bestStart(rest[0].ids)]);
+        rest[0].ids.forEach((id) => { if (!owner.has(id)) take(one, byId.get(id), 0); });
+        small++;
+      }
+      owner.forEach((z, id) => {
+        const n = byId.get(id);
+        if (!isJ(n)) return;
+        if (glOf(n) < z.hi - span - EPS) pockets.set(id, 'low');
+        else if (glOf(n) > z.lo + span + EPS) pockets.set(id, 'high');
+      });
+      return { owner, zones, pockets, score: zones.length + small * 2 + popSum(Array.from(pockets.keys())) / capPop };
+    };
+
+    const attempt = (count) => {
+      let starts = campuses.map((roots) => ({ roots, w: 1 }));
+      const extra = count - campuses.length;
+      if (extra > 0) {
+        const picked = !campuses.length && extra === 1 ? [bestStart(nodes.map((n) => n.id))] : extraSeeds(extra);
+        starts = starts.concat(picked.map((n) => ({ roots: [n], w: 1 })));
+      }
+      if (starts.length < 2) return build(starts, true);
+      // Share people between the starts before the limits are applied: new zones move to the middle of the area they draw,
+      // and overloaded ones give up border streets. A tank never moves.
+      let best = null;
+      const rounds = nodes.length > 15000 ? 12 : 30;
+      for (let i = 0; i < rounds; i++) {
+        const { owner, zones } = build(starts, false);
+        const load = zones.map((z) => Math.max(z.pop / capPop, z.mld / z.capMld));
+        const over = load.reduce((a, v) => a + Math.max(0, v - 1), 0);
+        if (zones.length === starts.length && (!best || over < best.over - EPS)) best = { over, starts };
+        const settle = extra > 0 && (i === 0 || i === 1 || i === 6);
+        if (over <= EPS && !settle) break;
+        if (zones.length !== starts.length) break;
+        if (i === 12 && best) { starts = best.starts; continue; } // finer steps from the best share so far
+        if (settle) {
+          const mid = new Map(zones.map((z) => [z, { x: 0, y: 0, w: 0 }]));
+          owner.forEach((z, id) => { const n = byId.get(id), w = popOf.get(id) || 0, m = mid.get(z); m.x += n.x * w; m.y += n.y * w; m.w += w; });
+          const near = new Map();
+          owner.forEach((z, id) => {
+            const n = byId.get(id), m = mid.get(z);
+            if (!isJ(n) || !m.w) return;
+            const d = Spatial.dist2D(n.x, n.y, m.x / m.w, m.y / m.w);
+            if (!near.has(z) || d < near.get(z).d) near.set(z, { n, d });
+          });
+          starts = starts.map((st, k) => ({ roots: zones[k].hasTank || !near.has(zones[k]) ? st.roots : [near.get(zones[k]).n], w: 1 }));
+          continue;
+        }
+        const avg = load.reduce((a, v) => a + v, 0) / load.length || 1;
+        starts = starts.map((st, k) => ({ roots: st.roots, w: Math.max(0.1, Math.min(10, st.w * Math.pow(Math.max(0.1, load[k] / avg), i < 12 ? 0.5 : 0.2))) }));
+      }
+      return build((best || { starts }).starts, true);
+    };
+
+    if (forcedCount) return attempt(Math.max(1, forcedCount));
+    // Fewest zones first; a few more starting points are tried when that leaves pockets nobody has room for
+    const mldTotal = nodes.reduce((a, n) => a + (mldOf.get(n.id) || 0), 0), popPerMld = mldTotal > 0 ? totalPop / mldTotal : Infinity;
+    const servedByTanks = campuses.reduce((a, g) => a + Math.min(capPop, capMldOf(g) * popPerMld), 0);
+    const first = Math.max(1, campuses.length + Math.ceil(Math.max(0, totalPop - servedByTanks) / capPop - EPS));
+    let best = null;
+    for (let k = first; k < first + 4; k++) {
+      const r = attempt(k);
+      if (!best || r.score < best.score - EPS) best = r;
+      if (best.score <= k + EPS) break;
+    }
+    return best;
+  }
+
+  /**
    * Full CPHEEO Table 2.7 Operational Zoning (OZ) + 1–4 Spanning-Tree DMA Partitioning
    * + Strict Barrier Separation + Strict <=50,000 Pop / <=10,000 HSC Auto-Splitting + OHT/CWR Sizing
    */
@@ -416,6 +667,10 @@
     const bandWidthM = Math.max(2, num(o.glBandM, maxElevSpread));
     const nodeBand = new Map();
     let elevBandMeta = null;
+    // Fixed-tank mode: ground spread that still fits minP..maxP, keeping 2.5 m for head loss in the pipes (19-28 m -> 6.5 m)
+    const useTankMode = o.zoningMode === 'tank';
+    const pressureSpanM = Number(Math.max(maxElevSpread, Math.max(minRes + 4, num(o.maxPressureM, 28)) - minRes - 2.5).toFixed(2));
+    const pocketOf = new Map(); // junction -> 'low' | 'high': ground outside what its zone's tank can serve within the pressure range
 
     if (o.customNodeZone && typeof o.customNodeZone === 'object') {
       const customMap = o.customNodeZone instanceof Map ? o.customNodeZone : new Map(Object.entries(o.customNodeZone));
@@ -633,7 +888,7 @@
     });
     const isStub = (c) => c.junctions.length <= 10 && c.pop < 1200;
     const areSeparateNetworks = (a, b) => {
-      if (userForcedK > 0 || isStub(a) || isStub(b)) return false;
+      if ((userForcedK > 0 && !useTankMode) || isStub(a) || isStub(b)) return false;
       if (a.sources.length && b.sources.length) return true;
       if (!a.sources.length && !b.sources.length) {
         // Neither has a tank: a short break is a CAD gap, but two sizeable networks far apart each need their own tank
@@ -814,6 +1069,33 @@
       const allowed = new Set(piece.nodes.map((n) => n.id));
       const kP = Math.min(piece.junctions.length, pieceKTargets[pi]);
       const seedPool = (piece.majorJunctions && piece.majorJunctions.length >= kP) ? piece.majorJunctions : piece.junctions;
+      if (useTankMode) {
+        const { adjMap, fragOf } = bridgeFragments(piece.nodes, allowed, 4);
+        const grown = growTankZones({
+          nodes: piece.nodes, adj: adjMap, sources: piece.sources, popOf: nodePop, mldOf: nodeMld,
+          extraSeeds: (k) => pickFarthestSeeds(seedPool, piece.sources, piece.sources.length + k).slice(piece.sources.length),
+          capPop: effMaxOzPop, dGl: maxElevSpread, span: pressureSpanM, smallPop: effMaxOzPop * 0.1,
+          // Same capacity rule as the other modes: a tank marked Existing with its KL serves no more than its storage allows
+          capMldOf: (roots) => {
+            const kl = roots.reduce((a, s) => a + (s.isExisting === true ? num(s.ohtCapKl, 0) : 0), 0);
+            return kl > 0 ? kl / Math.max(0.33, storageShare) / 1000 : Infinity;
+          },
+          forcedCount: userForcedK > 0 ? kP : 0
+        });
+        const idOf = new Map(grown.zones.map((z) => [z, allocOzId()]));
+        const rootFrags = new Set(grown.zones.map((z) => fragOf.get(z.root.id)));
+        idOf.forEach((zId, z) => {
+          zoneRootNode.set(zId, z.root.id);
+          if (piece.barrierSeparated) barrierSplitZones.add(zId);
+        });
+        grown.owner.forEach((z, id) => {
+          const zId = idOf.get(z);
+          nodeZone.set(id, zId);
+          if (!rootFrags.has(fragOf.get(id)) && nodeMap.get(id).type === 'junction') isolatedByZone.set(zId, (isolatedByZone.get(zId) || 0) + 1);
+        });
+        grown.pockets.forEach((side, id) => pocketOf.set(id, side));
+        continue;
+      }
       const seeds = pickFarthestSeeds(seedPool, piece.sources, kP);
       const pieceSourceIds = new Set(piece.sources.map((s) => s.id));
       const hasCappedExistEsr = piece.sources.some((s) => s.isExisting === true && num(s.ohtCapKl, 0) > 0);
@@ -1708,6 +1990,21 @@
         whyEnParts.push(`⛰️ Separated by Contour / GL Band (${bLo}–${bHi} m)`);
         whyTags.push('Contour GL Band');
       }
+      const lowPocket = jList.filter((j) => pocketOf.get(j.id) === 'low').length;
+      const highPocket = jList.filter((j) => pocketOf.get(j.id) === 'high').length;
+      if (useTankMode && !manualZoneSet.has(zId) && !manualEditZones.has(zId)) {
+        whyHiParts.push(`टंकी से पाइप के साथ बढ़ाया गया ज़ोन: आबादी सीमा ${effMaxOzPop.toLocaleString()}, ΔGL ${zSpread} m (लक्ष्य ${maxElevSpread} m, दबाव के हिसाब से ${pressureSpanM} m तक)`);
+        whyEnParts.push(`Grown along the pipes from its tank: people limit ${effMaxOzPop.toLocaleString()}, ΔGL ${zSpread} m (target ${maxElevSpread} m, up to ${pressureSpanM} m by pressure)`);
+        whyTags.push('Fixed Tank');
+        if (lowPocket) {
+          whyHiParts.push(`${lowPocket} नीचे वाले जंक्शन पर दबाव ज़्यादा हो सकता है — पहले GL जाँचें, फिर नई टंकी से पहले PRV देखें`);
+          whyEnParts.push(`${lowPocket} low-lying junction(s) may get too much pressure — check their GL, then a PRV before a new tank`);
+        }
+        if (highPocket) {
+          whyHiParts.push(`${highPocket} ऊँचे जंक्शन पर दबाव कम रह सकता है — GL जाँचें, फिर staging या बूस्टर देखें`);
+          whyEnParts.push(`${highPocket} high-lying junction(s) may get too little pressure — check their GL, then staging or a booster`);
+        }
+      }
       const isoCnt = isolatedByZone.get(zId) || 0;
       if (isoCnt > 0) {
         whyHiParts.push(`${isoCnt} असंबद्ध (disconnected) नोड्स शामिल हैं`);
@@ -1736,6 +2033,8 @@
       if (zPop > ozPopLim) warnings.push(`Pop ${zPop.toLocaleString()} > ${ozPopLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
       if (hsc > ozHscLim) warnings.push(`HSC ${hsc.toLocaleString()} > ${ozHscLim.toLocaleString()} (CPHEEO 2024 Table 2.7 S.No. 20)`);
       if (zSpread > maxElevSpread) warnings.push(`ΔGL ${zSpread}m > ${maxElevSpread}m (CPHEEO 2024 Table 2.7 S.No. 18, p. 84)`);
+      if (lowPocket) warnings.push(`${lowPocket} low-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then a PRV`);
+      if (highPocket) warnings.push(`${highPocket} high-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then staging or a booster`);
       if (isGroundwater && lossPct > 11) warnings.push(`Groundwater loss ${lossPct}% > 11% ceiling (CPHEEO 2024 Table 2.7 S.No. 6, p. 76)`);
       if (isExistingEsr && requiredOhtKl > existingOhtKl * 1.08) warnings.push(`Existing ESR ${existingOhtKl} KL < required ${requiredOhtKl} KL — trim command area or supplement`);
       if (isExistingEsr && existingStagingM > 0 && existingStagingM < stagingM - 1) warnings.push(`Existing ESR staging ${existingStagingM}m < required ${stagingM}m — consider booster or lower zone`);

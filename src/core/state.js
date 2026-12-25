@@ -143,7 +143,7 @@
       targetZones: 0,
       maxOzPop: 50000,
       ozPopTolPct: 0,
-      zoningMode: 'standard', // 'standard' | 'elevation' (GL Contour Bands)
+      zoningMode: 'standard', // 'standard' | 'tank' (grown from the fixed tanks) | 'elevation' (GL Contour Bands)
       maxElevSpreadM: 5,
       minPressureM: 19,
       maxPressureM: 28,

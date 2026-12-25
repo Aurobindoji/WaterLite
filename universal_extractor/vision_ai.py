@@ -28,10 +28,6 @@ Image.MAX_IMAGE_PIXELS = 150_000_000
 _NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def _sanitize_prompt_label(raw, max_len=28):
-    s = re.sub(r"[^A-Za-z0-9._/\-\s]", "", str(raw or "")).strip()
-    return s[:max_len] if s else "UNKNOWN"
-
 PACK_BASE_FILES = {
     "ocr_det": "ch_PP-OCRv4_det_server_infer.onnx",
     "ocr_rec": "ch_PP-OCRv4_rec_server_infer.onnx",
@@ -337,45 +333,94 @@ class LocalQwenVLSession:
 
 
 def analyze_title_and_legend_vlm(vlm_session, title_img):
-    """Use Qwen2.5-VL-3B to read drawing title, scale (1:xxxx), orientation, domain & color-diameter legend."""
+    """
+    Read drawing title, scale (1:xxxx), orientation, domain & color-diameter legend from the title block.
+    The scale and the legend diameters are kept only when the text copied from the drawing contains them.
+    """
     prompt = (
-        "Inspect this cropped Title Block / Legend from a municipal water supply or sewer engineering drawing. "
-        "Read ONLY text actually visible in the image. Never invent or guess values. "
-        "Return ONLY valid JSON matching this exact schema:\n"
+        "This image is the title block / legend of a water supply or sewer engineering drawing. "
+        "Report only what is printed in the image. If something is not printed or not readable, leave it null: null is a correct answer, a guess is not.\n"
+        "Return ONLY valid JSON in this form:\n"
         "{\n"
         '  "title": null,\n'
-        '  "domain": "water",\n'
+        '  "domain": null,\n'
+        '  "scale_text": null,\n'
         '  "scale_denom": null,\n'
         '  "upside_down": false,\n'
+        '  "legend_text": null,\n'
         '  "color_legend": {}\n'
         "}\n"
-        "Rules:\n"
-        "- title: exact short project title string read from image, or null if unreadable.\n"
-        "- domain: \"sewer\" if sewerage/manhole/drainage drawing, else \"water\".\n"
-        "- scale_denom: integer denominator ONLY if an explicit scale like 1:1000 or 1:2000 is printed, else null.\n"
-        "- upside_down: true if the printed text in this crop is upside-down (180 degrees rotated), else false.\n"
-        "- color_legend: JSON map of color name to integer diameter in mm ONLY if an explicit pipe color-vs-diameter legend table is visible in this image; otherwise return {}."
+        "- title: the project title exactly as printed.\n"
+        "- domain: \"sewer\" for a sewerage/manhole/drainage drawing, \"water\" for a water supply drawing.\n"
+        "- scale_text: the printed scale, copied character by character.\n"
+        "- scale_denom: the number after \"1:\" in scale_text, as an integer.\n"
+        "- upside_down: true if the printed text in this image is upside-down.\n"
+        "- legend_text: the rows of a pipe color / diameter legend table, copied exactly as printed.\n"
+        "- color_legend: color name -> diameter in mm, only for rows copied into legend_text."
     )
-    return vlm_session.ask_json(title_img, prompt, max_tokens=320, timeout_s=90.0, max_side=1440)
+    ans = vlm_session.ask_json(title_img, prompt, max_tokens=480, timeout_s=120.0, max_side=1440)
+    if not isinstance(ans, dict):
+        return None
+    ans = dict(ans)
+    if not _verify_scale_in_evidence(ans.get("scale_text"), ans.get("scale_denom")):
+        ans["scale_denom"] = None
+    legend = ans.get("color_legend")
+    ans["color_legend"] = {
+        color: dia for color, dia in legend.items() if _number_in_text(dia, ans.get("legend_text"))
+    } if isinstance(legend, dict) else {}
+    return ans
 
 
 def analyze_network_crop_vlm(vlm_session, crop_img, domain="water"):
-    """Use Qwen2.5-VL-3B to recover readable junction IDs, GLs, diameters, lengths & OHT/ESR tanks from a scan crop."""
+    """
+    Read labels from a scan crop. The model only copies printed text and says where it is; the values are parsed
+    from that text here. Positions are fractions of the crop (0..1 from its top-left corner):
+      {"gls": [(gl, fx, fy)], "tanks": [(name, fx, fy)], "dias": [mm]}
+    """
+    safe_dom = "sewer" if domain == "sewer" else "water supply"
+    w, h = crop_img.size
+    shrink = min(1.0, 576.0 / max(w, h, 1))
+    im = crop_img.resize((max(32, int(w * shrink)), max(32, int(h * shrink))), Image.LANCZOS) if shrink < 1.0 else crop_img
+    # Qwen3-VL gives points on a 0-1000 grid, Qwen2.5-VL in pixels of the image it was sent
+    on_grid = _MODEL_BY_ID.get(getattr(vlm_session, "model_id", None), {}).get("is_qwen3", True)
+    span_x, span_y = (1000.0, 1000.0) if on_grid else (float(im.width), float(im.height))
+    where = "on a 0-1000 grid" if on_grid else f"in pixels of this {im.width}x{im.height} image"
     prompt = (
-        f"Inspect this cropped section of a scanned {domain} supply/sewer engineering network map. "
-        "Transcribe ONLY clearly legible labels actually printed in this crop. Do NOT invent or guess any values. "
-        "Return ONLY valid JSON matching this exact schema (leave arrays empty [] when nothing is clearly readable):\n"
-        "{\n"
-        '  "oht_tanks": [],\n'
-        '  "zones": [],\n'
-        '  "junctions": [],\n'
-        '  "pipes": [],\n'
-        '  "text_readable": false\n'
-        "}\n"
-        "Item formats when visible: oht_tanks=[\"string\"], zones=[\"string\"], "
-        "junctions=[{\"label\":\"string\",\"gl\":number}], pipes=[{\"label\":\"string\",\"dia_mm\":integer,\"length_m\":number,\"material\":\"string\"}]."
+        f"This image is one part of a scanned {safe_dom} network map. Copy the printed labels you can read clearly. "
+        "Copy each label character by character and skip any label with a character you cannot read: a skipped label is fine, a guessed one is not.\n"
+        "Return ONLY valid JSON in this form, with empty lists when nothing is readable:\n"
+        '{"junctions": [], "tanks": [], "pipes": []}\n'
+        "Every list item is {\"text\": \"...\", \"point_2d\": [x, y]}, where point_2d is the center of that text "
+        f"{where}, x from the left edge and y from the top edge.\n"
+        "- junctions: a junction or manhole ID together with the ground level printed beside or below it (at most 15).\n"
+        "- tanks: the name of an overhead tank or reservoir (at most 3).\n"
+        "- pipes: a pipe size label, with its material or unit as printed (at most 6)."
     )
-    return vlm_session.ask_json(crop_img, prompt, max_tokens=320, timeout_s=90.0, max_side=576)
+    ans = vlm_session.ask_json(im, prompt, max_tokens=720, timeout_s=180.0, max_side=576)
+    found = {"gls": [], "tanks": [], "dias": []}
+    if not isinstance(ans, dict):
+        return found
+
+    items = [(kind, it) for kind in ("junctions", "tanks", "pipes") if isinstance(ans.get(kind), list)
+             for it in ans[kind] if isinstance(it, dict) and isinstance(it.get("text"), str)]
+    points = [_point_fraction(it.get("point_2d"), span_x, span_y) for _, it in items]
+    for (kind, it), pt in zip(items, points):
+        text = it["text"]
+        if kind == "pipes":
+            dias = _dia_numbers(text)
+            if len(dias) == 1:
+                found["dias"].append(dias[0])
+            continue
+        # A label without a place of its own cannot be tied to a junction
+        if pt is None or points.count(pt) > 1:
+            continue
+        if kind == "junctions":
+            gl = _gl_from_scan_label(text)
+            if gl is not None:
+                found["gls"].append((gl, pt[0], pt[1]))
+        elif _TANK_NAME_RE.search(text):
+            found["tanks"].append((text, pt[0], pt[1]))
+    return found
 
 
 _STANDARD_PIPE_DIAS = {
@@ -415,67 +460,187 @@ def _hazen_c_for_mat(mat):
     return 140
 
 
+# =============================================================================
+# EVIDENCE CHECKS: a value is used only when the text the model copied from the drawing contains it
+# =============================================================================
+
+_GL_TAG_RE = re.compile(r"\b[FN]?(?:GL|RL|EL)\s*[-:=.]*\s*(\d{1,4}(?:\.\d{1,4})?)(?!\d|\.\d)", re.I)
+_IL_TAG_RE = re.compile(r"\b(?:I\.?L|INV(?:ERT)?)\.?\s*[-:=.]*\s*(\d{1,4}(?:\.\d{1,4})?)(?!\d|\.\d)", re.I)
+_LEN_TAG_RE = re.compile(r"\bL\s*[-:=]*\s*(\d+(?:\.\d+)?)|(?<![\d.])(\d+(?:\.\d+)?)\s*M\b", re.I)
+_ID_LEN_DIA_RE = re.compile(
+    r"\b(?:J|JN|MH|N|T|OHT|ESR|P|CO|L|HD|HDPE|DI|CI|GI|PVC|UPVC|RCC|MS|DIA|DN)\s*[-:=]?\s*\d+(?:\.\d+)?\s*M?\b"
+    r"|[ØΦ⌀]\s*\d+|\b\d+(?:\.\d+)?\s*MM\b",
+    re.I,
+)
+_BARE_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9.])(\d{1,4}(?:\.\d{1,4})?)(?![A-Za-z0-9.])")
+_NODE_ID_RE = re.compile(r"\b(?:J|JN|MH|N)\s*[-_]?\s*\d{1,5}\b", re.I)
+_TANK_NAME_RE = re.compile(r"\b(?:OHT|ESR|OHSR|GSR|UGR|CWR|TANK|RESERVOIR)(?![A-Za-z])|^\s*T\s*[-_]?\s*\d{1,3}\s*$", re.I)
+_PIPE_TAG = r"(?:[ØΦ⌀]|(?<![A-Za-z])(?:DIA|DN|NB|OD|HDPE|HD|UPVC|PVC|RCC|PSC|DI|CI|GI|MS|AC|SW))"
+
+
+def _gl_numbers(text):
+    """Numbers in `text` that can be a ground level: those marked GL/RL, else those not marked as anything else."""
+    if not isinstance(text, str):
+        return []
+    tagged = _GL_TAG_RE.findall(text)
+    if not tagged:
+        tagged = _BARE_NUMBER_RE.findall(_ID_LEN_DIA_RE.sub(" ", _IL_TAG_RE.sub(" ", text)))
+    return [float(v) for v in tagged]
+
+
 def _verify_gl_in_evidence(evidence_text, gl_val):
-    """Verify the VLM's returned GL literally appears in its verbatim `evidence_text` (not an ID, pipe length, or prompt echo)."""
-    if not isinstance(evidence_text, str) or not evidence_text.strip():
+    """True when the GL is printed in the copied text as a level (not as an ID, IL, pipe length or diameter)."""
+    return any(abs(v - float(gl_val)) <= 0.01 for v in _gl_numbers(evidence_text))
+
+
+def _verify_il_in_evidence(evidence_text, il_val):
+    """True when the copied text marks this number as the invert level."""
+    if not isinstance(evidence_text, str):
         return False
-    cleaned = re.sub(
-        r"\b(?:J|JN|MH|P|CO|L|HD|HDPE|DI|CI|GI|PVC|UPVC|RCC|MS)\s*[-:=]?\s*\d+(?:\.\d+)?\s*M?\b",
-        " ",
-        evidence_text,
-        flags=re.I,
-    )
-    for m in re.finditer(r"(?<![A-Za-z0-9.])(\d{1,4}(?:\.\d{1,4})?)(?![A-Za-z0-9.])", cleaned):
-        try:
-            if abs(float(m.group(1)) - float(gl_val)) <= 0.01:
-                return True
-        except ValueError:
-            pass
-    return False
+    return any(abs(float(v) - float(il_val)) <= 0.01 for v in _IL_TAG_RE.findall(evidence_text))
+
+
+def _verify_len_in_evidence(evidence_text, len_val):
+    """True when the copied text marks this number as a length (L:50 or 50M)."""
+    if not isinstance(evidence_text, str):
+        return False
+    return any(abs(float(a or b) - float(len_val)) <= 0.01 for a, b in _LEN_TAG_RE.findall(evidence_text))
+
+
+def _dia_numbers(text):
+    """Diameters in `text`: numbers in mm, else those after a size/material mark (HD-110, Ø150), else those before one (110 DI)."""
+    if not isinstance(text, str):
+        return []
+    cleaned = re.sub(r"\b(?:P|J|JN|MH|CO)\s*[-:=]?\s*\d+\b", " ", text, flags=re.I)
+    cleaned = re.sub(r"\bL\s*[:=]?\s*\d+(?:\.\d+)?\s*M?\b", " ", cleaned, flags=re.I)
+    # PE100, K9 and PN10 are the pipe's grade, class and pressure rating
+    cleaned = re.sub(r"\bPE[\s-]?(?:63|80|100)\b|\bK[\s-]?[79]\b|\bPN[\s-]?\d+(?:\.\d+)?\b", " ", cleaned, flags=re.I)
+    for pattern in (
+        r"(?<![\d.])(\d{2,4})\s*MM\b",
+        _PIPE_TAG + r"[\s:=.()\-]*(\d{2,4})(?!\d|\.\d|\s*M\b)",
+        r"(?<![\d.])(\d{2,4})\s*-?\s*" + _PIPE_TAG,
+    ):
+        hits = re.findall(pattern, cleaned, flags=re.I)
+        if hits:
+            return sorted({int(v) for v in hits})
+    return []
 
 
 def _verify_dia_in_evidence(evidence_text, dia_val):
-    """Verify the VLM's returned diameter literally appears in its verbatim `evidence_text` (not a pipe ID or length tag)."""
-    if not isinstance(evidence_text, str) or not evidence_text.strip():
+    """True when the diameter is printed in the copied text as a pipe size (not as a pipe ID or length)."""
+    return int(dia_val) in _dia_numbers(evidence_text)
+
+
+def _number_in_text(value, text):
+    if isinstance(value, bool) or not isinstance(text, str):
         return False
-    cleaned = re.sub(r"\b(?:P|J|JN|MH|CO)\s*[-:=]?\s*\d+\b", " ", evidence_text, flags=re.I)
-    cleaned = re.sub(r"\bL\s*[:=]?\s*\d+(?:\.\d+)?\s*M?\b", " ", cleaned, flags=re.I)
-    return bool(re.search(rf"(?<!\d){int(dia_val)}(?!\d)", cleaned))
+    try:
+        return re.search(rf"(?<![\d.]){int(value)}(?!\d|\.\d)", text) is not None
+    except (TypeError, ValueError):
+        return False
 
 
-def analyze_missing_node_crop_vlm(vlm_session, crop_img, node_label, domain="water", gl_hint_range=None):
-    """Ask local Qwen-VL to read ONLY the GL & junction ID printed directly beside the red-circled junction, with verbatim evidence verification."""
-    safe_lbl = _sanitize_prompt_label(node_label)
-    safe_dom = "sewer" if domain == "sewer" else "water"
-    hint = ""
-    if gl_hint_range:
-        mid_m = int(round((float(gl_hint_range[0]) + float(gl_hint_range[1])) * 0.5))
-        hint = f" Ground levels on this sheet are around ~{mid_m} m (printed either as a whole integer or decimal number — do NOT confuse pipe length or diameter with GL)."
+def _verify_scale_in_evidence(scale_text, denom):
+    """True when the copied scale text reads 1:denom."""
+    if not isinstance(scale_text, str) or isinstance(denom, bool) or not isinstance(denom, (int, float)):
+        return False
+    m = re.search(r"(?<!\d)1\s*[:/]\s*(\d[\d,]*)", scale_text)
+    return bool(m) and int(m.group(1).replace(",", "")) == int(denom)
+
+
+def _label_in_text(label, text):
+    """True when `text` carries this label as a word of its own (J-15 is not in "J-157"; spaces and dashes may differ)."""
+    parts = re.findall(r"[^\W\d_]+|\d+", str(label or ""))
+    if not parts or not isinstance(text, str):
+        return False
+    return re.search(r"(?<!\w)(?<!\d\.)" + r"[\W_]*".join(parts) + r"(?!\w|\.\d)", text, re.I) is not None
+
+
+def _evidence_is_for(evidence_text, item, visible_items):
+    """
+    True when the copied text belongs to `item`: it carries the item's own name if one is printed on the drawing,
+    and no name of another item in the same crop. This is what stops a neighbour's value from being used.
+    """
+    own = str(item.get("label") or "")
+    if item.get("labelSource") != "auto":
+        # A pipe split at a junction is P-89a / P-89b here but P-89 on the drawing
+        if not (_label_in_text(own, evidence_text) or _label_in_text(re.sub(r"(?<=\d)[a-d]$", "", own), evidence_text)):
+            return False
+    elif not isinstance(evidence_text, str) or not evidence_text.strip():
+        return False
+    others = {str(o.get("label") or "") for o in visible_items if o is not item and o.get("labelSource") != "auto"}
+    return not any(_label_in_text(o, evidence_text) for o in others - {own})
+
+
+def _is_neighbours_gl(gl_val, node, visible_nodes):
+    """True when another junction in the crop already has this very GL. Whole numbers and one decimal do repeat, so they pass."""
+    if abs(gl_val * 10 - round(gl_val * 10)) < 1e-6:
+        return False
+    return any(o is not node and o.get("_rawGl") is not None and abs(float(o["_rawGl"]) - gl_val) < 5e-4 for o in visible_nodes)
+
+
+def _gl_from_scan_label(text):
+    """The one ground level in a label copied from a scan. A bare whole number counts only beside a junction ID."""
+    levels = _gl_numbers(text)
+    if len(levels) != 1 or not (5.0 <= levels[0] <= 2500.0):
+        return None
+    if _GL_TAG_RE.search(text) or _NODE_ID_RE.search(text) or re.search(r"\d\.\d", text):
+        return levels[0]
+    return None
+
+
+def _point_fraction(point, span_x, span_y):
+    """A model's [x, y] as fractions of the image, or None when it is missing or outside the image."""
+    if not isinstance(point, (list, tuple)) or len(point) != 2:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in point):
+        return None
+    fx, fy = point[0] / span_x, point[1] / span_y
+    return (fx, fy) if 0.0 <= fx <= 1.0 and 0.0 <= fy <= 1.0 else None
+
+
+# The prompts below never state the item's name or the levels expected on the sheet: a model that is told the answer
+# repeats it. The name is compared with the copied text afterwards (`_evidence_is_for`).
+
+def analyze_missing_node_crop_vlm(vlm_session, crop_img, domain="water"):
+    """Ask local Qwen-VL for the ID and GL printed beside the red-ringed junction, with the text it copied them from."""
+    safe_dom = "sewer" if domain == "sewer" else "water supply"
     prompt = (
-        f"A RED target ring and crosshair mark ONE specific junction (named {safe_lbl}) in this {safe_dom} CAD drawing crop.{hint} "
-        "First copy the EXACT text printed immediately adjacent to the RED ring (including both junction ID and any Ground Level number beside/below it) into `evidence_text`. "
-        "ONLY if a Ground Level elevation number is literally printed right next to the RED-marked junction, put that exact numeric value in `gl`; otherwise return null. "
-        "NEVER copy an elevation from a distant neighboring junction or guess.\n"
-        "Return ONLY valid JSON matching this exact schema:\n"
+        f"This image is a small part of a {safe_dom} network drawing. A RED ring with a crosshair marks one junction. "
+        "Other junctions may also be visible; their text does not count.\n"
+        "1. Into evidence_text, copy character by character the text printed for the RED-ringed junction: its ID and every number beside or below it. "
+        "If no text is printed for it, use \"\".\n"
+        "2. Fill the other fields only from evidence_text:\n"
+        "- label: the junction ID.\n"
+        "- gl: the ground level, a number printed alone or after GL or RL. Numbers after L, HD, DI, IL or in a pipe ID are not ground levels.\n"
+        "- il: the invert level, only if it is marked IL or INV.\n"
+        "Use null for anything that is not printed, not fully readable, or may belong to another junction. "
+        "Null is a correct answer; a guess is not.\n"
+        "Return ONLY valid JSON in this form:\n"
         '{"evidence_text": "", "label": null, "gl": null, "il": null}'
     )
-    return vlm_session.ask_json(crop_img, prompt, max_tokens=150, timeout_s=60.0)
+    return vlm_session.ask_json(crop_img, prompt, max_tokens=200, timeout_s=60.0)
 
 
-def analyze_missing_pipe_crop_vlm(vlm_session, crop_img, pipe_label, domain="water"):
-    """Ask local Qwen-VL to read ONLY the Diameter, Material & Length directly along the magenta-highlighted pipe, with verbatim evidence verification."""
-    safe_lbl = _sanitize_prompt_label(pipe_label)
-    safe_dom = "sewer" if domain == "sewer" else "water"
+def analyze_missing_pipe_crop_vlm(vlm_session, crop_img, domain="water"):
+    """Ask local Qwen-VL for the size, material & length printed along the magenta pipe, with the text it copied them from."""
+    safe_dom = "sewer" if domain == "sewer" else "water supply"
     prompt = (
-        f"A MAGENTA translucent highlight line marks ONE specific pipe segment (named {safe_lbl}) in this {safe_dom} CAD drawing crop. "
-        "First copy the EXACT diameter/material tag printed directly parallel to and touching the MAGENTA segment (for example HD-110 or DI-200) into `evidence_text`, "
-        "or \"\" if ONLY the pipe ID/length is printed with NO diameter tag on the magenta pipe itself. "
-        "ONLY if a diameter tag is literally printed directly on the MAGENTA segment itself (NOT on a crossing/perpendicular or neighboring pipe), "
-        "fill `dia_mm` (integer mm) and `material` (HDPE, DI, PVC, RCC, CI, GI); otherwise return null.\n"
-        "Return ONLY valid JSON matching this exact schema:\n"
+        f"This image is a small part of a {safe_dom} network drawing. A MAGENTA highlight marks one pipe. "
+        "Other pipes may cross it or run beside it; their text does not count.\n"
+        "1. Into evidence_text, copy character by character the text printed along the MAGENTA pipe: its ID, length and size label. "
+        "If no text is printed along it, use \"\".\n"
+        "2. Fill the other fields only from evidence_text:\n"
+        "- dia_mm: the diameter in mm, the number printed with a material (HDPE, HD, DI, PVC, RCC, CI, GI), with a diameter sign or with mm. "
+        "The number in the pipe ID and the length are not diameters.\n"
+        "- material: the material printed with that diameter.\n"
+        "- length_m: the length, a number printed after L or before M.\n"
+        "Use null for anything that is not printed, not fully readable, or may belong to another pipe. "
+        "Null is a correct answer; a guess is not.\n"
+        "Return ONLY valid JSON in this form:\n"
         '{"evidence_text": "", "dia_mm": null, "material": null, "length_m": null}'
     )
-    return vlm_session.ask_json(crop_img, prompt, max_tokens=150, timeout_s=60.0)
+    return vlm_session.ask_json(crop_img, prompt, max_tokens=200, timeout_s=60.0)
 
 
 def _select_balanced_recovery_tasks(missing_nodes, missing_pipes, cap):
@@ -579,10 +744,29 @@ def recover_missing_elements_with_vlm(
     if len(known_gls) >= 5:
         q01, q99 = float(np.percentile(known_gls, 1)), float(np.percentile(known_gls, 99))
         gl_lo, gl_hi = max(0.0, q01 - 12.0), q99 + 12.0
-        gl_hint = (q01, q99)
     else:
         gl_lo, gl_hi = 5.0, 2500.0
-        gl_hint = None
+
+    # Where every junction and pipe sits on the page, to know whose text the model could have copied by mistake
+    node_box = {}
+    for n in nodes:
+        nx, ny = float(n["x"]) / sc, pdf_h - float(n["y"]) / sc
+        node_box[id(n)] = (nx, ny, nx, ny)
+    link_box = {}
+    for l in links:
+        lxs = [float(p["x"]) / sc for p in (l.get("pts") or [])]
+        lys = [pdf_h - float(p["y"]) / sc for p in (l.get("pts") or [])]
+        if lxs:
+            link_box[id(l)] = (min(lxs), min(lys), max(lxs), max(lys))
+
+    def _visible(items, boxes, rx0, ry0, rx1, ry1, margin=10.0):
+        # The margin covers labels that reach into the crop from an item just outside it
+        out = []
+        for it in items:
+            b = boxes.get(id(it))
+            if b and b[0] <= rx1 + margin and b[2] >= rx0 - margin and b[1] <= ry1 + margin and b[3] >= ry0 - margin:
+                out.append(it)
+        return out
 
     # Compute dominant text reading angle on the upright page (so upside-down CAD text rotates 180° upright for VLM!)
     rot_m = page.rotation_matrix if page.rotation else None
@@ -640,6 +824,7 @@ def recover_missing_elements_with_vlm(
             "recoveredGl": int(prev_qr.get("recoveredGl") or 0),
             "recoveredDia": int(prev_qr.get("recoveredDia") or 0),
             "recoveredLabels": int(prev_qr.get("recoveredLabels") or 0),
+            "rejected": int(prev_qr.get("rejected") or 0),
             "batchRecoveredGl": 0,
             "batchRecoveredDia": 0,
             "remainingUncheckedGl": rem_gl,
@@ -665,6 +850,7 @@ def recover_missing_elements_with_vlm(
     rec_gl = 0
     rec_dia = 0
     rec_lbl = 0
+    rejected = 0
     checked = 0
     cancelled = False
     t0 = time.time()
@@ -680,6 +866,7 @@ def recover_missing_elements_with_vlm(
                 break
 
             item_recovered = False
+            answer_rejected = False
             detail_msg = ""
 
             if kind == "node":
@@ -706,14 +893,15 @@ def recover_missing_elements_with_vlm(
                     if dom_text_rot == 180:
                         im = im.rotate(180)
 
-                    ans = analyze_missing_node_crop_vlm(vlm, im, n.get("label", n["id"]), domain=domain, gl_hint_range=gl_hint)
+                    ans = analyze_missing_node_crop_vlm(vlm, im, domain=domain)
                     if isinstance(ans, dict):
+                        near = _visible(nodes, node_box, rx0, ry0, rx1, ry1)
                         raw_g = ans.get("gl")
                         ev_txt = ans.get("evidence_text")
+                        ev_ok = _evidence_is_for(ev_txt, n, near)
                         accepted_gl = None
                         if isinstance(raw_g, (int, float)) and not isinstance(raw_g, bool):
                             gv = float(raw_g)
-                            ev_ok = (ev_txt is None) or _verify_gl_in_evidence(ev_txt, gv)
                             # Neighborhood hydraulic sanity check (prevents copying pipe lengths / diameters!)
                             nbr_gls = [
                                 float(node_by_id[nb]["_rawGl"])
@@ -725,7 +913,13 @@ def recover_missing_elements_with_vlm(
                                 nbr_med = float(np.median(nbr_gls))
                                 if abs(gv - nbr_med) > 12.0:
                                     nbr_ok = False
-                            if ev_ok and gl_lo <= gv <= gl_hi and nbr_ok:
+                            if (
+                                ev_ok
+                                and _verify_gl_in_evidence(ev_txt, gv)
+                                and gl_lo <= gv <= gl_hi
+                                and nbr_ok
+                                and not _is_neighbours_gl(gv, n, near)
+                            ):
                                 accepted_gl = round(gv, 3)
                                 n["_rawGl"] = accepted_gl
                                 n["gl"] = accepted_gl
@@ -734,11 +928,13 @@ def recover_missing_elements_with_vlm(
                                 rec_gl += 1
                                 item_recovered = True
                                 detail_msg = f"GL={gv:.2f}m"
+                            else:
+                                answer_rejected = True
                         if domain == "sewer" and accepted_gl is not None and n.get("_rawIl") is None:
                             raw_il = ans.get("il")
                             if isinstance(raw_il, (int, float)) and not isinstance(raw_il, bool):
                                 ilv = float(raw_il)
-                                if (accepted_gl - 12.0) <= ilv <= (accepted_gl - 0.3):
+                                if _verify_il_in_evidence(ev_txt, ilv) and (accepted_gl - 12.0) <= ilv <= (accepted_gl - 0.3):
                                     n["_rawIl"] = round(ilv, 3)
                                     n["il"] = round(ilv, 3)
                                     n["_rawDepth"] = round(accepted_gl - ilv, 3)
@@ -749,6 +945,9 @@ def recover_missing_elements_with_vlm(
                             if (
                                 clean_l
                                 and n.get("labelSource") == "auto"
+                                and ev_ok
+                                and _label_in_text(clean_l, ev_txt)
+                                and not any(_label_in_text(clean_l, str(o.get("label") or "")) for o in nodes if o is not n)
                                 and re.match(r"^(?:J|JN|MH|N|T|OHT|ESR)[-_]?\d{1,5}$", clean_l, re.I)
                             ):
                                 n["label"] = clean_l
@@ -783,36 +982,40 @@ def recover_missing_elements_with_vlm(
                         if dom_text_rot == 180:
                             im = im.rotate(180)
 
-                        ans = analyze_missing_pipe_crop_vlm(vlm, im, l.get("label", l["id"]), domain=domain)
+                        ans = analyze_missing_pipe_crop_vlm(vlm, im, domain=domain)
                         if isinstance(ans, dict):
                             raw_d = ans.get("dia_mm")
                             ev_txt = ans.get("evidence_text")
+                            ev_ok = _evidence_is_for(ev_txt, l, _visible(links, link_box, rx0, ry0, rx1, ry1))
                             if isinstance(raw_d, (int, float)) and not isinstance(raw_d, bool):
                                 dv = int(round(float(raw_d)))
-                                ev_ok = (ev_txt is None) or _verify_dia_in_evidence(ev_txt, dv)
-                                if ev_ok and dv in _STANDARD_PIPE_DIAS:
+                                if ev_ok and _verify_dia_in_evidence(ev_txt, dv) and dv in _STANDARD_PIPE_DIAS:
                                     l["_rawDia"] = dv
                                     l["diameter"] = dv
                                     l["diaSource"] = "vision_ai"
                                     mat = _normalize_material(ans.get("material"))
-                                    if mat:
+                                    if mat and mat in {_normalize_material(w) for w in re.findall(r"[A-Za-z]+", ev_txt)}:
                                         l["_rawMaterial"] = mat
                                         l["material"] = mat
                                         l["roughness"] = _hazen_c_for_mat(mat)
                                     rec_dia += 1
                                     item_recovered = True
                                     detail_msg = f"Ø{dv}mm" + (f" {mat}" if mat else "")
+                                else:
+                                    answer_rejected = True
                             raw_len = ans.get("length_m")
-                            if isinstance(raw_len, (int, float)) and not isinstance(raw_len, bool):
+                            # A length already read from the drawing is never replaced
+                            if l.get("textLength") is None and ev_ok and isinstance(raw_len, (int, float)) and not isinstance(raw_len, bool):
                                 lv = float(raw_len)
                                 glen = float(l.get("geomLength") or 0.0)
-                                if math.isfinite(lv) and 0.5 <= lv <= 50000.0 and (glen <= 0.5 or abs(lv - glen) / max(glen, 2.0) <= 0.35):
+                                if math.isfinite(lv) and _verify_len_in_evidence(ev_txt, lv) and 0.5 <= lv <= 50000.0 and (glen <= 0.5 or abs(lv - glen) / max(glen, 2.0) <= 0.35):
                                     l["textLength"] = round(lv, 2)
                                     l["length"] = round(lv, 2)
                 if not getattr(vlm, "last_transport_error", False):
                     l["_qwenChecked"] = True
 
             checked = idx
+            rejected += int(answer_rejected)
             if callable(progress_cb):
                 progress_cb({
                     "progress": True,
@@ -873,6 +1076,7 @@ def recover_missing_elements_with_vlm(
         "recoveredGl": cum_gl,
         "recoveredDia": cum_dia,
         "recoveredLabels": cum_lbl,
+        "rejected": int(prev_qr.get("rejected") or 0) + rejected,
         "batchRecoveredGl": rec_gl,
         "batchRecoveredDia": rec_dia,
         "remainingUncheckedGl": rem_gl,
@@ -892,6 +1096,7 @@ def recover_missing_elements_with_vlm(
         "recoveredGl": rec_gl,
         "recoveredDia": rec_dia,
         "recoveredLabels": rec_lbl,
+        "rejected": rejected,
         "cumRecoveredGl": cum_gl,
         "cumRecoveredDia": cum_dia,
         "remainingUncheckedGl": rem_gl,
