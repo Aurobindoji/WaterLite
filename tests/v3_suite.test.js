@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.8') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.8 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.8 README verified`);
+  assert(readmeTxt33.includes('3.9.9') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.9 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.9 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.8', 'Updater CURRENT_VERSION matches v3.9.8');
-  assert.strictEqual(Updater42.compareVersions('v3.9.8', '3.9.0'), 1, 'v3.9.8 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.9', 'Updater CURRENT_VERSION matches v3.9.9');
+  assert.strictEqual(Updater42.compareVersions('v3.9.9', '3.9.0'), 1, 'v3.9.9 > 3.9.0');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -3750,7 +3750,178 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log(`  [PASS] Test 82: Pipes and junctions behind an empty tank are shown without water (${r.tankSummary[1].shortageHrs} hours)`);
   }
 
-  console.log('\nAll 82 WaterLite v3.9.8 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 83: the place of a new tank is compared by real designs, and junctions no tank can serve are told
+  {
+    const NX = 16, NY = 9, build = () => {
+      const nodes = [], links = [];
+      for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) nodes.push({ id: `T${i}_${j}`, type: 'junction', label: `J-${i * NY + j + 1}`, x: i * 60, y: j * 60, elevation: Number((80 + i * 0.32 + (j % 2) * 0.05).toFixed(2)), demand: 0.1 });
+      for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) {
+        const pipe = (a, b) => links.push({ id: `${a}-${b}`, type: 'pipe', label: `${a}-${b}`, from: a, to: b, length: 60, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' });
+        if (i) pipe(`T${i - 1}_${j}`, `T${i}_${j}`);
+        if (j && i % 3 === 0) pipe(`T${i}_${j - 1}`, `T${i}_${j}`);
+      }
+      return State.ensureNetworkArrays({ nodes, links });
+    };
+    const pop = 9000, mld = pop * 135e-6 * 1.2, run = (siteByCost) => {
+      const net = build(), cr = Object.assign(State.defaultWaterCriteria(), { zoningMode: 'tank' });
+      net.nodes.forEach((n) => { n.demand = mld * 1e6 / 86400 / net.nodes.length; });
+      const r = WaterZoning.runWaterZoning(net, Object.assign({}, cr, { totalPop: pop, totalDemandMld: mld, lpcd: 135, siteByCost, sor: State.defaultSor() }));
+      WaterZoning.applyZoningToNetwork(net, r, true);
+      const d = WaterDesign.runWaterDesign(net, cr, null), pipes = require('../src/engine/water/dpr_water.js').computeWaterDpr(net, null, r, {}, 'x').costs.pipeCost;
+      return { r, d, pipes, tank: net.nodes.find((n) => n.isSuggested) };
+    };
+    const mid = run(false), best = run(true), site = best.r.suggestedOhts[0].site;
+    assert(mid.d.allPass && best.d.allPass && mid.r.suggestedOhts.length === 1, `both must pass: ${mid.d.shortfallReasons.length} ${best.d.shortfallReasons.length}`);
+    assert(site && site.compared >= 8 && site.designed >= 2 && site.savingInr >= 0 && mid.r.suggestedOhts[0].site === undefined, JSON.stringify(site));
+    if (!site.central) assert(best.tank.x !== mid.tank.x && best.pipes < mid.pipes * 1.02 && /स्थान|बेहतर/.test(best.r.zones[0].why.hi), `${mid.pipes} -> ${best.pipes}`);
+
+    const so = best.r.suggestedOhts[0], why = best.r.zones[0].why;
+    assert([why.hi, why.en].every((t) => t.includes(`KL @ ${so.stagingM}m)`)), `one height in the text and in the plan: ${so.stagingM} ${why.en}`);
+
+    // A built tank and a hill it cannot reach; a second piece of the town that no pipe leads to
+    const hill = build(), cr = Object.assign(State.defaultWaterCriteria(), { zoningMode: 'tank' });
+    hill.nodes.forEach((n) => { n.demand = mld * 1e6 / 86400 / hill.nodes.length; if (/^T1[45]_[34]$/.test(n.id)) n.elevation = 90; });
+    hill.nodes.push({ id: 'OLD', type: 'tank', label: 'OHT-1', x: 0, y: 250, elevation: 104, groundGl: 82, stagingM: 22, isExisting: true, ohtCapKl: 900, diameter: 16, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, demand: 0 });
+    hill.links.push({ id: 'OLDP', type: 'pipe', label: 'OLDP', from: 'OLD', to: 'T0_4', length: 20, diameter: 300, material: 'DI K-9', roughness: 140, status: 'open' });
+    const h = WaterZoning.runWaterZoning(hill, Object.assign({}, cr, { totalPop: pop, totalDemandMld: mld, lpcd: 135 })), told = h.zones.flatMap((z) => z.warnings).join(' ');
+    assert(/too high for the existing tank|outside the .* m of ground|less than 17 m from the existing tank/.test(told), told);
+    const parts = State.ensureNetworkArrays({ nodes: [], links: [] });
+    [0, 1].forEach((p) => { for (let i = 0; i < 12; i++) { parts.nodes.push({ id: `S${p}_${i}`, type: 'junction', label: `S${p}-${i}`, x: i * 30, y: p * 25, elevation: 80, demand: 0.2 }); if (i) parts.links.push({ id: `s${p}_${i}`, type: 'pipe', label: `s${p}_${i}`, from: `S${p}_${i - 1}`, to: `S${p}_${i}`, length: 30, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); } });
+    const cut = WaterZoning.runWaterZoning(parts, Object.assign({}, cr, { totalPop: 1500, totalDemandMld: 0.24, lpcd: 135 }));
+    assert(cut.zones.length > 1 || /not joined to the rest/.test(cut.zones.flatMap((z) => z.warnings).join(' ')), 'pieces without a pipe between them are told');
+    console.log(`  [PASS] Test 83: Place of a new tank chosen from ${site.compared} by ${site.designed} real designs (${site.central ? 'the middle' : `Rs ${(site.savingInr / 1e5).toFixed(1)} lakh less`}), hills and loose pieces told`);
+  }
+
+  // Test 84: the UTM zone of the user's area is remembered, and a surveyed DXF keeps its coordinates in the plan
+  {
+    const Fin = require('../src/io/dxf_finalize.js'), G = require('../src/core/geo.js');
+    const J = (id, x, y) => ({ id, type: 'junction', label: id, x, y, gl: 80, component: 1, degree: 1 });
+    const made = () => Fin.toWaterLiteNetwork({ nodes: [J('J-1', 500000, 2850000), J('J-2', 500300, 2850400)], links: [{ id: 'P1', label: 'P-1', from: 'J-1', to: 'J-2', pts: [{ x: 500000, y: 2850000 }, { x: 500300, y: 2850400 }], length: 500, geomLength: 500, diameter: 110, component: 1 }], components: [{ index: 1, nodeCount: 2 }], finalizeChoices: {} }, { autoAssignSource: false }).network;
+    try {
+      assert.deepStrictEqual(G.homeZone(), { zone: 44, hemi: 'N' });
+      assert.deepStrictEqual(G.setHomeZone(43, 'N'), { zone: 43, hemi: 'N' });
+      const net = made(), at = G.canvasToGeo(net.nodes[0].x, net.nodes[0].y, net.georef);
+      assert(net.georef.zone === 43 && Math.abs(at.lng - 75) < 1e-6, `the middle of zone 43 is 75 E: ${at.lng}`);
+      const dxf = DxfWriter.exportPlanDXF(net, null, {});
+      assert(dxf.includes('UTM ZONE 43N') && /\n50000[0-9.]*\n20\n28500[0-9.]*\n/.test(dxf), 'the plan is written at the coordinates of the survey');
+      const inp = '[JUNCTIONS]\nA 80 1\nB 80 1\n[RESERVOIRS]\nR 100\n[PIPES]\nP1 R A 500 200 140 0 Open\nP2 A B 500 200 140 0 Open\n[COORDINATES]\nR 500000 2850000\nA 500300 2850400\nB 500600 2850800\n[END]\n';
+      assert.strictEqual(Epanet.parseEPANET(inp, 'z').network.georef.zone, 43);
+      assert.deepStrictEqual([G.setHomeZone(99, 'x'), G.setHomeZone('', null)], [{ zone: 44, hemi: 'N' }, { zone: 44, hemi: 'N' }]);
+      assert.strictEqual(made().georef.zone, 44);
+    } finally { G.setHomeZone(44, 'N'); }
+    console.log('  [PASS] Test 84: UTM zone of the user remembered for DXF and .inp, surveyed DXF keeps its coordinates');
+  }
+
+  // Test 85: a revised drawing of the open project: what is the same is found, and the project is carried over
+  {
+    const Cmp = require('../src/io/compare.js'), Fin = require('../src/io/dxf_finalize.js');
+    // The drawing as the reader gives it: streets of 100 m; `edit` changes it
+    const draw = (edit) => {
+      const N = 9, nodes = new Map(), links = [];
+      for (let j = 0; j < 6; j++) for (let i = 0; i < N; i++) nodes.set(`${i},${j}`, { label: `J-${j * N + i + 1}`, x: 1000 + i * 100 + (j % 2) * 7, y: 5000 + j * 100 + (i % 3) * 4, gl: 80 + i * 0.1, glSource: 'text' });
+      for (let j = 0; j < 6; j++) for (let i = 0; i < N; i++) { if (i) links.push([`${i - 1},${j}`, `${i},${j}`]); if (j && i % 2 === 0) links.push([`${i},${j - 1}`, `${i},${j}`]); }
+      const d = { nodes, links, dia: new Map() }; if (edit) edit(d);
+      const keys = Array.from(d.nodes.keys()), id = new Map(keys.map((k, n) => [k, `N${n + 1}`]));
+      const L = d.links.map(([a, b], n) => { const p = d.nodes.get(a), q = d.nodes.get(b), len = Math.hypot(p.x - q.x, p.y - q.y); return { id: `P${n + 1}`, label: `P-${n + 1}`, labelSource: 'text', from: id.get(a), to: id.get(b), pts: [{ x: p.x, y: p.y }, { x: q.x, y: q.y }], length: len, geomLength: len, diameter: d.dia.get(`${a}-${b}`) || 110, material: 'HDPE', roughness: 145, component: 1 }; });
+      const nodesOut = keys.map((k) => Object.assign({ id: id.get(k), type: 'junction', labelSource: 'text', component: 1, degree: 2 }, d.nodes.get(k)));
+      return Fin.toWaterLiteNetwork({ nodes: nodesOut, links: L, components: [{ index: 1, nodeCount: nodesOut.length }], finalizeChoices: {} }, { autoAssignSource: false }).network;
+    };
+    const old = State.ensureNetworkArrays(draw()), byName = (net, l) => net.nodes.find((n) => n.label === l);
+    // What the engineer did in the project
+    const tank = Object.assign(byName(old, 'J-5'), { type: 'tank', groundGl: 80.4, stagingM: 22, elevation: 102.4, ohtCapKl: 900, isExisting: true });
+    old.links.forEach((l) => { l.diameter = 200; }); old.links[3].status = 'closed'; byName(old, 'J-20').demand = 7;
+    old.nodes.push({ id: 'HAND', type: 'junction', label: 'H-1', x: byName(old, 'J-9').x + 40, y: byName(old, 'J-9').y, elevation: 81, demand: 1 });
+    old.links.push({ id: 'HANDP', type: 'pipe', label: 'H-P', from: 'HAND', to: byName(old, 'J-9').id, length: 40, diameter: 90, status: 'open' });
+
+    const same = Cmp.matchNetworks(old, draw());
+    assert(same.ok && same.share === 1 && same.links.size === draw().links.length && Object.entries(same.report).every(([k, v]) => v.length === (k === 'sizeChanged' ? same.links.size : k === 'nodesByHand' ? 1 : 0)), 'the same drawing again has no changes');
+
+    // The revision: the drawing grew to the west (so every canvas place differs), J-54 went, J-12 has another level, J-30 was moved,
+    // J-40 was renamed, and a new junction cuts the pipe J-20 – J-21
+    const neu = draw((d) => {
+      d.nodes.set('w', { label: 'J-90', x: 700, y: 5000, gl: 79, glSource: 'text' }); d.links.push(['w', '0,0']);
+      d.nodes.delete('8,5'); d.links = d.links.filter((l) => !l.includes('8,5'));
+      d.nodes.get('2,1').gl = 83.5; d.nodes.get('2,3').x += 60; d.nodes.get('3,4').label = 'J-400';
+      d.nodes.set('c', { label: 'J-91', x: 1157, y: 5204, gl: 80, glSource: 'text' }); d.links = d.links.filter((l) => l.join() !== '1,2,2,2'); d.links.push(['1,2', 'c'], ['c', '2,2']);
+    });
+    const m = Cmp.matchNetworks(old, neu), r = m.report, names = (list) => list.map((n) => n.label).sort().join();
+    assert.deepStrictEqual([names(r.nodesAdded), names(r.nodesGone), r.moved.map((x) => `${x.node.label} ${Math.round(x.distM)}`).join(), r.renamed.map((x) => `${x.was.label}>${x.node.label}`).join(), r.glChanged.map((x) => `${x.node.label} ${x.now}`).join()],
+      ['J-90,J-91', 'J-54', 'J-30 60', 'J-40>J-400', 'J-12 83.5']);
+    assert(r.linksAdded.length === 3 && r.linksGone.length === 3, `${r.linksAdded.length} new and ${r.linksGone.length} gone`);
+
+    const keep = JSON.stringify(old), net = Cmp.revise(old, neu, m, {}), t2 = net.nodes.find((n) => n.id === tank.id);
+    assert.strictEqual(JSON.stringify(old), keep, 'the open network is not touched, or Undo would have nothing to go back to');
+    assert(new Set(net.nodes.map((n) => n.id).concat(net.links.map((l) => l.id))).size === net.nodes.length + net.links.length && net.links.every((l) => net.nodes.some((n) => n.id === l.from) && net.nodes.some((n) => n.id === l.to)), 'ids are single and every pipe has its ends');
+    assert(t2.type === 'tank' && t2.ohtCapKl === 900 && t2.stagingM === 22 && t2.isExisting && Math.abs(t2.x - tank.x) < 0.1 && Math.abs(t2.y - tank.y) < 0.1, 'the tank stays as it was, where it was');
+    assert(byName(net, 'J-12').elevation === 83.5 && byName(net, 'J-20').demand === 7 && byName(net, 'J-400') && !byName(net, 'J-54') && net.nodes.some((n) => n.id === 'HAND') && net.links.some((l) => l.id === 'HANDP'));
+    assert(net.links.find((l) => l.id === old.links[3].id).status === 'closed');
+    const cut = net.links.filter((l) => [l.from, l.to].includes(byName(net, 'J-91').id)), west = net.links.find((l) => [l.from, l.to].includes(byName(net, 'J-90').id));
+    assert(cut.length === 2 && cut.every((l) => l.diameter === 200) && west.diameter === 110, 'a pipe cut in two keeps its size, a new one has that of the drawing');
+    assert(Cmp.revise(old, neu, m, { keepDiameters: false }).links.filter((l) => l.id !== 'HANDP').every((l) => l.diameter === 110));
+
+    // A drawing that prints no diameters says nothing against those of the project
+    const bare = draw(); bare.links.forEach((l) => { l.diaSource = 'default'; });
+    const b = Cmp.matchNetworks(old, bare);
+    assert(b.report.sizeChanged.length === 0 && Cmp.revise(old, bare, b, { keepDiameters: false }).links.filter((l) => l.id !== 'HANDP').every((l) => l.diameter === 200));
+
+    // Another town is no revision, even one with the same junction names
+    const other = draw((d) => { let k = 5; d.nodes.forEach((n) => { k = (k * 16807) % 2147483647; n.x = 1000 + (k % 900); k = (k * 16807) % 2147483647; n.y = 5000 + (k % 700); }); });
+    const o = Cmp.matchNetworks(old, other);
+    assert(!o.ok || o.share < 0.5, `share ${o.share}`);
+    console.log(`  [PASS] Test 85: Revised drawing: ${m.nodes.size} junctions found again, changes listed, tanks, sizes and closed valves carried over`);
+  }
+
+  // Test 86: a pipe table (CSV, Excel, .inp) against the network
+  {
+    const Cmp = require('../src/io/compare.js'), Xlsx = require('../src/io/xlsx_builder.js'), enc = (s) => new TextEncoder().encode(s);
+    const net = () => ({
+      nodes: ['J-1', 'J-2', 'J-3', 'J-4', 'J-1', 'J-2'].map((label, i) => ({ id: `n${i}`, type: 'junction', label, x: i * 10, y: 0, elevation: 80 })),
+      // P-1 stands twice, as in a plan with several zones
+      links: [['P-1', 0, 1, 100, 110], ['P-2', 1, 2, 80, 110], ['P-3', 2, 3, 60, 160], ['P-1', 4, 5, 45, 90], ['P-9', 0, 3, 30, 110]].map(([label, a, b, length, diameter], i) => ({ id: `l${i}`, type: 'pipe', label, from: `n${a}`, to: `n${b}`, length, diameter, material: 'HDPE PN6', status: 'open' }))
+    });
+    const rows = [['Pipe No.', 'From', 'To', 'Length (m)', 'Dia (mm)', 'Material'], ['P-1', 'J-1', 'J-2', '101', '110', 'HDPE'], ['P-2', 'J-3', 'J-2', '95.5', '110', 'HDPE'], ['P-3', 'J-3', 'J-4', '60', '200', 'DI K-7'], ['P-1', 'J-1', 'J-2', '45', '90', 'HDPE'], ['P-77', 'J-8', 'J-9', '1,250', '110', 'HDPE'], ['Total', '', '', '1551.5', '', '']];
+    const csv = rows.map((r) => r.map((c) => (/,/.test(c) ? `"${c}"` : c)).join(',')).join('\r\n');
+    const check = async (name, bytes, what) => {
+      const t = await Cmp.readPipeTable(name, bytes), n = net(), res = Cmp.compareTable(n, t.rows);
+      assert(t.ok && t.rows.length === 5, `${what}: ${JSON.stringify(t).slice(0, 200)}`);
+      const diff = Object.fromEntries(res.pairs.map((p) => [p.link.id, Object.keys(p.diff).join()]));
+      assert.deepStrictEqual(diff, { l0: '', l1: 'length', l2: 'diameter,material', l3: '' }, what);
+      assert(res.onlyInTable.map((r) => r.label).join() === 'P-77' && res.onlyInTable[0].length === 1250 && res.onlyInNetwork.map((l) => l.label).join() === 'P-9', what);
+      assert.strictEqual(Cmp.applyTable(res, { diameter: true }), 1);
+      assert.deepStrictEqual([n.links[1].length, n.links[2].diameter, n.links[2].material], [80, 200, 'HDPE PN6'], `${what}: only what was chosen`);
+    };
+    await check('t.csv', enc(csv), 'CSV');
+    await check('t.csv', enc(`Pipe schedule of zone 1\n\n${csv.replace(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/g, ';')}`), 'semicolons and a title above');
+    await check('t.xlsx', Xlsx.buildWorkbook([{ name: 'Notes', rows: [['Prepared by', 'x']] }, { name: 'Pipes', rows }]), 'Excel written by the app');
+    // As Excel itself writes it: shared texts, numbers, empty cells left out, packed
+    const zlib = require('zlib'), crcTable = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }), crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const texts = Array.from(new Set(rows.flat().filter((c) => c && Number.isNaN(Number(c.replace(',', ''))))));
+    const cells = (r, i) => r.map((c, k) => (!c ? '' : `<c r="${'ABCDEF'[k]}${i + 3}"${texts.includes(c) ? ' t="s"' : ''} s="1"><v>${texts.includes(c) ? texts.indexOf(c) : c.replace(',', '')}</v></c>`)).join('');
+    const files = { 'xl/sharedStrings.xml': `<sst>${texts.map((t) => `<si><r><t xml:space="preserve">${t.slice(0, 2)}</t></r><r><t>${t.slice(2)}</t></r></si>`).join('')}</sst>`, 'xl/worksheets/sheet1.xml': `<worksheet><cols><col min="1"/></cols><sheetData><row r="1" spans="1:6"/>${rows.map((r, i) => `<row r="${i + 3}">${cells(r, i)}</row>`).join('')}</sheetData></worksheet>` };
+    const parts = [], dir = []; let at = 0;
+    Object.entries(files).forEach(([name, xml]) => {
+      const raw = Buffer.from(xml), z = zlib.deflateRawSync(raw), nm = Buffer.from(name), head = Buffer.alloc(30), cd = Buffer.alloc(46);
+      head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(8, 8); head.writeUInt32LE(crc(raw), 14); head.writeUInt32LE(z.length, 18); head.writeUInt32LE(raw.length, 22); head.writeUInt16LE(nm.length, 26);
+      cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt16LE(8, 10); cd.writeUInt32LE(crc(raw), 16); cd.writeUInt32LE(z.length, 20); cd.writeUInt32LE(raw.length, 24); cd.writeUInt16LE(nm.length, 28); cd.writeUInt32LE(at, 42);
+      parts.push(head, nm, z); dir.push(cd, nm); at += 30 + nm.length + z.length;
+    });
+    const cdir = Buffer.concat(dir), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(2, 8); end.writeUInt16LE(2, 10); end.writeUInt32LE(cdir.length, 12); end.writeUInt32LE(at, 16);
+    await check('t.xlsx', new Uint8Array(Buffer.concat(parts.concat(cdir, end))), 'Excel as Excel writes it');
+
+    const metres = await Cmp.readPipeTable('t.csv', enc('ID\tLength (km)\tDiameter (m)\nP-2\t0.08\t0.11\n'));
+    assert.deepStrictEqual([metres.rows[0].length, metres.rows[0].diameter], [80, 110], 'kilometres and metres');
+    assert.deepStrictEqual(await Promise.all([Cmp.readPipeTable('t.csv', enc('a,b\n1,2\n')), Cmp.readPipeTable('t.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0]))]), [{ ok: false, error: 'header' }, { ok: false, error: 'xls' }]);
+    const g = Samples.getSample('water_gravity'), inp = await Cmp.readPipeTable('t.inp', enc(Epanet.exportToEPANET(g, null))), again = Cmp.compareTable(g, inp.rows);
+    assert(inp.ok && again.pairs.length === g.links.filter((l) => l.type === 'pipe').length && again.pairs.every((p) => !p.diff.length && !p.diff.diameter && !p.diff.ends), `the network's own .inp agrees with it: ${again.pairs.length}`);
+    // Broken files of a few MB must not hold the app
+    const t0 = Date.now();
+    Cmp.pipesOfSheet([['Pipe', 'Length']].concat(Array.from({ length: 50000 }, (_, i) => [`P${i}`, `${'1,'.repeat(20)}`])));
+    await Cmp.readXlsx(Xlsx.buildZip([{ name: 'xl/worksheets/sheet1.xml', data: enc('<worksheet><row r="1"><c r="A1"><v>'.repeat(40000)) }])).catch(() => null);
+    assert(Date.now() - t0 < 2500, `${Date.now() - t0} ms`);
+    console.log('  [PASS] Test 86: Pipe tables from CSV, Excel and .inp compared with the network, chosen values taken over');
+  }
+
+  console.log('\nAll 86 WaterLite v3.9.9 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

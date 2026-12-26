@@ -169,9 +169,10 @@ def _log_odds(p, q):
 
 
 DOUBT = math.log(4.0)  # a second way to place a label that is at least a quarter as likely is reported
+DOUBT_CROWDED = math.log(20.0)  # ... a twentieth, where so many are unsure that some of them must be wrong
 
 
-def match_junction_labels(nodes_xy, labels, pairs, pipes):
+def match_junction_labels(nodes_xy, labels, pairs, pipes, stats=None):
     """
     Which label names which junction. Distance alone swaps two labels as soon as one is pushed aside, so three things
     count, each weighed by what this drawing itself shows:
@@ -180,7 +181,8 @@ def match_junction_labels(nodes_xy, labels, pairs, pipes):
       3. junctions numbered one after the other along the pipes, as far as this drawing does that.
     `labels` = [(text, text_box)], `pairs` = [(node, label)] allowed, `pipes` = [(u, v, points)].
     Returns ([(node, label)], [(label, node, other label or None, other node)]); the second list names the places
-    where another reading is nearly as good.
+    where another reading is nearly as good. `stats`, a dict, gets "swapped": how many of the labels not named there are
+    likely to be wrong all the same (each a little unlikely, but there can be many of them), and "least_sure", one of them.
     """
     pairs = sorted(set(pairs))
     if not pairs:
@@ -304,18 +306,30 @@ def match_junction_labels(nodes_xy, labels, pairs, pipes):
         touched = moved.union(*(around[n] for n in moved))
         queue = sorted({l for l, n in zip(li.tolist(), node_of) if n in touched and l in place})
 
-    close = []
+    close, second = [], {}
     for l in place:
         for t in trades(l):
             d = change(t)
-            if d < DOUBT:
+            second[l] = min(d, second.get(l, d))
+            if d < DOUBT_CROWDED:
                 close.append((d, l, t[l]))
-    doubtful, told = [], set()
-    for _, l, n2 in sorted(close):
+    # Every place that is really close, and the next few until less than one wrong name is likely to remain unsaid
+    doubtful, told, further = [], set(), 20
+    chance = {l: 1.0 / (1.0 + math.exp(min(d, 50.0))) for l, d in second.items()}
+    unsaid = sum(chance.values())
+    for d, l, n2 in sorted(close):
+        if d >= DOUBT and (unsaid < 1.0 or not further):
+            break
         l2 = name.get(n2)
         if l not in told and l2 not in told:
+            unsaid -= chance[l] + chance.get(l2, 0.0)
+            further -= d >= DOUBT
             told.update(x for x in (l, l2) if x is not None)
             doubtful.append((l, place[l], l2, n2))
+    if stats is not None:
+        rest = {l: d for l, d in second.items() if l not in told}
+        stats["swapped"] = max(0.0, unsaid)
+        stats["least_sure"] = min(rest, key=rest.get, default=None)
     return [(n, l) for l, n in sorted(place.items())], doubtful
 
 def build_polyline_sample_tree(edges, step=10.0, pts_key="pts"):

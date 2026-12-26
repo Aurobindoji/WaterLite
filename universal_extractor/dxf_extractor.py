@@ -324,7 +324,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     nodes = dedup_nodes
 
     # 4. Pipes between the anchors, with bends drawn in pieces, junctions passed straight through and tanks named by text
-    pipes, joins, loose = build_pipes(all_polylines, nodes, small_polys, src_toks, domain)
+    letters = [t["h"] for t in raw_texts if t.get("h")]
+    pipes, joins, loose = build_pipes(all_polylines, nodes, small_polys, src_toks, domain, letters=float(np.median(letters)) if letters else 0.0)
     edges = [{
         **p, "label": None, "dia_mm": None, "material": "", "slope_str": "", "slope_ratio": None,
         "text_len_m": None, "flow_oriented": False, "color": "#0080ff",
@@ -387,12 +388,12 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             mh_to_gl[mi] = meter_toks[ti]["val"]
             used_meter_as_gl.add(ti)
 
-    spare_nodes, doubts = dict(enumerate(node_id_toks)), []
+    spare_nodes, doubts, label_stats = dict(enumerate(node_id_toks)), [], {}
     if node_id_toks:
         nodes_xy, labels = [(n["x"], n["y"]) for n in nodes], [(t["val"], t["box"]) for t in node_id_toks]
         nm_edges = [(ni, mi) for ni, mi in labels_in_reach(nodes_xy, [b for _, b in labels], 18.0)
                     if nodes[ni]["type"] not in ("outfall", "tank")]
-        named, doubts = match_junction_labels(nodes_xy, labels, nm_edges, [(e["u"], e["v"], e["pts"]) for e in edges])
+        named, doubts = match_junction_labels(nodes_xy, labels, nm_edges, [(e["u"], e["v"], e["pts"]) for e in edges], label_stats)
         for ni, mi in named:
             spare_nodes.pop(mi, None)
             nodes[ni]["label"] = node_id_toks[mi]["val"]
@@ -510,6 +511,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             [t for t in src_toks if re.search(r"(?:OHT|ESR|ELSR|OHSR|GSR|CWR|\bT)[-_ ]?\d", t["val"], re.I)]
             + [{"val": s["text"], "x": s["x"], "y": s["y"]} for s in nameless], tanks, 40.0)]
     lost_lines = loose_lines(loose, [e["pts"] for e in edges], 0.5, 5.0, 100.0)
+    sure = label_stats.get("least_sure")
+    swapped = None if sure is None else (label_stats["swapped"], *(node_id_toks[sure][k] for k in ("val", "x", "y")))
     doubts = [(node_id_toks[l]["val"], node_id_toks[l2]["val"] if l2 is not None else "", nodes[at]["x"], nodes[at]["y"])
               for l, at, l2, at2 in doubts if l2 is not None or not nodes[at2]["label"]]
 
@@ -543,7 +546,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     }
     s = scale_m_per_unit
     attach_review(metrics, nodes, lambda x, y: (x * s, y * s), s, left_out, lost_lines, merge_places(joins, 1.0),
-                  [e["label"] for e in edges], doubts=doubts)
+                  [e["label"] for e in edges], doubts=doubts, swapped=swapped)
 
     return build_canonical_network(
         source_file=os.path.basename(dxf_path),

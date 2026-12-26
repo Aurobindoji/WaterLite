@@ -635,6 +635,7 @@
       importDxf: () => root.WL.Modals.openDxfStudio(ctxApi),
       importInp: () => document.getElementById('fileInpOpen').click(),
       importKml: () => document.getElementById('fileKmlOpen').click(),
+      compareTable: () => document.getElementById('fileTableOpen').click(),
       openMatLib: () => root.WL.Modals.openMaterialLibraryModal(ctxApi),
       exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { isSewer: S().module === 'sewer', zoning: S().zoning, sewerSelectedOpt: S().sewerSelectedOpt }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
       exportKml: () => root.WL.Modals.openKmlExportModal(),
@@ -720,6 +721,12 @@
       };
       r.readAsText(f);
       ev.target.value = '';
+    });
+
+    document.getElementById('fileTableOpen').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (f) root.WL.CompareUI.openTable(f);
     });
 
     document.getElementById('fileKmlOpen').addEventListener('change', (ev) => {
@@ -929,6 +936,19 @@
     root.WaterLiteApp = {
       guardUnsaved,
       t: (k) => root.WL.I18n.t(k, S().lang),
+      // The open project on the basis of a revised drawing: only the network changes, and Undo brings the old one back
+      reviseNetwork: (net) => {
+        const st = S(), isHi = st.lang !== 'en';
+        root.WL.State.snapshotNetwork({ labelHi: 'सुधरा हुआ नक्शा', labelEn: 'Revised drawing' });
+        st.network = root.WL.State.ensureNetworkArrays(net);
+        st.population._lastAppliedKey = ''; // the demand is given out again to the junctions there are now
+        root.WL.State.clearSelection();
+        fullRefresh(true, { skipSolve: st.viewMode === 'layout' || !st.results });
+        refreshResultState();
+        root.WL.UI.toast(isHi
+          ? '✅ नए नक्शे के बदलाव इसी प्रोजेक्ट में आ गए। अब ज़ोनिंग और डिज़ाइन दोबारा चलाएँ।'
+          : '✅ The changes of the new drawing are in this project. Now run zoning and design again.', 7000);
+      },
       loadExternalNetwork: (extNet) => {
         if (!extNet) return;
         const st = S();

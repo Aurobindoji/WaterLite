@@ -715,9 +715,9 @@
           }
           if (!Number.isFinite(cMin) || !Number.isFinite(cMax)) return;
           let delta = 0;
-          if (cMax > maxP + 0.05 && cMin > minP + 0.25) {
-            // Lower OHT staging to eliminate > maxP over-pressure WITHOUT PRVs!
-            delta = -Math.min(cMax - maxP + 0.15, cMin - minP - 0.2);
+          if (cMax > maxP + 0.005 && cMin >= minP + 0.55) {
+            // Lower OHT staging to eliminate > maxP over-pressure WITHOUT PRVs: by whole steps of 0.5 m, as many as are needed
+            delta = -Math.min(Math.ceil((cMax - maxP) * 2) / 2, Math.floor((cMin - minP - 0.05) * 2) / 2);
           } else if (cMin < minP - 0.05 && cMax < maxP - 0.25) {
             // Raise OHT staging to meet >= minP residual head!
             delta = Math.min(minP - cMin + 0.25, maxP - cMax - 0.15);
@@ -870,12 +870,14 @@
           const oldD = p.diameter, oldMat = p.material, oldR = p.roughness;
           const dn = nextDown(oldD);
           if (!dn) continue;
-          const baseMinP = res.summary ? res.summary.minPressure : 0;
+          const s = supplyOf.get(p.from), before = getSupplyState(res)[s];
           p.diameter = dn;
           Object.assign(p, materialAfterResize(p, dn, maxHdpe));
           const trial = solveAtFactor(pfMult);
           const hlPerKm = trial.linkResults[p.id] ? (Math.abs(trial.linkResults[p.id].headloss) / Math.max(1, num(p.length, 50))) * 1000 : 0;
-          const minOk = trial.summary && trial.summary.minPressure >= (baseMinP >= minP ? minP : (baseMinP - 0.10));
+          // Judged by its own supply: another zone that is short anyway must not hide that this one gets short
+          const after = trial.ok ? getSupplyState(trial)[s] : null;
+          const minOk = after && after.low <= before.low && (before.min >= minP || after.min >= before.min - 0.02);
           if (trial.ok && minOk && trial.summary.maxVelocity <= maxV && hlPerKm <= maxHlPerKm) {
             res = trial;
             downsized++;
@@ -883,6 +885,24 @@
             p.diameter = oldD; p.material = oldMat; p.roughness = oldR;
           }
         }
+      }
+    }
+
+    // Whatever is still a little short after the savings gets one more round, and the round is kept only where it helps
+    if (res.ok) {
+      const before = scoreSupplies();
+      if (before.some((s) => s.low > 0)) {
+        const state = keep(), was = res, n = upsized;
+        tuneStaging(false);
+        runUpsizePass(12, true);
+        const after = res.ok ? scoreSupplies() : null;
+        const worse = before.map((a, i) => !after || !(after[i].low < a.low || (after[i].low === a.low && after[i].high < a.high)));
+        if (worse.some(Boolean)) {
+          putBack(state, (i) => worse[i]);
+          res = worse.every(Boolean) ? was : solveAtFactor(pfMult);
+          if (worse.every(Boolean)) upsized = n;
+        }
+        stagingAdjusted = start.t.filter(([k, v]) => k.elevation !== v.elevation).length;
       }
     }
 
@@ -1003,7 +1023,7 @@
         const nr = res.nodeResults[j.id];
         if (!nr || !nr.connected) {
           shortfallReasons.push({ nodeId: j.id, label: j.label, pressureM: null, gl: j.elevation, code: 'disconnected', reason: 'Disconnected from active source (closed valve or island)' });
-        } else if (nr.pressure < minP - 0.05) {
+        } else if (nr.pressure < minP - 0.005) { // whatever the check above shows as short is explained
           const gl = num(j.elevation, 0);
           const maxSrcHead = srcHeads[supplyOf.get(j.id)];
           const inc = pipeByNode.get(j.id) || [];
@@ -1038,6 +1058,7 @@
     const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
     const atNight = solveAtFactor(nightMult, true);
+    const tooHigh = atNight.ok ? junctions.filter((j) => atNight.nodeResults[j.id] && atNight.nodeResults[j.id].pressure > maxP).length : 0;
     const evalStage = (key, label, year, ratio) => {
       const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult), top = ratio === 1.0 ? atNight : solveAtFactor(ratio * nightMult, true);
       return {
@@ -1122,6 +1143,7 @@
       risingMain,
       surgeReport,
       shortfallReasons,
+      outside: { low: shortfallReasons.length, high: tooHigh },
       builtTankLimits,
       mainOutReport
     };

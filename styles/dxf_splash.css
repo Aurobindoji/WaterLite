@@ -408,6 +408,8 @@
   cursor: pointer;
 }
 
+.dxf-fix-row small { color: var(--text-dim); line-height: 1.35; }
+
 .dxf-fix-row input[type="checkbox"] {
   margin: 0;
   width: auto;

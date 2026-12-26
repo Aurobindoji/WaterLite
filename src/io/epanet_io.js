@@ -433,8 +433,9 @@
     }
 
     // If geographic Lng/Lat, project to WGS84 UTM first so meters & canvas aspect ratio are exact!
-    let utmZone = 44;
-    let utmHemi = 'N';
+    const home = Geo && Geo.homeZone ? Geo.homeZone() : { zone: 44, hemi: 'N' };
+    let utmZone = home.zone;
+    let utmHemi = home.hemi;
     const worldCoords = new Map(); // raw key -> { wx, wy }
     let wMinX = Infinity, wMaxX = -Infinity, wMinY = Infinity, wMaxY = -Infinity;
 

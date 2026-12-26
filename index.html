@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WaterLite v3.9.8 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
+  <title>WaterLite v3.9.9 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
   <link rel="stylesheet" href="styles/tokens.css" />
   <link rel="stylesheet" href="styles/layout.css" />
   <link rel="stylesheet" href="styles/dxf_splash.css" />
@@ -21,6 +21,7 @@
         <button data-act="importDxf"><span data-i18n="miImportDxf">📐 AutoCAD DXF / PDF स्टूडियो…</span></button>
         <button data-act="importInp"><span data-i18n="miImportInp">💧 EPANET .INP इम्पोर्ट…</span></button>
         <button data-act="importKml"><span data-i18n="miImportKml">🌍 Google Earth KML/KMZ…</span></button>
+        <button data-act="compareTable"><span data-i18n="miCompareTable">📋 पाइप-सारणी से मिलान (Excel/CSV/.INP)…</span></button>
         <hr />
         <button data-act="openMatLib"><span data-i18n="miMatLib">📚 मटेरियल लाइब्रेरी (Material Library)…</span></button>
         <hr />
@@ -104,7 +105,7 @@
     <div id="brandHomeBtn" class="wb-brand" title="Return to Home Screen">
       <div class="wb-logo">WL</div>
       <div>
-        <div class="wb-title">WaterLite v3.9.8</div>
+        <div class="wb-title">WaterLite v3.9.9</div>
         <div id="wbProjectBadge" class="wb-sub">पेयजल व सीवर इंजीनियरिंग स्टूडियो</div>
       </div>
     </div>
@@ -288,7 +289,7 @@
           </svg>
         </div>
         <div>
-          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.9.8</span></h1>
+          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.9.9</span></h1>
           <p class="splash-subtitle splash-fade-text" data-i18n="splashSubtitle">हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो</p>
         </div>
       </div>
@@ -580,6 +581,7 @@
 
   <!-- Hidden File Inputs -->
   <input id="fileInpOpen" type="file" accept=".inp" hidden />
+<input id="fileTableOpen" type="file" accept=".xlsx,.csv,.tsv,.txt,.inp,.xls" hidden />
   <input id="fileKmlOpen" type="file" accept=".kml,.kmz" hidden />
   <input id="fileJsonOpen" type="file" accept=".json" hidden />
   <input id="fileSpotCsvOpen" type="file" accept=".csv,.txt" hidden />
@@ -605,6 +607,7 @@
   <script src="src/io/dxf_writer.js"></script>
   <script src="src/io/pdf_writer.js"></script>
   <script src="src/io/epanet_io.js"></script>
+<script src="src/io/compare.js"></script>
 
   <script src="src/engine/common/layout.js"></script>
   <script src="src/engine/common/zone_geom.js"></script>
@@ -637,7 +640,8 @@
   <script src="src/ui/tabs/tabs_1_4.js"></script>
   <script src="src/ui/tabs/tabs_5_8.js"></script>
   <script src="src/ui/drawer_tables.js"></script>
-  <script src="src/ui/modals/dxf_studio.js"></script>
+  <script src="src/ui/modals/compare_modal.js"></script>
+<script src="src/ui/modals/dxf_studio.js"></script>
   <script src="src/ui/modals.js"></script>
   <script src="src/ui/main.js"></script>
 </body>

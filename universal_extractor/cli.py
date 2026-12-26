@@ -9,7 +9,9 @@ import json
 import os
 import sys
 
-from .pdf_extractor import extract_pdf_network
+import pymupdf
+
+from .pdf_extractor import extract_pdf_network, fullest_page
 from .dxf_extractor import extract_dxf_network
 from .scanned_extractor import extract_scanned_pdf_network
 from .vision_ai import inspect_vision_pack, recover_missing_elements_with_vlm
@@ -37,11 +39,15 @@ def extract_network(
     vision_pack_dir=None,
     use_vision_ai=False,
 ):
-    """Unified entry point for Vector PDF, Scanned Raster PDF, and DXF -> Certified Canonical v4 Network."""
+    """
+    Unified entry point for Vector PDF, Scanned Raster PDF, and DXF -> Certified Canonical v4 Network.
+    A PDF often begins with a cover or an index: when its first page holds no network, the page with the most linework is read.
+    """
     ext = os.path.splitext(input_path)[1].lower()
-    if ext == ".pdf":
+
+    def read_page(page_index):
         try:
-            canonical = extract_pdf_network(
+            return extract_pdf_network(
                 input_path,
                 page_index=page_index,
                 blind_layerless=blind_mode,
@@ -50,7 +56,7 @@ def extract_network(
             )
         except ValueError as err:
             if "[SCANNED_RASTER_PDF]" in str(err) and scan_mode != "off":
-                canonical = extract_scanned_pdf_network(
+                return extract_scanned_pdf_network(
                     input_path,
                     page_index=page_index,
                     domain_override=domain_override,
@@ -58,8 +64,17 @@ def extract_network(
                     use_vision_ai=use_vision_ai,
                     ocr_mode=ocr_mode,
                 )
-            else:
+            raise
+
+    if ext == ".pdf":
+        try:
+            canonical = read_page(page_index)
+        except ValueError:
+            with pymupdf.open(input_path) as doc:
+                other = fullest_page(doc) if page_index == 0 and len(doc) > 1 else 0
+            if other == 0:
                 raise
+            canonical = read_page(other)
     elif ext == ".dxf":
         canonical = extract_dxf_network(
             input_path,

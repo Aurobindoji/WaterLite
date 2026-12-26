@@ -1207,7 +1207,8 @@
           totalPop,
           totalDemandMld,
           lpcd: pop.lpcd || cr.lpcd,
-          pattern24: st.sim.pattern
+          pattern24: st.sim.pattern,
+          sor: st.sor
         }));
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
         const hadSuggested = (st.network.nodes || []).some((n) => n.isSuggested);

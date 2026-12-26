@@ -96,6 +96,120 @@
     return Number(Math.max(dGl, Math.max(minP + 4, maxP) - minP - (DEPTH.usual - DEPTH.lowest) - 2).toFixed(2));
   }
 
+  // Looked up when used: these scripts load after this one
+  const getPart = (name, file) => (typeof self !== 'undefined' && self.WL && self.WL[name]) || (typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL[name])
+    || (typeof require === 'function' ? require(file) : null);
+
+  /**
+   * Where in a zone the new tank costs least together with its pipes. Every place gets the tank level the zone needs, so on
+   * higher ground the tank is lower; from there the pipes follow the shortest ways to all junctions, each as big as the head
+   * left for its longest branch allows. Pipe rates are those of the cost estimate; what the height costs comes from the
+   * quantities of the app's own tank design. That is good enough to pick out a few places; between those and the middle of the
+   * zone p.design(place, staging) decides, which designs the pipes of the zone in earnest: { low, high, pipes, staging }.
+   * p: { js, adj, byId, inZone, lps, centre, kl, minP, maxP, maxStaging, peakFactor, rates, ratePerKl, design }
+   * Returns { at, staging, compared, saving } (saving in rupees against the middle), or null when nothing can be compared.
+   */
+  function chooseTankSite(p) {
+    const Intze = getPart('Intze', '../intze/intze.js');
+    const sizes = Object.keys(p.rates || {}).map(Number).filter((d) => d > 0).sort((a, b) => a - b);
+    if (!Intze || !sizes.length || p.js.length < 12) return null;
+    const heightCost = new Map(); // staging -> cost of the tank, 20 m being the one of the rate
+    const material = (h) => { const d = Intze.designIntzeTank({ capacityKl: p.kl, stagingM: h }); return [d.totals.totalConcM3, d.totals.totalSteelMT]; };
+    const base = material(20);
+    const tankCost = (h) => {
+      if (!heightCost.has(h)) { const m = material(h); heightCost.set(h, p.kl * p.ratePerKl * (m[0] / base[0] + m[1] / base[1]) / 2); }
+      return heightCost.get(h);
+    };
+    const glOf = (n) => num(n.elevation, 100), bore = (d) => (d <= 160 ? d * 0.904 : d) / 1000;
+    const sizeFor = (lps, slope) => {
+      const need = Math.pow(10.67 * Math.pow(lps / 1000, 1.852) / (Math.pow(140, 1.852) * slope), 1 / 4.8704);
+      return sizes.find((d) => bore(d) >= need) || sizes[sizes.length - 1];
+    };
+
+    const known = new Map(), SHORT = 20;
+    const price = (at) => {
+      if (known.has(at.id)) return known.get(at.id);
+      const dist = new Map([[at.id, 0]]), up = new Map(), order = [], done = new Set(), heap = [[0, at.id]];
+      while (heap.length) {
+        const [d, id] = heap[0], last = heap.pop();
+        if (heap.length) {
+          heap[0] = last;
+          for (let i = 0; ;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < heap.length && heap[l][0] < heap[s][0]) s = l; if (r < heap.length && heap[r][0] < heap[s][0]) s = r; if (s === i) break; [heap[s], heap[i]] = [heap[i], heap[s]]; i = s; }
+        }
+        if (done.has(id)) continue;
+        done.add(id); order.push(id);
+        (p.adj.get(id) || []).forEach((e) => {
+          if (done.has(e.to) || !p.inZone(e.to) || d + e.w >= (dist.get(e.to) ?? Infinity)) return;
+          dist.set(e.to, d + e.w); up.set(e.to, { from: id, w: e.w });
+          let i = heap.push([d + e.w, e.to]) - 1;
+          while (i > 0) { const u = (i - 1) >> 1; if (heap[u][0] <= heap[i][0]) break; [heap[u], heap[i]] = [heap[i], heap[u]]; i = u; }
+        });
+      }
+      // Junctions that a tank of each height cannot keep between minP and maxP, with the usual loss on the way to them. Of the
+      // heights that leave out the fewest: the lowest, the highest and one between
+      // Too little pressure counts far more than too much, as in the design: a PRV can take pressure away, nothing adds it.
+      const outsideOf = (h) => {
+        const level = glOf(at) + h + DEPTH.lowest;
+        let c = (p.js.length - order.length) * SHORT;
+        order.forEach((id) => { const gl = glOf(p.byId.get(id)); if (gl > level - p.minP - 0.3 - NEW_PIPE_LOSS * dist.get(id) / 1000) c += SHORT; else if (gl < level - DEPTH.lowest + DEPTH.usual - p.maxP + 0.3) c++; });
+        return c;
+      };
+      const heights = Array.from({ length: Math.floor(p.maxStaging) - 11 }, (_, i) => 12 + i), out = heights.map(outsideOf), least = Math.min(...out), good = heights.filter((_, i) => out[i] === least);
+      let staging = good[0], cost = Infinity;
+      new Set([good[0], good[good.length >> 1], good[good.length - 1]]).forEach((h) => {
+        const level = glOf(at) + h + DEPTH.lowest, flow = new Map(), slope = new Map();
+        let sum = tankCost(h);
+        for (let i = order.length - 1; i > 0; i--) {
+          const id = order[i], left = level - glOf(p.byId.get(id)) - p.minP, e = up.get(id);
+          // Junctions out of reach ask for no bigger pipes: those cannot help them
+          const q = (flow.get(id) || 0) + p.lps(id), s = Math.min(slope.get(id) ?? Infinity, left < 0.3 ? Infinity : left / Math.max(20, dist.get(id)), 0.01);
+          flow.set(e.from, (flow.get(e.from) || 0) + q);
+          slope.set(e.from, Math.min(slope.get(e.from) ?? Infinity, s));
+          sum += e.w * p.rates[sizeFor(q * p.peakFactor, s)];
+        }
+        if (sum < cost) { cost = sum; staging = h; }
+      });
+      const r = { at, staging, outside: least, cost };
+      known.set(at.id, r);
+      return r;
+    };
+    // A level unlike those around it is probably a slip of the survey or the drawing: no place to build on
+    const likeAround = (n) => {
+      const seen = new Set([n.id]);
+      let ring = [n.id];
+      for (let hop = 0; hop < 2; hop++) ring = ring.flatMap((id) => (p.adj.get(id) || []).map((e) => e.to)).filter((id) => !seen.has(id) && p.inZone(id) && p.byId.get(id).type === 'junction' && seen.add(id));
+      seen.delete(n.id);
+      const g = Array.from(seen, (id) => glOf(p.byId.get(id))).sort((a, b) => a - b);
+      return g.length < 3 || Math.abs(glOf(n) - (g[(g.length - 1) >> 1] + g[g.length >> 1]) / 2) <= 1.5;
+    };
+    // A few junctions more or less within reach are no reason to go elsewhere, a clear difference is
+    const few = Math.max(2, p.js.length * 0.01);
+    const better = (a, b) => a.outside < b.outside - few || (a.outside <= b.outside + 0.5 && a.cost < b.cost);
+    // The centre, the highest ground, and places spread over the zone; then along the pipes from the best of them
+    const sure = p.js.filter(likeAround), centre = price(p.centre), tries = sure.slice().sort((a, b) => glOf(b) - glOf(a)).slice(0, 3);
+    const far = [p.centre];
+    while (far.length < 8) { const next = sure.reduce((b, n) => { const d = Math.min(...far.map((f) => Spatial.dist2D(n.x, n.y, f.x, f.y))); return d > b.d ? { d, n } : b; }, { d: 0, n: null }).n; if (!next) break; far.push(next); }
+    let best = tries.concat(far).map(price).reduce((a, b) => (better(b, a) ? b : a), centre);
+    for (let step = 0; step < 25; step++) {
+      const next = (p.adj.get(best.at.id) || []).filter((e) => p.inZone(e.to) && p.byId.get(e.to).type === 'junction' && likeAround(p.byId.get(e.to))).map((e) => price(p.byId.get(e.to))).reduce((a, b) => (better(b, a) ? b : a), best);
+      if (next === best) break;
+      best = next;
+    }
+    // The best places that lie apart from each other, against the middle: a real design of each
+    const wide = Math.max(...far.map((f) => Spatial.dist2D(f.x, f.y, p.centre.x, p.centre.y))), picks = [];
+    [best].concat(Array.from(known.values()).sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0))).forEach((c) => {
+      if (picks.length < 2 && c !== centre && [centre].concat(picks).every((q) => Spatial.dist2D(q.at.x, q.at.y, c.at.x, c.at.y) > wide * 0.15)) picks.push(c);
+    });
+    const real = (c, staging) => { const d = p.design(c.at, staging); return d && { at: c.at, staging: d.staging, low: d.low, high: d.high, cost: d.pipes + tankCost(Math.round(d.staging)) }; };
+    const middle = real(centre, 0);
+    if (!middle) return null;
+    let pick = middle;
+    picks.map((c) => real(c, c.staging)).filter(Boolean).forEach((c) => {
+      if (c.low < pick.low || (c.low === pick.low && (c.high < pick.high || (c.high === pick.high && c.cost < pick.cost * 0.99)))) pick = c;
+    });
+    return { at: pick.at, staging: pick.staging, compared: known.size, designed: picks.length + 1, saving: Math.round(middle.cost - pick.cost), reach: middle.low + middle.high - pick.low - pick.high };
+  }
+
   /**
    * Fixed-tank zoning of ONE barrier-bounded piece of the network.
    * Every tank grows its zone along the pipes at the same time (each junction goes to its nearest tank). A zone stops at the
@@ -1856,6 +1970,43 @@
       }
     }
 
+    // A part of a zone that reaches the rest only through another zone gets no water once the valves are shut: it goes to the
+    // neighbour it shares most pipes with, within the people limit. Zones drawn by hand stay as they were drawn.
+    for (let pass = 0; pass < 10; pass++) {
+      const partOf = new Set(), byZ = new Map(), popOfZone = new Map();
+      nodes.forEach((n) => {
+        if (partOf.has(n.id) || !nodeZone.has(n.id)) return;
+        const zId = nodeZone.get(n.id), ids = [n.id], links = new Map();
+        let count = 0, people = 0, source = false;
+        partOf.add(n.id);
+        for (let i = 0; i < ids.length; i++) {
+          if (nodeMap.get(ids[i]).type === 'junction') { count++; people += nodePop.get(ids[i]) || 0; } else source = true;
+          (adj.get(ids[i]) || []).forEach((e) => {
+            const other = nodeZone.get(e.to);
+            if (other === zId) { if (!partOf.has(e.to)) { partOf.add(e.to); ids.push(e.to); } } else if (other) links.set(other, (links.get(other) || 0) + 1);
+          });
+        }
+        if (!byZ.has(zId)) byZ.set(zId, []);
+        byZ.get(zId).push({ ids, count, people, source, links });
+        popOfZone.set(zId, (popOfZone.get(zId) || 0) + people);
+      });
+      let moved = false;
+      byZ.forEach((parts, zId) => {
+        if (parts.length < 2 || manualZoneSet.has(zId)) return;
+        const main = parts.reduce((a, b) => (Number(b.source) - Number(a.source) || b.count - a.count) > 0 ? b : a);
+        parts.forEach((p) => {
+          if (p === main || p.source) return;
+          const to = Array.from(p.links).filter(([z]) => !manualZoneSet.has(z) && popOfZone.get(z) + p.people <= effMaxOzPop).sort((a, b) => b[1] - a[1])[0];
+          if (!to) return;
+          p.ids.forEach((id) => nodeZone.set(id, to[0]));
+          popOfZone.set(to[0], popOfZone.get(to[0]) + p.people);
+          popOfZone.set(zId, popOfZone.get(zId) - p.people);
+          moved = true;
+        });
+      });
+      if (!moved) break;
+    }
+
     // Renumber auto-generated OZ IDs cleanly (OZ-1..OZ-K) with zero numbering gaps after coalescing,
     // while strictly preserving user-named manual Zone Loops (e.g. OZ-Loop-1)!
     {
@@ -1903,8 +2054,8 @@
     });
 
     // Junctions that reach the rest of their zone only through the pipes of another one: with the boundary valves shut they are
-    // cut off. (Parts that no pipe joins to the zone at all are gaps of the drawing and are counted elsewhere.)
-    const strayIn = new Map();
+    // cut off. Parts that no pipe joins to the zone at all are gaps of the drawing: counted apart.
+    const strayIn = new Map(), apartIn = new Map();
     {
       const partsOf = (sameZone) => {
         const part = new Map();
@@ -1931,6 +2082,10 @@
         let stray = 0;
         sizes.forEach((parts) => { const v = Array.from(parts.values()); stray += v.reduce((s, x) => s + x, 0) - Math.max(...v); });
         if (stray) strayIn.set(zId, stray);
+        if (sizes.size > 1) {
+          const v = Array.from(sizes.values(), (parts) => Array.from(parts.values()).reduce((s, x) => s + x, 0));
+          apartIn.set(zId, { parts: v.length - 1, junctions: jList.length - Math.max(...v) });
+        }
       });
     }
 
@@ -2274,6 +2429,24 @@
         : `${lowPocket} low-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then a PRV`);
       if (highPocket) warnings.push(builtZone ? `${highPocket} junction(s) get less than ${minRes} m from the existing tank — ${highPocket > jList.length / 2 ? 'VFD booster at its outlet or a new tank (CPHEEO 2024 Table 2.7 S.No. 10, p. 77; Annexure 12.3, p. 1134)' : 'booster on their branch (CPHEEO 2024 Sec. 12.3.2, p. 682; Annexure 12.3, p. 1134)'}`
         : `${highPocket} high-lying junction(s) outside the ${pressureSpanM}m pressure window — check GL, then staging or a booster`);
+      // Ground that one tank cannot serve whatever the pipes are: above a built tank's reach, or more of it than fits between
+      // the least pressure at the lowest water level and the greatest at the usual one
+      {
+        const gls = jList.filter((j) => !pocketOf.has(j.id)).map((j) => num(j.elevation, 100)).sort((a, b) => a - b), built = builtWaterLevel(zoneSources);
+        if (built !== null) {
+          const over = gls.filter((g) => g > built - minRes - 0.3).length;
+          if (over) warnings.push(`${over} junction(s) lie too high for the existing tank to give ${minRes} m — check their GL, then a booster on their branch`);
+        } else {
+          const room = maxRes - DEPTH.usual + DEPTH.lowest - minRes - 0.3;
+          let most = 0;
+          for (let lo = 0, hi = 0; hi < gls.length; hi++) { while (gls[hi] - gls[lo] > room) lo++; most = Math.max(most, hi - lo + 1); }
+          if (gls.length > most) warnings.push(`${gls.length - most} junction(s) lie outside the ${room.toFixed(1)} m of ground one tank can keep between ${minRes} and ${maxRes} m — check their GL, then a PRV or booster, or another zone`);
+        }
+      }
+      if (apartIn.has(zId)) {
+        const a = apartIn.get(zId);
+        warnings.push(`${a.junctions} junction(s) in ${a.parts} separate part(s) are not joined to the rest of this zone by any pipe — run Auto-Join (Tab 2) or draw the missing pipe, or they get no water`);
+      }
       if (isGroundwater && lossPct > 11) warnings.push(`Groundwater loss ${lossPct}% > 11% ceiling (CPHEEO 2024 Table 2.7 S.No. 6, p. 76)`);
       const beyond = isExistingEsr ? zMld * 1000 / (3 * existingOhtKl) - 1 : 0;
       if (builtZone && beyond > 0.005) warnings.push(`Demand is ${(beyond * 100).toFixed(1)}% above three times the existing tank's ${existingOhtKl} KL (CPHEEO 2024 Sec. 12.11.2, p. 703; Annexure 12.1, p. 1129)`);
@@ -2326,14 +2499,58 @@
 
     // 5b. Snap Proposed OHT coordinates cleanly inside their OZ right beside the central road junction (z.labelPt)!
     const zoneById = new Map(zones.map((z) => [z.zoneId, z]));
+    const Dpr = suggestedOhts.length ? getPart('WaterDpr', './dpr_water.js') : null;
+    const pipeRates = Dpr ? Dpr.computeWaterDpr(null, null, null, o.sor || {}, '').sor.pipeRates : null; // with the user's own rates
+    // The pipes of one zone designed with its tank at a place: junctions short of pressure and above the limit, cost of the pipes.
+    // Large networks would keep the user waiting: once this many junctions were designed the tanks stay in the middle.
+    let budget = 15000;
+    const designZone = (so, z, jList, at, staging) => {
+      const WD = getPart('WaterDesign', './design.js');
+      if (!WD || budget < jList.length) return null;
+      budget -= jList.length;
+      const inside = new Set(jList.map((j) => j.id)), gl = num(at.elevation, 100), maxStg = Math.max(12, num(o.maxStagingM, 25)), plan = { ok: true, zones: [z], nodeZone: {}, nodeDma: {} };
+      jList.forEach((j) => { plan.nodeZone[j.id] = so.zoneId; });
+      const part = {
+        settings: {}, nodes: jList.map((j) => Object.assign({}, j, { demand: (nodeMld.get(j.id) || 0) * MLD_TO_LPS })),
+        links: (network.links || []).filter((l) => inside.has(l.from) && inside.has(l.to)).map((l) => Object.assign({}, l))
+      };
+      plan.suggestedOhts = [Object.assign({}, so, { x: at.x + 6, y: at.y - 6, elevation: gl, stagingM: staging || Math.max(12, Math.min(maxStg, Math.round(z.cmdLsl - gl))) })];
+      applyZoningToNetwork(part, plan, true);
+      const tank = part.nodes.find((n) => n.isSuggested);
+      if (!tank) return null;
+      // Pieces of the zone that no pipe joins to this place get no water from it: counted, not designed
+      const beside = new Map(part.nodes.map((n) => [n.id, []])), reached = new Set([tank.id]), next = [tank.id];
+      part.links.forEach((l) => { beside.get(l.from).push(l.to); beside.get(l.to).push(l.from); });
+      while (next.length) beside.get(next.pop()).forEach((id) => { if (!reached.has(id)) { reached.add(id); next.push(id); } });
+      const dry = part.nodes.length - reached.size;
+      part.nodes = part.nodes.filter((n) => reached.has(n.id));
+      part.links = part.links.filter((l) => reached.has(l.from));
+      const d = WD.runWaterDesign(part, Object.assign({}, o, { enablePrvSuggest: false, mainOutMinHeadM: 0 }), null);
+      if (!d.ok) return null;
+      return { low: dry + d.shortfallReasons.length, high: d.outside ? d.outside.high : 0, staging: tank.stagingM, pipes: Dpr.computeWaterDpr(part, null, null, o.sor || {}, '').costs.pipeCost };
+    };
     suggestedOhts.forEach((so) => {
       const z = zoneById.get(so.zoneId);
       const jList = byZone.get(so.zoneId) || [];
       if (!z || !z.labelPt || !jList.length) return;
-      let nearJ = jList[0], bestD2 = Infinity;
+      let nearJ = jList[0], bestD2 = Infinity, siteHeight = 0;
       for (let i = 0; i < jList.length; i++) {
         const d2 = (jList[i].x - z.labelPt.x) ** 2 + (jList[i].y - z.labelPt.y) ** 2;
         if (d2 < bestD2) { bestD2 = d2; nearJ = jList[i]; }
+      }
+      if (o.siteByCost !== false && pipeRates && nearJ.type === 'junction') {
+        const site = chooseTankSite({
+          js: jList, adj, byId: nodeMap, inZone: (id) => nodeZone.get(id) === so.zoneId, lps: (id) => (nodeMld.get(id) || 0) * MLD_TO_LPS, centre: nearJ, kl: so.ohtCapKl,
+          minP: minRes, maxP: Math.max(minRes + 4, num(o.maxPressureM, 28)), maxStaging: Math.max(12, num(o.maxStagingM, 25)), peakFactor: num(o.peakFactor, 0) >= 1 ? num(o.peakFactor) : 2.5,
+          rates: pipeRates, ratePerKl: num(o.sor && o.sor.ohtRatePerKl, 24500), design: (at, staging) => designZone(so, z, jList, at, staging)
+        });
+        if (site) {
+          const lakh = (site.saving / 1e5).toFixed(1), gl = num(site.at.elevation, 100).toFixed(1), same = site.at === nearJ;
+          so.site = { compared: site.compared, designed: site.designed, savingInr: site.saving, central: same };
+          z.why.hi += ` • टंकी की जगह: ${site.compared} जगहों की तुलना में ${same ? 'ज़ोन के बीच वाली ही ठीक' : `यह बेहतर, GL ${gl} m, ऊँचाई ${site.staging} m${site.saving > 0 ? `; बीच में रखने से पाइप और टंकी लगभग ₹${lakh} लाख सस्ती` : ''}${site.reach > 0 ? `; ${site.reach} और जंक्शन सही दबाव में` : ''}`}`;
+          z.why.en += ` • Site of the tank: ${site.compared} places compared, ${same ? 'the middle of the zone is as good as any' : `this one is better, GL ${gl} m, ${site.staging} m high${site.saving > 0 ? `; pipes and tank about Rs ${lakh} lakh cheaper than in the middle` : ''}${site.reach > 0 ? `; ${site.reach} more junction(s) within the pressure limits` : ''}`}`;
+          if (!same) { nearJ = site.at; siteHeight = site.staging; }
+        }
       }
       const candX = nearJ.x + 6;
       const candY = nearJ.y - 6;
@@ -2343,8 +2560,12 @@
       so.elevation = Number(num(nearJ.elevation, so.elevation).toFixed(1));
       z.siteGl = so.elevation;
       const maxStg = Math.max(12, num(o.maxStagingM, 25));
-      so.stagingM = Math.max(12, Math.min(maxStg, Math.round(z.cmdLsl - so.elevation)));
+      so.stagingM = siteHeight || Math.max(12, Math.min(maxStg, Math.round(z.cmdLsl - so.elevation)));
       z.stagingM = so.stagingM;
+      // The reason of the zone was written before the place was known
+      const height = (text) => text.replace(/(Prop-OHT-\d+ \([\d.,]+ KL @ )[\d.]+m\)/g, (_, before) => `${before}${so.stagingM}m)`);
+      z.why.hi = height(z.why.hi);
+      z.why.en = height(z.why.en);
     });
 
     // 6. Cross-zone & cross-DMA boundary pipes (PravaahForge rule: ONLY non-tree, non-barrier cross pipes get closed valves ⊗!)

@@ -9,6 +9,7 @@ Proves drafter-independence beyond our 7 real drawings:
 """
 import math
 import os
+import random
 import sys
 import tempfile
 
@@ -957,15 +958,43 @@ def test_case_l_import_checks(tmp_dir):
     net = _street_dxf(path + ".dxf", pipes=street[:6] + [[(600, 0), (650, 0), (700, 0)], [(150, 0), (150, 50), (250, 50), (250, 0)]])
     assert (len(net["nodes"]), len(net["links"])) == (10, 10), f"Case L branch: {len(net['nodes'])} {len(net['links'])}"
 
-    # Ends 0.3 m apart are joined and listed; 3 m apart they are not, and the grade says so
+    # Ends that face each other are joined and listed, 0.3 m apart or 3 m; 12 m apart they are not, and the grade says so
     net = _street_dxf(path + ".dxf", pipes=[[(0, 0), (50, 0)], [(50.3, 0), (100, 0)]] + street[1:])
     cert = net["certification"]
     assert names(net) == whole and kinds(net) == {"auto_join"} and cert["grade"] == "CERTIFIED A+", f"Case L gap: {cert['anomalyKinds']}"
     assert abs(cert["anomalies"][0]["value"] - 0.3) < 0.01 and abs(cert["anomalies"][0]["x"] - 50) < 1, cert["anomalies"]
     net = _street_dxf(path + ".dxf", pipes=street[:3] + [[(300, 0), (350, 0)], [(353, 0), (400, 0)]] + street[4:])
     cert = net["certification"]
+    assert names(net) == whole and kinds(net) == {"auto_join"}, f"Case L 3 m gap: {names(net)} {kinds(net)}"
+    assert abs(cert["anomalies"][0]["value"] - 3) < 0.01 and abs(cert["anomalies"][0]["x"] - 351.5) < 1, cert["anomalies"]
+    # ... and so is a pipe that stops 3 m before a junction, or before the pipe it leads to; one that turns away is not
+    net = _street_dxf(path + ".dxf", pipes=street[:3] + [[(303, 0), (400, 0)]] + street[4:])
+    assert names(net) == whole and [round(a["value"]) for a in net["certification"]["anomalies"]] == [3], f"Case L short of J-4: {names(net)}"
+    net = _street_dxf(path + ".dxf", pipes=street[:6] + [[(600, 0), (650, 0), (700, 0)], [(150, 3), (150, 50), (250, 50), (250, 0)]])
+    assert (len(net["nodes"]), len(net["links"])) == (10, 10) and kinds(net) >= {"auto_join"}, f"Case L short branch: {len(net['links'])} {kinds(net)}"
+    net = _street_dxf(path + ".dxf", pipes=street + [[(103, 3), (160, 60)], [(163, 60), (200, 100)]])
+    assert not any(a["kind"] == "auto_join" and a["y"] > 50 for a in net["certification"]["anomalies"]), "Case L: ends that do not face each other"
+    net = _street_dxf(path + ".dxf", pipes=street[:3] + [[(300, 0), (344, 0)], [(356, 0), (400, 0)]] + street[4:])
+    cert = net["certification"]
     assert names(net) == whole - {frozenset(("J-4", "J-5"))}, f"Case L: {names(net)}"
     assert kinds(net) >= {"unused_line", "unused_pipe_label"} and cert["grade"] == "REVIEW B", f"Case L wide gap: {cert['grade']} {kinds(net)}"
+
+    # Every size on a layer of its own, as app and draughtsmen write them: one 400 mm main with bends drawn in pieces, one
+    # branch of it without a mark at its foot, and a road that is no pipe
+    def by_size(msp):
+        for a, b in (((0, 0), (0, 40)), ((0, 40), (30, 60)), ((30, 60), (100, 60)), ((100, 60), (100, 0))):
+            msp.add_line(a, b, dxfattribs={"layer": "DI_400"})
+        msp.add_line((60, 60), (60, 90), dxfattribs={"layer": "DI_400"})
+        msp.add_circle((60, 90), 1.0, dxfattribs={"layer": "NODES"})
+        msp.add_text("J-50", height=2, dxfattribs={"insert": (62, 92)})
+        for a, b in (((-40, 20), (200, 22)), ((200, 22), (420, 25)), ((420, 25), (500, 0)), ((500, 0), (540, -60))):
+            msp.add_line(a, b, dxfattribs={"layer": "ROAD"})
+
+    net = _street_dxf(path + ".dxf", extra=by_size)
+    lab = [n["label"] for n in net["nodes"]]
+    main = [sorted(str(lab[l[e]]) for e in ("u", "v")) for l in net["links"] if l["layer"] == "DI_400"]
+    assert len(main) == 3 and sum("J-50" in m for m in main) == 1 and len(net["links"]) == 10, f"Case L sizes: {main} {len(net['links'])}"
+    assert not any(l["layer"] == "ROAD" for l in net["links"]), "Case L: a road became a pipe"
 
     # No printed length: the scale is unknown in a DXF as in a PDF, and the grade waits for it
     for net in (_street_dxf(path + ".dxf", lengths=False), _grid_pdf(path + ".pdf", lengths=False)):
@@ -1165,9 +1194,75 @@ def test_case_n_tank_texts(tmp_dir):
     print("  [PASS] Adv Case N (Tank Capacity/Height/State from Texts, Tanks Not Drawn, Zones Without a Tank): OK")
 
 
+def test_case_o_pages_strays_crowds(tmp_dir):
+    """Case O: PDFs of several pages, short lines without a name, and drawings whose labels are too crowded to be sure."""
+    path = os.path.join(tmp_dir, "case_o.pdf")
+    _grid_pdf(path)
+    book = pymupdf.open()
+    cover = book.new_page(width=1000, height=700)
+    cover.insert_text((100, 100), "WATER SUPPLY SCHEME - INDEX OF DRAWINGS", fontsize=20)
+    with pymupdf.open(path) as plan:
+        book.insert_pdf(plan)
+    book.new_page(width=1000, height=700).draw_line((10, 10), (90, 90))
+    many = os.path.join(tmp_dir, "case_o_pages.pdf")
+    book.save(many)
+    book.close()
+    net = extract_network(many, page_index=1)
+    m = net["metrics"]
+    assert (len(net["nodes"]), len(net["links"])) == (24, 38) and (m["pageIndex"], m["pageCount"], m["fullestPage"]) == (1, 3, 1), m
+    net = extract_network(many)
+    assert len(net["nodes"]) == 24 and net["metrics"]["pageIndex"] == 1, "Case O: the plan behind the cover"
+    try:
+        extract_network(many, page_index=2)
+        raise AssertionError("Case O: a page without a network was read")
+    except ValueError:
+        pass
+
+    # A 4 pt line from J-1 to a further junction, without a name of its own
+    def stray(pg):
+        sh = pg.new_shape()
+        _draw_bezier_circle(sh, 80, 294)
+        sh.commit()
+        pg.insert_text((70, 291), "J-99", fontsize=3)
+        pg.insert_text((70, 294), "78.500", fontsize=3)
+        pg.draw_line((80, 300), (80, 294), color=(0, 0, 1), width=0.7)
+
+    net = _grid_pdf(path, extra=stray)
+    found = [a for a in net["certification"]["anomalies"] if a["kind"] == "stray_link"]
+    assert len(net["links"]) == 39 and [a["label"] for a in found] in (["J-1 – J-99"], ["J-99 – J-1"]), found
+    assert abs(found[0]["value"] - 30) < 1 and net["certification"]["grade"] != "CERTIFIED A+", found
+    assert not any(a["kind"] in ("stray_link", "labels_crowded") for a in _grid_pdf(path)["certification"]["anomalies"]), "Case O: a clean plan"
+
+    # Labels shuffled and pushed about: what remains unsure is said, one by one or as a number, and it is about right
+    from universal_extractor.matching import match_junction_labels, text_box
+    r = random.Random(4)
+    wrong = unsaid = expected = 0
+    for _ in range(4):
+        xy = [(i * 10 + r.uniform(-2, 2), j * 10 + r.uniform(-2, 2)) for j in range(12) for i in range(16)]
+        pipes = [(k, k + 1, [xy[k], xy[k + 1]]) for k in range(len(xy) - 1) if k % 16 != 15 and r.random() > 0.2]
+        names = list(range(1, len(xy) + 1))
+        r.shuffle(names)
+        labels = []
+        for k, (x, y) in enumerate(xy):
+            text, side, up, off = f"J-{names[k]}", r.choice((1, 1, -1)), r.choice((1, -1)), 1 + (r.uniform(1, 5) if r.random() < 0.2 else r.uniform(0, 0.8))
+            labels.append((text, text_box(x + side * (off * 0.8 + 0.62 * len(text)), y + up * (off * 0.6 + 1), 1.24 * len(text), 1.6, 0.0)))
+        pairs = [(n, k) for k, (_, b) in enumerate(labels) for n, p in enumerate(xy) if math.dist(p, b[:2]) <= 22]
+        stats = {}
+        got, doubts = match_junction_labels(xy, labels, pairs, pipes, stats)
+        told = {l for d in doubts for l in (d[0], d[2])}
+        bad = [k for n, k in got if n != k]
+        wrong += len(bad)
+        unsaid += sum(k not in told for k in bad)
+        expected += stats["swapped"]
+        assert stats["least_sure"] not in told
+    assert wrong > 10 and unsaid < 0.35 * wrong, f"Case O: {unsaid} of {wrong} wrong names not told"
+    assert expected > 0.3 * unsaid, f"Case O: {expected:.1f} more announced, {unsaid} there"
+    print(f"  [PASS] Adv Case O (Pages of a PDF, Stray Short Lines, Crowded Labels: {wrong - unsaid} of {wrong} Told One by One, {expected:.0f} More Announced): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 14-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 15-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -1184,8 +1279,9 @@ def run_all():
         test_case_l_import_checks(tmp)
         test_case_m_labels_pushed_aside(tmp)
         test_case_n_tank_texts(tmp)
+        test_case_o_pages_strays_crowds(tmp)
     print("=" * 96)
-    print("ALL 14/14 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 15/15 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

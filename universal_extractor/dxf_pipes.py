@@ -60,11 +60,111 @@ class _Vertices:
         return len(self.xy) - 1
 
 
-def build_pipes(polylines, nodes, symbols, sources, domain, tol=0.5):
+def _whole_in_pieces(lines, p0, p1, h0, h1, i0, i1, at_source):
+    """
+    Pipes drawn as several lines with bends between them: chains of the given lines, touching end to end where no other of
+    them ends, that lead from one junction mark to another (or to a tank mark). Returns the lines of such chains.
+    """
+    ends = [(i, end) for i in lines for end in (0, 1)]
+    anchored = {(i, end): (("node", int((i1 if end else i0)[i])) if (h1 if end else h0)[i] else ("source", i) if at_source[i, end] else None)
+                for i, end in ends}
+    free = [e for e in ends if anchored[e] is None]
+    if not free:
+        return set()
+    at = np.array([(p1 if end else p0)[i] for i, end in free])
+    tree = cKDTree(at)
+    next_to = {}
+    for e, near in zip(free, tree.query_ball_point(at, TOUCH)):
+        if len(near) == 2:
+            next_to[e] = free[near[0] if free[near[1]] == e else near[1]]
+    out = set()
+    for i in lines:
+        for end in (0, 1):
+            # From an anchored end along the chain; every chain is walked from both of its ends at most
+            if anchored[(i, end)] is None or i in out:
+                continue
+            chain, e = [i], (i, 1 - end)
+            while anchored[e] is None and e in next_to and len(chain) <= len(lines):
+                j, other = next_to[e]
+                if j in chain[-2:]:
+                    break
+                chain.append(j)
+                e = (j, 1 - other)
+            last, first = anchored[e], anchored[(i, end)]
+            if len(chain) > 1 and last is not None and last != first and "node" in (first[0], last[0]):
+                out.update(chain)
+    return out
+
+
+def _outward(pts, end):
+    """Unit direction in which a line leaves its drawing at the given end."""
+    q = pts if end else pts[::-1]
+    (x1, y1), k = q[-1], len(q) - 2
+    while k > 0 and math.dist(q[k], q[-1]) < 0.2:  # a hook of a few centimetres says nothing
+        k -= 1
+    d = math.dist(q[k], q[-1]) or 1.0
+    return (x1 - q[k][0]) / d, (y1 - q[k][1]) / d
+
+
+def _close_gaps(polylines, lines, open_ends, nodes, sources_at, tol, limit):
+    """
+    Pipe lines that stop short: an open end is carried on in its own direction to the open end that faces it, to a junction
+    mark or to a pipe line crossing its way, whatever comes first within `limit`. Ends at a tank are left to the tank.
+    Returns (polylines with the longer ones replaced, joins [(x, y, gap)]).
+    """
+    ends = [(i, end, tuple(polylines[i]["pts"][-1 if end else 0]), _outward(polylines[i]["pts"], end)) for i, end in open_ends]
+    ends = [e for e in ends if not any(math.dist(e[2], (x, y)) <= r for x, y, r in sources_at)]
+    if not ends:
+        return polylines, []
+    tree, marks = cKDTree(np.array([e[2] for e in ends])), cKDTree(np.array([(n["x"], n["y"]) for n in nodes]))
+    boxes = np.array([(min(x for x, _ in polylines[i]["pts"]), min(y for _, y in polylines[i]["pts"]),
+                       max(x for x, _ in polylines[i]["pts"]), max(y for _, y in polylines[i]["pts"])) for i in lines])
+
+    def ahead(p, d, q, least):
+        gap = math.dist(p, q)
+        return gap > 1e-9 and ((q[0] - p[0]) * d[0] + (q[1] - p[1]) * d[1]) / gap >= least
+
+    found = []
+    for k, (i, end, p, d) in enumerate(ends):
+        for m in tree.query_ball_point(p, limit):
+            j, _, q, dq = ends[m]
+            if m > k and j != i and ahead(p, d, q, 0.8) and ahead(q, dq, p, 0.8):
+                found.append((math.dist(p, q), k, m, q))
+        for m in marks.query_ball_point(p, limit):
+            q = (nodes[m]["x"], nodes[m]["y"])
+            if ahead(p, d, q, 0.9):
+                found.append((math.dist(p, q), k, None, q))
+        near = (boxes[:, 0] <= p[0] + limit) & (boxes[:, 2] >= p[0] - limit) & (boxes[:, 1] <= p[1] + limit) & (boxes[:, 3] >= p[1] - limit)
+        for h in np.nonzero(near)[0]:
+            j = lines[int(h)]
+            if j == i:
+                continue
+            for a, b in zip(polylines[j]["pts"], polylines[j]["pts"][1:]):
+                ex, ey = b[0] - a[0], b[1] - a[1]
+                det = d[0] * ey - d[1] * ex
+                if abs(det) < 1e-9:
+                    continue
+                t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / det
+                s = ((a[0] - p[0]) * d[1] - (a[1] - p[1]) * d[0]) / det
+                if tol < t <= limit and -1e-6 <= s <= 1.0 + 1e-6:
+                    found.append((t, k, None, (p[0] + d[0] * t, p[1] + d[1] * t)))
+    longer, done, joins = {}, set(), []
+    for gap, k, m, q in sorted(found, key=lambda f: f[0]):
+        if k in done or m in done:
+            continue
+        done.update(x for x in (k, m) if x is not None)
+        i, end, p, _ = ends[k]
+        pts = longer.get(i) or list(polylines[i]["pts"])
+        longer[i] = pts + [q] if end else [q] + pts
+        joins.append(((p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5, gap))
+    return [{**pl, "pts": longer[i], "len": poly_len(longer[i])} if i in longer else pl for i, pl in enumerate(polylines)], joins
+
+
+def build_pipes(polylines, nodes, symbols, sources, domain, tol=0.5, letters=0.0, close=True):
     """
     `polylines`: [{pts, len, lyr, color}], `nodes`: the junction marks (tanks, outfalls and unmarked junctions are
     appended; "r" is the radius of the mark), `symbols`: small 3-4 sided marks (tanks, outfalls, flow arrows),
-    `sources`: texts naming a tank.
+    `sources`: texts naming a tank, `letters`: usual height of the texts.
     Returns (pipes [{u, v, pts, len, layer}], joins [(x, y, gap)], loose [points of pipe lines left out]).
     """
     V = _Vertices(nodes)
@@ -93,9 +193,47 @@ def build_pipes(polylines, nodes, symbols, sources, domain, tol=0.5):
         far = np.where(h0[one][:, None], p1[one], p0[one])
         for x, y, r in marks:
             to_source[one] |= np.hypot(far[:, 0] - x, far[:, 1] - y) <= r
-    lines = [i for i in range(len(polylines)) if full[i] or to_source[i] or count[style[i]] >= need or not count]
+    # ... and pipes in pieces with bends between them. Where each pipe size has a layer of its own the larger sizes are few, so
+    # a style also counts as pipe when most of its lines are pipes from mark to mark.
+    whole_line = full | to_source
+    few = [s for s in {style[i] for i in np.nonzero((h0 | h1) & ~whole_line)[0]} if count[s] < need]
+    if few and count:
+        at_source = np.zeros((len(polylines), 2), dtype=bool)
+        for x, y, r in marks:
+            at_source[:, 0] |= np.hypot(p0[:, 0] - x, p0[:, 1] - y) <= r
+            at_source[:, 1] |= np.hypot(p1[:, 0] - x, p1[:, 1] - y) <= r
+        of_style = defaultdict(list)
+        for i, s in enumerate(style):
+            of_style[s].append(i)
+        for s in few:
+            for i in _whole_in_pieces(of_style[s], p0, p1, h0, h1, i0, i1, at_source):
+                whole_line[i] = True
+            if np.count_nonzero(whole_line[of_style[s]]) >= 0.5 * len(of_style[s]):
+                count[s] = need
+    lines = [i for i in range(len(polylines)) if whole_line[i] or count[style[i]] >= need or not count]
     if not lines:
         return [], [], []
+
+    # Lines that stop short of what they lead to: up to a tenth of the usual pipe, and no more than two and a half letters
+    whole = [polylines[i]["len"] for i in lines if full[i]]
+    limit = min(0.1 * float(np.median(whole)), 2.5 * letters or math.inf) if whole else 0.0
+    if close and limit > tol:
+        ends = [(i, end) for i in lines for end in (0, 1) if not (h1 if end else h0)[i]]
+        at = np.array([(p1 if end else p0)[i] for i, end in ends]).reshape(-1, 2)
+        alone = cKDTree(at) if len(ends) else None
+        boxes = np.array([(min(x for x, _ in polylines[i]["pts"]), min(y for _, y in polylines[i]["pts"]),
+                           max(x for x, _ in polylines[i]["pts"]), max(y for _, y in polylines[i]["pts"])) for i in lines])
+
+        def touches_a_line(i, x, y):
+            inside = (boxes[:, 0] <= x + tol) & (boxes[:, 2] >= x - tol) & (boxes[:, 1] <= y + tol) & (boxes[:, 3] >= y - tol)
+            return any(lines[int(k)] != i and pt_to_poly_dist_and_ang(x, y, polylines[lines[int(k)]]["pts"])[0] <= tol for k in np.nonzero(inside)[0])
+
+        open_ends = [e for k, e in enumerate(ends) if len(alone.query_ball_point(at[k], tol)) == 1 and not touches_a_line(e[0], *at[k])]
+        closed, made = _close_gaps(polylines, lines, open_ends, nodes, marks, tol, limit)
+        if made:
+            pipes, joins, loose = build_pipes(closed, nodes, symbols, sources, domain, tol, letters, close=False)
+            used = [p["pts"] for p in pipes]
+            return pipes, joins + [j for j in made if any(pt_to_poly_dist_and_ang(j[0], j[1], q)[0] <= tol for q in used)], loose
 
     # Free ends that lie together are one vertex
     free = [(i, end) for i in lines for end in (0, 1) if not (h1 if end else h0)[i]]

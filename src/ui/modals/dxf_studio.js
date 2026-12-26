@@ -1312,6 +1312,7 @@
     const f = ext.audit.found;
     const m = ext.audit.missing;
     const s = ext.stats;
+    const utmPlace = utmPlaceOf(ext);
     const cfg = ext.finalizeChoices;
     const isHi = document.documentElement.lang === 'hi';
 
@@ -1449,6 +1450,24 @@
             <span>${t('fixHighlightGl')}</span>
           </label>
 
+          ${Number(ext.metrics && ext.metrics.pageCount) > 1 ? `
+            <label class="dxf-fix-row">
+              <span>📄 ${isHi ? 'PDF का पेज' : 'Page of the PDF'}</span>
+              <select id="fixPdfPage" style="width:auto">${pageOptions(ext.metrics.pageCount, ext.metrics.pageIndex, ext.metrics.fullestPage)}</select>
+              <small>${isHi ? '★ = सबसे ज़्यादा रेखाओं वाला पेज; हर पेज अलग नक्शा माना जाता है' : '★ = the page with the most linework; each page is a drawing of its own'}</small>
+            </label>
+          ` : ''}
+
+          ${utmPlace ? `
+            <label class="dxf-fix-row">
+              <span>🌐 ${isHi ? 'UTM ज़ोन' : 'UTM zone'}</span>
+              <input type="number" id="fixUtmZone" min="1" max="60" step="1" value="${utmPlace.zone}" style="width:64px" />
+              <select id="fixUtmHemi" style="width:auto"><option value="N" ${utmPlace.hemi === 'N' ? 'selected' : ''}>N</option><option value="S" ${utmPlace.hemi === 'S' ? 'selected' : ''}>S</option></select>
+              <span id="fixUtmPlace">${utmPlace.text}</span>
+              <small>${isHi ? 'नक्शे में ज़ोन नहीं लिखा होता। यह स्थान आपके इलाके का न हो तो ज़ोन बदलें; आगे यही याद रहेगा' : 'The drawing does not say its zone. Change it if this place is not in your area; it is remembered'}</small>
+            </label>
+          ` : ''}
+
           ${isPdfDoc ? `
             <label class="dxf-fix-row">
               <input type="checkbox" id="fixPdfUnderlay" ${cfg.attachPdfUnderlay ? 'checked' : ''} />
@@ -1538,6 +1557,14 @@
     bind('fixAutoSource', (e) => reapply({ autoAssignSource: e.target.checked }));
     bind('fixHighlightGl', (e) => { ext.finalizeChoices.highlightEstimatedGl = e.target.checked; });
     bind('fixPdfUnderlay', (e) => { ext.finalizeChoices.attachPdfUnderlay = e.target.checked; });
+    bind('fixPdfPage', (e) => readPage(parseInt(e.target.value, 10) || 0));
+    const setZone = (e) => {
+      const [zone, hemi, place] = ['input', 'select', 'span:last-of-type'].map((q) => e.target.parentElement.querySelector(q));
+      zone.value = window.WL.Geo.setHomeZone(zone.value, hemi.value).zone;
+      place.textContent = utmPlaceOf(ext).text;
+    };
+    bind('fixUtmZone', setZone);
+    bind('fixUtmHemi', setZone);
     bind('fixNodePrefix', (e) => reapply({ nodePrefixMode: e.target.value }));
     bind('fixNodeCustomPrefix', (e) => reapply({ nodeCustomPrefix: e.target.value || 'JN-' }));
     bind('fixPipePrefix', (e) => reapply({ pipePrefixMode: e.target.value }));
@@ -1724,7 +1751,7 @@
     const vpRerunBtn = previewTableBody.querySelector('#dxfVpRerunBtn');
     if (vpRerunBtn && dxfState.rawFileBytes && dxfState.fileName) {
       vpRerunBtn.addEventListener('click', async () => {
-        await runUniversalExtractFile({ name: dxfState.fileName, size: dxfState.rawFileBytes.length }, dxfState.rawFileBytes, { useVisionAi: true });
+        await runUniversalExtractFile({ name: dxfState.fileName, size: dxfState.rawFileBytes.length }, dxfState.rawFileBytes, { useVisionAi: true, pageIndex: dxfState.pdfPageIndex || 0 });
       });
     }
 
@@ -1821,9 +1848,7 @@
 
     // Multi-page PDF selector (visible ONLY when PDF has > 1 page)
     if (meta.isPdf && meta.pageCount > 1 && pdfPageWrap && pdfPageSelect) {
-      pdfPageSelect.innerHTML = Array.from({ length: meta.pageCount }, (_, i) =>
-        `<option value="${i}" ${i === meta.pageIndex ? 'selected' : ''}>Page ${i + 1} / ${meta.pageCount}</option>`
-      ).join('');
+      pdfPageSelect.innerHTML = pageOptions(meta.pageCount, meta.pageIndex);
       pdfPageWrap.classList.remove('hidden');
     } else if (pdfPageWrap) {
       pdfPageWrap.classList.add('hidden');
@@ -1887,6 +1912,35 @@
     refreshLayerPreviewData(true);
   }
 
+  /** The pages of a PDF for a drop-down; ★ marks the one with the most linework. */
+  function pageOptions(count, at, fullest) {
+    return Array.from({ length: Math.min(500, Number(count) || 1) }, (_, i) =>
+      `<option value="${i}" ${i === Number(at) ? 'selected' : ''}>${i + 1} / ${Number(count)}${i === fullest ? ' ★' : ''}</option>`).join('');
+  }
+
+  /** Where a drawing with UTM coordinates lies in the user's zone: { zone, hemi, text }, or null for other drawings. */
+  function utmPlaceOf(ext) {
+    const Geo = window.WL && window.WL.Geo;
+    if (!Geo || !ext.nodes.length) return null;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    ext.nodes.forEach((n) => { minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x); minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y); });
+    if (!Geo.looksLikeUtm(minX, maxX, minY, maxY)) return null;
+    const home = Geo.homeZone(), at = Geo.utmToLatLng((minX + maxX) / 2, (minY + maxY) / 2, home.zone, home.hemi);
+    return Object.assign(home, { text: `→ ${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}` });
+  }
+
+  /** Another page of the open PDF: by the same reader, or the simple one where that cannot read the page. */
+  async function readPage(pageIndex) {
+    if (!dxfState.rawFileBytes) return;
+    dxfState.pdfPageIndex = pageIndex;
+    const file = { name: dxfState.fileName, size: dxfState.rawFileBytes.length };
+    if (!(await runUniversalExtractFile(file, dxfState.rawFileBytes, { pageIndex }))) {
+      step2.classList.add('hidden');
+      step1.classList.remove('hidden');
+      await parseActivePdfPage(pageIndex);
+    }
+  }
+
   async function parseActivePdfPage(pageIndex) {
     if (!dxfState.pdfBuffer || !window.WaterLitePDF) return;
     dxfState.pdfPageIndex = pageIndex;
@@ -1931,7 +1985,7 @@
     try {
       const t0 = performance.now();
       const res = await window.WaterLiteUniversal.extractFile(file.name, rawBytes, {
-        pageIndex: 0,
+        pageIndex: Number(opts.pageIndex) || 0,
         useVisionAi: useVlm
       });
       if (!res || !res.ok || !res.extracted) {
@@ -1968,6 +2022,15 @@
       dxfState.compIndex = 0;
       dxfState.previewTab = 'qa';
       showUniversalMeta(ext);
+      const pages = ext.metrics || {};
+      const pageNo = Number(pages.pageIndex) + 1, asked = (Number(opts.pageIndex) || 0) + 1;
+      if (pages.pageCount > 1 && window.WL && window.WL.UI && (pageNo !== asked || opts.pageIndex === undefined)) {
+        const best = Number.isInteger(pages.fullestPage) && pages.fullestPage + 1 !== pageNo ? pages.fullestPage + 1 : 0;
+        window.WL.UI.toast(isHi
+          ? `📄 PDF में ${pages.pageCount} पेज हैं; पेज ${pageNo} पढ़ा गया${pageNo !== asked ? ` (पेज ${asked} में नेटवर्क नहीं मिला)` : ''}।${best ? ` सबसे ज़्यादा रेखाएँ पेज ${best} में हैं।` : ''} पेज "PDF का पेज" से बदलें।`
+          : `📄 The PDF has ${pages.pageCount} pages; page ${pageNo} was read${pageNo !== asked ? ` (no network on page ${asked})` : ''}.${best ? ` Page ${best} has the most linework.` : ''} Change it under "Page of the PDF".`, 8000);
+      }
+      dxfState.pdfPageIndex = Number(pages.pageIndex) || 0;
       document.querySelectorAll('.dxf-ptab').forEach((b) => b.classList.toggle('active', b.dataset.ptab === 'qa'));
       step1.classList.add('hidden');
       step2.classList.remove('hidden');
@@ -2028,7 +2091,7 @@
 
   if (pdfPageSelect) {
     pdfPageSelect.addEventListener('change', () => {
-      parseActivePdfPage(parseInt(pdfPageSelect.value, 10) || 0);
+      readPage(parseInt(pdfPageSelect.value, 10) || 0);
     });
   }
 
@@ -2280,16 +2343,24 @@
       askAboutScale(() => onLoadClick(ev, true));
       return;
     }
-    // Loading replaces the open project: ask first if it has unsaved work, then come back with ev = null
-    if (ev && window.WaterLiteApp.guardUnsaved) { window.WaterLiteApp.guardUnsaved(() => onLoadClick(null)); return; }
-    const runLoad = () => {
-      const cfg = dxfState.extracted.finalizeChoices;
-      const conv = window.WaterLiteDXF.toWaterLiteNetwork(dxfState.extracted, {
-        name: dxfState.fileName.replace(/\.(dxf|pdf)$/i, ''),
-        componentIndex: dxfState.compIndex,
-        maxNodes: 50000,
-        autoAssignSource: cfg.autoAssignSource
-      });
+    const cfg = dxfState.extracted.finalizeChoices;
+    const conv = window.WaterLiteDXF.toWaterLiteNetwork(dxfState.extracted, {
+      name: dxfState.fileName.replace(/\.(dxf|pdf)$/i, ''),
+      componentIndex: dxfState.compIndex,
+      maxNodes: 50000,
+      autoAssignSource: cfg.autoAssignSource
+    });
+    let revised = null;
+    const load = () => {
+      if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नया नेटवर्क लोड हो रहा है…', runLoad);
+      else runLoad();
+    };
+    // The same town again is a revision of the open project; anything else replaces it, and unsaved work is asked about first
+    const asNew = () => { if (window.WaterLiteApp.guardUnsaved) window.WaterLiteApp.guardUnsaved(load); else load(); };
+    const how = { asNew, revise: (match, opts) => { revised = { match, opts }; load(); } };
+    if (!(window.WL && window.WL.CompareUI && window.WL.CompareUI.offerRevision(conv.network, how))) asNew();
+
+    function runLoad() {
       if (conv.truncated) {
         alert('Network exceeds 50,000 nodes. Loaded first 50,000 nodes onto canvas (use Nodes/Network CSV or JSON export for 100%).');
       }
@@ -2300,9 +2371,16 @@
       const isScannedPdf = Boolean(dxfState.parsed && dxfState.parsed.meta && dxfState.parsed.meta.isScanned);
       const canBuildVecRef = Boolean(!isScannedPdf && dxfState.parsed && dxfState.parsed.raw && window.WaterLitePDF && window.WaterLitePDF.buildVectorUnderlayData);
       if (window.WL && window.WL.State) window.WL.State.store.underlay = null;
-      window.WaterLiteApp.loadExternalNetwork(conv.network, {
-        highlightEstimatedGl: cfg.highlightEstimatedGl
-      });
+      if (revised) {
+        // The project keeps its own place on the canvas; the drawing behind it is laid there too
+        const { put } = revised.match, t = conv.coordTransform;
+        window.WaterLiteApp.reviseNetwork(window.WL.Compare.revise(window.WL.State.store.network, conv.network, revised.match, revised.opts));
+        Object.assign(t, { scale: t.scale * put.s, offsetX: t.offsetX * put.s + put.dx, offsetY: t.offsetY * put.s + put.dy });
+      } else {
+        window.WaterLiteApp.loadExternalNetwork(conv.network, {
+          highlightEstimatedGl: cfg.highlightEstimatedGl
+        });
+      }
       if (canBuildVecRef && window.WL && window.WL.State && conv.coordTransform) {
         const vu = window.WaterLitePDF.buildVectorUnderlayData(dxfState.parsed, {
           unitScale: parseFloat(scaleSelect.value) || 1.0,
@@ -2408,9 +2486,7 @@
           }, 40);
         }
       }
-    };
-    if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नया DXF नेटवर्क लोड हो रहा है…', runLoad);
-    else runLoad();
+    }
   });
 
   function redrawActivePreviewMap() {

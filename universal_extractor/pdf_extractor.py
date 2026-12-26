@@ -144,6 +144,11 @@ def _add_odd_style_circles(jn_circles, circles, polylines, label_xy, label_r):
     return len(added)
 
 
+def fullest_page(doc):
+    """The page with the most linework, judged by the size of its drawing instructions; pictures do not count."""
+    return max(range(len(doc)), key=lambda i: (len(doc[i].read_contents() or b""), -i))
+
+
 def _join_cut_off_parts(pipes, jn_circles, src_tree, reach):
     """
     Water networks: a part with no tank or reservoir whose junction circle lies within `reach` (pt) of a pipe of
@@ -1410,7 +1415,7 @@ def extract_pdf_network(
     # =========================================================================
     # STAGE 6: SPARSE OPTIMAL 1-TO-1 ATTRIBUTE MATCHING (WATER + SEWER)
     # =========================================================================
-    spare_nodes, doubts = {}, []
+    spare_nodes, doubts, label_stats = {}, [], {}
     pipe_lines = [(e["u"], e["v"], e["_pdf_pts"]) for e in edges]
     nd_arr = np.array([n["_pdf_xy"] for n in nodes])
     nd_tree = cKDTree(nd_arr)
@@ -1453,7 +1458,7 @@ def extract_pdf_network(
             for ni in nd_tree.query_ball_point([m["x"], m["y"]], r_mh):
                 nm_edges.append((ni, mi))
         spare_nodes.update(enumerate(node_id_toks))
-        named, doubts = match_junction_labels(nd_arr, [(t["val"], t["box"]) for t in node_id_toks], nm_edges, pipe_lines)
+        named, doubts = match_junction_labels(nd_arr, [(t["val"], t["box"]) for t in node_id_toks], nm_edges, pipe_lines, label_stats)
         for ni, mi in named:
             spare_nodes.pop(mi, None)
             nodes[ni]["label"] = node_id_toks[mi]["val"]
@@ -1491,7 +1496,7 @@ def extract_pdf_network(
                 if nodes[ni]["type"] == "tank":
                     continue
                 nm_edges.append((ni, ji))
-        named, doubts = match_junction_labels(nd_arr, [(t["val"], t["box"]) for t in node_id_toks], nm_edges, pipe_lines)
+        named, doubts = match_junction_labels(nd_arr, [(t["val"], t["box"]) for t in node_id_toks], nm_edges, pipe_lines, label_stats)
         for ni, ji in named:
             spare_nodes.pop(ji, None)
             nodes[ni]["label"] = node_id_toks[ji]["val"]
@@ -1691,6 +1696,8 @@ def extract_pdf_network(
 
     # Labels that could as well name the junction next to theirs; a free junction only counts while it has no name
     free = [n["_pdf_xy"] for n in nodes if not n["label"]]
+    sure = label_stats.get("least_sure")
+    swapped = None if sure is None else (label_stats["swapped"], *(node_id_toks[sure][k] for k in ("val", "x", "y")))
     doubts = [(node_id_toks[l]["val"], node_id_toks[l2]["val"] if l2 is not None else "", *nd_arr[at]) for l, at, l2, at2 in doubts
               if l2 is not None or any(math.dist(p, nd_arr[at2]) <= 0.01 for p in free)]
 
@@ -1735,7 +1742,7 @@ def extract_pdf_network(
     lines = loose_lines(notes["lines"], [e["pdf_pts"] for e in edges], center_tol, max(jn_r * 6.0, main_font_sz * 1.5), main_font_sz * 12.0)
     attach_review(metrics, nodes, lambda x, y: (x * scale_m_per_pt, (pdf_h - y) * scale_m_per_pt), scale_m_per_pt,
                   left_out, lines, merge_places(notes["joins"], jn_r * 3.0), [e["label"] for e in edges],
-                  main_font_sz * 20.0 * scale_m_per_pt, doubts)
+                  main_font_sz * 20.0 * scale_m_per_pt, doubts, swapped)
     metrics["scaleSamples"] = len(ratios)
 
     components = compute_components(nodes, edges)
@@ -1745,6 +1752,7 @@ def extract_pdf_network(
         "pageHeightPt": round(pdf_h, 2),
         "pageIndex": page_index,
         "pageCount": len(doc),
+        "fullestPage": fullest_page(doc),
         "inputNodeTokens": len(node_id_toks),
         "inputPipeTokens": len(anchors),
         "abstractTotalM": abstract_total,

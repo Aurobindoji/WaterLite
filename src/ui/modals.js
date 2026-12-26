@@ -24,11 +24,13 @@
 
   function openGeorefModal() {
     const st = S();
-    const g = (st.network && st.network.georef) || { enabled: true, mode: 'anchor', zone: 44, hemisphere: 'N', anchorLat: 25.3176, anchorLng: 82.9739, metersPerPixel: 1.0 };
+    const Geo = root.WL.Geo, home = Geo.homeZone();
+    const g = (st.network && (st.network.georef || st.network.geo)) || Geo.createDefaultGeo(st.network);
+    const south = (g.hemi || home.hemi) === 'S';
     const body = root.WL.UI.openModal(
       '🌐 Georeferencing & Custom Map XYZ URL',
       `<div class="grid-3">
-        <label class="field"><span>UTM Zone</span><input id="mgZone" type="number" min="1" max="60" value="${esc(Number(g.zone) || 44)}"/></label>
+        <label class="field"><span>UTM Zone</span><span style="display:flex;gap:4px"><input id="mgZone" type="number" min="1" max="60" value="${esc(Number(g.zone) || home.zone)}"/><select id="mgHemi" style="width:auto"><option value="N" ${south ? '' : 'selected'}>N</option><option value="S" ${south ? 'selected' : ''}>S</option></select></span></label>
         <label class="field"><span>Anchor Lat</span><input id="mgLat" type="number" step="0.0001" value="${esc(Number(g.anchorLat) || 25.3176)}"/></label>
         <label class="field"><span>Anchor Lng</span><input id="mgLng" type="number" step="0.0001" value="${esc(Number(g.anchorLng) || 82.9739)}"/></label>
       </div>
@@ -42,7 +44,7 @@
           onClick: () => {
             const nextGeo = Object.assign({}, st.network.geo || g, {
               enabled: true,
-              zone: Number(body.querySelector('#mgZone').value) || 44,
+              ...Geo.setHomeZone(body.querySelector('#mgZone').value, body.querySelector('#mgHemi').value),
               anchorLat: Number(body.querySelector('#mgLat').value) || 25.3176,
               anchorLng: Number(body.querySelector('#mgLng').value) || 82.9739
             });
@@ -739,7 +741,7 @@
     const st = S();
     const isHi = st.lang === 'hi';
     const Updater = root.WL && root.WL.Updater;
-    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.8';
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.9';
     const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
     const closeLabel = isHi ? 'बंद करें' : 'Close';
     const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';

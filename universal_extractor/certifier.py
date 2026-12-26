@@ -150,6 +150,27 @@ def certify_network(canonical):
             "message": (f"{u['label']} and {u['other']} stand so close that they may be the other way round" if u["other"]
                         else f"{u['label']} may belong to the junction without a name beside it"),
         })
+    more = metrics.get("labelsMaybeSwapped")
+    if more:
+        anomalies.append({
+            "gate": "G2", "severity": "warn", "kind": "labels_crowded", "entityId": "",
+            "label": more["label"], "x": more["x"], "y": more["y"], "value": more["count"],
+            "message": f"The labels stand close together: about {more['count']} more junction name(s) may be at the next junction, e.g. {more['label']}",
+        })
+    # A very short line without a name, where nearly every other pipe has one: left over from drawing rather than a pipe
+    strays = []
+    lengths = sorted(float(l.get("geom_len_m", 0.0)) for l in links)
+    if len(links) >= 10 and labeled_pipes >= 0.9 * len(links):
+        strays = [l for l in links if l.get("label_source") == "auto" and float(l.get("geom_len_m", 0.0)) < 0.15 * lengths[len(lengths) // 2]
+                  and all(nodes[l[e]]["type"] == "junction" for e in ("u", "v"))]
+    for l in strays:
+        mid = l["pts"][len(l["pts"]) // 2]
+        a, b = nodes[l["u"]]["label"], nodes[l["v"]]["label"]
+        anomalies.append({
+            "gate": "G2", "severity": "warn", "kind": "stray_link", "entityId": l["id"],
+            "label": f"{a} – {b}", "x": mid[0], "y": mid[1], "value": round(float(l["geom_len_m"]), 2),
+            "message": f"The {float(l['geom_len_m']):.1f} m line between {a} and {b} has no name in the drawing: perhaps not a pipe",
+        })
     for u in metrics.get("zonesWithoutTank") or []:
         anomalies.append({
             "gate": "G2", "severity": "warn", "kind": "zone_without_tank", "entityId": "",
@@ -180,12 +201,17 @@ def certify_network(canonical):
         })
 
     g2_score = round(0.45 * gl_pct + 0.30 * pipe_attr_pct + 0.25 * node_lbl_pct, 2)
-    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0 and not unused and not doubtful
+    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0 and not unused and not doubtful and not strays
     g2_detail = f"Direct GL {direct_gl_nodes}/{len(nodes)} ({gl_pct:.2f}%), Node IDs {labeled_nodes} ({node_lbl_pct:.2f}%), Pipe Dia {dia_pipes}/{len(links)}, Pipe Len {tlen_pipes}/{len(links)}"
     if unused:
         g2_detail += f", {len(unused)} drawing label(s) not used"
     if doubtful:
         g2_detail += f", {len(doubtful)} place(s) where a junction name may belong to the next junction"
+
+    if more:
+        g2_detail += f", about {more['count']} more junction name(s) may be swapped"
+    if strays:
+        g2_detail += f", {len(strays)} very short line(s) without a name"
 
     # -------------------------------------------------------------------------
     # GATE 3: Length & Scale Integrity (Geom vs Printed Text + Abstract Check)

@@ -2,12 +2,14 @@
  * WaterLite v3.0 — DXF Finalize Pipeline (GL Interpolation, WaterLite Network Conversion & CSV Export)
  */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.DxfFinalize = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
+
+  const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
 
   /**
    * Apply (or re-apply instantaneously) the user's Finalize improvement selections:
@@ -476,6 +478,7 @@
         geomLength: Number(l.geomLength.toFixed(2)),
         textLength: l.textLength,
         diameter: l.diameter,
+        diaSource: l.diaSource,
         material: l.material || '',
         roughness: l.roughness || 130,
         roughnessDW: 0.1,
@@ -486,13 +489,13 @@
       };
     });
 
-    const isUtm = minX > 100000 && maxX < 900000 && minY > 500000 && maxY < 9500000;
-    const geoMeta = isUtm
+    const home = Geo.homeZone();
+    const geoMeta = Geo.looksLikeUtm(minX, maxX, minY, maxY)
       ? {
           enabled: true,
           mode: 'utm',
-          zone: 44,
-          hemi: 'N',
+          zone: home.zone,
+          hemi: home.hemi,
           canvasOriginX: 120,
           canvasOriginY: 120,
           worldOriginX: minX,
@@ -500,7 +503,8 @@
           metersPerCanvasPx: 1 / scale,
           shiftEasting: 0,
           shiftNorthing: 0,
-          rotationDeg: 0
+          rotationDeg: 0,
+          locked: true // surveyed: drawings and maps are written at these coordinates
         }
       : null;
 
@@ -510,6 +514,7 @@
       network: {
         name: opts.name || 'Imported DXF Network',
         geo: geoMeta,
+        georef: geoMeta,
         settings: {
           formula: 'HW',
           gridMeters: Math.max(5, Math.round(40 / scale)),

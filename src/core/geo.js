@@ -188,6 +188,35 @@
   }
 
   /**
+   * The UTM zone of the user's area. Drawings and .inp files with UTM coordinates do not say in which zone they lie, so the
+   * zone the user chose last is taken for the next one; 44 N until then.
+   */
+  const ZONE_KEY = 'wl3_utm_zone_v1';
+  let home = null;
+  function cleanZone(zone, hemi) {
+    const z = Math.round(Number(zone));
+    return { zone: z >= 1 && z <= 60 ? z : 44, hemi: String(hemi || 'N').toUpperCase() === 'S' ? 'S' : 'N' };
+  }
+  function homeZone() {
+    if (!home) {
+      let kept = null;
+      try { kept = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(ZONE_KEY) || 'null') : null; } catch (_) { /* no storage */ }
+      home = cleanZone(kept && kept.zone, kept && kept.hemi);
+    }
+    return Object.assign({}, home);
+  }
+  function setHomeZone(zone, hemi) {
+    home = cleanZone(zone, hemi);
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(ZONE_KEY, JSON.stringify(home)); } catch (_) { /* no storage */ }
+    return Object.assign({}, home);
+  }
+
+  /** Do these ranges look like UTM metres (easting 100-900 km, northing 500-9500 km)? */
+  function looksLikeUtm(minX, maxX, minY, maxY) {
+    return minX > 100000 && maxX < 900000 && minY > 500000 && maxY < 9500000;
+  }
+
+  /**
    * Build default georeference transform for a network (auto-detecting UTM DXF coords if present!)
    */
   function createDefaultGeo(network) {
@@ -214,8 +243,8 @@
       return {
         enabled: true,
         mode: 'utm',
-        zone: 44, // Default UTM 44N (UP / Varanasi / Central India); user can switch 1-60 N/S anytime
-        hemi: 'N',
+        zone: homeZone().zone,
+        hemi: homeZone().hemi,
         canvasOriginX: nA.x,
         canvasOriginY: nA.y,
         worldOriginX: nA.worldX,
@@ -422,6 +451,7 @@
     utmToLatLng,
     latLngToUtm,
     createDefaultGeo,
+    homeZone, setHomeZone, looksLikeUtm,
     buildTwoPointGeo,
     canvasToGeo,
     mercatorToCanvas,

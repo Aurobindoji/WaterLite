@@ -462,6 +462,10 @@
     ['doubtful_label', 'शक वाले जंक्शन नंबर', 'Junction numbers to check',
       (a) => a.other ? `${a.label} और ${a.other} आपस में बदले हो सकते हैं` : `${a.label} पास वाले बिना नंबर के जंक्शन का हो सकता है`,
       (a) => a.other ? `${a.label} and ${a.other} may be the other way round` : `${a.label} may belong to the junction without a number beside it`],
+    ['labels_crowded', 'पास-पास लिखे जंक्शन नंबर', 'Junction numbers written close together',
+      (a) => `लगभग ${a.value} और नंबर पास वाले जंक्शन के हो सकते हैं, जैसे ${a.label}`, (a) => `about ${a.value} more number(s) may belong to the next junction, e.g. ${a.label}`],
+    ['stray_link', 'बिना नाम की बहुत छोटी लाइनें', 'Very short lines without a name',
+      (a) => `${a.label}: ${m1(a.value)} m, शायद पाइप नहीं; ज़रूरत न हो तो मिटा दें`, (a) => `${a.label}: ${m1(a.value)} m, perhaps not a pipe; delete it if so`],
     ['no_source', 'बिना टंकी वाले हिस्से', 'Parts without a tank', (a) => `${a.label} वाला हिस्सा`, (a) => `The part with ${a.label}`],
     ['gl_neighbour', 'आसपास से अलग GL', 'Ground levels unlike their neighbours',
       (a) => `${a.label}: GL ${a.value} m, आसपास लगभग ${a.expected} m`, (a) => `${a.label}: GL ${a.value} m, about ${a.expected} m around it`],
@@ -557,7 +561,7 @@
     if (cert) {
       (cert.anomalies || []).forEach((a) => {
         a.x = r(a.x, 3); a.y = r(a.y, 3);
-        if (a.kind === 'unused_line' || a.kind === 'auto_join') a.value = r(a.value, 2);
+        if (['unused_line', 'auto_join', 'stray_link'].includes(a.kind)) a.value = r(a.value, 2);
       });
       const g3 = (cert.gates || []).find((g) => g.id === 'G3');
       if (g3 && cert.scaleKnown === false) Object.assign(g3, { passed: true, score: 100, detail: 'Scale set from two points by the user' });
