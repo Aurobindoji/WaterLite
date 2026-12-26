@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.9') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.9 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.9 README verified`);
+  assert(readmeTxt33.includes('3.9.10') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.10 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.10 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.9', 'Updater CURRENT_VERSION matches v3.9.9');
-  assert.strictEqual(Updater42.compareVersions('v3.9.9', '3.9.0'), 1, 'v3.9.9 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.10', 'Updater CURRENT_VERSION matches v3.9.10');
+  assert.strictEqual(Updater42.compareVersions('v3.9.10', '3.9.0'), 1, 'v3.9.10 > 3.9.0');
+  assert.deepStrictEqual([Updater42.compareVersions('v3.9.10', '3.9.9'), Updater42.compareVersions('3.9.9', '3.9.10')], [1, -1], 'ten comes after nine');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
   assert.strictEqual(Updater42.compareVersions('v3.2.1', '3.2.1'), 0, 'v3.2.1 == 3.2.1');
@@ -3515,12 +3516,13 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(ms < 5000, `${nodes.length} nodes took ${ms} ms`);
     // Every label is there, and none was given up because of the crowd
     const rows = dxf.split('\nTEXT\n8\nWL_LABELS\n').length - 1;
-    assert.strictEqual(rows, nodes.length * 2 + links.length * 2);
+    assert.strictEqual(rows, nodes.length * 2 + links.length * 2 + 1); // and one line that tells the scale
     // Where there is room no label lies on another one
     const wide = DxfWriter.exportPlanDXF({ nodes: nodes.map((n) => ({ ...n, x: n.x * 6, y: n.y * 6 })), links }, null, { isSewer: false });
     const at = wide.split('\nTEXT\n8\nWL_LABELS\n').slice(1).map((e) => {
       const l = e.split('\n'), code = (c) => l.findIndex((x, i) => i % 2 === 0 && x === String(c)), g = (c) => (code(c) < 0 ? 0 : Number(l[code(c) + 1]));
-      return { x: g(11), y: g(21), h: g(40), w: 0.8 * g(40) * l[code(1) + 1].length, rot: g(50) }; // a level text carries no angle
+      const h = g(40), w = 0.8 * h * l[code(1) + 1].length; // a level text carries no angle; the line about the scale starts at its corner
+      return code(11) < 0 ? { x: g(10) + w / 2, y: g(20) + h / 2, h, w, rot: g(50) } : { x: g(11), y: g(21), h, w, rot: g(50) };
     }).filter((b) => Math.abs(b.rot) < 0.01);
     at.sort((a, b) => a.x - b.x);
     let over = 0;
@@ -3921,7 +3923,38 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 86: Pipe tables from CSV, Excel and .inp compared with the network, chosen values taken over');
   }
 
-  console.log('\nAll 86 WaterLite v3.9.9 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 87: the plan DXF is drawn in metres, so that a pipe measured in CAD is as long as it is written
+  {
+    const Fin = require('../src/io/dxf_finalize.js');
+    const parts = (dxf, kind) => dxf.split('\n0\n').filter((e) => e.startsWith(`${kind}\n`)).map((e) => { const l = e.split('\n'), g = {}; for (let i = 1; i < l.length; i += 2) if (g[l[i]] === undefined) g[l[i]] = l[i + 1]; return g; });
+    const pipesOf = (dxf) => parts(dxf, 'LINE').filter((g) => /^[WS]_/.test(g['8'])).map((g) => Math.hypot(g['11'] - g['10'], g['21'] - g['20']));
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+    // 40 streets of 25 m, as read from a drawing whose corner lies at (3000, 4000): on the canvas a metre is far from one unit
+    const J = (i) => ({ id: `N${i}`, type: 'junction', label: `J-${i}`, x: 3000 + (i % 8) * 25, y: 4000 + Math.floor(i / 8) * 25, gl: 80, component: 1, degree: 2 });
+    const nodes = Array.from({ length: 48 }, (_, i) => J(i)), links = nodes.filter((n, i) => i % 8).map((n, i) => { const k = Number(n.id.slice(1)); return { id: `P${i}`, label: `P-${i}`, from: `N${k - 1}`, to: n.id, pts: [J(k - 1), J(k)].map(({ x, y }) => ({ x, y })), length: 25, geomLength: 25, diameter: 110, component: 1 }; });
+    const net = Fin.toWaterLiteNetwork({ nodes, links, components: [{ index: 1, nodeCount: 48 }], finalizeChoices: {} }, { autoAssignSource: false }).network;
+    assert(Math.hypot(net.nodes[0].x - net.nodes[1].x, net.nodes[0].y - net.nodes[1].y) > 60, 'the canvas is not in metres here, or the test says nothing');
+    const dxf = DxfWriter.exportPlanDXF(net, null, {}), lens = pipesOf(dxf), rings = parts(dxf, 'CIRCLE');
+    assert(lens.length === 42 && lens.every((d) => near(d, 25, 0.03)), `measured ${Math.min(...lens)}..${Math.max(...lens)}`);
+    assert(rings.some((g) => near(g['10'], 3000, 0.02) && near(g['20'], 4000, 0.02)) && rings.some((g) => near(g['10'], 3175, 0.02) && near(g['20'], 4125, 0.02)), 'at the coordinates of the drawing it came from');
+    assert(/\$INSUNITS\n70\n6\n/.test(dxf) && dxf.includes('DRAWN TO THE WRITTEN LENGTHS: 1 UNIT = 1 M'));
+    // The picture is the same as in canvas units: letters, marks and dashes grow along with the pipes
+    const bare = Object.assign({}, net, { nodes: net.nodes.map((n) => Object.assign({}, n, { worldX: undefined, worldY: undefined })), links: net.links.map((l, i) => Object.assign({}, l, { length: 25 * (1 + i) })) });
+    const sketch = DxfWriter.exportPlanDXF(bare, null, {}), scale = 25 / pipesOf(sketch)[0], size = (d) => Number(parts(d, 'TEXT')[0]['40']);
+    assert(near(size(dxf) / size(sketch), scale, 0.01) && near(rings[0]['40'] / parts(sketch, 'CIRCLE')[0]['40'], scale, 0.01));
+    assert(sketch.includes('NOT TO SCALE: USE THE WRITTEN LENGTHS') && !sketch.includes('$INSUNITS'), 'lengths typed into a sketch are not those drawn');
+    // No drawing behind it, but every pipe as long as it is drawn: the pipes give the scale. A few nodes moved by hand change nothing.
+    const drawn = DxfWriter.exportPlanDXF(Object.assign({}, bare, { links: net.links }), null, {});
+    assert(pipesOf(drawn).every((d) => near(d, 25, 0.03)) && drawn.includes('1 UNIT = 1 M'));
+    const pushed = Object.assign({}, net, { nodes: net.nodes.map((n, i) => (i < 5 ? Object.assign({}, n, { x: n.x + 400 }) : n)) });
+    assert(near(Geo.drawingFrame(pushed.nodes).k, Geo.drawingFrame(net.nodes).k, 1e-3) && Geo.drawingFrame(bare.nodes) === null);
+    // A drawing that is itself no true picture of the lengths printed in it
+    const strip = DxfWriter.exportPlanDXF(Object.assign({}, net, { links: net.links.map((l) => Object.assign({}, l, { length: 40 })) }), null, {});
+    assert(strip.includes('NOT TO SCALE') && near(pipesOf(strip)[0], 25, 0.03));
+    console.log('  [PASS] Test 87: Plan DXF in metres at the coordinates of the drawing, sketches marked as not to scale');
+  }
+
+  console.log('\nAll 87 WaterLite v3.9.10 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

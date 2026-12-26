@@ -60,6 +60,24 @@ class _Vertices:
         return len(self.xy) - 1
 
 
+def _pass_by(p0, p1, d0, d1, i0, i1, h0, h1, style, tol):
+    """
+    A bend of a pipe drawn in pieces can lie inside the circle of a junction it only passes. Where other lines run to the very
+    centre of that circle, two pieces that meet each other beside the centre do not end there: h0 and h1 are corrected.
+    """
+    n = len(p0)
+    at, d, node, hit = np.vstack((p0, p1)), np.concatenate((d0, d1)), np.concatenate((i0, i1)), np.concatenate((h0, h1))
+    to_centre = set(node[d <= TOUCH].tolist())
+    beside = [e for e in np.nonzero(hit & (d > tol))[0] if int(node[e]) in to_centre]
+    if not beside:
+        return
+    for e, near in zip(beside, cKDTree(at).query_ball_point(at[beside], TOUCH)):
+        if len(near) == 2:
+            other = near[0] if near[1] == e else near[1]
+            if other % n != e % n and style[other % n] == style[e % n]:
+                (h1 if e >= n else h0)[e % n] = False
+
+
 def _whole_in_pieces(lines, p0, p1, h0, h1, i0, i1, at_source):
     """
     Pipes drawn as several lines with bends between them: chains of the given lines, touching end to end where no other of
@@ -177,10 +195,11 @@ def build_pipes(polylines, nodes, symbols, sources, domain, tol=0.5, letters=0.0
     # A line may stop at the edge of the junction's circle instead of its centre
     reach = np.array([max(tol, 1.1 * min(n.get("r") or 0.0, 5.0)) for n in nodes])
     h0, h1 = d0 <= reach[i0], d1 <= reach[i1]
+    style = [(pl["lyr"], pl.get("color")) for pl in polylines]
+    _pass_by(p0, p1, d0, d1, i0, i1, h0, h1, style, tol)
     full = h0 & h1 & (i0 != i1)
 
     # Pipe styles: those that join two junction marks about as often as the commonest one does
-    style = [(pl["lyr"], pl.get("color")) for pl in polylines]
     count = Counter(s for s, f in zip(style, full) if f)
     need = max(1.0, 0.05 * max(count.values(), default=0))
     # ... and any line from a junction to a tank or outfall mark, whatever its style

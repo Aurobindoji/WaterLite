@@ -1,7 +1,7 @@
 {
   "name": "waterlite",
-  "version": "3.9.9",
-  "description": "WaterLite v3.9.9 — 100% Free & 100% Offline Standalone Windows Hydraulic Engineering Studio (Tauri v2 + Security-Hardened Universal v4.6 Vector/Scanned PDF Engine + Local Qwen3-VL / Qwen2.5-VL Vision AI)",
+  "version": "3.9.10",
+  "description": "WaterLite v3.9.10 — 100% Free & 100% Offline Standalone Windows Hydraulic Engineering Studio (Tauri v2 + Security-Hardened Universal v4.6 Vector/Scanned PDF Engine + Local Qwen3-VL / Qwen2.5-VL Vision AI)",
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {

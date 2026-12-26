@@ -996,6 +996,19 @@ def test_case_l_import_checks(tmp_dir):
     assert len(main) == 3 and sum("J-50" in m for m in main) == 1 and len(net["links"]) == 10, f"Case L sizes: {main} {len(net['links'])}"
     assert not any(l["layer"] == "ROAD" for l in net["links"]), "Case L: a road became a pipe"
 
+    # A pipe that bends inside the circle of a junction it only passes is one pipe, not two that end there
+    def passing(msp):
+        for at in ((430, 40), (520, 40), (475, 41), (475, 90)):
+            msp.add_circle(at, 1.0, dxfattribs={"layer": "NODES"})
+        for name, x, y in (("J-60", 430, 44), ("J-61", 520, 44), ("J-62", 478, 45), ("J-63", 475, 94)):
+            msp.add_text(name, height=2, dxfattribs={"insert": (x + 1, y)})
+        for a, b in (((430, 40), (475, 40.2)), ((475, 40.2), (520, 40)), ((475, 41), (475, 90))):
+            msp.add_line(a, b, dxfattribs={"layer": "PIPE"})
+
+    net = _street_dxf(path + ".dxf", extra=passing)
+    got = {p for p in names(net) if any(str(n) in ("J-60", "J-61", "J-62", "J-63") for n in p)}
+    assert got == {frozenset(("J-60", "J-61")), frozenset(("J-62", "J-63"))}, f"Case L passing: {got}"
+
     # No printed length: the scale is unknown in a DXF as in a PDF, and the grade waits for it
     for net in (_street_dxf(path + ".dxf", lengths=False), _grid_pdf(path + ".pdf", lengths=False)):
         cert = net["certification"]

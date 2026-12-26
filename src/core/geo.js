@@ -211,6 +211,27 @@
     return Object.assign({}, home);
   }
 
+  /**
+   * Where the canvas lies in the drawing a network was read from: { k, x0, y0 } with drawing = (x0 + k x, y0 - k y), k in
+   * metres per canvas unit; null when the nodes do not know their place there. The usual node decides, so that some nodes
+   * moved by hand afterwards change nothing.
+   */
+  function drawingFrame(nodes) {
+    const known = (nodes || []).filter((n) => Number.isFinite(n.worldX) && Number.isFinite(n.worldY) && Number.isFinite(n.x) && Number.isFinite(n.y));
+    if (known.length < 2) return null;
+    const mid = (list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)];
+    const inRow = known.slice().sort((a, b) => a.x + a.y - b.x - b.y), half = Math.floor(inRow.length / 2), ratios = [];
+    for (let i = 0; i + half < inRow.length; i++) {
+      const a = inRow[i], b = inRow[i + half], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 1e-6) ratios.push(Math.hypot(a.worldX - b.worldX, a.worldY - b.worldY) / d);
+    }
+    const k = ratios.length ? mid(ratios) : 0;
+    if (!(k > 0)) return null;
+    const x0 = mid(known.map((n) => n.worldX - k * n.x)), y0 = mid(known.map((n) => n.worldY + k * n.y));
+    const near = known.filter((n) => Math.hypot(x0 + k * n.x - n.worldX, y0 - k * n.y - n.worldY) <= Math.max(1, 2 * k)).length;
+    return near >= known.length / 2 ? { k, x0, y0 } : null;
+  }
+
   /** Do these ranges look like UTM metres (easting 100-900 km, northing 500-9500 km)? */
   function looksLikeUtm(minX, maxX, minY, maxY) {
     return minX > 100000 && maxX < 900000 && minY > 500000 && maxY < 9500000;
@@ -451,7 +472,7 @@
     utmToLatLng,
     latLngToUtm,
     createDefaultGeo,
-    homeZone, setHomeZone, looksLikeUtm,
+    homeZone, setHomeZone, looksLikeUtm, drawingFrame,
     buildTwoPointGeo,
     canvasToGeo,
     mercatorToCanvas,

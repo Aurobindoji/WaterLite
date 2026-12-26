@@ -24,14 +24,14 @@
       .trim();
   }
 
-  function dxfHeader(layers, insUnits) {
+  function dxfHeader(layers, insUnits, dash = 1) {
     const out = ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009'];
     if (insUnits != null) out.push('9', '$INSUNITS', '70', String(insUnits));
     out.push('0', 'ENDSEC');
     out.push('0', 'SECTION', '2', 'TABLES');
     out.push('0', 'TABLE', '2', 'LTYPE', '70', '2');
     out.push('0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0.0');
-    out.push('0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed __ __ __', '72', '65', '73', '2', '40', '12.0', '49', '8.0', '49', '-4.0');
+    out.push('0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed __ __ __', '72', '65', '73', '2', '40', (12 * dash).toFixed(1), '49', (8 * dash).toFixed(1), '49', (-4 * dash).toFixed(1));
     out.push('0', 'ENDTAB');
     out.push('0', 'TABLE', '2', 'LAYER', '70', String(layers.length));
     layers.forEach(([name, aci, ltype]) => {
@@ -197,6 +197,27 @@
   }
 
   /**
+   * How the canvas becomes the plan: { k, x0, y0, toScale: does a measured length agree with the written one? }. A network read
+   * from a drawing goes back to the coordinates of that drawing. Otherwise the pipes tell: when their lengths and what is drawn
+   * agree, that is the scale; a sketch whose lengths were typed in has none.
+   */
+  function planFrame(network) {
+    const frame = Geo && Geo.drawingFrame ? Geo.drawingFrame(network.nodes) : null;
+    const at = new Map((network.nodes || []).map((n) => [n.id, n])), ratios = [];
+    (network.links || []).forEach((l) => {
+      const a = at.get(l.from), b = at.get(l.to), pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
+      if (l.type !== 'pipe' || !a || !b) return;
+      const d = pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0);
+      if (d > 0 && l.length > 0) ratios.push(l.length / d);
+    });
+    ratios.sort((a, b) => a - b);
+    const part = (f) => ratios[Math.floor((ratios.length - 1) * f)];
+    if (frame) return Object.assign(frame, { toScale: !ratios.length || Math.abs(part(0.5) / frame.k - 1) <= 0.1 });
+    const agree = ratios.length > 0 && part(0.8) <= 1.1 * part(0.2), k = agree ? part(0.5) : 1;
+    return { k: Math.abs(k - 1) < 0.02 ? 1 : k, x0: 0, y0: 0, toScale: agree };
+  }
+
+  /**
    * Production Plan / Zoning / Design DXF (Water or Sewer) with:
    * - Size-colored pipe layers
    * - OZ/DMA polygons & Barriers
@@ -240,8 +261,18 @@
       return { x, y: -y };
     };
 
+    // The plan is laid out in canvas units, on which the sizes of letters and marks rest, and written in metres
+    const frame = useUtm ? { k: 1, x0: 0, y0: 0, toScale: true } : planFrame(network), k = frame.k;
+    const X = (x) => frame.x0 + k * x, Y = (y) => frame.y0 + k * y;
     const layerRows = Array.from(layerMap.entries()).map(([name, val]) => [name, val[0], val[1]]);
-    const out = dxfHeader(layerRows, useUtm ? 6 : null);
+    const out = dxfHeader(layerRows, frame.toScale ? 6 : null, k);
+    const write = {
+      line: (layer, x1, y1, x2, y2, aci) => dxfLine(out, layer, X(x1), Y(y1), X(x2), Y(y2), aci),
+      circle: (layer, x, y, r, aci) => dxfCircle(out, layer, X(x), Y(y), k * r, aci),
+      poly: (layer, pts, aci, ltype) => dxfClosedPoly(out, layer, pts.map((p) => ({ x: X(p.x), y: Y(p.y) })), aci, ltype),
+      text: (layer, x, y, h, txt, rot, aci) => dxfText(out, layer, X(x), Y(y), k * h, txt, rot, aci),
+      label: (layer, x, y, h, txt, rot, aci) => dxfLabel(out, layer, X(x), Y(y), k * h, txt, rot, aci)
+    };
     // Labels are placed after everything is drawn: job = { rank, layer, aci, h, rows, at(h) -> places, own, from: start of a leader }
     const TEXT = 10, RING = 4, PIPE = 1; // what a label must not lie on, by weight
     const jobs = [];
@@ -310,16 +341,16 @@
     drawn.forEach(({ l, a, b, pts, rows, len }) => {
       const sl = l.type === 'pipe' ? sizeLayer(l.diameter, l.material, isSewer) : { name: 'WL_VALVES', aci: 6 };
       for (let i = 0; i < pts.length - 1; i++) {
-        dxfLine(out, sl.name, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, sl.aci);
+        write.line(sl.name, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, sl.aci);
         placer.addLine(pts[i], pts[i + 1], PIPE, l.id);
       }
       const dir = isSewer && l.type === 'pipe' ? sewerFlowDir(l, a, b, results) : 0;
       if (dir) { // arrow head in the middle of the sewer
-        const { x, y, ux, uy } = middleOf(pts, len), k = Math.min(textH, len * 0.3) * 0.7 * dir;
-        const tip = [x + ux * k, y + uy * k], back = [x - ux * k, y - uy * k], e = Math.abs(k) * 0.55;
+        const { x, y, ux, uy } = middleOf(pts, len), half = Math.min(textH, len * 0.3) * 0.7 * dir;
+        const tip = [x + ux * half, y + uy * half], back = [x - ux * half, y - uy * half], e = Math.abs(half) * 0.55;
         const c1 = [back[0] - uy * e, back[1] + ux * e], c2 = [back[0] + uy * e, back[1] - ux * e];
         out.push('0', 'SOLID', '8', 'WL_FLOW', '62', '5');
-        [tip, c1, c2, c2].forEach((q, n) => out.push(`1${n}`, q[0].toFixed(3), `2${n}`, q[1].toFixed(3), `3${n}`, '0.0'));
+        [tip, c1, c2, c2].forEach((q, n) => out.push(`1${n}`, X(q[0]).toFixed(3), `2${n}`, Y(q[1]).toFixed(3), `3${n}`, '0.0'));
       }
       jobs.push({ rank: 2, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: alongLine(pts, rows), own: l.id, from: middleOf(pts, len) });
     });
@@ -333,7 +364,7 @@
       if (ny < minOutY) minOutY = ny;
       const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
       if (n.type === 'junction') {
-        dxfCircle(out, 'WL_NODES', nx, ny, ringR, 3);
+        write.circle('WL_NODES', nx, ny, ringR, 3);
         placer.add({ x: nx, y: ny, w: 2 * ringR, h: 2 * ringR, rot: 0 }, RING, `ring ${n.id}`);
         const info = isSewer
           ? [n.label, `GL:${fmt(n.elevation, 2)}`, `IL:${fmt(n.il ?? (n.elevation - 1.2), 2)}`]
@@ -341,8 +372,8 @@
         const rows = info.map(asciiOnly);
         jobs.push({ rank: 3, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: besidePoint(nx, ny, ringR, rows), from: pOut, ring: ringR });
       } else {
-        dxfCircle(out, 'WL_SOURCES', nx, ny, 5.5, 5);
-        dxfCircle(out, 'WL_SOURCES', nx, ny, 3.2, 5);
+        write.circle('WL_SOURCES', nx, ny, 5.5, 5);
+        write.circle('WL_SOURCES', nx, ny, 3.2, 5);
         placer.add({ x: nx, y: ny, w: 11, h: 11, rot: 0 }, RING, `ring ${n.id}`);
         const rows = [asciiOnly(`${n.label} (${n.ohtCapKl ? n.ohtCapKl + ' KL' : n.type.toUpperCase()})`)];
         jobs.push({ rank: 0, layer: 'WL_SOURCES', aci: 5, h: 3.2, rows, at: besidePoint(nx, ny, 5.5, rows), from: pOut, ring: 5.5 });
@@ -354,7 +385,7 @@
       const pts = rm.points || [];
       for (let i = 0; i < pts.length - 1; i++) {
         const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
-        dxfLine(out, 'WL_RISING_MAIN', p1.x, p1.y, p2.x, p2.y, 6);
+        write.line('WL_RISING_MAIN', p1.x, p1.y, p2.x, p2.y, 6);
       }
       if (pts.length >= 2) {
         const line = pts.map((q) => toXY(q.x, q.y)), rows = [asciiOnly(`RM D${rm.diameterMm || 200} ${rm.material || 'DI'} (${rm.lengthM || 0}m)`)], own = `rising ${rm.id || jobs.length}`;
@@ -364,8 +395,8 @@
     });
     (network.tubewells || []).forEach((tw) => {
       const tp = toXY(tw.x, tw.y);
-      dxfCircle(out, 'WL_TUBEWELLS', tp.x, tp.y, 3.8, 6);
-      dxfCircle(out, 'WL_TUBEWELLS', tp.x, tp.y, 1.8, 6);
+      write.circle('WL_TUBEWELLS', tp.x, tp.y, 3.8, 6);
+      write.circle('WL_TUBEWELLS', tp.x, tp.y, 1.8, 6);
       placer.add({ x: tp.x, y: tp.y, w: 7.6, h: 7.6, rot: 0 }, RING, `ring ${tw.id || tw.label}`);
       const rows = [asciiOnly(`${tw.label} (${tw.dischargeLpm || 1500} LPM)`)];
       jobs.push({ rank: 0, layer: 'WL_TUBEWELLS', aci: 6, h: 2.5, rows, at: besidePoint(tp.x, tp.y, 3.8, rows), from: tp, ring: 3.8 });
@@ -390,7 +421,7 @@
       const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
       rings.forEach((ring) => {
         const mapped = ring.map((p) => toXY(p.x, p.y));
-        dxfClosedPoly(out, 'WL_OZ_BOUNDARY', mapped, aci, 'CONTINUOUS');
+        write.poly('WL_OZ_BOUNDARY', mapped, aci, 'CONTINUOUS');
       });
       if (z.labelPt) {
         const lp = toXY(z.labelPt.x, z.labelPt.y);
@@ -405,7 +436,7 @@
           const dRings = (Array.isArray(dma.rings) && dma.rings.length) ? dma.rings : (Array.isArray(dma.hull) && dma.hull.length >= 3 ? [dma.hull] : []);
           dRings.forEach((ring) => {
             const mapped = ring.map((p) => toXY(p.x, p.y));
-            dxfClosedPoly(out, 'WL_DMA_BOUNDARY', mapped, aci, 'DASHED');
+            write.poly('WL_DMA_BOUNDARY', mapped, aci, 'DASHED');
           });
           if (dma.labelPt) {
             const dp = toXY(dma.labelPt.x, dma.labelPt.y);
@@ -419,23 +450,23 @@
       const vp = toXY(v.x, v.y);
       const r = 3.2;
       const vAci = v.kind === 'OZ' ? 1 : 30;
-      dxfCircle(out, 'WL_ZONE_VALVES', vp.x, vp.y, r, vAci);
-      dxfLine(out, 'WL_ZONE_VALVES', vp.x - r * 0.7, vp.y - r * 0.7, vp.x + r * 0.7, vp.y + r * 0.7, vAci);
-      dxfLine(out, 'WL_ZONE_VALVES', vp.x - r * 0.7, vp.y + r * 0.7, vp.x + r * 0.7, vp.y - r * 0.7, vAci);
+      write.circle('WL_ZONE_VALVES', vp.x, vp.y, r, vAci);
+      write.line('WL_ZONE_VALVES', vp.x - r * 0.7, vp.y - r * 0.7, vp.x + r * 0.7, vp.y + r * 0.7, vAci);
+      write.line('WL_ZONE_VALVES', vp.x - r * 0.7, vp.y + r * 0.7, vp.x + r * 0.7, vp.y - r * 0.7, vAci);
     });
 
     // 4. Manual Zone Loops & Barriers
     (network.zonePolys || []).forEach((zp) => {
       const pts = zp.points || [];
       if (pts.length >= 3) {
-        dxfClosedPoly(out, 'WL_ZONES', pts.map((p) => toXY(p.x, p.y)), 4, 'CONTINUOUS');
+        write.poly('WL_ZONES', pts.map((p) => toXY(p.x, p.y)), 4, 'CONTINUOUS');
       }
     });
     (network.barriers || []).forEach((br) => {
       const pts = br.points || [];
       for (let i = 0; i < pts.length - 1; i++) {
         const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
-        dxfLine(out, 'WL_BARRIERS', p1.x, p1.y, p2.x, p2.y, 1);
+        write.line('WL_BARRIERS', p1.x, p1.y, p2.x, p2.y, 1);
       }
     });
 
@@ -459,19 +490,22 @@
       const pl = placer.best(places.sort((a, b) => a.extra - b.extra), boxesOf, j.own);
       if (!pl) return;
       j.rows.forEach((row, i) => {
-        dxfLabel(out, j.layer, pl.boxes[i].x, pl.boxes[i].y, pl.textH, row, pl.rot, j.aci);
+        write.label(j.layer, pl.boxes[i].x, pl.boxes[i].y, pl.textH, row, pl.rot, j.aci);
         placer.add(pl.boxes[i], TEXT, `text ${textNo++}`);
+        const b = pl.boxes[i];
+        minOutY = Math.min(minOutY, b.y - (Math.abs(Math.sin(pl.rot)) * b.w + Math.abs(Math.cos(pl.rot)) * b.h) / 2);
       });
       if (pl.leader && j.from) {
         // from the edge of the ring to the middle of the side of the label that faces it
         const side = Math.sign((j.from.x - pl.x) * pl.nx + (j.from.y - pl.y) * pl.ny) || 1;
         const q = { x: pl.x + pl.nx * side * pl.h / 2, y: pl.y + pl.ny * side * pl.h / 2 }, L = Math.hypot(q.x - j.from.x, q.y - j.from.y), f = Math.min(1, (j.ring || 0) / (L || 1));
-        dxfLine(out, 'WL_LEADERS', j.from.x + (q.x - j.from.x) * f, j.from.y + (q.y - j.from.y) * f, q.x, q.y, 8);
+        write.line('WL_LEADERS', j.from.x + (q.x - j.from.x) * f, j.from.y + (q.y - j.from.y) * f, q.x, q.y, 8);
       }
     });
 
-    if (useUtm && Number.isFinite(minOutX)) {
-      dxfText(out, 'WL_LABELS', minOutX, minOutY - 12, 3.2, `CRS: WGS84 / UTM ZONE ${utmZone}${utmHemi} (METERS - GEOREFERENCED BY WATERLITE)`, 0, 4);
+    if (Number.isFinite(minOutX) && drawn.length) { // below every label
+      write.text('WL_LABELS', minOutX, minOutY - 12, 3.2, useUtm ? `CRS: WGS84 / UTM ZONE ${utmZone}${utmHemi} (METERS - GEOREFERENCED BY WATERLITE)`
+        : frame.toScale ? 'DRAWN TO THE WRITTEN LENGTHS: 1 UNIT = 1 M' : 'NOT TO SCALE: USE THE WRITTEN LENGTHS', 0, 4);
     }
 
     return dxfEnd(out);

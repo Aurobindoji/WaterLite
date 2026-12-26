@@ -44,17 +44,6 @@
     return seen;
   }
 
-  /** Metres per canvas unit of a network whose nodes know their place in the drawing: { k, x0, y0 } or null. */
-  function drawingFrame(nodes) {
-    const known = nodes.filter((n) => Number.isFinite(n.worldX) && Number.isFinite(n.worldY));
-    if (known.length < 2) return null;
-    const a = known[0];
-    let b = a, far = 0;
-    known.forEach((n) => { const d = Math.hypot(n.x - a.x, n.y - a.y); if (d > far) { far = d; b = n; } });
-    if (!(far > 0)) return null;
-    const k = Math.hypot(b.worldX - a.worldX, b.worldY - a.worldY) / far;
-    return k > 0 ? { k, x0: a.worldX - a.x * k, y0: a.worldY + a.y * k } : null;
-  }
 
   /** Scale and shift that lay the pairs [{ a, b }] on each other (b -> a); the usual pair decides, single odd ones do not. */
   function fitPlacement(pairs) {
@@ -85,7 +74,7 @@
 
     const singles = singleLabels(own), pairs = [];
     singleLabels(fresh).forEach((n, k) => { if (singles.has(k)) pairs.push({ a: singles.get(k), b: n }); });
-    const places = [], fa = drawingFrame(own), fb = drawingFrame(fresh);
+    const Geo = need('Geo', '../core/geo.js'), places = [], fa = Geo.drawingFrame(own), fb = Geo.drawingFrame(fresh);
     if (fa && fb) places.push({ s: fb.k / fa.k, dx: (fb.x0 - fa.x0) / fa.k, dy: (fa.y0 - fb.y0) / fa.k });
     const byName = fitPlacement(pairs);
     if (byName) places.push(byName);
