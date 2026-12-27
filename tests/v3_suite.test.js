@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.11') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.11 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.11 README verified`);
+  assert(readmeTxt33.includes('3.9.12') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.12 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.12 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.11', 'Updater CURRENT_VERSION matches v3.9.11');
-  assert.strictEqual(Updater42.compareVersions('v3.9.11', '3.9.0'), 1, 'v3.9.11 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.12', 'Updater CURRENT_VERSION matches v3.9.12');
+  assert.strictEqual(Updater42.compareVersions('v3.9.12', '3.9.0'), 1, 'v3.9.12 > 3.9.0');
   assert.deepStrictEqual([Updater42.compareVersions('v3.9.10', '3.9.9'), Updater42.compareVersions('3.9.9', '3.9.10')], [1, -1], 'ten comes after nine');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
@@ -4084,7 +4084,20 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log(`  [PASS] Test 91: Tank drawn towards the user's tube well (x ${left.suggestedOhts[0].x} and ${right.suggestedOhts[0].x}), zoning in the background worker`);
   }
 
-  console.log('\nAll 91 WaterLite v3.9.11 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 92: the installer carries only what is used, and the app does not keep the installers of its updates
+  {
+    const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8'), build = read('scripts', 'build-sidecar.ps1'), rust = read('src-tauri', 'src', 'lib.rs'), flow = read('.github', 'workflows', 'build-release.yml');
+    ['cv2\\opencv_videoio_ffmpeg*.dll', 'pymupdf\\layout', 'pymupdf\\mupdf-devel'].forEach((p) => assert(/\$Unused = @\(([^)]*)\)/.exec(build)[1].includes(p), `left out: ${p}`));
+    ['pymupdf\\_mupdf.pyd', 'pymupdf\\mupdfcpp64.dll', 'cv2\\cv2.pyd', 'rapidocr_onnxruntime\\models\\*.onnx'].forEach((p) => assert(build.includes(`"${p}"`), `must be in the pack: ${p}`));
+    assert(/check-sidecar\.py/.test(build) && /build-sidecar\.ps1/.test(flow) && fs.existsSync(path.join(__dirname, '..', 'scripts', 'check-sidecar.py')), 'the packed reader is compared with its source in every build');
+    // Nothing of the reader may ask for a part that is left out
+    const reader = fs.readdirSync(path.join(__dirname, '..', 'universal_extractor')).filter((f) => f.endsWith('.py')).map((f) => read('universal_extractor', f)).join('\n');
+    assert(!/VideoCapture|VideoWriter|pymupdf\.layout|get_layout|find_tables|pymupdf4llm/.test(reader), 'a part that is left out of the pack is used');
+    assert(/remove_used_installers\(&updates_root\(\), env!\("CARGO_PKG_VERSION"\)/.test(rust), 'the app clears away used installers when it starts');
+    console.log('  [PASS] Test 92: No unused library parts in the installer, used installers removed at start');
+  }
+
+  console.log('\nAll 92 WaterLite v3.9.12 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

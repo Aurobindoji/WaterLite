@@ -740,17 +740,55 @@ fn parse_sha256_manifest(raw: &str) -> HashMap<String, String> {
     map
 }
 
-fn update_staging_dir() -> std::path::PathBuf {
-    let base = if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+fn updates_root() -> std::path::PathBuf {
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
         let trimmed = local_app.trim();
         if !trimmed.is_empty() {
-            std::path::PathBuf::from(trimmed).join("WaterLite").join("updates")
-        } else {
-            std::env::temp_dir().join("waterlite_updates")
+            return std::path::PathBuf::from(trimmed).join("WaterLite").join("updates");
         }
-    } else {
-        std::env::temp_dir().join("waterlite_updates")
-    };
+    }
+    std::env::temp_dir().join("waterlite_updates")
+}
+
+/// Was this folder last changed before `max_age` ago?
+fn older_than(entry: &std::fs::DirEntry, max_age: Duration) -> bool {
+    entry
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|m| m.elapsed().ok())
+        .map_or(false, |age| age > max_age)
+}
+
+/// Remove the downloaded installers of versions up to the running one: they have done their work. Anything else left in the
+/// folders the updater made, such as a download that broke off, goes after `max_age`. An installer still open stays until the
+/// next start, because Windows does not let it be removed.
+fn remove_used_installers(root: &std::path::Path, running: &str, max_age: Duration) {
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for e in entries.flatten() {
+        let ours = e.file_name().to_string_lossy().starts_with("u_");
+        // file_type() does not follow links, so a link placed here is never entered
+        if !ours || !e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let used = std::fs::read_dir(e.path())
+            .map(|files| {
+                files.flatten().any(|f| {
+                    let name = f.file_name().to_string_lossy().to_ascii_lowercase();
+                    name.strip_prefix("waterlite-tauri-setup-")
+                        .and_then(|n| n.strip_suffix(".exe"))
+                        .map_or(false, |version| !is_newer_version(version, running))
+                })
+            })
+            .unwrap_or(false);
+        if used || older_than(&e, max_age) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+fn update_staging_dir() -> std::path::PathBuf {
+    let base = updates_root();
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -1444,13 +1482,7 @@ fn remove_stale_u4_sessions(root: &std::path::Path, max_age: Duration) {
         let is_session = e.file_name().to_string_lossy().starts_with("s_");
         // file_type() does not follow links, so a link placed here is never entered
         let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        let old = e
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|m| m.elapsed().ok())
-            .map_or(false, |age| age > max_age);
-        if is_session && is_dir && old {
+        if is_session && is_dir && older_than(&e, max_age) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -3235,7 +3267,10 @@ async fn save_session_artifact(app: tauri::AppHandle, src_path: String, filename
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            std::thread::spawn(|| remove_stale_u4_sessions(&u4_session_root(), Duration::from_secs(24 * 3600)));
+            std::thread::spawn(|| {
+                remove_stale_u4_sessions(&u4_session_root(), Duration::from_secs(24 * 3600));
+                remove_used_installers(&updates_root(), env!("CARGO_PKG_VERSION"), Duration::from_secs(24 * 3600));
+            });
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.maximize();
                 let _ = win.show();
@@ -3362,6 +3397,31 @@ mod tests {
         remove_stale_u4_sessions(&root, Duration::from_millis(20));
         assert!(!root.join("s_1_1").exists() && root.join("keep_me").is_dir());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn test_installers_that_did_their_work_are_removed() {
+        let root = std::env::temp_dir().join(format!("wl_updates_test_{}", std::process::id()));
+        for (dir, file) in [
+            ("u_1_1", "WaterLite-Tauri-Setup-8.1.0.exe"),
+            ("u_2_1", "WaterLite-Tauri-Setup-8.2.9.exe"),
+            ("u_3_1", "WaterLite-Tauri-Setup-8.2.10.exe"),
+            ("u_4_1", "WaterLite-Tauri-Setup-8.2.10.exe.part"),
+            ("mine", "WaterLite-Tauri-Setup-8.1.0.exe"),
+        ] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            std::fs::write(root.join(dir).join(file), b"MZ").unwrap();
+        }
+        remove_used_installers(&root, "8.2.9", Duration::from_secs(3600));
+        assert!(!root.join("u_1_1").exists() && !root.join("u_2_1").exists(), "older and running version");
+        assert!(root.join("u_3_1").is_dir(), "a newer one may be about to be installed");
+        assert!(root.join("u_4_1").is_dir(), "a download may be under way");
+        assert!(root.join("mine").is_dir(), "only folders the updater made");
+        std::thread::sleep(Duration::from_millis(60));
+        remove_used_installers(&root, "8.2.9", Duration::from_millis(20));
+        assert!(!root.join("u_3_1").exists() && !root.join("u_4_1").exists() && root.join("mine").is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
+        remove_used_installers(&root, "8.2.9", Duration::from_secs(1)); // no folder at all
     }
 
     #[test]

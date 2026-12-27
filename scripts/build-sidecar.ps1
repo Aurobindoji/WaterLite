@@ -60,6 +60,23 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $OutExe)) {
   throw "PyInstaller failed to produce $OutExe"
 }
 
+# Parts of the libraries that no drawing needs: OpenCV's video plug-in, PyMuPDF's AI models for the layout of text documents
+# (OCR has its own models, those stay), and its files for C programmers. PyMuPDF and OpenCV themselves stay whole.
+$Internal = Join-Path $DistDir "universal_extractor\_internal"
+$Unused = @("cv2\opencv_videoio_ffmpeg*.dll", "pymupdf\layout", "pymupdf\mupdf-devel")
+foreach ($part in $Unused) {
+  $found = @(Get-Item -Path (Join-Path $Internal $part) -ErrorAction SilentlyContinue)
+  foreach ($item in $found) {
+    $mb = [Math]::Round(((Get-ChildItem -LiteralPath $item.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
+    Remove-Item -LiteralPath $item.FullName -Recurse -Force
+    Write-Host "    left out: $($item.Name) (${mb} MB)"
+  }
+  if (Test-Path -Path (Join-Path $Internal $part)) { throw "Unused part is still in the pack: $part" }
+}
+foreach ($part in @("pymupdf\_mupdf.pyd", "pymupdf\mupdfcpp64.dll", "pymupdf\__init__.py", "cv2\cv2.pyd", "rapidocr_onnxruntime\models\*.onnx", "onnxruntime\capi\onnxruntime.dll")) {
+  if (-not (Test-Path -Path (Join-Path $Internal $part))) { throw "Needed part is missing from the pack: $part" }
+}
+
 Write-Host "==> Smoke-testing frozen sidecar + ONNX OCR init in isolated environment (zero system Python)..."
 $prevPyPath = $env:PYTHONPATH
 $prevPyHome = $env:PYTHONHOME
@@ -80,8 +97,15 @@ try {
     throw "Frozen sidecar failed offline RapidOCR ONNX initialization! ($($parsed.ocr.initError))"
   }
   $sizeMb = [Math]::Round(((Get-ChildItem -Recurse -File (Join-Path $DistDir "universal_extractor") | Measure-Object Length -Sum).Sum / 1MB), 1)
-  Write-Host "==> SUCCESS! Self-contained sidecar verified (Frozen=$($parsed.frozen), Python $($parsed.python), OCR=$($parsed.ocr.backend) initialized, Uncompressed=${sizeMb} MB)"
+  # 360 MB when this was written; much more means that something came along with a library again
+  if ($sizeMb -gt 420) { throw "The pack has grown to ${sizeMb} MB: look for new parts that no drawing needs" }
+  Write-Host "==> Sidecar starts (Frozen=$($parsed.frozen), Python $($parsed.python), OCR=$($parsed.ocr.backend) initialized, Uncompressed=${sizeMb} MB)"
 } finally {
   $env:PYTHONPATH = $prevPyPath
   $env:PYTHONHOME = $prevPyHome
 }
+
+Write-Host "==> Reading a vector PDF, a scan and a DXF with the packed reader and with its source..."
+python (Join-Path $PSScriptRoot "check-sidecar.py") $OutExe
+if ($LASTEXITCODE -ne 0) { throw "The packed reader does not read as its source does" }
+Write-Host "==> SUCCESS! Self-contained sidecar verified (${sizeMb} MB)"
