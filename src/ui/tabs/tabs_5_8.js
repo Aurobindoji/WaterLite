@@ -1149,7 +1149,7 @@
       <div class="card">
         <div class="card-head"><span>📦 ${isHi ? 'सभी DPR, CAD व GIS आउटपुट (1 क्लिक)' : 'Unified Outputs Hub (1-Click Export)'}</span></div>
         <div class="tool-grid">
-          ${!isSewer && desktop ? `<button id="t8FullDpr" class="btn-primary">📑 ${tr('विभागीय DPR (Excel, सारी sheets)', 'Department DPR (Excel, every sheet)')}</button>` : ''}
+          ${!isSewer && desktop ? `<button id="t8FullDpr" class="btn-primary">📑 ${tr('पूरी DPR (Excel, सारी sheets)', 'Full DPR (Excel, every sheet)')}</button>` : ''}
           <button id="t8DprXlsx" class="${!isSewer && desktop ? 'btn' : 'btn-primary'}">📑 ${isSewer ? tr('सीवर DPR (Excel)', 'Sewer DPR (Excel)') : tr('संक्षिप्त DPR (Excel, 9 sheets)', 'Quick DPR (Excel, 9 sheets)')}</button>
           <button id="t8PlanDxf" class="btn">📐 ${tr('नक्शा (DXF)', 'Design plan (DXF)')}</button>
           <button id="t8GeoPdfBtn" class="btn">🗺️ ${tr('नक्शा (PDF)', 'Design plan (PDF)')}</button>
@@ -1158,8 +1158,8 @@
           ${!isSewer ? `<button id="t8InpBtn" class="btn">💧 ${tr('EPANET file (.inp)', 'EPANET file (.inp)')}</button>` : ''}
         </div>
         ${isSewer ? '' : `<div style="font-size:11px;color:var(--text-dim);margin-top:6px">${desktop
-          ? tr('ऊपर की लागत संक्षिप्त DPR की है। विभागीय DPR हर काम का अलग estimate बनाती है, इसलिए उसकी रकम अलग आएगी।', 'The cost above is of the quick DPR. The department DPR estimates every work apart, so its total differs.')
-          : tr('सारी sheets वाली विभागीय DPR desktop app में बनती है।', 'The department DPR with every sheet is made in the desktop app.')}</div>`}
+          ? tr('ऊपर की लागत संक्षिप्त DPR की है। पूरी DPR हर काम का अलग estimate बनाती है, इसलिए उसकी रकम अलग आएगी।', 'The cost above is of the quick DPR. The full DPR estimates every work apart, so its total differs.')
+          : tr('सारी sheets वाली पूरी DPR desktop app में बनती है।', 'The full DPR with every sheet is made in the desktop app.')}</div>`}
       </div>
 
       ${parts.length ? `<div class="card"><div class="card-head"><span>🧮 ${tr('लागत किस काम की कितनी (₹ लाख)', 'What the cost is made of (Rs lakh)')}</span></div>
@@ -1188,7 +1188,7 @@
           <button id="t8ImpSor" class="btn-sm">⬆ ${tr('दर-सूची भरें (Excel)', 'Import rate list (Excel)')}</button>`}
           <button id="t8ResetSor" class="btn-sm">↻ ${tr('मूल दरें', 'Default rates')}</button>
         </div>
-        ${isSewer || !desktop ? '' : `<div style="font-size:11px;color:var(--text-dim);margin-top:6px">${tr('विभागीय DPR में पाइप, GST और निकाली गई Excel की SOR दरें लगती हैं; टंकी, ट्यूबवेल, सड़क और कनेक्शन का वहाँ अपना estimate है और आकस्मिकता ₹50 लाख एकमुश्त है (Excel में बदलें)।', 'The department DPR uses the pipe rates, GST and the schedule rates of the exported Excel; tanks, tube wells, roads and connections have their own estimates there, and contingency is Rs 50 lakh lump sum (change it in Excel).')}</div>`}
+        ${isSewer || !desktop ? '' : `<div style="font-size:11px;color:var(--text-dim);margin-top:6px">${tr('पूरी DPR में पाइप, GST और निकाली गई Excel की SOR दरें लगती हैं; टंकी, ट्यूबवेल, सड़क और कनेक्शन का वहाँ अपना estimate है और आकस्मिकता ₹50 लाख एकमुश्त है (Excel में बदलें)।', 'The full DPR uses the pipe rates, GST and the schedule rates of the exported Excel; tanks, tube wells, roads and connections have their own estimates there, and contingency is Rs 50 lakh lump sum (change it in Excel).')}</div>`}
       </div>
 
       ${made.length ? `<div class="card"><div class="card-head"><span>🗂️ ${tr('इस बार बनी files', 'Files made in this session')} (${made.length})</span></div><div class="tbl-wrap"><table class="wl-tbl"><tbody>${made.map((o) => `<tr><td><span class="badge info">${esc(o.kind)}</span></td><td>${esc(o.title)}${(o.notes || []).map((n) => `<div style="font-size:11px;color:var(--warn,#b45309)">⚠ ${esc(isHi ? n.hi : n.en)}</div>`).join('')}</td><td style="color:var(--text-dim);word-break:break-all">${esc(o.detail || o.timestamp)}</td><td>${o.path ? `<button class="btn-tiny" data-open="${esc(o.path)}">${tr('खोलें', 'Open')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;

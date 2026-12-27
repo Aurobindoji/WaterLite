@@ -82,7 +82,7 @@ def main(exe):
             a, b = (cells(p) for p in (packed, source))
             if a != b:
                 raise SystemExit(f"The packed DPR writer differs from its source ({flags or 'DPR'})")
-            print(f"  same as the source: {'rate list' if flags else 'department DPR'}, {len(a)} filled cells")
+            print(f"  same as the source: {'rate list' if flags else 'full DPR'}, {len(a)} filled cells")
 
 
 if __name__ == "__main__":

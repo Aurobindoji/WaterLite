@@ -1,4 +1,4 @@
-/* Tooltips on every button, roads with two edges, a pipe cut where it is clicked, the department DPR and its rate list. */
+/* Tooltips on every button, roads with two edges, a pipe cut where it is clicked, the full DPR and its rate list. */
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const ROOT = path.join(__dirname, '..'), at = (p) => path.join(ROOT, p);
 const State = require('../src/core/state.js'), Samples = require('../src/core/samples.js'), Spatial = require('../src/core/spatial.js'), Layout = require('../src/engine/common/layout.js');
@@ -63,7 +63,7 @@ const tests = {
     assert(Math.abs(parts[0].length - len * 0.25) < 0.02 && Math.abs(parts[0].length + parts[1].length - len) < 0.011, parts.map((x) => x.length).join());
     assert(Math.abs(n.elevation - (a.elevation * 0.75 + b.elevation * 0.25)) < 0.011);
   },
-  'the department DPR is written from a project'() {
+  'the full DPR is written from a project'() {
     const job = madeProject(), { out, info } = write(job, 'dpr');
     assert(info.zones === job.zones.length && info.zones > 0);
     const r = cells(out, `
