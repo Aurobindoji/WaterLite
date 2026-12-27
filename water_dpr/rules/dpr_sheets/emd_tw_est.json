@@ -1,0 +1,349 @@
+{
+ "_readme": "Sheet EMD TW Est (the unit estimate of a tube well, its quantities from sheet EMD TW) of the water DPR - a grid (emd.grid; its blocks and placeholders: emd_tw.json). An \"each\" block: a row for every item of a list (n its number). Context: items (the fixed items of em_design.tw_rates by number), pipes ([{s, rate}]), drill / lower ([{dm, b, lo, hi, rate}] - both bands), nd / nl (their counts).",
+ "name": "EMD TW Est",
+ "heading": "UNIT ESTIMATE FOR TUBE WELL CONSTRUCTION & DEVELOPMENT (Riverside water DPR p319-320; quantities from sheet EMD TW)",
+ "rate_head": "Rate (Rs)",
+ "blocks": [
+  {
+   "head": "Design (sheet EMD TW)"
+  },
+  {
+   "rows": [
+    [
+     "lpm",
+     "",
+     "Proposed discharge",
+     "LPM",
+     null,
+     "={TW[lpm]}",
+     "#,##0"
+    ],
+    [
+     "hd",
+     "",
+     "Proposed dia of housing pipe",
+     "mm",
+     null,
+     "={TW[hd]}",
+     "#,##0"
+    ],
+    [
+     "dia",
+     "",
+     "Proposed dia of plain / slotted pipe",
+     "mm",
+     null,
+     "={TW[dia]}",
+     "#,##0"
+    ],
+    [
+     "lh",
+     "",
+     "Housing pipe",
+     "m",
+     null,
+     "={TW[lh]}",
+     "#,##0"
+    ],
+    [
+     "la",
+     "",
+     "Proposed depth of tube well (assembly)",
+     "m",
+     null,
+     "={TW[la]}",
+     "#,##0"
+    ],
+    [
+     "dd",
+     "",
+     "Proposed drilling depth",
+     "m",
+     null,
+     "={TW[dd]}",
+     "#,##0"
+    ],
+    [
+     "hb",
+     "",
+     "Bore of the housing size to",
+     "m",
+     null,
+     "={TW[hb]}",
+     "#,##0"
+    ],
+    [
+     "bh",
+     "",
+     "Bore for the housing pipe",
+     "mm",
+     null,
+     "={TW[bh]}",
+     "#,##0"
+    ],
+    [
+     "bs",
+     "",
+     "Bore for the plain / slotted pipe",
+     "mm",
+     null,
+     "={TW[bs]}",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "mark": "first"
+  },
+  {
+   "head": "1  TRANSPORTATION"
+  },
+  {
+   "rows": [
+    [
+     "f1.1",
+     "1.1",
+     "{items[1.1][3]}",
+     "{items[1.1][4]}",
+     "{items[1.1][6]}",
+     "{items[1.1][5]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "1.2  TUBE WELL ASSEMBLY: M.S. tube well assembly with all parts like plain pipe, slotted pipe (up to 50 % of plain pipes), rings, well cap, bail plug, clamp, reducer, central guide, support structure etc."
+  },
+  {
+   "each": "pipes",
+   "row": [
+    "p{item[s]}",
+    "1.2.{n}",
+    "{item[s]} mm dia M.S. pipe (housing / plain / slotted)",
+    "mtr",
+    "{item[rate]}",
+    "=IF({R[hd]}={item[s]},{R[lh]},0)+IF({R[dia]}={item[s]},{R[la]}-{R[lh]},0)",
+    "#,##0.00"
+   ]
+  },
+  {
+   "head": "2  CONSTRUCTION OF TUBE WELL (DRILLING): erection of rig machine and drilling work"
+  },
+  {
+   "each": "drill",
+   "row": [
+    "d{item[dm]}{item[lo]}",
+    "2.1.{n}",
+    "Drilling of {item[dm]} mm dia bore, {item[b]} BGL",
+    "m",
+    "{item[rate]}",
+    "=IF({R[bh]}={item[dm]},@ov(0|{R[hb]}|{item[lo]}|{item[hi]}),0)+IF({R[bs]}={item[dm]},@ov({R[hb]}|{R[dd]}|{item[lo]}|{item[hi]}),0)",
+    "#,##0.00"
+   ]
+  },
+  {
+   "rows": [
+    [
+     "f2.1.4",
+     "2.1.{nd+1}",
+     "{items[2.1.4][3]}",
+     "{items[2.1.4][4]}",
+     "{items[2.1.4][6]}",
+     "{items[2.1.4][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f2.1.5",
+     "2.1.{nd+2}",
+     "{items[2.1.5][3]}",
+     "{items[2.1.5][4]}",
+     "{items[2.1.5][6]}",
+     "{items[2.1.5][5]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "2.2  LOWERING OF TUBE WELL ASSEMBLY AND SHROUDING OF T.W. BY GRAVEL"
+  },
+  {
+   "each": "lower",
+   "row": [
+    "l{item[dm]}{item[lo]}",
+    "2.2.{n}",
+    "Lowering of {item[dm]} mm dia M.S.E.R.W. pipe, {item[b]}",
+    "m",
+    "{item[rate]}",
+    "=IF({R[hd]}={item[dm]},@ov(0|{R[lh]}|{item[lo]}|{item[hi]}),0)+IF({R[dia]}={item[dm]},@ov({R[lh]}|{R[la]}|{item[lo]}|{item[hi]}),0)",
+    "#,##0.00"
+   ]
+  },
+  {
+   "rows": [
+    [
+     "f2.2.4",
+     "2.2.{nl+1}",
+     "{items[2.2.4][3]}",
+     "{items[2.2.4][4]}",
+     "{items[2.2.4][6]}",
+     "{items[2.2.4][5]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "3  PEA GRAVEL"
+  },
+  {
+   "rows": [
+    [
+     "gr",
+     "3",
+     "1.60 mm to 4.80 mm size pea gravel duly screened, washed and stacked at site (sheet EMD TW)",
+     "m3",
+     "{E[tw_rates][gravel]}",
+     "={TW[gravel]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "4  DEVELOPMENT OF TUBE WELL"
+  },
+  {
+   "rows": [
+    [
+     "f4.1.1",
+     "4.1.1",
+     "{items[4.1.1][3]}",
+     "{items[4.1.1][4]}",
+     "{items[4.1.1][6]}",
+     "{items[4.1.1][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f4.1.2",
+     "4.1.2",
+     "{items[4.1.2][3]}",
+     "{items[4.1.2][4]}",
+     "{items[4.1.2][6]}",
+     "{items[4.1.2][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f4.1.3",
+     "4.1.3",
+     "{items[4.1.3][3]}",
+     "{items[4.1.3][4]}",
+     "{items[4.1.3][6]}",
+     "{items[4.1.3][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f4.1.4",
+     "4.1.4",
+     "{items[4.1.4][3]}",
+     "{items[4.1.4][4]}",
+     "{items[4.1.4][6]}",
+     "{items[4.1.4][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f4.2.1",
+     "4.2.1",
+     "{items[4.2.1][3]}",
+     "{items[4.2.1][4]}",
+     "{items[4.2.1][6]}",
+     "{items[4.2.1][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f4.2.2",
+     "4.2.2",
+     "{items[4.2.2][3]}",
+     "{items[4.2.2][4]}",
+     "{items[4.2.2][6]}",
+     "{items[4.2.2][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f4.2.3",
+     "4.2.3",
+     "{items[4.2.3][3]}",
+     "{items[4.2.3][4]}",
+     "{items[4.2.3][6]}",
+     "{items[4.2.3][5]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "5  TEST"
+  },
+  {
+   "rows": [
+    [
+     "f5.1",
+     "5.1",
+     "{items[5.1][3]}",
+     "{items[5.1][4]}",
+     "{items[5.1][6]}",
+     "{items[5.1][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f5.2",
+     "5.2",
+     "{items[5.2][3]}",
+     "{items[5.2][4]}",
+     "{items[5.2][6]}",
+     "{items[5.2][5]}",
+     "#,##0.00"
+    ],
+    [
+     "f5.3",
+     "5.3",
+     "{items[5.3][3]}",
+     "{items[5.3][4]}",
+     "{items[5.3][6]}",
+     "{items[5.3][5]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "mark": "end"
+  },
+  {
+   "rows": [
+    [
+     "rs",
+     "",
+     "Grand total (Rs) = rates x quantities",
+     "Rs",
+     null,
+     "=SUMPRODUCT($D${M[first]}:$D${M[end]-1},{c}{M[first]}:{c}{M[end]-1})",
+     "#,##0.00"
+    ],
+    [
+     "lakh",
+     "",
+     "Say (Rs lakh) - a tube well",
+     "lakh",
+     null,
+     "=ROUND({R[rs]}/100000,2)",
+     "#,##0.00",
+     {
+      "bold": true
+     }
+    ]
+   ]
+  },
+  {
+   "note": "Rates: Riverside water DPR p319-320 = SOR of the CE (E/M) U.P. Jal Nigam p362-364 (drilling 1.2 / 1.3, lowering 5.1 / 5.2, pea gravel 12.10 Springfield, development 6.2 / 6.4); the M.S. assembly at the SOR x 1.35 as the DPR (150 mm by the same ratio); drilling and lowering below 100 m at the 101-200 m rates, as the DPR. Quantities: per tube well, from the design (sheet EMD TW)."
+  }
+ ]
+}

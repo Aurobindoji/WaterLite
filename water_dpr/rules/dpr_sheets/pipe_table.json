@@ -1,0 +1,168 @@
+{
+ "_readme": "Sheet Pipe Table (the distribution design and pipe table of each OZ) of the water DPR (spec.py). Context: zones ([{name, head: [{lab, v, fmt}], pipes: [[10 values]]}] - the OZs with pipes).",
+ "name": "Pipe Table",
+ "sheet": [
+  "DISTRIBUTION DESIGN AND PIPE TABLE OF EACH OPERATION ZONE",
+  10
+ ],
+ "widths": {
+  "A": 14,
+  "B": 10,
+  "C": 12,
+  "D": 12,
+  "E": 10,
+  "F": 12,
+  "G": 10,
+  "H": 12,
+  "I": 16,
+  "J": 8
+ },
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "page": true
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "Distribution design of operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "z[head]",
+      "items": [
+       {
+        "merges": [
+         [
+          "A",
+          "D"
+         ],
+         [
+          "E",
+          "G"
+         ]
+        ],
+        "cells": [
+         [
+          "A",
+          "{item[lab]}",
+          {
+           "border": "box"
+          }
+         ],
+         [
+          "E",
+          "{item[v]}",
+          {
+           "border": "box",
+           "fmt": "{item[fmt]}"
+          }
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "skip": 1
+     },
+     {
+      "header": [
+       "Pipe ID",
+       "Length (m)",
+       "Size",
+       "Internal diameter (mm)",
+       "H-W C",
+       "Flow (LPM)",
+       "Velocity (m/s)",
+       "Unit headloss (m/km)",
+       "DMA",
+       "Closed"
+      ]
+     },
+     {
+      "each": "z[pipes]",
+      "cells": [
+       [
+        "A",
+        "{item[0]}"
+       ],
+       [
+        "B",
+        "{item[1]}"
+       ],
+       [
+        "C",
+        "{item[2]}"
+       ],
+       [
+        "D",
+        "{item[3]}"
+       ],
+       [
+        "E",
+        "{item[4]}"
+       ],
+       [
+        "F",
+        "{item[5]}"
+       ],
+       [
+        "G",
+        "{item[6]}"
+       ],
+       [
+        "H",
+        "{item[7]}"
+       ],
+       [
+        "I",
+        "{item[8]}"
+       ],
+       [
+        "J",
+        "{item[9]}"
+       ]
+      ]
+     },
+     {
+      "skip": 2
+     }
+    ]
+   },
+   {
+    "advance": 3,
+    "cells": [
+     [
+      "A",
+      "Riverside water DPR (U.P. Jal Nigam 2026) p199-201: the pipes of the design (peak flow, L/s x 60), each in the OZ of its start junction.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "H",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

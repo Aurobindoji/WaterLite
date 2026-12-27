@@ -1,0 +1,96 @@
+{
+ "_readme": "Sheet ABS Civil (the civil rows of ABS Com) of the water DPR (spec.py). Context: rows (ABS Com's civil rows). Gives row: tot.",
+ "name": "ABS Civil",
+ "sheet": [
+  "GENERAL ABSTRACT OF COST (CIVIL)",
+  4
+ ],
+ "widths": {
+  "A": 7,
+  "B": 70,
+  "C": 22,
+  "D": 18
+ },
+ "header": [
+  5,
+  [
+   "Sl. No.",
+   "Description of work",
+   "Qty.",
+   "Total (Rs. in lakh)"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "rows",
+    "cells": [
+     [
+      "A",
+      "='ABS Com'!A{item}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "='ABS Com'!B{item}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "='ABS Com'!C{item}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "='ABS Com'!D{item}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=ROUND(SUM(D6:D{p}),2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "C",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

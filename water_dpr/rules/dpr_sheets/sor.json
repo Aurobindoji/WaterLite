@@ -1,0 +1,53 @@
+{
+ "_readme": "Sheet sor (the schedule of rates, with the user's imported rates) of the water DPR (spec.py). Context: title, items ([[code, description, unit, rate]]).",
+ "name": "sor",
+ "widths": {
+  "A": 10,
+  "B": 90,
+  "C": 10,
+  "D": 12
+ },
+ "header": [
+  3,
+  [
+   "Item No.",
+   "Description of item",
+   "Unit",
+   "Rate"
+  ]
+ ],
+ "cells": [
+  [
+   "A1",
+   "{title}",
+   {
+    "font": "bold"
+   }
+  ]
+ ],
+ "repeat": [
+  {
+   "items": "items",
+   "row": 4,
+   "cells": [
+    [
+     "A",
+     "{item[0]}"
+    ],
+    [
+     "B",
+     "{item[1]}"
+    ],
+    [
+     "C",
+     "{item[2]}"
+    ],
+    [
+     "D",
+     "{item[3]}"
+    ]
+   ]
+  }
+ ],
+ "freeze": "A4"
+}

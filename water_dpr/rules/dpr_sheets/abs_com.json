@@ -1,0 +1,281 @@
+{
+ "_readme": "Sheet ABS Com (the combined general abstract) of the water DPR (spec.py). Context: civil ([{lab, qty, val, val_in, head}]), em ([{lab, qty, cell, head}]), power_qty, power. Gives row: civ_first, civ (the civil total), em_first, em, ab, power.",
+ "name": "ABS Com",
+ "sheet": [
+  "COMBINED GENERAL ABSTRACT OF COST",
+  4
+ ],
+ "widths": {
+  "A": 7,
+  "B": 70,
+  "C": 22,
+  "D": 18,
+  "E": 18
+ },
+ "header": [
+  5,
+  [
+   "Sl. No.",
+   "Description of work",
+   "Qty.",
+   "Total (Rs. in lakh)",
+   "Breakup head"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "cells": [
+     [
+      "A",
+      "A",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "CIVIL WORKS",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "civil",
+    "key": "civ",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "border": "box",
+       "align": "wrap"
+      }
+     ],
+     [
+      "C",
+      "{item[qty]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[val]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[val_in]"
+      }
+     ],
+     [
+      "D",
+      "{item[val]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "!item[val_in]"
+      }
+     ],
+     [
+      "E",
+      "{item[head]}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "civ",
+    "cells": [
+     [
+      "B",
+      "Total (Civil Works)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[civ_first]}:D{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "B",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "E & M WORKS",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "em",
+    "key": "em",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[qty]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "={item[cell]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "E",
+      "{item[head]}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "em",
+    "cells": [
+     [
+      "B",
+      "Total (E&M Works)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[em_first]}:D{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "ab",
+    "cells": [
+     [
+      "B",
+      "Total (A + B)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=D{row[civ]}+D{row[em]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "power",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "New power connections with transmission lines (sheet EM)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{power_qty}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "={power}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Yellow: parts of the project not made from the network design (phase 1) - fill in (Rs lakh), or replace by their estimates.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "C",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -26,6 +26,7 @@ const WaterZoning = require('../src/engine/water/zoning.js');
 const WaterDesign = require('../src/engine/water/design.js');
 const WaterSim = require('../src/engine/water/simulate.js');
 const WaterDpr = require('../src/engine/water/dpr_water.js');
+const RateList = require('../src/engine/water/rate_list.js');
 const Intze = require('../src/engine/intze/intze.js');
 
 const SewerSolver = require('../src/engine/sewer/hydraulics.js');
@@ -191,7 +192,7 @@ assert(
   wStr.includes('ROUND(D9*1.05,2)'),
   '9-sheet UPJN Form-J live-formula Water DPR valid'
 );
-const sorXlsx = WaterDpr.exportSorRatesXlsx(State.defaultSor(), wDpr.usedDias);
+const sorXlsx = RateList.buildShort(State.defaultSor(), wDpr.usedDias);
 assert.strictEqual(sorXlsx[0], 0x50);
 console.log(`  [PASS] Test 8: UPJN Water DPR 9-Sheet Live-Formula .xlsx (Cap ₹${wDpr.costs.capitalCrores} + O&M ₹${wDpr.costs.om5YrCrores} = ₹${wDpr.costs.grandTotalCrores} Cr, ${wXlsx.length} bytes) + SOR Manager`);
 
@@ -1421,8 +1422,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.14') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.14 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.14 README verified`);
+  assert(readmeTxt33.includes('3.9.15') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.15 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.15 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1934,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.14', 'Updater CURRENT_VERSION matches v3.9.14');
-  assert.strictEqual(Updater42.compareVersions('v3.9.14', '3.9.0'), 1, 'v3.9.14 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.15', 'Updater CURRENT_VERSION matches v3.9.15');
+  assert.strictEqual(Updater42.compareVersions('v3.9.15', '3.9.0'), 1, 'v3.9.15 > 3.9.0');
   assert.deepStrictEqual([Updater42.compareVersions('v3.9.10', '3.9.9'), Updater42.compareVersions('3.9.9', '3.9.10')], [1, -1], 'ten comes after nine');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
@@ -3548,7 +3549,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert.deepStrictEqual(std.sor.pipeRates, cost({}).sor.pipeRates, 'the standard rates of the app are those of the schedule');
     assert.strictEqual(State.defaultSor().pipeRates, undefined, 'no second list');
     assert(cost(Object.assign(State.defaultSor(), { pipeRates: { 110: 400 } })).pipeRows[0].rate === 400, 'a rate of the user goes first');
-    const xl = Buffer.from(WaterDpr.exportSorRatesXlsx(State.defaultSor(), [110])).toString('utf8');
+    const xl = Buffer.from(RateList.buildShort(State.defaultSor(), [110])).toString('utf8');
     assert(/pipe_110/.test(xl) && /pipe_600/.test(xl) && /<v>375<\/v>/.test(xl) && !/<v>780<\/v>/.test(xl), 'the exported rate sheet shows the rates that are used');
     // What was saved by 3.9.6 and earlier, read by a freshly started app
     const vm = require('vm'), old = { 90: 620, 110: 780, 140: 1080, 160: 1320, 200: 2450, 250: 3250, 300: 4100, 350: 5150, 400: 6300, 450: 7600, 500: 9100, 600: 11800 };
@@ -4106,7 +4107,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 92: No unused library parts in the installer, used installers removed at start');
   }
 
-  console.log('\nAll 92 WaterLite v3.9.14 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  console.log('\nAll 92 WaterLite v3.9.15 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

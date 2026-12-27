@@ -1,0 +1,407 @@
+{
+ "_readme": "Sheet Town Wards (the example's 'Tech ': every ward of the town's list grown to the three years by its character) of the water DPR (spec.py). Context: PR, city, heads, rows ([{no, name, pop, hh, area, census, char, f: [3 factors]}]), note. Gives row: t (the total; floating t + 1, grand total t + 2).",
+ "name": "Town Wards",
+ "sheet": [
+  "WARD WISE POPULATION OF {city_u}",
+  15
+ ],
+ "widths": {
+  "A": 6,
+  "B": 8,
+  "C": 24,
+  "D": 12,
+  "E": 10,
+  "F": 11,
+  "G": 12,
+  "H": 11,
+  "I": 22,
+  "J": 12,
+  "K": 10,
+  "L": 12,
+  "M": 10,
+  "N": 12,
+  "O": 10
+ },
+ "header": [
+  5,
+  "{heads}"
+ ],
+ "heights": {
+  "5": 45
+ },
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "rows",
+    "key": "x",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[no]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[pop]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "{item[hh]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "{item[area]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "G",
+      "{item[census]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "=IFERROR(D{r}/F{r},\"\")",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "I",
+      "{item[char]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "J",
+      "=ROUND(D{r}*{item[f][0]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "K",
+      "=IFERROR(ROUND(E{r}*J{r}/D{r},0),\"\")",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "L",
+      "=ROUND(D{r}*{item[f][1]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "M",
+      "=IFERROR(ROUND(E{r}*L{r}/D{r},0),\"\")",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "N",
+      "=ROUND(D{r}*{item[f][2]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "O",
+      "=IFERROR(ROUND(E{r}*N{r}/D{r},0),\"\")",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "t",
+    "cells": [
+     [
+      "C",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[x_first]}:D{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[x_first]}:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[x_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[x_first]}:G{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "J",
+      "=SUM(J{row[x_first]}:J{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[x_first]}:K{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "L",
+      "=SUM(L{row[x_first]}:L{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "M",
+      "=SUM(M{row[x_first]}:M{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "N",
+      "=SUM(N{row[x_first]}:N{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "O",
+      "=SUM(O{row[x_first]}:O{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "C",
+      "=\"Add \"&TEXT({PR[floating]},\"0%\")&\" floating and institutional population\"",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "=ROUND(D{p}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "J",
+      "=ROUND(J{p}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "L",
+      "=ROUND(L{p}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "N",
+      "=ROUND(N{p}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "C",
+      "G TOTAL",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=D{row[t]}+D{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{row[t]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "J",
+      "=J{row[t]}+J{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=K{row[t]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "L",
+      "=L{row[t]}+L{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "M",
+      "=M{row[t]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "N",
+      "=N{row[t]}+N{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "O",
+      "=O{row[t]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "note": "{note}",
+    "last": 15,
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "M",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "freeze": "D6"
+}

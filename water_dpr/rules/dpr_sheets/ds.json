@@ -1,0 +1,229 @@
+{
+ "_readme": "Sheet DS (the estimate and detailed measurement of the distribution system, Elmwood 'DS') of the water DPR (spec.py). Context: lines ([a title {title, no, text, h} or a line {line, no, ref, text, qty, rate, unit, src, amt, ifmt, qty_in / qty_plain, rate_in / rate_plain, no_?, e?, _key?}] - a formula may name the rows of lines before it, {row[<key>]}). Gives row: tot, say and the lines' keys.",
+ "name": "DS",
+ "sheet": [
+  "ESTIMATE & DETAILED MEASUREMENT FOR DISTRIBUTION SYSTEM",
+  11
+ ],
+ "widths": {
+  "A": 6,
+  "B": 10,
+  "C": 60,
+  "D": 8,
+  "E": 10,
+  "F": 6,
+  "G": 6,
+  "H": 16,
+  "I": 12,
+  "J": 7,
+  "K": 15,
+  "L": 44
+ },
+ "header": [
+  5,
+  [
+   "Sl No",
+   "SOR Ref.",
+   "Item of work",
+   "No.",
+   "L",
+   "B",
+   "H/D",
+   "Qty",
+   "Rate",
+   "Unit",
+   "Amount",
+   "Rate from"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "lines",
+    "cells": [
+     [
+      "A",
+      "{item[no]}",
+      {
+       "border": "box",
+       "when": "item[title]"
+      }
+     ],
+     [
+      "C",
+      "{item[text]}",
+      {
+       "border": "box",
+       "font": "bold",
+       "align": "wrap",
+       "when": "item[title]"
+      }
+     ],
+     [
+      "A",
+      "{item[no]}",
+      {
+       "border": "box",
+       "when": "item[line]"
+      }
+     ],
+     [
+      "B",
+      "{item[ref]}",
+      {
+       "border": "box",
+       "when": "item[line]"
+      }
+     ],
+     [
+      "C",
+      "{item[text]}",
+      {
+       "border": "box",
+       "align": "wrap",
+       "when": "item[line]"
+      }
+     ],
+     [
+      "D",
+      "{item[no_]}",
+      {
+       "border": "box",
+       "when": "item[no_]"
+      }
+     ],
+     [
+      "E",
+      "{item[e]}",
+      {
+       "border": "box",
+       "when": "item[e]"
+      }
+     ],
+     [
+      "H",
+      "{item[qty]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[qty_in]"
+      }
+     ],
+     [
+      "H",
+      "{item[qty]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "item[qty_plain]"
+      }
+     ],
+     [
+      "I",
+      "{item[rate]!t}",
+      {
+       "border": "box",
+       "fmt": "{item[ifmt]}",
+       "fill": "yellow",
+       "when": "item[rate_in]"
+      }
+     ],
+     [
+      "I",
+      "{item[rate]!t}",
+      {
+       "border": "box",
+       "fmt": "{item[ifmt]}",
+       "when": "item[rate_plain]"
+      }
+     ],
+     [
+      "J",
+      "{item[unit]}",
+      {
+       "border": "box",
+       "when": "item[line]"
+      }
+     ],
+     [
+      "K",
+      "{item[amt]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "when": "item[line]"
+      }
+     ],
+     [
+      "L",
+      "{item[src]}",
+      {
+       "font": "italic",
+       "when": "item[line]"
+      }
+     ]
+    ],
+    "height": "{item[h]}"
+   },
+   {
+    "key": "tot",
+    "cells": [
+     [
+      "C",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K6:K{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say",
+    "advance": 3,
+    "cells": [
+     [
+      "C",
+      "Say (in lakh)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=ROUND(K{row[tot]}/100000,2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "I",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "freeze": "D6"
+}

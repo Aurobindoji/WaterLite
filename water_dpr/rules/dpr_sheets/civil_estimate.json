@@ -1,0 +1,308 @@
+{
+ "_readme": "A civil estimate of the water DPR in the Riverside DPR's columns (spec.py): PH, BW, SQ, GWR, MCS, Rep. OHT (k). Context: name, heading, lines ([a title {title, no, text, h} / a measured row {row, ref, text, d / e / f / g (+ _in: yellow), qty, rate, rate_in, unit, has_rate, k_plain, h} / a sub total {sub, label, qty, rate, unit, has_rate, k_bold}]), total (the amounts' sum), note. Gives row: tot, say.",
+ "name": "{name}",
+ "sheet": [
+  "{heading}",
+  11
+ ],
+ "widths": {
+  "A": 6,
+  "B": 9,
+  "C": 50,
+  "D": 8,
+  "E": 8,
+  "F": 8,
+  "G": 7,
+  "H": 11,
+  "I": 14,
+  "J": 7,
+  "K": 15
+ },
+ "header": [
+  5,
+  [
+   "Sl No",
+   "SOR Ref.",
+   "Item of work",
+   "No.",
+   "L",
+   "B",
+   "H/D",
+   "Qty",
+   "Rate",
+   "Unit",
+   "Amount"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "lines",
+    "cells": [
+     [
+      "A",
+      "{item[no]}",
+      {
+       "border": "box",
+       "when": "item[title]"
+      }
+     ],
+     [
+      "C",
+      "{item[text]}",
+      {
+       "border": "box",
+       "font": "bold",
+       "align": "wrap",
+       "when": "item[title]"
+      }
+     ],
+     [
+      "B",
+      "{item[ref]}",
+      {
+       "border": "box",
+       "when": "item[row]"
+      }
+     ],
+     [
+      "C",
+      "{item[text]}",
+      {
+       "border": "box",
+       "align": "wrap",
+       "when": "item[row]"
+      }
+     ],
+     [
+      "D",
+      "{item[d]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[d_in]"
+      }
+     ],
+     [
+      "D",
+      "{item[d]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "!item[d_in]"
+      }
+     ],
+     [
+      "E",
+      "{item[e]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[e_in]"
+      }
+     ],
+     [
+      "E",
+      "{item[e]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "!item[e_in]"
+      }
+     ],
+     [
+      "F",
+      "{item[f]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[f_in]"
+      }
+     ],
+     [
+      "F",
+      "{item[f]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "!item[f_in]"
+      }
+     ],
+     [
+      "G",
+      "{item[g]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[g_in]"
+      }
+     ],
+     [
+      "G",
+      "{item[g]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "!item[g_in]"
+      }
+     ],
+     [
+      "H",
+      "{item[qty]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "item[row]"
+      }
+     ],
+     [
+      "I",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[rate_in]"
+      }
+     ],
+     [
+      "I",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "!item[rate_in]"
+      }
+     ],
+     [
+      "J",
+      "{item[unit]}",
+      {
+       "border": "box",
+       "when": "item[has_rate]"
+      }
+     ],
+     [
+      "K",
+      "=H{r}*I{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "item[k_plain]"
+      }
+     ],
+     [
+      "G",
+      "{item[label]}",
+      {
+       "border": "box",
+       "font": "bold",
+       "when": "item[sub]"
+      }
+     ],
+     [
+      "H",
+      "{item[qty]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold",
+       "when": "item[sub]"
+      }
+     ],
+     [
+      "K",
+      "=H{r}*I{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold",
+       "when": "item[k_bold]"
+      }
+     ]
+    ],
+    "height": "{item[h]}"
+   },
+   {
+    "key": "tot",
+    "cells": [
+     [
+      "C",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "{total}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say",
+    "advance": 2,
+    "cells": [
+     [
+      "C",
+      "Say (in lakh)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=ROUND(K{row[tot]}/100000,2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "note",
+    "cells": [
+     [
+      "B",
+      "{note}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "!note",
+    "skip": 1
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "I",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

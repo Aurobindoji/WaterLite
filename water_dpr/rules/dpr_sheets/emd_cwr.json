@@ -1,0 +1,627 @@
+{
+ "_readme": "Sheet EMD CWR (the CWR pumping plant: power, transformers, pipes, breakers, cables) of the water DPR - a grid (emd.grid). Blocks: head / rows ([key, no, particulars, unit, norm (column D, yellow when a number), formula of a zone's column, format, {bold, yellow}]) / note / skip / mark; each with its own row. A formula's placeholders: R[key] (this zone's cell of the row), N[key] (its norm, $D$), c (the column), T[key] (sheet EM TS), TW / HP / CW[key] (sheets EMD TW / HP / CWR), t3s / t3[key] (the OZ's T3), E (em_design), M[mark] (a row); @next(x|list), @cable(x|table), @ov(a|b|lo|hi), @margin(kW) the code's formulas.",
+ "name": "EMD CWR",
+ "heading": "TECHNICAL STATEMENT - CWR PUMPING PLANT: POWER, TRANSFORMER, PIPES, BREAKERS, CABLES (Riverside water DPR p350-351, p361)",
+ "rate_head": "Norm",
+ "blocks": [
+  {
+   "head": "A. Pumps (sheet EM TS)"
+  },
+  {
+   "rows": [
+    [
+     "w",
+     1,
+     "Pumps working",
+     "nos",
+     null,
+     "={T[cw]}",
+     "#,##0"
+    ],
+    [
+     "s",
+     2,
+     "Pumps standby",
+     "nos",
+     null,
+     "={T[cs]}",
+     "#,##0"
+    ],
+    [
+     "lps",
+     3,
+     "Discharge of a pump",
+     "L/s",
+     null,
+     "={T[cq]}",
+     "#,##0.00"
+    ],
+    [
+     "lpm",
+     4,
+     "Discharge of a pump",
+     "LPM",
+     null,
+     "={R[lps]}*60",
+     "#,##0"
+    ],
+    [
+     "h",
+     5,
+     "Total head (static, terminal, sump, losses - T14 C.6)",
+     "m",
+     null,
+     "={T[ch]}",
+     "#,##0.00"
+    ],
+    [
+     "whp",
+     6,
+     "B.H.P. = discharge (LPM) x head x specific gravity 1 / 4500",
+     "HP",
+     null,
+     "={R[lpm]}*{R[h]}/4500",
+     "#,##0.00"
+    ],
+    [
+     "eff",
+     7,
+     "Efficiency of pump",
+     "",
+     "{EMR[cwr_efficiency]}",
+     "={N[eff]}",
+     "0%"
+    ],
+    [
+     "bhp",
+     8,
+     "B.H.P. input to pump = B.H.P. / efficiency",
+     "HP",
+     null,
+     "=IF({R[w]}>0,{R[whp]}/{R[eff]},0)",
+     "#,##0.00"
+    ],
+    [
+     "bkw",
+     9,
+     "B.kW to pump (x 0.746)",
+     "kW",
+     null,
+     "={R[bhp]}*0.746",
+     "#,##0.00"
+    ],
+    [
+     "mg",
+     10,
+     "Margin as per manual (CPHEEO, by kW)",
+     "",
+     null,
+     "=IF({R[w]}>0,@margin({R[bkw]}),0)",
+     "0%"
+    ],
+    [
+     "req",
+     11,
+     "Required H.P. of motor",
+     "HP",
+     null,
+     "={R[bhp]}*(1+{R[mg]})",
+     "#,##0.00"
+    ],
+    [
+     "hp",
+     12,
+     "Next commercial rating of motor (sheet EM TS)",
+     "HP",
+     null,
+     "={T[chp]}",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "H. Calculation of power"
+  },
+  {
+   "rows": [
+    [
+     "lhp",
+     1,
+     "Load of the working pumps",
+     "HP",
+     null,
+     "={R[w]}*{R[hp]}",
+     "#,##0.00"
+    ],
+    [
+     "lkw",
+     2,
+     "Load in kW (x 0.746)",
+     "kW",
+     null,
+     "={R[lhp]}*0.746",
+     "#,##0.00"
+    ],
+    [
+     "pf",
+     3,
+     "Power factor",
+     "",
+     "{E[cwr_el][pf]}",
+     null,
+     "0.00"
+    ],
+    [
+     "me",
+     4,
+     "Motor efficiency",
+     "",
+     "{E[cwr_el][motor_eff]}",
+     null,
+     "0%"
+    ],
+    [
+     "in",
+     5,
+     "Incoming load = kW / (pf x motor efficiency)",
+     "kVA",
+     null,
+     "={R[lkw]}/({N[pf]}*{N[me]})",
+     "#,##0.00"
+    ],
+    [
+     "misc",
+     6,
+     "Miscellaneous load",
+     "kVA",
+     "{E[cwr_el][misc_kva]}",
+     "=IF({R[w]}>0,{N[misc]},0)",
+     "#,##0.00"
+    ],
+    [
+     "tl",
+     7,
+     "Total load",
+     "kVA",
+     null,
+     "=ROUNDUP({R[in]}+{R[misc]},0)",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "Check for starting current"
+  },
+  {
+   "rows": [
+    [
+     "lt",
+     1,
+     "LT voltage",
+     "kV",
+     "{E[cwr_el][lt_kv]}",
+     null,
+     "0.0"
+    ],
+    [
+     "fe",
+     2,
+     "Efficiency in the full load current",
+     "",
+     "{E[cwr_el][flc_eff]}",
+     null,
+     "0%"
+    ],
+    [
+     "flc",
+     3,
+     "Full load current of one motor = required HP x 0.746 / (1.7321 x kV x pf x efficiency)",
+     "A",
+     null,
+     "={R[req]}*0.746/(1.7321*{N[lt]}*{N[pf]}*{N[fe]})",
+     "#,##0.00"
+    ],
+    [
+     "aux",
+     4,
+     "Current of auxiliary load = misc. kVA / kV / 1.7321",
+     "A",
+     null,
+     "={R[misc]}/{N[lt]}/1.7321",
+     "#,##0.00"
+    ],
+    [
+     "run",
+     5,
+     "Total current when one pump runs",
+     "A",
+     null,
+     "={R[flc]}+{R[aux]}",
+     "#,##0.00"
+    ],
+    [
+     "sf",
+     6,
+     "Starting current of the second pump, times the full load current",
+     "",
+     "{E[cwr_el][start_factor]}",
+     null,
+     "0.0"
+    ],
+    [
+     "st",
+     7,
+     "Total current when the second starts (one running + starting + aux.)",
+     "A",
+     null,
+     "={R[flc]}*(1+{N[sf]})+{R[aux]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "I. Transformer capacity (peak efficiency at about 75 % of the rating: margin 20 %)"
+  },
+  {
+   "rows": [
+    [
+     "mgn",
+     1,
+     "Margin",
+     "",
+     "{E[load][margin]}",
+     null,
+     "0%"
+    ],
+    [
+     "pk",
+     2,
+     "Total peak load with the margin",
+     "kVA",
+     null,
+     "={R[tl]}*(1+{N[mgn]})",
+     "#,##0.00"
+    ],
+    [
+     "r1",
+     3,
+     "Next commercial rating",
+     "kVA",
+     null,
+     "=IF({R[w]}>0,@next({R[pk]}|E[load][ratings]),0)",
+     "#,##0"
+    ],
+    [
+     "e1",
+     4,
+     "Check for efficiency = peak / rating",
+     "",
+     null,
+     "=IF({R[r1]}>0,{R[pk]}/{R[r1]},0)",
+     "0%"
+    ],
+    [
+     "skva",
+     5,
+     "Starting load = 1.7321 x kV x starting current",
+     "kVA",
+     null,
+     "=1.7321*{N[lt]}*{R[st]}",
+     "#,##0.00"
+    ],
+    [
+     "ov",
+     6,
+     "Short duration over loading the transformers are designed for",
+     "",
+     "{E[cwr_el][overload]}",
+     null,
+     "0%"
+    ],
+    [
+     "r2",
+     7,
+     "Rating for the starting load = next rating of starting kVA / (1 + over loading)",
+     "kVA",
+     null,
+     "=IF({R[w]}>0,@next({R[skva]}/(1+{N[ov]})|E[load][ratings]),0)",
+     "#,##0"
+    ],
+    [
+     "kva",
+     8,
+     "Selected rating of transformer (11 / 0.4 kV)",
+     "kVA",
+     null,
+     "=MAX({R[r1]},{R[r2]})",
+     "#,##0"
+    ],
+    [
+     "e2",
+     9,
+     "Check: starting load / selected rating",
+     "",
+     null,
+     "=IF({R[kva]}>0,{R[skva]}/{R[kva]},0)",
+     "0%"
+    ],
+    [
+     "n",
+     10,
+     "Transformers (1 W + 1 S)",
+     "nos",
+     "{E[cwr_el][transformers]}",
+     "=IF({R[w]}>0,{N[n]},0)",
+     "#,##0"
+    ],
+    [
+     "pc",
+     11,
+     "Load for the power connection (to 10 kVA, as DPR p346: 140 kVA for 136.80)",
+     "kVA",
+     null,
+     "=CEILING({R[pk]},{E[pc][cwr_round_kva]})",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "K. Pipes (velocity, CPHEEO; DPR p351, p361)"
+  },
+  {
+   "rows": [
+    [
+     "vs",
+     1,
+     "Column / suction pipe of a pump: design velocity (1.8-2.6 m/s)",
+     "m/s",
+     "{E[cwr_pipe][suction_v]}",
+     null,
+     "0.00"
+    ],
+    [
+     "ds",
+     2,
+     "Dia = SQRT(4 Q / (PI x V))",
+     "mm",
+     null,
+     "=SQRT(4*{R[lps]}/1000/(PI()*{N[vs]}))*1000",
+     "#,##0.00"
+    ],
+    [
+     "cs",
+     3,
+     "Say (commercial size)",
+     "mm",
+     null,
+     "=IF({R[w]}>0,@next({R[ds]}|E[cwr_pipe][sizes]),0)",
+     "#,##0"
+    ],
+    [
+     "vd",
+     4,
+     "Delivery pipe of a pump: design velocity (2.0-2.5 m/s)",
+     "m/s",
+     "{E[cwr_pipe][delivery_v]}",
+     null,
+     "0.00"
+    ],
+    [
+     "dd",
+     5,
+     "Dia = SQRT(4 Q / (PI x V))",
+     "mm",
+     null,
+     "=SQRT(4*{R[lps]}/1000/(PI()*{N[vd]}))*1000",
+     "#,##0.00"
+    ],
+    [
+     "cd",
+     6,
+     "Say (commercial size)",
+     "mm",
+     null,
+     "=IF({R[w]}>0,@next({R[dd]}|E[cwr_pipe][sizes]),0)",
+     "#,##0"
+    ],
+    [
+     "vh",
+     7,
+     "Common header (the working pumps): design velocity",
+     "m/s",
+     "{E[cwr_pipe][header_v]}",
+     null,
+     "0.00"
+    ],
+    [
+     "dh",
+     8,
+     "Dia = SQRT(4 Q / (PI x V))",
+     "mm",
+     null,
+     "=SQRT(4*{R[w]}*{R[lps]}/1000/(PI()*{N[vh]}))*1000",
+     "#,##0.00"
+    ],
+    [
+     "ch",
+     9,
+     "Say (commercial size)",
+     "mm",
+     null,
+     "=IF({R[w]}>0,@next({R[dh]}|E[cwr_pipe][sizes]),0)",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "N. Capacity of breakers"
+  },
+  {
+   "rows": [
+    [
+     "scf",
+     1,
+     "Short circuit current of motor = full load current x",
+     "",
+     "{E[cwr_el][sc_factor]}",
+     null,
+     "0"
+    ],
+    [
+     "sc",
+     2,
+     "Short circuit current of motor",
+     "kA",
+     null,
+     "={R[flc]}*{N[scf]}/1000",
+     "0.00"
+    ],
+    [
+     "ilt",
+     3,
+     "LT side current = rating / (1.7321 x LT kV)",
+     "A",
+     null,
+     "={R[kva]}/(1.7321*{N[lt]})",
+     "#,##0.00"
+    ],
+    [
+     "bf",
+     4,
+     "Rating of breaker = current x",
+     "",
+     "{E[cwr_el][breaker_factor]}",
+     null,
+     "0.00"
+    ],
+    [
+     "ib",
+     5,
+     "Rating of LT side breaker",
+     "A",
+     null,
+     "={R[ilt]}*{N[bf]}",
+     "#,##0.00"
+    ],
+    [
+     "acb",
+     6,
+     "Next commercial rating of ACB",
+     "A",
+     null,
+     "=IF({R[w]}>0,@next({R[ib]}|E[cwr_el][acb]),0)",
+     "#,##0"
+    ],
+    [
+     "ht",
+     7,
+     "HT voltage",
+     "kV",
+     "{E[cwr_el][ht_kv]}",
+     null,
+     "0"
+    ],
+    [
+     "iht",
+     8,
+     "HT side current = rating / (1.7321 x HT kV); VCB 630 A, 12.5 kA or better",
+     "A",
+     null,
+     "={R[kva]}/(1.7321*{N[ht]})",
+     "#,##0.00"
+    ],
+    [
+     "im",
+     9,
+     "Rating of motor side breaker = full load current x factor",
+     "A",
+     null,
+     "={R[flc]}*{N[bf]}",
+     "#,##0.00"
+    ],
+    [
+     "mccb",
+     10,
+     "Next commercial rating of MCCB",
+     "A",
+     null,
+     "=IF({R[w]}>0,@next({R[im]}|E[cwr_el][mccb]),0)",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "O. Cable size (3.5 core XLPE armoured; ampacities in the note - indicative)"
+  },
+  {
+   "rows": [
+    [
+     "dr",
+     1,
+     "Derating factor",
+     "",
+     "{E[cwr_el][derate]}",
+     null,
+     "0.00"
+    ],
+    [
+     "ia",
+     2,
+     "LT incoming current with derating = LT current / factor",
+     "A",
+     null,
+     "={R[ilt]}/{N[dr]}",
+     "#,##0.00"
+    ],
+    [
+     "runs",
+     3,
+     "LT transformer side cable: runs",
+     "R",
+     null,
+     "=IF({R[w]}>0,ROUNDUP({R[ia]}/{al_max},0),0)",
+     "#,##0"
+    ],
+    [
+     "alc",
+     4,
+     "LT transformer side cable: Al, a run",
+     "sq mm",
+     null,
+     "=IF({R[w]}>0,@cable({R[ia]}/{R[runs]}|E[cwr_el][al_cable]),0)",
+     "#,##0"
+    ],
+    [
+     "im2",
+     5,
+     "Motor side current with derating = full load current / factor",
+     "A",
+     null,
+     "={R[flc]}/{N[dr]}",
+     "#,##0.00"
+    ],
+    [
+     "cmin",
+     6,
+     "Motor side cable at least (as DPR p351)",
+     "sq mm",
+     "{E[cwr_el][cu_min_sqmm]}",
+     null,
+     "0"
+    ],
+    [
+     "cuc",
+     7,
+     "Motor side cable up to the pump monitoring unit: Cu",
+     "sq mm",
+     null,
+     "=IF({R[w]}>0,MAX({N[cmin]},@cable({R[im2]}|E[cwr_el][cu_cable])),0)",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "note": "Cable ampacities used (A, 3.5 core XLPE armoured, in air - indicative, to be confirmed): Al {al_text}; Cu {cu_text}. HT cable (11 kV) as per requirement. Riverside water DPR p350-351 (CWR pumping plant 2 W + 1 S): the same steps; its full load current uses the required H.P. (42.64 HP: 60.40 A), its transformer 160 kVA (2 nos, 1 W + 1 S), ACB 315 A, MCCB 125 A, cables 150 (written 140) sq mm Al and 25 sq mm Cu."
+  }
+ ]
+}

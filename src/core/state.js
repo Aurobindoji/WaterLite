@@ -821,6 +821,11 @@
   const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
   // The values of `given` that fit `model`: same names, same kinds. A file comes from outside and may hold anything.
+  function scheduleOf(given) {
+    const own = ((typeof self !== 'undefined' && self.WL && self.WL.RateList) || require('../engine/water/rate_list.js')).cleanSchedule(given);
+    return own ? { schedule: own } : {};
+  }
+
   function fitting(model, given) {
     const out = {};
     if (!isObj(given)) return out;
@@ -880,7 +885,7 @@
       waterCriteria: fitting(defaultWaterCriteria(), p.waterCriteria),
       sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
       intze: fitting(defaultIntzeInputs(), p.intze),
-      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.pipeRates) ? { pipeRates: numbersOf(p.sor.pipeRates) } : {}) : null,
+      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.pipeRates) ? { pipeRates: numbersOf(p.sor.pipeRates) } : {}, scheduleOf(p.sor.schedule)) : null,
       extraLoads: loadsOf(p.extraLoads),
       fireNodes: loadsOf(p.fireNodes),
       tanks: isObj(p.tanks) ? p.tanks : null,
@@ -901,14 +906,15 @@
   }
 
   /** Rates the user changed: for the open project, and only the changed ones also for new projects. An old project may have old rates in all the others. */
-  function saveCustomSor(sorObj) {
+  function saveCustomSor(sorObj, whole) {
     const was = JSON.parse(sorBefore), next = savedSor() || {};
-    const changed = (now, old) => Object.fromEntries(Object.entries(now || {}).filter(([k, v]) => k !== 'pipeRates' && v !== (old || {})[k]));
+    const changed = (now, old) => Object.fromEntries(Object.entries(now || {}).filter(([k, v]) => k !== 'pipeRates' && k !== 'schedule' && v !== (old || {})[k]));
     takeSor(sorObj);
     Object.assign(next, changed(store.sor, was));
     const sizes = changed(store.sor.pipeRates, was.pipeRates);
+    if (JSON.stringify(store.sor.schedule) !== JSON.stringify(was.schedule)) { if (store.sor.schedule) next.schedule = store.sor.schedule; else delete next.schedule; }
     if (Object.keys(sizes).length) next.pipeRates = Object.assign({}, next.pipeRates, sizes);
-    safeStorageSet(STORAGE_KEYS.customSor, next);
+    safeStorageSet(STORAGE_KEYS.customSor, whole ? store.sor : next); // whole: an imported list, every rate of it
     bus.emit('sor:changed', store.sor);
   }
 

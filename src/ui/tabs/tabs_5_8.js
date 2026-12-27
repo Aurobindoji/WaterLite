@@ -25,6 +25,20 @@
     root.WL.State.bus.on('project:loaded', stopSimPlayback);
   }
 
+  /** A line of the design checklist in the user's words, and what to do when it fails. */
+  function checkText(c, isHi) {
+    const n = (String(c.label).match(/[≥≤]\s*([\d.]+)/) || [])[1] || '';
+    const T = {
+      connected: [`सारे जंक्शन किसी टंकी से जुड़े हैं`, 'जो जंक्शन कटे हैं, उन्हें नेटवर्क tab में पाइप से जोड़ें।', 'Join the junctions that are cut off with a pipe (Network tab).'],
+      minP: [`सबसे कम दबाव ≥ ${n} m (पीक पर, टंकी में पानी सबसे नीचे)`, 'टंकी की ऊँचाई या सबसे बड़े व्यास की सीमा बढ़ाएँ, या उस इलाके को अलग ज़ोन दें।', 'Raise the tank or the largest size allowed, or give that area a zone of its own.'],
+      maxP: [`सबसे ज़्यादा दबाव ≤ ${n} m (रात में)`, 'नीचे दिए PRV सुझाव लगाएँ, या नीची ज़मीन को अलग ज़ोन दें।', 'Place the PRVs suggested below, or give the low ground a zone of its own.'],
+      maxV: [`सबसे तेज़ बहाव ≤ ${n} m/s (पीक पर)`, 'सबसे बड़े व्यास की सीमा बढ़ाएँ।', 'Raise the largest pipe size allowed.'],
+      surge: ['राइज़िंग मेन पर पंप रुकने का झटका सहने लायक', 'नीचे लिखे सुरक्षा उपकरण लगाएँ या मोटी मेन लें।', 'Fit the protection listed below or take a larger main.'],
+      mainOut: [`एक मेन बंद होने पर भी दबाव ≥ ${n} m`, 'लूप की मेन मोटी करें।', 'Enlarge the mains of the loop.']
+    }[c.key];
+    return { label: isHi && T ? T[0] : c.label, todo: T ? T[isHi ? 1 : 2] : '' };
+  }
+
   // =========================================================================
   // TAB 5: NETWORK DESIGN (Water Multi-Constraint Optimizer | Sewer Auto-Designer)
   // =========================================================================
@@ -53,8 +67,9 @@
     const scaleHtml = st.network && st.network.settings && st.network.settings.scaleUnknown ? `<div class="callout warn">📏 ${isHi
       ? 'इस नक्शे का स्केल पता नहीं है, इसलिए लंबाई, दबाव और व्यास सही नहीं हैं। पहले Tab ② में स्केल दें, फिर डिज़ाइन चलाएँ।'
       : 'The scale of this drawing is not known, so lengths, pressures and sizes are not true. Set the scale in Tab ② first, then run the design.'}</div>` : '';
-    const STAGE_NAME = { base: isHi ? 'आधार वर्ष' : 'Base year', inter: '+15 yr', ult: '+30 yr' };
-    const stageLabel = (g) => `${esc(g.label)}${g.designed ? ` <span class="badge info" title="${isHi ? 'डिज़ाइन इसी चरण के लोड पर हुआ है' : 'The design was made for the loads of this stage'}">${isHi ? 'डिज़ाइन' : 'design'}</span>` : ''}`;
+    const STAGE_NAME = { base: isHi ? 'आधार वर्ष' : 'Base year', inter: isHi ? '+15 साल' : '+15 yr', ult: isHi ? '+30 साल' : '+30 yr' };
+    const stageHi = (t) => (isHi ? String(t).replace(/^Base Year.*/i, STAGE_NAME.base).replace(/^\+(\d+) Years.*/i, '+$1 साल') : t);
+    const stageLabel = (g) => `${esc(stageHi(g.label))}${g.designed ? ` <span class="badge info" title="${isHi ? 'डिज़ाइन इसी चरण के लोड पर हुआ है' : 'The design was made for the loads of this stage'}">${isHi ? 'डिज़ाइन' : 'design'}</span>` : ''}`;
 
     const noDemandAtAll = (cur) => Boolean(cur.pf && cur.pf.noPopulationData) &&
       !((st.network && st.network.nodes) || []).some((n) => n.type === 'junction' && Number(n.demand) > 0);
@@ -77,19 +92,19 @@
         </div>
         <div class="field-row" style="align-items:flex-end;gap:6px">
           <label class="field" style="flex:1;margin:0">
-            <span>Load Allocation</span>
+            <span>${isHi ? 'मांग किस हिसाब से बँटे' : 'Load Allocation'}</span>
             <select id="t5Alloc">
-              <option value="pipeLength" ${pop.allocMethod === 'pipeLength' ? 'selected' : ''}>Pipe-Length</option>
-              <option value="thiessen" ${pop.allocMethod === 'thiessen' ? 'selected' : ''}>Thiessen Area</option>
-              <option value="equal" ${pop.allocMethod === 'equal' ? 'selected' : ''}>Equal</option>
+              <option value="pipeLength" ${pop.allocMethod === 'pipeLength' ? 'selected' : ''}>${isHi ? 'पाइप की लंबाई' : 'Pipe length'}</option>
+              <option value="thiessen" ${pop.allocMethod === 'thiessen' ? 'selected' : ''}>${isHi ? 'आसपास का क्षेत्र (Thiessen)' : 'Thiessen area'}</option>
+              <option value="equal" ${pop.allocMethod === 'equal' ? 'selected' : ''}>${isHi ? 'सब पर बराबर' : 'Equal'}</option>
             </select>
           </label>
           <label class="field" style="width:92px;margin:0">
-            <span>Stage</span>
+            <span>${isHi ? 'वर्ष' : 'Stage'}</span>
             <select id="t5Stage">
-              <option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>+30 yr</option>
-              <option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>+15 yr</option>
-              <option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>Base</option>
+              <option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>${isHi ? '+30 साल' : '+30 yr'}</option>
+              <option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>${isHi ? '+15 साल' : '+15 yr'}</option>
+              <option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>${isHi ? 'आज' : 'Base'}</option>
             </select>
           </label>
         </div>
@@ -239,7 +254,7 @@
     // Water Design Tab
     const cr = st.waterCriteria;
     const wd = st.design && st.design.checks ? st.design : null;
-    const chkHtml = wd ? wd.checks.map((c) => `<tr><td>${esc(c.label)}</td><td><b>${esc(c.val)}</b></td><td>${verdict(c.pass, '✔ PASS', '✖ CHECK', 'err')}</td></tr>`).join('') : '';
+    const chkHtml = wd ? wd.checks.map((c) => { const x = checkText(c, isHi); return `<tr${c.pass || stale ? '' : ' style="background:rgba(239,68,68,0.10)"'}><td>${verdict(c.pass, isHi ? '✔ पास' : '✔ PASS', isHi ? '✖ फ़ेल' : '✖ FAIL', 'err')}</td><td>${esc(x.label)}${c.pass || stale || !x.todo ? '' : `<div style="font-size:10.5px;color:var(--text-muted)">👉 ${esc(x.todo)}</div>`}</td><td><b>${esc(c.val)}</b></td></tr>`; }).join('') : '';
     const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.totalMld} MLD</td><td>${g.minPressureM}m</td><td>${g.maxVelocityMs}m/s</td><td>${verdict(g.pass, 'OK', 'WARN', 'warn')}</td></tr>`).join('') : '';
     const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
     const sr = wd && wd.surgeReport ? wd.surgeReport : null;
@@ -255,7 +270,7 @@
       <div class="card">
         <div class="card-head"><span>⚙️ ${isHi ? 'पेयजल नेटवर्क डिज़ाइन (CPHEEO Optimizer)' : 'Water Network Design (CPHEEO Optimizer)'}</span></div>
         <div class="grid-3">
-          <label class="field"><span>Peak Factor</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
+          <label class="field"><span>${isHi ? 'पीक फ़ैक्टर' : 'Peak Factor'}</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
           <label class="field"><span title="${isHi ? 'टंकी में पानी सबसे नीचे (LSL) होने पर' : 'With the tank at its lowest supply level (LSL)'}">${isHi ? 'न्यूनतम दाब, LSL पर (m)' : 'Min Head at LSL (m)'}</span><input id="t5MinP" type="number" step="0.5" min="5" max="60" value="${cr.minPressureM}"/></label>
           <label class="field"><span>${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
         </div>
@@ -269,14 +284,14 @@
         <details class="wl-details adv-only">
           <summary>${isHi ? 'अन्य डिज़ाइन सीमाएँ (Design Constraints)' : 'More Design Constraints (Advanced)'}</summary>
           <div class="grid-3" style="margin-top:6px">
-            <label class="field"><span>Min Ø (mm)</span><input id="t5MinD" type="number" value="${cr.minPipeMm}"/></label>
-            <label class="field"><span>Max Ø (mm)</span><input id="t5MaxD" type="number" value="${cr.maxPipeMm}"/></label>
-            <label class="field"><span>Max HDPE (mm)</span><input id="t5Hdpe" type="number" value="${cr.maxHdpeMm}"/></label>
+            <label class="field"><span>${isHi ? 'सबसे छोटा Ø (mm)' : 'Min Ø (mm)'}</span><input id="t5MinD" type="number" value="${cr.minPipeMm}"/></label>
+            <label class="field"><span>${isHi ? 'सबसे बड़ा Ø (mm)' : 'Max Ø (mm)'}</span><input id="t5MaxD" type="number" value="${cr.maxPipeMm}"/></label>
+            <label class="field"><span>${isHi ? 'HDPE कहाँ तक (mm)' : 'Max HDPE (mm)'}</span><input id="t5Hdpe" type="number" value="${cr.maxHdpeMm}"/></label>
           </div>
           <div class="grid-3" style="margin-top:6px">
             <label class="field"><span title="${isHi ? 'मोड़, टी और वॉल्व का घाटा, पाइप के घर्षण का % (CPHEEO 2024 Sec. 6.6, p. 292: 10%)। अगले डिज़ाइन से लागू।' : 'Losses at bends, tees and valves, % of the pipe friction (CPHEEO 2024 Sec. 6.6, p. 292: 10%). Used from the next design run.'}">${isHi ? 'मोड़/वॉल्व घाटा (%)' : 'Minor Losses (%)'}</span><input id="t5Minor" type="number" min="0" max="50" step="1" value="${cr.minorLossPct}"/></label>
-            <label class="field"><span>Max Headloss/km</span><input id="t5HlKm" type="number" value="${cr.maxHeadlossPerKm}"/></label>
-            <label class="field"><span>Max Staging (m)</span><input id="t5Stag" type="number" value="${cr.maxStagingM}"/></label>
+            <label class="field"><span>${isHi ? 'घर्षण हानि सीमा (m/km)' : 'Max Headloss/km'}</span><input id="t5HlKm" type="number" value="${cr.maxHeadlossPerKm}"/></label>
+            <label class="field"><span>${isHi ? 'टंकी की अधिकतम ऊँचाई (m)' : 'Max Staging (m)'}</span><input id="t5Stag" type="number" value="${cr.maxStagingM}"/></label>
           </div>
         </details>
         <div class="field-row">
@@ -287,9 +302,9 @@
       ${wd ? `
         ${scaleHtml}${staleHtml}
         <div class="kpi-grid">
-          <div class="kpi ${wd.allPass && !stale ? 'ok' : 'warn'}"><div class="kpi-l">Status</div><div class="kpi-v">${stale ? (isHi ? 'पुराना' : 'OUT OF DATE') : wd.allPass ? 'ALL PASS' : 'CHECK'}</div><div class="kpi-s">${STAGE_NAME[wd.loadStage] || ''}</div></div>
-          <div class="kpi"><div class="kpi-l">Upsized</div><div class="kpi-v">+${wd.upsized}</div></div>
-          <div class="kpi"><div class="kpi-l">Economised</div><div class="kpi-v">-${wd.downsized}</div></div>
+          <div class="kpi ${wd.allPass && !stale ? 'ok' : 'warn'}"><div class="kpi-l">${isHi ? 'नतीजा' : 'Status'}</div><div class="kpi-v">${stale ? (isHi ? 'पुराना' : 'OUT OF DATE') : wd.allPass ? (isHi ? 'सब पास' : 'ALL PASS') : (isHi ? 'फ़ेल' : 'CHECK')}</div><div class="kpi-s">${STAGE_NAME[wd.loadStage] || ''}</div></div>
+          <div class="kpi"><div class="kpi-l">${isHi ? 'मोटे किए पाइप' : 'Upsized'}</div><div class="kpi-v">+${wd.upsized}</div></div>
+          <div class="kpi"><div class="kpi-l">${isHi ? 'पतले किए पाइप' : 'Economised'}</div><div class="kpi-v">-${wd.downsized}</div></div>
         </div>
         <div class="card">
           <div class="card-head"><span>✅ ${isHi ? 'डिज़ाइन जाँच सूची व राइज़िंग मेन सर्ज' : 'Design Checklist & Rising Main Surge'}</span></div>
@@ -297,7 +312,7 @@
           ${(wd.builtTankLimits || []).map((t) => `<div class="callout warn">🏛️ ${isHi
             ? `मौजूदा टंकी <b>${esc(t.label)}</b> की ऊँचाई ${t.stagingM} m ही रखी गई है।${t.low ? ` ${t.low} जंक्शन पर दबाव ${cr.minPressureM} m से कम है: booster या नई टंकी देखें।` : ''}${t.high ? ` ${t.high} जंक्शन पर ${cr.maxPressureM} m से ज़्यादा है: PRV देखें।` : ''}`
             : `Existing tank <b>${esc(t.label)}</b> keeps its height of ${t.stagingM} m.${t.low ? ` ${t.low} junction(s) are below ${cr.minPressureM} m: consider a booster or a new tank.` : ''}${t.high ? ` ${t.high} junction(s) are above ${cr.maxPressureM} m: consider a PRV.` : ''}`}</div>`).join('')}
-          <div class="callout">Rising Main (30-yr Eco): <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • a=${wd.risingMain.waveSpeedMs} m/s • Tc=${wd.risingMain.critTimeS ?? '—'}s • Surge +${wd.risingMain.surgeHeadM}m (Max ${wd.risingMain.maxPressureHeadM}m)${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
+          <div class="callout">${isHi ? 'राइज़िंग मेन (30 साल में सबसे सस्ती)' : 'Rising Main (30-yr Eco)'}: <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • ${isHi ? 'पंप अचानक रुकने पर झटका' : 'surge when the pump trips'} +${wd.risingMain.surgeHeadM} m, ${isHi ? 'कुल' : 'in all'} ${wd.risingMain.maxPressureHeadM} m <span title="${isHi ? 'दबाव की लहर की चाल, और वाल्व इससे धीरे बंद करने का समय' : 'Speed of the pressure wave, and the time a valve should take longer than to close'}">(a ${wd.risingMain.waveSpeedMs} m/s, Tc ${wd.risingMain.critTimeS ?? '—'} s)</span>${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
         </div>
         ${sr && sr.evaluatedMains > 0 ? `<div class="card">
           <div class="card-head">
@@ -305,20 +320,20 @@
             <span class="badge ${sr.overMopCount === 0 ? 'ok' : 'err'}">${sr.overMopCount === 0 ? `${sr.evaluatedMains} MAINS OK` : `${sr.overMopCount} MOP!`}</span>
           </div>
           <div style="font-size:11px;display:flex;flex-wrap:wrap;gap:8px;color:var(--text-muted)">
-            <span>Max ΔH: <b>+${sr.maxHammerHeadM} m</b></span>
-            <span>Peak H: <b>${sr.maxTotalHeadM} m</b></span>
-            <span>Min Downsurge: <b>${sr.minTransientHeadM != null ? sr.minTransientHeadM + ' m' : '—'}</b></span>
+            <span>${isHi ? 'सबसे बड़ा झटका' : 'Max ΔH'}: <b>+${sr.maxHammerHeadM} m</b></span>
+            <span>${isHi ? 'झटके समेत दबाव' : 'Peak H'}: <b>${sr.maxTotalHeadM} m</b></span>
+            <span>${isHi ? 'सबसे कम दबाव' : 'Min Downsurge'}: <b>${sr.minTransientHeadM != null ? sr.minTransientHeadM + ' m' : '—'}</b></span>
             ${sr.classUpgradedCount ? `<span>Class ↑: <b>${sr.classUpgradedCount}</b></span>` : ''}
             ${sr.upsizedForSurge ? `<span>Dia ↑: <b>${sr.upsizedForSurge}</b></span>` : ''}
           </div>
-          ${surgeCritRows ? `<div class="tbl-wrap" style="max-height:130px"><table class="wl-tbl"><thead><tr><th>Main</th><th>Class</th><th>L</th><th>+ΔH</th><th>Peak/MOP</th><th></th></tr></thead><tbody>${surgeCritRows}</tbody></table></div>` : ''}
+          ${surgeCritRows ? `<div class="tbl-wrap" style="max-height:130px"><table class="wl-tbl"><thead><tr><th>${isHi ? 'मेन' : 'Main'}</th><th>${isHi ? 'श्रेणी' : 'Class'}</th><th>${isHi ? 'लंबाई' : 'L'}</th><th>${isHi ? 'झटका' : '+ΔH'}</th><th>${isHi ? 'दबाव / सीमा' : 'Peak/MOP'}</th><th></th></tr></thead><tbody>${surgeCritRows}</tbody></table></div>` : ''}
           ${surgeDevHtml}
         </div>` : ''}
         <div class="card">
           <div class="card-head"><span>📊 ${isHi ? 'चरण-वार जाँच (Base / +15 / +30)' : 'Stage-Wise Hydraulic Check'}</span></div>
-          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Stage</th><th>Yr</th><th>MLD</th><th>Min P</th><th>Max V</th><th></th></tr></thead><tbody>${stgHtml}</tbody></table></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'चरण' : 'Stage'}</th><th>${isHi ? 'वर्ष' : 'Yr'}</th><th>MLD</th><th>${isHi ? 'न्यूनतम दबाव' : 'Min P'}</th><th>${isHi ? 'अधिकतम वेग' : 'Max V'}</th><th></th></tr></thead><tbody>${stgHtml}</tbody></table></div>
         </div>
-        ${prvHtml ? `<div class="card"><div class="card-head"><span>🔧 ${isHi ? 'PRV सुझाव (अधिक दाब कम करें)' : 'PRV Bridge Suggestions'}</span></div><div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Pipe</th><th>Setting</th><th>Nodes</th><th></th></tr></thead><tbody>${prvHtml}</tbody></table></div></div>` : ''}` : ''}`;
+        ${prvHtml ? `<div class="card"><div class="card-head"><span>🔧 ${isHi ? 'PRV सुझाव (अधिक दाब कम करें)' : 'PRV Bridge Suggestions'}</span></div><div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'पाइप' : 'Pipe'}</th><th>${isHi ? 'दबाव: पहले → PRV पर' : 'Setting'}</th><th>${isHi ? 'जंक्शन' : 'Nodes'}</th><th></th></tr></thead><tbody>${prvHtml}</tbody></table></div></div>` : ''}` : ''}`;
 
     const bind = (id, key, refresh, lim) => {
       const el = host.querySelector(id);
@@ -395,8 +410,9 @@
         ctxApi.setViewMode('design');
         ctxApi.renderStepTabs();
         renderTabDesign(host, ctxApi);
-        root.WL.UI.toast(
-          `Design (${res.peakFactor}× Peak): +${res.upsized} upsized, -${res.downsized} economised` +
+        root.WL.UI.toast(isHi
+          ? `डिज़ाइन पूरा (पीक ×${res.peakFactor}): ${res.upsized} पाइप मोटे, ${res.downsized} पतले किए${res.stagingAdjusted ? '; टंकी की ऊँचाई भी बदली' : ''}${autoPlacedOhts ? `; ${autoPlacedOhts} टंकियाँ लगाईं` : ''}${autoLoaded ? '; मांग आबादी से बँटी' : ''}`
+          : `Design (${res.peakFactor}× Peak): +${res.upsized} upsized, -${res.downsized} economised` +
           (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '') +
           (res.stagingAdjusted ? `, OHT staging adjusted` : '') +
           (autoLoaded ? ' • Pop loads auto-applied' : '')
@@ -463,7 +479,7 @@
     const sumPat = sim.pattern.reduce((a, b) => a + b, 0);
 
     const patInputs = sim.pattern.map((v, i) => `<label style="font-size:9.5px;display:flex;flex-direction:column">${String(i).padStart(2, '0')}h<input data-pat="${i}" type="number" step="0.05" value="${v}" style="padding:2px;font-size:10px"/></label>`).join('');
-    const lcRows = last ? last.loadCases.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.totalLps} L/s</td><td>${c.minP}m</td><td>${c.maxP}m</td><td>${c.maxV}m/s</td></tr>`).join('') : '';
+    const lcRows = last ? last.loadCases.map((c) => `<tr><td>${esc(isHi ? root.WL.WaterSim.caseHi(c.name) : c.name)}</td><td>${c.totalLps} L/s</td><td>${c.minP}m</td><td>${c.maxP}m</td><td>${c.maxV}m/s</td></tr>`).join('') : '';
     // Drawings often call every tank "T-1": the zone tells them apart, and a click shows the tank on the map
     const nodeOf = new Map(((st.network && st.network.nodes) || []).map((n) => [n.id, n]));
     const zoneOfTank = (id) => { const n = nodeOf.get(id); return n && (n.zone || n.zoneId) ? String(n.zone || n.zoneId) : ''; };
@@ -479,26 +495,31 @@
     }).join('<br/>') + (shortTanks.length > 5 ? '<br/>…' : '');
     const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${esc(w.gl)}m</td></tr>`).join('') : '';
 
+    // Extra and fire demands: each with its own figure, changed or removed here
+    const loadRow = (kind, icon) => (x, i) => `<tr><td>${icon} <b>${esc(x.label || x.nodeId)}</b></td><td><input data-load="${kind}" data-i="${i}" type="number" min="0.1" max="500" step="0.5" value="${Number(x.lps)}" style="width:70px"/> L/s</td><td><button class="btn-tiny" data-loaddel="${kind}" data-i="${i}">✕</button></td></tr>`;
+    const loadRows = sim.extraLoads.map(loadRow('extraLoads', '+')).concat(sim.fireNodes.map(loadRow('fireNodes', '🔥'))).join('');
+
     host.innerHTML = `
       <div class="card">
-        <div class="card-head"><span>⏱️ ${isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / 24-48-72h EPS)' : 'Hydraulic Simulation (SSA / 24-48-72h EPS)'}</span></div>
+        <div class="card-head"><span>⏱️ ${isHi ? 'पानी का चलना देखें (सिमुलेशन)' : 'Hydraulic Simulation'}</span></div>
         <div class="grid-3">
-          <label class="field"><span>Mode</span><select id="t6Mode"><option value="eps" ${sim.mode === 'eps' ? 'selected' : ''}>EPS (Time)</option><option value="ssa" ${sim.mode === 'ssa' ? 'selected' : ''}>SSA (Snapshot)</option></select></label>
-          <label class="field"><span>Stage</span><select id="t6Stage"><option value="ult" ${sim.stage === 'ult' ? 'selected' : ''}>+30 yr</option><option value="inter" ${sim.stage === 'inter' ? 'selected' : ''}>+15 yr</option><option value="base" ${sim.stage === 'base' ? 'selected' : ''}>Base</option></select></label>
+          <label class="field"><span>${isHi ? 'क्या जाँचें' : 'Mode'}</span><select id="t6Mode"><option value="eps" ${sim.mode === 'eps' ? 'selected' : ''}>${isHi ? 'घंटे-दर-घंटे (EPS)' : 'Hour by hour (EPS)'}</option><option value="ssa" ${sim.mode === 'ssa' ? 'selected' : ''}>${isHi ? 'एक क्षण (SSA)' : 'One moment (SSA)'}</option></select></label>
+          <label class="field"><span>${isHi ? 'वर्ष' : 'Stage'}</span><select id="t6Stage"><option value="ult" ${sim.stage === 'ult' ? 'selected' : ''}>${isHi ? '+30 साल' : '+30 yr'}</option><option value="inter" ${sim.stage === 'inter' ? 'selected' : ''}>${isHi ? '+15 साल' : '+15 yr'}</option><option value="base" ${sim.stage === 'base' ? 'selected' : ''}>${isHi ? 'आज' : 'Base'}</option></select></label>
           ${sim.mode === 'eps'
-            ? `<label class="field"><span>Duration</span><select id="t6Hrs"><option value="24" ${sim.epsHours === 24 ? 'selected' : ''}>24 Hours</option><option value="48" ${sim.epsHours === 48 ? 'selected' : ''}>48 Hours</option><option value="72" ${sim.epsHours === 72 ? 'selected' : ''}>72 Hours</option></select></label>`
-            : `<label class="field"><span>Load</span><select id="t6SsaLoad"><option value="peak" ${sim.ssaLoad === 'peak' ? 'selected' : ''}>Peak</option><option value="avg" ${sim.ssaLoad === 'avg' ? 'selected' : ''}>Average (×1)</option><option value="night" ${sim.ssaLoad === 'night' ? 'selected' : ''}>Night</option><option value="custom" ${sim.ssaLoad === 'custom' ? 'selected' : ''}>Custom ×${sim.ssaFactor}</option></select></label>`}
+            ? `<label class="field"><span>${isHi ? 'कितने घंटे' : 'Duration'}</span><select id="t6Hrs"><option value="24" ${sim.epsHours === 24 ? 'selected' : ''}>24 ${isHi ? 'घंटे' : 'hours'}</option><option value="48" ${sim.epsHours === 48 ? 'selected' : ''}>48 ${isHi ? 'घंटे' : 'hours'}</option><option value="72" ${sim.epsHours === 72 ? 'selected' : ''}>72 ${isHi ? 'घंटे' : 'hours'}</option></select></label>`
+            : `<label class="field"><span>${isHi ? 'मांग' : 'Load'}</span><select id="t6SsaLoad"><option value="peak" ${sim.ssaLoad === 'peak' ? 'selected' : ''}>${isHi ? 'पीक' : 'Peak'}</option><option value="avg" ${sim.ssaLoad === 'avg' ? 'selected' : ''}>${isHi ? 'औसत (×1)' : 'Average (×1)'}</option><option value="night" ${sim.ssaLoad === 'night' ? 'selected' : ''}>${isHi ? 'रात' : 'Night'}</option><option value="custom" ${sim.ssaLoad === 'custom' ? 'selected' : ''}>Custom ×${sim.ssaFactor}</option></select></label>`}
         </div>
         <details class="wl-details adv-only">
-          <summary>24h Draw-off Pattern (Sum = ${sumPat.toFixed(2)} ${Math.abs(sumPat - 24) < 0.2 ? '✔' : '⚠'})</summary>
+          <summary>${isHi ? '24 घंटे में मांग का उतार-चढ़ाव (जोड़ = ' : '24h Draw-off Pattern (Sum = '}${sumPat.toFixed(2)} ${Math.abs(sumPat - 24) < 0.2 ? '✔' : '⚠'})</summary>
           <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin-top:6px">${patInputs}</div>
-          <button id="t6ResetPat" class="btn-tiny" style="margin-top:5px">↻ Reset Default Pattern</button>
+          <button id="t6ResetPat" class="btn-tiny" style="margin-top:5px">↻ ${isHi ? 'app वाला पैटर्न' : 'Default pattern'}</button>
         </details>
         <div class="field-row">
-          <button id="t6PickExtra" class="btn-sm">+ Extra Load (${sim.extraLoads.length})</button>
-          <button id="t6PickFire" class="btn-sm">🔥 Fire Node (${sim.fireNodes.length})</button>
-          ${(sim.extraLoads.length || sim.fireNodes.length) ? `<button id="t6ClearLoads" class="btn-tiny">Clear</button>` : ''}
+          <button id="t6PickExtra" class="btn-sm">+ ${isHi ? 'अतिरिक्त मांग' : 'Extra Load'} (${sim.extraLoads.length})</button>
+          <button id="t6PickFire" class="btn-sm">🔥 ${isHi ? 'आग का पानी' : 'Fire'} (${sim.fireNodes.length})</button>
+          ${(sim.extraLoads.length || sim.fireNodes.length) ? `<button id="t6ClearLoads" class="btn-tiny">${isHi ? 'सब हटाएँ' : 'Clear all'}</button>` : ''}
         </div>
+        ${loadRows ? `<div class="tbl-wrap"><table class="wl-tbl"><tbody>${loadRows}</tbody></table></div>` : ''}
         <button id="t6RunSim" class="btn-primary">▶ ${isHi ? 'सिमुलेशन चलाएँ' : 'Run Simulation'}</button>
       </div>
       ${last && !root.WL.State.simulationIsStale() ? `<div id="t6Verdict" class="callout ${judged.pass ? 'ok' : 'err'}"><b>${judged.pass ? (isHi ? '✔ पास — दबाव और टंकियाँ सीमा में हैं।' : '✔ Passes: pressures and tanks are within the limits.') : (isHi ? '✖ फ़ेल' : '✖ Fails')}</b>${judged.reasons.map((r) => `<br/>• ${esc(isHi ? r.hi : r.en)}`).join('')}</div>` : ''}
@@ -508,21 +529,21 @@
           : 'These results are out of date: the network or the settings above were changed after the run. The figures below are from before the change; run the simulation again.'}</div>
         ${last.mode === 'eps' ? `<div class="card">
           <div class="field-row">
-            <button id="t6PlayBtn" class="btn-sm">${sim.playing ? '⏸ Pause' : '▶ Play'}</button>
+            <button id="t6PlayBtn" class="btn-sm">${sim.playing ? (isHi ? '⏸ रोकें' : '⏸ Pause') : (isHi ? '▶ चलाएँ' : '▶ Play')}</button>
             <input id="t6Slider" type="range" min="0" max="${last.steps.length - 1}" value="${sim.currentHour}" style="flex:1"/>
             <span id="t6HrLbl" class="badge info">${String(sim.currentHour).padStart(2, '0')}:00</span>
           </div>
           <div id="t6Dry" class="callout warn hidden"></div>
           ${root.WL.WaterSim.buildSimChartSVG(last, st.waterCriteria.minPressureM)}
           ${shortHtml ? `<div class="callout warn">🚱 ${isHi ? 'खाली होने वाली टंकियाँ: क्षमता जाँचें/बढ़ाएँ, या भरने के घंटे बढ़ाएँ।' : 'Tanks that run empty: check or raise their capacity, or fill them for longer.'}<br/>${shortHtml}</div>` : ''}
-          ${tankRows ? `<div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Level Range</th><th>Short</th><th>Over</th></tr></thead><tbody>${tankRows}</tbody></table></div>` : ''}
+          ${tankRows ? `<div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'टंकी' : 'OHT'}</th><th>${isHi ? 'जलस्तर' : 'Level Range'}</th><th>${isHi ? 'खाली रही' : 'Empty'}</th><th>${isHi ? 'भरकर बही' : 'Overflow'}</th></tr></thead><tbody>${tankRows}</tbody></table></div>` : ''}
         </div>` : ''}
         <div class="card">
-          <div class="card-head"><span>📋 Design Load Cases</span></div>
-          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Case</th><th>Flow</th><th>Min P</th><th>Max P</th><th>Max V</th></tr></thead><tbody>${lcRows}</tbody></table></div>
+          <div class="card-head"><span>📋 ${isHi ? 'औसत, पीक और रात की जाँच' : 'Design Load Cases'}</span></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'स्थिति' : 'Case'}</th><th>${isHi ? 'बहाव' : 'Flow'}</th><th>${isHi ? 'न्यूनतम दबाव' : 'Min P'}</th><th>${isHi ? 'अधिकतम दबाव' : 'Max P'}</th><th>${isHi ? 'अधिकतम वेग' : 'Max V'}</th></tr></thead><tbody>${lcRows}</tbody></table></div>
         </div>
         <div class="card">
-          <div class="card-head"><span>🔍 Weak Spots (Lowest Pressure — Click to Zoom)</span></div>
+          <div class="card-head"><span>🔍 ${isHi ? 'सबसे कम दबाव वाले जंक्शन (click पर नक्शे में)' : 'Weak Spots (Lowest Pressure — Click to Zoom)'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><tbody>${weakRows}</tbody></table></div>
         </div>` : ''}`;
 
@@ -534,7 +555,7 @@
       host.querySelector('#t6Stale').classList.toggle('hidden', !stale);
       const vd = host.querySelector('#t6Verdict'); if (vd) vd.classList.toggle('hidden', stale);
       [play, host.querySelector('#t6Slider')].forEach((el) => { if (el) el.disabled = stale; });
-      if (stale && sim.playing) { stopSimPlayback(); if (play) play.textContent = '▶ Play'; }
+      if (stale && sim.playing) { stopSimPlayback(); if (play) play.textContent = isHi ? '▶ चलाएँ' : '▶ Play'; }
       ctxApi.renderStepTabs();
     };
     syncStale();
@@ -548,8 +569,13 @@
       if (v !== null) { sim.pattern[h] = v; syncStale(); }
     }));
     const rp = host.querySelector('#t6ResetPat'); if (rp) rp.addEventListener('click', () => { sim.pattern = root.WL.State.defaultDrawOffPattern(); renderTabSimulation(host, ctxApi); });
-    host.querySelector('#t6PickExtra').addEventListener('click', () => { st.tool = 'pickExtraLoad'; root.WL.UI.toast('Click any junction on the map to add +5 L/s load'); });
-    host.querySelector('#t6PickFire').addEventListener('click', () => { st.tool = 'pickFireNode'; root.WL.UI.toast('Click any junction on the map to add 15 L/s Fire demand'); });
+    host.querySelector('#t6PickExtra').addEventListener('click', () => { st.tool = 'pickExtraLoad'; root.WL.UI.toast(isHi ? 'नक्शे पर वह जंक्शन चुनें जहाँ अतिरिक्त मांग है' : 'Click the junction on the map that has the extra demand'); });
+    host.querySelector('#t6PickFire').addEventListener('click', () => { st.tool = 'pickFireNode'; root.WL.UI.toast(isHi ? 'नक्शे पर वह जंक्शन चुनें जहाँ आग बुझाने का पानी चाहिए' : 'Click the junction on the map where fire water is taken'); });
+    host.querySelectorAll('[data-load]').forEach((el) => el.addEventListener('change', () => {
+      const x = sim[el.getAttribute('data-load')][Number(el.getAttribute('data-i'))], v = root.WL.UI.readNumber(el, x.lps, { min: 0.1, max: 500 });
+      if (v !== null) { x.lps = v; syncStale(); }
+    }));
+    host.querySelectorAll('[data-loaddel]').forEach((b) => b.addEventListener('click', () => { sim[b.getAttribute('data-loaddel')].splice(Number(b.getAttribute('data-i')), 1); renderTabSimulation(host, ctxApi); }));
     const cl = host.querySelector('#t6ClearLoads'); if (cl) cl.addEventListener('click', () => { sim.extraLoads = []; sim.fireNodes = []; renderTabSimulation(host, ctxApi); });
 
     host.querySelector('#t6RunSim').addEventListener('click', async () => {
@@ -671,7 +697,7 @@
             setHr(nxt);
           }, 420);
         }
-        host.querySelector('#t6PlayBtn').textContent = sim.playing ? '⏸ Pause' : '▶ Play';
+        host.querySelector('#t6PlayBtn').textContent = sim.playing ? (isHi ? '⏸ रोकें' : '⏸ Pause') : (isHi ? '▶ चलाएँ' : '▶ Play');
       });
     }
 
@@ -805,15 +831,15 @@
           <label class="field"><span>${isHi ? 'स्टेजिंग (m)' : 'Staging (m)'}</span><input id="t7CustStag" type="number" min="8" max="32" step="1" value="${iz.standaloneStagingM || 16}"/></label>
         </div>
         <div class="grid-3" style="margin-top:4px">
-          <label class="field"><span>Seismic</span><select id="t7Seis">${['II', 'III', 'IV', 'V'].map((z) => `<option ${iz.seismicZone === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
-          <label class="field"><span>SBC (kN/m²)</span><input id="t7Sbc" type="number" value="${iz.sbcKpa}"/></label>
-          <label class="field"><span>Soil Type</span><select id="t7Soil">${['I', 'II', 'III'].map((z) => `<option ${iz.soilType === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
-          <label class="field adv-only"><span>Wind Vb (m/s)</span><input id="t7Wind" type="number" value="${iz.windSpeedMs}"/></label>
-          <label class="field adv-only"><span>Found. (m)</span><input id="t7Found" type="number" step="0.1" value="${iz.foundingDepthM}"/></label>
-          <label class="field adv-only"><span>Freeboard (m)</span><input id="t7Fb" type="number" step="0.05" min="0.20" value="${iz.freeboardM || 0.30}"/></label>
-          <label class="field adv-only"><span>Tank Grade</span><select id="t7Grade">${['M30', 'M35', 'M40'].map((z) => `<option ${iz.tankGrade === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
-          <label class="field adv-only"><span>Found. Grade</span><select id="t7FGrade">${['M25', 'M30'].map((z) => `<option ${(iz.foundGrade || 'M25') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
-          <label class="field adv-only"><span>Steel</span><select id="t7Steel">${['Fe500D', 'Fe550D', 'Fe500'].map((z) => `<option ${(iz.steelGrade || 'Fe500D') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field"><span>${isHi ? 'भूकंप ज़ोन' : 'Seismic'}</span><select id="t7Seis">${['II', 'III', 'IV', 'V'].map((z) => `<option ${iz.seismicZone === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field"><span>${isHi ? 'मिट्टी की क्षमता SBC (kN/m²)' : 'SBC (kN/m²)'}</span><input id="t7Sbc" type="number" value="${iz.sbcKpa}"/></label>
+          <label class="field"><span>${isHi ? 'मिट्टी का प्रकार' : 'Soil Type'}</span><select id="t7Soil">${['I', 'II', 'III'].map((z) => `<option ${iz.soilType === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>${isHi ? 'हवा Vb (m/s)' : 'Wind Vb (m/s)'}</span><input id="t7Wind" type="number" value="${iz.windSpeedMs}"/></label>
+          <label class="field adv-only"><span>${isHi ? 'नींव की गहराई (m)' : 'Found. (m)'}</span><input id="t7Found" type="number" step="0.1" value="${iz.foundingDepthM}"/></label>
+          <label class="field adv-only"><span>${isHi ? 'ऊपर खाली जगह (m)' : 'Freeboard (m)'}</span><input id="t7Fb" type="number" step="0.05" min="0.20" value="${iz.freeboardM || 0.30}"/></label>
+          <label class="field adv-only"><span>${isHi ? 'टंकी का कंक्रीट' : 'Tank Grade'}</span><select id="t7Grade">${['M30', 'M35', 'M40'].map((z) => `<option ${iz.tankGrade === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>${isHi ? 'नींव का कंक्रीट' : 'Found. Grade'}</span><select id="t7FGrade">${['M25', 'M30'].map((z) => `<option ${(iz.foundGrade || 'M25') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>${isHi ? 'सरिया' : 'Steel'}</span><select id="t7Steel">${['Fe500D', 'Fe550D', 'Fe500'].map((z) => `<option ${(iz.steelGrade || 'Fe500D') === z ? 'selected' : ''}>${z}</option>`).join('')}</select></label>
         </div>
         <label class="chk-row" style="margin-top:6px"><input id="t7AutoFb" type="checkbox" ${iz.autoRaiseFreeboard !== false ? 'checked' : ''}/><span>${isHi ? 'स्लॉशिंग वेव (d_max) के अनुसार Freeboard ऑटो-बढ़ाएँ (5 cm स्टेप — IS 1893 Pt 2)' : 'Auto-raise Freeboard to Sloshing Wave d_max (5 cm steps — IS 1893 Pt 2)'}</span></label>
         <button id="t7AddCust" class="btn-primary" style="width:100%;margin-top:6px;padding:7px 10px;font-size:12px">🏗️ ${isHi ? 'टैंक डिज़ाइन करें व 4-शीट A1 ड्रॉइंग बनाएँ' : 'Design Standalone Tank & Generate 4-Sheet A1 Drawings'}</button>
@@ -823,7 +849,7 @@
           <span>📋 ${isHi ? 'प्रोजेक्ट / डिज़ाइन किए गए OHT' : 'Project / Designed OHTs'}</span>
           <span class="badge info">${tankList.length} OHT (${exCnt} Ex • ${prCnt} New)</span>
         </div>
-        <label class="field adv-only" style="margin-bottom:4px"><span>Per-Tank SBC Overrides (e.g. Zone-15=80)</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
+        <label class="field adv-only" style="margin-bottom:4px"><span>${isHi ? 'किसी टंकी का अलग SBC (जैसे Zone-15=80)' : 'Per-Tank SBC Overrides (e.g. Zone-15=80)'}</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'टंकी' : 'OHT'}</th><th>${isHi ? 'क्षमता / ऊँचाई' : 'Capacity / staging'}</th><th>${isHi ? 'स्थिति' : 'Status'}</th></tr></thead><tbody>${tankRows}</tbody></table></div>
         ${toDesign.length > 1 ? `<button id="t7All" class="btn" style="width:100%;margin-top:6px">🏗️ ${isHi ? `बाकी ${toDesign.length} टंकियाँ एक साथ डिज़ाइन करें` : `Design the ${toDesign.length} tanks left`}</button>` : ''}
       </div>
@@ -831,9 +857,9 @@
         ${activeState === 'fail' ? `<div class="callout err"><b>✖ ${isHi ? 'यह टंकी जाँच में फ़ेल है — इससे निर्माण न करें।' : 'This tank fails its checks: do not build from it.'}</b> ${isHi ? 'कारण नीचे हैं। क्षमता घटाएँ, एक की जगह दो टंकियाँ लें, या ऊपर के मान बदलकर दोबारा चलाएँ।' : 'The reasons are below. Take a smaller capacity, two tanks instead of one, or change the values above and run again.'}</div>` : ''}
         ${activeState === 'old' ? `<div class="callout warn">↻ ${isHi ? 'ऊपर के मान बदल चुके हैं; नीचे का डिज़ाइन पुराने मानों का है। "डिज़ाइन" दोबारा दबाएँ।' : 'The values above have changed; the design below is for the earlier ones. Press Design again.'}</div>` : ''}
         <div class="kpi-grid">
-          <div class="kpi hi"><div class="kpi-l">Container</div><div class="kpi-v">Ø${activeDes.geometry.D} m</div><div class="kpi-s">SWD ${activeDes.geometry.swd}m • ${activeDes.geometry.actualCapKl} KL</div></div>
-          <div class="kpi"><div class="kpi-l">Total RCC</div><div class="kpi-v">${activeDes.totals.totalConcM3} m³</div><div class="kpi-s">${activeDes.geometry.nCols}×Ø${activeDes.geometry.colDiaMm} • PCC ${activeDes.totals.concPcc || 0}</div></div>
-          <div class="kpi ok"><div class="kpi-l">Total Steel</div><div class="kpi-v">${activeDes.totals.totalSteelMT} MT</div><div class="kpi-s">${activeDes.totals.steelRatioKgPerM3 || 120} kg/m³ • ${activeDes.bbs.length} Marks</div></div>
+          <div class="kpi hi"><div class="kpi-l">${isHi ? 'टंकी' : 'Container'}</div><div class="kpi-v">Ø${activeDes.geometry.D} m</div><div class="kpi-s">SWD ${activeDes.geometry.swd}m • ${activeDes.geometry.actualCapKl} KL</div></div>
+          <div class="kpi"><div class="kpi-l">${isHi ? 'कुल कंक्रीट' : 'Total RCC'}</div><div class="kpi-v">${activeDes.totals.totalConcM3} m³</div><div class="kpi-s">${activeDes.geometry.nCols}×Ø${activeDes.geometry.colDiaMm} • PCC ${activeDes.totals.concPcc || 0}</div></div>
+          <div class="kpi ok"><div class="kpi-l">${isHi ? 'कुल सरिया' : 'Total Steel'}</div><div class="kpi-v">${activeDes.totals.totalSteelMT} MT</div><div class="kpi-s">${activeDes.totals.steelRatioKgPerM3 || 120} kg/m³ • ${activeDes.bbs.length} Marks</div></div>
         </div>
         <div class="card" style="padding:7px 9px">
           <div style="font-size:10.5px;font-weight:700;margin-bottom:4px;color:#0369a1">🛡️ ${isHi ? 'IS कोड सत्यापन (IS 3370 / 1893 Pt 2 / 875 / 13920)' : 'IS Code Safety Verification'}</div>
@@ -858,16 +884,16 @@
             <button id="t7ZoomSheet" class="btn-tiny">🔍 ${isHi ? 'बड़ा देखें' : 'Full-Screen'}</button>
           </div>
           <div class="seg-pill">
-            <button class="${activeIntzeSheet === 'ga' ? 'active' : ''}" data-ish="ga">1. GA &amp; Raft</button>
-            <button class="${activeIntzeSheet === 'container' ? 'active' : ''}" data-ish="container">2. Tank</button>
-            <button class="${activeIntzeSheet === 'stair' ? 'active' : ''}" data-ish="stair">3. Staircase</button>
-            <button class="${activeIntzeSheet === 'bbs' ? 'active' : ''}" data-ish="bbs">4. BBS</button>
+            <button class="${activeIntzeSheet === 'ga' ? 'active' : ''}" data-ish="ga">1. ${isHi ? 'पूरी टंकी व नींव' : 'GA &amp; Raft'}</button>
+            <button class="${activeIntzeSheet === 'container' ? 'active' : ''}" data-ish="container">2. ${isHi ? 'टंकी' : 'Tank'}</button>
+            <button class="${activeIntzeSheet === 'stair' ? 'active' : ''}" data-ish="stair">3. ${isHi ? 'सीढ़ी' : 'Staircase'}</button>
+            <button class="${activeIntzeSheet === 'bbs' ? 'active' : ''}" data-ish="bbs">4. ${isHi ? 'सरिया सूची' : 'BBS'}</button>
           </div>
           <div id="t7SvgPreview" style="cursor:zoom-in;margin-top:5px">${root.WL.Intze.buildSheetSVG(activeDes, activeIntzeSheet)}</div>
           <div class="tool-grid" style="margin-top:6px">
-            <button id="t7DlDxf" class="btn-primary">⬇ 4-Sheet AutoCAD DXF</button>
-            <button id="t7DlBbs" class="btn">📊 BBS Excel (.xlsx)</button>
-            <button id="t7DlCalc" class="btn">📄 7-Sec Calc Report</button>
+            <button id="t7DlDxf" class="btn-primary">⬇ ${isHi ? '4 sheets का नक्शा (DXF)' : '4-sheet drawing (DXF)'}</button>
+            <button id="t7DlBbs" class="btn">📊 ${isHi ? 'सरिया सूची (Excel)' : 'Bar bending schedule (Excel)'}</button>
+            <button id="t7DlCalc" class="btn">📄 ${isHi ? 'गणना की रिपोर्ट' : 'Calculation report'}</button>
           </div>
         </div>` : ''}`;
 
@@ -1091,6 +1117,21 @@
       ? ctxApi.sewerCost(st)
       : root.WL.WaterDpr.computeWaterDpr(st.network, root.WL.Population.forecastForState(st), st.zoning, sor, st.projectName, root.WL.State.waterDesignState());
 
+    const tr = (hi, en) => (isHi ? hi : en), desktop = Boolean(root.WL.UniversalBridge && root.WL.UniversalBridge.isTauri());
+    const RL = root.WL.RateList, ownRates_ = isSewer ? 0 : RL.ownCount(sor);
+    const lakh = (inr) => `₹${(Number(inr || 0) / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`;
+    const c = previewDpr.costs, parts = isSewer ? [] : [
+      [tr('पाइप, जोड़ और बिछाई', 'Pipes, specials and laying'), c.pipeCost], [tr('खुदाई', 'Excavation'), c.excavCost], [tr('सड़क तोड़ना और मरम्मत', 'Road cutting and repair'), c.roadCost],
+      [tr('वाल्व और चैंबर', 'Valves and chambers'), c.valvesAndAppurtCost], [tr('घरेलू कनेक्शन', 'House connections'), c.hscCost], [tr('ऊँची टंकियाँ (OHT)', 'Overhead tanks (OHT)'), c.ohtCost],
+      [tr('भूमिगत जलाशय (CWR)', 'Ground reservoirs (CWR)'), c.cwrCost], [tr('ट्यूबवेल', 'Tube wells'), c.twCost], [tr('परिसर विकास', 'Site development'), c.siteDevCost],
+      [tr('पंप, बिजली और SCADA', 'Pumps, power and SCADA'), c.emCost + c.powerLineCost],
+      [tr('GST, आकस्मिकता, सेंटेज आदि', 'GST, contingency, centage etc.'), c.capitalCrores * 1e7 - c.subTotal - c.powerLineCost],
+      [tr('5 साल का रखरखाव', '5 years of upkeep (O&M)'), c.om5YrCrores * 1e7]
+    ];
+    // A tank that is no longer designed has no drawing to list
+    const tanks = new Set(Object.keys(st.intze.designedTanks || {}).map((id) => `intze_${id}`));
+    const made = st.outputsLog.filter((o) => o.kind !== 'INTZE' || tanks.has(o.id));
+
     // Rate of every pipe size, those of this project first
     const used = previewDpr.usedDias || [], ownRates = sor.pipeRates || {};
     const pipeRateRows = isSewer ? '' : Object.entries(previewDpr.sor.pipeRates).map(([d, rate]) => ({ d: Number(d), rate }))
@@ -1099,7 +1140,7 @@
 
     host.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल DPR लागत (Form-J)' : 'Total DPR Cost (Form-J)'}</div><div class="kpi-v">₹${previewDpr.costs.grandTotalCrores} Cr</div><div class="kpi-s">${!isSewer && previewDpr.costs.capitalCrores != null ? `Cap ₹${previewDpr.costs.capitalCrores} + O&amp;M ₹${previewDpr.costs.om5YrCrores} Cr` : `₹${previewDpr.costs.grandTotalLakhs} Lakhs`}</div></div>
+        <div class="kpi hi"><div class="kpi-l">${isSewer || !desktop ? tr('कुल DPR लागत (Form-J)', 'Total DPR Cost (Form-J)') : tr('मोटी लागत (संक्षिप्त DPR)', 'Rough cost (quick DPR)')}</div><div class="kpi-v">₹${previewDpr.costs.grandTotalCrores} Cr</div><div class="kpi-s">${!isSewer && previewDpr.costs.capitalCrores != null ? `Cap ₹${previewDpr.costs.capitalCrores} + O&amp;M ₹${previewDpr.costs.om5YrCrores} Cr` : `₹${previewDpr.costs.grandTotalLakhs} Lakhs`}</div></div>
         <div class="kpi"><div class="kpi-l">${isHi ? 'नेटवर्क लंबाई' : 'Network'}</div><div class="kpi-v">${previewDpr.totalPipeKm || previewDpr.totalLenKm} km</div></div>
       </div>
 
@@ -1108,38 +1149,56 @@
       <div class="card">
         <div class="card-head"><span>📦 ${isHi ? 'सभी DPR, CAD व GIS आउटपुट (1 क्लिक)' : 'Unified Outputs Hub (1-Click Export)'}</span></div>
         <div class="tool-grid">
-          <button id="t8DprXlsx" class="btn-primary">📑 ${isSewer ? 'Sewer DPR (.xlsx)' : 'UPJN Water DPR (.xlsx — 9 Sheets)'}</button>
-          <button id="t8PlanDxf" class="btn">📐 Design Plan DXF (UTM)</button>
-          <button id="t8GeoPdfBtn" class="btn">🗺️ Georef PDF (.pdf)</button>
-          <button id="t8LsecBtn" class="btn">📈 L-Section Viewer &amp; DXF</button>
-          <button id="t8KmlBtn" class="btn">🌍 11-Folder KML / KMZ…</button>
-          ${!isSewer ? `<button id="t8InpBtn" class="btn">💧 EPANET 2.2 (.INP)</button>` : ''}
+          ${!isSewer && desktop ? `<button id="t8FullDpr" class="btn-primary">📑 ${tr('विभागीय DPR (Excel, सारी sheets)', 'Department DPR (Excel, every sheet)')}</button>` : ''}
+          <button id="t8DprXlsx" class="${!isSewer && desktop ? 'btn' : 'btn-primary'}">📑 ${isSewer ? tr('सीवर DPR (Excel)', 'Sewer DPR (Excel)') : tr('संक्षिप्त DPR (Excel, 9 sheets)', 'Quick DPR (Excel, 9 sheets)')}</button>
+          <button id="t8PlanDxf" class="btn">📐 ${tr('नक्शा (DXF)', 'Design plan (DXF)')}</button>
+          <button id="t8GeoPdfBtn" class="btn">🗺️ ${tr('नक्शा (PDF)', 'Design plan (PDF)')}</button>
+          <button id="t8LsecBtn" class="btn">📈 ${tr('L-Section देखें / DXF', 'L-Section: view / DXF')}</button>
+          <button id="t8KmlBtn" class="btn">🌍 ${tr('Google Earth (KML / KMZ)…', 'Google Earth (KML / KMZ)…')}</button>
+          ${!isSewer ? `<button id="t8InpBtn" class="btn">💧 ${tr('EPANET file (.inp)', 'EPANET file (.inp)')}</button>` : ''}
         </div>
+        ${isSewer ? '' : `<div style="font-size:11px;color:var(--text-dim);margin-top:6px">${desktop
+          ? tr('ऊपर की लागत संक्षिप्त DPR की है। विभागीय DPR हर काम का अलग estimate बनाती है, इसलिए उसकी रकम अलग आएगी।', 'The cost above is of the quick DPR. The department DPR estimates every work apart, so its total differs.')
+          : tr('सारी sheets वाली विभागीय DPR desktop app में बनती है।', 'The department DPR with every sheet is made in the desktop app.')}</div>`}
       </div>
+
+      ${parts.length ? `<div class="card"><div class="card-head"><span>🧮 ${tr('लागत किस काम की कितनी (₹ लाख)', 'What the cost is made of (Rs lakh)')}</span></div>
+        <div class="tbl-wrap"><table class="wl-tbl"><tbody>${parts.map(([n, v]) => `<tr><td>${n}</td><td style="text-align:right">${lakh(v)}</td><td style="text-align:right;color:var(--text-dim)">${c.grandTotalInr > 0 ? (100 * v / (c.grandTotalCrores * 1e7)).toFixed(1) : '0.0'}%</td></tr>`).join('')}
+        <tr><td><b>${tr('कुल', 'Total')}</b></td><td style="text-align:right"><b>${lakh(c.grandTotalCrores * 1e7)}</b></td><td></td></tr></tbody></table></div></div>` : ''}
 
       <div class="card">
         <div class="card-head">
-          <span>💰 ${isHi ? 'UPJN SOR दरें प्रबंधक (Editable Rates)' : 'UPJN SOR Rate Manager'}</span>
-          <span class="badge ${st.customSorLoaded ? 'warn' : 'ok'}">${st.customSorLoaded ? 'Custom SOR' : 'UPJN 2025-26'}</span>
+          <span>💰 ${tr('इस प्रोजेक्ट की दरें', 'Rates of this project')}</span>
+          <span class="badge ${st.customSorLoaded ? 'warn' : 'ok'}">${isSewer ? (st.customSorLoaded ? tr('बदली हुई', 'Changed') : 'UPJN 2025-26') : ownRates_ ? tr(`${ownRates_} दरें बदली हुई`, `${ownRates_} rates changed`) : 'UPJN 2025-26'}</span>
         </div>
         <div class="grid-3">
-          <label class="field"><span>OHT ₹/KL</span><input id="sOht" type="number" value="${sor.ohtRatePerKl}"/></label>
-          <label class="field"><span>CWR ₹/KL</span><input id="sCwr" type="number" value="${sor.cwrRatePerKl}"/></label>
-          <label class="field"><span>Excav ₹/m³</span><input id="sExc" type="number" value="${sor.excavRateM3}"/></label>
-          <label class="field"><span>FHTC ₹/No</span><input id="sHsc" type="number" value="${sor.hscUnitRate}"/></label>
+          <label class="field"><span>${tr('ऊँची टंकी ₹/KL', 'OHT ₹/KL')}</span><input id="sOht" type="number" value="${sor.ohtRatePerKl}"/></label>
+          <label class="field"><span>${tr('भूमिगत जलाशय ₹/KL', 'CWR ₹/KL')}</span><input id="sCwr" type="number" value="${sor.cwrRatePerKl}"/></label>
+          <label class="field"><span>${tr('खुदाई ₹/m³', 'Excavation ₹/m³')}</span><input id="sExc" type="number" value="${sor.excavRateM3}"/></label>
+          <label class="field"><span>${tr('घरेलू कनेक्शन ₹/नग', 'House connection ₹/No')}</span><input id="sHsc" type="number" value="${sor.hscUnitRate}"/></label>
           <label class="field"><span>GST %</span><input id="sGst" type="number" value="${sor.gstPct}"/></label>
-          <label class="field"><span>Road ₹/m</span><input id="sRd" type="number" value="${sor.roadRestorePerM}"/></label>
+          <label class="field"><span>${tr('सड़क मरम्मत ₹/m', 'Road repair ₹/m')}</span><input id="sRd" type="number" value="${sor.roadRestorePerM}"/></label>
+          ${isSewer ? '' : `<label class="field"><span>${tr('ट्यूबवेल ₹/नग', 'Tube well ₹/No')}</span><input id="sTw" type="number" value="${sor.twUnitRate}"/></label>
+          <label class="field"><span>${tr('आकस्मिकता %', 'Contingency %')}</span><input id="sCont" type="number" value="${sor.contingencyPct}"/></label>`}
         </div>
         ${pipeRateRows ? `<div style="font-weight:600;font-size:12px;margin:8px 0 4px">${isHi ? 'पाइप की दर: पाइप + बिछाई, ₹ प्रति मीटर' : 'Pipe rate: supply + laying, ₹ per metre'}</div>
         <div class="tbl-wrap" style="max-height:220px;margin-bottom:8px"><table class="wl-tbl"><tbody>${pipeRateRows}</tbody></table></div>` : ''}
         <div class="field-row">
-          <button id="t8ExpSor" class="btn-sm">⬇ Export Rate .xlsx</button>
-          <button id="t8ResetSor" class="btn-sm">↻ Reset Defaults</button>
+          ${isSewer ? '' : `<button id="t8ExpSor" class="btn-sm">⬇ ${tr('दर-सूची निकालें (Excel)', 'Export rate list (Excel)')}</button>
+          <button id="t8ImpSor" class="btn-sm">⬆ ${tr('दर-सूची भरें (Excel)', 'Import rate list (Excel)')}</button>`}
+          <button id="t8ResetSor" class="btn-sm">↻ ${tr('मूल दरें', 'Default rates')}</button>
         </div>
+        ${isSewer || !desktop ? '' : `<div style="font-size:11px;color:var(--text-dim);margin-top:6px">${tr('विभागीय DPR में पाइप, GST और निकाली गई Excel की SOR दरें लगती हैं; टंकी, ट्यूबवेल, सड़क और कनेक्शन का वहाँ अपना estimate है और आकस्मिकता ₹50 लाख एकमुश्त है (Excel में बदलें)।', 'The department DPR uses the pipe rates, GST and the schedule rates of the exported Excel; tanks, tube wells, roads and connections have their own estimates there, and contingency is Rs 50 lakh lump sum (change it in Excel).')}</div>`}
       </div>
 
-      ${st.outputsLog.length ? `<div class="card"><div class="card-head"><span>🗂️ Generated Session Files (${st.outputsLog.length})</span></div><div class="tbl-wrap"><table class="wl-tbl"><tbody>${st.outputsLog.map((o) => `<tr><td><span class="badge info">${esc(o.kind)}</span></td><td>${esc(o.title)}</td><td style="color:var(--text-dim)">${esc(o.detail || o.timestamp)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+      ${made.length ? `<div class="card"><div class="card-head"><span>🗂️ ${tr('इस बार बनी files', 'Files made in this session')} (${made.length})</span></div><div class="tbl-wrap"><table class="wl-tbl"><tbody>${made.map((o) => `<tr><td><span class="badge info">${esc(o.kind)}</span></td><td>${esc(o.title)}${(o.notes || []).map((n) => `<div style="font-size:11px;color:var(--warn,#b45309)">⚠ ${esc(isHi ? n.hi : n.en)}</div>`).join('')}</td><td style="color:var(--text-dim);word-break:break-all">${esc(o.detail || o.timestamp)}</td><td>${o.path ? `<button class="btn-tiny" data-open="${esc(o.path)}">${tr('खोलें', 'Open')}</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
 
+    const full = host.querySelector('#t8FullDpr');
+    if (full) full.addEventListener('click', () => ctxApi.downloadFullDpr());
+    host.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', async () => {
+      const r = await root.WL.UniversalBridge.openWritten(b.getAttribute('data-open'));
+      if (!r.ok) root.WL.UI.toast(tr('⚠ File नहीं खुली; वह हटाई या कहीं और रखी गई होगी।', '⚠ The file did not open; it may have been moved or deleted.'), 6000);
+    }));
     host.querySelector('#t8DprXlsx').addEventListener('click', () => ctxApi.downloadDpr());
     host.querySelector('#t8PlanDxf').addEventListener('click', () => {
       root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-design.dxf`, 'application/dxf');
@@ -1172,7 +1231,7 @@
       });
     };
     bindSor('#sOht', 'ohtRatePerKl'); bindSor('#sCwr', 'cwrRatePerKl'); bindSor('#sExc', 'excavRateM3');
-    bindSor('#sHsc', 'hscUnitRate'); bindSor('#sGst', 'gstPct'); bindSor('#sRd', 'roadRestorePerM');
+    bindSor('#sHsc', 'hscUnitRate'); bindSor('#sGst', 'gstPct'); bindSor('#sRd', 'roadRestorePerM'); bindSor('#sTw', 'twUnitRate'); bindSor('#sCont', 'contingencyPct');
     host.querySelectorAll('[data-prate]').forEach((el) => el.addEventListener('change', () => {
       const d = el.getAttribute('data-prate'), v = root.WL.UI.readNumber(el, previewDpr.sor.pipeRates[d], { min: 1 });
       if (v === null) return;
@@ -1181,10 +1240,42 @@
       renderTabOutputs(host, ctxApi);
     }));
 
-    host.querySelector('#t8ExpSor').addEventListener('click', () => {
-      const bytes = root.WL.WaterDpr.exportSorRatesXlsx(sor, previewDpr.usedDias || []);
-      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-sor-rates.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      root.WL.UI.toast('Exported SOR Rates .xlsx (Yellow = used in project)');
+    const exp = host.querySelector('#t8ExpSor'), imp = host.querySelector('#t8ImpSor');
+    if (exp) exp.addEventListener('click', async () => {
+      const file = `${root.WL.UI.safeSlug(st.projectName)}-rates.xlsx`;
+      if (desktop) {
+        const Full = root.WL.DprFull, ready = !Full.missing(st) && !root.WL.Population.forecastForState(st).noPopulationData;
+        const job = { rows: RL.rows(sor, previewDpr.usedDias), own: { schedule: sor.schedule || null }, project: ready ? Full.build(st, root.WL.State.waterDesignState()) : null };
+        const r = await root.WL.UI.withBusy(tr('दर-सूची बन रही है…', 'Writing the rate list…'), () => root.WL.UniversalBridge.writeWorkbook(job, file, { rates: true }));
+        if (r.ok) {
+          root.WL.State.registerOutput({ id: 'rates', kind: 'XLSX', title: tr('दर-सूची', 'Rate list'), detail: r.path, path: r.path });
+          renderTabOutputs(host, ctxApi);
+          root.WL.UI.toast(`✔ ${tr('दर-सूची बनी; पीली पंक्तियाँ इस प्रोजेक्ट में लगी दरें हैं', 'Rate list written; yellow rows are the rates this project uses')}`, 6000);
+        } else root.WL.UI.toast(`⚠ ${tr('दर-सूची नहीं बनी', 'The rate list was not written')}: ${r.error}`, 8000);
+        return;
+      }
+      root.WL.UI.downloadBytes(RL.buildShort(sor, previewDpr.usedDias || []), file, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    });
+    if (imp) imp.addEventListener('click', () => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.xlsx';
+      inp.addEventListener('change', async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const r = await RL.read(new Uint8Array(await file.arrayBuffer()), sor);
+        if (st.sor !== sor) return; // another project was opened meanwhile
+        if (!r.ok) {
+          root.WL.UI.toast(r.error === 'number' ? tr(`⚠ यह दर संख्या नहीं है, इसलिए कुछ नहीं बदला — ${r.at}`, `⚠ This rate is no number, so nothing was changed — ${r.at}`)
+            : r.error === 'header' ? tr('⚠ इसमें दर-सूची नहीं मिली। "दर-सूची निकालें" वाली file चुनें।', '⚠ No rate list in it. Choose a file made with "Export rate list".')
+              : tr('⚠ File नहीं पढ़ी जा सकी।', '⚠ The file could not be read.'), 8000);
+          return;
+        }
+        root.WL.State.saveCustomSor(r.sor, true);
+        renderTabOutputs(host, ctxApi);
+        const left = r.unknown.length ? tr(` ${r.unknown.length} item app में नहीं हैं, छोड़े गए: ${r.unknown.slice(0, 5).join(', ')}`, ` ${r.unknown.length} items are not in the app and were left out: ${r.unknown.slice(0, 5).join(', ')}`) : '';
+        root.WL.UI.toast(`✔ ${tr(`दर-सूची भरी गई: ${r.changed} दरें app की मूल दरों से अलग हैं।`, `Rate list imported: ${r.changed} rates differ from the app's own.`)}${left}`, 8000);
+      });
+      inp.click();
     });
     host.querySelector('#t8ResetSor').addEventListener('click', async () => {
       const go = await root.WL.UI.ask(isHi ? '⚠️ मूल दरें वापस लाएँ?' : '⚠️ Restore the default rates?',
@@ -1193,7 +1284,7 @@
       if (!go) return;
       root.WL.State.resetSorDefaults();
       renderTabOutputs(host, ctxApi);
-      root.WL.UI.toast('Restored UPJN 2025-26 default SOR rates');
+      root.WL.UI.toast(tr('मूल दरें वापस आ गईं', 'The default rates are back'));
     });
   }
 

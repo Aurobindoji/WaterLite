@@ -1,0 +1,325 @@
+{
+ "_readme": "Sheet Cover (the title page) of the water DPR (spec.py). Context: PR (Project's cells), FJ (Form J's total and O&M).",
+ "name": "Cover",
+ "fonts": {
+  "t36b": {
+   "name": "Times New Roman",
+   "size": 36,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t28b": {
+   "name": "Times New Roman",
+   "size": 28,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t18b": {
+   "name": "Times New Roman",
+   "size": 18,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16b": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16i": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t14b": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t14bu": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  },
+  "t13b": {
+   "name": "Times New Roman",
+   "size": 13,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t12b": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12i": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t12bu": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "mc": {
+   "horizontal": "center",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "lv": {
+   "horizontal": "left",
+   "vertical": "center",
+   "indent": 1
+  },
+  "lv0": {
+   "horizontal": "left",
+   "vertical": "center"
+  },
+  "just": {
+   "horizontal": "justify",
+   "vertical": "top",
+   "wrap_text": true
+  }
+ },
+ "widths": {
+  "A": 11,
+  "B": 11,
+  "C": 11,
+  "D": 11,
+  "E": 11,
+  "F": 11,
+  "G": 11,
+  "H": 11
+ },
+ "row_heights": [
+  [
+   1,
+   45,
+   16
+  ]
+ ],
+ "frame": [
+  "A2:H44",
+  "thick"
+ ],
+ "cells": [
+  [
+   "A4",
+   "=UPPER(\"\"&{PR[agency]})",
+   {
+    "font": "t28b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A14",
+   "=\"ESTIMATE FOR \"&UPPER(\"\"&{PR[title]})",
+   {
+    "font": "t18b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A17",
+   "(VOLUME-I)",
+   {
+    "font": "t16b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A19",
+   "=IF(\"\"&{PR[under]}=\"\",\"\",\"UNDER\")",
+   {
+    "font": "t16i",
+    "align": "mc"
+   }
+  ],
+  [
+   "A22",
+   "=IF(ISNUMBER(SEARCH(\"AMRUT\",\"\"&{PR[under]})),\"ATAL MISSION FOR REJUVENATION AND URBAN TRANSFORMATION \"&TRIM(SUBSTITUTE(UPPER({PR[under]}),\"AMRUT\",\"\"))&\" (\"&UPPER({PR[under]})&\")\",UPPER(\"\"&{PR[under]}))",
+   {
+    "font": "t16b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A34",
+   "Estimate No.",
+   {
+    "font": "t13b",
+    "align": "lv"
+   }
+  ],
+  [
+   "C34",
+   ":",
+   {
+    "font": "t13b"
+   }
+  ],
+  [
+   "D34",
+   null,
+   {
+    "font": "t13b",
+    "align": "lv0",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "F34",
+   "Executive Engineer",
+   {
+    "font": "t13b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A35",
+   "Estimated cost",
+   {
+    "font": "t13b",
+    "align": "lv"
+   }
+  ],
+  [
+   "C35",
+   ":",
+   {
+    "font": "t13b"
+   }
+  ],
+  [
+   "D35",
+   "=\"Rs. \"&TEXT({FJ[total]},\"0.00\")&\" Lakh\"",
+   {
+    "font": "t13b",
+    "align": "lv0"
+   }
+  ],
+  [
+   "F35",
+   "=\"\"&{PR[office]}",
+   {
+    "font": "t13b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A36",
+   "O & M Cost",
+   {
+    "font": "t13b",
+    "align": "lv"
+   }
+  ],
+  [
+   "C36",
+   ":",
+   {
+    "font": "t13b"
+   }
+  ],
+  [
+   "D36",
+   "=\"Rs. \"&TEXT({FJ[om]},\"0.00\")&\" Lakh\"",
+   {
+    "font": "t13b",
+    "align": "lv0"
+   }
+  ],
+  [
+   "F36",
+   "=\"\"&{PR[agency]}",
+   {
+    "font": "t13b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A37",
+   "Year",
+   {
+    "font": "t13b",
+    "align": "lv"
+   }
+  ],
+  [
+   "C37",
+   ":",
+   {
+    "font": "t13b"
+   }
+  ],
+  [
+   "D37",
+   null,
+   {
+    "font": "t13b",
+    "align": "lv0",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "F37",
+   "=\"\"&{PR[district]}",
+   {
+    "font": "t13b",
+    "align": "mc"
+   }
+  ]
+ ],
+ "merge": [
+  "A4:H4",
+  "A14:H14",
+  "A17:H17",
+  "A19:H19",
+  "A22:H22",
+  "A34:B34",
+  "D34:E34",
+  "F34:H34",
+  "A35:B35",
+  "D35:E35",
+  "F35:H35",
+  "A36:B36",
+  "D36:E36",
+  "F36:H36",
+  "A37:B37",
+  "D37:E37",
+  "F37:H37"
+ ],
+ "heights": {
+  "4": 36,
+  "6": 36,
+  "14": 120,
+  "22": 44
+ }
+}

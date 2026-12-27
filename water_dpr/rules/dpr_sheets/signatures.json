@@ -1,0 +1,241 @@
+{
+ "_readme": "The signatures under a Form J of the water DPR (spec.into): Prepared By / Checked by, Recommended By, Approved By; each block name, post, office, agency, town. Context: PR, last, ls / rs (the left / right spans), blocks1 / blocks2 ([{c0, c1, v: [5 texts]}]).",
+ "name": "signatures",
+ "flow": {
+  "row": 1,
+  "items": [
+   {
+    "cells": [
+     [
+      "{ls[0]}",
+      "Prepared By",
+      {
+       "align": "center",
+       "span": "{ls[1]}",
+       "font": "bold"
+      }
+     ],
+     [
+      "{rs[0]}",
+      "Checked by",
+      {
+       "align": "center",
+       "span": "{rs[1]}",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][0]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "font": "bold",
+       "cols": "blocks1"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][1]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks1"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][2]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks1"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][3]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks1"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][4]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks1"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "{rs[0]}",
+      "Recommended By",
+      {
+       "align": "center",
+       "span": "{rs[1]}",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][0]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "font": "bold",
+       "cols": "blocks2"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][1]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks2"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][2]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks2"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][3]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks2"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[v][4]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "cols": "blocks2"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Approved By",
+      {
+       "align": "center",
+       "span": "{last}",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 3
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "=IF(\"\"&{PR[ce]}=\"\",\"\",\"(\"&{PR[ce]}&\")\")",
+      {
+       "align": "center",
+       "span": "{last}",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "=\"Chief Engineer\"&IF(\"\"&{PR[zone]}=\"\",\"\",\" (\"&{PR[zone]}&\")\")",
+      {
+       "align": "center",
+       "span": "{last}"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "=_xlfn.TEXTJOIN(\", \",TRUE,{PR[agency]},{PR[place_zone]})",
+      {
+       "align": "center",
+       "span": "{last}"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

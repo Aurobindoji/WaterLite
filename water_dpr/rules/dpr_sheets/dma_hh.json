@@ -1,0 +1,205 @@
+{
+ "_readme": "Sheet DMA HH (the example technical.xlsx 'Tech6': each DMA's rows of DMA Demand summed) of the water DPR (spec.py). Context: PR, years, zones ([{name, rows: [{name, a, b}] (its rows of DMA Demand)}]).",
+ "name": "DMA HH",
+ "sheet": [
+  "DMA WISE POPULATION & HOUSEHOLD",
+  7
+ ],
+ "groups": [
+  5,
+  [
+   [
+    "DMA No.",
+    1
+   ],
+   [
+    "Projected Population",
+    3
+   ],
+   [
+    "Household",
+    3
+   ]
+  ]
+ ],
+ "widths": {
+  "A": 20,
+  "B": 12,
+  "C": 12,
+  "D": 12,
+  "E": 12,
+  "F": 12,
+  "G": 12
+ },
+ "flow": {
+  "row": 8,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "z[rows]",
+      "key": "d",
+      "cells": [
+       [
+        "A",
+        "{item[name]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "=SUM('DMA Demand'!D{item[a]}:D{item[b]})",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "C",
+        "=SUM('DMA Demand'!E{item[a]}:E{item[b]})",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "D",
+        "=SUM('DMA Demand'!F{item[a]}:F{item[b]})",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "E",
+        "=SUM('DMA Demand'!W{item[a]}:W{item[b]})",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "F",
+        "=SUM('DMA Demand'!X{item[a]}:X{item[b]})",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "G",
+        "=SUM('DMA Demand'!Y{item[a]}:Y{item[b]})",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     },
+     {
+      "advance": 2,
+      "cells": [
+       [
+        "A",
+        "Total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "B",
+        "=SUM(B{row[d_first]}:B{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=SUM(C{row[d_first]}:C{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=SUM(D{row[d_first]}:D{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=SUM(E{row[d_first]}:E{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "=SUM(F{row[d_first]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "G",
+        "=SUM(G{row[d_first]}:G{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "note": "example technical.xlsx (Elmwood) 'Tech6': each DMA of sheet DMA Demand (its wards summed).",
+    "last": "{last}",
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "E",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,193 @@
+{
+ "_readme": "Sheet OHT Details (the example technical.xlsx 'Tech5': existing / required OHT and CWR of each OZ) of the water DPR (spec.py). Context: zones ([{name, s, exist, need, head, cwr (rows of its T3), remark}]).",
+ "name": "OHT Details",
+ "sheet": [
+  "EXISTING/REQUIRED DETAILS OF O.H.T",
+  8
+ ],
+ "widths": {
+  "A": 7,
+  "B": 20,
+  "C": 14,
+  "D": 14,
+  "E": 15,
+  "F": 9,
+  "G": 15,
+  "H": 28
+ },
+ "header": [
+  5,
+  [
+   "S.No",
+   "Name of Zone",
+   "Existing OHT Capacity (in KL)",
+   "Existing Capacity of CWR (in KL)",
+   "Required Capacity of OHT (in KL)",
+   "Staging (m)",
+   "Required Capacity of CWR (in KL)",
+   "Remarks"
+  ]
+ ],
+ "heights": {
+  "5": 45
+ },
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "zones",
+    "key": "z",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=IF({item[s]}!F{item[exist]}=0,\"-\",{item[s]}!F{item[exist]})",
+      {
+       "border": "box",
+       "align": "right",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=IF({item[s]}!F{item[cwr]-1}=0,\"-\",{item[s]}!F{item[cwr]-1})",
+      {
+       "border": "box",
+       "align": "right",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={item[s]}!F{item[need]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "F",
+      "={item[s]}!F{item[head]-5}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "=IF({item[s]}!F{item[cwr]-2}=0,\"-\",{item[s]}!F{item[cwr]-2})",
+      {
+       "border": "box",
+       "align": "right",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "H",
+      "{item[remark]}",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "merge": [
+     "B",
+     "D"
+    ],
+    "cells": [
+     [
+      "B",
+      "Required Capacity",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[z_first]}:E{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "KL",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "D"
+    ],
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Available Capacity",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(C{row[z_first]}:C{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "KL",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "note": "example technical.xlsx (Elmwood) 'Tech5': of each operation zone's T14 - the required OHT the larger of mass balance / 33 % + a third of the fire demand, the CWR by the U.P. Jal Nigam rule.",
+    "last": 8,
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "G",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

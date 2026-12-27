@@ -1,0 +1,400 @@
+{
+ "_readme": "Sheet Repair on Works (annual repair charges: a share of each breakup head by stage) of the water DPR (spec.py). Context: BR (Breakup's totals by head), rp (the repair % of each head by stage).",
+ "name": "Repair on Works",
+ "sheet": [
+  "ANNUAL REPAIR CHARGES",
+  9
+ ],
+ "widths": {
+  "A": 7,
+  "B": 30,
+  "C": 14,
+  "D": 10,
+  "E": 12,
+  "F": 10,
+  "G": 12,
+  "H": 10,
+  "I": 12
+ },
+ "header": [
+  5,
+  [
+   "S. No.",
+   "Description",
+   "Cost (in lakh)",
+   "Initial %",
+   "Amount",
+   "Middle %",
+   "Amount",
+   "Ultimate %",
+   "Amount"
+  ]
+ ],
+ "cells": [
+  [
+   "A6",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B6",
+   "OHT/Reservoir",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C6",
+   "={BR[R.C.C. works]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D6",
+   "{rp[OHT/Reservoir][0]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E6",
+   "=C6*D6",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F6",
+   "{rp[OHT/Reservoir][1]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G6",
+   "=C6*F6",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "H6",
+   "{rp[OHT/Reservoir][2]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "I6",
+   "=C6*H6",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A7",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B7",
+   "Pipeline works",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C7",
+   "={BR[Pipe line works]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D7",
+   "{rp[Pipeline works][0]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E7",
+   "=C7*D7",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F7",
+   "{rp[Pipeline works][1]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G7",
+   "=C7*F7",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "H7",
+   "{rp[Pipeline works][2]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "I7",
+   "=C7*H7",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A8",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B8",
+   "Building works",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C8",
+   "={BR[Building works]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D8",
+   "{rp[Building works][0]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E8",
+   "=C8*D8",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F8",
+   "{rp[Building works][1]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G8",
+   "=C8*F8",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "H8",
+   "{rp[Building works][2]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "I8",
+   "=C8*H8",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A9",
+   4,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B9",
+   "Machinery works",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C9",
+   "={BR[Machinery works]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D9",
+   "{rp[Machinery works][0]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E9",
+   "=C9*D9",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F9",
+   "{rp[Machinery works][1]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G9",
+   "=C9*F9",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "H9",
+   "{rp[Machinery works][2]}",
+   {
+    "border": "box",
+    "fmt": "0.00%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "I9",
+   "=C9*H9",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A10",
+   5,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B10",
+   "Miscellaneous",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C10",
+   "={BR[Miscellaneous]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B11",
+   "TOTAL (Rs. in lakh)",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "C11",
+   "=SUM(C6:C10)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "E11",
+   "=SUM(E6:E10)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "G11",
+   "=SUM(G6:G10)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "I11",
+   "=SUM(I6:I10)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "G14",
+   "Assistant Engineer",
+   {
+    "font": "bold"
+   }
+  ]
+ ]
+}

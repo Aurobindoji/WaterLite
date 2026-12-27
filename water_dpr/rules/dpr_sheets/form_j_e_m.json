@@ -1,0 +1,459 @@
+{
+ "_readme": "Sheet Form J E&M (the Riverside water DPR p48) of the water DPR (spec.py); the text under it from signatures_em.json (row 24). Context: AC, fj, EMOM (sheet EM O&M's cells).",
+ "name": "Form J E&M",
+ "sheet": [
+  "FORM - \"J\" (E&M WORKS)",
+  5
+ ],
+ "widths": {
+  "A": 7,
+  "B": 60,
+  "C": 16,
+  "D": 12,
+  "E": 20
+ },
+ "header": [
+  5,
+  [
+   "Sl. No.",
+   "Description of item",
+   "Amount (Rs. in lakh)",
+   "Percentage",
+   "Amount (Rs. in lakh)"
+  ]
+ ],
+ "cells": [
+  [
+   "A6",
+   "A",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B6",
+   "Total cost of works",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C6",
+   "={AC[em]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D6",
+   1,
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "E6",
+   "=ROUND(C6*D6,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A7",
+   "2",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B7",
+   "Sub Total",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E7",
+   "=E6",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A8",
+   "3",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B8",
+   "Departmental proficiency on sub total",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C8",
+   "=E6",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D8",
+   "{fj[efficiency_less]}",
+   {
+    "border": "box",
+    "fmt": "0.0%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E8",
+   "=ROUND(C8*D8,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A9",
+   "B",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B9",
+   "Total work cost",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E9",
+   "=E6-E8",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "A10",
+   "4",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B10",
+   "Centage on total",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C10",
+   "=E9",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D10",
+   "{fj[em_centage]}",
+   {
+    "border": "box",
+    "fmt": "0.0%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E10",
+   "=ROUND(C10*D10,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A11",
+   "C",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B11",
+   "Total capital cost",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E11",
+   "=E9+E10",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "A12",
+   "5",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B12",
+   "Labour cess on the total work cost (B)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C12",
+   "=E9",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D12",
+   "{fj[labour_cess]}",
+   {
+    "border": "box",
+    "fmt": "0.0%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E12",
+   "=ROUND(C12*D12,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A13",
+   "6",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B13",
+   "GST on the total work cost (B)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C13",
+   "=E9",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D13",
+   "{fj[gst]}",
+   {
+    "border": "box",
+    "fmt": "0.0%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E13",
+   "=ROUND(C13*D13,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A14",
+   "D",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B14",
+   "New power connections",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C14",
+   "={AC[power]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "D14",
+   1,
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "E14",
+   "=ROUND(C14*D14,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A15",
+   "7",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B15",
+   "Total cost of scheme (C + 5 + 6 + D)",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E15",
+   "=E11+E12+E13+E14",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "A16",
+   "8",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B16",
+   "5 year O&M works without electricity charges (with GST)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E16",
+   "={EMOM[works]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A17",
+   "9",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B17",
+   "5 year electricity charges during O&M",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E17",
+   "={EMOM[elec]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "A18",
+   "10",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B18",
+   "Total O&M cost including electricity charges",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E18",
+   "=E16+E17",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "A19",
+   "11",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B19",
+   "Grand total (project cost + 5 year O&M cost)",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E19",
+   "=E15+E18",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "B21",
+   "Riverside water DPR p48 (Construction Division E&M): proficiency, centage, labour cess and GST of the E&M works; the works and power connections of sheet EM, the O&M of sheet EM O&M.",
+   {
+    "font": "italic",
+    "align": "wrap"
+   }
+  ]
+ ],
+ "merge": [
+  "B21:E21"
+ ],
+ "heights": {
+  "21": 30
+ }
+}

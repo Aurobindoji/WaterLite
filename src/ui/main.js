@@ -474,7 +474,7 @@
     renderStepTabs();
     fullRefresh(true);
     root.WL.State.markWorkClean();
-    root.WL.UI.toast(`Loaded sample: ${st.network.name}`);
+    root.WL.UI.toast(st.lang === 'hi' ? `नमूना खुला: ${st.network.name}` : `Loaded sample: ${st.network.name}`);
   }
 
   function newEmptyProjectNow() {
@@ -491,13 +491,32 @@
     root.WL.State.markWorkClean();
     const pill = document.getElementById('hudStatusPill');
     if (pill) { pill.className = 'badge info'; pill.textContent = st.lang === 'hi' ? 'नया प्रोजेक्ट' : 'New Project'; }
-    root.WL.UI.toast('Created new empty project');
+    root.WL.UI.toast(st.lang === 'hi' ? '📄 नया खाली प्रोजेक्ट बना' : 'Created new empty project');
   }
 
   /** Cost of the sewer project as it stands: its design and the zoning option in use, with the pumping stations of both. */
   function sewerCost(st) {
     const option = root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt);
     return root.WL.SewerDpr.computeSewerDpr(st.network, root.WL.State.designForCost(), option, st.sor, st.projectName);
+  }
+
+  /** The department's DPR: every sheet, written by the desktop app. The names typed into the last one are kept. */
+  async function downloadFullDpr() {
+    const st = S(), isHi = st.lang === 'hi', Full = root.WL.DprFull, UI = root.WL.UI;
+    const pf = root.WL.Population.forecastForState(st);
+    const stop = pf.noPopulationData ? { hi: 'पहले आबादी भरें: वार्ड, जनगणना या सीधी अंतिम आबादी।', en: 'Enter the population first: wards, census or the design population.' } : Full.missing(st);
+    if (stop) { UI.toast(`⚠ ${isHi ? stop.hi : stop.en}`, 7000); return; }
+    const KEY = 'wl3_last_dpr', kept = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
+    const name = st.projectName, job = Full.build(st, root.WL.State.waterDesignState());
+    const r = await UI.withBusy(isHi ? 'विभागीय DPR बन रही है…' : 'Writing the department DPR…',
+      () => root.WL.UniversalBridge.writeWorkbook(job, `${UI.safeSlug(name)}-DPR.xlsx`, { previous: kept[name] }));
+    if (!r.ok) { UI.toast(`⚠ ${isHi ? 'DPR नहीं बनी' : 'The DPR was not written'}: ${r.error}`, 9000); return; }
+    try { localStorage.setItem(KEY, JSON.stringify(Object.assign(kept, { [name]: r.path }))); } catch (_) { /* only the typed names of the next DPR depend on it */ }
+    root.WL.State.registerOutput({ id: 'full_dpr', kind: 'XLSX', title: isHi ? 'विभागीय DPR' : 'Department DPR', detail: r.path, path: r.path, notes: r.notes });
+    st.stepDone.outputs = true;
+    renderStepTabs();
+    renderActiveTab();
+    UI.toast(r.notes.length ? `✔ ${isHi ? 'DPR बनी। ध्यान दें:' : 'DPR written. Note:'} ${isHi ? r.notes[0].hi : r.notes[0].en}` : `✔ ${isHi ? 'DPR बनी' : 'DPR written'}: ${r.path}`, 9000);
   }
 
   function downloadDpr() {
@@ -544,7 +563,7 @@
     applySolveResult(res.results, st);
     renderStepTabs();
     renderActiveTab();
-    root.WL.UI.toast('Re-ran design with your FlexTable edits!');
+    root.WL.UI.toast(st.lang === 'hi' ? '✔ तालिका के बदलावों के साथ डिज़ाइन दोबारा चला' : 'Re-ran design with your FlexTable edits!');
   }
 
   function performUndo(opts) {
@@ -634,7 +653,7 @@
   const ctxApi = {
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
     quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
-    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, sewerCost, runEngine, rerunDesignFromEdits, refreshResultState,
+    newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, downloadFullDpr, sewerCost, runEngine, rerunDesignFromEdits, refreshResultState,
     performUndo, performRedo,
     openDrawer: (t) => root.WL.Drawer.open(t)
   };
@@ -926,6 +945,7 @@
     wireMenus();
     wireSplitter();
     wireFileInputs();
+    root.WL.Tips.start(document);
 
     // Header controls
     document.getElementById('brandHomeBtn').addEventListener('click', () => { const hs = document.getElementById('homeSplash'); if (hs) hs.classList.remove('hidden'); });

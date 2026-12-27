@@ -1,0 +1,2773 @@
+{
+ "_readme": "Sheet T (the population projection: the start of the technical statement, the Riverside water DPR p68-71) of the water DPR (spec.py). The census down first (its rows known), the census across at the top last (goto). Context: PR, ulb, s0 / s1 (IFERROR( and ,0) with no census, else empty), cs ([{y, p, i1, i2}]), nc2 (more than two censuses), nr / nm2 (their counts less 1 / 2), gm_prod, gm_t (the decadal rate's mean, a spec text), decs ([{k, first}] - 9), ad ({method: adopted}), ad_name, x_ad / x_ad2 (spec texts: the adopted rows), z_note, from_text, p0, p0_inp, za_note, w_text, years_t, cen_cols ([[column, k]]), hh_col. Gives row: cen_first / cen_last, a, d0, gd_first, ch0, za1 (charts: technical.projection_charts).",
+ "name": "T",
+ "head": [
+  12,
+  "TECHNICAL STATEMENT"
+ ],
+ "fonts": {
+  "tnrbu": {
+   "name": "Times New Roman",
+   "bold": true,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "just": {
+   "horizontal": "justify",
+   "vertical": "top",
+   "wrap_text": true
+  }
+ },
+ "widths": {
+  "A": 6,
+  "B": 30,
+  "C": 14,
+  "D": 14,
+  "E": 14,
+  "F": 14,
+  "G": 14,
+  "H": 14,
+  "I": 14,
+  "J": 14,
+  "K": 14,
+  "L": 14
+ },
+ "flow": {
+  "row": 1,
+  "items": [
+   {
+    "goto": "{head_end}"
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "DESIGN PERIOD:",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "A",
+     "L"
+    ],
+    "height": 32,
+    "cells": [
+     [
+      "A",
+      "=\"          Based on latest prevalent norms, the design period has been adopted as 30 years. The initial year taken as \"&{PR[base_year]}&\", prospective year taken as \"&{PR[mid_year]}&\", and the Ultimate year taken as \"&{PR[design_year]}&\".\"",
+      {
+       "align": "just"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "POPULATION PROJECTION:",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "mark": "t4"
+   },
+   {
+    "skip": 2
+   },
+   {
+    "mark": "h"
+   },
+   {
+    "skip": 6
+   },
+   {
+    "merge": [
+     "A",
+     "L"
+    ],
+    "height": 48,
+    "cells": [
+     [
+      "A",
+      "The population projection for different stages of the design period is proposed to be done by the different standard prescribed methods: 1 Arithmetical Increase Method, 2 Incremental Increase Method, 3 Geometrical Increase Method, 4 Decreasing Rate of Growth Method, 5 Simple Graph Method, 6 Semi Log Graph Method. Based on the census figures, the decadal growth, incremental increase and percentage increase in population are tabulated below:",
+      {
+       "align": "just"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Year",
+     "Census population",
+     "Increased population per decade",
+     "Incremental increased population",
+     "Decadal percentage increased population",
+     "ln (population)"
+    ],
+    "height": 45
+   },
+   {
+    "each": "cs",
+    "key": "cen",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[y]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "C",
+      "{item[p]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "={s0}(C{r}-C{p})/((B{r}-B{p})/10){s1}",
+      {
+       "border": "box",
+       "when": "item[i1]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "={s0}(C{r}/C{p})^(1/((B{r}-B{p})/10))-1{s1}",
+      {
+       "border": "box",
+       "when": "item[i1]",
+       "fmt": "0.00%"
+      }
+     ],
+     [
+      "E",
+      "=D{r}-D{p}",
+      {
+       "border": "box",
+       "when": "item[i2]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={s0}LN(C{r}){s1}",
+      {
+       "border": "box",
+       "fmt": "0.0000"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "a",
+    "cells": [
+     [
+      "B",
+      "Average",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "={s0}AVERAGE(D{row[cen_first]+1}:D{row[cen_last]}){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "={s0}AVERAGE(E{row[cen_first]+2}:E{row[cen_last]}){s1}",
+      {
+       "border": "box",
+       "when": "nc2",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "={s0}PRODUCT(F{row[cen_first]+1}:F{row[cen_last]})^(1/{nr}){s1}",
+      {
+       "border": "box",
+       "when": "gm_prod",
+       "fmt": "0.00%",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "={s0}{gm_t!t}{s1}",
+      {
+       "border": "box",
+       "when": "!gm_prod",
+       "fmt": "0.00%",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "X = average increase per decade, Y = average incremental increase, r = decadal growth rate (the geometric mean of the decades', as Elmwood T U54)",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Straight lines fitted to the census (least squares, for the graph methods)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "b_",
+    "cells": [
+     [
+      "B",
+      "Simple graph: b (persons per year)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "={s0}SLOPE(C{row[cen_first]}:C{row[cen_last]},B{row[cen_first]}:B{row[cen_last]}){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "c_",
+    "cells": [
+     [
+      "B",
+      "Semi-log graph: c (per year, of ln population)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "={s0}SLOPE(G{row[cen_first]}:G{row[cen_last]},B{row[cen_first]}:B{row[cen_last]}){s1}",
+      {
+       "border": "box",
+       "fmt": "0.000000"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "S",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Decreasing rate: S (average change of the decadal rate per decade)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "={s0}(F{row[cen_last]}-F{row[cen_first]+1})/{nm2}{s1}",
+      {
+       "border": "box",
+       "when": "nc2",
+       "fmt": "0.00%"
+      }
+     ],
+     [
+      "D",
+      null,
+      {
+       "border": "box",
+       "when": "!nc2",
+       "fmt": "0.00%"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Decreasing rate of growth: the town decade by decade from the last census - r(k) = r(k-1) + S (not below 0), P(k) = P(k-1) x (1 + r(k)) (CPHEEO Manual on Water Supply 2024 Part A Annexure 2.8 Eq. 2.5)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "k",
+     "Year",
+     "Rate of growth r(k)",
+     "Population P(k)"
+    ]
+   },
+   {
+    "each": "decs",
+    "key": "dec",
+    "cells": [
+     [
+      "A",
+      "{item[k]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "=B{row[cen_last]}",
+      {
+       "border": "box",
+       "when": "item[first]"
+      }
+     ],
+     [
+      "B",
+      "=B{p}+10",
+      {
+       "border": "box",
+       "when": "!item[first]"
+      }
+     ],
+     [
+      "C",
+      "=F{row[cen_last]}",
+      {
+       "border": "box",
+       "when": "item[first]",
+       "fmt": "0.00%"
+      }
+     ],
+     [
+      "C",
+      "={s0}MAX(0,C{p}+$D${row[S]}){s1}",
+      {
+       "border": "box",
+       "when": "!item[first]",
+       "fmt": "0.00%"
+      }
+     ],
+     [
+      "D",
+      "=C{row[cen_last]}",
+      {
+       "border": "box",
+       "when": "item[first]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "={s0}D{p}*(1+C{r}){s1}",
+      {
+       "border": "box",
+       "when": "!item[first]",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "1. ARITHMETICAL INCREASE METHOD:",
+      {
+       "font": "tnrbu"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Pn = Pc + n X",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "where Pc = population of the last census, n = no. of decades, X = average population increase per decade",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_arithmetical_0",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in base Year \"&{PR[base_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT((({PR[base_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT($D${row[a]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+(({PR[base_year]}-$B${row[cen_last]})/10)*$D${row[a]}{s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_arithmetical_1",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Middle Year \"&{PR[mid_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT((({PR[mid_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT($D${row[a]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+(({PR[mid_year]}-$B${row[cen_last]})/10)*$D${row[a]}{s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_arithmetical_2",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Design Year \"&{PR[design_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT((({PR[design_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT($D${row[a]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+(({PR[design_year]}-$B${row[cen_last]})/10)*$D${row[a]}{s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "2. INCREMENTAL INCREASE METHOD:",
+      {
+       "font": "tnrbu"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Pn = Pc + n X + n (n+1)/2 Y",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "where n = no. of decades, X = average population increase per decade, Y = average incremental increase per decade",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_incremental_0",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in base Year \"&{PR[base_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT((({PR[base_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT($D${row[a]},\"0\")&\" + \"&TEXT((({PR[base_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT((({PR[base_year]}-$B${row[cen_last]})/10)+1,\"0.0\")&\" x 0.5 x \"&TEXT($E${row[a]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+(({PR[base_year]}-$B${row[cen_last]})/10)*$D${row[a]}+(({PR[base_year]}-$B${row[cen_last]})/10)*((({PR[base_year]}-$B${row[cen_last]})/10)+1)/2*$E${row[a]}{s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_incremental_1",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Middle Year \"&{PR[mid_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT((({PR[mid_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT($D${row[a]},\"0\")&\" + \"&TEXT((({PR[mid_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT((({PR[mid_year]}-$B${row[cen_last]})/10)+1,\"0.0\")&\" x 0.5 x \"&TEXT($E${row[a]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+(({PR[mid_year]}-$B${row[cen_last]})/10)*$D${row[a]}+(({PR[mid_year]}-$B${row[cen_last]})/10)*((({PR[mid_year]}-$B${row[cen_last]})/10)+1)/2*$E${row[a]}{s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_incremental_2",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Design Year \"&{PR[design_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT((({PR[design_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT($D${row[a]},\"0\")&\" + \"&TEXT((({PR[design_year]}-$B${row[cen_last]})/10),\"0.0\")&\" x \"&TEXT((({PR[design_year]}-$B${row[cen_last]})/10)+1,\"0.0\")&\" x 0.5 x \"&TEXT($E${row[a]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+(({PR[design_year]}-$B${row[cen_last]})/10)*$D${row[a]}+(({PR[design_year]}-$B${row[cen_last]})/10)*((({PR[design_year]}-$B${row[cen_last]})/10)+1)/2*$E${row[a]}{s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "3. GEOMETRICAL INCREASE METHOD:",
+      {
+       "font": "tnrbu"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Pn = Pc x (1 + r)^n",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "where Pc = population of the last census, n = no. of decades, r = rate of growth per decade",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_geometrical_0",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in base Year \"&{PR[base_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" x (1 + \"&TEXT($F${row[a]}*100,\"0.00\")&\" / 100)^\"&TEXT((({PR[base_year]}-$B${row[cen_last]})/10),\"0.0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}*(1+$F${row[a]})^(({PR[base_year]}-$B${row[cen_last]})/10){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_geometrical_1",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Middle Year \"&{PR[mid_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" x (1 + \"&TEXT($F${row[a]}*100,\"0.00\")&\" / 100)^\"&TEXT((({PR[mid_year]}-$B${row[cen_last]})/10),\"0.0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}*(1+$F${row[a]})^(({PR[mid_year]}-$B${row[cen_last]})/10){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_geometrical_2",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Design Year \"&{PR[design_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" x (1 + \"&TEXT($F${row[a]}*100,\"0.00\")&\" / 100)^\"&TEXT((({PR[design_year]}-$B${row[cen_last]})/10),\"0.0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}*(1+$F${row[a]})^(({PR[design_year]}-$B${row[cen_last]})/10){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "4. DECREASING RATE OF GROWTH METHOD:",
+      {
+       "font": "tnrbu"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Pn = P(n-1) x (1 + r(n-1) + S), decade by decade",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "where r = the decadal growth rate, S = its average change per decade (negative where it falls); a part of a decade at its rate - the table above",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_decreasing_0",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in base Year \"&{PR[base_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT(INDEX($D${row[dec_first]}:$D${row[dec_last]},INT((({PR[base_year]}-$B${row[cen_last]})/10))+1),\"0\")&\" x (1 + \"&TEXT(INDEX($C${row[dec_first]}:$C${row[dec_last]},INT((({PR[base_year]}-$B${row[cen_last]})/10))+2)*100,\"0.00\")&\" / 100)^\"&TEXT((({PR[base_year]}-$B${row[cen_last]})/10)-INT((({PR[base_year]}-$B${row[cen_last]})/10)),\"0.0\")"
+     ],
+     [
+      "I",
+      "={s0}INDEX($D${row[dec_first]}:$D${row[dec_last]},INT((({PR[base_year]}-$B${row[cen_last]})/10))+1)*(1+INDEX($C${row[dec_first]}:$C${row[dec_last]},INT((({PR[base_year]}-$B${row[cen_last]})/10))+2))^((({PR[base_year]}-$B${row[cen_last]})/10)-INT((({PR[base_year]}-$B${row[cen_last]})/10))){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_decreasing_1",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Middle Year \"&{PR[mid_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT(INDEX($D${row[dec_first]}:$D${row[dec_last]},INT((({PR[mid_year]}-$B${row[cen_last]})/10))+1),\"0\")&\" x (1 + \"&TEXT(INDEX($C${row[dec_first]}:$C${row[dec_last]},INT((({PR[mid_year]}-$B${row[cen_last]})/10))+2)*100,\"0.00\")&\" / 100)^\"&TEXT((({PR[mid_year]}-$B${row[cen_last]})/10)-INT((({PR[mid_year]}-$B${row[cen_last]})/10)),\"0.0\")"
+     ],
+     [
+      "I",
+      "={s0}INDEX($D${row[dec_first]}:$D${row[dec_last]},INT((({PR[mid_year]}-$B${row[cen_last]})/10))+1)*(1+INDEX($C${row[dec_first]}:$C${row[dec_last]},INT((({PR[mid_year]}-$B${row[cen_last]})/10))+2))^((({PR[mid_year]}-$B${row[cen_last]})/10)-INT((({PR[mid_year]}-$B${row[cen_last]})/10))){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_decreasing_2",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Design Year \"&{PR[design_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT(INDEX($D${row[dec_first]}:$D${row[dec_last]},INT((({PR[design_year]}-$B${row[cen_last]})/10))+1),\"0\")&\" x (1 + \"&TEXT(INDEX($C${row[dec_first]}:$C${row[dec_last]},INT((({PR[design_year]}-$B${row[cen_last]})/10))+2)*100,\"0.00\")&\" / 100)^\"&TEXT((({PR[design_year]}-$B${row[cen_last]})/10)-INT((({PR[design_year]}-$B${row[cen_last]})/10)),\"0.0\")"
+     ],
+     [
+      "I",
+      "={s0}INDEX($D${row[dec_first]}:$D${row[dec_last]},INT((({PR[design_year]}-$B${row[cen_last]})/10))+1)*(1+INDEX($C${row[dec_first]}:$C${row[dec_last]},INT((({PR[design_year]}-$B${row[cen_last]})/10))+2))^((({PR[design_year]}-$B${row[cen_last]})/10)-INT((({PR[design_year]}-$B${row[cen_last]})/10))){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "5. SIMPLE GRAPH METHOD (STRAIGHT LINE FITTED):",
+      {
+       "font": "tnrbu"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Pn = Pc + b (year - census year)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "where b = the slope of the straight line fitted to the census (persons per year)",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_graph_0",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in base Year \"&{PR[base_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT($D${row[b_]},\"0.00\")&\" x \"&TEXT({PR[base_year]}-$B${row[cen_last]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+$D${row[b_]}*({PR[base_year]}-$B${row[cen_last]}){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_graph_1",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Middle Year \"&{PR[mid_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT($D${row[b_]},\"0.00\")&\" x \"&TEXT({PR[mid_year]}-$B${row[cen_last]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+$D${row[b_]}*({PR[mid_year]}-$B${row[cen_last]}){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_graph_2",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Design Year \"&{PR[design_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" + \"&TEXT($D${row[b_]},\"0.00\")&\" x \"&TEXT({PR[design_year]}-$B${row[cen_last]},\"0\")"
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}+$D${row[b_]}*({PR[design_year]}-$B${row[cen_last]}){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "6. SEMI LOG GRAPH METHOD (STRAIGHT LINE FITTED):",
+      {
+       "font": "tnrbu"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Pn = Pc x e^(c (year - census year))",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "where c = the slope of the straight line fitted to ln (population)",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_semilog_0",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in base Year \"&{PR[base_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" x e^(\"&TEXT($D${row[c_]},\"0.000000\")&\" x \"&TEXT({PR[base_year]}-$B${row[cen_last]},\"0\")&\")\""
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}*EXP($D${row[c_]}*({PR[base_year]}-$B${row[cen_last]})){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_semilog_1",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Middle Year \"&{PR[mid_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" x e^(\"&TEXT($D${row[c_]},\"0.000000\")&\" x \"&TEXT({PR[mid_year]}-$B${row[cen_last]},\"0\")&\")\""
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}*EXP($D${row[c_]}*({PR[mid_year]}-$B${row[cen_last]})){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say_semilog_2",
+    "merge": [
+     "C",
+     "H"
+    ],
+    "cells": [
+     [
+      "B",
+      "=\"Population in Design Year \"&{PR[design_year]}"
+     ],
+     [
+      "C",
+      "=\"= \"&TEXT($C${row[cen_last]},\"0\")&\" x e^(\"&TEXT($D${row[c_]},\"0.000000\")&\" x \"&TEXT({PR[design_year]}-$B${row[cen_last]},\"0\")&\")\""
+     ],
+     [
+      "I",
+      "={s0}$C${row[cen_last]}*EXP($D${row[c_]}*({PR[design_year]}-$B${row[cen_last]})){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "J",
+      "say"
+     ],
+     [
+      "K",
+      "={s0}CEILING(I{r},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "The projected population as computed by different standard prescribed methods at initial, middle and design stage are tabulated below:",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "Sl. No.",
+     "Method",
+     "Population (last census)",
+     "Initial Stage",
+     "Middle Stage",
+     "Ultimate Stage"
+    ],
+    "height": 30
+   },
+   {
+    "key": "town_arithmetical",
+    "cells": [
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Arithmetical Increase Method",
+      {
+       "border": "box",
+       "when": "ad[arithmetical]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Arithmetical Increase Method",
+      {
+       "border": "box",
+       "when": "!ad[arithmetical]"
+      }
+     ],
+     [
+      "C",
+      "=$C${row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_arithmetical_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_arithmetical_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_arithmetical_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "town_incremental",
+    "cells": [
+     [
+      "A",
+      2,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Incremental Increase Method",
+      {
+       "border": "box",
+       "when": "ad[incremental]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Incremental Increase Method",
+      {
+       "border": "box",
+       "when": "!ad[incremental]"
+      }
+     ],
+     [
+      "C",
+      "=$C${row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_incremental_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_incremental_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_incremental_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "town_geometrical",
+    "cells": [
+     [
+      "A",
+      3,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Geometrical Increase Method",
+      {
+       "border": "box",
+       "when": "ad[geometrical]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Geometrical Increase Method",
+      {
+       "border": "box",
+       "when": "!ad[geometrical]"
+      }
+     ],
+     [
+      "C",
+      "=$C${row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_geometrical_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_geometrical_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_geometrical_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "town_decreasing",
+    "cells": [
+     [
+      "A",
+      4,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Decreasing Rate of Growth Method",
+      {
+       "border": "box",
+       "when": "ad[decreasing]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Decreasing Rate of Growth Method",
+      {
+       "border": "box",
+       "when": "!ad[decreasing]"
+      }
+     ],
+     [
+      "C",
+      "=$C${row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_decreasing_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_decreasing_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_decreasing_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "town_graph",
+    "cells": [
+     [
+      "A",
+      5,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Simple Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "ad[graph]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Simple Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "!ad[graph]"
+      }
+     ],
+     [
+      "C",
+      "=$C${row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_graph_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_graph_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_graph_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "town_semilog",
+    "cells": [
+     [
+      "A",
+      6,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Semi Log Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "ad[semilog]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Semi Log Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "!ad[semilog]"
+      }
+     ],
+     [
+      "C",
+      "=$C${row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_semilog_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_semilog_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_semilog_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "merge": [
+     "A",
+     "L"
+    ],
+    "height": 48,
+    "cells": [
+     [
+      "A",
+      "=\"          After the judgment of the population figures projected by the 6 different methods, considering the trend of growth of \"&{ulb}&\", the population projection by the {ad_name} for the design year \"&{PR[design_year]}&\" seems to be justified and hence adopted for the design purposes.\"",
+      {
+       "align": "just"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "header": [
+     "Sl. No.",
+     "Adopted Method",
+     "Population (last census)",
+     "Initial Year",
+     "Middle Year",
+     "Design Year",
+     "Design / base"
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{ad_name}",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=C{x_ad!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=D{x_ad!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{x_ad!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=F{x_ad!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "={s0}F{r}/D{r}{s1}",
+      {
+       "border": "box",
+       "fmt": "0.000",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "{z_note}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "POPULATION OF THE PROJECT AREA:",
+      {
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "{from_text}",
+      {
+       "font": "italic",
+       "when": "from_text"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "p0",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Population in the base year (P0) - the project area",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{p0}",
+      {
+       "border": "box",
+       "when": "p0_inp",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{p0}",
+      {
+       "border": "box",
+       "when": "!p0_inp",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Method",
+     "",
+     "Base year",
+     "Middle year (+15)",
+     "Design year (+30)",
+     "Design / base"
+    ]
+   },
+   {
+    "key": "proj_arithmetical",
+    "cells": [
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Arithmetical Increase Method",
+      {
+       "border": "box",
+       "when": "ad[arithmetical]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Arithmetical Increase Method",
+      {
+       "border": "box",
+       "when": "!ad[arithmetical]"
+      }
+     ],
+     [
+      "D",
+      "=$D${row[p0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={s0}CEILING($D${row[p0]}*E{row[town_arithmetical]}/D{row[town_arithmetical]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "={s0}CEILING($D${row[p0]}*F{row[town_arithmetical]}/D{row[town_arithmetical]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={s0}F{r}/D{r}{s1}",
+      {
+       "border": "box",
+       "fmt": "0.000"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "proj_incremental",
+    "cells": [
+     [
+      "A",
+      2,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Incremental Increase Method",
+      {
+       "border": "box",
+       "when": "ad[incremental]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Incremental Increase Method",
+      {
+       "border": "box",
+       "when": "!ad[incremental]"
+      }
+     ],
+     [
+      "D",
+      "=$D${row[p0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={s0}CEILING($D${row[p0]}*E{row[town_incremental]}/D{row[town_incremental]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "={s0}CEILING($D${row[p0]}*F{row[town_incremental]}/D{row[town_incremental]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={s0}F{r}/D{r}{s1}",
+      {
+       "border": "box",
+       "fmt": "0.000"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "proj_geometrical",
+    "cells": [
+     [
+      "A",
+      3,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Geometrical Increase Method",
+      {
+       "border": "box",
+       "when": "ad[geometrical]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Geometrical Increase Method",
+      {
+       "border": "box",
+       "when": "!ad[geometrical]"
+      }
+     ],
+     [
+      "D",
+      "=$D${row[p0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={s0}CEILING($D${row[p0]}*E{row[town_geometrical]}/D{row[town_geometrical]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "={s0}CEILING($D${row[p0]}*F{row[town_geometrical]}/D{row[town_geometrical]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={s0}F{r}/D{r}{s1}",
+      {
+       "border": "box",
+       "fmt": "0.000"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "proj_decreasing",
+    "cells": [
+     [
+      "A",
+      4,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Decreasing Rate of Growth Method",
+      {
+       "border": "box",
+       "when": "ad[decreasing]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Decreasing Rate of Growth Method",
+      {
+       "border": "box",
+       "when": "!ad[decreasing]"
+      }
+     ],
+     [
+      "D",
+      "=$D${row[p0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={s0}CEILING($D${row[p0]}*E{row[town_decreasing]}/D{row[town_decreasing]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "={s0}CEILING($D${row[p0]}*F{row[town_decreasing]}/D{row[town_decreasing]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={s0}F{r}/D{r}{s1}",
+      {
+       "border": "box",
+       "fmt": "0.000"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "proj_graph",
+    "cells": [
+     [
+      "A",
+      5,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Simple Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "ad[graph]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Simple Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "!ad[graph]"
+      }
+     ],
+     [
+      "D",
+      "=$D${row[p0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={s0}CEILING($D${row[p0]}*E{row[town_graph]}/D{row[town_graph]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "={s0}CEILING($D${row[p0]}*F{row[town_graph]}/D{row[town_graph]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={s0}F{r}/D{r}{s1}",
+      {
+       "border": "box",
+       "fmt": "0.000"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "proj_semilog",
+    "cells": [
+     [
+      "A",
+      6,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Semi Log Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "ad[semilog]",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Semi Log Graph Method (straight line fitted)",
+      {
+       "border": "box",
+       "when": "!ad[semilog]"
+      }
+     ],
+     [
+      "D",
+      "=$D${row[p0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={s0}CEILING($D${row[p0]}*E{row[town_semilog]}/D{row[town_semilog]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "={s0}CEILING($D${row[p0]}*F{row[town_semilog]}/D{row[town_semilog]},5){s1}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={s0}F{r}/D{r}{s1}",
+      {
+       "border": "box",
+       "fmt": "0.000"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Adopted method",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "za1",
+    "cells": [
+     [
+      "B",
+      "{ad_name}",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=D{x_ad2!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{x_ad2!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=F{x_ad2!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=G{x_ad2!t}",
+      {
+       "border": "box",
+       "fmt": "0.000",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "{za_note}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "w_text",
+    "cells": [
+     [
+      "B",
+      "{w_text}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "break": true
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "GRAPHS: the census and the projection of the town by each method",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "d0",
+    "header": [
+     "",
+     "Year",
+     "Census population",
+     "Arithmetical Increase Method",
+     "Incremental Increase Method",
+     "Geometrical Increase Method",
+     "Decreasing Rate of Growth Method",
+     "Simple Graph Method",
+     "Semi Log Graph Method"
+    ],
+    "height": 45
+   },
+   {
+    "each": "cs",
+    "key": "gd",
+    "cells": [
+     [
+      "B",
+      "=B{row[cen_first]+i}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=C{row[cen_first]+i}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "goto": "{row[gd_last]}"
+   },
+   {
+    "cells": [
+     [
+      "D",
+      "=C{row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=C{row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=C{row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "=C{row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "=C{row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "=C{row[cen_last]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "={PR[base_year]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_arithmetical_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_incremental_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_geometrical_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "=$K${row[say_decreasing_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "=$K${row[say_graph_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "=$K${row[say_semilog_0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "={PR[mid_year]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_arithmetical_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_incremental_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_geometrical_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "=$K${row[say_decreasing_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "=$K${row[say_graph_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "=$K${row[say_semilog_1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "={PR[design_year]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "=$K${row[say_arithmetical_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=$K${row[say_incremental_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=$K${row[say_geometrical_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "=$K${row[say_decreasing_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "=$K${row[say_graph_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "=$K${row[say_semilog_2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "break": true
+   },
+   {
+    "mark": "ch0"
+   },
+   {
+    "skip": 40
+   },
+   {
+    "cells": [
+     [
+      "J",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "goto": "{row[t4]}"
+   },
+   {
+    "merge": [
+     "A",
+     "L"
+    ],
+    "height": 32,
+    "cells": [
+     [
+      "A",
+      "=\"The population figures based on census records are available for \"&{ulb}&\" for the census years \"&{years_t!t}&\". The details of population are tabulated as below:\"",
+      {
+       "align": "just"
+      }
+     ]
+    ]
+   },
+   {
+    "goto": "{row[h]}"
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Sl. No.",
+      {
+       "border": "box",
+       "font": "bold",
+       "down": 1,
+       "boxed": "box"
+      }
+     ],
+     [
+      "B",
+      "Name of ULB",
+      {
+       "border": "box",
+       "font": "bold",
+       "down": 1,
+       "boxed": "box"
+      }
+     ],
+     [
+      "C",
+      "Census Code",
+      {
+       "border": "box",
+       "font": "bold",
+       "down": 1,
+       "boxed": "box"
+      }
+     ],
+     [
+      "D",
+      "Population in different census year",
+      {
+       "border": "box",
+       "font": "bold",
+       "span": "{hh_col}",
+       "boxed": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "height": 30,
+    "cells": [
+     [
+      "{c[0]}",
+      "=B{row[cen_first]+c[1]}",
+      {
+       "border": "box",
+       "font": "bold",
+       "cols": "cen_cols"
+      }
+     ],
+     [
+      "{hh_col}",
+      "Households (census)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "{c[0]}",
+      "=C{row[cen_first]+c[1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "cols": "cen_cols"
+      }
+     ],
+     [
+      "{hh_col}",
+      "={PR[hh_census]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "={ulb}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      null,
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

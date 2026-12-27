@@ -1,0 +1,679 @@
+{
+ "_readme": "Sheet Ward Proj (the example's 'Tech1': the project's wards of sheet Wards, the town's and the project's population and water demand) of the water DPR (spec.py). Context: PR, years, xs (the wards' rows of sheet Wards), town / sec_town ([1] or []), town_name, town_u, town_first ([the present row]), town_rows / proj_rows ([[description, year, population formula, S. No.]]), stage ([[description]] - 3), dem_town / dem_proj (titles), fire_t (sheet T1's fire). Gives row: tps_first, pp_first.",
+ "name": "Ward Proj",
+ "sheet": [
+  "WARD WISE POPULATION PROJECTION",
+  11
+ ],
+ "groups": [
+  5,
+  [
+   [
+    "Ward No.",
+    1
+   ],
+   [
+    "% of ward covered",
+    1
+   ],
+   [
+    "Population",
+    3
+   ],
+   [
+    "=\"Floating Population @\"&TEXT({PR[floating]},\"0%\")",
+    3
+   ],
+   [
+    "Total Projected Population",
+    3
+   ]
+  ]
+ ],
+ "widths": {
+  "A": 10,
+  "B": 11,
+  "C": 12,
+  "D": 12,
+  "E": 12,
+  "F": 11,
+  "G": 11,
+  "H": 11,
+  "I": 12,
+  "J": 12,
+  "K": 12
+ },
+ "flow": {
+  "row": 8,
+  "items": [
+   {
+    "each": "xs",
+    "key": "y",
+    "cells": [
+     [
+      "A",
+      "=Wards!C{item}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "=Wards!I{item}",
+      {
+       "border": "box",
+       "fmt": "0%"
+      }
+     ],
+     [
+      "C",
+      "=Wards!K{item}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=ROUND(C{r}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "=C{r}+F{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=Wards!L{item}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "=ROUND(D{r}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "J",
+      "=D{r}+G{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=Wards!M{item}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "=ROUND(E{r}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "K",
+      "=E{r}+H{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "t",
+    "advance": 2,
+    "cells": [
+     [
+      "A",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=SUM(C{row[y_first]}:C{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[y_first]}:D{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[y_first]}:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[y_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[y_first]}:G{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H{row[y_first]}:H{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "I",
+      "=SUM(I{row[y_first]}:I{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "J",
+      "=SUM(J{row[y_first]}:J{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[y_first]}:K{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "sec_town",
+    "as": "_t",
+    "items": [
+     {
+      "cells": [
+       [
+        "A",
+        "TABLE SHOWING POPULATION OF {town_u}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "K"
+      ],
+      "cells": [
+       [
+        "A",
+        "Total population of {town_name}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "header": [
+       "S. No.",
+       "Description",
+       "Year",
+       "Population",
+       "=\"Floating Population (\"&TEXT({PR[floating]},\"0%\")&\")\"",
+       "Total"
+      ]
+     },
+     {
+      "each": "town_first",
+      "cells": [
+       [
+        "A",
+        "{item[3]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[0]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "{item[1]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "{item[2]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "E",
+        "=ROUND(D{r}*{PR[floating]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "F",
+        "=D{r}+E{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "town_rows",
+      "key": "tps",
+      "cells": [
+       [
+        "A",
+        "{item[3]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[0]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "{item[1]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "{item[2]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "E",
+        "=ROUND(D{r}*{PR[floating]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "F",
+        "=D{r}+E{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     },
+     {
+      "skip": 1
+     }
+    ]
+   },
+   {
+    "merge": [
+     "A",
+     "K"
+    ],
+    "cells": [
+     [
+      "A",
+      "Total population of the project area",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S. No.",
+     "Description",
+     "Year",
+     "Population",
+     "=\"Floating Population (\"&TEXT({PR[floating]},\"0%\")&\")\"",
+     "Total"
+    ]
+   },
+   {
+    "each": "proj_rows",
+    "key": "pp",
+    "cells": [
+     [
+      "A",
+      "{item[3]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[1]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[2]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(D{r}*{PR[floating]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=D{r}+E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "TABLE SHOWING WATER DEMAND",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "sec_town",
+    "as": "_t",
+    "items": [
+     {
+      "merge": [
+       "A",
+       "K"
+      ],
+      "cells": [
+       [
+        "A",
+        "{dem_town}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "header": [
+       "S. No.",
+       "Description",
+       "Year",
+       "=\"Demand (in KLD) (@\"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD including \"&TEXT({PR[losses]},\"0%\")&\" for losses)\"",
+       "=\"Floating Demand (@\"&{PR[floating_lpcd]}&\" LPCD) (in KLD)\"",
+       "Fire Demand (KLD)",
+       "Total Demand (in KLD)"
+      ],
+      "height": 45
+     },
+     {
+      "each": "stage",
+      "cells": [
+       [
+        "A",
+        "{n}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[0]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[tps_first]+i}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "=D{row[tps_first]+i}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[tps_first]+i}*{PR[floating_lpcd]}/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "=100*SQRT(D{row[tps_first]+2}/1000)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "G",
+        "=D{r}+E{r}+F{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "skip": 1
+     }
+    ]
+   },
+   {
+    "merge": [
+     "A",
+     "K"
+    ],
+    "cells": [
+     [
+      "A",
+      "{dem_proj}",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S. No.",
+     "Description",
+     "Year",
+     "=\"Demand (in KLD) (@\"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD including \"&TEXT({PR[losses]},\"0%\")&\" for losses)\"",
+     "=\"Floating Demand (@\"&{PR[floating_lpcd]}&\" LPCD) (in KLD)\"",
+     "Fire Demand (KLD)",
+     "Total Demand (in KLD)"
+    ],
+    "height": 45
+   },
+   {
+    "each": "stage",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=C{row[pp_first]+i}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "=D{row[pp_first]+i}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "E",
+      "=E{row[pp_first]+i}*{PR[floating_lpcd]}/1000",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "F",
+      "={fire_t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "G",
+      "=D{r}+E{r}+F{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "note": "example technical.xlsx (Elmwood) 'Tech1': the project's wards of sheet Wards (each by its character, or the adopted method); the town's population of sheet Town Wards; the demand as sheet T1 - the town's fire 100 sqrt(P) of its design-year population (thousands, CPHEEO Table 2.7), the project's the fire of sheet T1; the load on a WTP not shown (the source is tube wells).",
+    "last": 11,
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "I",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

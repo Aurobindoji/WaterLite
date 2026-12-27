@@ -1863,8 +1863,8 @@
         labelHi: `सड़क ${nm} (${pts.length} बिंदु)`,
         labelEn: `Road ${nm} (${pts.length} pts)`
       });
-      net.roads.push({ id: `RD_${Date.now()}`, name: nm, points: pts.slice() });
-      root.WL.UI.toast(`Road added (${pts.length} pts) — click "Make Layout" in Tab 2!`);
+      net.roads.push({ id: `RD_${Date.now()}`, name: nm, points: pts.slice(), widthM: Number(st.display.roadWidthM) > 0 ? Number(st.display.roadWidthM) : 6 });
+      root.WL.UI.toast(st.lang === 'hi' ? '🛣️ सड़क जुड़ी। पाइप बिछाने के लिए नेटवर्क tab में "लेआउट बनाएँ" दबाएँ।' : '🛣️ Road added. Press "Make Layout" in the Network tab to lay pipes along it.', 5000);
     } else if (st.tool === 'barrier' && pts.length >= 2) {
       const nm = `Barrier ${net.barriers.length + 1}`;
       root.WL.State.snapshotNetwork({
@@ -1892,7 +1892,7 @@
         labelEn: `Project Boundary (${pts.length} pts)`
       });
       net.boundaries.push({ id: `BND_${Date.now()}`, name: 'Project Boundary', points: pts.slice() });
-      root.WL.UI.toast('Project boundary added');
+      root.WL.UI.toast(st.lang === 'hi' ? '⬜ सीमा खिंची। यह सिर्फ़ नक्शे पर दिखती है; ज़ोनिंग और डिज़ाइन पर इसका असर नहीं पड़ता।' : '⬜ Boundary drawn. It is only shown on the map; zoning and design do not use it.', 6000);
     } else if (st.tool === 'ward' && pts.length >= 3) {
       const areaHa = Math.max(1, Number((Sp().polygonArea(pts) / 10000).toFixed(1)));
       const wNo = net.wardsPoly.length + 1;
@@ -1914,7 +1914,7 @@
         labelEn: `Zone Loop ${nm} (${pts.length} pts)`
       });
       net.zonePolys.push({ id: `ZP_${Date.now()}`, name: nm, points: pts.slice() });
-      root.WL.UI.toast('Zone Loop polygon added');
+      root.WL.UI.toast(st.lang === 'hi' ? '📐 ज़ोन का घेरा जुड़ा; ज़ोनिंग दोबारा चलाएँ' : '📐 Zone loop added; run the zoning again');
     }
 
     st.pendingPts = [];
@@ -2004,6 +2004,7 @@
       };
       net.nodes.push(newSrc);
       st.selected = { kind: 'node', id: newSrc.id };
+      if (!isSewer) root.WL.UI.toast(st.lang === 'hi' ? `🏗️ ${newSrc.label} जुड़ी: मौजूदा टंकी, 500 KL, ऊँचाई 18 m मानी गई। असली मान नेटवर्क tab के "चुना गया तत्व" में भरें।` : `🏗️ ${newSrc.label} added, taken as an existing 500 KL tank, 18 m high. Enter its real figures under "Selected Element" in the Network tab.`, 7000);
       root.WL.State.bus.emit('network:changed', { reason: 'add_source' });
       root.WL.State.bus.emit('selection:changed', st.selected);
     } else if (st.tool === 'spot') {
@@ -2111,7 +2112,7 @@
       }
     } else if (st.tool === 'merge') {
       if (!hitN) return;
-      if (!mergeFirstId) { mergeFirstId = hitN.id; root.WL.UI.toast(`Keep ${hitN.label} — click second node to merge into it (Ctrl+Z to cancel)`); }
+      if (!mergeFirstId) { mergeFirstId = hitN.id; root.WL.UI.toast(st.lang === 'hi' ? `${hitN.label} रहेगा; अब वह बिंदु चुनें जो इसमें मिल जाए (रद्द: Ctrl+Z)` : `Keep ${hitN.label} — click second node to merge into it (Ctrl+Z to cancel)`); }
       else if (mergeFirstId !== hitN.id) {
         const firstN = (net.nodes || []).find((n) => n.id === mergeFirstId);
         const lbl1 = (firstN && firstN.label) || mergeFirstId;
@@ -2122,14 +2123,14 @@
         });
         root.WL.Layout.mergeNodes(net, mergeFirstId, hitN.id);
         mergeFirstId = null;
-        root.WL.UI.toast('Merged junctions cleanly');
+        root.WL.UI.toast(st.lang === 'hi' ? '🔗 दोनों बिंदु एक हो गए' : '🔗 The two nodes are now one');
         root.WL.State.bus.emit('network:changed', { reason: 'merge' });
       }
     } else if (st.tool === 'split') {
       if (hitL) {
         root.WL.State.snapshotNetwork();
-        root.WL.Layout.splitPipe(net, hitL.id, isSewer);
-        root.WL.UI.toast(`Split ${hitL.label} with new node`);
+        const cut = root.WL.Layout.splitPipe(net, hitL.id, isSewer, { x: wx, y: wy });
+        root.WL.UI.toast(st.lang === 'hi' ? `✂️ ${hitL.label} यहाँ से दो हिस्सों में बँटा${cut ? `; नया बिंदु ${cut.label}` : ''}` : `✂️ ${hitL.label} split here${cut ? `; new node ${cut.label}` : ''}`);
         root.WL.State.bus.emit('network:changed', { reason: 'split' });
       }
     } else if (st.tool === 'delete') {
@@ -2171,12 +2172,12 @@
     } else if (st.tool === 'pickExtraLoad' && hitN && hitN.type === 'junction') {
       st.sim.extraLoads.push({ nodeId: hitN.id, label: hitN.label, lps: 5.0 });
       st.tool = 'select';
-      root.WL.UI.toast(`+5.0 L/s extra load on ${hitN.label}`);
+      root.WL.UI.toast(st.lang === 'hi' ? `${hitN.label} पर 5 L/s अतिरिक्त मांग जुड़ी; मान सिमुलेशन tab में बदलें` : `+5.0 L/s extra load on ${hitN.label}; change it in the Simulation tab`);
       root.WL.State.bus.emit('ui:refreshTab');
     } else if (st.tool === 'pickFireNode' && hitN && hitN.type === 'junction') {
       st.sim.fireNodes.push({ nodeId: hitN.id, label: hitN.label, lps: 15.0 });
       st.tool = 'select';
-      root.WL.UI.toast(`Targeted Fire (15 L/s) on ${hitN.label}`);
+      root.WL.UI.toast(st.lang === 'hi' ? `🔥 ${hitN.label} पर आग का 15 L/s पानी जुड़ा; मान सिमुलेशन tab में बदलें` : `Targeted Fire (15 L/s) on ${hitN.label}; change it in the Simulation tab`);
       root.WL.State.bus.emit('ui:refreshTab');
     } else if (['road', 'barrier', 'crossing', 'boundary', 'ward', 'zonePoly', 'lasso'].includes(st.tool)) {
       // Closing polygon by clicking near the first yellow vertex!

@@ -50,6 +50,9 @@ python -m PyInstaller `
   --hidden-import universal_extractor.scanned_extractor `
   --hidden-import universal_extractor.vision_ai `
   --hidden-import PIL.Image `
+  --collect-submodules water_dpr `
+  --collect-all openpyxl `
+  --add-data "$(Join-Path $Root 'water_dpr\rules');water_dpr/rules" `
   --exclude-module tkinter `
   --exclude-module matplotlib `
   --exclude-module IPython `
@@ -73,7 +76,7 @@ foreach ($part in $Unused) {
   }
   if (Test-Path -Path (Join-Path $Internal $part)) { throw "Unused part is still in the pack: $part" }
 }
-foreach ($part in @("pymupdf\_mupdf.pyd", "pymupdf\mupdfcpp64.dll", "pymupdf\__init__.py", "cv2\cv2.pyd", "rapidocr_onnxruntime\models\*.onnx", "onnxruntime\capi\onnxruntime.dll")) {
+foreach ($part in @("pymupdf\_mupdf.pyd", "pymupdf\mupdfcpp64.dll", "pymupdf\__init__.py", "cv2\cv2.pyd", "rapidocr_onnxruntime\models\*.onnx", "onnxruntime\capi\onnxruntime.dll", "water_dpr\rules\dpr_template.xlsx")) {
   if (-not (Test-Path -Path (Join-Path $Internal $part))) { throw "Needed part is missing from the pack: $part" }
 }
 

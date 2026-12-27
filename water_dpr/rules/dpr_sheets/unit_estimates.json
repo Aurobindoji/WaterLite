@@ -1,0 +1,361 @@
+{
+ "_readme": "The unit estimates of the water DPR (spec.py, a template spec): every sheet of the template workbook (rules/dpr_template.xlsx, the Elmwood estimate's) copied in this order under its name 'to' - its formulas' sheet names and SOR look-ups on this workbook (distribution.unit_estimates) - then changed here (cells; clear: cells emptied). Context: title, PR.",
+ "name": "unit estimates",
+ "kind": "template",
+ "sheets": [
+  {
+   "from": "SV Rate",
+   "to": "SV Rate"
+  },
+  {
+   "from": "SV M",
+   "to": "SV M"
+  },
+  {
+   "from": "SV S",
+   "to": "SV S"
+  },
+  {
+   "from": "FH CHAMBER",
+   "to": "FH CHAMBER"
+  },
+  {
+   "from": "AV CHAMBER",
+   "to": "AV CHAMBER"
+  },
+  {
+   "from": "Culvert 3.5",
+   "to": "Culvert 3.5"
+  },
+  {
+   "from": "Crossing 3.0",
+   "to": "Crossing 3.0"
+  },
+  {
+   "from": "HDD",
+   "to": "HDD"
+  },
+  {
+   "from": "MS Pipe Rate",
+   "to": "MS Pipe Rate"
+  },
+  {
+   "from": "Epoxy Paint",
+   "to": "Epoxy Paint"
+  },
+  {
+   "from": "Dismantling of Road",
+   "to": "Dismantling of Road"
+  },
+  {
+   "from": "reins",
+   "to": "reins"
+  },
+  {
+   "from": "Bituminous Reinstatement",
+   "to": "Bituminous Reinstatement"
+  },
+  {
+   "from": "interlocking",
+   "to": "interlocking"
+  },
+  {
+   "from": "Thrust 200",
+   "to": "Thrust 200",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Thrust250.",
+   "to": "Thrust 250",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Thrust 300",
+   "to": "Thrust 300",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Thrust 350",
+   "to": "Thrust 350",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Thrust 400",
+   "to": "Thrust 400",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Thrust 450",
+   "to": "Thrust 450",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Thrust 500",
+   "to": "Thrust 500",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Thrust 600",
+   "to": "Thrust 600",
+   "cells": [
+    [
+     "A1",
+     "ESTIMATE FOR"
+    ],
+    [
+     "A2",
+     "{title}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ],
+   "clear": [
+    "A4"
+   ]
+  },
+  {
+   "from": "Summary (2)",
+   "to": "Summary (2)"
+  },
+  {
+   "from": "Plinth Area Rate",
+   "to": "Plinth Area Rate"
+  },
+  {
+   "from": "PH 3.6x3.0",
+   "to": "PH 3.6x3.0"
+  },
+  {
+   "from": "ByPass",
+   "to": "ByPass"
+  },
+  {
+   "from": "BW (7)",
+   "to": "BW (7)"
+  },
+  {
+   "from": "Gate",
+   "to": "Gate"
+  },
+  {
+   "from": "U Drain",
+   "to": "U Drain"
+  },
+  {
+   "from": "Earth",
+   "to": "Earth"
+  },
+  {
+   "from": "Tile",
+   "to": "Tile"
+  },
+  {
+   "from": "SQ (6)",
+   "to": "SQ (6)"
+  },
+  {
+   "from": "MCS (2)",
+   "to": "MCS (2)"
+  },
+  {
+   "from": "PH Repaire",
+   "to": "PH Repaire"
+  },
+  {
+   "from": "BW Repaire",
+   "to": "BW Repaire"
+  },
+  {
+   "from": "Girder pillar (2)",
+   "to": "Girder pillar (2)"
+  },
+  {
+   "from": "Crossing 1.5",
+   "to": "Crossing 1.5"
+  },
+  {
+   "from": "Thrust (2)",
+   "to": "Thrust (2)"
+  },
+  {
+   "from": "GWR-Mes",
+   "to": "GWR-Mes"
+  },
+  {
+   "from": "GWR-Abs",
+   "to": "GWR-Abs"
+  },
+  {
+   "from": "Ground water",
+   "to": "Ground water"
+  },
+  {
+   "from": "HT",
+   "to": "HT",
+   "cells": [
+    [
+     "A1",
+     "{title}"
+    ],
+    [
+     "A2",
+     "=\"DISTRICT - \"&{PR[district]}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ]
+  },
+  {
+   "from": "LT",
+   "to": "LT",
+   "cells": [
+    [
+     "A1",
+     "{title}"
+    ],
+    [
+     "A2",
+     "=\"DISTRICT - \"&{PR[district]}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ]
+  },
+  {
+   "from": "booster room",
+   "to": "booster room",
+   "cells": [
+    [
+     "A1",
+     "{title}"
+    ],
+    [
+     "A2",
+     "=\"DISTRICT - \"&{PR[district]}"
+    ],
+    [
+     "A3",
+     "=\"\"&{PR[under]}"
+    ]
+   ]
+  }
+ ]
+}

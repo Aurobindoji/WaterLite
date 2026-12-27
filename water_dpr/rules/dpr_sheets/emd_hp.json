@@ -1,0 +1,275 @@
+{
+ "_readme": "Sheet EMD HP (H.P. of the motors, the transformers of a tube well and a booster) of the water DPR - a grid (emd.grid). Blocks: head / rows ([key, no, particulars, unit, norm (column D, yellow when a number), formula of a zone's column, format, {bold, yellow}]) / note / skip / mark; each with its own row. A formula's placeholders: R[key] (this zone's cell of the row), N[key] (its norm, $D$), c (the column), T[key] (sheet EM TS), TW / HP / CW[key] (sheets EMD TW / HP / CWR), t3s / t3[key] (the OZ's T3), E (em_design), M[mark] (a row); @next(x|list), @cable(x|table), @ov(a|b|lo|hi), @margin(kW) the code's formulas.",
+ "name": "EMD HP",
+ "heading": "CALCULATION OF H.P. OF MOTOR AND CAPACITY OF TRANSFORMER - TUBE WELLS AND BOOSTERS (Riverside water DPR p356, p360)",
+ "rate_head": "Norm",
+ "blocks": [
+  {
+   "head": "A. Tube well pumping plant (the OZ's T6, design of pumping plant)"
+  },
+  {
+   "rows": [
+    [
+     "h",
+     1,
+     "Total head for pumping",
+     "m",
+     null,
+     "={t3s}!$F${t3[head]}",
+     "#,##0.00"
+    ],
+    [
+     "q",
+     2,
+     "Discharge",
+     "LPM",
+     null,
+     "={t3s}!$F${t3[head]+1}",
+     "#,##0"
+    ],
+    [
+     "eff",
+     3,
+     "Assuming efficiency of pump",
+     "",
+     null,
+     "={t3s}!$F${t3[head]+3}",
+     "0%"
+    ],
+    [
+     "whp",
+     4,
+     "W.H.P. = Q x H / 4500",
+     "HP",
+     null,
+     "={t3s}!$F${t3[head]+2}",
+     "#,##0.00"
+    ],
+    [
+     "bhp",
+     5,
+     "B.H.P. of pump = W.H.P. / efficiency",
+     "HP",
+     null,
+     "={t3s}!$F${t3[head]+4}",
+     "#,##0.00"
+    ],
+    [
+     "kw",
+     6,
+     "B.H.P. in kW (x 0.746)",
+     "kW",
+     null,
+     "={R[bhp]}*0.746",
+     "#,##0.00"
+    ],
+    [
+     "m",
+     7,
+     "Multiplying factor as per CPHEEO manual (margin by kW)",
+     "",
+     null,
+     "=1+{t3s}!$F${t3[head]+5}",
+     "0.00"
+    ],
+    [
+     "thp",
+     8,
+     "Total H.P.",
+     "HP",
+     null,
+     "={t3s}!$F${t3[head]+6}",
+     "#,##0.00"
+    ],
+    [
+     "hp",
+     9,
+     "Next available higher size (motor)",
+     "HP",
+     null,
+     "={T[hp]}",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "B. Capacity of transformer of a tube well"
+  },
+  {
+   "rows": [
+    [
+     "tkw",
+     1,
+     "H.P. of motor in kW (x 0.746)",
+     "kW",
+     null,
+     "={R[hp]}*0.746",
+     "#,##0.00"
+    ],
+    [
+     "lf",
+     2,
+     "Load of light & fan",
+     "kW",
+     "{E[load][light_fan_kw]}",
+     "={N[lf]}",
+     "#,##0.00"
+    ],
+    [
+     "tot",
+     3,
+     "Total kW",
+     "kW",
+     null,
+     "={R[tkw]}+{R[lf]}",
+     "#,##0.00"
+    ],
+    [
+     "pf",
+     4,
+     "Load in kVA (power factor)",
+     "kVA",
+     "{E[load][pf]}",
+     "={R[tot]}/{N[pf]}",
+     "#,##0.00"
+    ],
+    [
+     "mg",
+     5,
+     "Additional load for safety",
+     "",
+     "{E[load][margin]}",
+     "={R[pf]}*{N[mg]}",
+     "#,##0.00"
+    ],
+    [
+     "kva",
+     6,
+     "Required kVA",
+     "kVA",
+     null,
+     "={R[pf]}+{R[mg]}",
+     "#,##0.00"
+    ],
+    [
+     "tr",
+     7,
+     "Next available rating of transformer as per departmental",
+     "kVA",
+     null,
+     "=@next({R[kva]}|E[load][ratings])",
+     "#,##0"
+    ],
+    [
+     "load",
+     8,
+     "Load for the power connection (whole kVA)",
+     "kVA",
+     null,
+     "=ROUNDUP({R[kva]},0)",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "C. Booster pumping plant (VFD pumps of the design, sheet EM TS)"
+  },
+  {
+   "rows": [
+    [
+     "bh",
+     1,
+     "Head of the booster",
+     "m",
+     null,
+     "={T[vh]}",
+     "#,##0.00"
+    ],
+    [
+     "bq",
+     2,
+     "Discharge, peak",
+     "L/s",
+     null,
+     "={T[vq]}",
+     "#,##0.00"
+    ],
+    [
+     "bkw",
+     3,
+     "Power of the pumps (design)",
+     "kW",
+     null,
+     "={T[vkw]}",
+     "#,##0.00"
+    ],
+    [
+     "bw",
+     4,
+     "Pumps working",
+     "nos",
+     null,
+     "={T[bw]}",
+     "#,##0"
+    ],
+    [
+     "bmhp",
+     5,
+     "Motor of a pump (CPHEEO margin, next 5 HP)",
+     "HP",
+     null,
+     "={T[bhp]}",
+     "#,##0"
+    ],
+    [
+     "btkw",
+     6,
+     "Motors working in kW (x 0.746)",
+     "kW",
+     null,
+     "={R[bw]}*{R[bmhp]}*0.746",
+     "#,##0.00"
+    ],
+    [
+     "btot",
+     7,
+     "Total kW with light & fan",
+     "kW",
+     null,
+     "=IF({R[bw]}>0,{R[btkw]}+{N[lf]},0)",
+     "#,##0.00"
+    ],
+    [
+     "bkva",
+     8,
+     "Required kVA = kW / pf x (1 + additional)",
+     "kVA",
+     null,
+     "={R[btot]}/{N[pf]}*(1+{N[mg]})",
+     "#,##0.00"
+    ],
+    [
+     "btr",
+     9,
+     "Next available rating of transformer",
+     "kVA",
+     null,
+     "=IF({R[bw]}>0,@next({R[bkva]}|E[load][ratings]),0)",
+     "#,##0"
+    ],
+    [
+     "bload",
+     10,
+     "Load for the power connection (whole kVA)",
+     "kVA",
+     null,
+     "=ROUNDUP({R[bkva]},0)",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "note": "Margin of safety for the motor as per CPHEEO (Riverside water DPR p360): up to 1.5 kW 50 %, 1.5-3.7 kW 40 %, 3.7-7.5 kW 30 %, 7.5-15 kW 20 %, 15-75 kW 15 %, above 75 kW 10 %. Departmental transformer ratings: {ratings_text} kVA."
+  }
+ ]
+}

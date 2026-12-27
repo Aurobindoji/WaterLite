@@ -1,0 +1,233 @@
+{
+ "_readme": "Sheet Storage (the OHT's mass balance over a day, or 33 % of the ultimate demand, the larger) of the water DPR (spec.py). Context: hours ([{fill, draw, first}] - 24), PR, note1, note2. The adopted share: G37, the mass balance G35.",
+ "name": "Storage",
+ "sheet": [
+  "CAPACITY OF OHT: MASS BALANCE (DRAW-OFF PATTERN) OR 33 % OF THE ULTIMATE DEMAND, THE LARGER",
+  9
+ ],
+ "widths": {
+  "A": 9,
+  "B": 9,
+  "C": 12,
+  "D": 12,
+  "E": 12,
+  "F": 12,
+  "G": 12,
+  "H": 14
+ },
+ "header": [
+  5,
+  [
+   "From (h)",
+   "To (h)",
+   "Filling (share of the hour)",
+   "Rate of inflow (x average)",
+   "Cumulative inflow",
+   "Rate of draw-off (x average)",
+   "Cumulative draw-off",
+   "Excess (+) / deficit (-)"
+  ]
+ ],
+ "repeat": [
+  {
+   "items": "hours",
+   "row": 6,
+   "cells": [
+    [
+     "A",
+     "{i}",
+     {
+      "border": "box"
+     }
+    ],
+    [
+     "B",
+     "{n}",
+     {
+      "border": "box"
+     }
+    ],
+    [
+     "C",
+     "{item[fill]}",
+     {
+      "border": "box",
+      "fmt": "0.00",
+      "fill": "yellow"
+     }
+    ],
+    [
+     "D",
+     "=C{r}*24/SUM($C$6:$C$29)",
+     {
+      "border": "box",
+      "fmt": "0.00"
+     }
+    ],
+    [
+     "E",
+     "=D{r}",
+     {
+      "border": "box",
+      "when": "item[first]",
+      "fmt": "0.00"
+     }
+    ],
+    [
+     "E",
+     "=D{r}+E{p}",
+     {
+      "border": "box",
+      "when": "!item[first]",
+      "fmt": "0.00"
+     }
+    ],
+    [
+     "F",
+     "{item[draw]}",
+     {
+      "border": "box",
+      "fmt": "0.00",
+      "fill": "yellow"
+     }
+    ],
+    [
+     "G",
+     "=F{r}",
+     {
+      "border": "box",
+      "when": "item[first]",
+      "fmt": "0.00"
+     }
+    ],
+    [
+     "G",
+     "=F{r}+G{p}",
+     {
+      "border": "box",
+      "when": "!item[first]",
+      "fmt": "0.00"
+     }
+    ],
+    [
+     "H",
+     "=E{r}-G{r}",
+     {
+      "border": "box",
+      "fmt": "0.00"
+     }
+    ]
+   ]
+  }
+ ],
+ "cells": [
+  [
+   "A31",
+   "Hours of filling"
+  ],
+  [
+   "G31",
+   "=SUM(C6:C29)",
+   {
+    "border": "box",
+    "fmt": "0.0"
+   }
+  ],
+  [
+   "A32",
+   "Maximum excess (x average hourly demand)"
+  ],
+  [
+   "G32",
+   "=MAX(0,MAX(H6:H29))",
+   {
+    "border": "box",
+    "fmt": "0.00"
+   }
+  ],
+  [
+   "A33",
+   "Maximum deficit (x average hourly demand)"
+  ],
+  [
+   "G33",
+   "=MIN(0,MIN(H6:H29))",
+   {
+    "border": "box",
+    "fmt": "0.00"
+   }
+  ],
+  [
+   "A34",
+   "Balancing capacity = excess - deficit (hours of average demand)"
+  ],
+  [
+   "G34",
+   "=G32-G33",
+   {
+    "border": "box",
+    "fmt": "0.00"
+   }
+  ],
+  [
+   "A35",
+   "Mass balance: share of the daily demand"
+  ],
+  [
+   "G35",
+   "=G34/24",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A36",
+   "Minimum (33 % of the ultimate demand)"
+  ],
+  [
+   "G36",
+   "={PR[min_share]}",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A37",
+   "Adopted share (the larger)"
+  ],
+  [
+   "G37",
+   "=MAX(G35,G36)",
+   {
+    "border": "box",
+    "fmt": "0.0%",
+    "font": "bold"
+   }
+  ],
+  [
+   "A39",
+   "{note1}",
+   {
+    "font": "italic"
+   }
+  ],
+  [
+   "A40",
+   "{note2}",
+   {
+    "font": "italic"
+   }
+  ]
+ ],
+ "merge": [
+  "A31:F31",
+  "A32:F32",
+  "A33:F33",
+  "A34:F34",
+  "A35:F35",
+  "A36:F36",
+  "A37:F37"
+ ]
+}

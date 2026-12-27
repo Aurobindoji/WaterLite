@@ -54,7 +54,7 @@
       foot.innerHTML = got.folder ? `📂 <span style="word-break:break-all">${esc(got.folder)}</span><div class="field-row" style="margin-top:4px">
         <button id="t1OpenFolder" class="btn-tiny" title="${isHi ? 'Windows में यह फ़ोल्डर खोलें' : 'Show this folder in Windows'}">${isHi ? 'फ़ोल्डर देखें' : 'Show folder'}</button>
         <button id="t1PickFolder" class="btn-tiny" title="${isHi ? 'प्रोजेक्ट किस फ़ोल्डर में रहें, यह चुनें' : 'Choose where projects are kept'}">${isHi ? 'फ़ोल्डर बदलें…' : 'Change folder…'}</button></div>`
-        : (isHi ? 'Browser में प्रोजेक्ट app के अंदर रहते हैं; file के लिए "⬇ JSON" दबाएँ।' : 'In the browser projects stay inside the app; use "⬇ JSON" for a file.');
+        : (isHi ? 'Browser में प्रोजेक्ट app के अंदर रहते हैं; file के लिए "⬇ File में रखें" दबाएँ।' : 'In the browser projects stay inside the app; use "⬇ Save as file" for a file.');
       if (got.folder) {
         foot.querySelector('#t1OpenFolder').addEventListener('click', async () => { const r = await P.openFolder(); if (!r.ok) say(r); });
         foot.querySelector('#t1PickFolder').addEventListener('click', async () => {
@@ -112,8 +112,8 @@
         <div class="field-row">
           <button id="t1SaveBtn" class="btn-primary">💾 ${isHi ? 'सेव करें' : 'Save'}</button>
           <button id="t1NewBtn" class="btn">📄 ${isHi ? 'नया खाली' : 'New Empty'}</button>
-          <button id="t1ExportJsonBtn" class="btn-sm" title="${isHi ? 'पूरा प्रोजेक्ट एक फ़ाइल में: नेटवर्क, आबादी, सीमाएँ, ज़ोनिंग और डिज़ाइन' : 'The whole project in one file: network, population, limits, zoning and design'}">⬇ JSON</button>
-          <button id="t1ImportJsonBtn" class="btn-sm" title="${isHi ? '"⬇ JSON" से रखी या किसी और से मिली प्रोजेक्ट फ़ाइल खोलें' : 'Open a project file kept with "⬇ JSON" or received from someone'}">⬆ JSON</button>
+          <button id="t1ExportJsonBtn" class="btn-sm" title="${isHi ? 'पूरा प्रोजेक्ट एक फ़ाइल में: नेटवर्क, आबादी, सीमाएँ, ज़ोनिंग और डिज़ाइन' : 'The whole project in one file: network, population, limits, zoning and design'}">⬇ ${isHi ? 'File में रखें' : 'Save as file'}</button>
+          <button id="t1ImportJsonBtn" class="btn-sm">⬆ ${isHi ? 'File से खोलें' : 'Open a file'}</button>
         </div>
         <div class="field">
           <span>${isHi ? 'सेव किए गए प्रोजेक्ट' : 'Saved Projects'}</span>
@@ -133,13 +133,12 @@
 
       <div class="card">
         <div class="card-head"><span>📥 ${isHi ? 'CAD / GIS इम्पोर्ट व मैप एक्सपोर्ट' : 'CAD / GIS Import & Map Export'}</span></div>
-        <button id="t1U4Btn" class="btn-primary" style="width:100%;margin-bottom:6px;background:linear-gradient(135deg,#059669,#0284c7);border-color:#059669;color:#fff;font-weight:700">⚡ ${isHi ? 'Universal v4 PDF / DXF इंजन (99.9% शुद्धता)…' : 'Universal v4 PDF / DXF Engine (99.9% Accuracy)…'}</button>
-        <div id="t1U4Status" style="font-size:11px;padding:4px 8px;border-radius:5px;margin-bottom:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:var(--text-muted)">⚡ ${isHi ? 'Universal v4 इंजन जाँचा जा रहा है…' : 'Checking Universal v4 Engine…'}</div>
+        <button id="t1U4Btn" class="btn-primary" style="width:100%;margin-bottom:6px;font-weight:700">📐 ${isHi ? 'नक्शे से नेटवर्क निकालें (PDF / DXF)…' : 'Read the network from a drawing (PDF / DXF)…'}</button>
+        <div id="t1U4Status" style="font-size:11px;padding:4px 8px;border-radius:5px;margin-bottom:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:var(--text-muted)">⚡ ${isHi ? 'नक्शा पढ़ने वाला हिस्सा जाँचा जा रहा है…' : 'Checking the drawing reader…'}</div>
         <div class="tool-grid">
-          <button id="t1DxfBtn" class="btn">📐 ${isHi ? 'AutoCAD DXF / PDF स्टूडियो…' : 'AutoCAD DXF / PDF Studio…'}</button>
-          <button id="t1InpBtn" class="btn">💧 ${isHi ? 'EPANET .INP खोलें…' : 'Open EPANET .INP…'}</button>
+          <button id="t1InpBtn" class="btn">💧 ${isHi ? 'EPANET file (.inp) खोलें…' : 'Open an EPANET file (.inp)…'}</button>
           <button id="t1KmlInBtn" class="btn">🌍 ${isHi ? 'KML / KMZ खोलें…' : 'Open KML / KMZ…'}</button>
-          <button id="t1KmlOutBtn" class="btn">🗺️ ${isHi ? 'मैप एक्सपोर्ट (11-फ़ोल्डर KML/KMZ)…' : 'Export Map (11-Folder KML/KMZ)…'}</button>
+          <button id="t1KmlOutBtn" class="btn">🗺️ ${isHi ? 'Google Earth file बनाएँ (KML / KMZ)…' : 'Make a Google Earth file (KML / KMZ)…'}</button>
         </div>
       </div>`;
 
@@ -155,7 +154,6 @@
     host.querySelector('#t1SampWater2').addEventListener('click', () => ctxApi.loadSample('water_pumped', 'water'));
     host.querySelector('#t1SampSewer').addEventListener('click', () => ctxApi.loadSample('sewer_trunk', 'sewer'));
     host.querySelector('#t1U4Btn').addEventListener('click', () => root.WL.Modals.openDxfStudio(ctxApi));
-    host.querySelector('#t1DxfBtn').addEventListener('click', () => root.WL.Modals.openDxfStudio(ctxApi));
     host.querySelector('#t1InpBtn').addEventListener('click', () => document.getElementById('fileInpOpen').click());
     host.querySelector('#t1KmlInBtn').addEventListener('click', () => document.getElementById('fileKmlOpen').click());
     host.querySelector('#t1KmlOutBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
@@ -175,20 +173,20 @@
           u4StatEl.style.borderColor = '#16a34a';
           u4StatEl.style.color = '#16a34a';
           u4StatEl.innerHTML = isHi
-            ? `✅ <b>Universal v4.6 सक्रिय (${ownPy}${ocrTag}${vpTag})</b> • Vector + Scanned PDF • Water + Sewer`
-            : `✅ <b>Universal v4.6 Active (${ownPy}${ocrTag}${vpTag})</b> • Vector + Scanned PDF • Water + Sewer`;
+            ? `✅ <b>नक्शा पढ़ने वाला हिस्सा तैयार है</b> (${ownPy}${ocrTag}${vpTag}) • CAD की PDF, DXF और स्कैन। पढ़ने के बाद "जाँच" की सूची ज़रूर देखें।`
+            : `✅ <b>The drawing reader is ready</b> (${ownPy}${ocrTag}${vpTag}) • CAD PDFs, DXF and scans. Always look through its "to check" list afterwards.`;
         } else if (root.WL.Universal.isTauri()) {
           u4StatEl.style.background = 'rgba(217,119,6,0.14)';
           u4StatEl.style.borderColor = '#d97706';
           u4StatEl.style.color = '#d97706';
           u4StatEl.title = (uSt && uSt.error) || 'pip install pymupdf numpy scipy ezdxf Pillow';
           u4StatEl.innerHTML = isHi
-            ? `⚠️ <b>Universal v4 सेटअप आवश्यक:</b> <code>pip install pymupdf numpy scipy ezdxf Pillow</code>`
-            : `⚠️ <b>Universal v4 setup needed:</b> <code>pip install pymupdf numpy scipy ezdxf Pillow</code>`;
+            ? `⚠️ <b>नक्शा पढ़ने वाला हिस्सा तैयार नहीं:</b> <code>pip install pymupdf numpy scipy ezdxf Pillow</code>`
+            : `⚠️ <b>The drawing reader needs setting up:</b> <code>pip install pymupdf numpy scipy ezdxf Pillow</code>`;
         } else {
           u4StatEl.innerHTML = isHi
-            ? 'ℹ️ ब्राउज़र मोड: बिल्ट-इन JS इंजन सक्रिय (Universal v4 हेतु Desktop EXE चलाएँ)'
-            : 'ℹ️ Browser mode: built-in JS engine active (use Desktop EXE for Universal v4)';
+            ? 'ℹ️ Browser में सादा reader चलता है; पूरा reader (स्कैन समेत) desktop app में है।'
+            : 'ℹ️ The browser has a simple reader; the full one (scans too) is in the desktop app.';
         }
       });
     }
@@ -224,8 +222,8 @@
             const exTw = Number.isFinite(Number(nd.existingTw)) ? Number(nd.existingTw) : 0;
             const isEx = root.WL.WaterDesign.isBuiltTank(nd);
             selHtml = `<div class="grid-3">
-              <label class="field"><span>Label</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
-              <label class="field"><span>Ground GL (m)</span><input id="selOhtGl" type="number" step="0.1" value="${gGl}" /></label>
+              <label class="field"><span>${isHi ? 'नाम' : 'Label'}</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
+              <label class="field"><span>${isHi ? 'ज़मीन GL (m)' : 'Ground GL (m)'}</span><input id="selOhtGl" type="number" step="0.1" value="${gGl}" /></label>
               <label class="field"><span>${isHi ? 'स्थिति' : 'Status'}</span><select id="selOhtStatus"><option value="existing" ${isEx ? 'selected' : ''}>${isHi ? 'मौजूदा (Existing)' : 'Existing'}</option><option value="proposed" ${!isEx ? 'selected' : ''}>${isHi ? 'प्रस्तावित (Proposed)' : 'Proposed'}</option></select></label>
             </div>
             <div class="grid-3" style="margin-top:4px">
@@ -239,9 +237,9 @@
             </div>`;
           } else {
             selHtml = `<div class="grid-3">
-              <label class="field"><span>Label</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
+              <label class="field"><span>${isHi ? 'नाम' : 'Label'}</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
               <label class="field"><span>GL (m)</span><input id="selNGl" type="number" step="0.1" value="${nd.elevation ?? 100}" /></label>
-              <label class="field"><span>${isSewer ? 'IL (m)' : 'Demand (L/s)'}</span><input id="selNVal" type="number" step="0.1" value="${isSewer ? (nd.il ?? (nd.elevation - 1)) : (nd.demand ?? 0)}" /></label>
+              <label class="field"><span>${isSewer ? 'IL (m)' : isHi ? 'मांग (L/s)' : 'Demand (L/s)'}</span><input id="selNVal" type="number" step="0.1" value="${isSewer ? (nd.il ?? (nd.elevation - 1)) : (nd.demand ?? 0)}" /></label>
             </div>
             <div class="field-row" style="margin-top:4px">
               <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'नोड हटाएँ (Del)' : 'Delete Node (Del)'}</button>
@@ -253,7 +251,7 @@
         if (tw) {
           const rm = (net.risingMains || []).find((r) => r.twId === tw.id);
           selHtml = `<div class="grid-3">
-            <label class="field"><span>TW Label</span><input id="selTwLabel" type="text" value="${esc(tw.label)}" /></label>
+            <label class="field"><span>${isHi ? 'ट्यूबवेल का नाम' : 'Tube well name'}</span><input id="selTwLabel" type="text" value="${esc(tw.label)}" /></label>
             <label class="field"><span>${isHi ? 'डिस्चार्ज (LPM)' : 'Discharge (LPM)'}</span><input id="selTwLpm" type="number" step="100" min="300" value="${tw.dischargeLpm ?? 1500}" /></label>
             <label class="field"><span>GL (m)</span><input id="selTwGl" type="number" step="0.1" value="${tw.gl ?? 100}" /></label>
           </div>
@@ -267,9 +265,9 @@
         const lk = (net.links || []).find((l) => l.id === st.selected.id);
         if (lk) {
           selHtml = `<div class="grid-3">
-            <label class="field"><span>Label</span><input id="selLLabel" type="text" value="${esc(lk.label)}" /></label>
-            <label class="field"><span>Dia (mm)${lk.type === 'pipe' && !isSewer && root.WaterLiteSolver.isHdpePipe(lk) ? ` • ${isHi ? 'अंदर' : 'inside'} ${root.WaterLiteSolver.effectivePipeInnerDiaMm(lk)}` : ''}</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? (lk.type === 'valve' ? 150 : 110)}" /></label>
-            <label class="field"><span>Length (m)</span><input id="selLLen" type="number" step="1" value="${lk.length ?? 50}" /></label>
+            <label class="field"><span>${isHi ? 'नाम' : 'Label'}</span><input id="selLLabel" type="text" value="${esc(lk.label)}" /></label>
+            <label class="field"><span>${isHi ? 'व्यास' : 'Dia'} (mm)${lk.type === 'pipe' && !isSewer && root.WaterLiteSolver.isHdpePipe(lk) ? ` • ${isHi ? 'अंदर' : 'inside'} ${root.WaterLiteSolver.effectivePipeInnerDiaMm(lk)}` : ''}</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? (lk.type === 'valve' ? 150 : 110)}" /></label>
+            <label class="field"><span>${isHi ? 'लंबाई (m)' : 'Length (m)'}</span><input id="selLLen" type="number" step="1" value="${lk.length ?? 50}" /></label>
           </div>
           <div class="field-row" style="margin-top:4px">
             <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'पाइप हटाएँ (Del)' : 'Delete Pipe (Del)'}</button>
@@ -302,8 +300,8 @@
 
     host.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi"><div class="kpi-l">${isSewer ? 'Manholes' : 'Nodes'}</div><div class="kpi-v">${(net.nodes || []).length}</div></div>
-        <div class="kpi"><div class="kpi-l">${isSewer ? 'Conduits' : 'Pipes'}</div><div class="kpi-v">${(net.links || []).length}</div></div>
+        <div class="kpi"><div class="kpi-l">${isHi ? (isSewer ? 'मैनहोल' : 'बिंदु') : isSewer ? 'Manholes' : 'Nodes'}</div><div class="kpi-v">${(net.nodes || []).length}</div></div>
+        <div class="kpi"><div class="kpi-l">${isHi ? 'पाइप' : isSewer ? 'Conduits' : 'Pipes'}</div><div class="kpi-v">${(net.links || []).length}</div></div>
         <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल लंबाई' : 'Length'}</div><div class="kpi-v">${totalKm} km</div></div>
         <div class="kpi ${qa.problems.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'समस्याएँ' : 'QA Issues'}</div><div class="kpi-v">${qa.problems.length}</div></div>
       </div>
@@ -320,25 +318,29 @@
       <div class="card">
         <div class="card-head"><span>✏️ ${isHi ? 'नक्शे पर ड्रॉ करें (Draw Tools)' : 'Draw on Map'}</span></div>
         <div class="tool-grid">
-          ${tBtn('select', '🖱️ Select')}
-          ${tBtn('road', '🛣️ Road')}
-          ${tBtn('junction', isSewer ? '⬤ Manhole' : '⬤ Junction')}
-          ${tBtn('pipe', isSewer ? '╱ Conduit' : '╱ Pipe')}
-          ${tBtn('source', isSewer ? '🏭 STP/Outfall' : '🏗️ OHT/Tank')}
-          ${tBtn('spot', '📍 Spot GL')}
-          ${tBtn('ward', '🏘️ Ward')}
-          ${tBtn('boundary', '⬜ Boundary')}
-          ${!isSewer ? tBtn('pump', '⚙️ Pump') + tBtn('valve', '🔧 PRV/Valve') : ''}
+          ${tBtn('select', isHi ? '🖱️ चुनें' : '🖱️ Select')}
+          ${tBtn('road', isHi ? '🛣️ सड़क' : '🛣️ Road')}
+          ${tBtn('junction', isSewer ? (isHi ? '⬤ मैनहोल' : '⬤ Manhole') : (isHi ? '⬤ जंक्शन' : '⬤ Junction'))}
+          ${tBtn('pipe', isHi ? '╱ पाइप' : isSewer ? '╱ Conduit' : '╱ Pipe')}
+          ${tBtn('source', isSewer ? (isHi ? '🏭 STP / निकास' : '🏭 STP/Outfall') : (isHi ? '🏗️ टंकी (OHT)' : '🏗️ OHT/Tank'))}
+          ${tBtn('spot', isHi ? '📍 स्पॉट GL' : '📍 Spot GL')}
+          ${tBtn('ward', isHi ? '🏘️ वार्ड' : '🏘️ Ward')}
+          ${tBtn('boundary', isHi ? '⬜ सीमा' : '⬜ Boundary')}
+          ${!isSewer ? tBtn('pump', isHi ? '⚙️ पंप' : '⚙️ Pump') + tBtn('valve', isHi ? '🔧 PRV' : '🔧 PRV') : ''}
         </div>
+        ${st.tool === 'road' ? `<div class="field-row" style="margin-top:5px;align-items:flex-end">
+          <label class="field" style="width:120px"><span>${isHi ? 'सड़क की चौड़ाई (m)' : 'Road width (m)'}</span><input id="t2RoadW" type="number" min="1" max="100" step="0.5" value="${Number(st.display.roadWidthM) > 0 ? Number(st.display.roadWidthM) : 6}" /></label>
+          ${(net.roads || []).some((r) => !r.color) ? `<button id="t2RoadWAll" class="btn-tiny">${isHi ? 'खिंची सारी सड़कों पर लगाएँ' : 'Use for all drawn roads'}</button>` : ''}
+        </div>` : ''}
         <div class="card-head" style="margin-top:4px"><span>🚧 ${isHi ? 'ज़ोनिंग व एडिट टूल्स' : 'Zoning & Repair Tools'}</span></div>
         <div class="tool-grid">
-          ${tBtn('barrier', '🚧 Barrier')}
-          ${tBtn('crossing', '🌉 Crossing')}
-          ${tBtn('zonePoly', '📐 Zone Loop')}
-          ${tBtn('merge', '🔗 Merge')}
-          ${tBtn('split', '✂️ Split Pipe')}
+          ${tBtn('barrier', isHi ? '🚧 बैरियर' : '🚧 Barrier')}
+          ${tBtn('crossing', isHi ? '🌉 क्रॉसिंग' : '🌉 Crossing')}
+          ${tBtn('zonePoly', isHi ? '📐 ज़ोन घेरा' : '📐 Zone Loop')}
+          ${tBtn('merge', isHi ? '🔗 बिंदु मिलाएँ' : '🔗 Merge nodes')}
+          ${tBtn('split', isHi ? '✂️ पाइप बाँटें' : '✂️ Split Pipe')}
           ${tBtn('lasso', isHi ? '✨ लैसो सिलेक्ट' : '✨ Lasso Select')}
-          ${tBtn('delete', '🗑️ Delete')}
+          ${tBtn('delete', isHi ? '🗑️ मिटाएँ' : '🗑️ Delete')}
         </div>
       </div>
 
@@ -389,8 +391,8 @@
       <div class="card">
         <div class="card-head"><span>🏗️ ${isHi ? 'सड़कों से लेआउट बनाएँ (Roads → Network)' : 'Build Layout from Roads'}</span><span class="badge info">${(net.roads || []).length} Roads • ${(net.spots || []).length} Spots</span></div>
         <div class="grid-3">
-          <label class="field"><span>GL Source</span>
-            <select id="t2GlMode"><option value="tin">Spot TIN</option><option value="flat">Flat (100m)</option><option value="none">Keep</option></select>
+          <label class="field"><span>${isHi ? 'GL कहाँ से' : 'GL from'}</span>
+            <select id="t2GlMode"><option value="tin">${isHi ? 'स्पॉट GL से' : 'From spot levels'}</option><option value="flat">${isHi ? 'सब 100 m' : 'All 100 m'}</option><option value="none">${isHi ? 'न निकालें' : 'Leave as is'}</option></select>
           </label>
           <label class="field"><span>${isHi ? 'अंतराल (m)' : 'Spacing (m)'}</span><input id="t2Spacing" type="number" min="0" value="${isSewer ? 30 : 0}" /></label>
           <label class="field"><span>${isHi ? 'सिरों को जोड़ें (m)' : 'Join Ends (m)'}</span><input id="t2JoinEnds" type="number" min="1" value="5" /></label>
@@ -402,8 +404,8 @@
           <summary style="font-size:11.5px;font-weight:600">🏗️ ${isHi ? 'सड़कों से नया लेआउट बनाएँ (0 Roads)' : 'Build New Layout from Roads (0 Roads)'}</summary>
           <div style="margin-top:6px">
             <div class="grid-3">
-              <label class="field"><span>GL Source</span>
-                <select id="t2GlMode"><option value="tin">Spot TIN</option><option value="flat">Flat (100m)</option><option value="none">Keep</option></select>
+              <label class="field"><span>${isHi ? 'GL कहाँ से' : 'GL from'}</span>
+                <select id="t2GlMode"><option value="tin">${isHi ? 'स्पॉट GL से' : 'From spot levels'}</option><option value="flat">${isHi ? 'सब 100 m' : 'All 100 m'}</option><option value="none">${isHi ? 'न निकालें' : 'Leave as is'}</option></select>
               </label>
               <label class="field"><span>${isHi ? 'अंतराल (m)' : 'Spacing (m)'}</span><input id="t2Spacing" type="number" min="0" value="${isSewer ? 30 : 0}" /></label>
               <label class="field"><span>${isHi ? 'सिरों को जोड़ें (m)' : 'Join Ends (m)'}</span><input id="t2JoinEnds" type="number" min="1" value="5" /></label>
@@ -445,6 +447,14 @@
       });
     });
 
+    const roadW = host.querySelector('#t2RoadW'), roadAll = host.querySelector('#t2RoadWAll');
+    if (roadW) roadW.addEventListener('change', () => { const v = root.WL.UI.readNumber(roadW, Number(st.display.roadWidthM) || 6, { min: 1, max: 100 }); if (v !== null) { st.display.roadWidthM = v; root.WL.Canvas.render(); } });
+    if (roadAll) roadAll.addEventListener('click', () => {
+      root.WL.State.snapshotNetwork({ labelHi: 'सड़कों की चौड़ाई', labelEn: 'Width of roads' });
+      net.roads.forEach((r) => { if (!r.color) r.widthM = Number(st.display.roadWidthM) || 6; });
+      root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+      root.WL.Canvas.render();
+    });
     const scaleBtn = host.querySelector('#t2ScaleSet');
     if (scaleBtn) scaleBtn.addEventListener('click', () => {
       const name = host.querySelector('#t2ScalePipe').value.trim(), real = Number(host.querySelector('#t2ScaleLen').value), pipes = (net.links || []).filter((l) => (!l.type || l.type === 'pipe') && l.length > 0);
@@ -1068,6 +1078,28 @@
   // =========================================================================
   // TAB 4: ZONING (Water OZ/DMA + Suggested OHTs + CWR | Sewer Multi-Option Comparator)
   // =========================================================================
+  // The zoning's warnings, told in Hindi: [pattern, words with $1, $2 …]
+  const ZONE_WARN_HI = [
+    [/^Pop ([\d,]+) > ([\d,]+)/, 'आबादी $1, सीमा $2 से ज़्यादा'],
+    [/^HSC ([\d,]+) > ([\d,]+)/, 'कनेक्शन $1, सीमा $2 से ज़्यादा'],
+    [/^ΔGL ([\d.]+)m > ([\d.]+)m/, 'ज़मीन का उतार-चढ़ाव $1 m, सीमा $2 m से ज़्यादा'],
+    [/^(\d+) junction\(s\) are joined to the rest of this zone only through another/, '$1 जंक्शन इस ज़ोन से सिर्फ़ दूसरे ज़ोन के रास्ते जुड़े हैं; सीमा के वाल्व बंद होने पर वहाँ पानी नहीं पहुँचेगा। उन्हें उस ज़ोन में डालें या अलग फ़ीडर दें'],
+    [/^(\d+) junction\(s\) may get more than ([\d.]+) m/, '$1 जंक्शन पर दबाव $2 m से ज़्यादा हो सकता है; PRV देखें'],
+    [/^(\d+) junction\(s\) get less than ([\d.]+) m from the existing tank/, '$1 जंक्शन को मौजूदा टंकी से $2 m से कम दबाव मिलेगा; बूस्टर या नई टंकी चाहिए'],
+    [/^(\d+) junction\(s\) lie too high for the existing tank to give ([\d.]+) m/, '$1 जंक्शन इतने ऊँचे हैं कि मौजूदा टंकी $2 m दबाव नहीं दे सकती; पहले उनका GL जाँचें, फिर बूस्टर'],
+    [/^(\d+) junction\(s\) lie outside the ([\d.]+) m/, '$1 जंक्शन की ज़मीन एक टंकी के बस ($2 m) से बाहर है; GL जाँचें, फिर PRV, बूस्टर या अलग ज़ोन'],
+    [/^(\d+) junction\(s\) in (\d+) separate/, '$1 जंक्शन $2 अलग टुकड़ों में हैं, बाकी ज़ोन से कोई पाइप नहीं जुड़ा; नेटवर्क tab में Auto-Join चलाएँ या पाइप खींचें'],
+    [/^Groundwater loss ([\d.]+)% > ([\d.]+)%/, 'पानी की हानि $1%, भूजल की सीमा $2% से ज़्यादा'],
+    [/^Demand is ([\d.]+)% above three times the existing tank's ([\d.]+) KL/, 'मांग मौजूदा टंकी ($2 KL) के तीन गुने से $1% ज़्यादा है'],
+    [/^Existing ESR ([\d.]+) KL < required ([\d.]+) KL/, 'मौजूदा टंकी $1 KL, ज़रूरत $2 KL; इलाका घटाएँ या नई टंकी जोड़ें'],
+    [/^Existing ESR staging ([\d.]+)m < required ([\d.]+)m/, 'मौजूदा टंकी की ऊँचाई $1 m, ज़रूरत $2 m; बूस्टर या नीचा ज़ोन देखें']
+  ];
+  function zoneWarning(text, isHi) {
+    if (!isHi) return text;
+    const hit = ZONE_WARN_HI.find(([re]) => re.test(text));
+    return hit ? hit[1].replace(/\$(\d)/g, (_, n) => hit[0].exec(text)[Number(n)]) : text;
+  }
+
   function renderTabZoning(host, ctxApi) {
     const st = S();
     const isHi = st.lang === 'hi';
@@ -1101,7 +1133,7 @@
           <label class="field-row" style="font-size:11px"><input id="t4SDrop" type="checkbox" ${cr.bendDrop30mm ? 'checked' : ''} style="width:auto"/> 30mm bend drop (>10° deflection)</label>
           <div class="field-row">
             <button id="t4RunSewerZone" class="btn-primary">🗺️ ${isHi ? 'सीवर ज़ोनिंग विकल्प निकालें' : 'Compare Sewer Zoning Options'}</button>
-            <button id="t4ExpSewerZoneDxf" class="btn-sm">⬇ Zoning DXF</button>
+            <button id="t4ExpSewerZoneDxf" class="btn-sm">⬇ ${isHi ? 'ज़ोन का नक्शा (DXF)' : 'Zoning DXF'}</button>
           </div>
         </div>
         ${cmp ? `<div class="card">
@@ -1187,8 +1219,8 @@
       <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ` <span class="badge ok">${isHi ? 'मौजूदा' : 'Ex'}</span>${z.requiredOhtKl > z.ohtKl ? `<br/><span class="badge warn">${isHi ? 'ज़रूरत' : 'needs'} ${z.requiredOhtKl} KL</span>` : ''}` : ''} @${z.stagingM}m</td>
       <td>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</td>
       <td>${z.workingTw}+${z.standbyTw}</td>
-      <td>${z.dmas.length} DMA</td>
-    </tr>`;
+      <td>${z.dmas.length}</td>
+    </tr>${(z.warnings || []).length || tip ? `<tr><td colspan="7" style="font-size:10.5px;padding-top:0;color:var(--text-dim)">${(z.warnings || []).map((w) => `<div style="color:var(--warn-txt,#b45309)">⚠ ${esc(zoneWarning(w, isHi))}</div>`).join('')}${tip ? `<details><summary>${isHi ? 'यह ज़ोन ऐसे क्यों बना' : 'Why this zone'}</summary>${esc(tip)}</details>` : ''}</td></tr>` : ''}`;
     }).join('') : '';
 
     const maxOzPopVal = Number.isFinite(Number(cr.maxOzPop)) && Number(cr.maxOzPop) > 0 ? Math.round(Number(cr.maxOzPop)) : 50000;
@@ -1228,24 +1260,25 @@
         <div class="grid-3">
           <label class="field"><span>${isHi ? 'ज़ोन आबादी सीमा' : 'Max Pop / OZ'}</span><input id="t4MaxOzPop" type="number" min="1000" max="500000" step="1000" value="${maxOzPopVal}" title="${isHi ? 'प्रति ज़ोन अधिकतम आबादी सीमा (डिफ़ॉल्ट 50,000)' : 'Maximum population limit per OZ (default 50,000)'}"/></label>
           <label class="field"><span>${isHi ? 'टॉलरेंस (%)' : 'Tolerance (%)'}</span><input id="t4OzTolPct" type="number" min="0" max="50" step="1" value="${ozTolPctVal}" title="${isHi ? 'ज़ोन आबादी सीमा में व्यावहारिक छूट प्रतिशत (डिफ़ॉल्ट 0%; जैसे 5% पर 52,500)' : 'Allowed population tolerance % above Max Pop/OZ (default 0%; e.g. 5% -> 52,500)'}"/></label>
-          <label class="field"><span>Target OZ (0=Auto)</span><input id="t4Targ" type="number" min="0" max="80" value="${cr.targetZones}"/></label>
-          <label class="field"><span>Persons/HSC</span><input id="t4Pph" type="number" value="${cr.personsPerConn}"/></label>
-          <label class="field"><span>Fill Hours</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
+          <label class="field"><span>${isHi ? 'ज़ोन की संख्या (0 = app तय करे)' : 'Number of zones (0 = auto)'}</span><input id="t4Targ" type="number" min="0" max="80" value="${cr.targetZones}"/></label>
+          <label class="field"><span>${isHi ? 'लोग प्रति कनेक्शन' : 'Persons per connection'}</span><input id="t4Pph" type="number" value="${cr.personsPerConn}"/></label>
+          <label class="field"><span>${isHi ? 'टंकी भरने के घंटे' : 'Tank filling hours'}</span><input id="t4Fill" type="text" value="${esc(cr.ohtFillHours)}"/></label>
           <label class="field"><span>${isHi ? 'TW दूरी (m)' : 'TW Dist (m)'}</span><input id="t4TwDist" type="number" min="30" max="1500" step="10" value="${cr.twSpacingM ?? 200}" title="${isHi ? '1 TW सदैव ESR कैंपस में रहेगा; बाकी नए TW इस दूरी (डिफ़ॉल्ट 200m) पर लगेंगे' : 'TW #1 stays in ESR campus; remaining new TWs placed at this spacing (default 200m)'}"/></label>
-          <label class="field${isElevMode || isTankMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : isTankMode ? (isHi ? 'ΔGL लक्ष्य (m)' : 'ΔGL Target (m)') : 'ΔGL Warn (m)'}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
-          <label class="field adv-only"><span>Gap Warn (m)</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
+          <label class="field${isElevMode || isTankMode ? '' : ' adv-only'}"><span>${isElevMode ? (isHi ? 'GL बैंड (m)' : 'GL Band (m)') : isTankMode ? (isHi ? 'ΔGL लक्ष्य (m)' : 'ΔGL Target (m)') : (isHi ? 'ΔGL चेतावनी (m)' : 'ΔGL Warn (m)')}</span><input id="t4MaxGl" type="number" min="1" value="${cr.maxElevSpreadM}"/></label>
+          <label class="field adv-only"><span>${isHi ? 'गैप चेतावनी (m)' : 'Gap Warn (m)'}</span><input id="t4GapM" type="number" value="${cr.gapWarnM}"/></label>
         </div>
         <div id="t4EffCapInfo" style="font-size:10.5px;color:var(--text-dim);margin-top:3px">🎯 ${isHi ? `प्रभावी ज़ोन सीमा: <b>${maxOzPopVal.toLocaleString()}</b> + <b>${ozTolPctVal}%</b> = <b>${effOzCapVal.toLocaleString()}</b> प्रति OZ` : `Effective OZ Cap: <b>${maxOzPopVal.toLocaleString()}</b> + <b>${ozTolPctVal}%</b> = <b>${effOzCapVal.toLocaleString()}</b> / OZ`}</div>
         <div class="field-row" style="margin-top:4px;flex-wrap:wrap">
           <button id="t4DrawBarrier" class="btn-sm${st.tool === 'barrier' ? ' active' : ''}">🚧 ${isHi ? 'बैरियर खींचें' : 'Draw Barrier'}${barCnt ? ` (${barCnt})` : ''}</button>
           <button id="t4DrawCrossing" class="btn-sm${st.tool === 'crossing' ? ' active' : ''}">🌉 ${isHi ? 'क्रॉसिंग' : 'Crossing'}${crsCnt ? ` (${crsCnt})` : ''}</button>
           <button id="t4DrawZoneLoop" class="btn-sm${st.tool === 'zonePoly' ? ' active' : ''}">📐 ${isHi ? 'ज़ोन लूप' : 'Zone Loop'}${zpCnt ? ` (${zpCnt})` : ''}</button>
-          ${barCnt ? `<button id="t4ClearBarriers" class="btn-tiny btn-danger">× ${isHi ? 'बैरियर' : 'Barriers'}</button>` : ''}
-          ${zpCnt ? `<button id="t4ClearZoneLoops" class="btn-tiny btn-danger">× ${isHi ? 'लूप' : 'Loops'}</button>` : ''}
+          ${barCnt ? `<button id="t4ClearBarriers" class="btn-tiny btn-danger">× ${isHi ? 'सारे बैरियर हटाएँ' : 'Remove all barriers'}</button>` : ''}
+          ${crsCnt ? `<button id="t4ClearCrossings" class="btn-tiny btn-danger">× ${isHi ? 'सारी क्रॉसिंग हटाएँ' : 'Remove all crossings'}</button>` : ''}
+          ${zpCnt ? `<button id="t4ClearZoneLoops" class="btn-tiny btn-danger">× ${isHi ? 'सारे घेरे हटाएँ' : 'Remove all loops'}</button>` : ''}
         </div>
         <div class="field-row" style="margin-top:4px">
           <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isElevMode ? (isHi ? 'कंटूर / GL ज़ोनिंग चलाएँ' : 'Run Contour / GL Zoning') : isTankMode ? (isHi ? 'तय टंकी से ज़ोनिंग चलाएँ' : 'Run Fixed-Tank Zoning') : (isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)')}</button>
-          <button id="t4ExpZoneDxf" class="btn-sm">⬇ Zoning DXF</button>
+          <button id="t4ExpZoneDxf" class="btn-sm">⬇ ${isHi ? 'ज़ोन का नक्शा (DXF)' : 'Zoning DXF'}</button>
         </div>
       </div>
       ${plan ? `<div class="card">
@@ -1256,11 +1289,11 @@
           ? `टैब ③ की आबादी बदल गई है (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — अपडेट हेतु "ज़ोनिंग चलाएँ" दबाएँ।`
           : `Population in Tab ③ changed (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — click "Run Zoning" to refresh.`}</div>` : ''}
         <div class="kpi-grid">
-          <div class="kpi hi"><div class="kpi-l">Zones / DMAs</div><div class="kpi-v">${plan.zones.length} OZ / ${plan.dmaCount} DMA</div></div>
+          <div class="kpi hi"><div class="kpi-l">${isHi ? 'ज़ोन / DMA' : 'Zones / DMAs'}</div><div class="kpi-v">${plan.zones.length} OZ / ${plan.dmaCount} DMA</div></div>
           <div class="kpi"><div class="kpi-l">${isHi ? 'कुल आबादी' : 'Total Pop'}</div><div class="kpi-v">${(plan.totalPop || 0).toLocaleString()}</div><div class="kpi-s">${plan.totalDemandMld || activeMld.toFixed(1)} MLD</div></div>
           <div class="kpi ${plan.barrierBlocked && plan.barrierBlocked.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'बैरियर / गैप' : 'Barrier / Gaps'}</div><div class="kpi-v">${(plan.barrierBlocked || []).length} / ${plan.nearGaps.length}</div></div>
         </div>
-        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OZ</th><th>Pop</th><th>MLD</th><th>OHT</th><th>CWR</th><th>TW</th><th>DMAs</th></tr></thead><tbody>${zRows}</tbody></table></div>
+        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'ज़ोन' : 'OZ'}</th><th>${isHi ? 'आबादी' : 'Pop'}</th><th>MLD</th><th>${isHi ? 'टंकी' : 'OHT'}</th><th>CWR</th><th>${isHi ? 'ट्यूबवेल' : 'TW'}</th><th>DMA</th></tr></thead><tbody>${zRows}</tbody></table></div>
         ${plan.zones.length >= 2 ? `<div class="field-row" style="margin-top:6px;flex-wrap:wrap;gap:5px;align-items:center">
           <button id="t4MergeClickMode" class="${mergeModeOn ? 'btn-primary active' : 'btn-sm'}" style="width:100%" title="${isHi ? 'नक्शे पर किसी ज़ोन पर क्लिक करें (एनिमेटेड लाइन दिखेगी), फिर दूसरे ज़ोन पर क्लिक कर दोनों को मर्ज करें' : 'Click any zone on map to show an animated thread, then click a second zone to merge them'}">🔗 ${st.zoneMergeFrom
             ? (isHi ? `${esc(st.zoneMergeFrom)} चुना — दूसरे ज़ोन पर क्लिक करें (रद्द ✕)` : `${esc(st.zoneMergeFrom)} picked — click target zone (Cancel ✕)`)
@@ -1268,13 +1301,14 @@
               ? (isHi ? 'ज़ोन मर्ज चालू — नक्शे पर 1st ज़ोन क्लिक करें (बंद ✕)' : 'Zone Merge ON — click 1st zone on map (Stop ✕)')
               : (isHi ? 'नक्शे पर क्लिक कर 2 ज़ोन मर्ज करें' : 'Click 2 Zones on Map to Merge')}</button>
         </div>
+        <details class="wl-details" style="margin-top:5px"><summary style="font-size:11px">${isHi ? 'या सूची से दो ज़ोन मिलाएँ' : 'Or merge two zones from a list'}</summary>
         <div class="field-row" style="margin-top:5px;flex-wrap:wrap;gap:5px;align-items:center">
           <span style="font-size:11px;color:var(--text-dim)">🔗 ${isHi ? 'ज़ोन मर्ज:' : 'Merge:'}</span>
           <select id="t4MergeFrom" class="btn-tiny" style="padding:3px 6px">${plan.zones.map((z, i) => `<option value="${esc(z.zoneId)}"${i === 1 ? ' selected' : ''}>${esc(z.zoneId)}</option>`).join('')}</select>
           <span style="font-size:11px">→</span>
           <select id="t4MergeTo" class="btn-tiny" style="padding:3px 6px">${plan.zones.map((z, i) => `<option value="${esc(z.zoneId)}"${i === 0 ? ' selected' : ''}>${esc(z.zoneId)}</option>`).join('')}</select>
           <button id="t4MergeBtn" class="btn-tiny">🔗 ${isHi ? 'मर्ज करें' : 'Merge'}</button>
-        </div>` : ''}
+        </div></details>` : ''}
         <div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">🔗 ${isHi ? 'टिप: ज़ोन व्यू में किसी ज़ोन पर क्लिक करने पर एनिमेटेड लाइन दिखेगी → दूसरे ज़ोन पर क्लिक करते ही दोनों मर्ज हो जाएँगे (Undo: Ctrl+Z) • लैसो से गली भी शिफ्ट करें।' : 'Tip: Click any zone in Zones view to pull an animated merge thread → click a 2nd zone to merge (Undo: Ctrl+Z) • Lasso any street to reassign.'}</div>
         <div class="field-row" style="margin-top:6px;flex-wrap:wrap">
           ${plan.suggestedOhts.length ? `<button id="t4PlaceOhts" class="btn-primary">🏗️ ${isHi ? `${plan.suggestedOhts.length} प्रस्तावित OHT लगाएँ` : `Place ${plan.suggestedOhts.length} Proposed OHTs`}</button>` : ''}
@@ -1372,9 +1406,15 @@
     if (clrBar) clrBar.addEventListener('click', () => {
       root.WL.State.snapshotNetwork();
       st.network.barriers = [];
-      st.network.crossings = [];
       root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
       root.WL.UI.toast(isHi ? 'सभी बैरियर हटाए गए' : 'All barriers cleared');
+    });
+    const clrCr = host.querySelector('#t4ClearCrossings');
+    if (clrCr) clrCr.addEventListener('click', () => {
+      root.WL.State.snapshotNetwork();
+      st.network.crossings = [];
+      root.WL.State.bus.emit('network:changed', { reason: 'draw_overlay' });
+      root.WL.UI.toast(isHi ? 'सारी क्रॉसिंग हटाई गईं' : 'All crossings cleared');
     });
     const clrZp = host.querySelector('#t4ClearZoneLoops');
     if (clrZp) clrZp.addEventListener('click', () => {

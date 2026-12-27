@@ -24,6 +24,7 @@ static OWN_SESSIONS: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
 /// Time of the first close request the web page has not acknowledged yet.
 static CLOSE_ASKED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 const CLOSE_ACK_LIMIT: Duration = Duration::from_secs(8);
+const WORKBOOK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const EXTRACT_VISION_TIMEOUT: Duration = Duration::from_secs(120 * 60);
 const TILE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -474,6 +475,14 @@ async fn fetch_tile_bytes(url: String) -> TileFetchResponse {
             error: Some(format!("Fetch error: {e}")),
         },
     }
+}
+
+#[derive(Serialize)]
+struct WorkbookResponse {
+    ok: bool,
+    path: Option<String>,
+    info: Option<String>,
+    error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -3281,6 +3290,83 @@ async fn save_session_artifact(app: tauri::AppHandle, src_path: String, filename
     })
 }
 
+/// Writes the full water DPR (or, with `rates`, the rate list) of the project `job` with the Python part and puts it in Downloads.
+/// `previous`: an earlier DPR (.xlsx) whose typed names are kept.
+#[tauri::command]
+async fn write_water_dpr(app: tauri::AppHandle, job: String, filename: String, rates: bool, previous: Option<String>) -> WorkbookResponse {
+    let fail = |msg: String| WorkbookResponse { ok: false, path: None, info: None, error: Some(msg) };
+    let safe_name = sanitize_filename(&filename, "water-dpr.xlsx");
+    if !safe_name.to_ascii_lowercase().ends_with(".xlsx") || job.len() > MAX_EXPORT_BYTES {
+        return fail("Only an .xlsx of a project of ordinary size can be written".into());
+    }
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().desktop_dir())
+        .or_else(|_| app.path().home_dir())
+        .unwrap_or_else(|_| std::env::temp_dir());
+    tauri::async_runtime::spawn_blocking(move || {
+        let (bin, base_args, root, mode) = match resolve_u4_command() {
+            Ok(r) => r,
+            Err(e) => return fail(e),
+        };
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let work = u4_session_root().join(format!("d_{ts}_{}", SESSION_SEQ.fetch_add(1, Ordering::Relaxed)));
+        if let Err(e) = std::fs::create_dir_all(&work) {
+            return fail(format!("Failed creating temp folder: {e}"));
+        }
+        let made = (|| -> Result<(String, String), String> {
+            let (input, output) = (work.join("project.json"), work.join("out.xlsx"));
+            std::fs::write(&input, job.as_bytes()).map_err(|e| e.to_string())?;
+            let mut cmd = configure_u4_cmd(&bin, &base_args, &root, mode == "bundled-offline");
+            cmd.arg("dpr").arg(&input).arg(&output);
+            if rates {
+                cmd.arg("--rates");
+            }
+            if let Some(p) = previous.filter(|p| p.to_ascii_lowercase().ends_with(".xlsx") && std::path::Path::new(p).is_file()) {
+                cmd.arg("--previous").arg(p);
+            }
+            let out = run_cmd_limited(&mut cmd, WORKBOOK_TIMEOUT, None).map_err(|e| e.to_string())?;
+            let info = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
+            if !out.status.success() || !output.is_file() {
+                let said = serde_json::from_str::<serde_json::Value>(&info).ok().and_then(|v| v.get("error").and_then(|e| e.as_str()).map(String::from));
+                return Err(said.unwrap_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string()));
+            }
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let dest = unique_dest_path(&dir, &safe_name);
+            std::fs::copy(&output, &dest).map_err(|e| e.to_string())?;
+            Ok((dest.to_string_lossy().to_string(), info))
+        })();
+        let _ = std::fs::remove_dir_all(&work);
+        match made {
+            Ok((path, info)) => WorkbookResponse { ok: true, path: Some(path), info: Some(info), error: None },
+            Err(e) => fail(e),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| WorkbookResponse { ok: false, path: None, info: None, error: Some(format!("Workbook worker failed: {e}")) })
+}
+
+/// Opens a file the app wrote (a workbook, drawing or PDF in Downloads, Desktop or home) in the program Windows has for it.
+#[tauri::command]
+fn open_written_file(app: tauri::AppHandle, path: String) -> SaveFileResponse {
+    let no = |m: &str| SaveFileResponse { ok: false, path: None, error: Some(m.into()) };
+    let Ok(file) = std::path::PathBuf::from(&path).canonicalize() else { return no("The file is no longer there") };
+    let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !file.is_file() || !["xlsx", "dxf", "pdf", "kml", "kmz", "inp"].contains(&ext.as_str()) {
+        return no("This kind of file is not opened from here");
+    }
+    let own = [app.path().download_dir(), app.path().desktop_dir()];
+    if !own.iter().flatten().filter_map(|d| d.canonicalize().ok()).any(|d| file.starts_with(d)) {
+        return no("Only files in Downloads or on the Desktop are opened from here");
+    }
+    let plain = file.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    match std::process::Command::new("explorer.exe").arg(&plain).spawn() {
+        Ok(_) => SaveFileResponse { ok: true, path: Some(plain), error: None },
+        Err(e) => no(&e.to_string()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -3338,6 +3424,8 @@ pub fn run() {
             cancel_qwen_recover,
             open_local_qa_report,
             save_session_artifact,
+            write_water_dpr,
+            open_written_file,
             check_vision_pack_status,
             download_vision_pack,
             cancel_vision_pack_download,

@@ -1,0 +1,252 @@
+{
+ "_readme": "Sheet Summary (existing and proposed OHT, CWR and tube wells of each OZ) of the water DPR (spec.py). Context: zones ([{name, s: its T3 sheet, exist, new, cw0, cw, stg: rows there}]). Gives row: tot.",
+ "name": "Summary",
+ "sheet": [
+  "SUMMARY - EXISTING & PROPOSED DETAILS OF O.H.T., C.W.R. AND TUBE WELLS",
+  13
+ ],
+ "widths": {
+  "A": 6,
+  "B": 22,
+  "C": 11,
+  "D": 11,
+  "E": 11,
+  "F": 11,
+  "G": 11,
+  "H": 11,
+  "I": 13,
+  "J": 13,
+  "K": 10,
+  "L": 11
+ },
+ "header": [
+  5,
+  [
+   "S. No.",
+   "Operation zone",
+   "Existing T.W. (nos)",
+   "Existing OHT (KL)",
+   "Existing CWR (KL)",
+   "Proposed T.W. incl. standby (nos)",
+   "Proposed OHT (KL)",
+   "Proposed CWR (KL)",
+   "OHT existing + proposed (KL)",
+   "CWR existing + proposed (KL)",
+   "Staging (m)",
+   "T.W. total incl. rebore (nos)"
+  ]
+ ],
+ "heights": {
+  "5": 45
+ },
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "zones",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=TW!C{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "={item[s]}!F{item[exist]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={item[s]}!F{item[cw0]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=TW!O{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "={item[s]}!F{item[new]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "={item[s]}!F{item[cw]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "=D{r}+G{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "J",
+      "=E{r}+H{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "K",
+      "={item[s]}!F{item[stg]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "L",
+      "=C{r}+F{r}+TW!P{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=SUM(C6:C{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D6:D{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E6:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F6:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G6:G{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H6:H{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "I",
+      "=SUM(I6:I{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "J",
+      "=SUM(J6:J{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "L",
+      "=SUM(L6:L{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "J",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

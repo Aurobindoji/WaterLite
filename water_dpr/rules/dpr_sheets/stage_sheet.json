@@ -1,0 +1,223 @@
+{
+ "_readme": "A sheet of rows by stage (initial / middle / ultimate) of the water DPR (spec.py): Chemical, Electicity, Income, Cess, Ann. Expe, Economics. Context: name, heading, heads ([{col, v}]), rows ([{lab, lab_bold, v: [3], fmt, plain / inp / bold / bold_inp}]), note.",
+ "name": "{name}",
+ "sheet": [
+  "{heading}",
+  5
+ ],
+ "widths": {
+  "A": 7,
+  "B": 56,
+  "C": 18,
+  "D": 18,
+  "E": 18
+ },
+ "header": [
+  5,
+  [
+   "S. No.",
+   "Description",
+   "",
+   "",
+   ""
+  ]
+ ],
+ "cells": [
+  [
+   "{c[col]}5",
+   "{c[v]}",
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center",
+    "cols": "heads"
+   }
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "rows",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "border": "box",
+       "when": "!item[lab_bold]"
+      }
+     ],
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "border": "box",
+       "when": "item[lab_bold]",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "{item[v][0]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "when": "item[plain]"
+      }
+     ],
+     [
+      "C",
+      "{item[v][0]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "fill": "yellow",
+       "when": "item[inp]"
+      }
+     ],
+     [
+      "C",
+      "{item[v][0]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "font": "bold",
+       "when": "item[bold]"
+      }
+     ],
+     [
+      "C",
+      "{item[v][0]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "fill": "yellow",
+       "font": "bold",
+       "when": "item[bold_inp]"
+      }
+     ],
+     [
+      "D",
+      "{item[v][1]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "when": "item[plain]"
+      }
+     ],
+     [
+      "D",
+      "{item[v][1]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "fill": "yellow",
+       "when": "item[inp]"
+      }
+     ],
+     [
+      "D",
+      "{item[v][1]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "font": "bold",
+       "when": "item[bold]"
+      }
+     ],
+     [
+      "D",
+      "{item[v][1]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "fill": "yellow",
+       "font": "bold",
+       "when": "item[bold_inp]"
+      }
+     ],
+     [
+      "E",
+      "{item[v][2]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "when": "item[plain]"
+      }
+     ],
+     [
+      "E",
+      "{item[v][2]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "fill": "yellow",
+       "when": "item[inp]"
+      }
+     ],
+     [
+      "E",
+      "{item[v][2]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "font": "bold",
+       "when": "item[bold]"
+      }
+     ],
+     [
+      "E",
+      "{item[v][2]}",
+      {
+       "border": "box",
+       "fmt": "{item[fmt]}",
+       "fill": "yellow",
+       "font": "bold",
+       "when": "item[bold_inp]"
+      }
+     ]
+    ]
+   },
+   {
+    "mark": "end"
+   },
+   {
+    "skip": 1
+   },
+   {
+    "when": "note",
+    "cells": [
+     [
+      "B",
+      "{note}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "goto": "{row[end]+3}"
+   },
+   {
+    "cells": [
+     [
+      "D",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

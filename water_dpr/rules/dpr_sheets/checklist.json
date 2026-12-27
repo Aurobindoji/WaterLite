@@ -1,0 +1,102 @@
+{
+ "_readme": "Sheet Checklist (submission of a water supply DPR, the Riverside water DPR p21-23) of the water DPR (spec.py). Context: rows ([[no, description, comment, yellow?]]).",
+ "name": "Checklist",
+ "sheet": [
+  "CHECKLIST FOR SUBMISSION OF DPR OF WATER SUPPLY",
+  4
+ ],
+ "widths": {
+  "A": 7,
+  "B": 80,
+  "C": 34,
+  "D": 12
+ },
+ "header": [
+  5,
+  [
+   "Sl. No.",
+   "Description",
+   "Comments (30 to 50 words)",
+   "Page no. of DPR"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "rows",
+    "cells": [
+     [
+      "A",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[1]}",
+      {
+       "border": "box",
+       "align": "wrap"
+      }
+     ],
+     [
+      "C",
+      "{item[2]}",
+      {
+       "border": "box",
+       "align": "wrap",
+       "when": "item[3]",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "C",
+      "{item[2]}",
+      {
+       "border": "box",
+       "align": "wrap",
+       "when": "!item[3]"
+      }
+     ],
+     [
+      "D",
+      null,
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Riverside water DPR p21-23: the comments by formula from the sheets of this DPR; yellow - as that DPR, change to the project's.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "cells": [
+     [
+      "C",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

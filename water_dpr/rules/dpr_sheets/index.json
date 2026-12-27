@@ -1,0 +1,521 @@
+{
+ "_readme": "Sheet Index of the water DPR (spec.py): the parts with their page numbers (yellow, on printing). Context: PR.",
+ "name": "Index",
+ "fonts": {
+  "t36b": {
+   "name": "Times New Roman",
+   "size": 36,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t28b": {
+   "name": "Times New Roman",
+   "size": 28,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t18b": {
+   "name": "Times New Roman",
+   "size": 18,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16b": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16i": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t14b": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t14bu": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  },
+  "t13b": {
+   "name": "Times New Roman",
+   "size": 13,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t12b": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12i": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t12bu": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "mc": {
+   "horizontal": "center",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "lv": {
+   "horizontal": "left",
+   "vertical": "center",
+   "indent": 1
+  },
+  "lv0": {
+   "horizontal": "left",
+   "vertical": "center"
+  },
+  "just": {
+   "horizontal": "justify",
+   "vertical": "top",
+   "wrap_text": true
+  }
+ },
+ "widths": {
+  "A": 7,
+  "B": 36,
+  "C": 10,
+  "D": 10,
+  "E": 70
+ },
+ "head": [
+  5,
+  "INDEX"
+ ],
+ "header": [
+  7,
+  [
+   "S. No.",
+   "Description",
+   "Page No. From",
+   "To",
+   "Sheets of this workbook"
+  ]
+ ],
+ "cells": [
+  [
+   "A8",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B8",
+   "SALIENT FEATURES",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C8",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D8",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E8",
+   "Salient feature",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A9",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B9",
+   "PROJECT REPORT",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C9",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D9",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E9",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A10",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B10",
+   "FINANCIAL STATEMENT",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C10",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D10",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E10",
+   "Form J Com., ABS Com, Form J Civil, ABS Civil, Form J E&M, ABS E&M, Breakup, 5Yr O&M Com, 5 Yr O&M Civil, Economics, Income, Ann. Expe, Electicity, Chemical, Repair on Works, A.Ex. Staff, Cess",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A11",
+   4,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B11",
+   "TECHNICAL STATEMENT",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C11",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D11",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E11",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A12",
+   5,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B12",
+   "ESTIMATES OF CIVIL WORKS",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C12",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D12",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E12",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A13",
+   6,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B13",
+   "ESTIMATES OF E&M WORKS",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C13",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D13",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E13",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A14",
+   7,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B14",
+   "UNIT ESTIMATES",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C14",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D14",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E14",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A15",
+   8,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B15",
+   "SCHEDULE OF RATES",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C15",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D15",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E15",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A16",
+   9,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B16",
+   "ANNEXURES",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C16",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D16",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E16",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "A17",
+   10,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B17",
+   "DRAWINGS",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C17",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "D17",
+   null,
+   {
+    "border": "box",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E17",
+   "",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "B19",
+   "Page numbers (yellow): fill in when the DPR is printed and bound.",
+   {
+    "font": "italic"
+   }
+  ]
+ ]
+}

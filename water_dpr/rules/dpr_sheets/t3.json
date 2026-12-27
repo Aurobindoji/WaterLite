@@ -1,0 +1,1859 @@
+{
+ "_readme": "Sheet T3 (k) (the technical statement of one operation zone; in the DPR T14-k) of the water DPR (spec.py). Context: k, z (the zone), PR, crit, P (the pump settings), fac0, fire (T1's fire column), x1 (the zone's T1 row), mass, cap_kl, zoning_note, tw (its TW row), stg, stg_note, depth_f, depth_note, fr, fr_note, margin_f. Rows: {\"pop\": 9, \"float\": 10, \"dem\": 11, \"dist\": 12, \"pm\": 13, \"fire\": 14, \"q_pump\": 21, \"n_pump\": 23, \"hours\": 24, \"need\": 31, \"exist\": 32, \"new\": 33, \"cwr\": 41, \"cwr_d\": 42, \"cwr_head\": 43, \"head\": 54, \"bhp\": 61}",
+ "name": "T3 ({k})",
+ "sheet": [
+  "TECHNICAL STATEMENT - OPERATION ZONE {z[name]}",
+  8
+ ],
+ "widths": {
+  "A": 6,
+  "B": 54,
+  "C": 4,
+  "D": 14,
+  "E": 14,
+  "F": 14,
+  "G": 10,
+  "H": 60
+ },
+ "header": [
+  7,
+  [
+   "Sl.No",
+   "Description",
+   "",
+   "Base Year",
+   "Middle Year",
+   "Design Year",
+   "Unit",
+   "Note"
+  ]
+ ],
+ "cells": [
+  [
+   "B5",
+   "Name of the operation zone (OHT)"
+  ],
+  [
+   "D5",
+   "{z[name]}",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E5",
+   "DMAs: {z[dmas]}"
+  ],
+  [
+   "D8",
+   "=\"\"&{PR[base_year]}",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E8",
+   "=\"\"&{PR[mid_year]}",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "F8",
+   "=\"\"&{PR[design_year]}",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "A9",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B9",
+   "Population",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D9",
+   "=T1!D{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "E9",
+   "=T1!E{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "F9",
+   "=T1!F{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "G9",
+   "souls",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A10",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B10",
+   "Floating population",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D10",
+   "=T1!G{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "E10",
+   "=T1!H{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "F10",
+   "=T1!I{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "G10",
+   "souls",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A11",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B11",
+   "Total demand without losses",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D11",
+   "=T1!J{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "E11",
+   "=T1!K{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "F11",
+   "=T1!L{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G11",
+   "KLD",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A12",
+   4,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B12",
+   "Total demand for distribution network (with losses)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D12",
+   "=T1!M{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "E12",
+   "=T1!N{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "F12",
+   "=T1!O{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G12",
+   "KLD",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A13",
+   5,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B13",
+   "Total demand for {fac0}",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D13",
+   "=T1!P{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "E13",
+   "=T1!Q{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "F13",
+   "=T1!R{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G13",
+   "KLD",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A14",
+   6,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B14",
+   "Fire demand of the OZ (design year)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F14",
+   "=T1!{fire}{x1}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G14",
+   "KLD",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H14",
+   "{crit[fire_formula][ref]}"
+  ],
+  [
+   "B16",
+   "REQUIREMENT OF PUMPS (CPHEEO Table 2.7 S.No.1 p168: pumping machinery for +15 years)",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "A17",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B17",
+   "Water demand for the pumping main",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D17",
+   "=D13",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E17",
+   "=E13",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F17",
+   "=F13",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G17",
+   "KLD",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A18",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B18",
+   "Pumping hours",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D18",
+   "{crit[tubewell_pumping_hours][value]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E18",
+   "=D18",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F18",
+   "=D18",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G18",
+   "h",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H18",
+   "{crit[tubewell_pumping_hours][ref]}"
+  ],
+  [
+   "A19",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B19",
+   "Required discharge of pumps",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D19",
+   "=ROUND(D17*1000/(D18*60),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E19",
+   "=ROUND(E17*1000/(E18*60),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F19",
+   "=ROUND(F17*1000/(F18*60),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G19",
+   "LPM",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A20",
+   4,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B20",
+   "Existing discharge of pumps",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D20",
+   0,
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E20",
+   "=D20",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F20",
+   "=D20",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G20",
+   "LPM",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H20",
+   "existing tube wells / pumps - fill in"
+  ],
+  [
+   "A21",
+   5,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B21",
+   "Proposed discharge of a pump",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D21",
+   "{crit[tubewell_discharge_lpm][value]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "E21",
+   "=D21",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F21",
+   "=D21",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G21",
+   "LPM",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H21",
+   "{crit[tubewell_discharge_lpm][ref]}"
+  ],
+  [
+   "A22",
+   6,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B22",
+   "Number of pumps needed",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D22",
+   "=MAX(0,ROUNDUP((D19-D20)/D21,0))",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E22",
+   "=MAX(0,ROUNDUP((E19-E20)/E21,0))",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F22",
+   "=MAX(0,ROUNDUP((F19-F20)/F21,0))",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G22",
+   "nos",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A23",
+   7,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B23",
+   "Pumps proposed (middle year)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D23",
+   "=E23",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E23",
+   "=E22",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F23",
+   "=E23",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G23",
+   "nos",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H23",
+   "for +15 years"
+  ],
+  [
+   "A24",
+   8,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B24",
+   "Actual hours of pumping",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D24",
+   "=IFERROR(ROUND(D17*1000/((D23*D21+D20)*60),2),0)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E24",
+   "=IFERROR(ROUND(E17*1000/((E23*E21+E20)*60),2),0)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F24",
+   "=IFERROR(ROUND(F17*1000/((F23*F21+F20)*60),2),0)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G24",
+   "h",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B26",
+   "STORAGE (OHT) - CPHEEO Table 2.7 S.No.12 p175: mass balance or 33 % of the ultimate demand, the larger; + one third of the fire demand (S.No.13 p176)",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "A27",
+   "S.1",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B27",
+   "Ultimate demand of the OZ without fire (distribution network)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F27",
+   "=F12",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G27",
+   "KLD",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H27",
+   "the design's OZ demand (zoning) less its fire demand"
+  ],
+  [
+   "A28",
+   "S.2",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B28",
+   "A.1  33 % of the ultimate demand",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F28",
+   "=F27*{PR[min_share]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G28",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A29",
+   "S.3",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B29",
+   "A.2  Mass balance (sheet Storage)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F29",
+   "=F27*{mass}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G29",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H29",
+   "draw-off pattern and filling hours"
+  ],
+  [
+   "A30",
+   "S.4",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B30",
+   "B    Fire storage: one third of the fire demand",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F30",
+   "=F14*{PR[fire_share]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G30",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H30",
+   "CPHEEO Table 2.7 S.No.13 p176-177: kept in the tank, the normal outlet just above it"
+  ],
+  [
+   "A31",
+   "S.5",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B31",
+   "Capacity required = the larger of A.1 / A.2 + B",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F31",
+   "=MAX(F28,F29)+F30",
+   {
+    "border": "box",
+    "fmt": "#,##0.0"
+   }
+  ],
+  [
+   "G31",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A32",
+   "S.6",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B32",
+   "Existing capacity of OHT",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F32",
+   "{cap_kl}",
+   {
+    "border": "box",
+    "fmt": "#,##0.0",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G32",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H32",
+   "page (OHT on the map)"
+  ],
+  [
+   "A33",
+   "S.7",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B33",
+   "Capacity of new OHT proposed",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "F33",
+   "=IF(F32>=MAX(F31,{z[required_kl]}),0,CEILING(MAX(F31,{z[required_kl]})-F32,{PR[round_kl]}))",
+   {
+    "border": "box",
+    "fmt": "#,##0.0",
+    "font": "bold"
+   }
+  ],
+  [
+   "G33",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H33",
+   "the shortfall, rounded up, not below the design's tank: an existing OHT is kept, a new one makes up the rest"
+  ],
+  [
+   "B34",
+   "=IF(AND(F32>0,F33>0),\"the existing OHT kept; the new one makes up the rest - both fill the OZ\",\"\")"
+  ],
+  [
+   "H35",
+   "{zoning_note}"
+  ],
+  [
+   "B37",
+   "CWR (U.P. Jal Nigam rule: mandatory when more than 3 new tube wells fill one OHT; CPHEEO 2.8.1.17 p127: 25 % of the ESR)",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "A38",
+   "C.1",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B38",
+   "New tube wells filling the OHT (proposed)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F38",
+   "=TW!L{tw}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "G38",
+   "nos",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H38",
+   "sheet TW: proposed (working) for +15 years; the existing ones stay with the existing structures, not counted; the standby ones (sheet TW N) not counted - one of them fills the OHT only when a working one is out"
+  ],
+  [
+   "A39",
+   "C.2",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B39",
+   "CWR required",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F39",
+   "=IF(F38>{PR[cwr_tw]},CEILING((F32+F33)*{PR[cwr_share]},{PR[round_kl]}),0)",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "G39",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A40",
+   "C.3",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B40",
+   "Existing capacity of CWR",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F40",
+   0,
+   {
+    "border": "box",
+    "fmt": "#,##0",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G40",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H40",
+   "fill in"
+  ],
+  [
+   "A41",
+   "C.4",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B41",
+   "Capacity of new CWR proposed",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "F41",
+   "=MAX(0,F39-F40)",
+   {
+    "border": "box",
+    "fmt": "#,##0",
+    "font": "bold"
+   }
+  ],
+  [
+   "G41",
+   "KL",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A42",
+   "C.5",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B42",
+   "Water level of the CWR above ground - the tube wells fill it",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F42",
+   "=IF(F39>0,{P[cwr_water_above_gl_m]},0)",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "G42",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H42",
+   "a ground reservoir at the OHT; Riverside water DPR p136-195 'Calculation of static head': TW to CWR - staging 0, depth of water in tank 0; R3 'H P Calculation pp': tube wells of its CWR zones 37 m, of the others 64-72 m"
+  ],
+  [
+   "A43",
+   "C.6",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B43",
+   "Head of the CWR pumps (to the OHT)",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "F43",
+   "=IF(F39>0,ROUNDUP(F49+F50+F52+{P[cwr_sump_m]}+{P[cwr_main_hf_m]},0),0)",
+   {
+    "border": "box",
+    "fmt": "#,##0",
+    "font": "bold"
+   }
+  ],
+  [
+   "G43",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H43",
+   "staging + depth of water in OHT + terminal head + depth of the sump at the CWR {P[cwr_sump_m]:g} m + friction of the CWR - OHT main {P[cwr_main_hf_m]:g} m (Riverside water DPR p136-196 'CWR to OHT') - sheet EM TS"
+  ],
+  [
+   "B45",
+   "DESIGN OF PUMPING PLANT",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "A46",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B46",
+   "Depth of water below ground level",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F46",
+   "{P[water_below_gl_m]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G46",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H46",
+   "of the tube well - Riverside water DPR p130-196"
+  ],
+  [
+   "A47",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B47",
+   "Seasonal variation",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F47",
+   "{P[seasonal_m]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G47",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A48",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B48",
+   "Depression during pumping",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F48",
+   "{P[depression_m]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G48",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A49",
+   4,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B49",
+   "Staging of OHT",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F49",
+   "{stg}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G49",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H49",
+   "{stg_note}"
+  ],
+  [
+   "A50",
+   5,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B50",
+   "Depth of water in OHT",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F50",
+   "{depth_f}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G50",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H50",
+   "{depth_note}"
+  ],
+  [
+   "A51",
+   6,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B51",
+   "Frictional losses in rising main and pumping plant",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F51",
+   "{fr}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G51",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H51",
+   "{fr_note}"
+  ],
+  [
+   "A52",
+   7,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B52",
+   "Terminal head",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F52",
+   "{P[terminal_m]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G52",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A53",
+   8,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B53",
+   "Total head",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F53",
+   "=IF(F39>0,F46+F47+F48+F42+F51+F52,SUM(F46:F52))",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G53",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H53",
+   "where a CWR (C.2): to the CWR (C.5) in place of the staging and the OHT's depth - its pumps lift to the OHT (C.6)"
+  ],
+  [
+   "A54",
+   9,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B54",
+   "Say",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "F54",
+   "=ROUNDUP(F53,0)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "G54",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A55",
+   10,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B55",
+   "Recommended discharge of a pump",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F55",
+   "=D21",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G55",
+   "LPM",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A56",
+   11,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B56",
+   "H.P. of pumping plant = Q x H / 4500",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F56",
+   "=ROUND(F55*F54/4500,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G56",
+   "HP",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A57",
+   12,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B57",
+   "Efficiency of pump",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F57",
+   "{P[efficiency]}",
+   {
+    "border": "box",
+    "fmt": "0%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G57",
+   "",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H57",
+   "Elmwood 'T3 (1)' Q159"
+  ],
+  [
+   "A58",
+   13,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B58",
+   "H.P. input to pump",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F58",
+   "=ROUND(F56/F57,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G58",
+   "HP",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A59",
+   14,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B59",
+   "Margin on the motor",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F59",
+   "{margin_f}",
+   {
+    "border": "box",
+    "fmt": "0%"
+   }
+  ],
+  [
+   "G59",
+   "",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H59",
+   "by the motor's kW, the CPHEEO table of the Riverside water DPR p360"
+  ],
+  [
+   "A60",
+   15,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B60",
+   "Required capacity of the motor",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F60",
+   "=ROUND(F58*(1+F59),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G60",
+   "HP",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A61",
+   16,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B61",
+   "Motor provided",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "F61",
+   "=CEILING(F60,5)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "G61",
+   "BHP",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B63",
+   "REQUIREMENT OF CHLORINE (middle year)",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "A64",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B64",
+   "Discharge of the pumps",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F64",
+   "=E23*E21",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G64",
+   "LPM",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A65",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B65",
+   "Hours of pumping",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F65",
+   "=E24",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G65",
+   "h",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A66",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B66",
+   "Average dose of chlorine",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F66",
+   "{P[chlorine_ppm]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G66",
+   "ppm",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A67",
+   4,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B67",
+   "Chlorine required per day",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F67",
+   "=ROUND(F64*F65*60*F66/1000000,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G67",
+   "kg",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A68",
+   5,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B68",
+   "Strength of sodium hypochlorite solution",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F68",
+   "{P[hypo_strength]}",
+   {
+    "border": "box",
+    "fmt": "0%",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "G68",
+   "",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A69",
+   6,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B69",
+   "Sodium hypochlorite required per day",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F69",
+   "=ROUND(F67/F68,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "G69",
+   "litre",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F72",
+   "Assistant Engineer",
+   {
+    "font": "bold"
+   }
+  ]
+ ]
+}

@@ -1,0 +1,519 @@
+{
+ "_readme": "Sheet EMD TW (the design of drilling and size of pipes of a tube well, pea gravel) of the water DPR - a grid (emd.grid): a row an item, a column an OZ. Blocks: head / rows ([key, no, particulars, unit, norm (column D, yellow when a number), formula of a zone's column, format, {bold, yellow}]) / note / skip / mark; each with its own row. A formula's placeholders: R[key] (this zone's cell of the row), N[key] (its norm, $D$), c (the column), T[key] (sheet EM TS), TW / HP / CW[key] (sheets EMD TW / HP / CWR), t3s / t3[key] (the OZ's T3), E (em_design), M[mark] (a row); @next(x|list), @cable(x|table), @ov(a|b|lo|hi), @margin(kW) the code's formulas.",
+ "name": "EMD TW",
+ "heading": "DESIGN OF DRILLING AND SIZE OF PIPES FOR CONSTRUCTION OF TUBE WELL, PEA GRAVEL (Riverside water DPR p357-359)",
+ "rate_head": "Norm",
+ "blocks": [
+  {
+   "head": "Discharge"
+  },
+  {
+   "rows": [
+    [
+     "n",
+     1,
+     "New tube wells of the OZ, standby too (sheet EM TS)",
+     "nos",
+     null,
+     "={T[tw]}",
+     "#,##0"
+    ],
+    [
+     "lpm",
+     2,
+     "Discharge required of a tube well (sheet TW)",
+     "LPM",
+     null,
+     "={T[q]}",
+     "#,##0"
+    ],
+    [
+     "m3h",
+     3,
+     "Qty. pumped an hour = Q (LPM) x 60 / 1000",
+     "m3/hr",
+     null,
+     "={R[lpm]}*60/1000",
+     "#,##0.00"
+    ],
+    [
+     "q",
+     4,
+     "Qty. pumped a second = Q (LPM) / (60 x 1000)",
+     "m3/sec",
+     null,
+     "={R[lpm]}/60000",
+     "0.0000"
+    ]
+   ]
+  },
+  {
+   "head": "(A) Size of pipes (screen / slotted pipes): vertical velocity = Q / (PI x D^2 / 4)"
+  },
+  {
+   "rows": [
+    [
+     "v150",
+     1,
+     "Vertical velocity in 150 mm dia",
+     "m/sec",
+     null,
+     "={R[q]}/(PI()/4*0.15^2)",
+     "0.000"
+    ],
+    [
+     "v200",
+     2,
+     "Vertical velocity in 200 mm dia",
+     "m/sec",
+     null,
+     "={R[q]}/(PI()/4*0.2^2)",
+     "0.000"
+    ],
+    [
+     "v300",
+     3,
+     "Vertical velocity in 300 mm dia",
+     "m/sec",
+     null,
+     "={R[q]}/(PI()/4*0.3^2)",
+     "0.000"
+    ],
+    [
+     "vmax",
+     4,
+     "Permissible vertical velocity (0.6 to 1.2 m/s)",
+     "m/sec",
+     "{E[tw][max_vertical_v]}",
+     null,
+     "0.00"
+    ],
+    [
+     "small",
+     5,
+     "150 mm dia up to this discharge (DPR: 150 mm for 1000 LPM, 200 mm for 1200-1500 LPM - longer life of the T.W.)",
+     "LPM",
+     "{E[tw][small_screen_upto_lpm]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "dia",
+     6,
+     "Size of screen / slotted pipe selected",
+     "mm",
+     null,
+     "=IF(AND({R[lpm]}<={N[small]},{R[v150]}<={N[vmax]}),150,IF({R[v200]}<={N[vmax]},200,300))",
+     "#,##0"
+    ],
+    [
+     "v",
+     7,
+     "Vertical velocity in the pipe selected",
+     "m/sec",
+     null,
+     "={R[q]}/(PI()/4*({R[dia]}/1000)^2)",
+     "0.000"
+    ]
+   ]
+  },
+  {
+   "head": "(B) Length of slotted pipe: slot 3/64\" x 3\""
+  },
+  {
+   "rows": [
+    [
+     "open",
+     1,
+     "Opening area",
+     "",
+     "{E[tw][open_area]}",
+     null,
+     "0%"
+    ],
+    [
+     "cc",
+     2,
+     "Contraction coefficient",
+     "",
+     "{E[tw][contraction]}",
+     null,
+     "0.00"
+    ],
+    [
+     "a",
+     3,
+     "Effective opening area for one metre length = PI x D x opening x contraction",
+     "sqm",
+     null,
+     "=PI()*{R[dia]}/1000*{N[open]}*{N[cc]}",
+     "0.0000"
+    ],
+    [
+     "vemax",
+     4,
+     "Max. permissible entrance velocity (IS code)",
+     "m/sec",
+     "{E[tw][entrance_v_max]}",
+     null,
+     "0.000"
+    ],
+    [
+     "ve",
+     5,
+     "Entrance velocity designed (longer life of the tube well)",
+     "m/sec",
+     "{E[tw][entrance_v]}",
+     null,
+     "0.000"
+    ],
+    [
+     "area",
+     6,
+     "Total open area required = Q / designed velocity",
+     "sqm",
+     null,
+     "={R[q]}/{N[ve]}",
+     "0.00"
+    ],
+    [
+     "eff",
+     7,
+     "Effective length of slotted pipe = open area / effective opening area a metre",
+     "m",
+     null,
+     "={R[area]}/{R[a]}",
+     "0.00"
+    ],
+    [
+     "ends",
+     8,
+     "Additional length: plain length of 0.30 m at both ends of 7 pipes of 6 m (as DPR p358)",
+     "m",
+     "{E[tw][plain_ends_m]}",
+     "={N[ends]}",
+     "0.00"
+    ],
+    [
+     "sl",
+     9,
+     "Total length of slotted pipe required",
+     "m",
+     null,
+     "={R[eff]}+{R[ends]}",
+     "0.00"
+    ],
+    [
+     "pl",
+     10,
+     "Length of a pipe",
+     "m",
+     "{E[tw][pipe_length_m]}",
+     null,
+     "0"
+    ],
+    [
+     "slot",
+     11,
+     "Say (whole pipes)",
+     "m",
+     null,
+     "=CEILING({R[sl]},{N[pl]})",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "(C) Drilling size"
+  },
+  {
+   "rows": [
+    [
+     "od",
+     1,
+     "O.D. of screen pipe = size + wall",
+     "mm",
+     "{E[tw][od_add_mm]}",
+     "={R[dia]}+{N[od]}",
+     "0.0"
+    ],
+    [
+     "shroud",
+     2,
+     "Thickness of gravel shroud around the screen (norms 13 to 18 cm)",
+     "mm",
+     "{E[tw][shroud_mm]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "bore_s",
+     3,
+     "Bore dia for the screen = O.D. + 2 x shroud",
+     "mm",
+     null,
+     "={R[od]}+2*{N[shroud]}",
+     "0.0"
+    ],
+    [
+     "round",
+     4,
+     "Bore sizes in steps of",
+     "mm",
+     "{E[tw][bore_round_mm]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "bs",
+     5,
+     "Size of bore for the screen / plain pipe",
+     "mm",
+     null,
+     "=CEILING({R[bore_s]},{N[round]})",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "(D) Size of housing pipe"
+  },
+  {
+   "rows": [
+    [
+     "pump",
+     1,
+     "Alternative I: outer dia of the submersible pump (1000-1500 LPM) in general",
+     "mm",
+     "{E[tw][pump_od_mm]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "col",
+     2,
+     "Alternative II: flanged column pipe used for the pump",
+     "mm",
+     "{E[tw][column_pipe_mm]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "bowl",
+     3,
+     "Alternative III: bowl dia of the 3 cusec O.P. unit for development",
+     "mm",
+     "{E[tw][op_bowl_mm]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "vert",
+     4,
+     "Verticality tolerance (100 mm in 30 m length in one plane, IS)",
+     "mm",
+     "{E[tw][verticality_mm]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "hreq",
+     5,
+     "Housing required = the largest of I-III + tolerance",
+     "mm",
+     null,
+     "=MAX({N[pump]},{N[col]},{N[bowl]})+{N[vert]}",
+     "#,##0"
+    ],
+    [
+     "hd",
+     6,
+     "Size of housing pipe selected",
+     "mm",
+     null,
+     "=MAX({R[dia]},@next({R[hreq]}|E[tw][pipe_sizes]))",
+     "#,##0"
+    ],
+    [
+     "hod",
+     7,
+     "O.D. of housing pipe",
+     "mm",
+     null,
+     "={R[hd]}+{N[od]}",
+     "0.0"
+    ],
+    [
+     "bh",
+     8,
+     "Size of bore for the housing pipe = CEILING(O.D. + 2 x shroud)",
+     "mm",
+     null,
+     "=CEILING({R[hod]}+2*{N[shroud]},{N[round]})",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "(E) Depth of tube well (lengths as the quantities of DPR p319-320)"
+  },
+  {
+   "rows": [
+    [
+     "lh",
+     1,
+     "Housing pipe (from G.L.)",
+     "m",
+     "{E[tw][housing_m]}",
+     "={N[lh]}",
+     "#,##0"
+    ],
+    [
+     "la",
+     2,
+     "Lowering of tube well assembly",
+     "m",
+     "{E[tw][assembly_m]}",
+     "={N[la]}",
+     "#,##0"
+    ],
+    [
+     "lp",
+     3,
+     "Plain / slotted pipe = assembly - housing",
+     "m",
+     null,
+     "={R[la]}-{R[lh]}",
+     "#,##0"
+    ],
+    [
+     "share",
+     4,
+     "Slotted pipe at most this share of the plain pipe (SOR 4)",
+     "",
+     "{E[tw][slotted_max_share]}",
+     "=IF({R[slot]}<={N[share]}*({R[lp]}-{R[slot]}),\"OK\",\"more than the share\")",
+     "0%"
+    ],
+    [
+     "ext",
+     5,
+     "Drilling deeper than the assembly (settlement of bore mud, falling strata)",
+     "",
+     "{E[tw][drill_extra]}",
+     null,
+     "0%"
+    ],
+    [
+     "dstep",
+     6,
+     "Drilling depth in steps of",
+     "m",
+     "{E[tw][drill_round_m]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "dd",
+     7,
+     "Drilling depth of tube well bore",
+     "m",
+     null,
+     "=CEILING({R[la]}*(1+{N[ext]}),{N[dstep]})",
+     "#,##0"
+    ],
+    [
+     "hx",
+     8,
+     "Bore of the housing size below the housing pipe",
+     "m",
+     "{E[tw][upper_bore_extra_m]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "hb",
+     9,
+     "Depth of the bore of the housing size",
+     "m",
+     null,
+     "={R[lh]}+{N[hx]}",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "head": "(F) Calculation of pea gravel (DPR p357)"
+  },
+  {
+   "rows": [
+    [
+     "vb",
+     1,
+     "Volume of bore = PI / 4 x (D housing bore^2 x its depth + D screen bore^2 x the rest)",
+     "m3",
+     null,
+     "=PI()/4*(({R[bh]}/1000)^2*{R[hb]}+({R[bs]}/1000)^2*({R[dd]}-{R[hb]}))",
+     "0.00"
+    ],
+    [
+     "va",
+     2,
+     "Volume of T.W. assembly = PI / 4 x (D housing^2 x its length + D screen^2 x the rest)",
+     "m3",
+     null,
+     "=PI()/4*(({R[hd]}/1000)^2*{R[lh]}+({R[dia]}/1000)^2*{R[lp]})",
+     "0.00"
+    ],
+    [
+     "vg",
+     3,
+     "Volume of gravel = bore - assembly",
+     "m3",
+     null,
+     "={R[vb]}-{R[va]}",
+     "0.00"
+    ],
+    [
+     "cav",
+     4,
+     "Caving (fine sand strata)",
+     "",
+     "{E[tw][caving]}",
+     "={R[vg]}*{N[cav]}",
+     "0.00"
+    ],
+    [
+     "dev",
+     5,
+     "During development of T.W. by compressor & O.P. unit",
+     "m3",
+     "{E[tw][development_gravel_m3]}",
+     "={N[dev]}",
+     "0.00"
+    ],
+    [
+     "pg",
+     6,
+     "Pea gravel required",
+     "m3",
+     null,
+     "={R[vg]}+{R[cav]}+{R[dev]}",
+     "0.00"
+    ],
+    [
+     "gravel",
+     7,
+     "Say",
+     "m3",
+     null,
+     "=ROUNDUP({R[pg]},0)",
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "note": "Riverside water DPR p357-359 (Construction Division E&M, U.P. Jal Nigam): the method and norms; the lengths as the quantities of its unit estimate p319-320 (housing 60 m, assembly 190 m, drilling 210 m; its text 180 / 200 m). Column D yellow: norms to be confirmed."
+  }
+ ]
+}

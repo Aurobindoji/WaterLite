@@ -1,0 +1,510 @@
+{
+ "_readme": "Sheet EMD TR (the three months trial run: a tube well, a CWR pumping plant, a booster) of the water DPR - a grid (emd.grid). Blocks: head / rows ([key, no, particulars, unit, norm (column D, yellow when a number), formula of a zone's column, format, {bold, yellow}]) / note / skip / mark; each with its own row. A formula's placeholders: R[key] (this zone's cell of the row), N[key] (its norm, $D$), c (the column), T[key] (sheet EM TS), TW / HP / CW[key] (sheets EMD TW / HP / CWR), t3s / t3[key] (the OZ's T3), E (em_design), M[mark] (a row); @next(x|list), @cable(x|table), @ov(a|b|lo|hi), @margin(kW) the code's formulas.",
+ "name": "EMD TR",
+ "heading": "THREE MONTH TRIAL & RUN COST - TUBE WELL, CWR PUMPING PLANT, BOOSTER (Riverside water DPR p352-353)",
+ "rate_head": "Norm",
+ "blocks": [
+  {
+   "rows": [
+    [
+     "mo",
+     "",
+     "Months of trial run",
+     "months",
+     "{E[trial][months]}",
+     null,
+     "0"
+    ],
+    [
+     "days",
+     "",
+     "Days a month",
+     "days",
+     "{E[trial][days]}",
+     null,
+     "0"
+    ],
+    [
+     "kwh",
+     "",
+     "Rate of electricity",
+     "Rs / kWh",
+     "{E[trial][rate_kwh]}",
+     null,
+     "0.00"
+    ],
+    [
+     "fix",
+     "",
+     "Fixed charges a month",
+     "Rs / kW",
+     "{E[trial][fixed_rs_per_kw_month]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "opn",
+     "",
+     "Operators (a month)",
+     "nos",
+     "{E[trial][operators]}",
+     null,
+     "0"
+    ],
+    [
+     "ops",
+     "",
+     "Salary of an operator a month",
+     "Rs",
+     "{E[trial][operator_rs_month]}",
+     null,
+     "#,##0"
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "head": "TUBE WELL - A. Expenditure on sodium hypochlorite (a month)"
+  },
+  {
+   "rows": [
+    [
+     "q",
+     1,
+     "Average discharge of T/W (sheet TW)",
+     "LPM",
+     null,
+     "={T[q]}",
+     "#,##0"
+    ],
+    [
+     "hr",
+     2,
+     "Pumping hours at the end of designed period (sheet EM TS)",
+     "hrs",
+     null,
+     "={T[hrs]}",
+     "#,##0.00"
+    ],
+    [
+     "kl",
+     3,
+     "Discharge passing through mains a day = LPM x 60 x hours / 1000",
+     "KL",
+     null,
+     "={R[q]}*60*{R[hr]}/1000",
+     "#,##0.00"
+    ],
+    [
+     "ppm",
+     4,
+     "Dose of chlorine",
+     "ppm",
+     "{E[trial][chlorine_ppm]}",
+     null,
+     "0.00"
+    ],
+    [
+     "kg",
+     5,
+     "Chlorine required in 1 month = KL x ppm x days / 1000",
+     "Kg",
+     null,
+     "={R[kl]}*{N[ppm]}*{N[days]}/1000",
+     "#,##0.00"
+    ],
+    [
+     "gl",
+     6,
+     "Chlorine in 1000 ml of sodium hypochlorite",
+     "g",
+     "{E[trial][hypo_g_per_l]}",
+     null,
+     "#,##0"
+    ],
+    [
+     "l",
+     7,
+     "Sodium hypochlorite required for 1 month",
+     "Ltr",
+     null,
+     "={R[kg]}*1000/{N[gl]}",
+     "#,##0.00"
+    ],
+    [
+     "rl",
+     8,
+     "Rate of sodium hypochlorite (SOR p364 11.7)",
+     "Rs / Ltr",
+     "{E[trial][hypo_rs_per_l]}",
+     null,
+     "#,##0.00"
+    ],
+    [
+     "chl",
+     9,
+     "Total chlorination charges for one month",
+     "Rs",
+     null,
+     "={R[l]}*{N[rl]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "TUBE WELL - B. Expenditure on electricity for the TW pumping plant (a month)"
+  },
+  {
+   "rows": [
+    [
+     "wkw",
+     1,
+     "kW of motor",
+     "kW",
+     null,
+     "={HP[hp]}*0.746",
+     "#,##0.00"
+    ],
+    [
+     "wo",
+     2,
+     "Light & fan load",
+     "kW",
+     "{E[trial][tw_light_kw]}",
+     "=IF({R[wkw]}>0,{N[wo]},0)",
+     "#,##0.00"
+    ],
+    [
+     "wt",
+     3,
+     "Total kW required",
+     "kW",
+     null,
+     "={R[wkw]}+{R[wo]}",
+     "#,##0.00"
+    ],
+    [
+     "wh",
+     4,
+     "Hours of pumping",
+     "hrs",
+     null,
+     "={R[hr]}",
+     "#,##0.00"
+    ],
+    [
+     "wr",
+     5,
+     "Running charges for 1 month = kW x hours x days x rate",
+     "Rs",
+     null,
+     "={R[wt]}*{R[wh]}*{N[days]}*{N[kwh]}",
+     "#,##0.00"
+    ],
+    [
+     "wf",
+     6,
+     "Fixed charges for 1 month = kW (whole) x rate",
+     "Rs",
+     null,
+     "=ROUNDUP({R[wt]},0)*{N[fix]}",
+     "#,##0.00"
+    ],
+    [
+     "we",
+     7,
+     "Total electric charges for one month",
+     "Rs",
+     null,
+     "={R[wr]}+{R[wf]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "head": "TUBE WELL - C. Expenditure on staff (a month)"
+  },
+  {
+   "rows": [
+    [
+     "ws",
+     1,
+     "Pump operators x salary",
+     "Rs",
+     null,
+     "={N[opn]}*{N[ops]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "rows": [
+    [
+     "twm",
+     "",
+     "Total trial & run charges for one month",
+     "Rs",
+     null,
+     "={R[chl]}+{R[we]}+{R[ws]}",
+     "#,##0.00"
+    ],
+    [
+     "tw3",
+     "",
+     "Total trial & run charges for the months",
+     "Rs",
+     null,
+     "={R[twm]}*{N[mo]}",
+     "#,##0.00"
+    ],
+    [
+     "twl",
+     "",
+     "Say (Rs lakh)",
+     "lakh",
+     null,
+     "=ROUND({R[tw3]}/100000,2)",
+     "#,##0.00",
+     {
+      "bold": true
+     }
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "head": "CWR PUMPING PLANT - D. Expenditure on electricity (a month)"
+  },
+  {
+   "rows": [
+    [
+     "ckw",
+     1,
+     "kW of motor",
+     "kW",
+     null,
+     "={CW[w]}*{CW[hp]}*0.746",
+     "#,##0.00"
+    ],
+    [
+     "co",
+     2,
+     "Light & fan load",
+     "kW",
+     "{E[trial][cwr_light_kw]}",
+     "=IF({R[ckw]}>0,{N[co]},0)",
+     "#,##0.00"
+    ],
+    [
+     "ct",
+     3,
+     "Total kW required",
+     "kW",
+     null,
+     "={R[ckw]}+{R[co]}",
+     "#,##0.00"
+    ],
+    [
+     "ch",
+     4,
+     "Hours of pumping",
+     "hrs",
+     null,
+     "=IF({R[ckw]}>0,{R[hr]},0)",
+     "#,##0.00"
+    ],
+    [
+     "cr",
+     5,
+     "Running charges for 1 month = kW x hours x days x rate",
+     "Rs",
+     null,
+     "={R[ct]}*{R[ch]}*{N[days]}*{N[kwh]}",
+     "#,##0.00"
+    ],
+    [
+     "cf",
+     6,
+     "Fixed charges for 1 month = kW (whole) x rate",
+     "Rs",
+     null,
+     "=ROUNDUP({R[ct]},0)*{N[fix]}",
+     "#,##0.00"
+    ],
+    [
+     "ce",
+     7,
+     "Total electric charges for one month",
+     "Rs",
+     null,
+     "={R[cr]}+{R[cf]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "rows": [
+    [
+     "cs",
+     8,
+     "Operator charges",
+     "Rs",
+     null,
+     "=IF({R[ckw]}>0,{N[opn]}*{N[ops]},0)",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "rows": [
+    [
+     "cm",
+     "",
+     "Total trial & run charges for one month",
+     "Rs",
+     null,
+     "={R[ce]}+{R[cs]}",
+     "#,##0.00"
+    ],
+    [
+     "c3",
+     "",
+     "Total trial & run charges for the months",
+     "Rs",
+     null,
+     "={R[cm]}*{N[mo]}",
+     "#,##0.00"
+    ],
+    [
+     "cl",
+     "",
+     "Say (Rs lakh)",
+     "lakh",
+     null,
+     "=ROUND({R[c3]}/100000,2)",
+     "#,##0.00",
+     {
+      "bold": true
+     }
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "head": "BOOSTER PUMPING PLANT - E. Expenditure on electricity (a month)"
+  },
+  {
+   "rows": [
+    [
+     "bkw",
+     1,
+     "kW of motor",
+     "kW",
+     null,
+     "={HP[btkw]}",
+     "#,##0.00"
+    ],
+    [
+     "bo",
+     2,
+     "Other instruments",
+     "kW",
+     "{E[trial][booster_other_kw]}",
+     "=IF({R[bkw]}>0,{N[bo]},0)",
+     "#,##0.00"
+    ],
+    [
+     "bt",
+     3,
+     "Total kW required",
+     "kW",
+     null,
+     "={R[bkw]}+{R[bo]}",
+     "#,##0.00"
+    ],
+    [
+     "bh",
+     4,
+     "Hours of pumping",
+     "hrs",
+     "{E[trial][booster_hours]}",
+     "=IF({R[bkw]}>0,{N[bh]},0)",
+     "#,##0.00"
+    ],
+    [
+     "br",
+     5,
+     "Running charges for 1 month = kW x hours x days x rate",
+     "Rs",
+     null,
+     "={R[bt]}*{R[bh]}*{N[days]}*{N[kwh]}",
+     "#,##0.00"
+    ],
+    [
+     "bf",
+     6,
+     "Fixed charges for 1 month = kW (whole) x rate",
+     "Rs",
+     null,
+     "=ROUNDUP({R[bt]},0)*{N[fix]}",
+     "#,##0.00"
+    ],
+    [
+     "be",
+     7,
+     "Total electric charges for one month",
+     "Rs",
+     null,
+     "={R[br]}+{R[bf]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "rows": [
+    [
+     "bm",
+     "",
+     "Total trial & run charges for one month",
+     "Rs",
+     null,
+     "={R[be]}",
+     "#,##0.00"
+    ],
+    [
+     "b3",
+     "",
+     "Total trial & run charges for the months",
+     "Rs",
+     null,
+     "={R[bm]}*{N[mo]}",
+     "#,##0.00"
+    ],
+    [
+     "bl",
+     "",
+     "Say (Rs lakh)",
+     "lakh",
+     null,
+     "=ROUND({R[b3]}/100000,2)",
+     "#,##0.00",
+     {
+      "bold": true
+     }
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "note": "Riverside water DPR p352-353: tube well Rs 3.99 lakh (1380 LPM, 12 h, 25 kW + 2 kW, operator 1 x 12000 x 3 a month), CWR pumping plant Rs 9.37 lakh (82.74 kW, operator Rs 36000 a month), booster Rs 0.80 lakh (7.46 + 0.5 kW, 12 h, no operator)."
+  }
+ ]
+}

@@ -1,0 +1,200 @@
+{
+ "_readme": "Sheet EM rates W (the E&M rates of the U.P. Jal Nigam estimate R3, yellow) of the water DPR (spec.py). Context: tables ([{key, text, unit, size, src, points: [[size, value]], many (more than one point), exp}]), fixed ([{key, v, text, src, _key: fx_<key>}]). Gives row: p_<key>_first / _last (a table's points), e_<key> (its exponents), fx_<key> (a fixed item).",
+ "name": "EM rates W",
+ "sheet": [
+  "E&M RATES - U.P. JAL NIGAM E&M ESTIMATE RIVERSIDE R3 (29.1.2026)",
+  6
+ ],
+ "widths": {
+  "A": 12,
+  "B": 70,
+  "C": 12,
+  "D": 14,
+  "E": 12,
+  "F": 70
+ },
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "each": "tables",
+    "as": "t",
+    "items": [
+     {
+      "cells": [
+       [
+        "A",
+        "{t[key]}",
+        {
+         "font": "bold"
+        }
+       ],
+       [
+        "B",
+        "{t[text]} - {t[unit]} by {t[size]}",
+        {
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "{t[src]}"
+       ]
+      ]
+     },
+     {
+      "header": [
+       "",
+       "",
+       "{t[size]}",
+       "{t[unit]}",
+       "",
+       ""
+      ]
+     },
+     {
+      "mark": "pfirst"
+     },
+     {
+      "each": "t[points]",
+      "key": "p_{t[key]}",
+      "cells": [
+       [
+        "C",
+        "{item[0]}",
+        {
+         "border": "box",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "D",
+        "{item[1]}",
+        {
+         "border": "box",
+         "fmt": "0.00",
+         "fill": "yellow"
+        }
+       ]
+      ]
+     },
+     {
+      "key": "e_{t[key]}",
+      "advance": 2,
+      "cells": [
+       [
+        "B",
+        "Exponent below the first size / above the last (size ratio)"
+       ],
+       [
+        "C",
+        "=LN(D{row[pfirst]+1}/D{row[pfirst]})/LN(C{row[pfirst]+1}/C{row[pfirst]})",
+        {
+         "border": "box",
+         "when": "t[many]",
+         "fmt": "0.000"
+        }
+       ],
+       [
+        "D",
+        "=LN(D{p}/D{p-1})/LN(C{p}/C{p-1})",
+        {
+         "border": "box",
+         "when": "t[many]",
+         "fmt": "0.000"
+        }
+       ],
+       [
+        "C",
+        "{t[exp]}",
+        {
+         "border": "box",
+         "when": "!t[many]",
+         "fmt": "0.000",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "D",
+        "{t[exp]}",
+        {
+         "border": "box",
+         "when": "!t[many]",
+         "fmt": "0.000",
+         "fill": "yellow"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Fixed items",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "Key",
+     "Item",
+     "Rs lakh",
+     "",
+     "",
+     "Source"
+    ]
+   },
+   {
+    "each": "fixed",
+    "cells": [
+     [
+      "A",
+      "{item[key]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[text]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[v]}",
+      {
+       "border": "box",
+       "fmt": "0.00",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "F",
+      "{item[src]}"
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "A size between two of a table: linear between them; below the first / above the last: the end value x (size / end size) ^ exponent.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

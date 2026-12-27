@@ -1,0 +1,511 @@
+{
+ "_readme": "Sheet Zone Summary (the example technical.xlsx 'Tech4': the OZ totals of sheet DMA Demand) of the water DPR (spec.py). Context: PR, years, zones ([{name, tot: its total row of DMA Demand}]). Gives row: z_first / z_last.",
+ "name": "Zone Summary",
+ "sheet": [
+  "SUMMARY - ZONE WISE DETAILS OF POPULATION & DEMAND",
+  24
+ ],
+ "groups": [
+  5,
+  [
+   [
+    "S. No.",
+    1
+   ],
+   [
+    "Zone No.",
+    1
+   ],
+   [
+    "Population",
+    3
+   ],
+   [
+    "=\"Floating Population @\"&TEXT({PR[floating]},\"0%\")",
+    3
+   ],
+   [
+    "Total Population",
+    3
+   ],
+   [
+    "=\"Demand (in KLD) (@\"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD including \"&TEXT({PR[losses]},\"0%\")&\" for losses)\"",
+    3
+   ],
+   [
+    "=\"Floating Demand (in KLD) (@\"&{PR[floating_lpcd]}&\" LPCD)\"",
+    3
+   ],
+   [
+    "Fire Demand (KLD)",
+    1
+   ],
+   [
+    "Total Demand (in KLD)",
+    3
+   ],
+   [
+    "Household",
+    3
+   ]
+  ]
+ ],
+ "widths": {
+  "A": 6,
+  "B": 18,
+  "C": 10,
+  "D": 10,
+  "E": 10,
+  "F": 10,
+  "G": 10,
+  "H": 10,
+  "I": 10,
+  "J": 10,
+  "K": 10,
+  "L": 10,
+  "M": 10,
+  "N": 10,
+  "O": 10,
+  "P": 10,
+  "Q": 10,
+  "R": 10,
+  "S": 10,
+  "T": 10,
+  "U": 10,
+  "V": 10,
+  "W": 10,
+  "X": 10
+ },
+ "flow": {
+  "row": 8,
+  "items": [
+   {
+    "each": "zones",
+    "key": "z",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "='DMA Demand'!D{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "='DMA Demand'!E{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "='DMA Demand'!F{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "='DMA Demand'!G{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "='DMA Demand'!H{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "='DMA Demand'!I{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "='DMA Demand'!J{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "J",
+      "='DMA Demand'!K{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "K",
+      "='DMA Demand'!L{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "L",
+      "='DMA Demand'!M{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "M",
+      "='DMA Demand'!N{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "N",
+      "='DMA Demand'!O{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "O",
+      "='DMA Demand'!P{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "P",
+      "='DMA Demand'!Q{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "Q",
+      "='DMA Demand'!R{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "R",
+      "='DMA Demand'!S{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "S",
+      "='DMA Demand'!T{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "T",
+      "='DMA Demand'!U{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "U",
+      "='DMA Demand'!V{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "V",
+      "='DMA Demand'!W{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "W",
+      "='DMA Demand'!X{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "X",
+      "='DMA Demand'!Y{item[tot]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "A",
+     "B"
+    ],
+    "advance": 2,
+    "cells": [
+     [
+      "A",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=SUM(C{row[z_first]}:C{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[z_first]}:D{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[z_first]}:E{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[z_first]}:F{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[z_first]}:G{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H{row[z_first]}:H{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "I",
+      "=SUM(I{row[z_first]}:I{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "J",
+      "=SUM(J{row[z_first]}:J{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[z_first]}:K{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "L",
+      "=SUM(L{row[z_first]}:L{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "M",
+      "=SUM(M{row[z_first]}:M{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "N",
+      "=SUM(N{row[z_first]}:N{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "O",
+      "=SUM(O{row[z_first]}:O{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "P",
+      "=SUM(P{row[z_first]}:P{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "Q",
+      "=SUM(Q{row[z_first]}:Q{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "R",
+      "=SUM(R{row[z_first]}:R{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "S",
+      "=SUM(S{row[z_first]}:S{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "T",
+      "=SUM(T{row[z_first]}:T{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "U",
+      "=SUM(U{row[z_first]}:U{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "V",
+      "=SUM(V{row[z_first]}:V{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "W",
+      "=SUM(W{row[z_first]}:W{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "X",
+      "=SUM(X{row[z_first]}:X{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "note": "example technical.xlsx (Elmwood) 'Tech4': the totals of each operation zone of sheet DMA Demand.",
+    "last": "{last}",
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "T",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

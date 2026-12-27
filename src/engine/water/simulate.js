@@ -358,17 +358,24 @@
   }
 
   /** Is the network good enough in this run? { pass, reasons: [{ hi, en }] } - limits: { minP, maxP } in m. */
+  /** 'Peak (Design, ×2.5)' -> 'पीक (×2.5)' */
+  function caseHi(name) {
+    const n = String(name), x = (/[×x]\s?([\d.]+)/.exec(n) || [])[1];
+    const hi = /fire/i.test(n) ? 'आग के समय' : /^average/i.test(n) ? 'औसत मांग' : /^peak/i.test(n) ? 'पीक' : /^night/i.test(n) ? 'रात' : '';
+    return hi ? `${hi}${x ? ` (×${x})` : ''}` : n;
+  }
+
   function verdict(run, limits) {
     const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), reasons = [];
     (run.loadCases || []).forEach((c) => {
       const fire = /fire/i.test(c.name);
-      if (!c.ok) reasons.push({ hi: `${c.name}: गणना नहीं हो सकी`, en: `${c.name}: could not be solved` });
+      if (!c.ok) reasons.push({ hi: `${caseHi(c.name)}: गणना नहीं हो सकी`, en: `${c.name}: could not be solved` });
       else {
         const low = fire ? 0 : minP;
         const n = Object.values((c.res && c.res.nodeResults) || {}).filter((r) => r.tankLevel == null && (r.connected === false ? num(r.demand, 0) > 0 : num(r.pressure, 0) < low - 0.05)).length;
-        if (c.minP < 0) reasons.push({ hi: `${c.name}: दबाव ${c.minP} m — ${n || 'कुछ'} जंक्शन पर पानी नहीं पहुँचेगा या सीमा से कम है`, en: `${c.name}: pressure ${c.minP} m, water does not reach or is short at ${n || 'some'} junction(s)` });
-        else if (c.minP < low - 0.05) reasons.push({ hi: `${c.name}: सबसे कम दबाव ${c.minP} m, चाहिए ${low} m${n ? ` (${n} जंक्शन)` : ''}`, en: `${c.name}: lowest pressure ${c.minP} m, ${low} m needed${n ? ` (${n} junctions)` : ''}` });
-        if (!fire && c.maxP > maxP + 0.05) reasons.push({ hi: `${c.name}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
+        if (c.minP < 0) reasons.push({ hi: `${caseHi(c.name)}: दबाव ${c.minP} m — ${n || 'कुछ'} जंक्शन पर पानी नहीं पहुँचेगा या सीमा से कम है`, en: `${c.name}: pressure ${c.minP} m, water does not reach or is short at ${n || 'some'} junction(s)` });
+        else if (c.minP < low - 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे कम दबाव ${c.minP} m, चाहिए ${low} m${n ? ` (${n} जंक्शन)` : ''}`, en: `${c.name}: lowest pressure ${c.minP} m, ${low} m needed${n ? ` (${n} junctions)` : ''}` });
+        if (!fire && c.maxP > maxP + 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
       }
     });
     if (run.dryHours) reasons.push({ hi: `टंकी ${run.dryHours} घंटे खाली रही`, en: `a tank is empty for ${run.dryHours} h` });
@@ -413,7 +420,7 @@
     runSimulation,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
-    verdict,
+    caseHi, verdict,
     extractWeakSpots
   };
 });

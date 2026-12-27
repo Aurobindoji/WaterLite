@@ -1,0 +1,789 @@
+{
+ "_readme": "Sheet Form J Com. (comprehensive) of the water DPR (spec.py); the signatures below from signatures.json. Context: AC (ABS Com's cells), fj (the Form J settings), head, shares ([{col, v}]), sc (the share columns), sc1 (the second: the State's centage), last, slabs, omc_total. Gives row: l1 ... l9, cent, tot, om, grand.",
+ "name": "Form J Com.",
+ "sheet": [
+  "FORM - \"J\" (Comprehensive)",
+  "{ncols}"
+ ],
+ "widths": {
+  "A": 7,
+  "B": 50,
+  "C": 16,
+  "D": 12,
+  "E": 16,
+  "F": 15,
+  "G": 15,
+  "H": 15
+ },
+ "header": [
+  5,
+  "{head}"
+ ],
+ "cells": [
+  [
+   "{c[col]}6",
+   "{c[v]}",
+   {
+    "border": "box",
+    "fmt": "0%",
+    "fill": "yellow",
+    "cols": "shares"
+   }
+  ]
+ ],
+ "flow": {
+  "row": 7,
+  "items": [
+   {
+    "key": "l1",
+    "cells": [
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Total cost of work (Civil)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "={AC[civil]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      1,
+      {
+       "border": "box",
+       "fmt": "0.00%"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(C{r}*D{r},2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l2",
+    "cells": [
+     [
+      "A",
+      2,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Total cost of work (E&M)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "={AC[em]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      1,
+      {
+       "border": "box",
+       "fmt": "0.00%"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(C{r}*D{r},2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l3",
+    "cells": [
+     [
+      "A",
+      3,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Sub Total (1 + 2)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{row[l1]}+E{row[l2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l4",
+    "cells": [
+     [
+      "A",
+      4,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Contingency (lump sum)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{fj[contingency_lakh]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "=C{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l5",
+    "cells": [
+     [
+      "A",
+      5,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Sub Total (3 + 4)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{r-2}+E{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l6",
+    "cells": [
+     [
+      "A",
+      6,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Less due to efficiency",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=E{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      "{fj[efficiency_less]}",
+      {
+       "border": "box",
+       "fmt": "0.00%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(C{r}*D{r},2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l7",
+    "cells": [
+     [
+      "A",
+      7,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Sub Total (5 - 6)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{r-2}-E{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l8",
+    "cells": [
+     [
+      "A",
+      8,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Labour cess",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=E{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      "{fj[labour_cess]}",
+      {
+       "border": "box",
+       "fmt": "0.00%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(C{r}*D{r},2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "l9",
+    "cells": [
+     [
+      "A",
+      9,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "GST",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=E{row[l7]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      "{fj[gst]}",
+      {
+       "border": "box",
+       "fmt": "0.00%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(C{r}*D{r},2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      10,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Centage (on 7, by slab)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "slabs",
+    "key": "sl",
+    "cells": [
+     [
+      "B",
+      "{item[label]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=MAX(0,MIN($E${row[l7]},{item[upto]})-{item[lo]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "item[upto]"
+      }
+     ],
+     [
+      "C",
+      "=MAX(0,$E${row[l7]}-{item[lo]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "!item[upto]"
+      }
+     ],
+     [
+      "D",
+      "{item[pct]}",
+      {
+       "border": "box",
+       "fmt": "0.00%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(C{r}*D{r},2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "cent",
+    "cells": [
+     [
+      "B",
+      "Total Centage",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[sl_first]}:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{sc1}",
+      "=E{r}"
+     ]
+    ]
+   },
+   {
+    "key": "s11",
+    "cells": [
+     [
+      "A",
+      11,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Sub Total (8 + 9 + 10)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{row[l8]}+E{row[l9]}+E{row[cent]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "={c}{row[l8]}+{c}{row[l9]}+{c}{row[cent]}",
+      {
+       "cols": "sc"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "s12",
+    "cells": [
+     [
+      "A",
+      12,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Sub Total (7 + 11)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{row[l7]}+E{row[s11]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "={c}{row[l7]}+{c}{row[s11]}",
+      {
+       "cols": "sc"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "pw",
+    "cells": [
+     [
+      "A",
+      13,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Power transmission line",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "={AC[power]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      1,
+      {
+       "border": "box",
+       "fmt": "0%"
+      }
+     ],
+     [
+      "E",
+      "=C{r}*D{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{c}",
+      "=$E${r}*{c}$6",
+      {
+       "cols": "sc",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "cells": [
+     [
+      "A",
+      14,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Sub Total (12 + 13)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{row[s12]}+E{row[pw]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "={c}{row[s12]}+{c}{row[pw]}",
+      {
+       "cols": "sc"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "om",
+    "cells": [
+     [
+      "A",
+      15,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Total O&M cost for 05 years (Civil + E&M) with 18 % GST & labour cess",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "='5Yr O&M Com'!D{omc_total}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      1,
+      {
+       "border": "box",
+       "fmt": "0%"
+      }
+     ],
+     [
+      "E",
+      "=C{r}*D{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "{last}",
+      "=E{r}"
+     ]
+    ]
+   },
+   {
+    "key": "grand",
+    "cells": [
+     [
+      "B",
+      "GRAND TOTAL (14 + 15)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{row[tot]}+E{row[om]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "=SUM({c}{row[tot]},{c}{row[om]})",
+      {
+       "cols": "sc"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "fmt_ranges": [
+  [
+   "F7:{last}{row[grand]}",
+   "#,##0.00"
+  ]
+ ],
+ "box": [
+  "F7:{last}{row[grand]}"
+ ]
+}

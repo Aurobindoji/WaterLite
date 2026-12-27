@@ -1,0 +1,148 @@
+{
+ "_readme": "A title page of the water DPR (the part's name, large, in a framed A4 page). Context: name (the sheet), text.",
+ "name": "{name}",
+ "fonts": {
+  "t36b": {
+   "name": "Times New Roman",
+   "size": 36,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t28b": {
+   "name": "Times New Roman",
+   "size": 28,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t18b": {
+   "name": "Times New Roman",
+   "size": 18,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16b": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16i": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t14b": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t14bu": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  },
+  "t13b": {
+   "name": "Times New Roman",
+   "size": 13,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t12b": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12i": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t12bu": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "mc": {
+   "horizontal": "center",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "lv": {
+   "horizontal": "left",
+   "vertical": "center",
+   "indent": 1
+  },
+  "lv0": {
+   "horizontal": "left",
+   "vertical": "center"
+  },
+  "just": {
+   "horizontal": "justify",
+   "vertical": "top",
+   "wrap_text": true
+  }
+ },
+ "widths": {
+  "A": 10,
+  "B": 10,
+  "C": 10,
+  "D": 10,
+  "E": 10,
+  "F": 10,
+  "G": 10,
+  "H": 10
+ },
+ "row_heights": [
+  [
+   1,
+   52,
+   15
+  ]
+ ],
+ "frame": [
+  "A3:H50",
+  "thick"
+ ],
+ "cells": [
+  [
+   "A24",
+   "{text}",
+   {
+    "font": "t36b",
+    "align": "mc"
+   }
+  ]
+ ],
+ "merge": [
+  "A24:H24"
+ ],
+ "heights": {
+  "24": 90
+ }
+}

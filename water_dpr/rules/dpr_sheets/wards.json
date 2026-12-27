@@ -1,0 +1,902 @@
+{
+ "_readme": "Sheet Wards (the wards of the page's table, A the growth of a ward by its character, B the wards on the map, C the zone-wise population by ward) of the water DPR (spec.py). Context: PR, wt / sec_wt (the page's table: [1] or []), wt_heads, wt_rows ([{name, no, pop, hh, area, census, cov, k, l, m (the three years' formulas), char, map}]), sat / sat_row (the saturation density, its row), yr, no_rf, r0 (the row of A), used / sec_a, a_heads, growth ([{k, city, f: [[column, value, a formula]]}]), fo, ratio (the town's three ratios), dens_text, far_open, W (the wards on the map), sec_b, b_heads, czones ([{name, parts: [{name, share, init, mid, ult}]}]). Gives row: wt0 (the table's first row), g0.",
+ "name": "Wards",
+ "sheet": [
+  "WARD-WISE POPULATION AND ITS GROWTH BY THE CHARACTER OF THE WARD",
+  17
+ ],
+ "widths": {
+  "A": 6,
+  "B": 26,
+  "C": 20,
+  "D": 13,
+  "E": 10,
+  "F": 12,
+  "G": 12,
+  "H": 12,
+  "I": 9,
+  "J": 12,
+  "K": 12,
+  "L": 12,
+  "M": 12,
+  "N": 18,
+  "O": 16,
+  "P": 12,
+  "Q": 14
+ },
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "each": "sec_wt",
+    "as": "_t",
+    "items": [
+     {
+      "cells": [
+       [
+        "B",
+        "WARDWISE POPULATION AND AREA (the wards of the project)",
+        {
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "header": "{wt_heads}",
+      "height": 45
+     },
+     {
+      "mark": "wt0"
+     },
+     {
+      "each": "wt_rows",
+      "cells": [
+       [
+        "A",
+        "{n}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[name]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "{item[no]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "{item[pop]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "E",
+        "{item[hh]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "F",
+        "{item[area]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "G",
+        "{item[census]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "H",
+        "=IFERROR(D{r}/F{r},\"\")",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "I",
+        "{item[cov]}",
+        {
+         "border": "box",
+         "fmt": "0%",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "J",
+        "=D{r}*I{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "K",
+        "{item[k]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "L",
+        "{item[l]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "M",
+        "{item[m]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "N",
+        "{item[char]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "O",
+        "{item[map]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "P",
+        "=IFERROR(H{r}*M{r}/J{r},\"\")",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "Q",
+        "=IF(P{r}=\"\",\"\",IF(P{r}>$P${sat_row},\"above saturation\",\"ok\"))",
+        {
+         "border": "box",
+         "when": "sat"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "Total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=SUM(D{row[wt0]}:D{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=SUM(E{row[wt0]}:E{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "=SUM(F{row[wt0]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "G",
+        "=SUM(G{row[wt0]}:G{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "J",
+        "=SUM(J{row[wt0]}:J{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "K",
+        "=SUM(K{row[wt0]}:K{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "L",
+        "=SUM(L{row[wt0]}:L{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "M",
+        "=SUM(M{row[wt0]}:M{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "O",
+        "Saturation density (per ha)",
+        {
+         "border": "box",
+         "font": "bold",
+         "when": "sat"
+        }
+       ],
+       [
+        "P",
+        "{sat}",
+        {
+         "border": "box",
+         "when": "sat",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ]
+      ]
+     },
+     {
+      "advance": 2,
+      "cells": [
+       [
+        "B",
+        "The table of the page (yellow: as given). The base / middle / design years: the population in the project of {yr} x the factors of the ward's character (A below, Riverside water DPR (U.P. Jal Nigam 2026) p76), a ward without a character x the adopted projection's ratio from {yr} (sheet T){no_rf}; a ward with a boundary of its number on the map has its population on that boundary's junctions, the others on the junctions in no ward. The density in the design year: the density x the design factor (M / J); the saturation density (yellow) - the developed core's present density, a little above - is the upper limit of a ward's future density (CPHEEO Manual on Water Supply 2024 Part A, Annexure 2.7), a ward above it only marked.",
+        {
+         "font": "italic"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "goto": "{r0}"
+   },
+   {
+    "when": "!used",
+    "skip": 1
+   },
+   {
+    "when": "!used",
+    "cells": [
+     [
+      "I",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "sec_a",
+    "as": "_a",
+    "items": [
+     {
+      "cells": [
+       [
+        "B",
+        "A. Growth of a ward by its character (density, road network, master plan, adjacent wards)",
+        {
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "header": "{a_heads}"
+     },
+     {
+      "mark": "g0"
+     },
+     {
+      "each": "growth",
+      "key": "g",
+      "cells": [
+       [
+        "A",
+        "{n}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[k]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        1,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "G",
+        "{item[city]}",
+        {
+         "border": "box",
+         "when": "fo",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]}",
+        {
+         "border": "box",
+         "fmt": "0.0000",
+         "cols": "item[f]",
+         "when": "c[2]"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]}",
+        {
+         "border": "box",
+         "fmt": "0.0000",
+         "fill": "yellow",
+         "cols": "item[f]",
+         "when": "!c[2]"
+        }
+       ]
+      ]
+     },
+     {
+      "when": "fo",
+      "cells": [
+       [
+        "B",
+        "The town by the adopted projection",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=SUM(G{row[g_first]}:G{row[g_last]})",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "D",
+        "=ROUND(C{r}*{ratio[0]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "E",
+        "=ROUND(C{r}*{ratio[1]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "F",
+        "=ROUND(C{r}*{ratio[2]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "G",
+        "=SUM(G{row[g_first]}:G{row[g_last]})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "Riverside water DPR (U.P. Jal Nigam 2026) p76; a ward without a character grows by the one factor of the page / projection (sheet Project). Far-open: the balancing factor - the town's population of each stage by the adopted projection (its growth from the census, sheet T1) less the other characters x their factors, over Far-open's population (example technical.xlsx T P470); the town's population by character: yellow.",
+        {
+         "font": "italic",
+         "when": "fo"
+        }
+       ],
+       [
+        "B",
+        "Riverside water DPR (U.P. Jal Nigam 2026) p76; a ward without a character grows by the one factor of the page / projection (sheet Project). Far-open: the balancing value of the town's wards (the example's).",
+        {
+         "font": "italic",
+         "when": "!fo"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "The character by the density of the ward (persons / ha) above {dens_text}, the rest {far_open} (the example's limits and factors, not CPHEEO's; the names CPHEEO's categories with the Riverside water DPR p76's word, densest first). CPHEEO Manual on Water Supply 2024 Part A: 2.8.2.2 - the town's total distributed ward-wise by the trend of growth (ward-wise density, initial and ultimate); 2.8.1.24 (iii) - the ward's equivalent area (residential x 1, public x 0.25, industry / agriculture x 0.1); Annexure 2.7 p974-976 - the developed core near saturation (its density close to the present), the saturation density the upper limit of every ward, the wards near the core growing faster, beyond a barrier slower, the wards' total to tally with the town's projection, approved by the local body before the design; Annexure 2.8 p980 (Final Forecast).",
+        {
+         "font": "italic"
+        }
+       ]
+      ]
+     },
+     {
+      "skip": 1
+     },
+     {
+      "when": "!W",
+      "cells": [
+       [
+        "I",
+        "Assistant Engineer",
+        {
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "sec_b",
+      "as": "_b",
+      "items": [
+       {
+        "cells": [
+         [
+          "B",
+          "B. The projected population of the wards (on their junctions of this design)",
+          {
+           "font": "bold"
+          }
+         ]
+        ]
+       },
+       {
+        "header": "{b_heads}"
+       },
+       {
+        "each": "W",
+        "key": "w",
+        "cells": [
+         [
+          "A",
+          "{n}",
+          {
+           "border": "box"
+          }
+         ],
+         [
+          "B",
+          "{item[name]}",
+          {
+           "border": "box"
+          }
+         ],
+         [
+          "C",
+          "{item[char]}",
+          {
+           "border": "box"
+          }
+         ],
+         [
+          "D",
+          "{item[population]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "E",
+          "{item[junctions]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "F",
+          "{item[init]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "G",
+          "{item[mid]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "H",
+          "{item[ult]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "I",
+          "=IFERROR(F{r}/D{r},0)",
+          {
+           "border": "box",
+           "fmt": "0.00"
+          }
+         ],
+         [
+          "J",
+          "=IFERROR(G{r}/D{r},0)",
+          {
+           "border": "box",
+           "fmt": "0.00"
+          }
+         ],
+         [
+          "K",
+          "=IFERROR(H{r}/D{r},0)",
+          {
+           "border": "box",
+           "fmt": "0.00"
+          }
+         ]
+        ]
+       },
+       {
+        "cells": [
+         [
+          "B",
+          "Total",
+          {
+           "border": "box",
+           "font": "bold"
+          }
+         ],
+         [
+          "D",
+          "=SUM(D{row[w_first]}:D{p})",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "font": "bold"
+          }
+         ],
+         [
+          "E",
+          "=SUM(E{row[w_first]}:E{p})",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "font": "bold"
+          }
+         ],
+         [
+          "F",
+          "=SUM(F{row[w_first]}:F{p})",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "font": "bold"
+          }
+         ],
+         [
+          "G",
+          "=SUM(G{row[w_first]}:G{p})",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "font": "bold"
+          }
+         ],
+         [
+          "H",
+          "=SUM(H{row[w_first]}:H{p})",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "font": "bold"
+          }
+         ]
+        ]
+       },
+       {
+        "advance": 2,
+        "cells": [
+         [
+          "B",
+          "The population of each year on the ward's junctions (the design): present x the factor of its character, or of the page; a ward drawn over another counts where it was drawn first.",
+          {
+           "font": "italic"
+          }
+         ]
+        ]
+       },
+       {
+        "cells": [
+         [
+          "B",
+          "C. Zone-wise population (each operation zone: the wards in it)",
+          {
+           "font": "bold"
+          }
+         ]
+        ]
+       },
+       {
+        "each": "czones",
+        "as": "z",
+        "items": [
+         {
+          "cells": [
+           [
+            "B",
+            "Operation zone {z[name]}",
+            {
+             "border": "box",
+             "font": "bold"
+            }
+           ]
+          ]
+         },
+         {
+          "header": [
+           "",
+           "Ward",
+           "Share of the ward (%)",
+           "Population base",
+           "Population middle",
+           "Population design",
+           "Floating base",
+           "Floating middle",
+           "Floating design",
+           "Total design"
+          ]
+         },
+         {
+          "each": "z[parts]",
+          "key": "cz",
+          "cells": [
+           [
+            "B",
+            "{item[name]}",
+            {
+             "border": "box"
+            }
+           ],
+           [
+            "C",
+            "{item[share]}",
+            {
+             "border": "box",
+             "fmt": "0.0%"
+            }
+           ],
+           [
+            "D",
+            "{item[init]}",
+            {
+             "border": "box",
+             "fmt": "#,##0"
+            }
+           ],
+           [
+            "E",
+            "{item[mid]}",
+            {
+             "border": "box",
+             "fmt": "#,##0"
+            }
+           ],
+           [
+            "F",
+            "{item[ult]}",
+            {
+             "border": "box",
+             "fmt": "#,##0"
+            }
+           ],
+           [
+            "G",
+            "=D{r}*{PR[floating]}",
+            {
+             "border": "box",
+             "fmt": "#,##0"
+            }
+           ],
+           [
+            "H",
+            "=E{r}*{PR[floating]}",
+            {
+             "border": "box",
+             "fmt": "#,##0"
+            }
+           ],
+           [
+            "I",
+            "=F{r}*{PR[floating]}",
+            {
+             "border": "box",
+             "fmt": "#,##0"
+            }
+           ],
+           [
+            "J",
+            "=F{r}+I{r}",
+            {
+             "border": "box",
+             "fmt": "#,##0"
+            }
+           ]
+          ]
+         },
+         {
+          "advance": 2,
+          "cells": [
+           [
+            "B",
+            "Total",
+            {
+             "border": "box",
+             "font": "bold"
+            }
+           ],
+           [
+            "D",
+            "=SUM(D{row[cz_first]}:D{p})",
+            {
+             "border": "box",
+             "fmt": "#,##0",
+             "font": "bold"
+            }
+           ],
+           [
+            "E",
+            "=SUM(E{row[cz_first]}:E{p})",
+            {
+             "border": "box",
+             "fmt": "#,##0",
+             "font": "bold"
+            }
+           ],
+           [
+            "F",
+            "=SUM(F{row[cz_first]}:F{p})",
+            {
+             "border": "box",
+             "fmt": "#,##0",
+             "font": "bold"
+            }
+           ],
+           [
+            "G",
+            "=SUM(G{row[cz_first]}:G{p})",
+            {
+             "border": "box",
+             "fmt": "#,##0",
+             "font": "bold"
+            }
+           ],
+           [
+            "H",
+            "=SUM(H{row[cz_first]}:H{p})",
+            {
+             "border": "box",
+             "fmt": "#,##0",
+             "font": "bold"
+            }
+           ],
+           [
+            "I",
+            "=SUM(I{row[cz_first]}:I{p})",
+            {
+             "border": "box",
+             "fmt": "#,##0",
+             "font": "bold"
+            }
+           ],
+           [
+            "J",
+            "=SUM(J{row[cz_first]}:J{p})",
+            {
+             "border": "box",
+             "fmt": "#,##0",
+             "font": "bold"
+            }
+           ]
+          ]
+         }
+        ]
+       },
+       {
+        "skip": 1
+       },
+       {
+        "cells": [
+         [
+          "I",
+          "Assistant Engineer",
+          {
+           "font": "bold"
+          }
+         ]
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

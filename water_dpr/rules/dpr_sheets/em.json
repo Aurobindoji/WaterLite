@@ -1,0 +1,518 @@
+{
+ "_readme": "Sheet EM (the abstract of cost of the E&M works, R3 'Gen Abs') of the water DPR (spec.py). A line: {no, text, qty, unit, rate, part (column G, hidden), yq (the qty yellow)}. Context: zones ([{name, works: [13 lines], power: [3 lines]}]), lcs ([the LCS line]), dmas ([lines]), parts ([{key, label}]). Gives row: lcs_first, g (the gross total of works; of power: g + 1), parts_first.",
+ "name": "EM",
+ "sheet": [
+  "ABSTRACT OF COST - E&M WORKS (TUBE WELLS, PUMPING PLANTS, AUTOMATION, CWR, POWER CONNECTIONS)",
+  8
+ ],
+ "widths": {
+  "A": 7,
+  "B": 70,
+  "C": 9,
+  "D": 8,
+  "E": 14,
+  "F": 16,
+  "G": 10,
+  "H": 2
+ },
+ "header": [
+  5,
+  [
+   "Sl. No.",
+   "Description of work",
+   "Qty.",
+   "Unit",
+   "Rate (Rs lakh)",
+   "Amount (Rs lakh)",
+   "Part",
+   ""
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "cells": [
+       [
+        "B",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "z[works]",
+      "key": "ln",
+      "cells": [
+       [
+        "A",
+        "{item[no]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[text]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "{item[qty]}",
+        {
+         "border": "box",
+         "when": "!item[yq]",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "C",
+        "{item[qty]}",
+        {
+         "border": "box",
+         "when": "item[yq]",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "D",
+        "{item[unit]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "E",
+        "{item[rate]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "=C{r}*E{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "G",
+        "{item[part]}"
+       ]
+      ]
+     },
+     {
+      "list": [
+       "works",
+       "F{r}"
+      ],
+      "cells": [
+       [
+        "B",
+        "Total (works)",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "=SUM(F{row[ln_first]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "z[power]",
+      "key": "pw",
+      "cells": [
+       [
+        "A",
+        "{item[no]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[text]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "{item[qty]}",
+        {
+         "border": "box",
+         "when": "!item[yq]",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "C",
+        "{item[qty]}",
+        {
+         "border": "box",
+         "when": "item[yq]",
+         "fmt": "#,##0",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "D",
+        "{item[unit]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "E",
+        "{item[rate]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "=C{r}*E{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "G",
+        "{item[part]}"
+       ]
+      ]
+     },
+     {
+      "list": [
+       "power",
+       "F{row[pw_first]}:F{row[pw_last]}"
+      ]
+     }
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Scheme",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "lcs",
+    "key": "lcs",
+    "cells": [
+     [
+      "A",
+      "{item[no]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[text]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[qty]}",
+      {
+       "border": "box",
+       "when": "!item[yq]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "C",
+      "{item[qty]}",
+      {
+       "border": "box",
+       "when": "item[yq]",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{item[unit]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "F",
+      "=C{r}*E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "G",
+      "{item[part]}"
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "when": "dmas",
+    "cells": [
+     [
+      "B",
+      "DMA equipment details in all zones",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "dmas",
+    "each": "dmas",
+    "key": "dma",
+    "cells": [
+     [
+      "A",
+      "{item[no]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[text]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[qty]}",
+      {
+       "border": "box",
+       "when": "!item[yq]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "C",
+      "{item[qty]}",
+      {
+       "border": "box",
+       "when": "item[yq]",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{item[unit]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "F",
+      "=C{r}*E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "G",
+      "{item[part]}"
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "key": "g",
+    "cells": [
+     [
+      "B",
+      "Gross total of works (Rs lakh)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "={lists[works]:join:+:{}}+F{row[lcs_first]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold",
+       "when": "!dmas"
+      }
+     ],
+     [
+      "F",
+      "={lists[works]:join:+:{}}+F{row[lcs_first]}+SUM(F{row[dma_first]-1}:F{row[dma_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold",
+       "when": "dmas"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Gross total of power connections (Rs lakh)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM({lists[power]:join:,:{}})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "By part (Rs lakh) - ABS Com",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "parts",
+    "key": "parts",
+    "cells": [
+     [
+      "B",
+      "{item[label]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=SUMIF($G$6:$G${row[g]-1},\"{item[key]}\",$F$6:$F${row[g]-1})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "G",
+      "{item[key]}"
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[parts_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Rates: sheet EM rates W (U.P. Jal Nigam E&M estimate Riverside R3, 29.1.2026); quantities: sheet EM TS from the design; tube well, sub-station transformers, trial runs and power connections from the E&M design sheets E5 TW Estimate, E7 CWR Electrical, E9 Trial Run, E8 Power Connection (Riverside water DPR p319-361).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "E",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "freeze": "C6"
+}

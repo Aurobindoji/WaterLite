@@ -1,0 +1,123 @@
+{
+ "_readme": "The text under Form J E&M (spec.into; no names - the officers sign there): PREPARED BY / CHECKED BY / CHECKED BY, Recommended By / Approved By. Context: PR, last, thirds ([{c0, c1, head, post}]).",
+ "name": "signatures em",
+ "flow": {
+  "row": 1,
+  "items": [
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[head]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "font": "bold",
+       "cols": "thirds"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "cells": [
+     [
+      "{c[c0]}",
+      "{c[post]}",
+      {
+       "align": "center",
+       "span": "{c[c1]}",
+       "font": "bold",
+       "cols": "thirds"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "=UPPER(_xlfn.TEXTJOIN(\", \",TRUE,{PR[office_em]},{PR[agency]},{PR[place]}))",
+      {
+       "align": "center",
+       "span": "{last}"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Recommended By",
+      {
+       "align": "center",
+       "span": "B",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "Approved By",
+      {
+       "align": "center",
+       "span": "{last}",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Superintending Engineer (E&M)",
+      {
+       "align": "center",
+       "span": "B",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=\"Chief Engineer\"&IF(\"\"&{PR[zone]}=\"\",\"\",\" (\"&{PR[zone]}&\")\")",
+      {
+       "align": "center",
+       "span": "{last}",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "height": 32,
+    "cells": [
+     [
+      "A",
+      "=_xlfn.TEXTJOIN(\", \",TRUE,{PR[circle_em]},{PR[agency]},{PR[place_em_circle]})",
+      {
+       "align": "center",
+       "span": "B"
+      }
+     ],
+     [
+      "C",
+      "=_xlfn.TEXTJOIN(\", \",TRUE,{PR[agency]},{PR[place_zone]})",
+      {
+       "align": "center",
+       "span": "{last}"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

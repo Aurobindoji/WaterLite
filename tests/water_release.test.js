@@ -1,0 +1,127 @@
+/* Tooltips on every button, roads with two edges, a pipe cut where it is clicked, the department DPR and its rate list. */
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
+const ROOT = path.join(__dirname, '..'), at = (p) => path.join(ROOT, p);
+const State = require('../src/core/state.js'), Samples = require('../src/core/samples.js'), Spatial = require('../src/core/spatial.js'), Layout = require('../src/engine/common/layout.js');
+const Full = require('../src/engine/water/dpr_full.js'), RateList = require('../src/engine/water/rate_list.js'), Tips = require('../src/ui/tips.js');
+const PY = process.env.PYTHON || 'python';
+const python = (args) => cp.spawnSync(PY, args, { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 26 });
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-dpr-'));
+let project = null;
+const madeProject = () => project || (project = require('../scripts/sample-dpr-job.js').sampleJob());
+const write = (job, name, ...more) => {
+  const inp = path.join(tmp, `${name}.json`), out = path.join(tmp, `${name}.xlsx`);
+  fs.writeFileSync(inp, JSON.stringify(job));
+  const r = python(['-m', 'universal_extractor.cli', 'dpr', inp, out, ...more]);
+  const last = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert(last.ok, last.error || r.stderr);
+  return { out, info: last };
+};
+const cells = (file, code) => {
+  const r = python(['-c', `import openpyxl,json,sys\nwb=openpyxl.load_workbook(sys.argv[1])\n${code}`, file]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+const tests = {
+  'every button says what it does'() {
+    const files = ['index.html', 'src/ui/modals.js', 'src/ui/drawer_tables.js', 'src/ui/canvas/canvas_engine.js', 'src/ui/utils.js']
+      .concat(['tabs', 'modals'].flatMap((d) => fs.readdirSync(at(`src/ui/${d}`)).filter((f) => f.endsWith('.js')).map((f) => `src/ui/${d}/${f}`)));
+    const bare = [];
+    let seen = 0;
+    files.forEach((f) => (fs.readFileSync(at(f), 'utf8').match(/<button\b(?:\$\{(?:[^{}]|\{[^{}]*\})*\}|=>|[^>$]|\$)*>/g) || []).forEach((tag) => {
+      seen++;
+      if (/\btitle="/.test(tag)) return;
+      const dyn = /data-settool="\$/.test(tag);
+      if (!dyn && !Tips.tipFor((a) => { const m = tag.match(new RegExp(`\\b${a}(?:="([^"]*)")?(?=[\\s>])`)); return m ? m[1] || '' : null; })) bare.push(`${f}: ${tag.slice(0, 120)}`);
+    }));
+    assert(seen > 150, `${seen} buttons`);
+    assert.deepStrictEqual(bare, []);
+    const tools = [...fs.readFileSync(at('src/ui/tabs/tabs_1_4.js'), 'utf8').matchAll(/tBtn\('(\w+)'/g)].map((m) => m[1]);
+    assert(tools.length > 14); tools.forEach((t) => assert(Tips.TIPS[`data-settool=${t}`], t));
+    Object.entries(Tips.TIPS).forEach(([k, v]) => assert(v.length === 2 && /[\u0900-\u097f]/.test(v[0]) && !/[\u0900-\u097f]/.test(v[1]), k));
+  },
+  'a road has two edges beside its line'() {
+    const p = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }], a = Spatial.offsetPolyline(p, 5), b = Spatial.offsetPolyline(p, -5);
+    assert(a.length === 3 && b.length === 3);
+    const near = (q, x, y) => Math.hypot(q.x - x, q.y - y) < 1e-6;
+    assert(near(a[1], 95, 5) && near(b[1], 105, -5) && near(a[0], 0, 5) && near(b[2], 105, 80), JSON.stringify([a, b]));
+    Spatial.offsetPolyline([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 0.1 }], 3).forEach((q) => assert(Number.isFinite(q.x) && Math.hypot(q.x - 5, q.y) < 20, 'no spike at a sharp turn'));
+    assert.strictEqual(Spatial.offsetPolyline([{ x: 1, y: 1 }, { x: 1, y: 1 }], 3).length, 1);
+  },
+  'a pipe is cut where it is clicked'() {
+    const net = Samples.getSample('water_gravity'), node = (id) => net.nodes.find((n) => n.id === id);
+    const l = net.links.find((x) => x.type === 'pipe' && node(x.from).type === 'junction' && node(x.to).type === 'junction'), len = l.length;
+    l.vertices = [];
+    const a = node(l.from), b = node(l.to), n = Layout.splitPipe(net, l.id, false, { x: a.x + (b.x - a.x) * 0.25, y: a.y + (b.y - a.y) * 0.25 });
+    const parts = net.links.filter((x) => x.id.startsWith(`${l.id}_`));
+    assert(Math.abs(parts[0].length - len * 0.25) < 0.02 && Math.abs(parts[0].length + parts[1].length - len) < 0.011, parts.map((x) => x.length).join());
+    assert(Math.abs(n.elevation - (a.elevation * 0.75 + b.elevation * 0.25)) < 0.011);
+  },
+  'the department DPR is written from a project'() {
+    const job = madeProject(), { out, info } = write(job, 'dpr');
+    assert(info.zones === job.zones.length && info.zones > 0);
+    const r = cells(out, `
+names=wb.sheetnames
+bad=[(s.title,c.coordinate) for s in wb for row in s.iter_rows() for c in row if isinstance(c.value,str) and ('#REF!' in c.value or 'PravaahForge' in c.value or 'user decision' in c.value)]
+fl=[(s.title,c.coordinate,c.value) for s in wb for row in s.iter_rows() for c in row if isinstance(c.value,(int,float)) and abs(c.value-5000000)<1 or c.value==50 and 'onting' in str(row[1].value if len(row)>1 else '')]
+print(json.dumps({'n':len(names),'names':names,'bad':bad[:5],'conting':fl[:5]}))`);
+    assert(r.n > 60, `${r.n} sheets`); assert.deepStrictEqual(r.bad, []);
+  },
+  'contingency is a lump sum, a built tank is taken off, odd sizes and an old design are told'() {
+    const job = JSON.parse(JSON.stringify(madeProject())), z = job.zones[0];
+    const need = z.neededKl;
+    Object.assign(z, { existingKl: Math.round(need / 2), neededKl: need });
+    job.pipes[0].size = 'DI 200 K9'; job.pipes[1].size = 'HDPE 90'; job.pipes[2].size = 'DI 700'; job.state = 'outdated';
+    const { out, info } = write(job, 'built');
+    assert(info.notes.some((n) => /NOT A FINAL COST/.test(n.en) && /अंतिम लागत नहीं/.test(n.hi)) && info.notes.some((n) => /700/.test(n.en)), JSON.stringify(info.notes));
+    const r = cells(out, `
+import re
+rows=[(s.title,[c.value for c in row]) for s in wb for row in s.iter_rows()]
+cont=[v for t,vs in rows if any(isinstance(x,str) and 'ontingenc' in x for x in vs) for v in vs if isinstance(v,(int,float)) and v]
+tanks=[t for t,vs in rows if any(isinstance(x,str) and re.search('repair|restorat',x,re.I) for x in vs)]
+print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} for t,vs in rows for v in vs)}))`);
+    assert(r.cont.includes(50), `contingency ${r.cont}`); assert(r.repair > 0 && r.have, 'the built tank and its repair are in the estimate');
+  },
+  'names from a drawing never become formulas'() {
+    const job = JSON.parse(JSON.stringify(madeProject())), old = job.zones[0].name, bad = "=HYPERLINK(\"http://x\")", zone = "O'Z [1]/A:*?";
+    job.name = bad; job.pipes.forEach((p) => { p.label = '=1+1'; if (p.oz === old) p.oz = zone; }); job.zones[0].name = zone; job.mains.forEach((m) => { m.name = '=cmd|x'; if (m.oz === old) m.oz = zone; });
+    job.people.wards.forEach((w) => { w.name = bad; });
+    const r = cells(write(job, 'hostile').out, `print(json.dumps([str(c.value) for s in wb for row in s.iter_rows() for c in row if isinstance(c.value,str) and c.value.startswith('=') and ('HYPERLINK("http' in c.value or c.value=='=1+1' or 'cmd|' in c.value)][:5]))`);
+    assert.deepStrictEqual(r, []);
+  },
+  'no DPR without zones or pipes'() {
+    assert(/zoning/i.test(Full.missing({ network: { links: [{ type: 'pipe' }] }, zoning: null }).en));
+    assert(/pipe/.test(Full.missing({ network: { links: [] } }).en));
+    assert.strictEqual(Full.missing({ network: { links: [{ type: 'pipe' }] }, zoning: { zones: [{}] } }), null);
+    assert.deepStrictEqual(Full.windowsOf('22-5'), [[22, 5]]);
+    assert.strictEqual(Full.sizeOf(150, 'DI K-9'), 'HDPE 160'); assert.strictEqual(Full.sizeOf(200, 'DI K-9'), 'DI 200 K9');
+  },
+  async 'rates go out to Excel and come back'() {
+    const sor = State.defaultSor(), inp = path.join(tmp, 'r.json'), out = path.join(tmp, 'r.xlsx');
+    fs.writeFileSync(inp, JSON.stringify({ rows: RateList.rows(sor, [110]), own: null, project: madeProject() }));
+    const w = python(['-m', 'universal_extractor.cli', 'dpr', inp, out, '--rates']); assert(JSON.parse(w.stdout.trim().split('\n').pop()).ok, w.stdout);
+    const same = await RateList.read(new Uint8Array(fs.readFileSync(out)), sor);
+    assert(same.ok && same.changed === 0 && !same.unknown.length, JSON.stringify([same.error, same.changed, same.unknown]));
+    const ed = cells(out, `
+def col(s,name):
+    for row in s.iter_rows(max_row=15):
+        for c in row:
+            if str(c.value).strip().lower()==name: return c
+s=wb['SOR_Rates']; r=col(s,'rate'); s.cell(r.row+1,r.column).value=30000
+s=wb['SOR']; r=col(s,'rate'); i=col(s,'item no.')
+k=next(q for q in range(r.row+1,s.max_row) if isinstance(s.cell(q,r.column).value,(int,float)) and s.cell(q,i.column).value)
+code=str(s.cell(k,i.column).value).strip(); s.cell(k,r.column).value=1234.5
+wb.save(sys.argv[1]); print(json.dumps({'code':code}))`);
+    const got = await RateList.read(new Uint8Array(fs.readFileSync(out)), sor);
+    assert(got.ok && got.changed === 2 && got.sor.ohtRatePerKl === 30000, JSON.stringify([got.error, got.changed]));
+    assert.strictEqual(got.sor.schedule.sor[ed.code], 1234.5);
+    assert.deepStrictEqual(RateList.cleanSchedule({ sor: { a: 5, b: 'x', c: -1 }, upjn: { other: { 1: 2 } } }), { sor: { a: 5 }, upjn: {} });
+  }
+};
+let failed = 0;
+(async () => {
+  for (const k of Object.keys(tests)) {
+    try { await tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${String(e.stack).slice(0, 1500)}`); }
+  }
+  fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(failed ? 1 : 0);
+})();

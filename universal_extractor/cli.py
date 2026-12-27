@@ -355,6 +355,23 @@ def cmd_recover_missing(args):
     return 0 if res.get("ok") else 1
 
 
+def cmd_dpr(args):
+    """The full water DPR of a project, or (--rates) its rate list, as an Excel file."""
+    from water_dpr import rate_list, write
+    try:
+        with open(args.project, encoding="utf-8") as fh:
+            job = json.load(fh)
+        if args.rates:
+            res = rate_list.export(job["rows"], job.get("own"), args.out, job.get("project"))
+        else:
+            res = write(job, args.out, args.previous)
+        print(json.dumps(dict(res, ok=True)), flush=True)
+        return 0
+    except Exception as e:
+        print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}), flush=True)
+        return 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="universal_extractor", description="WaterLite Universal v4 Hydraulic Network Extractor")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -403,7 +420,15 @@ def main(argv=None):
     p_rec.add_argument("--max-items", dest="max_items", type=int, default=60, help="Maximum unchecked missing elements to inspect per batch (default 60)")
     p_rec.add_argument("--cancel-flag", dest="cancel_flag", help="Optional sentinel file path for graceful cancellation")
 
+    p_dpr = sub.add_parser("dpr", help="Write the full water DPR workbook of a WaterLite project")
+    p_dpr.add_argument("project", help="The project (.json of dpr_full.js)")
+    p_dpr.add_argument("out", help="The workbook to write (.xlsx)")
+    p_dpr.add_argument("--previous", help="An earlier DPR of the project: the names typed in it are kept")
+    p_dpr.add_argument("--rates", action="store_true", help="Write the rate list instead")
+
     args = parser.parse_args(argv)
+    if args.cmd == "dpr":
+        return cmd_dpr(args)
     if args.cmd == "status":
         return cmd_status(verify_ocr=getattr(args, "verify_ocr", False), vision_pack_dir=getattr(args, "vision_pack_dir", None))
     if args.cmd == "extract":

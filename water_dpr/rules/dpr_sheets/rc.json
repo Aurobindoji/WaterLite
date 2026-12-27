@@ -1,0 +1,326 @@
+{
+ "_readme": "Sheet RC (each operation zone's pipe lengths by size, excavation and road cutting) of the water DPR (spec.py). Context: PR, tr (the trench rules), zones ([{name, sizes: [{d, mat, len}]}]). Gives row: sz_<k>_first, tot_<k>.",
+ "name": "RC",
+ "sheet": [
+  "PIPE LENGTHS (DESIGN), EXCAVATION AND ROAD CUTTING OF EACH OPERATION ZONE",
+  15
+ ],
+ "widths": {
+  "A": 6,
+  "B": 12,
+  "C": 10,
+  "D": 12,
+  "E": 13,
+  "F": 11,
+  "G": 11,
+  "H": 11,
+  "I": 11,
+  "J": 11,
+  "K": 11,
+  "L": 11,
+  "M": 11,
+  "N": 11,
+  "O": 11
+ },
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "each": "zones",
+    "as": "zn",
+    "items": [
+     {
+      "cells": [
+       [
+        "A",
+        "OPERATION ZONE {zn[name]}",
+        {
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "header": [
+       "S. No.",
+       "Outer diameter (mm)",
+       "Pipe material",
+       "Total length (m)",
+       "Excavation (cum)",
+       "B.O.E. surface length (m)",
+       "B.O.E. surface cutting (sqm)",
+       "Bituminous surface length (m)",
+       "Bituminous surface cutting (sqm)",
+       "C.C. Road length (m)",
+       "C.C. Road cutting (sqm)",
+       "Interlocking Road length (m)",
+       "Interlocking Road cutting (sqm)",
+       "Kaccha Road length (m)",
+       "Kaccha Road cutting (sqm)"
+      ],
+      "height": 45
+     },
+     {
+      "mark": "zfirst"
+     },
+     {
+      "each": "zn[sizes]",
+      "key": "sz_{zn_n}",
+      "cells": [
+       [
+        "A",
+        "{n}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[d]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "{item[mat]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "{item[len]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.0"
+        }
+       ],
+       [
+        "E",
+        "=D{r}*(B{r}/1000+{tr[width_add_m]})*(B{r}/1000+{tr[depth_add_m]})",
+        {
+         "border": "box",
+         "fmt": "#,##0.0"
+        }
+       ],
+       [
+        "F",
+        "=ROUND(D{r}*{PR[road:B.O.E. surface]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "G",
+        "=(B{r}/1000+{tr[width_add_m]})*F{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.0"
+        }
+       ],
+       [
+        "H",
+        "=ROUND(D{r}*{PR[road:Bituminous surface]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "I",
+        "=(B{r}/1000+{tr[width_add_m]})*H{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.0"
+        }
+       ],
+       [
+        "J",
+        "=ROUND(D{r}*{PR[road:C.C. Road]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "K",
+        "=(B{r}/1000+{tr[width_add_m]})*J{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.0"
+        }
+       ],
+       [
+        "L",
+        "=ROUND(D{r}*{PR[road:Interlocking Road]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "M",
+        "=(B{r}/1000+{tr[width_add_m]})*L{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.0"
+        }
+       ],
+       [
+        "N",
+        "=ROUND(D{r}*{PR[road:Kaccha Road]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "O",
+        "=(B{r}/1000+{tr[width_add_m]})*N{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.0"
+        }
+       ]
+      ]
+     },
+     {
+      "key": "tot_{zn_n}",
+      "advance": 3,
+      "cells": [
+       [
+        "A",
+        "Total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=SUM(D{row[zfirst]}:D{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=SUM(E{row[zfirst]}:E{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "=SUM(F{row[zfirst]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "G",
+        "=SUM(G{row[zfirst]}:G{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "H",
+        "=SUM(H{row[zfirst]}:H{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "I",
+        "=SUM(I{row[zfirst]}:I{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "J",
+        "=SUM(J{row[zfirst]}:J{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "K",
+        "=SUM(K{row[zfirst]}:K{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "L",
+        "=SUM(L{row[zfirst]}:L{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "M",
+        "=SUM(M{row[zfirst]}:M{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "N",
+        "=SUM(N{row[zfirst]}:N{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "O",
+        "=SUM(O{row[zfirst]}:O{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Lengths: the pipes of the design (each pipe in the OZ of its start junction). Excavation L x (D + {tr[width_add_m]}) x (D + {tr[depth_add_m]}), road cutting (D + {tr[width_add_m]}) x length under the road - Elmwood 'RC'; road shares from sheet Project.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

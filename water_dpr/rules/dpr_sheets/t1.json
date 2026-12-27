@@ -1,0 +1,364 @@
+{
+ "_readme": "Sheet T1 (the population and demand of each operation zone, base / middle / design year) of the water DPR (spec.py). Context: PR, head, widths, zones ([{name, dmas, pop, own, init, mid, bulk}]), facs ([{col, src, f}] - the demand factors), cf / cs / cb (the fire, storage, bulk columns), city (the town's design population), sumcols, bulk ([[8 values]]). Gives row: tot.",
+ "name": "T1",
+ "sheet": [
+  "THE PROJECTED POPULATION & DEMAND AS PER OPERATION ZONE (OZ) IN BASE, MIDDLE AND DESIGN YEAR",
+  25
+ ],
+ "widths": "{widths}",
+ "header": [
+  5,
+  "{head}"
+ ],
+ "heights": {
+  "5": 75
+ },
+ "cells": [
+  [
+   "D4",
+   "=\"\"&{PR[base_year]}",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "E4",
+   "=\"\"&{PR[mid_year]}",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "F4",
+   "=\"\"&{PR[design_year]}",
+   {
+    "font": "bold"
+   }
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "zones",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[dmas]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{item[pop]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "{item[init]}",
+      {
+       "border": "box",
+       "when": "item[own]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "{item[mid]}",
+      {
+       "border": "box",
+       "when": "item[own]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=ROUND(F{r}*{PR[pop_base]}/{PR[pop_design]},0)",
+      {
+       "border": "box",
+       "when": "!item[own]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=ROUND(F{r}*{PR[pop_mid]}/{PR[pop_design]},0)",
+      {
+       "border": "box",
+       "when": "!item[own]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "{cb}",
+      "{item[bulk]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "G",
+      "=D{r}*{PR[floating]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "J",
+      "=(D{r}*{PR[lpcd]}+G{r}*{PR[floating_lpcd]})/1000+${cb}{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "M",
+      "=(D{r}*{PR[lpcd]}*(1+{PR[losses]})+G{r}*{PR[floating_lpcd]})/1000+${cb}{r}*(1+{PR[losses]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "H",
+      "=E{r}*{PR[floating]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "K",
+      "=(E{r}*{PR[lpcd]}+H{r}*{PR[floating_lpcd]})/1000+${cb}{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "N",
+      "=(E{r}*{PR[lpcd]}*(1+{PR[losses]})+H{r}*{PR[floating_lpcd]})/1000+${cb}{r}*(1+{PR[losses]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "I",
+      "=F{r}*{PR[floating]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "L",
+      "=(F{r}*{PR[lpcd]}+I{r}*{PR[floating_lpcd]})/1000+${cb}{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "O",
+      "=(F{r}*{PR[lpcd]}*(1+{PR[losses]})+I{r}*{PR[floating_lpcd]})/1000+${cb}{r}*(1+{PR[losses]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "{c[col]}",
+      "={c[src]}{r}*{c[f]}",
+      {
+       "border": "box",
+       "cols": "facs",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "{cf}",
+      "=IF({city}>=50000,100*SQRT({city}/1000)*F{r}/{city},100*SQRT(50)*F{r}/50000)",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "{cs}",
+      "=O{r}+{cf}{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "=SUM({c}6:{c}{p})",
+      {
+       "border": "box",
+       "cols": "sumcols",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Demand as the design (demand.py, CPHEEO Table 2.7 S.No.4-6, 13): domestic x lpcd x (1 + losses) + floating x floating lpcd; pumping main / WTP / raw water on the demand without losses x the Elmwood factors; fire 100 sqrt(P) of the town in the design year, shared by population (P below 50,000: computed for 50,000).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Bulk consumers (column {cb}, yellow): KLD as given on the map, the same in every year; in the demand without losses (J-L) and, with the distribution losses, in M-O - each at its own peak factor in the design.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "bulk",
+    "skip": 1
+   },
+   {
+    "when": "bulk",
+    "cells": [
+     [
+      "B",
+      "BULK / INSTITUTIONAL CONSUMERS",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "bulk",
+    "header": [
+     "Sl. No.",
+     "Consumer",
+     "Operation Zone",
+     "Junction",
+     "Demand (KLD)",
+     "With losses (KLD)",
+     "Peak factor",
+     "Distance to junction (m)"
+    ]
+   },
+   {
+    "when": "bulk",
+    "each": "bulk",
+    "cells": [
+     [
+      "A",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[1]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[2]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[3]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{item[4]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "F",
+      "{item[5]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "G",
+      "{item[6]}",
+      {
+       "border": "box",
+       "fmt": "0.00"
+      }
+     ],
+     [
+      "H",
+      "{item[7]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "freeze": "D6"
+}

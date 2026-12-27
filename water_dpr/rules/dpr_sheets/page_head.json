@@ -1,0 +1,196 @@
+{
+ "_readme": "The page head of the water DPR's pages (spec.page_head, from row 1): the scheme, DISTRICT- ..., UNDER ... PROGRAMME over a double rule, the heading underlined. Context: PR, last (the last column), heading.",
+ "name": "page head",
+ "fonts": {
+  "t36b": {
+   "name": "Times New Roman",
+   "size": 36,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t28b": {
+   "name": "Times New Roman",
+   "size": 28,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t18b": {
+   "name": "Times New Roman",
+   "size": 18,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16b": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16i": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t14b": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t14bu": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  },
+  "t13b": {
+   "name": "Times New Roman",
+   "size": 13,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t12b": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12i": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t12bu": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "mc": {
+   "horizontal": "center",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "lv": {
+   "horizontal": "left",
+   "vertical": "center",
+   "indent": 1
+  },
+  "lv0": {
+   "horizontal": "left",
+   "vertical": "center"
+  },
+  "just": {
+   "horizontal": "justify",
+   "vertical": "top",
+   "wrap_text": true
+  }
+ },
+ "borders": {
+  "dbl": {
+   "bottom": "double"
+  }
+ },
+ "flow": {
+  "row": 1,
+  "items": [
+   {
+    "cells": [
+     [
+      "A",
+      "=UPPER(\"\"&{PR[title]})",
+      {
+       "font": "t14b",
+       "align": "mc"
+      }
+     ]
+    ],
+    "merge": [
+     "A",
+     "{last}"
+    ],
+    "height": 36
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "=\"DISTRICT- \"&UPPER(\"\"&{PR[district]})",
+      {
+       "font": "t12b",
+       "align": "mc"
+      }
+     ]
+    ],
+    "merge": [
+     "A",
+     "{last}"
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "=IF(\"\"&{PR[under]}=\"\",\"\",\"UNDER \"&UPPER({PR[under]})&\" PROGRAMME\")",
+      {
+       "font": "t12b",
+       "align": "mc"
+      }
+     ]
+    ],
+    "merge": [
+     "A",
+     "{last}"
+    ],
+    "borders": [
+     "A",
+     "{last}",
+     "dbl"
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "when": "heading",
+    "cells": [
+     [
+      "A",
+      "{heading}",
+      {
+       "font": "t12bu",
+       "align": "hcenter"
+      }
+     ]
+    ],
+    "merge": [
+     "A",
+     "{last}"
+    ],
+    "advance": 2
+   }
+  ]
+ }
+}

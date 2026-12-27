@@ -1,0 +1,2116 @@
+{
+ "_readme": "Sheet OHT (k) (the estimate of a new R.C.C. over head tank, the approved DPR p212-214) of the water DPR (spec.py). Context: k, z, s (its T3 sheet), new, stg (rows there), rate_m5 (the rate of M5's capacity, sheet OHT UGR rates), O (the OHT settings), sbc, pipes ([[no, size, more]] - 4). The say (lakh): J34.",
+ "name": "OHT ({k})",
+ "sheet": [
+  "ESTIMATE FOR CONSTRUCTION OF RCC OVER HEAD TANK FOR OPERATION ZONE {z[name]}",
+  10
+ ],
+ "widths": {
+  "A": 6,
+  "B": 60,
+  "C": 6,
+  "D": 6,
+  "E": 6,
+  "F": 6,
+  "G": 14,
+  "H": 8,
+  "I": 12,
+  "J": 16,
+  "L": 26
+ },
+ "header": [
+  5,
+  [
+   "Sl. No.",
+   "Description of work",
+   "No.",
+   "L",
+   "B",
+   "H",
+   "Qty",
+   "Unit",
+   "Rate",
+   "Amount (Rs)"
+  ]
+ ],
+ "cells": [
+  [
+   "L5",
+   "Capacity (KL)"
+  ],
+  [
+   "L6",
+   "Staging (m)"
+  ],
+  [
+   "L7",
+   "Rs / litre at 25 m staging"
+  ],
+  [
+   "L8",
+   "Base staging (m)"
+  ],
+  [
+   "L9",
+   "Change per 25 m more / less"
+  ],
+  [
+   "L10",
+   "Rate / litre"
+  ],
+  [
+   "M5",
+   "={s}!F{new}"
+  ],
+  [
+   "M6",
+   "={s}!F{stg}"
+  ],
+  [
+   "M7",
+   "={rate_m5}",
+   {
+    "fmt": "0.00"
+   }
+  ],
+  [
+   "M8",
+   "{O[staging_base_m]}",
+   {
+    "fill": "yellow"
+   }
+  ],
+  [
+   "M9",
+   "{O[per_25m]}",
+   {
+    "fill": "yellow"
+   }
+  ],
+  [
+   "M10",
+   "=M7*(1+(M6-M8)/25*M9)",
+   {
+    "fmt": "0.00"
+   }
+  ],
+  [
+   "A7",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B7",
+   "=\"Supply of all the materials, labour, T&P etc. complete and construction of a R.C.C. Over Head Tank of capacity of \"&M5&\" KL and staging of \"&M6&\" m above ground level with following main specifications and with main components.\"",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C7",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G7",
+   "=M5*1000",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "H7",
+   "litre",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I7",
+   "=M10",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "J7",
+   "=G7*I7",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "A8",
+   "(i)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B8",
+   "All the components of O.H.T. will be casted in M30 concrete with cement, coarse sand and approved stone grit.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J8",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A9",
+   "(ii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B9",
+   "Minimum depth of foundation below original ground level will be 2.5 m.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J9",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A10",
+   "(iii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B10",
+   "Seismic effects should be taken into consideration.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J10",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A11",
+   "(iv)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B11",
+   "The assumed bearing capacity of soil has been taken as {sbc:g} M.T./sqm.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J11",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A12",
+   "(v)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B12",
+   "1 m wide R.C.C. stair case from ground level to balcony.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J12",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A13",
+   "(vi)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B13",
+   "M.S. ladder, made of 50 x 6 mm angle section and 20 mm plain M.S. bars with hand rails of 20 mm medium quality G.I. pipes on both sides in 2 rows from balcony to top dome resting on an R.C.C. platform (75 x 75 cm and 10 cm thick) projecting from top ring beam and one ladder inside the tank body (from manhole in top dome to bottom dome).",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J13",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A14",
+   "(vii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B14",
+   "1 m wide R.C.C. balcony around the tank at the junction point of vertical wall and conical wall.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J14",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A15",
+   "(viii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B15",
+   "Proper railing of 20 mm dia medium quality G.I. pipe (in 3 rows) on both sides of stair case, landing from landing with top ring beam upto manhole on the top dome and at the periphery. The G.I. pipes will be supported on R.C.C. posts of 100 mm dia or on the posts made of 50x50x6 mm M.S. angle section, spaced at intervals not more than 1.5 m.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J15",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A16",
+   "(ix)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B16",
+   "Proper ventilator at top dome in circular shape of 1.2 m dia along with an R.C.C. cover of min. 1.5 m dia and 7.5 cm thickness supported on small R.C.C. pillar of min. 50 cm dia. The space between top dome and R.C.C. cover should be covered with S.S. mosquito net of standard quality along with expanded metal jali.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J16",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A17",
+   "(x)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B17",
+   "Water level indicator fabricated with good quality min. 45x45x6 mm, 6 mm flat 3 mm thick M.S. sheet. The indicator board scale made of 3 mm thick M.S. plate should have a clear width of min 25 cm, painted with good paint. It should also consist of 3 mm brass wire rope, min. 4 smooth pulleys about 8 cm dia with guide, 15 cm dia copper ball float which shall be completely water tight, suitable pointer of brass etc.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J17",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A18",
+   "(xi)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B18",
+   "Lightning conductor as per I.S.S. 2309 or its latest amendments or latest electricity rules. It should consist of a proper elevation rod with 5 or more fork points, proper down conductors of prescribed metal of proper size prescribed by I.S.S. 2309-1969 and I.S.S. 3013-1966.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J18",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A19",
+   "(xii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B19",
+   "C.I. manhole of min. 60x60 cm size made of M.S. channel section with adequate cover made of M.S. sheet of min. 3 mm thickness, hinged with manhole, should be fixed in top of dome at proper place.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J19",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A20",
+   "(xiii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B20",
+   "Supply, fixing, jointing of following sizes of C.I. D/F pipes with C.I. D/F specials, as vertical pipes for inlet, outlet, overflow and washout as per latest / relevant I.S. specifications with all jointing materials for proper completion including other appurtenant works, and excavation in all type of soil.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J20",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A21",
+   "{pipes[0][0]}",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B21",
+   "{pipes[0][1]}",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C21",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D21",
+   "=ROUND($M$6+{pipes[0][2]},0)",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "G21",
+   "=C21*D21",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "H21",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E21",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F21",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I21",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J21",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A22",
+   "{pipes[1][0]}",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B22",
+   "{pipes[1][1]}",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C22",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D22",
+   "=ROUND($M$6+{pipes[1][2]},0)",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "G22",
+   "=C22*D22",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "H22",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E22",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F22",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I22",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J22",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A23",
+   "{pipes[2][0]}",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B23",
+   "{pipes[2][1]}",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C23",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D23",
+   "=ROUND($M$6+{pipes[2][2]},0)",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "G23",
+   "=C23*D23",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "H23",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E23",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F23",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I23",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J23",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A24",
+   "{pipes[3][0]}",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B24",
+   "{pipes[3][1]}",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C24",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D24",
+   "=ROUND($M$6+{pipes[3][2]},0)",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "G24",
+   "=C24*D24",
+   {
+    "border": "box",
+    "fmt": "0"
+   }
+  ],
+  [
+   "H24",
+   "m",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E24",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F24",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I24",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J24",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A25",
+   "(xiv)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B25",
+   "Construction of bed blocks in 1:2:4 P.C.C. with cement, coarse sand and approved stone grit under each duck foot bend to support the vertical pipes. These bed blocks should be supported on the raft, not the soil.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J25",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A26",
+   "(xv)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B26",
+   "Construction of surface box type sluice valve chamber for above sluice valve (1 no.) as per departmental type design & drawing including supply and fixing of 150 mm x 150 mm size C.I. surface box including locking arrangement.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J26",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A27",
+   "(xvi)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B27",
+   "Construction of 1 No. washout chamber as per departmental type design & drawing.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J27",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A28",
+   "(xvii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B28",
+   "Apply putty and theme based painting of all concrete surface and steel pipe works with three coats of approved cement paint and anticorrosive paints.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J28",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A29",
+   "(xviii)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B29",
+   "Provision for gate with locking arrangement on first landing of staircase.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J29",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A30",
+   "(xix)",
+   {
+    "border": "box",
+    "align": "center"
+   }
+  ],
+  [
+   "B30",
+   "Supply of the 160 mm dia P.V.C. pipe as per latest relevant I.S.S. including all taxes etc. F.O.R. destination for disposal of overflow from overflow chamber to suitable point outside the water works compound including excavation of trench, laying of pipe etc. complete.",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "C30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "J30",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A31",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B31",
+   "Provision for theme painting on the OHT wall",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C31",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G31",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H31",
+   "job",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I31",
+   "{O[theme_painting]}",
+   {
+    "border": "box",
+    "fmt": "#,##0",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "J31",
+   "=G31*I31",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D31",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E31",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F31",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A32",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B32",
+   "Provision for soil testing",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C32",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "G32",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "H32",
+   "job",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I32",
+   "{O[soil_testing]}",
+   {
+    "border": "box",
+    "fmt": "#,##0",
+    "fill": "yellow"
+   }
+  ],
+  [
+   "J32",
+   "=G32*I32",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D32",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E32",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F32",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A6",
+   1,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "B6",
+   2,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "C6",
+   3,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "D6",
+   4,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "E6",
+   5,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "F6",
+   6,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "G6",
+   7,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "H6",
+   8,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "I6",
+   9,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "J6",
+   10,
+   {
+    "border": "box",
+    "font": "bold",
+    "align": "center"
+   }
+  ],
+  [
+   "D7",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E7",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "F7",
+   null,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "I33",
+   "Total",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "J33",
+   "=J7+SUM(J31:J32)",
+   {
+    "border": "box",
+    "fmt": "#,##0",
+    "font": "bold"
+   }
+  ],
+  [
+   "I34",
+   "Say (lakh)",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "J34",
+   "=ROUND(J33/100000,2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "B36",
+   "Rate: U.P. Jal Nigam standard cost of OHT of 25 m staging, FY 2022-23, escalated (sheet OHT UGR rates); +/- 15 % for every 25 m more / less staging (Elmwood 'OHT Z-7').",
+   {
+    "font": "italic"
+   }
+  ],
+  [
+   "I39",
+   "Assistant Engineer",
+   {
+    "font": "bold"
+   }
+  ]
+ ]
+}

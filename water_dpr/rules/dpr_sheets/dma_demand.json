@@ -1,0 +1,827 @@
+{
+ "_readme": "Sheet DMA Demand (the example technical.xlsx 'Tech3': each OZ a block, a row for each DMA - for each ward in it, where the wards are on the map) of the water DPR (spec.py). Context: PR, T1, years (the header's three years), nums ([[column, number]] A..Y), zones ([{name, x2 (its row of T1), dmas: [{name, parts: [{no, share, ult, own, init, mid}]}], rest (the row of the OZ's junctions in no DMA: its name, or none), less}]). Gives row: dm_<zone>_<dma>_first / _last, rest_<zone>, tot_<zone> (zone and DMA numbered from 1).",
+ "name": "DMA Demand",
+ "sheet": [
+  "DMA WISE DEMAND",
+  25
+ ],
+ "groups": [
+  5,
+  [
+   [
+    "DMA No.",
+    1
+   ],
+   [
+    "Ward No.",
+    1
+   ],
+   [
+    "Contribution (in % age)",
+    1
+   ],
+   [
+    "Population",
+    3
+   ],
+   [
+    "=\"Floating Population @\"&TEXT({PR[floating]},\"0%\")",
+    3
+   ],
+   [
+    "Total Population",
+    3
+   ],
+   [
+    "=\"Demand (in KLD) (@\"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD including \"&TEXT({PR[losses]},\"0%\")&\" for losses)\"",
+    3
+   ],
+   [
+    "=\"Floating Demand (in KLD) (@\"&{PR[floating_lpcd]}&\" LPCD)\"",
+    3
+   ],
+   [
+    "Fire Demand (KLD)",
+    1
+   ],
+   [
+    "Total Demand (in KLD)",
+    3
+   ],
+   [
+    "Household",
+    3
+   ]
+  ]
+ ],
+ "widths": {
+  "A": 18,
+  "B": 9,
+  "C": 13,
+  "D": 10,
+  "E": 10,
+  "F": 10,
+  "G": 10,
+  "H": 10,
+  "I": 10,
+  "J": 10,
+  "K": 10,
+  "L": 10,
+  "M": 10,
+  "N": 10,
+  "O": 10,
+  "P": 10,
+  "Q": 10,
+  "R": 10,
+  "S": 10,
+  "T": 10,
+  "U": 10,
+  "V": 10,
+  "W": 10,
+  "X": 10,
+  "Y": 10
+ },
+ "flow": {
+  "row": 8,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "merge": [
+       "A",
+       "Y"
+      ],
+      "cells": [
+       [
+        "A",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "{c[0]}",
+        "{c[1]}",
+        {
+         "border": "box",
+         "cols": "nums",
+         "align": "hcenter"
+        }
+       ]
+      ]
+     },
+     {
+      "mark": "y0"
+     },
+     {
+      "each": "z[dmas]",
+      "as": "d",
+      "items": [
+       {
+        "each": "d[parts]",
+        "key": "dm_{z_n}_{d_n}",
+        "cells": [
+         [
+          "A",
+          "{d[name]}",
+          {
+           "border": "box"
+          }
+         ],
+         [
+          "B",
+          "{item[no]}",
+          {
+           "border": "box",
+           "align": "hcenter"
+          }
+         ],
+         [
+          "C",
+          "{item[share]}",
+          {
+           "border": "box",
+           "align": "hcenter",
+           "fmt": "0.0%"
+          }
+         ],
+         [
+          "F",
+          "{item[ult]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "D",
+          "{item[init]}",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "when": "item[own]"
+          }
+         ],
+         [
+          "E",
+          "{item[mid]}",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "when": "item[own]"
+          }
+         ],
+         [
+          "D",
+          "=ROUND(F{r}*{PR[pop_base]}/{PR[pop_design]},0)",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "when": "!item[own]"
+          }
+         ],
+         [
+          "E",
+          "=ROUND(F{r}*{PR[pop_mid]}/{PR[pop_design]},0)",
+          {
+           "border": "box",
+           "fmt": "#,##0",
+           "when": "!item[own]"
+          }
+         ],
+         [
+          "G",
+          "=D{r}*{PR[floating]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "J",
+          "=D{r}+G{r}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "M",
+          "=D{r}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "P",
+          "=G{r}*{PR[floating_lpcd]}/1000",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "T",
+          "=M{r}+P{r}+$S{r}",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "W",
+          "=ROUNDUP(D{r}/{PR[ppc]},0)",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "H",
+          "=E{r}*{PR[floating]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "K",
+          "=E{r}+H{r}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "N",
+          "=E{r}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "Q",
+          "=H{r}*{PR[floating_lpcd]}/1000",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "U",
+          "=N{r}+Q{r}+$S{r}",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "X",
+          "=ROUNDUP(E{r}/{PR[ppc]},0)",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "I",
+          "=F{r}*{PR[floating]}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "L",
+          "=F{r}+I{r}",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "O",
+          "=F{r}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "R",
+          "=I{r}*{PR[floating_lpcd]}/1000",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "V",
+          "=O{r}+R{r}+$S{r}",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ],
+         [
+          "Y",
+          "=ROUNDUP(F{r}/{PR[ppc]},0)",
+          {
+           "border": "box",
+           "fmt": "#,##0"
+          }
+         ],
+         [
+          "S",
+          "=IFERROR(T1!${T1[fire_col]}${z[x2]}*F{r}/T1!$F${z[x2]},0)",
+          {
+           "border": "box",
+           "fmt": "#,##0.00"
+          }
+         ]
+        ]
+       }
+      ]
+     },
+     {
+      "when": "z[rest]",
+      "key": "rest_{z_n}",
+      "cells": [
+       [
+        "A",
+        "{z[rest]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "-",
+        {
+         "border": "box",
+         "align": "hcenter"
+        }
+       ],
+       [
+        "C",
+        "-",
+        {
+         "border": "box",
+         "align": "hcenter"
+        }
+       ],
+       [
+        "D",
+        "=T1!D{z[x2]}-SUM(D{row[y0]}:D{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "z[less]"
+        }
+       ],
+       [
+        "D",
+        "=T1!D{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "!z[less]"
+        }
+       ],
+       [
+        "E",
+        "=T1!E{z[x2]}-SUM(E{row[y0]}:E{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "z[less]"
+        }
+       ],
+       [
+        "E",
+        "=T1!E{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "!z[less]"
+        }
+       ],
+       [
+        "F",
+        "=T1!F{z[x2]}-SUM(F{row[y0]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "z[less]"
+        }
+       ],
+       [
+        "F",
+        "=T1!F{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "!z[less]"
+        }
+       ],
+       [
+        "G",
+        "=D{r}*{PR[floating]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "J",
+        "=D{r}+G{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "M",
+        "=D{r}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "P",
+        "=G{r}*{PR[floating_lpcd]}/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "T",
+        "=M{r}+P{r}+$S{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "W",
+        "=ROUNDUP(D{r}/{PR[ppc]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "H",
+        "=E{r}*{PR[floating]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "K",
+        "=E{r}+H{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "N",
+        "=E{r}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "Q",
+        "=H{r}*{PR[floating_lpcd]}/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "U",
+        "=N{r}+Q{r}+$S{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "X",
+        "=ROUNDUP(E{r}/{PR[ppc]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "I",
+        "=F{r}*{PR[floating]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "L",
+        "=F{r}+I{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "O",
+        "=F{r}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "R",
+        "=I{r}*{PR[floating_lpcd]}/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "V",
+        "=O{r}+R{r}+$S{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "Y",
+        "=ROUNDUP(F{r}/{PR[ppc]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "S",
+        "=IFERROR(T1!${T1[fire_col]}${z[x2]}*F{r}/T1!$F${z[x2]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "key": "tot_{z_n}",
+      "merge": [
+       "A",
+       "C"
+      ],
+      "advance": 2,
+      "cells": [
+       [
+        "A",
+        "Total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=SUM(D{row[y0]}:D{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=SUM(E{row[y0]}:E{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "=SUM(F{row[y0]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "G",
+        "=SUM(G{row[y0]}:G{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "H",
+        "=SUM(H{row[y0]}:H{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "I",
+        "=SUM(I{row[y0]}:I{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "J",
+        "=SUM(J{row[y0]}:J{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "K",
+        "=SUM(K{row[y0]}:K{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "L",
+        "=SUM(L{row[y0]}:L{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "M",
+        "=SUM(M{row[y0]}:M{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "N",
+        "=SUM(N{row[y0]}:N{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "O",
+        "=SUM(O{row[y0]}:O{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "P",
+        "=SUM(P{row[y0]}:P{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "Q",
+        "=SUM(Q{row[y0]}:Q{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "R",
+        "=SUM(R{row[y0]}:R{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "S",
+        "=SUM(S{row[y0]}:S{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "T",
+        "=SUM(T{row[y0]}:T{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "U",
+        "=SUM(U{row[y0]}:U{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "V",
+        "=SUM(V{row[y0]}:V{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "W",
+        "=SUM(W{row[y0]}:W{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "X",
+        "=SUM(X{row[y0]}:X{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "Y",
+        "=SUM(Y{row[y0]}:Y{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "note": "example technical.xlsx (Elmwood) 'Tech3': the DMAs of the zoning (where the wards are on the map, a row for each ward in the DMA, its contribution = the share of the ward's design-year population); the demand as sheet T1 - the domestic with the distribution losses, floating without, fire of the OZ shared by the design-year population (the same in every year); households = population / persons per connection (sheet Project). Bulk consumers are not DMA-wise: in sheet T1.",
+    "last": "{last}",
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "U",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ },
+ "freeze": "D8"
+}

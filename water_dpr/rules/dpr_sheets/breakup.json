@@ -1,0 +1,173 @@
+{
+ "_readme": "Sheet Breakup (every row of ABS Com under its head) of the water DPR (spec.py). Context: heads (the five heads), rows ([{r: ABS Com row, v: [5 cells, the head's '=C<row>' or none]}]). Gives row: tot.",
+ "name": "Breakup",
+ "sheet": [
+  "BREAKUP OF COST",
+  8
+ ],
+ "widths": {
+  "A": 7,
+  "B": 60,
+  "C": 14,
+  "D": 14,
+  "E": 14,
+  "F": 14,
+  "G": 14,
+  "H": 14
+ },
+ "header": [
+  5,
+  "{head}"
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "rows",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "='ABS Com'!B{item[r]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "='ABS Com'!D{item[r]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "D",
+      "{item[v][0]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "E",
+      "{item[v][1]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "F",
+      "{item[v][2]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "G",
+      "{item[v][3]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "H",
+      "{item[v][4]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Total (works)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=SUM(C6:C{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D6:D{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E6:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F6:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G6:G{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H6:H{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "F",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

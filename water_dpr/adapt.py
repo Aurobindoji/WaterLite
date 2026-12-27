@@ -1,0 +1,215 @@
+"""A WaterLite project (src/engine/water/dpr_full.js) -> the info that the sheets are written from."""
+import copy
+import math
+import re
+
+from . import catalog, helpers, population, rates, rising
+from .sheets.base import settings, size_key
+from .sheets.rising_main import laid_rate
+
+METHOD = {"graphical": "graph"}
+STAGES = ("init", "mid", "ult")
+
+
+def _criteria(c, factors):
+    crit = copy.deepcopy(helpers.load_criteria())
+
+    def put(key, value, ref=None):
+        crit[key]["value"] = value
+        if ref:
+            crit[key]["ref"] = ref
+    loss = min(50.0, max(0.0, c["lossPct"])) / 100.0
+    # WaterLite's losses are a share of the water put in; the sheets add theirs to the water used
+    put("distribution_losses", round(loss / (1 - loss), 6),
+        f"losses {c['lossPct']:g} % of the water put into the system = {loss / (1 - loss) * 100:.2f} % on the water used")
+    put("lpcd", c["lpcd"], "the project's rate of supply (CPHEEO Table 2.7 S.No.4: 135 LPCD, 150 for cities of 10 lakh or more)")
+    put("floating_share", c["floatingPct"] / 100.0)
+    put("peak_factor", c["peak"])
+    put("persons_per_connection", c["perConnection"])
+    put("residual_head_m", c["minPressure"])
+    put("residual_head_max_m", c["maxPressure"])
+    put("oht_capacity_round_kl", c["roundKl"])
+    put("oht_inflow_hours", c["fill"], "the hours in which the tanks are filled, as in the zoning")
+    if c.get("standby"):
+        put("standby_tubewells", c["standby"])
+    if factors:
+        put("ward_growth", factors)
+    return crit
+
+
+def _projection(p):
+    """The census projection of sheet T1 Population, or None (no census, or the design population typed directly)."""
+    if p["direct"] or len(p["census"]) < 2:
+        return None
+    covered = sum(w["pop"] * w["cov"] for w in p["wards"])
+    method = METHOD.get(p["method"], p["method"])
+    try:
+        if covered > 0:
+            f = population.project(p["baseYear"], covered, p["census"], method, from_year=p["wardYear"])
+        else:
+            f = population.project(p["baseYear"], p["design"][0], p["census"], method)
+    except ValueError:
+        return None
+    if p["factors"]:
+        f["wards"] = dict({"rows": [{"char": w["char"]} for w in p["wards"]]}, **dict(zip(STAGES, p["wardTotals"])))
+        fo = p["farOpen"]
+        if fo:
+            f["far_open"] = {"factors": fo["factors"], "city": fo["city"], "total": sum(fo["city"].values()),
+                             "ratio": dict(zip(STAGES, fo["ratio"]))}
+    return f
+
+
+def _mains(project, crit, S):
+    """The rising mains as designed in WaterLite, each beside the sizes it competes with."""
+    ms = project["mains"]
+    if not ms:
+        return None
+    rate = laid_rate(S)
+    di = [s for s in helpers.load_pipes() if s["name"].startswith("DI") and not s["name"].endswith("K9")]
+    by = {s["name"]: s for s in di}
+    loss = 1 + crit["rising_main_economics"]["value"]["minor"]
+    tws, oz = [], {}
+    for m in ms:
+        s = by[m["size"]]
+        q = m["lps"] / 1000.0
+        hf = rising.hf(m["length"], q, s["id_mm"] / 1000.0, s["C"]) * loss
+        static = max(1.0, m["head"] - hf)
+        cls = "K9" if m["k9"] else "K7"
+        alts = [dict(a, best=False) for a in rising.economic(m["length"], q, static, di, rate, crit) if a["size"] != m["size"]]
+        alts.append(dict(rising.economic(m["length"], q, static, [s], rate, crit)[0], best=True, cls=cls))
+        alts.sort(key=lambda a: size_key(a["size"])[1])
+        K = crit["di_k9"]["value"]
+        dn = str(s["nominal"])
+        if cls == "K9":
+            wall = K["wall_mm"].get(dn)
+            mop = K["mop_mpa"].get(dn, 2.0) * rising.MPA
+        else:
+            wall, mop = None, crit["surge"]["value"]["mop_m"]["DI"]
+        tws.append({"name": m["name"], "node": "", "oz": m["oz"], "lpm": m["lps"] * 60, "placed": m["own"], "standby": m["standby"],
+                    "length_m": m["length"], "q_lps": m["lps"], "static_m": round(static, 2), "gl": m["ground"], "size": m["size"],
+                    "cls": cls, "v": m["v"], "hf_m": round(hf, 2), "head_m": m["head"], "kw": m["kw"],
+                    "celerity": round(rising.celerity(s, crit, wall), 1), "surge_m": m["surge"], "max_m": m["max"],
+                    "rating_m": round(mop, 1), "surge_ok": m["max"] <= mop, "alts": alts})
+        g = oz.setdefault(m["oz"], {"friction_m": 0.0, "length_m": 0.0, "n": 0, "by_size": {}})
+        g["friction_m"] = max(g["friction_m"], round(hf, 2))
+        g["length_m"] += m["length"]
+        g["n"] += 1
+        g["by_size"][m["size"]] = g["by_size"].get(m["size"], 0.0) + m["length"]
+    return {"tws": tws, "oz": oz, "gl": {z["name"]: z["ground"] for z in project["zones"]}}
+
+
+def _plain(x):
+    """Texts of drawings and users as Excel may take them: never a formula, no control characters."""
+    if isinstance(x, str):
+        return re.sub(r"[\x00-\x1f]", " ", x).strip().lstrip("=").strip()[:300]
+    if isinstance(x, list):
+        return [_plain(v) for v in x]
+    return {_plain(k): _plain(v) for k, v in x.items()} if isinstance(x, dict) else x
+
+
+def info(project):
+    """-> (info of the sheets, notes [{hi, en}] of what the user should know)."""
+    project = _plain(project)
+    p, notes = project["people"], []
+    crit = _criteria(project["criteria"], p["factors"])
+    order = lambda s: (size_key(s)[0] != "HDPE", size_key(s)[1], s)                    # noqa: E731
+    sizes = sorted({x["size"] for x in project["pipes"]}, key=order)
+    catalog.use(sizes)
+    rates.use(project.get("rates"))
+    S = settings()
+    vop = S["valve_of_pipe"]
+    base, mid, ult = p["design"]
+    share = {"init": base / ult if ult else 1.0, "mid": mid / ult if ult else 1.0, "ult": 1.0}
+    stage = lambda n: {t: round(n * share[t]) for t in STAGES}                          # noqa: E731
+
+    zones, length, valves = [], {}, {}
+    for z in project["zones"]:
+        have, needed = z["existingKl"], z["neededKl"]
+        zones.append({"name": z["name"], "population": z["people"], "connections": z["connections"],
+                      "demand_kld": z["demandKld"], "bulk_kld": 0.0, "capacity_kl": have or None, "required_kl": needed,
+                      "cwr_kl": z["cwrKl"] or None, "tubewells": z["oldWells"], "rebore": 0, "dmas": len(z["dmas"]) or 1,
+                      "existing": bool(have), "new_oht": have < needed - 1e-6, "proposed": not have, "staging_m": z["staging"],
+                      "vfd_head_m": None, "vfd_kw": None, "flow_lps": round(z["outflow"], 2), "outlet": z["outlet"],
+                      "elev_min": z["minGl"], "elev_max": z["maxGl"]})
+        length[z["name"]], valves[z["name"]] = {}, {}
+
+    def valve(oz, size):
+        d = vop.get(size)
+        if d:
+            valves[oz][d] = valves[oz].get(d, 0) + 1
+    for x in project["pipes"]:
+        length[x["oz"]][x["size"]] = length[x["oz"]].get(x["size"], 0.0) + x["length"]
+        if x["closed"]:
+            valve(x["oz"], x["size"])
+    for z in project["zones"]:
+        for d in z["dmas"]:
+            valve(z["name"], d["inlet"])
+        valve(z["name"], z["outlet"])
+
+    total = sum(z["population"] for z in zones)
+    ids = {s["name"]: s["id_mm"] for s in helpers.load_pipes()}
+    tech = {"oz": {z["name"]: stage(z["people"]) for z in project["zones"]},
+            "dma": {d["name"]: stage(d["people"]) for z in project["zones"] for d in z["dmas"]},
+            "dmas": [{"name": d["name"], "zone": z["name"], "population": d["people"], "connections": d["connections"],
+                      "line_mm": vop.get(d["inlet"] or z["outlet"]), "wards": []} for z in project["zones"] for d in z["dmas"]],
+            "wards": [], "press": {z["name"]: z["press"] for z in project["zones"] if z["press"]}, "stages_given": True,
+            "own_stages": False,
+            "pipes": [{"label": x["label"], "length": round(x["length"], 2), "size": x["size"], "id_mm": ids[x["size"]],
+                       "flow": round(x["flow"], 3), "v": round(x["v"], 3), "hl_km": round(x["hl"], 2), "oz": x["oz"],
+                       "dma": x["dma"], "closed": x["closed"]} for x in project["pipes"]]}
+    f = _projection(p)
+    out = {"title": project["name"], "zones": zones, "length": length, "valves": valves, "sizes": sizes, "crit": crit,
+           "stages": {"base_year": p["baseYear"], "pop_initial": round(total * share["init"]), "pop_mid": round(total * share["mid"])},
+           "pop": total, "bulk": [], "rising": _mains(project, crit, S), "projection": f, "tech": tech,
+           "prvs": [{"name": v["name"], "size": v["size"], "pipe": v["pipe"], "setting_m": v["setting"]} for v in project["prvs"]]}
+    if p["wards"] and not p["direct"]:
+        out["ward_table"] = {"year": p["wardYear"], "sat": p["saturation"], "dens": dict(helpers.WARD_DENS),
+                             "rows": [dict({k: w[k] for k in ("no", "name", "pop", "cov", "hh", "area", "census", "char")},
+                                           on_map=w["onMap"]) for w in p["wards"]]}
+        if p["town"]:
+            out["town"] = p["town"]
+
+    def note(hi, en):
+        notes.append({"hi": hi, "en": en})
+    if project["scaleUnknown"]:
+        note("यह अंतिम लागत नहीं है: नक्शे का स्केल नहीं दिया गया, इसलिए लंबाइयाँ सही नहीं हैं।",
+             "NOT A FINAL COST: the drawing's scale is not given, so the lengths are not true.")
+    if project["state"] == "missing":
+        note("यह अंतिम लागत नहीं है: पानी का डिज़ाइन नहीं चला है।", "NOT A FINAL COST: the water design has not been run.")
+    elif project["state"] == "outdated":
+        note("यह अंतिम लागत नहीं है: डिज़ाइन के बाद नेटवर्क या कोई सीमा बदली है।",
+             "NOT A FINAL COST: the network or a limit was changed after the design.")
+    wells = {z["name"]: 0 for z in project["zones"]}
+    for m in project["mains"]:
+        wells[m["oz"]] += 1
+    bare = [z["name"] for z in project["zones"] if z["wells"] > wells[z["name"]]]
+    if bare:
+        note(f"इन ज़ोन के सारे ट्यूबवेल नक्शे पर नहीं लगे, इसलिए उनकी राइज़िंग मेन लागत में नहीं है: {', '.join(bare)}",
+             f"Not all tube wells of these zones are on the map, so their rising mains are not in the cost: {', '.join(bare)}")
+    # The schedule of works counts the tube wells for 15 years on, the map those of the design year
+    c, K = project["criteria"], crit["tubewell_pumping_hours"]["value"] * 60 / 1000.0
+    pump = crit["pumping_main_factor"]["value"] if "pumping_main_factor" in crit else 1.11
+    count = 0
+    for z in project["zones"]:
+        dry = z["people"] * share["mid"] * (c["lpcd"] + c["floatingPct"] / 100.0 * crit["floating_lpcd"]["value"]) / 1000.0
+        left = dry * pump - z["oldWells"] * crit["existing_tubewell_lpm"]["value"] * K
+        n = max(0, math.ceil(left / (crit["tubewell_discharge_lpm"]["value"] * K) - 1e-9))
+        table = crit["standby_tubewells"]["value"]
+        count += n + z["oldWells"] + (next((sb for up, sb in table if n <= up), table[-1][1]) if n else 0)
+    if len(project["mains"]) > count:
+        note(f"नक्शे पर {len(project['mains'])} ट्यूबवेल हैं (अंतिम वर्ष की मांग), DPR 15 साल की मांग के {count} गिनती है। राइज़िंग मेन की लागत नक्शे के सभी {len(project['mains'])} की है।",
+             f"The map has {len(project['mains'])} tube wells (demand of the design year), the DPR counts {count} for 15 years on. The rising mains of all {len(project['mains'])} are in the cost.")
+    if project["strayM"]:
+        note(f"{project['strayM']} m पाइप किसी ज़ोन में नहीं था; उसे सबसे बड़े ज़ोन में जोड़ा गया है।",
+             f"{project['strayM']} m of pipe lay in no zone; it is counted in the largest zone.")
+    big = [s for s in sizes if catalog.is_big(s)]
+    if big:
+        note(f"{', '.join(big)} की दर अनुमानित है (500–600 mm के रुझान से); स्वीकृत दर डालें।",
+             f"The rate of {', '.join(big)} is an estimate from the 500-600 mm trend; enter the sanctioned one.")
+    if project["pumps"]:
+        note(f"नक्शे के {project['pumps']} पंप DPR में नहीं जुड़े; उन्हें E&M की sheet में जोड़ें।",
+             f"The {project['pumps']} pump(s) on the map are not in the DPR; add them in the E&M sheet.")
+    if project["unused"]:
+        note("OHT, CWR, ट्यूबवेल, खुदाई, कनेक्शन या सड़क की आपकी बदली दरें इस DPR में नहीं लगतीं; इसमें हर काम का अपना estimate है। दर Excel में बदलें।",
+             "Your own OHT, CWR, tube well, digging, connection or road rates are not used here: every work has its own estimate. Change them in Excel.")
+    return out, notes

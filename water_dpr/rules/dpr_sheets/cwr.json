@@ -1,0 +1,214 @@
+{
+ "_readme": "Sheet CWR (the new CWRs at the U.P. Jal Nigam standard cost of UGR + soil testing) of the water DPR (spec.py). Context: C (the CWR settings), zones ([{name, s, cwr: its T3 row, rate_f}]). Gives row: grand.",
+ "name": "CWR",
+ "sheet": [
+  "ESTIMATE OF C.W.R. (U.P. JAL NIGAM STANDARD COST OF UGR)",
+  6
+ ],
+ "widths": {
+  "A": 6,
+  "B": 56,
+  "C": 8,
+  "D": 8,
+  "E": 14,
+  "F": 16,
+  "H": 18
+ },
+ "header": [
+  5,
+  [
+   "S.N.",
+   "Description",
+   "Qty.",
+   "Unit",
+   "Rate",
+   "Amount (Rs)"
+  ]
+ ],
+ "cells": [
+  [
+   "H6",
+   "Soil testing (Rs)"
+  ],
+  [
+   "I6",
+   "{C[soil_testing]}",
+   {
+    "fill": "yellow"
+   }
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "zones",
+    "as": "t",
+    "items": [
+     {
+      "cells": [
+       [
+        "B",
+        "Operation zone {t[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "={t[s]}!F{t[cwr]}&\" KL CWR\"",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=IF({t[s]}!F{t[cwr]}>0,1,0)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "No",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "E",
+        "{t[rate_f]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "F",
+        "=C{r}*E{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "Provision for soil testing",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{p}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "LS",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "E",
+        "=$I$6",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "F",
+        "=C{r}*E{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "key": "grand",
+    "cells": [
+     [
+      "B",
+      "Grand total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F6:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "lakh",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Rs. in lakh",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=ROUND(F{row[grand]}/100000,2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Rate: U.P. Jal Nigam standard cost of UGR per litre, FY 2022-23, escalated (sheet OHT UGR rates); soil testing as the Elmwood 'CWR'.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "E",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

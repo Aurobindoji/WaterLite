@@ -1,0 +1,1190 @@
+{
+ "_readme": "Sheet Project of the water DPR (spec.py): the texts and inputs every sheet takes by formula. Context: v (the values: texts typed in an earlier DPR, else the defaults; the design's years, population, criteria), note (each row's note), title_note, roads (the road shares). Gives refs: every key's cell (road:<type> for the roads).",
+ "name": "Project",
+ "widths": {
+  "A": 6,
+  "B": 56,
+  "C": 30,
+  "D": 90
+ },
+ "cells": [
+  [
+   "A1",
+   "PROJECT - the texts and inputs used on every sheet of this DPR",
+   {
+    "font": "big"
+   }
+  ],
+  [
+   "A2",
+   "Fill / change here (yellow): every sheet takes these by formula. Texts typed here are kept when the DPR is made again from the app.",
+   {
+    "font": "italic"
+   }
+  ]
+ ],
+ "flow": {
+  "row": 4,
+  "ref_sheet": "Project",
+  "items": [
+   {
+    "key": "title",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Name of the scheme"
+     ],
+     [
+      "C",
+      "{v[title]}",
+      {
+       "border": "box",
+       "fill": "yellow",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "{title_note}"
+     ]
+    ]
+   },
+   {
+    "key": "ulb",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Name of the ULB / town"
+     ],
+     [
+      "C",
+      "{v[ulb]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "district",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "District"
+     ],
+     [
+      "C",
+      "{v[district]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "agency",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Department / implementing agency"
+     ],
+     [
+      "C",
+      "{v[agency]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "under",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Programme (UNDER ...)"
+     ],
+     [
+      "C",
+      "{v[under]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "office",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Office (division)"
+     ],
+     [
+      "C",
+      "{v[office]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "circle",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Circle"
+     ],
+     [
+      "C",
+      "{v[circle]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "zone",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Zone (Chief Engineer's office)"
+     ],
+     [
+      "C",
+      "{v[zone]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "ae",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Assistant Engineer (Civil) - name"
+     ],
+     [
+      "C",
+      "{v[ae]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "ee",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Executive Engineer (Civil) - name"
+     ],
+     [
+      "C",
+      "{v[ee]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "se",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Superintending Engineer (Civil) - name"
+     ],
+     [
+      "C",
+      "{v[se]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "ce",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Chief Engineer - name"
+     ],
+     [
+      "C",
+      "{v[ce]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "ae_em",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Assistant Engineer (E&M) - name"
+     ],
+     [
+      "C",
+      "{v[ae_em]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "ee_em",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Executive Engineer (E&M) - name"
+     ],
+     [
+      "C",
+      "{v[ee_em]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "se_em",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Superintending Engineer (E&M) - name"
+     ],
+     [
+      "C",
+      "{v[se_em]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "computer",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Computer / checked by - name"
+     ],
+     [
+      "C",
+      "{v[computer]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "computer_em",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Computer (E&M) - name"
+     ],
+     [
+      "C",
+      "{v[computer_em]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "office_em",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Office (E&M division)"
+     ],
+     [
+      "C",
+      "{v[office_em]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "circle_em",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Circle (E&M)"
+     ],
+     [
+      "C",
+      "{v[circle_em]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "place",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Town of the divisions and the circle"
+     ],
+     [
+      "C",
+      "{v[place]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "place_em_circle",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Town of the E&M circle"
+     ],
+     [
+      "C",
+      "{v[place_em_circle]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "place_zone",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Town of the Chief Engineer's office"
+     ],
+     [
+      "C",
+      "{v[place_zone]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Years and population (from the app's design)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "base_year",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Base year"
+     ],
+     [
+      "C",
+      "{v[base_year]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[base_year]}"
+     ]
+    ]
+   },
+   {
+    "key": "mid_year",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Middle year (+15)"
+     ],
+     [
+      "C",
+      "=C{row[base_year]}+15",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{note[mid_year]}"
+     ]
+    ]
+   },
+   {
+    "key": "design_year",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Design year (+30)"
+     ],
+     [
+      "C",
+      "=C{row[base_year]}+30",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{note[design_year]}"
+     ]
+    ]
+   },
+   {
+    "key": "pop_design",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Population in the design year (+30) - the design's"
+     ],
+     [
+      "C",
+      "{v[pop_design]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "{note[pop_design]}"
+     ]
+    ]
+   },
+   {
+    "key": "pop_base",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Population in the base year"
+     ],
+     [
+      "C",
+      "{v[pop_base]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[pop_base]}"
+     ]
+    ]
+   },
+   {
+    "key": "pop_mid",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Population in the middle year (+15)"
+     ],
+     [
+      "C",
+      "{v[pop_mid]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[pop_mid]}"
+     ]
+    ]
+   },
+   {
+    "key": "lpcd",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Water supply (lpcd)"
+     ],
+     [
+      "C",
+      "{v[lpcd]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[lpcd]}"
+     ]
+    ]
+   },
+   {
+    "key": "losses",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Distribution losses (share)"
+     ],
+     [
+      "C",
+      "{v[losses]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[losses]}"
+     ]
+    ]
+   },
+   {
+    "key": "floating",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Floating population (share of the population)"
+     ],
+     [
+      "C",
+      "{v[floating]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[floating]}"
+     ]
+    ]
+   },
+   {
+    "key": "floating_lpcd",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Floating population: water supply (lpcd)"
+     ],
+     [
+      "C",
+      "{v[floating_lpcd]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[floating_lpcd]}"
+     ]
+    ]
+   },
+   {
+    "key": "peak",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Peak factor"
+     ],
+     [
+      "C",
+      "{v[peak]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[peak]}"
+     ]
+    ]
+   },
+   {
+    "key": "ppc",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Persons per connection (household)"
+     ],
+     [
+      "C",
+      "{v[ppc]}",
+      {
+       "border": "box",
+       "fmt": "0.00",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[ppc]}"
+     ]
+    ]
+   },
+   {
+    "key": "min_share",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "OHT: minimum storage (share of the ultimate daily demand)"
+     ],
+     [
+      "C",
+      "{v[min_share]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[min_share]}"
+     ]
+    ]
+   },
+   {
+    "key": "fire_share",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "OHT: fire storage (share of the OZ's fire demand)"
+     ],
+     [
+      "C",
+      "{v[fire_share]}",
+      {
+       "border": "box",
+       "fmt": "0.0%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[fire_share]}"
+     ]
+    ]
+   },
+   {
+    "key": "round_kl",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "OHT / CWR capacity rounded up to (KL)"
+     ],
+     [
+      "C",
+      "{v[round_kl]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[round_kl]}"
+     ]
+    ]
+   },
+   {
+    "key": "cwr_tw",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "CWR when more tube wells than this fill one OHT"
+     ],
+     [
+      "C",
+      "{v[cwr_tw]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[cwr_tw]}"
+     ]
+    ]
+   },
+   {
+    "key": "cwr_share",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "CWR capacity (share of the OHT)"
+     ],
+     [
+      "C",
+      "{v[cwr_share]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "{note[cwr_share]}"
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "D",
+      "The design ran on the population of the app (page): a change in the yellow cells changes the statements and the estimate here, not the pipe sizes - make the design again from the app for that.",
+      {
+       "font": "red"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Road surface along the pipes (share of the pipe length) - sheet RC",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "mark": "road_first"
+   },
+   {
+    "key": "road:B.O.E. surface",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "B.O.E. surface"
+     ],
+     [
+      "C",
+      "{roads[B.O.E. surface]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "road:Bituminous surface",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Bituminous surface"
+     ],
+     [
+      "C",
+      "{roads[Bituminous surface]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "road:C.C. Road",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "C.C. Road"
+     ],
+     [
+      "C",
+      "{roads[C.C. Road]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "road:Interlocking Road",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Interlocking Road"
+     ],
+     [
+      "C",
+      "{roads[Interlocking Road]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "road:Kaccha Road",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Kaccha Road"
+     ],
+     [
+      "C",
+      "{roads[Kaccha Road]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Total (should be 100 %)"
+     ],
+     [
+      "C",
+      "=SUM(C{row[road_first]}:C{p})",
+      {
+       "border": "box",
+       "fmt": "0%"
+      }
+     ],
+     [
+      "D",
+      "Elmwood 'RC' F5:N5 - change to the project's roads"
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "House connections (sheet NEW HC)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "hc",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "New house connections proposed (nos)"
+     ],
+     [
+      "C",
+      "=ROUND({at[pop_base]}/{at[ppc]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "default: base-year population / persons per connection (all households) - put the households still without a connection"
+     ]
+    ]
+   },
+   {
+    "key": "hc_shift",
+    "ref": "C",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Existing house connections shifted to the new pipes (nos)"
+     ],
+     [
+      "C",
+      "{v[hc_shift]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "sheet Shif. HC (Riverside water DPR p295: the existing connections of the area) - fill in"
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Coverage of the city (sheet Coverage)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "hh_census",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Households of the city as per the last census"
+     ],
+     [
+      "C",
+      "{v[hh_census]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "hh_base",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Households of the city in the base year"
+     ],
+     [
+      "C",
+      "{v[hh_base]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "hh_before",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Households with water connections before AMRUT 1.0"
+     ],
+     [
+      "C",
+      "{v[hh_before]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "hh_amrut1",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Households with water connections sanctioned under AMRUT 1.0"
+     ],
+     [
+      "C",
+      "{v[hh_amrut1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "hh_amrut2",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Households with water connections already sanctioned under AMRUT 2.0"
+     ],
+     [
+      "C",
+      "{v[hh_amrut2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "city_base",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Population of the city (ULB) in the base year - Salient features"
+     ],
+     [
+      "C",
+      "{v[city_base]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "city_mid",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Population of the city (ULB) in the middle year (+15)"
+     ],
+     [
+      "C",
+      "{v[city_mid]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "city_design",
+    "ref": "C",
+    "cells": [
+     [
+      "B",
+      "Population of the city (ULB) in the design year (+30)"
+     ],
+     [
+      "C",
+      "{v[city_design]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

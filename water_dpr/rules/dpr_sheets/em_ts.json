@@ -1,0 +1,233 @@
+{
+ "_readme": "Sheet EM TS (the E&M technical statement, one row per OZ) of the water DPR (spec.py). cols: its columns from B on ([key, header, width, format, yellow]) - the code reads them. Context: heads, widths (from cols), zones ([{cells: [[column, value, format, yellow]]}]), R (the E&M rules), sb_text (the standby rule). Gives row: z_first / z_last.",
+ "name": "EM TS",
+ "sheet": [
+  "E&M TECHNICAL STATEMENT - TUBE WELLS, OHT AUTOMATION, BOOSTERS, CWR PUMPS (per operation zone)",
+  21
+ ],
+ "cols": [
+  [
+   "oz",
+   "Operation zone",
+   22,
+   "#,##0",
+   false
+  ],
+  [
+   "tw",
+   "New tube wells incl. standby (sheet TW, O)",
+   10,
+   "#,##0",
+   false
+  ],
+  [
+   "hp",
+   "TW motor HP (sheet T14 of the OZ)",
+   10,
+   "#,##0",
+   false
+  ],
+  [
+   "hrs",
+   "Pumping hours (T14, +15)",
+   10,
+   "#,##0",
+   false
+  ],
+  [
+   "dia",
+   "OHT outlet (mm) - design",
+   10,
+   "#,##0",
+   true
+  ],
+  [
+   "vh",
+   "Booster (VFD) head (m) - design",
+   10,
+   "#,##0.0",
+   true
+  ],
+  [
+   "vq",
+   "Booster flow, peak (L/s)",
+   10,
+   "#,##0.0",
+   true
+  ],
+  [
+   "vkw",
+   "Booster (VFD) kW - design",
+   10,
+   "#,##0.0",
+   true
+  ],
+  [
+   "bw",
+   "Booster pumps working",
+   9,
+   "#,##0",
+   false
+  ],
+  [
+   "bs",
+   "Booster pumps standby",
+   9,
+   "#,##0",
+   false
+  ],
+  [
+   "bhp",
+   "Booster motor HP each",
+   9,
+   "#,##0",
+   false
+  ],
+  [
+   "ckl",
+   "New CWR (KL) - T3",
+   10,
+   "#,##0",
+   false
+  ],
+  [
+   "cw",
+   "CWR pumps working",
+   9,
+   "#,##0",
+   false
+  ],
+  [
+   "cs",
+   "CWR pumps standby",
+   9,
+   "#,##0",
+   false
+  ],
+  [
+   "cq",
+   "CWR pump discharge (L/s)",
+   10,
+   "#,##0.0",
+   false
+  ],
+  [
+   "ch",
+   "CWR pump head (m)",
+   10,
+   "#,##0",
+   false
+  ],
+  [
+   "chp",
+   "CWR motor HP each",
+   9,
+   "#,##0",
+   false
+  ],
+  [
+   "q",
+   "Discharge of a new TW (LPM) - sheet TW",
+   10,
+   "#,##0",
+   false
+  ],
+  [
+   "tws",
+   "Standby tube wells of them (sheet TW, N)",
+   10,
+   "#,##0",
+   false
+  ],
+  [
+   "rb",
+   "Rebored tube wells (sheet TW, P)",
+   10,
+   "#,##0",
+   false
+  ]
+ ],
+ "widths": "{widths}",
+ "header": [
+  5,
+  "{heads}"
+ ],
+ "heights": {
+  "5": 60
+ },
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "zones",
+    "key": "z",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "{c[0]}",
+      "{c[1]}",
+      {
+       "border": "box",
+       "cols": "item[cells]",
+       "fmt": "{c[2]}",
+       "when": "!c[3]"
+      }
+     ],
+     [
+      "{c[0]}",
+      "{c[1]}",
+      {
+       "border": "box",
+       "cols": "item[cells]",
+       "fmt": "{c[2]}",
+       "fill": "yellow",
+       "when": "c[3]"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Booster: the VFD pump of the design at an existing OHT whose staging cannot give 17 m (CPHEEO Table 2.7 S.No.10); {R[booster_lps_per_pump]} L/s a working pump (R3: 1 W + 1 S at 37.5 LPS, 2 W + 1 S from 42.5 LPS); HP = kW / 0.746 / pumps x (1 + the CPHEEO margin by kW, Riverside water DPR p360), to 5 HP.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "CWR pumps (where the T3 asks for a CWR - more than 3 tube wells): {R[cwr_working]} working for the +15 years pumping main demand in the pumping hours; head = the T3 CWR pumps' head (staging + depth of water in OHT + terminal + sump of the CWR + friction, Riverside water DPR; the tube wells fill the CWR); HP = Q x 60 x H / 4500 / {R[cwr_efficiency]} x (1 + the CPHEEO margin by kW), to 5 HP (R3 'R1 cwr HP calcu').",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Standby by the working ones as CPHEEO water manual Part A (2024) 5.7.5 p245-246: {sb_text} - the booster and CWR pumps, and the new tube wells of an OZ: standby tube wells, each built whole as a new one (a bore takes one submersible pump). Rebored tube wells: as the Riverside R3 (boring, pumping plant, SCADA and trial run as a new one, the LT cable to the existing pump house; no new power connection).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

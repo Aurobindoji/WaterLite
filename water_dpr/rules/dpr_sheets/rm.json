@@ -1,0 +1,389 @@
+{
+ "_readme": "Sheet RM (the estimate of the rising mains of the new tube wells: quantities by size, then the items) of the water DPR (spec.py). Context: heads, roads ([[column, the road share's cell]]), bp, tr (the trench), sizes ([{s, d, n, len, air}]), note, lines ([a title {title, no, text, h} / an item {item, no, ref, text, no_ (has_no), e, qty, rate, inp / plain / pct, unit, src}]). Gives row: tot (the quantities' total), h (the items' header), say.",
+ "name": "RM",
+ "sheet": [
+  "ESTIMATE OF THE RISING MAINS OF THE NEW TUBE WELLS",
+  12
+ ],
+ "widths": {
+  "A": 6,
+  "B": 12,
+  "C": 60,
+  "D": 9,
+  "E": 11,
+  "F": 9,
+  "G": 12,
+  "H": 16,
+  "I": 12,
+  "J": 12,
+  "K": 15,
+  "L": 44
+ },
+ "header": [
+  5,
+  "{heads}"
+ ],
+ "heights": {
+  "5": 45
+ },
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "sizes",
+    "key": "q",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[s]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[d]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[n]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{item[len]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "F",
+      "{item[air]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "G",
+      "=(E{r}+{bp}*D{r})*(C{r}/1000+{tr[width_add_m]})*(C{r}/1000+{tr[depth_add_m]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "{c[0]}",
+      "=ROUND(E{r}*{c[1]},0)*(C{r}/1000+{tr[width_add_m]})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "cols": "roads"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[q_first]}:D{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[q_first]}:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[q_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[q_first]}:G{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H{row[q_first]}:H{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ],
+     [
+      "I",
+      "=SUM(I{row[q_first]}:I{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ],
+     [
+      "J",
+      "=SUM(J{row[q_first]}:J{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[q_first]}:K{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "A",
+      "{note}",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "h",
+    "header": [
+     "Sl No",
+     "SOR Ref.",
+     "Item of work",
+     "No.",
+     "L",
+     "B",
+     "H/D",
+     "Qty",
+     "Rate",
+     "Unit",
+     "Amount",
+     "Rate from"
+    ]
+   },
+   {
+    "each": "lines",
+    "key": "ln",
+    "cells": [
+     [
+      "A",
+      "{item[no]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[text]}",
+      {
+       "border": "box",
+       "font": "bold",
+       "align": "wrap",
+       "when": "item[title]"
+      }
+     ],
+     [
+      "B",
+      "{item[ref]}",
+      {
+       "border": "box",
+       "when": "item[item]"
+      }
+     ],
+     [
+      "C",
+      "{item[text]}",
+      {
+       "border": "box",
+       "align": "wrap",
+       "when": "item[item]"
+      }
+     ],
+     [
+      "D",
+      "{item[no_]}",
+      {
+       "border": "box",
+       "when": "item[has_no]"
+      }
+     ],
+     [
+      "E",
+      "{item[e]}",
+      {
+       "border": "box",
+       "when": "item[e]"
+      }
+     ],
+     [
+      "H",
+      "{item[qty]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "item[item]"
+      }
+     ],
+     [
+      "I",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "fill": "yellow",
+       "when": "item[inp]"
+      }
+     ],
+     [
+      "I",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "when": "item[plain]"
+      }
+     ],
+     [
+      "I",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow",
+       "when": "item[pct]"
+      }
+     ],
+     [
+      "J",
+      "{item[unit]}",
+      {
+       "border": "box",
+       "when": "item[item]"
+      }
+     ],
+     [
+      "K",
+      "=H{r}*I{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "when": "item[item]"
+      }
+     ],
+     [
+      "L",
+      "{item[src]}",
+      {
+       "font": "italic",
+       "when": "item[item]"
+      }
+     ]
+    ],
+    "height": "{item[h]}"
+   },
+   {
+    "cells": [
+     [
+      "C",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[ln_first]}:K{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say",
+    "advance": 3,
+    "cells": [
+     [
+      "C",
+      "Say (in lakh)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=ROUND(K{p}/100000,2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "I",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,413 @@
+{
+ "_readme": "Sheet 5Yr O&M Com (civil and E&M, the Riverside water DPR p57) of the water DPR (spec.py). Context: pct (civil O&M settings in %), epct (E&M), E (sheet EM O&M's rows).",
+ "name": "5Yr O&M Com",
+ "sheet": [
+  "OPERATION & MAINTENANCE COST FOR 5 YEARS (CIVIL AND E&M WORKS)",
+  5
+ ],
+ "widths": {
+  "A": 6,
+  "B": 64,
+  "C": 6,
+  "D": 16,
+  "E": 8
+ },
+ "cells": [
+  [
+   "A7",
+   "A.",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "B7",
+   "Civil Works",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "B9",
+   "Total cost of O & M for 5 years",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C9",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D9",
+   "='5 Yr O&M Civil'!E16",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E9",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B10",
+   "Labour Cess @{pct[labour_cess]:g}%",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C10",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D10",
+   "='5 Yr O&M Civil'!E17",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E10",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B11",
+   "GST @{pct[gst]:g}%",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C11",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D11",
+   "='5 Yr O&M Civil'!E18",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E11",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B12",
+   "Centage@{pct[centage]:g}%",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C12",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D12",
+   "='5 Yr O&M Civil'!E19",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E12",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B13",
+   "Total cost of O & M for 5 years",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "C13",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D13",
+   "='5 Yr O&M Civil'!E20",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "E13",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "A15",
+   "B.",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "B15",
+   "E&M Works",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "B17",
+   "Total expenditure of electricity for 5 year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C17",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D17",
+   "={E[elec]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E17",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B18",
+   "Total expenditure on O&M without electricity for 5 year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C18",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D18",
+   "={E[works]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E18",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B19",
+   "Labour Cess @{epct[labour_cess]:g}%",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C19",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D19",
+   "={E[cess]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E19",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B20",
+   "GST @{epct[gst]:g}%",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C20",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D20",
+   "={E[gst]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E20",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B21",
+   "Centage@{epct[centage]:g}%",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C21",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D21",
+   "={E[cent]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "E21",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B22",
+   "Total cost of O & M for 5 years",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "C22",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D22",
+   "=SUM(D17:D21)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "E22",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B23",
+   "Total (Civil and E&M) cost of O & M for 5 years",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "C23",
+   "Rs.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D23",
+   "=D13+D22",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "E23",
+   "Lakh",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B24",
+   "The E&M lines from sheet EM O&M (Rs / 100000); its say total may differ by a few paise.",
+   {
+    "font": "italic"
+   }
+  ],
+  [
+   "D27",
+   "Assistant Engineer",
+   {
+    "font": "bold"
+   }
+  ]
+ ]
+}

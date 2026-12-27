@@ -1,0 +1,239 @@
+{
+ "_readme": "Sheet 5 Yr O&M Civil of the water DPR (spec.py). Context: O, pct (the O&M settings in %), rep_tot, rep_mach (Repair on Works' rows), staff (A.Ex. Staff's say row).",
+ "name": "5 Yr O&M Civil",
+ "sheet": [
+  "OPERATION & MAINTENANCE COST FOR 5 YEARS FOR CIVIL WORKS",
+  5
+ ],
+ "widths": {
+  "A": 8,
+  "B": 50,
+  "C": 4,
+  "D": 16,
+  "E": 16
+ },
+ "cells": [
+  [
+   "A5",
+   "Operation and maintenance for the 1st year on civil works",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "B6",
+   "Repair of works (without machinery)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D6",
+   "='Repair on Works'!E{rep_tot}-'Repair on Works'!E{rep_mach}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B7",
+   "Maintenance staff",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "D7",
+   "='A.Ex. Staff'!E{staff}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B8",
+   "Total for the 1st year",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "D8",
+   "=SUM(D6:D7)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "A10",
+   "O&M cost for 5 years with {pct[inflation]:g} % inflation per year",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "B11",
+   "First year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E11",
+   "=D8",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B12",
+   "Second year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E12",
+   "=ROUND(E11*(1+{O[inflation]}),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B13",
+   "Third year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E13",
+   "=ROUND(E12*(1+{O[inflation]}),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B14",
+   "Fourth year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E14",
+   "=ROUND(E13*(1+{O[inflation]}),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B15",
+   "Fifth year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E15",
+   "=ROUND(E14*(1+{O[inflation]}),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B16",
+   "TOTAL COST OF O & M for 5 years",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E16",
+   "=SUM(E11:E15)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "B17",
+   "Labour cess @ {pct[labour_cess]:g} %",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E17",
+   "=ROUND(E16*{O[labour_cess]},2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B18",
+   "GST @ {pct[gst]:g} %",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E18",
+   "=ROUND(E16*{O[gst]},2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B19",
+   "Centage @ {pct[centage]:g} %",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E19",
+   "=ROUND(E16*{O[centage]},2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B20",
+   "TOTAL COST OF O&M (for 5 years) with GST and centage",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "E20",
+   "=SUM(E16:E19)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "D23",
+   "Assistant Engineer",
+   {
+    "font": "bold"
+   }
+  ]
+ ]
+}

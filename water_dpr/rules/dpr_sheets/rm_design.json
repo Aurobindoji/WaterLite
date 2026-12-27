@@ -1,0 +1,526 @@
+{
+ "_readme": "Sheet RM Design (the rising mains of the new tube wells: A the parameters, B the mains of the design, C the candidate sizes with live formulas - the least total the economical size) of the water DPR (spec.py). Context: X (criteria rising_main_economics), hrs, mains ([{v: [[column, value, a float]] A..Q, ok}] - from row 18), tws ([{name, src (its row in B), na (its candidates less one), alts: [{label, id, C, rate, design}]}]). Gives row: m_first / m_last (the mains).",
+ "name": "RM Design",
+ "sheet": [
+  "RISING MAINS OF THE NEW TUBE WELLS - ECONOMICAL SIZE AND SURGE",
+  17
+ ],
+ "widths": {
+  "A": 6,
+  "B": 16,
+  "C": 14,
+  "D": 10,
+  "E": 10,
+  "F": 9,
+  "G": 10,
+  "H": 11,
+  "I": 8,
+  "J": 9,
+  "K": 9,
+  "L": 9,
+  "M": 9,
+  "N": 10,
+  "O": 9,
+  "P": 9,
+  "Q": 10
+ },
+ "cells": [
+  [
+   "A5",
+   "A. Parameters (CPHEEO 6.7 p400-402, Annexure 6.1 p1157-1159; yellow - change to the project)",
+   {
+    "font": "bold"
+   }
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "MAAR (interest - inflation)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[interest]}",
+      {
+       "border": "box",
+       "fmt": "0.0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Life of the pump sets (years) - two stages in 30 years",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[pump_life]}",
+      {
+       "border": "box",
+       "fmt": "0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Cost of pump sets (Rs / kW)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[pump_rs_per_kw]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Standby pump capacity",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[standby]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Combined efficiency of the pump set",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[efficiency]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Minor losses (share of the friction)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[minor]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Specials (share of the pipe cost)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[specials]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Energy (Rs / kWh, with duty)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{X[energy_rs_per_kwh]}",
+      {
+       "border": "box",
+       "fmt": "0.000",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "B",
+     "E"
+    ],
+    "cells": [
+     [
+      "B",
+      "Pumping hours a day",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "{hrs}",
+      {
+       "border": "box",
+       "fmt": "0",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "B. The mains of the design - each tube well its own main along the roads to its OHT; surge on a sudden pump stop h = c V / g, c = 1425 / sqrt(1 + k d / (E t)) (CPHEEO 6.16.4 p428) against the pipe's MOP (with surge; its head against the AOP) - IS 8329 Annex E (Amendment 1): DI K-7 AOP 0.8 MPa, MOP 1.25 MPa",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Tube well",
+     "OZ",
+     "Site",
+     "Length (m)",
+     "Q (L/s)",
+     "Static head (m)",
+     "Size",
+     "V (m/s)",
+     "Friction (m)",
+     "Head (m)",
+     "kW",
+     "c (m/s)",
+     "Surge (m)",
+     "Head + surge (m)",
+     "MOP (m)",
+     "Surge"
+    ],
+    "height": 45
+   },
+   {
+    "each": "mains",
+    "key": "m",
+    "cells": [
+     [
+      "{c[0]}",
+      "{c[1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "cols": "item[v]",
+       "when": "c[2]"
+      }
+     ],
+     [
+      "{c[0]}",
+      "{c[1]}",
+      {
+       "border": "box",
+       "cols": "item[v]",
+       "when": "!c[2]"
+      }
+     ],
+     [
+      "Q",
+      "class / protection",
+      {
+       "border": "box",
+       "font": "red",
+       "when": "!item[ok]"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "C. Candidate sizes of each main (live: the least total is the economical size)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Tube well",
+     "Size",
+     "ID (mm)",
+     "C",
+     "Rate laid (Rs/m)",
+     "V (m/s)",
+     "Friction (m)",
+     "Head (m)",
+     "kW",
+     "Pipe + specials (Rs lakh)",
+     "Pump sets PW (Rs lakh)",
+     "Energy PW (Rs lakh)",
+     "Total (Rs lakh)",
+     "Least",
+     "Design",
+     ""
+    ],
+    "height": 45
+   },
+   {
+    "each": "tws",
+    "as": "t",
+    "items": [
+     {
+      "mark": "a0"
+     },
+     {
+      "each": "t[alts]",
+      "cells": [
+       [
+        "A",
+        "{t_n}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{t[name]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "{item[label]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "D",
+        "{item[id]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "E",
+        "{item[C]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "F",
+        "{item[rate]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "fill": "yellow"
+        }
+       ],
+       [
+        "G",
+        "=($F${t[src]}/1000)/(PI()*(D{r}/1000)^2/4)",
+        {
+         "border": "box",
+         "fmt": "0.00"
+        }
+       ],
+       [
+        "H",
+        "=10.67*$E${t[src]}*($F${t[src]}/1000)^1.852/(E{r}^1.852*(D{r}/1000)^4.87)*(1+$F$11)",
+        {
+         "border": "box",
+         "fmt": "0.00"
+        }
+       ],
+       [
+        "I",
+        "=$G${t[src]}+H{r}",
+        {
+         "border": "box",
+         "fmt": "0.00"
+        }
+       ],
+       [
+        "J",
+        "=9.81*($F${t[src]}/1000)*I{r}/$F$10",
+        {
+         "border": "box",
+         "fmt": "0.00"
+        }
+       ],
+       [
+        "K",
+        "=$E${t[src]}*F{r}*(1+$F$12)/100000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "L",
+        "=J{r}*(1+$F$9)*$F$8*(1+(1+$F$6)^-$F$7)/100000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "M",
+        "=J{r}*$F$14*365*$F$13*(1-(1+$F$6)^-$F$7)/$F$6*(1+(1+$F$6)^-$F$7)/100000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "N",
+        "=K{r}+L{r}+M{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "O",
+        "=IF(N{r}=MIN($N${row[a0]}:$N${row[a0]+t[na]}),\"least\",\"\")",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "P",
+        "{item[design]}",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "advance": 3,
+    "cells": [
+     [
+      "A",
+      "Pipe: the UPJN supply rate + carting / laying (D5) - a DI size whose head / head + surge exceeds K-7 (IS 8329 Annex E) at its K9 rate (M.193), so each size competes in the class it needs; excavation and roads alike for every size (CPHEEO 6.7.4); pump sets PW = cost now + its replacement after 15 years at present worth; energy = kW x hours x 365 x rate, capitalised over 15 years (Eq. 1) + the second 15 years at present worth (Eq. 3); the tube well pumps its discharge in both stages.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "L",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

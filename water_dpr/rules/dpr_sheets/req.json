@@ -1,0 +1,1528 @@
+{
+ "_readme": "Sheet Req (the requirement of water & tube wells and CWR pumps of each OZ, the three years) of the water DPR (spec.py). Context: PR, T1 (its columns fire_col / bulk_col), heads (the header: S.NO, PARTICULARS, the years, Unit), zones ([{name, s, x2 (its row of T1), tw (of sheet TW), hrs (the pumping hours' row of its T3), cwr, cq / cw (cells of sheet EM TS), n / n1 (the last two numbers)}]).",
+ "name": "Req",
+ "sheet": [
+  "REQUIREMENT OF WATER & TUBE WELLS (AND CWR PUMPS) OF EACH OPERATION ZONE",
+  6
+ ],
+ "widths": {
+  "A": 7,
+  "B": 56,
+  "C": 13,
+  "D": 13,
+  "E": 13,
+  "F": 8
+ },
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "page": true
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "header": "{heads}"
+     },
+     {
+      "mark": "y"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "1",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Total population",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+1}+C{row[y]+2}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+1}+D{row[y]+2}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+1}+E{row[y]+2}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "souls",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "1 (a)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Population",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=T1!D{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=T1!E{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=T1!F{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "souls",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "1 (b)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Floating population",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=T1!G{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=T1!H{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=T1!I{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "souls",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "2",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Total daily requirement of water",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+4}+C{row[y]+5}+C{row[y]+6}+C{row[y]+7}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+4}+D{row[y]+5}+D{row[y]+6}+D{row[y]+7}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+4}+E{row[y]+5}+E{row[y]+6}+E{row[y]+7}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "2 (a)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "=\"Water demand (@ \"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD with losses)\"",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+1}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+1}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+1}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "2 (b)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "=\"Floating demand (@ \"&{PR[floating_lpcd]}&\" LPCD)\"",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+2}*{PR[floating_lpcd]}/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+2}*{PR[floating_lpcd]}/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+2}*{PR[floating_lpcd]}/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "2 (c)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Fire demand",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=T1!{T1[fire_col]}{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=T1!{T1[fire_col]}{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=T1!{T1[fire_col]}{z[x2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "2 (d)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Bulk consumers with losses",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=T1!{T1[bulk_col]}{z[x2]}*(1+{PR[losses]})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=T1!{T1[bulk_col]}{z[x2]}*(1+{PR[losses]})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=T1!{T1[bulk_col]}{z[x2]}*(1+{PR[losses]})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "3",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Assuming hours of pumping",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "={z[s]}!D{z[hrs]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "={z[s]}!E{z[hrs]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "={z[s]}!F{z[hrs]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "h",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "4",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Existing tube wells, rebored ones included (nos)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=TW!C{z[tw]}+TW!P{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=TW!C{z[tw]}+TW!P{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=TW!C{z[tw]}+TW!P{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "4 (i)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Discharge of an existing tube well",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=TW!D{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=TW!D{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=TW!D{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "LPM",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "4 (ii)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Total discharge from existing tube wells",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+9}*C{row[y]+10}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+9}*D{row[y]+10}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+9}*E{row[y]+10}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "LPM",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "4 (iii)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "  in KLD",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+11}*C{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+11}*D{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+11}*E{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "5",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Net daily requirement of water",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=MAX(0,C{row[y]+3}-C{row[y]+12})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=MAX(0,D{row[y]+3}-D{row[y]+12})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=MAX(0,E{row[y]+3}-E{row[y]+12})",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "6 (i)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Anticipated discharge of a proposed tube well",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=TW!I{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=TW!I{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=TW!I{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "LPM",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "6 (ii)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "  in KLD",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+14}*C{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+14}*D{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+14}*E{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "7",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "No. of tube wells required",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=IFERROR(C{row[y]+13}/C{row[y]+15},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=IFERROR(D{row[y]+13}/D{row[y]+15},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=IFERROR(E{row[y]+13}/E{row[y]+15},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "8",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "No. of tube wells proposed (sheet TW: for +15 years)",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=TW!L{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=TW!L{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=TW!L{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "9",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Total no. of tube wells (existing + proposed)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+9}+C{row[y]+17}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+9}+D{row[y]+17}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+9}+E{row[y]+17}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "10 (i)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Total discharge (existing + proposed)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+11}+C{row[y]+17}*C{row[y]+14}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+11}+D{row[y]+17}*D{row[y]+14}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+11}+E{row[y]+17}*E{row[y]+14}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "LPM",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "10 (ii)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "  in KLD",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+19}*C{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+19}*D{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+19}*E{row[y]+8}*60/1000",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "11",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Actual hours of pumping",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=IFERROR(C{row[y]+3}*1000/(C{row[y]+19}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=IFERROR(D{row[y]+3}*1000/(D{row[y]+19}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=IFERROR(E{row[y]+3}*1000/(E{row[y]+19}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "h",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "12",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "CWR pumps - discharge of a pump",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "={z[cq]}*60",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "={z[cq]}*60",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "={z[cq]}*60",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "LPM",
+        {
+         "border": "box"
+        }
+       ]
+      ],
+      "when": "z[cwr]"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "13",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "No. of CWR pumps required",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=IFERROR(C{row[y]+3}*1000/(C{row[y]+22}*C{row[y]+8}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=IFERROR(D{row[y]+3}*1000/(D{row[y]+22}*D{row[y]+8}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=IFERROR(E{row[y]+3}*1000/(E{row[y]+22}*E{row[y]+8}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ],
+      "when": "z[cwr]"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "14",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "No. of CWR pumps proposed (working; sheet EM TS)",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "={z[cw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "={z[cw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "={z[cw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ],
+      "when": "z[cwr]"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "15",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Total discharge of the CWR pumps",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=C{row[y]+22}*C{row[y]+24}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=D{row[y]+22}*D{row[y]+24}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=E{row[y]+22}*E{row[y]+24}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "LPM",
+        {
+         "border": "box"
+        }
+       ]
+      ],
+      "when": "z[cwr]"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "16",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Actual hours of pumping of the CWR pumps",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=IFERROR(C{row[y]+3}*1000/(C{row[y]+25}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=IFERROR(D{row[y]+3}*1000/(D{row[y]+25}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=IFERROR(E{row[y]+3}*1000/(E{row[y]+25}*60),0)",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "h",
+        {
+         "border": "box"
+        }
+       ]
+      ],
+      "when": "z[cwr]"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "{z[n]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Standby tube wells (CPHEEO 5.7.5; sheet TW)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "=TW!N{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "D",
+        "=TW!N{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=TW!N{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "{z[n1]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "New tube wells to be constructed (proposed + standby)",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=TW!O{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=TW!O{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=TW!O{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "nos",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "skip": 2
+     }
+    ]
+   },
+   {
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Riverside water DPR (U.P. Jal Nigam 2026) p92-113 'Requirement of water & tube wells' / '& CWR pump': the daily requirement = the distribution demand with losses + fire; the tube wells proposed as sheet TW (the +15 years pumping main demand).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "E",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

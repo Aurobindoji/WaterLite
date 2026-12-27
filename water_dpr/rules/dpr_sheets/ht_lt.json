@@ -1,0 +1,189 @@
+{
+ "_readme": "Sheet HT,LT (the H.T. / L.T. panel rooms of each CWR and the booster pump rooms) of the water DPR (spec.py). Context: U (the unit estimates' cells), cwr / boo (the counts' formulas, sheet EM TS), stage_note. The total: F10.",
+ "name": "HT,LT",
+ "sheet": [
+  "ABSTRACT OF COST FOR CONSTRUCTION OF H.T. PANEL, L.T. PANEL & BOOSTER PUMP ROOM",
+  6
+ ],
+ "widths": {
+  "A": 7,
+  "B": 50,
+  "C": 9,
+  "D": 8,
+  "E": 14,
+  "F": 16
+ },
+ "header": [
+  5,
+  [
+   "Sl. No",
+   "Description",
+   "Qty.",
+   "Unit",
+   "Rate (Rs. lakh)",
+   "Amount (Rs. lakh)"
+  ]
+ ],
+ "cells": [
+  [
+   "A6",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B6",
+   "Construction of room in the framed structure including all the associated works",
+   {
+    "border": "box",
+    "align": "wrap"
+   }
+  ],
+  [
+   "B7",
+   "H.T. panel room (each CWR)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C7",
+   "={cwr}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D7",
+   "No.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E7",
+   "={U[ht_room]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F7",
+   "=C7*E7",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B8",
+   "L.T. panel room (each CWR)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C8",
+   "={cwr}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D8",
+   "No.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E8",
+   "={U[lt_room]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F8",
+   "=C8*E8",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B9",
+   "Booster pump room (each booster)",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C9",
+   "={boo}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D9",
+   "No.",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "E9",
+   "={U[booster_room]}",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "F9",
+   "=C9*E9",
+   {
+    "border": "box",
+    "fmt": "#,##0.00"
+   }
+  ],
+  [
+   "B10",
+   "Total",
+   {
+    "border": "box",
+    "font": "bold"
+   }
+  ],
+  [
+   "F10",
+   "=ROUND(SUM(F7:F9),2)",
+   {
+    "border": "box",
+    "fmt": "#,##0.00",
+    "font": "bold"
+   }
+  ],
+  [
+   "B12",
+   "{stage_note} p273-276: CPWD plinth area rate 2023 (Springfield cost index 107) + 3.75 % external electrical services + 12.5 % internal electrification + 4 % power wiring; rooms 5.5 x 4, 4 x 3.5, 6 x 5 m (unit estimates HT Room, LT Room, Booster Room).",
+   {
+    "font": "italic"
+   }
+  ],
+  [
+   "E15",
+   "Assistant Engineer",
+   {
+    "font": "bold"
+   }
+  ]
+ ]
+}

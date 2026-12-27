@@ -1,0 +1,199 @@
+{
+ "_readme": "Sheet Zone HH (the example technical.xlsx 'Tech7': the population and households of Zone Summary) of the water DPR (spec.py). Context: PR, years, zones ([{name, zr: its row of Zone Summary}]).",
+ "name": "Zone HH",
+ "sheet": [
+  "ZONE WISE HOUSEHOLD NUMBER",
+  8
+ ],
+ "groups": [
+  5,
+  [
+   [
+    "S.No",
+    1
+   ],
+   [
+    "Zone No.",
+    1
+   ],
+   [
+    "Population",
+    3
+   ],
+   [
+    "Household",
+    3
+   ]
+  ]
+ ],
+ "widths": {
+  "A": 7,
+  "B": 20,
+  "C": 12,
+  "D": 12,
+  "E": 12,
+  "F": 12,
+  "G": 12,
+  "H": 12
+ },
+ "flow": {
+  "row": 8,
+  "items": [
+   {
+    "each": "zones",
+    "key": "z",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "='Zone Summary'!C{item[zr]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "='Zone Summary'!D{item[zr]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "='Zone Summary'!E{item[zr]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "='Zone Summary'!V{item[zr]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "G",
+      "='Zone Summary'!W{item[zr]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "H",
+      "='Zone Summary'!X{item[zr]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "merge": [
+     "A",
+     "B"
+    ],
+    "advance": 2,
+    "cells": [
+     [
+      "A",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=SUM(C{row[z_first]}:C{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[z_first]}:D{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[z_first]}:E{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[z_first]}:F{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[z_first]}:G{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H{row[z_first]}:H{row[z_last]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "note": "example technical.xlsx (Elmwood) 'Tech7': of sheet Zone Summary.",
+    "last": "{last}",
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "F",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

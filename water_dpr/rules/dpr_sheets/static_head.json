@@ -1,0 +1,579 @@
+{
+ "_readme": "Sheet Static Head (the static head of each tube well's rising main, and the CWR pumps') of the water DPR (spec.py). Context: widths, zones ([{name, s, exist, new, cwr_r (rows of its T3), cwr, heads, v: [17 lines: [[column, value (a spec text: '{row[y]+k}' the k-th line)]]]}] - the OZs with tube wells).",
+ "name": "Static Head",
+ "sheet": [
+  "CALCULATION OF STATIC HEAD FOR THE DESIGN OF RISING MAIN (EACH OPERATION ZONE)",
+  10
+ ],
+ "widths": "{widths}",
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "page": true
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "header": "{z[heads]}",
+      "height": 30
+     },
+     {
+      "mark": "y"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        1,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Depth of water below G.L.",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][0]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        2,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Seasonal variation",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][1]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        3,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Depression due to pumping",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][2]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        4,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Height of staging above ground",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][3]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        5,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Depth of water in tank",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][4]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        6,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "GL at tube well",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][5]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        7,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "GL at OHT / CWR",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][6]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        8,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Difference in G.L. of OHT and T.W.",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][7]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        9,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Terminal head",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][8]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        10,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Depth of sump at CWR",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][9]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        11,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold",
+         "cols": "z[v][10]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        12,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Friction and other head loss (Hf, ultimate)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][11]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        13,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Grand total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold",
+         "cols": "z[v][12]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        14,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Say",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold",
+         "cols": "z[v][13]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        15,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Length of rising main (m)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][14]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        16,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Dia (mm)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "0",
+         "cols": "z[v][15]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "A",
+        17,
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "Head of the design (sheet T15 / T14 C.6)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "{c[0]}",
+        "{c[1]!t}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "cols": "z[v][16]"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "B",
+        "OHT capacity (KL)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "={z[s]}!F{z[exist]}+{z[s]}!F{z[new]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     },
+     {
+      "advance": 3,
+      "cells": [
+       [
+        "B",
+        "CWR capacity (KL)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "C",
+        "={z[s]}!F{z[cwr_r]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "z[cwr]"
+        }
+       ],
+       [
+        "C",
+        "Not required",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "!z[cwr]"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Riverside water DPR (U.P. Jal Nigam 2026) p130-196: the water level, seasonal variation and depression of the tube well and the terminal head of its T14; in a CWR zone the tube wells lift to the ground at the CWR (T14 C.5) and the CWR pumps to the OHT (T14 C.6); the friction and size of the economical main of the design (sheet T7: the candidates, present worth, surge).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "F",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

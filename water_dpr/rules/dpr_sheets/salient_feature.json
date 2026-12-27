@@ -1,0 +1,2993 @@
+{
+ "_readme": "Sheet Salient feature of the water DPR (spec.py), as the user's example (the Elmwood DPR's salient features): columns A-M, Times New Roman, the tables boxed and centred. Context: PR, yrs, T1 (fire column), tot, city_rows / proj_rows ([{lab, yr, p, f}]), zones ([{name, row (T1), y (Summary)}]), bulk, rm, rm_cls, spans ([{s0, s1, label, font}]), rm_zones ([{name, cells [{s0, s1, f}]}]), pipes ([{head} or {d, ref}]), booster, booster_h, nz2. Gives row: brk (the page break), last.",
+ "name": "Salient feature",
+ "fonts": {
+  "t9": {
+   "name": "Times New Roman",
+   "size": 9,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t9b": {
+   "name": "Times New Roman",
+   "size": 9,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t10": {
+   "name": "Times New Roman",
+   "size": 10,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t10b": {
+   "name": "Times New Roman",
+   "size": 10,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t11": {
+   "name": "Times New Roman",
+   "size": 11,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t11b": {
+   "name": "Times New Roman",
+   "size": 11,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t12b": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t14": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t14b": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12bu": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "c": {
+   "horizontal": "center",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "left": {
+   "horizontal": "left",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "justify": {
+   "horizontal": "justify",
+   "vertical": "center",
+   "wrap_text": true
+  }
+ },
+ "borders": {
+  "thin": {
+   "left": "thin",
+   "right": "thin",
+   "top": "thin",
+   "bottom": "thin"
+  }
+ },
+ "widths": {
+  "A": 4.86,
+  "B": 5.86,
+  "C": 8.43,
+  "D": 9.43,
+  "E": 11.29,
+  "F": 10.71,
+  "G": 8.86,
+  "H": 8.43,
+  "I": 8.43,
+  "J": 8.43,
+  "K": 9.71,
+  "L": 10.86,
+  "M": 11.0
+ },
+ "head": [
+  13,
+  "SALIENT FEATURES"
+ ],
+ "flow": {
+  "row": 7,
+  "items": [
+   {
+    "cells": [
+     [
+      "A",
+      "1-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Name of Project",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "D"
+      }
+     ],
+     [
+      "E",
+      ":",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "F",
+      "=UPPER(\"\"&{PR[title]})",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ],
+    "height": 51.6
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "2-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "District",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "D"
+      }
+     ],
+     [
+      "E",
+      ":",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "F",
+      "=UPPER(\"\"&{PR[district]})",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "3-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Programme",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "D"
+      }
+     ],
+     [
+      "E",
+      ":",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "F",
+      "=\"\"&{PR[under]}",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "4-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Population",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "D"
+      }
+     ],
+     [
+      "E",
+      ":",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "=\"Total Population of \"&IF(\"\"&{PR[ulb]}=\"\",\"the City\",{PR[ulb]})&\" :-\"",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ],
+    "height": 19.15
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "S. No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "Description",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "Year",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "Population",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=\"Floating Population (\"&TEXT({PR[floating]},\"0%\")&\")\"",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 46.15
+   },
+   {
+    "each": "city_rows",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "={item[yr]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "{item[p]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "fill": "yellow",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "{item[f]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=F{r}+H{r}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 22.15
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Total Population of the Project Area :-",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ],
+    "height": 19.15
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "S. No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "Description",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "Year",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "Population",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=\"Floating Population (\"&TEXT({PR[floating]},\"0%\")&\")\"",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 46.15
+   },
+   {
+    "each": "proj_rows",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "={item[yr]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "{item[p]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "{item[f]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=F{r}+H{r}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 22.15
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "S. No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "Zone No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "C",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "Population",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "F",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=\"Floating Population @\"&TEXT({PR[floating]},\"0%\")",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "Total Population",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "L",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 34.9
+   },
+   {
+    "cells": [
+     [
+      "D",
+      "=\"\"&{yrs[0]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "=\"\"&{yrs[1]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=\"\"&{yrs[2]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=\"\"&{yrs[0]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=\"\"&{yrs[1]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=\"\"&{yrs[2]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=\"\"&{yrs[0]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=\"\"&{yrs[1]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=\"\"&{yrs[2]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 20.45
+   },
+   {
+    "each": "zones",
+    "key": "zp",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "C",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "=T1!D{item[row]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=T1!G{item[row]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=D{r}+G{r}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "=T1!E{item[row]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=T1!H{item[row]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=E{r}+H{r}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=T1!F{item[row]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=T1!I{item[row]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=F{r}+I{r}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "A",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "C",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[zp_first]}:D{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[zp_first]}:E{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[zp_first]}:F{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[zp_first]}:G{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H{row[zp_first]}:H{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=SUM(I{row[zp_first]}:I{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=SUM(J{row[zp_first]}:J{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[zp_first]}:K{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=SUM(L{row[zp_first]}:L{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "5-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Rate of  Water Supply:",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "*",
+      {
+       "font": "t12",
+       "align": "c"
+      }
+     ],
+     [
+      "C",
+      "Domestic",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "D"
+      }
+     ],
+     [
+      "E",
+      ":",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "F",
+      "={PR[lpcd]}&\" lpcd + \"&TEXT({PR[losses]},\"0%\")&\" for unaccounted for water\"",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "*",
+      {
+       "font": "t12",
+       "align": "c"
+      }
+     ],
+     [
+      "C",
+      "Floating",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "D"
+      }
+     ],
+     [
+      "E",
+      ":",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "F",
+      "={PR[floating_lpcd]}&\" lpcd\"",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "mark": "brk"
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "6-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Clear Water Demand:",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ],
+    "advance": 2
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "S. No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "Zone No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "C",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "=\"Demand (in KLD) (@\"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" KLD including \"&TEXT({PR[losses]},\"0%\")&\" for losses)\"",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "F",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=\"Floating Demand (in KLD) (@\"&{PR[floating_lpcd]}&\" LPCD)\"",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "Fire Demand (KLD)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "Total Demand (in KLD)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 62.45
+   },
+   {
+    "cells": [
+     [
+      "D",
+      "=\"\"&{yrs[0]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "=\"\"&{yrs[1]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=\"\"&{yrs[2]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=\"\"&{yrs[0]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=\"\"&{yrs[1]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=\"\"&{yrs[2]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=\"\"&{yrs[0]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=\"\"&{yrs[1]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "M",
+      "=\"\"&{yrs[2]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 23.45
+   },
+   {
+    "each": "zones",
+    "key": "zd",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "C",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "=T1!D{item[row]}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=T1!G{item[row]}*{PR[floating_lpcd]}/1000",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=T1!M{item[row]}+J{r}",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "=T1!E{item[row]}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=T1!H{item[row]}*{PR[floating_lpcd]}/1000",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=T1!N{item[row]}+J{r}",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=T1!F{item[row]}*{PR[lpcd]}*(1+{PR[losses]})/1000",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=T1!I{item[row]}*{PR[floating_lpcd]}/1000",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "M",
+      "=T1!O{item[row]}+J{r}",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=T1!{fire}{item[row]}",
+      {
+       "font": "t11",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "C",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "=SUM(D{row[zd_first]}:D{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[zd_first]}:E{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[zd_first]}:F{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[zd_first]}:G{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H{row[zd_first]}:H{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=SUM(I{row[zd_first]}:I{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=SUM(J{row[zd_first]}:J{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[zd_first]}:K{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=SUM(L{row[zd_first]}:L{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "M",
+      "=SUM(M{row[zd_first]}:M{p})",
+      {
+       "font": "t11b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "bulk",
+    "cells": [
+     [
+      "B",
+      "The total demand includes the bulk consumers (sheet T1) with their losses.",
+      {
+       "font": "t10",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "A",
+      "7-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Source of Water",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "E"
+      }
+     ],
+     [
+      "F",
+      "-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "G",
+      "Ground Water (Tube well)",
+      {
+       "font": "t12b",
+       "align": "left",
+       "fill": "yellow",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "8-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Rising Main",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ],
+    "advance": 2
+   },
+   {
+    "when": "rm",
+    "cells": [
+     [
+      "B",
+      "Zone",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "D",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "Length of Rising Main (i/c bypass arrangement) ({rm_cls}) (in m)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 22.15
+   },
+   {
+    "when": "rm",
+    "cells": [
+     [
+      "{c[s0]}",
+      "{c[label]}",
+      {
+       "font": "{c[font]}",
+       "align": "c",
+       "span": "{c[s1]}",
+       "boxed": "thin",
+       "cols": "spans"
+      }
+     ],
+     [
+      "M",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 16.15
+   },
+   {
+    "when": "rm",
+    "each": "rm_zones",
+    "key": "rz",
+    "cells": [
+     [
+      "B",
+      "{item[name]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "{c[s0]}",
+      "{c[f]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "{c[s1]}",
+       "boxed": "thin",
+       "cols": "item[cells]"
+      }
+     ],
+     [
+      "M",
+      "=SUM(E{r}:L{r})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "rm",
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "{c[s0]}",
+      "=SUM({c[s0]}{row[rz_first]}:{c[s1]}{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "{c[s1]}",
+       "boxed": "thin",
+       "cols": "spans"
+      }
+     ],
+     [
+      "M",
+      "=SUM(M{row[rz_first]}:M{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0.00",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "!rm",
+    "cells": [
+     [
+      "B",
+      "No new rising main is proposed in this DPR.",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "9-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Storage",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "=\"As per the design criteria for water supply schemes under \"&{PR[under]}&\" programme, the storage capacity OHT has been calculated and proposed in this DPR.\"",
+      {
+       "font": "t12",
+       "align": "justify",
+       "span": "M"
+      }
+     ]
+    ],
+    "height": 38.45
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "S. No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "C",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "Zone No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "E",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "Capacity of OHT (in KL)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "H",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "Capacity of CWR (in KL)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "Staging (m)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ],
+    "height": 22.9
+   },
+   {
+    "each": "zones",
+    "key": "st",
+    "cells": [
+     [
+      "B",
+      "{n}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "C",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "D",
+      "{item[name]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "E",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=IF(Summary!G{item[y]}>0,Summary!G{item[y]},Summary!D{item[y]}&\" (Existing)\")",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "H",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=Summary!H{item[y]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Summary!K{item[y]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "E",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[st_first]}:H{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "span": "H",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "I",
+      "=SUM(I{row[st_first]}:K{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "10-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Distribution Network",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Type/Class/Size of Pipe (mm)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "E",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "Length (M)",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "F",
+      null,
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "pipes",
+    "key": "dn",
+    "cells": [
+     [
+      "B",
+      "{item[head]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "E",
+       "boxed": "thin",
+       "when": "item[head]"
+      }
+     ],
+     [
+      "F",
+      null,
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin",
+       "when": "item[head]"
+      }
+     ],
+     [
+      "B",
+      "{item[d]}mm",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "E",
+       "boxed": "thin",
+       "when": "item[d]"
+      }
+     ],
+     [
+      "F",
+      "={item[ref]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "M",
+       "boxed": "thin",
+       "when": "item[d]"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "E",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[dn_first]}:F{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "booster",
+    "cells": [
+     [
+      "B",
+      "{booster}",
+      {
+       "font": "t12",
+       "align": "justify",
+       "span": "M"
+      }
+     ]
+    ],
+    "height": "{booster_h}"
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "House Connection:",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "=\"Provision for \"&TEXT(H{r+nz2},\"0\")&\" Nos. house connection is proposed in the DPR to meet the mission objective.\"",
+      {
+       "font": "t12",
+       "align": "justify",
+       "span": "M"
+      }
+     ]
+    ],
+    "height": 20.45
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Zone",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "Existing",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "Proposed",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "J",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "zones",
+    "key": "hc",
+    "cells": [
+     [
+      "B",
+      "{item[name]}",
+      {
+       "font": "t12",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      0,
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "fill": "yellow",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=ROUND({PR[hc]}*T1!D{item[row]}/T1!D{tot},0)",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "J",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=E{r}+H{r}",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "D",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[hc_first]}:E{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H{row[hc_first]}:H{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "span": "J",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K{row[hc_first]}:K{p})",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Proposed: the connections of the DPR (sheet Project) shared by the base-year population of the zones (sheet T1); existing (yellow): fill in.",
+      {
+       "font": "t10",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "11-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "=\" Implementing Agency       -          \"&{PR[agency]}",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "12-",
+      {
+       "font": "t12b",
+       "align": "c"
+      }
+     ],
+     [
+      "B",
+      "Economics of the Scheme:",
+      {
+       "font": "t12b",
+       "align": "left",
+       "span": "M"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "S. No.",
+      {
+       "font": "t12b",
+       "align": "c",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Items",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "G",
+       "down": 1,
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "Year",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "H",
+      "=\"\"&{yrs[0]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=\"\"&{yrs[1]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=\"\"&{yrs[2]}",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      1,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Design Population",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C6",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D6",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E6",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      2,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Cost of Scheme (Rs. in lacs) without centage",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C7",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D7",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E7",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      3,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Per Capita Cost (Rs.)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C8",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D8",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E8",
+      {
+       "font": "t12b",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      4,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Annual Expenditure (Rs. in lacs)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C9",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D9",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E9",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      5,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Per Capita Maintenance Expenditure (in Rs.)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C10",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D10",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E10",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      6,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Annual Income (Rs. in lacs)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C11",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D11",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E11",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      7,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Daily Production of Water (KL)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C12",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D12",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E12",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      8,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Annual Production of Water (KL)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C13",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D13",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E13",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      9,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Cost of production of Water / KL. (in Rs.)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C14",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D14",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E14",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      10,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Net Profit (+) / Loss (-) (Rs. in lacs)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C15",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D15",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E15",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      11,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Per capita maintenance cost (Rs.)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C10",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D10",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E10",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      12,
+      {
+       "font": "t12",
+       "align": "c",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "C",
+      "Per Capita Income (Rs.)",
+      {
+       "font": "t12",
+       "align": "left",
+       "span": "G",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "H",
+      "=Economics!C16",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "I",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "J",
+      "=Economics!D16",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "K",
+       "boxed": "thin"
+      }
+     ],
+     [
+      "L",
+      "=Economics!E16",
+      {
+       "font": "t12",
+       "align": "c",
+       "fmt": "0.00",
+       "span": "M",
+       "boxed": "thin"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 2
+   },
+   {
+    "key": "last",
+    "cells": [
+     [
+      "K",
+      "Assistant Engineer",
+      {
+       "font": "t12b",
+       "align": "c",
+       "span": "M"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

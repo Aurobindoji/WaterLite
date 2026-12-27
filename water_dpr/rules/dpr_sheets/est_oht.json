@@ -1,0 +1,273 @@
+{
+ "_readme": "Sheet Est. OHT (the abstract of the new OHTs and the repairs of the existing ones) of the water DPR (spec.py). Context: made ([{no, name, sheet, say}]), reps ([{name, kl, cell}]). Gives row: tot, rep.",
+ "name": "Est. OHT",
+ "sheet": [
+  "ABSTRACT OF COST OF R.C.C. OVERHEAD TANKS",
+  5
+ ],
+ "widths": {
+  "A": 6,
+  "B": 50,
+  "C": 8,
+  "D": 26,
+  "E": 16
+ },
+ "header": [
+  5,
+  [
+   "S. No.",
+   "Particulars",
+   "Qty.",
+   "Capacity of OHT and staging",
+   "Amount (Rs. lakh)"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "when": "made",
+    "cells": [
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Construction of R.C.C. Over Head Tank including all materials, labour, T & P etc. complete (as per estimate enclosed).",
+      {
+       "border": "box",
+       "align": "wrap"
+      }
+     ],
+     [
+      "C",
+      null,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      null,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      null,
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "made",
+    "cells": [
+     [
+      "A",
+      "{item[no]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "For operation zone {item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "1 No.",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "={item[sheet]}!M5&\" KL / \"&{item[sheet]}!M6&\" m\"",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "={item[sheet]}!{item[say]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E6:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold",
+       "when": "made"
+      }
+     ],
+     [
+      "E",
+      0,
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold",
+       "when": "!made"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "when": "reps",
+    "cells": [
+     [
+      "B",
+      "Repairing of existing R.C.C. over head tanks including all materials, labour, T & P etc. complete (as per estimate enclosed)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "reps",
+    "each": "reps",
+    "key": "rp",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "For operation zone {item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "1 No.",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[kl]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "={item[cell]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "reps",
+    "key": "rep",
+    "cells": [
+     [
+      "B",
+      "Total (repairs)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[rp_first]}:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "reps",
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Grand total (new + repairs)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{row[tot]}+E{row[rep]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "when": "!reps",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "No existing OHT on the map - no repairs.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "D",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

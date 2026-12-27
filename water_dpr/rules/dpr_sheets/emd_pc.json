@@ -1,0 +1,362 @@
+{
+ "_readme": "Sheet EMD PC (the power connections: a tube well, a booster, a CWR) of the water DPR - a grid (emd.grid). Blocks: head / rows ([key, no, particulars, unit, norm (column D, yellow when a number), formula of a zone's column, format, {bold, yellow}]) / note / skip / mark; each with its own row. A formula's placeholders: R[key] (this zone's cell of the row), N[key] (its norm, $D$), c (the column), T[key] (sheet EM TS), TW / HP / CW[key] (sheets EMD TW / HP / CWR), t3s / t3[key] (the OZ's T3), E (em_design), M[mark] (a row); @next(x|list), @cable(x|table), @ov(a|b|lo|hi), @margin(kW) the code's formulas.",
+ "name": "EMD PC",
+ "heading": "ESTIMATE FOR POWER CONNECTION TRANSMISSION LINE - TUBE WELL, BOOSTER, CWR (Riverside water DPR p345-349)",
+ "rate_head": "Rate (Rs)",
+ "blocks": [
+  {
+   "head": "Power connection for a tube well (a new tube well of the OZ)"
+  },
+  {
+   "rows": [
+    [
+     "tg",
+     "",
+     "Provided (1 / 0)",
+     "",
+     null,
+     "=1",
+     "0"
+    ],
+    [
+     "tkva",
+     "",
+     "Load (sheet EMD HP)",
+     "kVA",
+     null,
+     "={HP[load]}",
+     "#,##0"
+    ],
+    [
+     "tm",
+     "",
+     "Length of the 11 kV line (site) - yellow",
+     "m",
+     null,
+     "{E[pc][tw_line_m]}",
+     "#,##0",
+     {
+      "yellow": true
+     }
+    ]
+   ]
+  },
+  {
+   "mark": "m2"
+  },
+  {
+   "rows": [
+    [
+     "t0",
+     1,
+     "A. Fixed charges: 25 / 63 kVA transformer 11 / 0.4 kV with D.P. sub-station",
+     "No.",
+     "{E[pc][tw_transformer]}",
+     "={R[tg]}",
+     "#,##0.00"
+    ],
+    [
+     "t1",
+     2,
+     "Processing fee",
+     "Job",
+     "{E[pc][tw_processing]}",
+     "={R[tg]}",
+     "#,##0.00"
+    ],
+    [
+     "t2",
+     3,
+     "Security charge per kVA",
+     "kVA",
+     "{E[pc][security_per_kva]}",
+     "={R[tg]}*{R[tkva]}",
+     "#,##0.00"
+    ],
+    [
+     "t3",
+     4,
+     "Energy meter, cable, cutouts etc.",
+     "Job",
+     "{E[pc][tw_meter]}",
+     "={R[tg]}",
+     "#,##0.00"
+    ],
+    [
+     "t4",
+     5,
+     "B. Construction of 11 kV underground double circuit line including cost of cable and laying of cable and restoration charges",
+     "mtr",
+     "{E[pc][line_per_m]}",
+     "={R[tg]}*{R[tm]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "mark": "m4"
+  },
+  {
+   "rows": [
+    [
+     "trs",
+     "",
+     "Total (A + B), Rs",
+     "Rs",
+     null,
+     "=SUMPRODUCT($D${M[m2]}:$D${M[m4]-1},{c}{M[m2]}:{c}{M[m4]-1})",
+     "#,##0.00"
+    ],
+    [
+     "tl",
+     "",
+     "Gross total (Rs lakh)",
+     "lakh",
+     null,
+     "=ROUND({R[trs]}/100000,2)",
+     "#,##0.00",
+     {
+      "bold": true
+     }
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "head": "Power connection for a booster pumping plant"
+  },
+  {
+   "rows": [
+    [
+     "bg",
+     "",
+     "Provided (1 / 0)",
+     "",
+     null,
+     "=IF({T[bw]}>0,1,0)",
+     "0"
+    ],
+    [
+     "bkva",
+     "",
+     "Load (sheet EMD HP)",
+     "kVA",
+     null,
+     "={HP[bload]}",
+     "#,##0"
+    ],
+    [
+     "bm",
+     "",
+     "Length of the 11 kV line (site) - yellow",
+     "m",
+     null,
+     "{E[pc][booster_line_m]}",
+     "#,##0",
+     {
+      "yellow": true
+     }
+    ]
+   ]
+  },
+  {
+   "mark": "m10"
+  },
+  {
+   "rows": [
+    [
+     "b0",
+     1,
+     "A. Fixed charges: 25 / 63 kVA transformer 11 / 0.4 kV with D.P. sub-station",
+     "No.",
+     "{E[pc][tw_transformer]}",
+     "={R[bg]}",
+     "#,##0.00"
+    ],
+    [
+     "b1",
+     2,
+     "Processing fee",
+     "Job",
+     "{E[pc][tw_processing]}",
+     "={R[bg]}",
+     "#,##0.00"
+    ],
+    [
+     "b2",
+     3,
+     "Security charge per kVA",
+     "kVA",
+     "{E[pc][security_per_kva]}",
+     "={R[bg]}*{R[bkva]}",
+     "#,##0.00"
+    ],
+    [
+     "b3",
+     4,
+     "Energy meter, cable, cutouts etc.",
+     "Job",
+     "{E[pc][tw_meter]}",
+     "={R[bg]}",
+     "#,##0.00"
+    ],
+    [
+     "b4",
+     5,
+     "B. Construction of 11 kV underground double circuit line",
+     "mtr",
+     "{E[pc][line_per_m]}",
+     "={R[bg]}*{R[bm]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "mark": "m12"
+  },
+  {
+   "rows": [
+    [
+     "brs",
+     "",
+     "Total (A + B), Rs",
+     "Rs",
+     null,
+     "=SUMPRODUCT($D${M[m10]}:$D${M[m12]-1},{c}{M[m10]}:{c}{M[m12]-1})",
+     "#,##0.00"
+    ],
+    [
+     "bl",
+     "",
+     "Gross total (Rs lakh)",
+     "lakh",
+     null,
+     "=ROUND({R[brs]}/100000,2)",
+     "#,##0.00",
+     {
+      "bold": true
+     }
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "head": "Power connection for a CWR (its sub-station: sheet EMD CWR)"
+  },
+  {
+   "rows": [
+    [
+     "cg",
+     "",
+     "Provided (1 / 0)",
+     "",
+     null,
+     "=IF({T[cw]}>0,1,0)",
+     "0"
+    ],
+    [
+     "ckva",
+     "",
+     "Load (sheet EMD CWR)",
+     "kVA",
+     null,
+     "={CW[pc]}",
+     "#,##0"
+    ],
+    [
+     "cm",
+     "",
+     "Length of the 11 kV line (site) - yellow",
+     "m",
+     null,
+     "{E[pc][cwr_line_m]}",
+     "#,##0",
+     {
+      "yellow": true
+     }
+    ]
+   ]
+  },
+  {
+   "mark": "m18"
+  },
+  {
+   "rows": [
+    [
+     "c0",
+     1,
+     "A. Fixed charges: processing fee",
+     "Job",
+     "{E[pc][cwr_processing]}",
+     "={R[cg]}",
+     "#,##0.00"
+    ],
+    [
+     "c1",
+     2,
+     "Security charge per kVA",
+     "kVA",
+     "{E[pc][security_per_kva]}",
+     "={R[cg]}*{R[ckva]}",
+     "#,##0.00"
+    ],
+    [
+     "c2",
+     3,
+     "Meter, cable, cutouts etc.",
+     "Job",
+     "{E[pc][cwr_meter]}",
+     "={R[cg]}",
+     "#,##0.00"
+    ],
+    [
+     "c3",
+     4,
+     "B. Construction of 11 kV underground double circuit line including cost of cable and laying of cable and restoration charges",
+     "mtr",
+     "{E[pc][line_per_m]}",
+     "={R[cg]}*{R[cm]}",
+     "#,##0.00"
+    ]
+   ]
+  },
+  {
+   "mark": "m20"
+  },
+  {
+   "rows": [
+    [
+     "crs",
+     "",
+     "Total (A + B), Rs",
+     "Rs",
+     null,
+     "=SUMPRODUCT($D${M[m18]}:$D${M[m20]-1},{c}{M[m18]}:{c}{M[m20]-1})",
+     "#,##0.00"
+    ],
+    [
+     "cl",
+     "",
+     "Gross total (Rs lakh)",
+     "lakh",
+     null,
+     "=ROUND({R[crs]}/100000,2)",
+     "#,##0.00",
+     {
+      "bold": true
+     }
+    ]
+   ]
+  },
+  {
+   "skip": 1
+  },
+  {
+   "note": "Riverside water DPR p345 (tube wells 43 / 26 kVA, booster 15 kVA: 63 / 25 kVA transformers, 540-575 m of line, Rs 17.57-18.83 lakh) and p346-349 (CWR 119-140 kVA, 560-720 m, Rs 20.59-24.53 lakh). The length of the line is of the site: yellow, fill in."
+  }
+ ]
+}

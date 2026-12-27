@@ -1,0 +1,530 @@
+{
+ "_readme": "Sheet MB OHT (the mass balancing of each OZ's OHT, hour by hour) of the water DPR (spec.py). Context: zones ([{name, s (its T3 sheet), need, exist, new, cwr (rows there), tw (its row of sheet TW)}]), hours ([{s: the row of sheet Storage, first}] - 24).",
+ "name": "MB OHT",
+ "sheet": [
+  "MASS BALANCING OF OHT (EACH OPERATION ZONE)",
+  8
+ ],
+ "widths": {
+  "A": 6,
+  "B": 10,
+  "C": 10,
+  "D": 13,
+  "E": 13,
+  "F": 14,
+  "G": 14,
+  "H": 13
+ },
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "page": true
+     },
+     {
+      "mark": "zb"
+     },
+     {
+      "cells": [
+       [
+        "A",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "E"
+      ],
+      "cells": [
+       [
+        "A",
+        "Considering rate of pumping (hours of filling, sheet Storage)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "F",
+        "=Storage!$G$31",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "G",
+        "Hours",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "E"
+      ],
+      "cells": [
+       [
+        "A",
+        "Demand for ultimate stage (without fire - its third is stored on top, T14 S.4)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "F",
+        "={z[s]}!F{z[need]-4}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "G",
+        "KLD",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "E"
+      ],
+      "cells": [
+       [
+        "A",
+        "Ultimate demand in the hours of filling",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "F",
+        "=F{row[zb]+2}/F{row[zb]+1}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "G",
+        "m3/hr",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "E"
+      ],
+      "cells": [
+       [
+        "A",
+        "Ultimate demand in 24 hrs",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "F",
+        "=F{row[zb]+2}/24",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "G",
+        "m3/hr",
+        {
+         "border": "box"
+        }
+       ]
+      ]
+     },
+     {
+      "header": [
+       "Hrs",
+       "Multiplying inflow",
+       "Multiplying outflow",
+       "Inflow (m3/hr)",
+       "Outflow 24 hrs (m3/hr)",
+       "Cumulative inflow (KL)",
+       "Cumulative outflow (KL)",
+       "Storage (KL)"
+      ]
+     },
+     {
+      "each": "hours",
+      "key": "h",
+      "cells": [
+       [
+        "A",
+        "{n}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "=Storage!C{item[s]}",
+        {
+         "border": "box",
+         "fmt": "0.00"
+        }
+       ],
+       [
+        "C",
+        "=Storage!F{item[s]}",
+        {
+         "border": "box",
+         "fmt": "0.00"
+        }
+       ],
+       [
+        "D",
+        "=B{r}*$F${row[zb]+3}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "E",
+        "=C{r}*$F${row[zb]+4}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ],
+       [
+        "F",
+        "=D{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "when": "item[first]"
+        }
+       ],
+       [
+        "F",
+        "=D{r}+F{p}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "when": "!item[first]"
+        }
+       ],
+       [
+        "G",
+        "=E{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "when": "item[first]"
+        }
+       ],
+       [
+        "G",
+        "=E{r}+G{p}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "when": "!item[first]"
+        }
+       ],
+       [
+        "H",
+        "=F{r}-G{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Maximum cumulative surplus",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "H",
+        "=MAX(0,MAX(H{row[h_first]}:H{row[h_last]}))",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Maximum cumulative deficit",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "H",
+        "=MIN(0,MIN(H{row[h_first]}:H{row[h_last]}))",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Capacity of storage reservoir (mass balance)",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "H",
+        "=H{row[h_last]+1}-H{row[h_last]+2}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "33 % of the ultimate demand (CPHEEO Table 2.7 S.No.12)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "H",
+        "={z[s]}!F{z[need]-3}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Fire storage: a third of the fire demand",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "H",
+        "={z[s]}!F{z[need]-1}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Required OHT capacity (the larger + fire)",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "H",
+        "={z[s]}!F{z[need]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Existing OHT capacity",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "H",
+        "={z[s]}!F{z[exist]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Provide OHT (new)",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "H",
+        "={z[s]}!F{z[new]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Total no. of tube wells (existing, rebored, new incl. standby)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "H",
+        "=TW!C{z[tw]}+TW!P{z[tw]}+TW!O{z[tw]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "merge": [
+       "A",
+       "G"
+      ],
+      "cells": [
+       [
+        "A",
+        "Capacity of CWR (new)",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "H",
+        "={z[s]}!F{z[cwr]}",
+        {
+         "border": "box",
+         "fmt": "#,##0.00"
+        }
+       ]
+      ]
+     },
+     {
+      "skip": 2
+     }
+    ]
+   },
+   {
+    "advance": 3,
+    "cells": [
+     [
+      "A",
+      "Riverside water DPR (U.P. Jal Nigam 2026) p114-128: the draw-off pattern and filling hours of sheet Storage on each OZ's ultimate demand; the capacity proposed is that of its T14 (the larger of mass balance / 33 %, + a third of the fire demand).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "G",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

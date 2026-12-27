@@ -13,6 +13,23 @@
 })(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (root) {
   'use strict';
 
+  /** Half the width of a road on the screen; never so thin that its two edges run into one. */
+  function roadHalfPx(net, widthM) {
+    const g = net && net.georef, perM = g && g.metersPerPixel ? 1 / g.metersPerPixel : 1;
+    return Math.max(2, 0.5 * (Number(widthM) > 0 ? Number(widthM) : 6) * perM * (root.WL.State.store.view.zoom || 1));
+  }
+
+  /** A drawn road: its two edges, and the centreline (along which pipes are laid) thin and dotted. */
+  function drawRoadEdges(c, pts, half, color) {
+    if (pts.length < 2) return;
+    const line = (list) => { c.beginPath(); list.forEach((s, i) => (i ? c.lineTo(s.x, s.y) : c.moveTo(s.x, s.y))); c.stroke(); };
+    c.save();
+    c.strokeStyle = color; c.lineJoin = 'round'; c.lineCap = 'butt'; c.lineWidth = 1.6; c.setLineDash([]);
+    line(root.WL.Spatial.offsetPolyline(pts, half)); line(root.WL.Spatial.offsetPolyline(pts, -half));
+    if (half > 5) { c.globalAlpha *= 0.5; c.lineWidth = 1; c.setLineDash([5, 5]); line(pts); }
+    c.restore();
+  }
+
   function S() { return root.WL.State.store; }
   function Sp() { return root.WL.Spatial; }
   function Vp() { return root.WL.Viewport; }
@@ -557,6 +574,7 @@
           if (!kmlShown(rd)) return;
           const pts = rd.points || [];
           if (pts.length < 2) return;
+          if (!rd.color) { drawRoadEdges(c, pts.map((q) => w2s(q.x, q.y)), roadHalfPx(net, rd.widthM), isDark ? '#cbd5e1' : '#475569'); return; }
           c.beginPath();
           for (let i = 0; i < pts.length; i++) {
             const s = w2s(pts[i].x, pts[i].y);
@@ -1097,6 +1115,7 @@
         const previewPts = curScr ? screenPts.concat([curScr]) : screenPts;
         drawMarchingAnts(ctx, previewPts, previewPts.length >= 3, 'rgba(56, 189, 248, 0.15)', antsOffset);
       } else {
+        if (st.tool === 'road') drawRoadEdges(ctx, curScr ? screenPts.concat([curScr]) : screenPts, roadHalfPx(st.network, st.display.roadWidthM), toolColor);
         if (isPolyTool && screenPts.length >= 2) {
           ctx.beginPath();
           screenPts.forEach((s, i) => { if (i === 0) ctx.moveTo(s.x, s.y); else ctx.lineTo(s.x, s.y); });

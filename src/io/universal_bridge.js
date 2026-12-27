@@ -155,6 +155,27 @@
     return invoke('save_session_artifact', { srcPath, filename });
   }
 
+  /** The full water DPR, or with rates its rate list, written by the desktop app: { ok, path, notes } or { ok: false, error }. */
+  async function writeWorkbook(job, filename, opts = {}) {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false, error: 'desktop' };
+    try {
+      const r = await invoke('write_water_dpr', { job: JSON.stringify(job), filename, rates: Boolean(opts.rates), previous: opts.previous || null });
+      if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'unknown' };
+      let info = {};
+      try { info = JSON.parse(r.info) || {}; } catch (_) { /* the file is there; only its notes are missing */ }
+      return { ok: true, path: r.path, notes: info.notes || [] };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
+  async function openWritten(path) {
+    const invoke = getTauriInvoke();
+    if (!invoke || !path) return { ok: false, error: 'desktop' };
+    return invoke('open_written_file', { path });
+  }
+
   async function checkVisionPack() {
     const invoke = getTauriInvoke();
     if (!invoke) return { ok: false, installed: false, expected_mb: 3314, recommended_model: 'qwen3-4b', models: [] };
@@ -739,6 +760,8 @@
     cancelExtract,
     openQaOverlay,
     saveSessionArtifact,
+    writeWorkbook,
+    openWritten,
     renderPdfTile,
     checkVisionPack,
     getActiveVisionModelId,

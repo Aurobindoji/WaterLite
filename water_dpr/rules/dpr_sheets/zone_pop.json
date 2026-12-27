@@ -1,0 +1,298 @@
+{
+ "_readme": "Sheet Zone Pop (the example's 'Tech2': each OZ - the wards in it, or the whole zone of sheet T1) of the water DPR (spec.py). Context: PR, years, nums ([[column, number]] A..K), zones ([{name, rows: [{no, share, pct, p: [3]}]}]).",
+ "name": "Zone Pop",
+ "sheet": [
+  "ZONE WISE POPULATION",
+  11
+ ],
+ "groups": [
+  5,
+  [
+   [
+    "Ward No.",
+    1
+   ],
+   [
+    "Contribution (in %age)",
+    1
+   ],
+   [
+    "Population",
+    3
+   ],
+   [
+    "=\"Floating Population @\"&TEXT({PR[floating]},\"0%\")",
+    3
+   ],
+   [
+    "Total Population",
+    3
+   ]
+  ]
+ ],
+ "widths": {
+  "A": 14,
+  "B": 13,
+  "C": 12,
+  "D": 12,
+  "E": 12,
+  "F": 11,
+  "G": 11,
+  "H": 11,
+  "I": 12,
+  "J": 12,
+  "K": 12
+ },
+ "flow": {
+  "row": 8,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "merge": [
+       "A",
+       "K"
+      ],
+      "cells": [
+       [
+        "A",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "cells": [
+       [
+        "{c[0]}",
+        "{c[1]}",
+        {
+         "border": "box",
+         "cols": "nums",
+         "align": "hcenter"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "z[rows]",
+      "key": "y",
+      "cells": [
+       [
+        "A",
+        "{item[no]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[share]}",
+        {
+         "border": "box",
+         "when": "item[pct]",
+         "fmt": "0.0%"
+        }
+       ],
+       [
+        "B",
+        "{item[share]}",
+        {
+         "border": "box",
+         "when": "!item[pct]"
+        }
+       ],
+       [
+        "C",
+        "{item[p][0]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "F",
+        "=ROUND(C{r}*{PR[floating]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "I",
+        "=C{r}+F{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "D",
+        "{item[p][1]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "G",
+        "=ROUND(D{r}*{PR[floating]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "J",
+        "=D{r}+G{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "E",
+        "{item[p][2]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "H",
+        "=ROUND(E{r}*{PR[floating]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "K",
+        "=E{r}+H{r}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     },
+     {
+      "advance": 2,
+      "cells": [
+       [
+        "A",
+        "Total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=SUM(C{row[y_first]}:C{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=SUM(D{row[y_first]}:D{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=SUM(E{row[y_first]}:E{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "=SUM(F{row[y_first]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "G",
+        "=SUM(G{row[y_first]}:G{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "H",
+        "=SUM(H{row[y_first]}:H{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "I",
+        "=SUM(I{row[y_first]}:I{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "J",
+        "=SUM(J{row[y_first]}:J{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "K",
+        "=SUM(K{row[y_first]}:K{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "note": "example technical.xlsx (Elmwood) 'Tech2': the wards on the map in each operation zone (by their junctions), the contribution the share of the ward's design-year population in the zone; a zone with no ward on the map from sheet T1.",
+    "last": "{last}",
+    "advance": 3
+   },
+   {
+    "cells": [
+     [
+      "I",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

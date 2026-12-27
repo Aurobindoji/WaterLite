@@ -1,0 +1,692 @@
+{
+ "_readme": "Sheet EM O&M (the 5 years' O&M of the E&M works, R3 '5year O&M revise') of the water DPR (spec.py). Context: O (the O&M settings), pc (its shares in %), G (the ranges of sheet EM TS by key), tw_kw / cwr_kw / run (their kW and working pumps), works (the E&M works' lakh cell), years ([{first / plain / rep}] - 5). Gives row: elec, w5 (the 5 years without electricity; cess, GST, centage, electricity below it), say.",
+ "name": "EM O&M",
+ "sheet": [
+  "EXPENDITURE ON 5 YEAR OPERATION AND MAINTENANCE - E&M WORKS",
+  6
+ ],
+ "widths": {
+  "A": 6,
+  "B": 66,
+  "C": 12,
+  "D": 10,
+  "E": 14,
+  "F": 16
+ },
+ "header": [
+  5,
+  [
+   "S.N.",
+   "Particulars",
+   "Qty (Nos)",
+   "Month",
+   "Rate (Rs)",
+   "Amount (Rs)"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "cells": [
+     [
+      "B",
+      "1. Staff (scheme)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "O[staff]",
+    "key": "st",
+    "cells": [
+     [
+      "B",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[1]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      12,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{item[2]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "F",
+      "=C{r}*D{r}*E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "staff",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Staff for one year",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[st_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "2. Electricity (fixed Rs {O[fixed_rs_per_kva_month]} / kVA / month, Rs {O[tariff]} / kWh, duty {pc[duty]} %)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "mark": "e0"
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "New tube wells (standby too): connected kW",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=SUMPRODUCT({G[tw]},{tw_kw})",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kW",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "New tube wells (working): energy a year (kWh) - pumping hours of the OZ",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=SUMPRODUCT({run},{tw_kw},{G[hrs]})*365",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kWh",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "CWR pumping plants: connected kW",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=SUMPRODUCT({cwr_kw})",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kW",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "CWR pumping plants: energy a year (kWh)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=SUMPRODUCT({cwr_kw},{G[hrs]})*365",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kWh",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Booster pumping plants: kW (design)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=SUM({G[vkw]})",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kW",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Booster pumping plants: energy a year (kWh) - {O[booster_hours]} h a day",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=SUM({G[vkw]})*{O[booster_hours]}*365",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kWh",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Local control station: kW",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "={O[lcs_kw]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kW",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Local control station: energy a year (kWh) - 24 h",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "={O[lcs_kw]}*24*365",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "kWh",
+      {
+       "border": "box"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Fixed charges a year = kW / pf x rate x 12",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=(C{row[e0]}+C{row[e0]+2}+C{row[e0]+4}+C{row[e0]+6})/{O[pf]}*{O[fixed_rs_per_kva_month]}*12",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Running charges a year = kWh x tariff",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=(C{row[e0]+1}+C{row[e0]+3}+C{row[e0]+5}+C{row[e0]+7})*{O[tariff]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Electricity duty",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=(F{r-2}+F{p})*{O[duty]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "elec",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Electricity for one year",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{r-3}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "chl",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "3. Chlorination: Rs {O[chlorine_rs_per_tw_month]} a working new tube well a month (R3)",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=SUM({G[tw]})-SUM({G[tws]})",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      12,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{O[chlorine_rs_per_tw_month]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "F",
+      "=C{r}*D{r}*E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "rep",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "4. Repair and maintenance of pumping plants and SCADA: {pc[repair]} % of the E&M works from year {O[repair_from_year]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "={works}*100000*{O[repair]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "5. O&M for 5 years (inflation {pc[inflation]} % a year)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "years",
+    "key": "yr",
+    "cells": [
+     [
+      "B",
+      "Year {n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=F{row[staff]}+F{row[chl]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "when": "item[first]"
+      }
+     ],
+     [
+      "F",
+      "=F{p}*(1+{O[inflation]})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "when": "item[plain]"
+      }
+     ],
+     [
+      "F",
+      "=F{p}*(1+{O[inflation]})+F{row[rep]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "when": "item[rep]"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "w5",
+    "cells": [
+     [
+      "B",
+      "Total 5 years without electricity",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[yr_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Labour cess {pc[labour_cess]} %",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=F{row[w5]}*{O[labour_cess]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "GST {pc[gst]} %",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=F{row[w5]}*{O[gst]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Centage {pc[centage]} %",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=F{row[w5]}*{O[centage]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Electricity for 5 years",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=F{row[elec]}*5",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Total 5 year O&M of the E&M works with electricity (Rs)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[w5]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Say (Rs lakh)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=ROUND(F{p}/100000,2)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "R3 '5year O&M revise': staff of the scheme, electricity of tube wells, CWR, boosters and LCS, chlorination, repair from the 3rd year; the electricity of the pumps follows the design (motors of sheet EM TS, pumping hours of T3) - yellow, to be confirmed.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "E",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

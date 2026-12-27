@@ -1,0 +1,255 @@
+{
+ "_readme": "Sheet DMA Pop (DMA-wise population and households) of the water DPR (spec.py). Context: PR (the Project cells), zones ([{name, dmas: [{name, ult, own, init, mid}]}] - the OZs with DMAs).",
+ "name": "DMA Pop",
+ "sheet": [
+  "DMA-WISE POPULATION & HOUSEHOLD",
+  8
+ ],
+ "widths": {
+  "A": 6,
+  "B": 26,
+  "C": 13,
+  "D": 13,
+  "E": 13,
+  "F": 12,
+  "G": 12,
+  "H": 12
+ },
+ "header": [
+  5,
+  [
+   "S.No",
+   "DMA No.",
+   "Population base",
+   "Population middle",
+   "Population design",
+   "Households base",
+   "Households middle",
+   "Households design"
+  ]
+ ],
+ "cells": [
+  [
+   "C4",
+   "=\"\"&{PR[base_year]}",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "D4",
+   "=\"\"&{PR[mid_year]}",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "E4",
+   "=\"\"&{PR[design_year]}",
+   {
+    "font": "bold"
+   }
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "zones",
+    "as": "z",
+    "items": [
+     {
+      "cells": [
+       [
+        "B",
+        "Operation zone {z[name]}",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ]
+      ]
+     },
+     {
+      "each": "z[dmas]",
+      "key": "d",
+      "cells": [
+       [
+        "A",
+        "{n}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "B",
+        "{item[name]}",
+        {
+         "border": "box"
+        }
+       ],
+       [
+        "E",
+        "{item[ult]}",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "C",
+        "{item[init]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "item[own]"
+        }
+       ],
+       [
+        "D",
+        "{item[mid]}",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "item[own]"
+        }
+       ],
+       [
+        "C",
+        "=ROUND(E{r}*{PR[pop_base]}/{PR[pop_design]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "!item[own]"
+        }
+       ],
+       [
+        "D",
+        "=ROUND(E{r}*{PR[pop_mid]}/{PR[pop_design]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "when": "!item[own]"
+        }
+       ],
+       [
+        "F",
+        "=ROUNDUP(C{r}/{PR[ppc]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "G",
+        "=ROUNDUP(D{r}/{PR[ppc]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ],
+       [
+        "H",
+        "=ROUNDUP(E{r}/{PR[ppc]},0)",
+        {
+         "border": "box",
+         "fmt": "#,##0"
+        }
+       ]
+      ]
+     },
+     {
+      "advance": 2,
+      "cells": [
+       [
+        "B",
+        "Total",
+        {
+         "border": "box",
+         "font": "bold"
+        }
+       ],
+       [
+        "C",
+        "=SUM(C{row[d_first]}:C{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "D",
+        "=SUM(D{row[d_first]}:D{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "E",
+        "=SUM(E{row[d_first]}:E{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "F",
+        "=SUM(F{row[d_first]}:F{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "G",
+        "=SUM(G{row[d_first]}:G{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ],
+       [
+        "H",
+        "=SUM(H{row[d_first]}:H{p})",
+        {
+         "border": "box",
+         "fmt": "#,##0",
+         "font": "bold"
+        }
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Riverside water DPR (U.P. Jal Nigam 2026) p88-91: the DMAs of the zoning; households = population / persons per connection (sheet Project).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "G",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

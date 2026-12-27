@@ -694,8 +694,8 @@
     return true;
   }
 
-  // Split a pipe at its exact arc-length midpoint (preserving curved/bent polyline vertices!)
-  function splitPipe(network, linkId, isSewer) {
+  // Split a pipe at the point of it nearest to `at`, or in the middle (bends stay). Not closer than 2 % of its length to an end.
+  function splitPipe(network, linkId, isSewer, at) {
     const idx = network.links.findIndex((l) => l.id === linkId);
     if (idx < 0) return null;
     const l = network.links[idx];
@@ -707,7 +707,18 @@
     const pts = getLinkPolyline(l, nodeMap);
     let totalL = 0;
     for (let s = 0; s < pts.length - 1; s++) totalL += Spatial.dist2D(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y);
-    let target = totalL * 0.5, acc = 0, midX = (a.x + b.x) * 0.5, midY = (a.y + b.y) * 0.5, splitSeg = 0;
+    let share = 0.5;
+    if (at && totalL > 0) {
+      let best = Infinity, run = 0;
+      for (let s = 0; s < pts.length - 1; s++) {
+        const segL = Spatial.dist2D(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y);
+        const pr = Spatial.projectPointToSeg(at.x, at.y, pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y);
+        if (pr.dist < best) { best = pr.dist; share = (run + segL * pr.t) / totalL; }
+        run += segL;
+      }
+      share = Math.max(0.02, Math.min(0.98, share));
+    }
+    let target = totalL * share, acc = 0, midX = (a.x + b.x) * 0.5, midY = (a.y + b.y) * 0.5, splitSeg = 0;
     for (let s = 0; s < pts.length - 1; s++) {
       const segL = Spatial.dist2D(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y);
       if (acc + segL >= target || s === pts.length - 2) {
@@ -720,6 +731,7 @@
       acc += segL;
     }
 
+    const groundOf = (n) => (n.type === 'tank' || n.type === 'reservoir' ? num(n.groundGl, num(n.elevation, 100)) : num(n.elevation, 100));
     const midId = `N_${Date.now()}`;
     const midNode = {
       id: midId,
@@ -727,15 +739,15 @@
       label: `${isSewer ? 'MH-' : 'J-'}${network.nodes.length + 1}`,
       x: Number(midX.toFixed(2)),
       y: Number(midY.toFixed(2)),
-      elevation: Number(((num(a.elevation, 100) + num(b.elevation, 100)) * 0.5).toFixed(2)),
-      il: isSewer ? Number((((a.il ?? (a.elevation - 1)) + (b.il ?? (b.elevation - 1))) * 0.5).toFixed(2)) : undefined,
+      elevation: Number((groundOf(a) * (1 - share) + groundOf(b) * share).toFixed(2)),
+      il: isSewer ? Number(((a.il ?? (a.elevation - 1)) * (1 - share) + (b.il ?? (b.elevation - 1)) * share).toFixed(2)) : undefined,
       demand: 0
     };
     network.nodes.push(midNode);
-    const halfL = Math.max(1, Number((num(l.length, 50) * 0.5).toFixed(1)));
+    const whole = num(l.length, 50), firstL = Math.max(0.1, Number((whole * share).toFixed(2))), restL = Math.max(0.1, Number((whole - firstL).toFixed(2)));
     const sp = splitPolylineAt(pts, splitSeg, midX, midY);
-    const l1 = Object.assign({}, l, { id: `${l.id}_1`, label: `${l.label}a`, to: midId, length: halfL, vertices: sp.verts1 });
-    const l2 = Object.assign({}, l, { id: `${l.id}_2`, label: `${l.label}b`, from: midId, length: halfL, vertices: sp.verts2 });
+    const l1 = Object.assign({}, l, { id: `${l.id}_1`, label: `${l.label}a`, to: midId, length: firstL, vertices: sp.verts1 });
+    const l2 = Object.assign({}, l, { id: `${l.id}_2`, label: `${l.label}b`, from: midId, length: restL, vertices: sp.verts2 });
     network.links.splice(idx, 1, l1, l2);
     return midNode;
   }

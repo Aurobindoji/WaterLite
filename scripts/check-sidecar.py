@@ -30,6 +30,11 @@ def facts(net):
     return json.loads(json.dumps([nodes, links, net["certification"]["grade"]]))
 
 
+def cells(path):
+    import openpyxl
+    return {(s.title, c.coordinate): c.value for s in openpyxl.load_workbook(path) for row in s.iter_rows() for c in row if c.value is not None}
+
+
 def run(exe, *args):
     clean = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
     done = subprocess.run([exe, *args], capture_output=True, env=clean, timeout=600)
@@ -66,6 +71,18 @@ def main(exe):
         if not tile.get("ok") or not base64.b64decode(tile["dataUrl"].split(",", 1)[1]).startswith(b"\xff\xd8"):
             raise SystemExit("The packed reader cannot draw the picture of the live window")
         print("  the picture of the live window is drawn")
+
+        # The rate list goes through the whole DPR first, so one file shows that both can be written
+        job, packed, source = (os.path.join(tmp, n) for n in ("job.json", "packed.xlsx", "source.xlsx"))
+        with open(job, "w", encoding="utf-8") as f:
+            subprocess.run(["node", os.path.join(ROOT, "scripts", "sample-dpr-job.js")], check=True, stdout=f, cwd=ROOT)
+        for flags in ([], ["--rates"]):
+            run(exe, "dpr", job, packed, *flags)
+            subprocess.run([sys.executable, "-m", "universal_extractor.cli", "dpr", job, source, *flags], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+            a, b = (cells(p) for p in (packed, source))
+            if a != b:
+                raise SystemExit(f"The packed DPR writer differs from its source ({flags or 'DPR'})")
+            print(f"  same as the source: {'rate list' if flags else 'department DPR'}, {len(a)} filled cells")
 
 
 if __name__ == "__main__":

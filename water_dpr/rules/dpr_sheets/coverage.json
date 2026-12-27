@@ -1,0 +1,404 @@
+{
+ "_readme": "Sheet Coverage (household water connections) of the water DPR (spec.py). Context: PR.",
+ "name": "Coverage",
+ "fonts": {
+  "t36b": {
+   "name": "Times New Roman",
+   "size": 36,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t28b": {
+   "name": "Times New Roman",
+   "size": 28,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t18b": {
+   "name": "Times New Roman",
+   "size": 18,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16b": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16i": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t14b": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t14bu": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  },
+  "t13b": {
+   "name": "Times New Roman",
+   "size": 13,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t12b": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12i": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t12bu": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "mc": {
+   "horizontal": "center",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "lv": {
+   "horizontal": "left",
+   "vertical": "center",
+   "indent": 1
+  },
+  "lv0": {
+   "horizontal": "left",
+   "vertical": "center"
+  },
+  "just": {
+   "horizontal": "justify",
+   "vertical": "top",
+   "wrap_text": true
+  }
+ },
+ "widths": {
+  "A": 7,
+  "B": 62,
+  "C": 16,
+  "D": 12
+ },
+ "head": [
+  4,
+  "COVERAGE STATUS - WATER HOUSE CONNECTIONS"
+ ],
+ "header": [
+  8,
+  [
+   "S. No.",
+   "Description",
+   "Nos",
+   "%"
+  ]
+ ],
+ "cells": [
+  [
+   "A7",
+   "=\"Construction of Household Water Connections for \"&IF(\"\"&{PR[ulb]}=\"\",\"the City\",{PR[ulb]})",
+   {
+    "font": "t12b",
+    "align": "mc"
+   }
+  ],
+  [
+   "A9",
+   1,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B9",
+   "Total households as per the last census",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C9",
+   "={PR[hh_census]}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D9",
+   "-",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A10",
+   2,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B10",
+   "Total households in the base year",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C10",
+   "={PR[hh_base]}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D10",
+   "-",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A11",
+   3,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B11",
+   "Households with water connections before AMRUT 1.0",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C11",
+   "={PR[hh_before]}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D11",
+   "=IFERROR(C11/$C$10,0)",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A12",
+   4,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B12",
+   "Households with water connections sanctioned under AMRUT 1.0",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C12",
+   "={PR[hh_amrut1]}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D12",
+   "=IFERROR(C12/$C$10,0)",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A13",
+   5,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B13",
+   "Households with water connections already sanctioned under AMRUT 2.0",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C13",
+   "={PR[hh_amrut2]}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D13",
+   "=IFERROR(C13/$C$10,0)",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A14",
+   6,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B14",
+   "Water connections proposed in this DPR",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C14",
+   "={PR[hc]}",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D14",
+   "=IFERROR(C14/$C$10,0)",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A15",
+   7,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B15",
+   "Households with water connections after execution",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C15",
+   "=C11+C12+C13+C14",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D15",
+   "=IFERROR(C15/$C$10,0)",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "A16",
+   8,
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "B16",
+   "Households remaining without water connections",
+   {
+    "border": "box"
+   }
+  ],
+  [
+   "C16",
+   "=C10-C15",
+   {
+    "border": "box",
+    "fmt": "#,##0"
+   }
+  ],
+  [
+   "D16",
+   "=IFERROR(C16/$C$10,0)",
+   {
+    "border": "box",
+    "fmt": "0.0%"
+   }
+  ],
+  [
+   "B18",
+   "Numbers from sheet Project (yellow there).",
+   {
+    "font": "italic"
+   }
+  ],
+  [
+   "A21",
+   "Assistant Engineer",
+   {
+    "font": "bold"
+   }
+  ],
+  [
+   "C21",
+   "Executive Engineer",
+   {
+    "font": "bold"
+   }
+  ]
+ ],
+ "merge": [
+  "A7:D7"
+ ]
+}

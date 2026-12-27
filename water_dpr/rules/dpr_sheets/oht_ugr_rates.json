@@ -1,0 +1,140 @@
+{
+ "_readme": "Sheet OHT UGR rates (the U.P. Jal Nigam standard cost of OHT and UGR per litre, escalated) of the water DPR (spec.py). Context: R (the rates), rows ([[capacity, OHT, UGR]]). The factor: B<last + 4>.",
+ "name": "OHT UGR rates",
+ "sheet": [
+  "STANDARD COST OF OHT (25 M STAGING) AND UGR PER LITRE - U.P. JAL NIGAM, FY {R[year]}",
+  4
+ ],
+ "widths": {
+  "A": 14,
+  "B": 18,
+  "C": 18,
+  "D": 70
+ },
+ "header": [
+  5,
+  [
+   "Capacity (KL)",
+   "OHT Rs/litre ({R[year]})",
+   "UGR Rs/litre ({R[year]})",
+   ""
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "rows",
+    "cells": [
+     [
+      "A",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[1]}",
+      {
+       "border": "box",
+       "fmt": "0.00",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "C",
+      "{item[2]}",
+      {
+       "border": "box",
+       "fmt": "0.00",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "key": "esc",
+    "cells": [
+     [
+      "A",
+      "Escalation per year"
+     ],
+     [
+      "B",
+      "{R[escalation]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Years after {R[year]}"
+     ],
+     [
+      "B",
+      "{R[years]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "0: the FY 2022-23 rate as it is, as the Riverside water DPR (user decision 6-Nov-2026; before: 3 years to 2025-26)"
+     ]
+    ]
+   },
+   {
+    "key": "factor",
+    "advance": 2,
+    "cells": [
+     [
+      "A",
+      "Factor"
+     ],
+     [
+      "B",
+      "=(1+B{row[esc]})^B{p}",
+      {
+       "border": "box",
+       "fmt": "0.0000",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "U.P. Jal Nigam: 'Standard Cost of Over Head Tank (OHT) of 25 M Staging' and 'of Under Ground Water Reservoir (UGR)' for FY 2022-23 - average of UPJN order 1344/2042-0026/13 dt 23.11.2013, Meerut Circle order 1710/615/13 dt 03.08.2019 and SWSM ('Say' rows); UGR = 3/4 of OHT.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "GST and labour cess extra (Form J). A capacity between two of the table: linear between them; below 200 KL / above 3000 KL: the end rate.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

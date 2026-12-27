@@ -1,0 +1,819 @@
+{
+ "_readme": "Sheets NEW HC and Shif. HC (Elmwood 'NEW HC' / 'Shif. HC': the estimate of the house connections) of the water DPR (spec.py). Context: name, heading, an_text, kind, kind2, H (the settings), n_hc (the number's cell), exc_text, exc_rate, labour ([{lab, unit, qty, rate, f}]), material, bands ([{lab, ls, f, brow, last?}]), tb (the bands' total row), roads ([{what, k, share, cell}]). The total: F8.",
+ "name": "{name}",
+ "sheet": [
+  "{heading}",
+  8
+ ],
+ "widths": {
+  "A": 6,
+  "B": 52,
+  "C": 12,
+  "D": 12,
+  "E": 12,
+  "F": 14,
+  "G": 14,
+  "H": 12
+ },
+ "flow": {
+  "row": 70,
+  "items": [
+   {
+    "goto": 70
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Analysis of rate for {an_text} (each connection)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Sub-head",
+     "Unit",
+     "Quantity",
+     "Rate",
+     "Amount"
+    ]
+   },
+   {
+    "each": "labour",
+    "key": "lab",
+    "cells": [
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[unit]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[qty]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{item[rate]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "F",
+      "{item[f]!t}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "ltot",
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[lab_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Add for contractor's profit",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{H[profit]}",
+      {
+       "border": "box",
+       "fmt": "0%",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "F",
+      "=F{row[ltot]}*E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Labour charges for cutting, threading & fitting of GI pipe and specials",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "{H[gi_labour]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "F",
+      "=E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "labc",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Labour per connection",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=ROUND(F{row[ltot]}+F{r-2},0)+F{p}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "exc",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "{exc_text}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "cum",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{H[pit_cum]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "={exc_rate}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "F",
+      "=ROUND(D{r}*E{r},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Material including C.P. on a 90 mm to 110 mm main",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "material",
+    "key": "mat",
+    "cells": [
+     [
+      "B",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[1]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[2]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "{item[3]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "F",
+      "=D{r}*E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "matt",
+    "advance": 3,
+    "cells": [
+     [
+      "B",
+      "Total material (90 - 110 mm main)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[mat_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "E",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "goto": 40
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Calculation for number of {kind} house connections (shared by the length of each band of main sizes)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Dia of main",
+     "Pipe length (m)",
+     "Share",
+     "Connections",
+     "Material factor",
+     "Material per connection",
+     ""
+    ]
+   },
+   {
+    "mark": "band0"
+   },
+   {
+    "each": "bands",
+    "key": "band",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "For {item[lab]} dia",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{item[ls]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "=IFERROR(C{r}/$C${tb},0)",
+      {
+       "border": "box",
+       "fmt": "0.0%"
+      }
+     ],
+     [
+      "E",
+      "=ROUND({n_hc}*D{r},0)",
+      {
+       "border": "box",
+       "when": "!item[last]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "={n_hc}-SUM(E{row[band0]}:E{p})",
+      {
+       "border": "box",
+       "when": "item[last]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "{item[f]}",
+      {
+       "border": "box",
+       "fmt": "0.00",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "G",
+      "=F{row[matt]}*F{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=SUM(C{row[band_first]}:C{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E{row[band_first]}:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "goto": 11
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Unit estimate of {kind2} house connections",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Description",
+     "Qty.",
+     "Unit",
+     "Rate",
+     "Amount (Rs)"
+    ]
+   },
+   {
+    "each": "bands",
+    "key": "sub",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Connection on a pipe line of {item[lab]} dia: labour + material + excavation",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "=E{item[brow]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "D",
+      "Nos.",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "E",
+      "=F{row[labc]}+G{item[brow]}+F{row[exc]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "F",
+      "=C{r}*E{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "conn",
+    "advance": 2,
+    "cells": [
+     [
+      "B",
+      "Total house connections",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "=SUM(C{row[sub_first]}:C{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=SUM(F{row[sub_first]}:F{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Dismantling & permanent reinstatement of roads for the house connections",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": [
+     "S.N.",
+     "Description",
+     "Per connection (sqm)",
+     "Connections",
+     "Qty (sqm)",
+     "Rate",
+     "Amount"
+    ]
+   },
+   {
+    "each": "roads",
+    "key": "road",
+    "cells": [
+     [
+      "B",
+      "{item[what]} of {item[k]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "{H[road_sqm]}",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "D",
+      "=ROUND({n_hc}*{item[share]},0)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      "=C{r}*D{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0.0"
+      }
+     ],
+     [
+      "F",
+      "={item[cell]}",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ],
+     [
+      "G",
+      "=E{r}*F{r}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "roadt",
+    "cells": [
+     [
+      "B",
+      "Total roads",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "G",
+      "=SUM(G{row[road_first]}:G{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "goto": 5
+   },
+   {
+    "header": [
+     "S.N.",
+     "Components",
+     "Unit",
+     "Quantity",
+     "",
+     "Amount (Rs. lakh)"
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "House connections",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "Nos",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "=C{row[conn]}",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      null,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=ROUND(F{row[conn]}/100000,4)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      2,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Dismantling & reinstatement of roads",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "C",
+      "Sqm",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "=SUM(E{row[road_first]}:E{row[road_last]})/2",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "E",
+      null,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "F",
+      "=ROUND(G{row[roadt]}/100000,4)",
+      {
+       "border": "box",
+       "fmt": "#,##0.00"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "C",
+      "",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "D",
+      "",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      null,
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "F",
+      "=F6+F7",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

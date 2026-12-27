@@ -1,0 +1,256 @@
+{
+ "_readme": "Sheet Certificate of the water DPR (spec.py). Context: PR.",
+ "name": "Certificate",
+ "fonts": {
+  "t36b": {
+   "name": "Times New Roman",
+   "size": 36,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t28b": {
+   "name": "Times New Roman",
+   "size": 28,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t18b": {
+   "name": "Times New Roman",
+   "size": 18,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16b": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t16i": {
+   "name": "Times New Roman",
+   "size": 16,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t14b": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t14bu": {
+   "name": "Times New Roman",
+   "size": 14,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  },
+  "t13b": {
+   "name": "Times New Roman",
+   "size": 13,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": false,
+   "underline": null
+  },
+  "t12b": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": null
+  },
+  "t12i": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": false,
+   "italic": true,
+   "underline": null
+  },
+  "t12bu": {
+   "name": "Times New Roman",
+   "size": 12,
+   "bold": true,
+   "italic": false,
+   "underline": "single"
+  }
+ },
+ "aligns": {
+  "mc": {
+   "horizontal": "center",
+   "vertical": "center",
+   "wrap_text": true
+  },
+  "lv": {
+   "horizontal": "left",
+   "vertical": "center",
+   "indent": 1
+  },
+  "lv0": {
+   "horizontal": "left",
+   "vertical": "center"
+  },
+  "just": {
+   "horizontal": "justify",
+   "vertical": "top",
+   "wrap_text": true
+  }
+ },
+ "widths": {
+  "A": 14,
+  "B": 14,
+  "C": 14,
+  "D": 14,
+  "E": 14,
+  "F": 14
+ },
+ "head": [
+  6,
+  ""
+ ],
+ "cells": [
+  [
+   "A5",
+   "Certificate",
+   {
+    "font": "t14bu",
+    "align": "mc"
+   }
+  ],
+  [
+   "A7",
+   "=\"          This is to Certify that the provision/works included under this detailed project report of \"&UPPER(\"\"&{PR[title]})&IF(\"\"&{PR[under]}=\"\",\"\",\" UNDER \"&UPPER({PR[under]}))&\" DISTRICT- \"&UPPER(\"\"&{PR[district]})&\" have neither been incorporated in any other DPR of the program and have not been executed in part or in full under any other DPR /Program.\"",
+   {
+    "font": "t12",
+    "align": "just"
+   }
+  ],
+  [
+   "A11",
+   "=\"(Er. \"&{PR[ae]}&\")\"",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "D11",
+   "=\"(Er. \"&{PR[ee]}&\")\"",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A12",
+   "Assistant Engineer",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "D12",
+   "Executive Engineer",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A13",
+   "=\"\"&{PR[office]}",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A17",
+   "=\"(Er. \"&{PR[se]}&\")\"",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A18",
+   "Superintending Engineer",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A19",
+   "=\"\"&{PR[circle]}",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A22",
+   "Countersigned",
+   {
+    "font": "t12i",
+    "align": "mc"
+   }
+  ],
+  [
+   "A26",
+   "=\"(Er. \"&{PR[ce]}&\")\"",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A27",
+   "=\"Chief Engineer\"&IF(\"\"&{PR[zone]}=\"\",\"\",\" (\"&{PR[zone]}&\")\")",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ],
+  [
+   "A28",
+   "=\"\"&{PR[agency]}",
+   {
+    "font": "t12",
+    "align": "mc"
+   }
+  ]
+ ],
+ "heights": {
+  "7": 90
+ },
+ "merge": [
+  "A5:F5",
+  "A7:F7",
+  "A11:C11",
+  "D11:F11",
+  "A12:C12",
+  "D12:F12",
+  "A13:F13",
+  "A17:F17",
+  "A18:F18",
+  "A19:F19",
+  "A22:F22",
+  "A26:F26",
+  "A27:F27",
+  "A28:F28"
+ ]
+}

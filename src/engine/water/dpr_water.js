@@ -876,30 +876,8 @@
     ]);
   }
 
-  function exportSorRatesXlsx(sor, usedDias = []) {
-    const s = sor || {};
-    const rows = [
-      { style: 1, cells: ['WaterLite v3.0 — Editable UPJN 2025-26 SOR Rates (Edit Rate column & re-import)'] },
-      { style: 2, cells: ['Code', 'Description', 'Unit', 'Rate'] },
-      { style: 4, cells: ['ohtRatePerKl', 'RCC Intze OHT Rate', 'KL', num(s.ohtRatePerKl, 24500)] },
-      { style: 4, cells: ['cwrRatePerKl', 'RCC CWR / Sump Rate', 'KL', num(s.cwrRatePerKl, 16800)] },
-      { style: 4, cells: ['twUnitRate', 'Tubewell Unit Rate', 'No.', num(s.twUnitRate, 2850000)] },
-      { style: 4, cells: ['excavRateM3', 'Trench Excavation Rate', 'Cum', num(s.excavRateM3, 285)] },
-      { style: 4, cells: ['roadRestorePerM', 'Road Reinstatement Factor Rate', 'm', num(s.roadRestorePerM, 640)] },
-      { style: 4, cells: ['hscUnitRate', 'Household Tap Connection (FHTC)', 'No.', num(s.hscUnitRate, 4800)] },
-      { style: 4, cells: ['gstPct', 'GST (%)', '%', num(s.gstPct, 18)] },
-      { style: 4, cells: ['contingencyPct', 'Contingency (%) — UPJN Form-J', '%', num(s.contingencyPct, 2)] }
-    ];
-    const pr = Object.assign({}, computeWaterDpr(null, null, null, s, '').sor.pipeRates, s.pipeRates); // the rates the DPR uses
-    Object.keys(pr).map(Number).sort((a, b) => a - b).forEach((d) => {
-      rows.push({ style: usedDias.includes(d) ? 4 : 0, cells: [`pipe_${d}`, `Pipe Ø${d} mm (Supply + Laying)`, 'Rmt', pr[d]] });
-    });
-    return Xlsx.buildWorkbook([{ name: 'SOR_Rates', colWidths: [18, 38, 10, 14], rows }]);
-  }
-
   return {
     computeWaterDpr,
-    buildWaterDprXlsx,
-    exportSorRatesXlsx
+    buildWaterDprXlsx
   };
 });

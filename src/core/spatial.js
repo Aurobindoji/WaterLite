@@ -489,7 +489,23 @@
     };
   }
 
+  /** The line at distance d beside a polyline (left of its run for d > 0); corners are mitred, sharp ones cut short. */
+  function offsetPolyline(pts, d) {
+    const p = (pts || []).filter((a, i, all) => i === 0 || dist2D(a.x, a.y, all[i - 1].x, all[i - 1].y) > 1e-9);
+    if (p.length < 2) return p.slice();
+    const dir = (a, b) => { const l = dist2D(a.x, a.y, b.x, b.y); return { x: (b.x - a.x) / l, y: (b.y - a.y) / l }; };
+    return p.map((q, i) => {
+      const u = i ? dir(p[i - 1], q) : dir(q, p[1]), v = i < p.length - 1 ? dir(q, p[i + 1]) : u;
+      let nx = -(u.y + v.y), ny = u.x + v.x;
+      const l = Math.hypot(nx, ny);
+      if (l < 1e-6) { nx = -u.y; ny = u.x; } else { nx /= l; ny /= l; }
+      const k = Math.max(0.35, nx * -u.y + ny * u.x);
+      return { x: q.x + nx * d / k, y: q.y + ny * d / k };
+    });
+  }
+
   return {
+    offsetPolyline,
     num,
     clamp,
     fmt,

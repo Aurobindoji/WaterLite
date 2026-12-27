@@ -1,0 +1,318 @@
+{
+ "_readme": "Sheet Summary DS (the distribution system's pipes, excavation, road cutting, valves by OZ) of the water DPR (spec.py). Context: ncols, widths, head_pipe / head_item / head_road / head_valve, pipes ([{label, cells: [{col, row}]}]), zc ([{col, tot}]), allc, tc, tc1, lastc, roads ([{name, rc, share}]), valves ([{d, cells: [{col, v}]}]), others ([{lab, v}]), vrule. Gives row: pipe_first, pipe_total, exc, road_first, sv_first, sv_last, oth_first.",
+ "name": "Summary DS",
+ "sheet": [
+  "SUMMARY OF DISTRIBUTION SYSTEM",
+  "{ncols}"
+ ],
+ "widths": "{widths}",
+ "flow": {
+  "row": 5,
+  "items": [
+   {
+    "cells": [
+     [
+      "A",
+      "Summary of pipes (m)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": "{head_pipe}"
+   },
+   {
+    "each": "pipes",
+    "key": "pipe",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[label]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "{c[col]}",
+      "=RC!D{c[row]}",
+      {
+       "border": "box",
+       "cols": "item[cells]",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "{tc}",
+      "=SUM(C{r}:{lastc}{r})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "pipe_total",
+    "cells": [
+     [
+      "B",
+      "TOTAL",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "{c}",
+      "=SUM({c}{row[pipe_first]}:{c}{p})",
+      {
+       "border": "box",
+       "cols": "allc",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Summary of excavation (cum)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": "{head_item}"
+   },
+   {
+    "key": "exc",
+    "cells": [
+     [
+      "A",
+      1,
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "Excavation",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "{c[col]}",
+      "=RC!E{c[tot]}",
+      {
+       "border": "box",
+       "cols": "zc",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "{tc}",
+      "=SUM(C{r}:{lastc}{r})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Summary of road cutting (sqm)",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": "{head_road}"
+   },
+   {
+    "each": "roads",
+    "key": "road",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[name]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "{c[col]}",
+      "=RC!{item[rc]}{c[tot]}",
+      {
+       "border": "box",
+       "cols": "zc",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "{tc}",
+      "=SUM(C{r}:{lastc}{r})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "{tc1}",
+      "={item[share]}",
+      {
+       "border": "box",
+       "fmt": "0%"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Summary of valves and hydrants (nos) - {vrule}",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "header": "{head_valve}"
+   },
+   {
+    "each": "valves",
+    "key": "sv",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[d]} mm sluice valve",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "{c[col]}",
+      "{c[v]}",
+      {
+       "border": "box",
+       "cols": "item[cells]",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "{tc}",
+      "=SUM(C{r}:{lastc}{r})",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "each": "others",
+    "key": "oth",
+    "cells": [
+     [
+      "B",
+      "{item[lab]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "{c[col]}",
+      "{item[v]}",
+      {
+       "border": "box",
+       "cols": "zc",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "{tc}",
+      "=SUM(C{r}:{lastc}{r})",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "A",
+      "Valves: {vrule} (dpr_water.json); hydrant / scour / air valves per OZ as the Elmwood 'Summary DS' - yellow, change to the drawings.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "{tc}",
+      "Assistant Engineer",
+      {
+       "font": "bold"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}

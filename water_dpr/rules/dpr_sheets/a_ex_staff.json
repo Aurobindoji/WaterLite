@@ -1,0 +1,250 @@
+{
+ "_readme": "Sheet A.Ex. Staff (the maintenance staff of the civil works by stage) of the water DPR (spec.py). Context: O (the O&M settings), staff ([[post, pay]]), per (connections a man), hh_row (Income's households row). Gives row: say.",
+ "name": "A.Ex. Staff",
+ "sheet": [
+  "ANNUAL EXPENDITURE ON MAINTENANCE STAFF FOR CIVIL WORKS",
+  11
+ ],
+ "widths": {
+  "A": 7,
+  "B": 30,
+  "C": 10,
+  "D": 14,
+  "E": 14,
+  "F": 10,
+  "G": 14,
+  "H": 14,
+  "I": 10,
+  "J": 14,
+  "K": 14
+ },
+ "header": [
+  5,
+  [
+   "Sl. No",
+   "Particulars",
+   "Initial: No.",
+   "Pay & allowance (Rs/month)",
+   "Amount (Rs)",
+   "Middle: No.",
+   "Pay & allowance",
+   "Amount (Rs)",
+   "Ultimate: No.",
+   "Pay & allowance",
+   "Amount (Rs)"
+  ]
+ ],
+ "flow": {
+  "row": 6,
+  "items": [
+   {
+    "each": "staff",
+    "cells": [
+     [
+      "A",
+      "{n}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "B",
+      "{item[0]}",
+      {
+       "border": "box"
+      }
+     ],
+     [
+      "D",
+      "{item[1]}",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "G",
+      "=CEILING(D{r}*(1+{O[staff_rise]}),50)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "J",
+      "=CEILING(G{r}*(1+{O[staff_rise]}),50)",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "C",
+      "=ROUNDUP(Income!C{hh_row}/{per},0)",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "E",
+      "=C{r}*D{r}*12",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "F",
+      "=ROUNDUP(Income!D{hh_row}/{per},0)",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "H",
+      "=F{r}*G{r}*12",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ],
+     [
+      "I",
+      "=ROUNDUP(Income!E{hh_row}/{per},0)",
+      {
+       "border": "box",
+       "fill": "yellow"
+      }
+     ],
+     [
+      "K",
+      "=I{r}*J{r}*12",
+      {
+       "border": "box",
+       "fmt": "#,##0"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "tot",
+    "cells": [
+     [
+      "B",
+      "Total",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=SUM(E6:E{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=SUM(H6:H{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=SUM(K6:K{p})",
+      {
+       "border": "box",
+       "fmt": "#,##0",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "key": "say",
+    "cells": [
+     [
+      "B",
+      "Say (lakh)",
+      {
+       "border": "box",
+       "font": "bold"
+      }
+     ],
+     [
+      "E",
+      "=E{p}/100000",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "H",
+      "=H{p}/100000",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ],
+     [
+      "K",
+      "=K{p}/100000",
+      {
+       "border": "box",
+       "fmt": "#,##0.00",
+       "font": "bold"
+      }
+     ]
+    ]
+   },
+   {
+    "skip": 1
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Number: CPHEEO Manual on Water Supply and Treatment, Part C (Management), Table 3.5 p32 - valve men / plumber with assistant, 1 per {per:,} connections (connections of each stage: sheet Income). Part B 2.5.1 (a) p18: O&M staffing is site-specific - change the numbers to the project's.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Pay: Elmwood 'A.Ex. Staff' (fitter / beldar), +20 % a stage. Pump-house staff (pump operator, electrician, watchman: Table 3.5) belong to the O&M of the pumping plants (E&M, sheet 5Yr O&M Com).",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   },
+   {
+    "cells": [
+     [
+      "B",
+      "Check: Part B 1.2 p4 - in pumping schemes 20 % to 40 % of the annual O&M cost goes to the staff, 30 % to 50 % to power.",
+      {
+       "font": "italic"
+      }
+     ]
+    ]
+   }
+  ]
+ }
+}
