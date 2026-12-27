@@ -1,3 +1,5 @@
+mod projects;
+
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -3311,6 +3313,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             fetch_tile_bytes,
             save_export_file,
+            projects::list_projects,
+            projects::save_project,
+            projects::read_project,
+            projects::rename_project,
+            projects::remove_project,
+            projects::choose_projects_folder,
+            projects::open_projects_folder,
+            projects::keep_unsaved_work,
+            projects::find_unsaved_work,
+            projects::forget_unsaved_work,
             show_main_window,
             force_close_app,
             ack_close_request,

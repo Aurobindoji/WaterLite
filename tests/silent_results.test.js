@@ -98,6 +98,60 @@ tests['the open work comes back after an update, and no saved project is overwri
   room = 10; assert(!State.keepForUpdate('1.0.0').ok, 'nothing could be kept: the update must not start');
   delete global.localStorage;
 };
+// Projects as files: the desktop commands, played by a map of files
+const flow = async () => {
+  const root = globalThis, mem = new Map(), files = new Map(); let copy = null, dead = null;
+  root.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const cmds = {
+    list_projects: () => ({ folder: 'D:/p', projects: [...files].map(([name, f]) => ({ name, module: 'water', saved_at_ms: f.at || 1 })), error: null }),
+    save_project: ({ name, text, overwrite, savedAtMs }) => { if (files.has(name) && !overwrite) return { ok: false, exists: true, name }; files.set(name, { text, at: savedAtMs }); return { ok: true, name }; },
+    read_project: ({ name }) => (files.has(name) ? { ok: true, name, text: files.get(name).text } : { ok: false, error: 'none' }),
+    rename_project: ({ name, to }) => { if (files.has(to)) return { ok: false, exists: true, name: to }; files.set(to, files.get(name)); files.delete(name); return { ok: true, name: to }; },
+    keep_unsaved_work: ({ text }) => { copy = text; return { ok: true }; },
+    find_unsaved_work: () => (dead ? { ok: true, name: '1_1', text: dead } : { ok: false }),
+    forget_unsaved_work: () => { dead = null; return true; }
+  };
+  const wl = root.WL = root.WL || {}, uiWas = wl.UI;
+  wl.State = State; wl.Intze = Intze; wl.UI = { getTauriInvoke: () => async (c, a) => cmds[c](a || {}) };
+  const P = require('../src/core/projects.js'), st = State.store;
+  const start = (name) => { st.module = 'water'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); st.projectName = name; State.resetPopulation('sample'); State.resetCriteria(); State.resetAnalysisState(); State.clearProjectWork(); State.markWorkClean(); };
+  try {
+    // Old projects, saved inside the app without rates, become files once, with their date and the rates of the day
+    start('Old'); State.saveCurrentProject('Old');
+    const stored = JSON.parse(mem.get(State.STORAGE_KEYS.projects)); delete stored.Old.sor; stored.Old.savedAt = '2026-12-01T00:00:00.000Z'; mem.set(State.STORAGE_KEYS.projects, JSON.stringify(stored));
+    assert.strictEqual((await P.list()).projects[0].savedAt, Date.parse('2026-12-01T00:00:00.000Z'));
+    assert(files.get('Old').text.startsWith('{"waterliteModule":"water"') && mem.has(State.STORAGE_KEYS.projects), 'the old store is left alone');
+    files.delete('Old'); await P.list(); assert(!files.has('Old'), 'only once'); files.set('Old', { text: JSON.stringify(State.recordFile(stored.Old)) });
+    const rate = State.defaultSor().ohtRatePerKl;
+    // Rates, loads and tanks belong to the project
+    start('New'); const sor = JSON.parse(JSON.stringify(st.sor)); sor.ohtRatePerKl = rate + 1000; sor.pipeRates = { 200: 999 }; State.saveCustomSor(sor);
+    const j = st.network.nodes.find((n) => n.type === 'junction'); st.sim.fireNodes.push({ nodeId: j.id, label: j.label, lps: 15 });
+    const inputs = { capacityKl: 1000, stagingM: 20, sbcKpa: 120 }; st.intze.designedTanks.T = Object.assign(Intze.designIntzeTank(inputs), { madeFrom: JSON.stringify(inputs) });
+    assert(State.hasUnsavedWork() && (await P.save('New')).ok && !State.hasUnsavedWork());
+    (await P.read('Old')).apply(); State.markWorkClean();
+    assert(st.sor.ohtRatePerKl === rate && !st.sor.pipeRates && !st.sim.fireNodes.length && !Object.keys(st.intze.designedTanks).length && st.projectKey === 'Old', 'nothing leaks in');
+    st.sor.gstPct = 12; State.saveCustomSor(st.sor);
+    start('Third'); assert.deepStrictEqual([st.sor.ohtRatePerKl, st.sor.gstPct, st.sor.pipeRates], [rate + 1000, 12, { 200: 999 }], 'a new project takes what was changed last, not the old project\'s other rates');
+    (await P.read('New')).apply(); State.markWorkClean();
+    assert(st.sor.ohtRatePerKl === rate + 1000 && st.sor.gstPct === 18 && st.sor.pipeRates[200] === 999 && st.sim.fireNodes[0].lps === 15);
+    assert(st.intze.designedTanks.T.totals.totalConcM3 > 0 && st.intze.designedTanks.T.madeFrom === JSON.stringify(inputs), 'the tank is designed again');
+    // Another project's name is not taken without asking; the own name is
+    assert((await P.save('Old')).exists && st.projectName === 'New' && (await P.save('new')).ok && (await P.save('Old', true)).ok && st.projectKey === 'Old');
+    assert((await P.rename('Old', 'New')).exists && (await P.rename('Old', 'Town')).ok && st.projectName === 'Town');
+    // The copy of unsaved work: only while there is any; found again; the project file is as it was
+    assert(await P.autosave() && copy === null);
+    st.network.links[0].length = 4321; const file = files.get('Town').text;
+    assert(await P.autosave() && JSON.parse(copy).record.network.links[0].length === 4321 && files.get('Town').text === file);
+    dead = copy; start('Sample');
+    const kept = await P.findKept(); State.openKept(kept.copy);
+    assert(!kept.copy.from && st.network.links[0].length === 4321 && st.projectKey === 'Town'); await kept.forget(); assert(dead === null);
+    assert((await P.save()).ok && copy === null && JSON.parse(files.get('Town').text).links[0].length === 4321);
+    // Edited while it is being written: still unsaved
+    const slow = P.save(); await Promise.resolve(); st.network.links[0].length = 1; await slow; assert(State.hasUnsavedWork());
+    files.set('Bad', { text: '{"nodes":5}' }); assert(!(await P.read('Bad')).ok);
+    console.log('  [PASS] projects are files with their own rates, loads and tanks; unsaved work is kept');
+  } finally { wl.UI = uiWas; delete root.localStorage; }
+};
 let failed = 0;
 Object.keys(tests).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
-process.exit(failed ? 1 : 0);
+flow().catch((e) => { failed++; console.log(`  [FAIL] project files\n     ${e.stack.split('\n').slice(0, 5).join('\n     ')}`); }).finally(() => process.exit(failed ? 1 : 0));

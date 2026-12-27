@@ -380,24 +380,44 @@
     }, 4000);
   }
 
-  /** Save and tell the truth about it. Returns true only when the project really was stored. */
-  function saveProjectWithToast(name) {
-    const isHi = S().lang === 'hi';
-    const nm = root.WL.State.saveCurrentProject(name);
-    if (S().lastSaveOk === false) {
+  /** Save and tell the truth about it. Resolves with true only when the project really was stored. */
+  async function saveProjectWithToast(name) {
+    const isHi = S().lang === 'hi', esc = root.WL.Spatial.escHtml, P = root.WL.Projects;
+    let res = await P.save(name);
+    if (res.exists) {
+      const go = await root.WL.UI.ask(isHi ? '⚠️ इस नाम का प्रोजेक्ट पहले से है' : '⚠️ A project of this name exists',
+        isHi ? `<b>${esc(res.name)}</b> पहले से सेव है और अभी खुला हुआ प्रोजेक्ट वह नहीं है। उसकी जगह यह सेव करें?${P.isDesktop() ? ' पुराना "Backup" फ़ोल्डर में रहेगा।' : ''}`
+          : `<b>${esc(res.name)}</b> is saved already and is not the project that is open. Save this one in its place?${P.isDesktop() ? ' The old one stays in the "Backup" folder.' : ''}`,
+        [{ label: isHi ? 'रुकें, नाम बदलूँगा' : 'Cancel, I will change the name', value: false }, { label: isHi ? 'उसकी जगह सेव करें' : 'Replace it', cls: 'btn-danger', value: true }]);
+      if (!go) return false;
+      res = await P.save(name, true);
+    }
+    updateHeader();
+    if (S().activeTab === 'project') renderActiveTab();
+    if (!res.ok) {
       root.WL.UI.toast(isHi
-        ? '⚠ सेव नहीं हुआ — ऐप का स्टोरेज भर गया है। Tab ① (प्रोजेक्ट) के "⬇ JSON" से पूरा प्रोजेक्ट फ़ाइल में सहेजें।'
-        : '⚠ NOT saved — app storage is full. Use "⬇ JSON" in Tab ① (Project) to keep the whole project in a file.', 7000);
+        ? `⚠ सेव नहीं हुआ${P.isDesktop() ? ` (${res.error || ''})` : ' — ऐप का स्टोरेज भर गया है'}। Tab ① (प्रोजेक्ट) के "⬇ JSON" से पूरा प्रोजेक्ट फ़ाइल में रखें।`
+        : `⚠ NOT saved${P.isDesktop() ? ` (${res.error || ''})` : ' — app storage is full'}. Use "⬇ JSON" in Tab ① (Project) to keep the whole project in a file.`, 9000);
       return false;
     }
-    if (S().lastSaveSkippedZoning) {
+    if (res.skippedZoning) {
       root.WL.UI.toast(isHi
-        ? `"${nm}" सेव हुआ, पर जगह कम होने से ज़ोनिंग सेव नहीं हुई — खोलने पर ज़ोनिंग दोबारा चलाएँ।`
-        : `Saved "${nm}", but zoning did not fit in storage — re-run zoning after opening.`, 7000);
+        ? `"${res.name}" सेव हुआ, पर जगह कम होने से ज़ोनिंग सेव नहीं हुई — खोलने पर ज़ोनिंग दोबारा चलाएँ।`
+        : `Saved "${res.name}", but zoning did not fit in storage — re-run zoning after opening.`, 7000);
       return true;
     }
-    root.WL.UI.toast(isHi ? `प्रोजेक्ट "${nm}" सेव हुआ` : `Saved "${nm}"`);
+    root.WL.UI.toast(isHi ? `प्रोजेक्ट "${res.name}" सेव हुआ` : `Saved "${res.name}"`);
     return true;
+  }
+
+  // Every minute a copy of unsaved work, so that a crash or a power cut costs a minute at most. The saved project is not touched.
+  const AUTOSAVE_MS = 60000;
+  let autosaveFailed = false;
+  async function autosaveTick() {
+    let ok = false;
+    try { ok = await root.WL.Projects.autosave(); } catch (e) { console.error('Autosave', e); }
+    if (!ok && !autosaveFailed) root.WL.UI.toast(S().lang === 'hi' ? '⚠ अपने-आप copy नहीं रखी जा रही। Ctrl+S से सेव करते रहें।' : '⚠ No automatic copy can be kept. Save with Ctrl+S from time to time.', 8000);
+    autosaveFailed = !ok;
   }
 
   /** Run next() at once if nothing would be lost; otherwise ask first (Cancel / Save & continue / Discard). */
@@ -415,7 +435,7 @@
         {
           label: isHi ? '💾 सेव करके आगे बढ़ें' : '💾 Save & Continue',
           cls: 'btn-primary',
-          onClick: () => { if (saveProjectWithToast()) { root.WL.UI.closeModal(); next(); } }
+          onClick: async () => { if (await saveProjectWithToast()) { root.WL.UI.closeModal(); next(); } }
         },
         { label: isHi ? 'बिना सेव आगे बढ़ें' : 'Discard & Continue', cls: 'btn-danger', onClick: () => { root.WL.UI.closeModal(); next(); } }
       ],
@@ -430,8 +450,10 @@
   function newEmptyProject() { guardUnsaved(newEmptyProjectNow); }
 
   function openSavedProject(name) {
-    guardUnsaved(() => {
-      if (!root.WL.State.loadSavedProject(name)) return;
+    guardUnsaved(async () => {
+      const got = await root.WL.Projects.read(name);
+      if (!got.ok) { root.WL.UI.toast(S().lang === 'hi' ? `⚠ "${name}" नहीं खुला: ${got.error || 'फ़ाइल पढ़ी नहीं जा सकी'}` : `⚠ "${name}" did not open: ${got.error || 'the file cannot be read'}`, 8000); return; }
+      got.apply();
       solveSeq++;
       fullRefresh(true);
       renderStepTabs();
@@ -801,8 +823,7 @@
       r.onload = () => {
         let net = null;
         try { net = JSON.parse(String(r.result || '')); } catch (_) { net = null; }
-        const isObj = (v) => Boolean(v) && typeof v === 'object';
-        if (!isObj(net) || !Array.isArray(net.nodes) || !net.nodes.every(isObj) || !(net.links === undefined || (Array.isArray(net.links) && net.links.every(isObj)))) {
+        if (!root.WL.Projects.isNetwork(net)) {
           root.WL.UI.toast(S().lang === 'hi' ? '⚠ यह WaterLite नेटवर्क की JSON फ़ाइल नहीं है' : '⚠ Not a WaterLite network JSON file');
           return;
         }
@@ -855,27 +876,44 @@
     setTimeout(show, 150);
   }
 
-  /** After an update: the work that was open before it, on the same tab. */
-  function resumeAfterUpdate() {
-    const isHi = S().lang === 'hi';
+  function showKept(copy) {
+    root.WL.State.openKept(copy);
+    solveSeq++;
+    S().activeTab = copy.tab || S().activeTab;
+    applyThemeAndMode();
+    setViewMode(copy.viewMode || S().viewMode);
+    updateHeader();
+    fullRefresh(true, { skipSolve: copy.viewMode === 'layout' });
+    renderStepTabs();
+    root.WL.State.markWorkClean(copy.unsaved ? 'unsaved' : undefined);
+    document.getElementById('homeSplash').classList.add('hidden');
+  }
+
+  /** Work left by an update is opened again by itself; that of a window that ended unexpectedly is offered. */
+  async function resumeKeptWork() {
+    const isHi = S().lang === 'hi', esc = root.WL.Spatial.escHtml;
     try {
-      const kept = root.WL.State.openKept();
+      const kept = await root.WL.Projects.findKept();
       if (!kept) return;
-      solveSeq++;
-      S().activeTab = kept.tab || S().activeTab;
-      applyThemeAndMode();
-      setViewMode(kept.viewMode || S().viewMode);
-      updateHeader();
-      fullRefresh(true, { skipSolve: kept.viewMode === 'layout' });
-      renderStepTabs();
-      if (!kept.unsaved) root.WL.State.markWorkClean();
-      root.WL.State.dropKept();
-      document.getElementById('homeSplash').classList.add('hidden');
-      root.WL.UI.toast(isHi ? `✅ अपडेट पूरा। "${S().projectName}" वहीं से खुल गया है।${kept.unsaved ? ' यह अभी सेव नहीं है, Ctrl+S दबाएँ।' : ''}`
-        : `✅ Updated. "${S().projectName}" is open where you left it.${kept.unsaved ? ' It is not saved yet: press Ctrl+S.' : ''}`, 8000);
+      const { copy } = kept, name = String(copy.name || '');
+      if (!copy.from) {
+        const at = Date.parse(copy.at), when = at ? new Date(at).toLocaleString(isHi ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+        const what = await root.WL.UI.ask(isHi ? '🛟 बिना सेव किया काम मिला' : '🛟 Unsaved work found',
+          isHi ? `पिछली बार WaterLite बिना सेव किए बंद हो गई थी। <b>${esc(name)}</b> की ${esc(when)} तक की copy रखी है। उसे खोलें?`
+            : `WaterLite ended last time before the work was saved. A copy of <b>${esc(name)}</b> up to ${esc(when)} was kept. Open it?`,
+          [{ label: isHi ? 'अगली बार पूछें' : 'Ask next time', value: null }, { label: isHi ? 'Copy हटा दें' : 'Remove the copy', cls: 'btn-danger', value: 'drop' }, { label: isHi ? 'काम खोलें' : 'Open the work', cls: 'btn-primary', value: 'open' }]);
+        if (what === 'drop') await kept.forget();
+        if (what !== 'open') return;
+      }
+      showKept(copy);
+      // The new copy of this window first, then the old one goes
+      if (await root.WL.Projects.autosave()) await kept.forget();
+      const hint = copy.unsaved ? (isHi ? ' यह अभी सेव नहीं है, Ctrl+S दबाएँ।' : ' It is not saved yet: press Ctrl+S.') : '';
+      root.WL.UI.toast(copy.from ? (isHi ? `✅ अपडेट पूरा। "${name}" वहीं से खुल गया है।${hint}` : `✅ Updated. "${name}" is open where you left it.${hint}`)
+        : (isHi ? `"${name}" वापस खुल गया।${hint}` : `"${name}" is open again.${hint}`), 8000);
     } catch (e) {
-      console.error('Work kept for the update could not be opened', e);
-      root.WL.UI.toast(isHi ? '⚠ अपडेट से पहले का काम नहीं खुल सका। वह हटाया नहीं गया है।' : '⚠ The work from before the update could not be opened. It has not been removed.', 9000);
+      console.error('Kept work could not be opened', e);
+      root.WL.UI.toast(isHi ? '⚠ रखा हुआ काम नहीं खुल सका। वह हटाया नहीं गया है।' : '⚠ The kept work could not be opened. It was not removed.', 8000);
     }
   }
 
@@ -1111,8 +1149,8 @@
 
     // Preload default water sample behind splash
     loadSample('water_gravity', 'water');
-    resumeAfterUpdate();
     showDesktopWindow();
+    resumeKeptWork().finally(() => setInterval(autosaveTick, AUTOSAVE_MS));
 
     // Safe Exit Confirmation (Tauri v2 Window CloseRequested + Browser beforeunload)
     let exitConfirmed = false;
@@ -1123,8 +1161,9 @@
       const doExit = () => {
         exitConfirmed = true;
         root.WL.UI.closeModal();
-        if (invoke) invoke('force_close_app').catch(() => window.close());
-        else window.close();
+        // Saved or given up on purpose: no copy to offer at the next start
+        const leave = () => { if (invoke) invoke('force_close_app').catch(() => window.close()); else window.close(); };
+        root.WL.Projects.keep(null).then(leave, leave);
       };
       const georefNote = (st.georefAlign && st.georefAlign.active)
         ? (isHi ? '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align मोड अभी खुला है (लागू न किया गया बदलाव खो जाएगा)।</div>' : '<div style="margin-top:6px;color:#d97706;font-weight:600">⚠ Georef Align mode is open (unbaked edits will be lost).</div>')
@@ -1142,7 +1181,7 @@
             label: isHi ? '💾 सेव करके बंद करें' : '💾 Save & Exit',
             cls: 'btn-primary',
             onClick: () => {
-              if (saveProjectWithToast()) doExit();
+              saveProjectWithToast().then((ok) => { if (ok) doExit(); });
             }
           },
           { label: isHi ? '🚪 बिना सेव बंद करें' : '🚪 Exit Without Saving', cls: 'btn-sm', onClick: doExit }

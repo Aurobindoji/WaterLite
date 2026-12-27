@@ -1207,7 +1207,11 @@
       root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-sor-rates.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       root.WL.UI.toast('Exported SOR Rates .xlsx (Yellow = used in project)');
     });
-    host.querySelector('#t8ResetSor').addEventListener('click', () => {
+    host.querySelector('#t8ResetSor').addEventListener('click', async () => {
+      const go = await root.WL.UI.ask(isHi ? '⚠️ मूल दरें वापस लाएँ?' : '⚠️ Restore the default rates?',
+        isHi ? 'इस प्रोजेक्ट में और आगे के नए प्रोजेक्टों के लिए बदली हुई सारी दरें हट जाएँगी। पहले से सेव किए बाकी प्रोजेक्ट अपनी दरों पर रहेंगे।' : 'All rates you changed go, in this project and for new ones. The other saved projects keep their own rates.',
+        [{ label: isHi ? 'रुकें' : 'Cancel', value: false }, { label: isHi ? 'मूल दरें लाएँ' : 'Restore', cls: 'btn-danger', value: true }]);
+      if (!go) return;
       root.WL.State.resetSorDefaults();
       renderTabOutputs(host, ctxApi);
       root.WL.UI.toast('Restored UPJN 2025-26 default SOR rates');

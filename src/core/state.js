@@ -448,6 +448,7 @@
     store.sim.fireNodes = [];
     store.intze.designedTanks = {};
     store.outputsLog = [];
+    store.projectKey = null; // the saved project that is open; none yet
     store.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
   }
 
@@ -636,16 +637,35 @@
   // --- Unsaved-work tracking: fingerprint of everything the user can edit in a project ---
   let cleanMark = null;
   function workFingerprint() {
-    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria, store.sim.pattern, intzeInputs()]);
+    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria, store.sim.pattern, intzeInputs(),
+      store.sor, store.sim.extraLoads, store.sim.fireNodes, tankInputs()]);
   }
   const intzeInputs = () => Object.assign({}, store.intze, { designedTanks: undefined });
 
-  /** The design limits, the draw-off pattern and the inputs of the tank design as the app gives them: for the next project. */
+  // Of every designed tank what it was designed from. The design itself is made again on opening, by the rules of the day.
+  function tankInputs() {
+    const out = {};
+    Object.keys(store.intze.designedTanks).forEach((id) => { const from = store.intze.designedTanks[id].madeFrom; if (from) out[id] = JSON.parse(from); });
+    return out;
+  }
+  function designTanksAgain(tanks) {
+    const Intze = globalThis.WL && globalThis.WL.Intze;
+    if (!Intze || !isObj(tanks)) return;
+    Object.keys(tanks).forEach((id) => {
+      if (!isObj(tanks[id])) return;
+      try { store.intze.designedTanks[id] = Object.assign(Intze.designIntzeTank(tanks[id]), { madeFrom: JSON.stringify(tanks[id]) }); }
+      catch (e) { console.warn('Tank not designed again', id, e.message); }
+    });
+    store.stepDone.tank = Object.keys(store.intze.designedTanks).length > 0;
+  }
+
+  /** The design limits, the draw-off pattern, the inputs of the tank design and the rates as the app gives them: for the next project. */
   function resetCriteria() {
     Object.assign(store.waterCriteria, defaultWaterCriteria());
     Object.assign(store.sewerCriteria, defaultSewerCriteria());
     Object.assign(store.intze, defaultIntzeInputs());
     store.sim.pattern = defaultDrawOffPattern();
+    takeSor(savedSor());
   }
 
   // Everything that makes up the project except its network
@@ -657,14 +677,19 @@
       waterCriteria: store.waterCriteria,
       sewerCriteria: store.sewerCriteria,
       pattern: store.sim.pattern,
+      extraLoads: store.sim.extraLoads,
+      fireNodes: store.sim.fireNodes,
+      sor: store.sor,
       intze: intzeInputs(),
+      tanks: tankInputs(),
       zoning: store.zoning || null,
       sewerSelectedOpt: store.sewerSelectedOpt || null,
       // Without the results of every pipe, which are solved again on opening; the cost estimate needs the rest
       design: store.design ? Object.assign({}, store.design, { results: null, linkChecks: null }) : null
     };
   }
-  function markWorkClean() { cleanMark = workFingerprint(); }
+  /** The open work is the saved work: as it is now, or as it was at `mark`, when writing it took a while. */
+  function markWorkClean(mark) { cleanMark = mark || workFingerprint(); }
   function hasUnsavedWork() { return cleanMark !== null && workFingerprint() !== cleanMark; }
 
   function saveCurrentProject(name) {
@@ -700,11 +725,29 @@
     return true;
   }
 
+  /** For the browser, where projects stay in the app's storage. */
+  function renameSavedProject(name, to) {
+    const all = listSavedProjects();
+    if (!all[name]) return false;
+    const next = Object.create(null);
+    Object.keys(all).forEach((k) => { next[k === name ? to : k] = k === name ? Object.assign({}, all[k], { projectName: to }) : all[k]; });
+    return safeStorageSet(STORAGE_KEYS.projects, next).ok;
+  }
+  function removeSavedProject(name) {
+    const all = listSavedProjects();
+    delete all[name];
+    return safeStorageSet(STORAGE_KEYS.projects, all).ok;
+  }
+
   // --- The open work over an update: kept before the installer closes the app, opened again by the new version ---
   // A copy of its own, so that no saved project is overwritten. Without room for a copy the project is saved under its name.
+  // `from`: the version an update started from; empty for the copy that is kept in case the app ends unexpectedly.
+  function workCopy(from) {
+    return { at: new Date().toISOString(), from: from || '', name: store.projectName, key: store.projectKey || null, tab: store.activeTab, viewMode: store.viewMode,
+      unsaved: hasUnsavedWork(), record: Object.assign({ network: store.network }, projectInputs()) };
+  }
   function keepForUpdate(fromVersion) {
-    const kept = { at: new Date().toISOString(), from: fromVersion || '', name: store.projectName, tab: store.activeTab, viewMode: store.viewMode, unsaved: hasUnsavedWork(),
-      record: Object.assign({ network: store.network }, projectInputs()) };
+    const kept = workCopy(fromVersion);
     if (safeStorageSet(STORAGE_KEYS.resume, kept).ok) return { ok: true, saved: 'copy' };
     const name = saveCurrentProject();
     if (!store.lastSaveOk) return { ok: false };
@@ -713,11 +756,14 @@
   }
   function dropKept() { try { localStorage.removeItem(STORAGE_KEYS.resume); } catch (_) { /* nothing kept */ } }
 
-  /** Open the work kept for an update. Returns { name, from, tab, viewMode, unsaved }, or null when there is none. */
-  function openKept() {
-    const kept = safeStorageGet(STORAGE_KEYS.resume, null);
+  const keepInStorage = (copy) => safeStorageSet(STORAGE_KEYS.resume, copy).ok;
+  const keptInStorage = () => safeStorageGet(STORAGE_KEYS.resume, null);
+
+  /** Open kept work: `copy`, or what stands in the app's storage. Returns { name, from, tab, viewMode, unsaved }, or null when there is none. */
+  function openKept(copy) {
+    const kept = copy || keptInStorage();
     if (!kept || typeof kept !== 'object') return null;
-    if (kept.record && kept.record.network) openRecord(kept.record, kept.name);
+    if (kept.record && kept.record.network) { openRecord(kept.record, kept.name); store.projectKey = kept.key || null; }
     else if (!loadSavedProject(kept.name)) { dropKept(); return null; }
     return kept;
   }
@@ -735,8 +781,11 @@
     if (rec.sewerCriteria) Object.assign(store.sewerCriteria, copy(rec.sewerCriteria));
     if (rec.intze) Object.assign(store.intze, copy(rec.intze));
     if (Array.isArray(rec.pattern) && rec.pattern.length === 24) store.sim.pattern = copy(rec.pattern);
+    if (rec.sor) takeSor(copy(rec.sor)); // a project saved before it had its own rates takes those of the app
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
     clearProjectWork();
+    const here = new Set(store.network.nodes.map((n) => n.id));
+    ['extraLoads', 'fireNodes'].forEach((k) => { if (Array.isArray(rec[k])) store.sim[k] = copy(rec[k]).filter((x) => x && here.has(x.nodeId)); });
     if (rec.zoning) {
       store.zoning = copy(rec.zoning);
       store.sewerSelectedOpt = rec.sewerSelectedOpt || null;
@@ -744,14 +793,23 @@
     store.design = rec.design ? copy(rec.design) : null; // with its own stamp: a design saved out of date stays out of date
     // The ticks of this project, not those of the one that was open before
     Object.assign(store.stepDone, { network: store.network.nodes.length > 0, population: Boolean(store.population.loadStage), zoning: Boolean(store.zoning), design: Boolean(store.design) });
+    designTanksAgain(rec.tanks && copy(rec.tanks));
     bus.emit('project:loaded', rec);
   }
 
   // --- The whole project in one JSON file ---
   // The network stands at the top, as in the files written up to 3.9.7, so those open here and new ones open there.
   const PROJECT_KEY = 'waterliteProject';
-  function projectFile() {
-    return Object.assign({}, store.network, { [PROJECT_KEY]: projectInputs() });
+  // The module comes first of all: the list of projects reads only the beginning of each file.
+  const MODULE_KEY = 'waterliteModule';
+  function projectFile() { return recordFile(Object.assign({ network: store.network }, projectInputs())); }
+  /** The file of a record as the app's storage holds it. */
+  function recordFile(rec) {
+    const inputs = Object.assign({ sor: store.sor }, rec);
+    delete inputs.network;
+    const network = Object.assign({}, rec.network);
+    delete network[MODULE_KEY];
+    return Object.assign({ [MODULE_KEY]: rec.module === 'sewer' ? 'sewer' : 'water' }, network, { [PROJECT_KEY]: inputs });
   }
 
   const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -783,12 +841,17 @@
     return out;
   }
 
+  // { size: rate } and [{ nodeId, label, lps }] of a file, without what is no number
+  const numbersOf = (o) => Object.fromEntries(Object.entries(o).filter(([d, v]) => Number(d) > 0 && v !== null && v !== '' && Number.isFinite(Number(v))).map(([d, v]) => [d, Number(v)]));
+  const loadsOf = (list) => (Array.isArray(list) ? list.filter((x) => isObj(x) && Number.isFinite(x.lps)).map((x) => ({ nodeId: x.nodeId, label: String(x.label || ''), lps: x.lps })) : []);
+
   /** Open the project of a JSON file. False when the file holds a network only. */
   function openProjectFile(file, name) {
     const given = file && file[PROJECT_KEY];
     if (!isObj(given)) return false;
     const network = Object.assign({}, file);
     delete network[PROJECT_KEY];
+    delete network[MODULE_KEY];
     const names = new Set(network.nodes.concat(network.links || []).map((x) => x.id));
     const p = plainText(given, names);
     const zoning = isObj(p.zoning) && ['zones', 'subzones', 'options'].some((k) => Array.isArray(p.zoning[k])) ? p.zoning : null;
@@ -800,6 +863,10 @@
       waterCriteria: fitting(defaultWaterCriteria(), p.waterCriteria),
       sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
       intze: fitting(defaultIntzeInputs(), p.intze),
+      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.pipeRates) ? { pipeRates: numbersOf(p.sor.pipeRates) } : {}) : null,
+      extraLoads: loadsOf(p.extraLoads),
+      fireNodes: loadsOf(p.fireNodes),
+      tanks: isObj(p.tanks) ? p.tanks : null,
       pattern: Array.isArray(p.pattern) && p.pattern.every((v) => Number.isFinite(v) && v >= 0) ? p.pattern : null,
       zoning,
       sewerSelectedOpt: typeof p.sewerSelectedOpt === 'string' ? p.sewerSelectedOpt : null,
@@ -808,16 +875,28 @@
     return true;
   }
 
+  // --- Rates: every project has its own; those kept in the app's storage are for the next new project ---
+  let sorBefore = JSON.stringify(store.sor);
+  function takeSor(rates) {
+    store.sor = Object.assign(defaultSor(), rates || {});
+    sorBefore = JSON.stringify(store.sor);
+    store.customSorLoaded = JSON.stringify(Object.assign(defaultSor(), store.sor)) !== JSON.stringify(defaultSor());
+  }
+
+  /** Rates the user changed: for the open project, and only the changed ones also for new projects. An old project may have old rates in all the others. */
   function saveCustomSor(sorObj) {
-    store.sor = Object.assign(defaultSor(), sorObj || {});
-    store.customSorLoaded = true;
-    safeStorageSet(STORAGE_KEYS.customSor, store.sor);
+    const was = JSON.parse(sorBefore), next = savedSor() || {};
+    const changed = (now, old) => Object.fromEntries(Object.entries(now || {}).filter(([k, v]) => k !== 'pipeRates' && v !== (old || {})[k]));
+    takeSor(sorObj);
+    Object.assign(next, changed(store.sor, was));
+    const sizes = changed(store.sor.pipeRates, was.pipeRates);
+    if (Object.keys(sizes).length) next.pipeRates = Object.assign({}, next.pipeRates, sizes);
+    safeStorageSet(STORAGE_KEYS.customSor, next);
     bus.emit('sor:changed', store.sor);
   }
 
   function resetSorDefaults() {
-    store.sor = defaultSor();
-    store.customSorLoaded = false;
+    takeSor(null);
     try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.customSor); } catch (_) {}
     bus.emit('sor:changed', store.sor);
   }
@@ -876,6 +955,13 @@
     resetPopulation,
     dropSamplePopulation,
     markWorkClean,
+    workFingerprint,
+    workCopy,
+    keepInStorage,
+    keptInStorage,
+    recordFile,
+    renameSavedProject,
+    removeSavedProject,
     hasUnsavedWork,
     clearProjectWork,
     resetCriteria,

@@ -35,14 +35,72 @@
     return qaCache;
   }
 
+  /** The saved projects, newest first, each with its date and what can be done with it. */
+  async function fillSavedProjects(host, ctxApi) {
+    const P = root.WL.Projects, isHi = S().lang === 'hi', box = host.querySelector('#t1SavedList'), foot = host.querySelector('#t1Folder');
+    const say = (r, hi, en) => root.WL.UI.toast(r.ok ? (isHi ? hi : en) : (isHi ? `⚠ नहीं हुआ: ${r.error || ''}` : `⚠ Not done: ${r.error || ''}`), r.ok ? 4000 : 8000);
+    const draw = (got) => {
+      if (!box.isConnected) return;
+      const open = S().projectKey;
+      box.innerHTML = got.projects.map((p, i) => `
+        <div style="display:flex;align-items:center;gap:5px;padding:5px 7px;border-bottom:1px solid var(--border)${p.name === open ? ';background:var(--accent-soft)' : ''}">
+          <div style="flex:1;min-width:0"><div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p.name)}">${p.module === 'sewer' ? '🚰' : p.module ? '💧' : '📄'} ${esc(p.name)}</div>
+          <div style="font-size:10.5px;color:var(--text-muted)">${p.savedAt ? esc(new Date(p.savedAt).toLocaleString(isHi ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' })) : ''}${p.name === open ? (isHi ? ' • खुला है' : ' • open') : ''}</div></div>
+          <button class="btn-tiny" data-do="open" data-i="${i}" title="${isHi ? 'यह प्रोजेक्ट खोलें' : 'Open this project'}">${isHi ? 'खोलें' : 'Open'}</button>
+          <button class="btn-tiny" data-do="rename" data-i="${i}" title="${isHi ? 'नाम बदलें' : 'Rename'}">✎</button>
+          <button class="btn-tiny" data-do="remove" data-i="${i}" title="${isHi ? 'हटाएँ' : 'Remove'}">🗑</button>
+        </div>`).join('') || `<div style="padding:8px;font-size:12px;color:var(--text-muted)">${got.error ? (isHi ? `⚠ फ़ोल्डर नहीं खुला (${esc(got.error)})। Drive लगी है या नहीं देखें, या नीचे से दूसरा फ़ोल्डर चुनें।` : `⚠ The folder cannot be read (${esc(got.error)}). See that its drive is connected, or choose another folder below.`) : (isHi ? 'अभी कोई प्रोजेक्ट सेव नहीं है' : 'No saved project yet')}</div>`;
+      box.querySelectorAll('[data-do]').forEach((b) => b.addEventListener('click', () => act(b.getAttribute('data-do'), got.projects[Number(b.getAttribute('data-i'))].name)));
+      foot.innerHTML = got.folder ? `📂 <span style="word-break:break-all">${esc(got.folder)}</span><div class="field-row" style="margin-top:4px">
+        <button id="t1OpenFolder" class="btn-tiny" title="${isHi ? 'Windows में यह फ़ोल्डर खोलें' : 'Show this folder in Windows'}">${isHi ? 'फ़ोल्डर देखें' : 'Show folder'}</button>
+        <button id="t1PickFolder" class="btn-tiny" title="${isHi ? 'प्रोजेक्ट किस फ़ोल्डर में रहें, यह चुनें' : 'Choose where projects are kept'}">${isHi ? 'फ़ोल्डर बदलें…' : 'Change folder…'}</button></div>`
+        : (isHi ? 'Browser में प्रोजेक्ट app के अंदर रहते हैं; file के लिए "⬇ JSON" दबाएँ।' : 'In the browser projects stay inside the app; use "⬇ JSON" for a file.');
+      if (got.folder) {
+        foot.querySelector('#t1OpenFolder').addEventListener('click', async () => { const r = await P.openFolder(); if (!r.ok) say(r); });
+        foot.querySelector('#t1PickFolder').addEventListener('click', async () => {
+          const r = await P.chooseFolder();
+          if (!r.ok && !r.error) return; // closed without a choice
+          if (r.ok) S().projectKey = null; // the open project is not in the new folder yet
+          say(r, `अब प्रोजेक्ट यहाँ रहेंगे: ${r.name}। पुराने फ़ोल्डर की फ़ाइलें वहीं हैं।`, `Projects are now kept in ${r.name}. Files of the last folder stay there.`);
+          draw(await P.list());
+        });
+      }
+    };
+    const act = async (what, name) => {
+      if (what === 'open') { ctxApi.openSavedProject(name); return; }
+      if (what === 'remove') {
+        const go = await root.WL.UI.ask(isHi ? '🗑 प्रोजेक्ट हटाएँ?' : '🗑 Remove the project?',
+          P.isDesktop() ? (isHi ? `<b>${esc(name)}</b> सूची से हटकर उसी फ़ोल्डर के "Deleted" में चला जाएगा, जहाँ से वापस लाया जा सकता है।` : `<b>${esc(name)}</b> leaves the list and goes to "Deleted" in the same folder, from where it can be fetched back.`)
+            : (isHi ? `<b>${esc(name)}</b> हमेशा के लिए हट जाएगा।` : `<b>${esc(name)}</b> is removed for good.`),
+          [{ label: isHi ? 'रुकें' : 'Cancel', value: false }, { label: isHi ? 'हटाएँ' : 'Remove', cls: 'btn-danger', value: true }]);
+        if (!go) return;
+        say(await P.remove(name), `"${name}" हटाया गया`, `"${name}" removed`);
+      } else {
+        const id = 't1NewName';
+        let to = name;
+        const asked = root.WL.UI.ask(isHi ? '✎ नाम बदलें' : '✎ Rename', `<input id="${id}" type="text" style="width:100%" value="${esc(name)}" />`,
+          [{ label: isHi ? 'रुकें' : 'Cancel', value: false }, { label: isHi ? 'बदलें' : 'Rename', cls: 'btn-primary', value: true }]);
+        const inp = document.getElementById(id);
+        if (inp) { inp.focus(); inp.select(); inp.addEventListener('input', () => { to = inp.value; }); }
+        if (!(await asked)) return;
+        const r = await P.rename(name, to);
+        if (r.same) return;
+        if (r.exists) root.WL.UI.toast(isHi ? `⚠ "${r.name}" नाम का प्रोजेक्ट पहले से है` : `⚠ A project named "${r.name}" exists already`, 6000);
+        else say(r, `नया नाम: "${r.name}"`, `Renamed to "${r.name}"`);
+        ctxApi.updateHeader();
+      }
+      if (box.isConnected) ctxApi.renderActiveTab();
+    };
+    if (P.lastList().projects.length) draw(P.lastList());
+    draw(await P.list());
+  }
+
   // =========================================================================
   // TAB 1: PROJECT (Save/Open, Samples, DXF/INP/KML Import, Selective Map Export)
   // =========================================================================
   function renderTabProject(host, ctxApi) {
     const st = S();
     const isHi = st.lang === 'hi';
-    const saved = root.WL.State.listSavedProjects();
-    const savedOpts = Object.keys(saved).map((k) => `<option value="${esc(k)}">${esc(k)} (${saved[k].module})</option>`).join('');
 
     host.innerHTML = `
       <div class="card">
@@ -54,15 +112,13 @@
         <div class="field-row">
           <button id="t1SaveBtn" class="btn-primary">💾 ${isHi ? 'सेव करें' : 'Save'}</button>
           <button id="t1NewBtn" class="btn">📄 ${isHi ? 'नया खाली' : 'New Empty'}</button>
-          <button id="t1ExportJsonBtn" class="btn-sm adv-only" title="${isHi ? 'पूरा प्रोजेक्ट एक फ़ाइल में: नेटवर्क, आबादी, सीमाएँ, ज़ोनिंग और डिज़ाइन' : 'The whole project in one file: network, population, limits, zoning and design'}">⬇ JSON</button>
-          <button id="t1ImportJsonBtn" class="btn-sm adv-only">⬆ JSON</button>
+          <button id="t1ExportJsonBtn" class="btn-sm" title="${isHi ? 'पूरा प्रोजेक्ट एक फ़ाइल में: नेटवर्क, आबादी, सीमाएँ, ज़ोनिंग और डिज़ाइन' : 'The whole project in one file: network, population, limits, zoning and design'}">⬇ JSON</button>
+          <button id="t1ImportJsonBtn" class="btn-sm" title="${isHi ? '"⬇ JSON" से रखी या किसी और से मिली प्रोजेक्ट फ़ाइल खोलें' : 'Open a project file kept with "⬇ JSON" or received from someone'}">⬆ JSON</button>
         </div>
         <div class="field">
           <span>${isHi ? 'सेव किए गए प्रोजेक्ट' : 'Saved Projects'}</span>
-          <div class="field-row">
-            <select id="t1SavedSel" style="flex:1"><option value="">— ${isHi ? 'प्रोजेक्ट चुनें' : 'Select Project'} —</option>${savedOpts}</select>
-            <button id="t1OpenSavedBtn" class="btn-sm">${isHi ? 'खोलें' : 'Open'}</button>
-          </div>
+          <div id="t1SavedList" style="max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:6px"></div>
+          <div id="t1Folder" style="font-size:11px;color:var(--text-muted);margin-top:4px"></div>
         </div>
       </div>
 
@@ -88,15 +144,9 @@
       </div>`;
 
     host.querySelector('#t1ProjName').addEventListener('input', (e) => { st.projectName = e.target.value; ctxApi.updateHeader(); });
-    host.querySelector('#t1SaveBtn').addEventListener('click', () => {
-      ctxApi.saveProjectWithToast(host.querySelector('#t1ProjName').value);
-      ctxApi.renderActiveTab();
-    });
+    host.querySelector('#t1SaveBtn').addEventListener('click', () => { ctxApi.saveProjectWithToast(host.querySelector('#t1ProjName').value); });
     host.querySelector('#t1NewBtn').addEventListener('click', () => ctxApi.newEmptyProject());
-    host.querySelector('#t1OpenSavedBtn').addEventListener('click', () => {
-      const k = host.querySelector('#t1SavedSel').value;
-      if (k) ctxApi.openSavedProject(k);
-    });
+    fillSavedProjects(host, ctxApi);
     host.querySelector('#t1ExportJsonBtn').addEventListener('click', () => {
       root.WL.UI.downloadText(JSON.stringify(root.WL.State.projectFile(), null, 2), `${root.WL.UI.safeSlug(st.projectName)}.json`, 'application/json');
     });
