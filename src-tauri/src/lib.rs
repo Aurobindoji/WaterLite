@@ -1677,7 +1677,7 @@ const VISION_MODEL_TIERS: &[VisionModelTierSpec] = &[
             max_dl_bytes: 1_100_000_000,
             min_installed_bytes: 500_000_000,
             approx_bytes: 752_289_728,
-            expected_sha256: "c6ba85508d82f42590e6eb77d5340369ab6fecf107a5361d809523d8aa5f3bfd",
+            expected_sha256: "c6ba85508d82f42590e6eb77d5340369ab6fecf107a7561d809523d8aa5f3bfd",
             is_llama_zip: false,
         },
         model: VisionAssetSpec {

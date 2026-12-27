@@ -741,7 +741,7 @@
     const st = S();
     const isHi = st.lang === 'hi';
     const Updater = root.WL && root.WL.Updater;
-    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.12';
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.13';
     const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
     const closeLabel = isHi ? 'बंद करें' : 'Close';
     const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';
@@ -1214,6 +1214,8 @@
           const mLbl = btn.getAttribute('data-vp-lbl') || mId;
           setBusyButtons(true);
           if (progWrap) progWrap.classList.remove('hidden');
+          if (cancelBtn) cancelBtn.classList.remove('hidden');
+          if (barEl) barEl.style.background = 'linear-gradient(90deg,#7c3aed,#2563eb)';
           if (progTxt) progTxt.textContent = isHi ? `⬇️ ${mLbl} डाउनलोड शुरू हो रहा है…` : `⬇️ Starting ${mLbl} download…`;
           const fmtMb = (b) => `${(Number(b || 0) / 1048576).toFixed(0)} MB`;
           const res = await U4.downloadVisionPack((p) => {
@@ -1236,6 +1238,8 @@
             refresh();
           } else {
             setBusyButtons(false);
+            if (cancelBtn) cancelBtn.classList.add('hidden');
+            if (barEl) barEl.style.background = '#dc2626';
             if (res && res.error) {
               if (progTxt) progTxt.textContent = `⚠️ ${res.error}`;
             } else {
