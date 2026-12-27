@@ -312,6 +312,40 @@ def _merge_unlabelled_stubs(nodes, edges, max_len, joins):
         done += 1
 
 
+def _without_doubles(edges, tol):
+    """
+    (edges, number dropped) without the nameless pipes that are the coloured edge drawn along named ones, read as one pipe
+    that jumps the junctions between them. All of such a pipe lies within `tol` of named pipes that themselves lie along it
+    and join its two ends. One whose ends no such pipes join stays.
+    """
+    def near(pts, others, step=2.0):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            n = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / step))
+            for k in range(n + 1):
+                x, y = x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n
+                if min(pt_to_poly_dist_and_ang(x, y, o)[0] for o in others) > tol:
+                    return False
+        return True
+
+    named = [(e, min(x for x, _ in e["_pdf_pts"]), min(y for _, y in e["_pdf_pts"]), max(x for x, _ in e["_pdf_pts"]),
+              max(y for _, y in e["_pdf_pts"])) for e in edges if e["label"]]
+
+    def doubled(e):
+        pts = e["_pdf_pts"]
+        x0, y0 = min(x for x, _ in pts) - tol, min(y for _, y in pts) - tol
+        x1, y1 = max(x for x, _ in pts) + tol, max(y for _, y in pts) + tol
+        under = [w for w, a, b, c, d in named if a >= x0 and b >= y0 and c <= x1 and d <= y1 and near(w["_pdf_pts"], [pts])]
+        reached, grown = {e["u"]}, True
+        while grown and e["v"] not in reached:
+            more = {n for w in under if w["u"] in reached or w["v"] in reached for n in (w["u"], w["v"])}
+            grown = not more <= reached
+            reached |= more
+        return e["v"] in reached and near(pts, [w["_pdf_pts"] for w in under])
+
+    kept = [e for e in edges if e["label"] or e["dia_mm"] is not None or e["text_len_m"] is not None or not doubled(e)]
+    return kept, len(edges) - len(kept)
+
+
 def _split_at_missed_junctions(nodes, edges, spare_pipes, spare_nodes, scale, reach, label_r):
     """
     A pipe drawn straight past a junction carries two pipe labels: one was matched, the other is left over, and the
@@ -654,6 +688,8 @@ def extract_pdf_network(
                     pref = m.group(1).upper()
                     mat_raw = None if pref == "D" else pref
                     dia_toks.append({"val": float(raw_num), "mat": mat_raw, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+            if m := re.match(r"^(\d{2,4})\s*(HDPE|HD|DI|CI|UPVC|PVC|MS)$", t, re.I):
+                dia_toks.append({"val": float(m.group(1)), "mat": m.group(2).upper(), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             for m in re.finditer(r"\bL[-:=_\s]*(\d[\d,]*(?:\.\d+)?)\s*m?\b", t, re.I):
                 len_toks.append({"val": float(m.group(1).replace(",", "")), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
 
@@ -724,7 +760,7 @@ def extract_pdf_network(
             if len(alt_pipe_buckets[best_bk]) >= 3:
                 pipe_id_toks = alt_pipe_buckets[best_bk]
 
-    gl_toks = gl_explicit if len(gl_explicit) >= len(node_id_toks) * 0.3 else (gl_explicit + gl_bare)
+    gl_toks = gl_explicit if len(gl_explicit) >= (len(node_id_toks) or len(gl_bare)) * 0.3 else (gl_explicit + gl_bare)
     if domain == "water":
         tol_id = max(1.0, main_font_sz * 0.5)
         tol_attr = max(0.8, main_font_sz * 0.35)
@@ -1395,6 +1431,10 @@ def extract_pdf_network(
             "text_len_m": None, "slope_str": "", "slope_ratio": None,
         })
 
+    if not raw_edges:
+        doc.close()
+        raise ValueError("Found junction marks but no pipe line between them in the PDF.")
+
     # Keep ONLY active connected nodes (degree >= 1)
     deg = Counter()
     for e in raw_edges:
@@ -1687,6 +1727,9 @@ def extract_pdf_network(
         if (ocr_mode == "on" and (miss_n + miss_e) > 0) or (ocr_mode == "auto" and 0 < (miss_n + miss_e) <= 120):
             s_info = surgical_node_pipe_ocr(page, nodes, edges, domain=domain, main_font_sz=main_font_sz, scale_m_per_pt=scale_m_per_pt)
             ocr_info.update(s_info)
+
+    edges, doubled = _without_doubles(edges, max(0.6, 0.9 * main_font_sz))
+    metrics["pipeEdgesDropped"] = doubled
 
     # =========================================================================
     # STAGE 7: CONVERT TO NORTH-UP CARTESIAN METERS, ZONE-TAG, & FINALIZE

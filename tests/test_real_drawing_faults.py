@@ -1,0 +1,83 @@
+"""Faults met in real drawings: a wrong unit in the header, filled circles, hidden layers, plain levels, IL without GL."""
+import os
+import sys
+import tempfile
+
+import ezdxf
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from universal_extractor.dxf_extractor import extract_dxf_network
+
+N = 14
+
+
+def read(fill, units=0):
+    d = ezdxf.new()
+    d.header["$INSUNITS"] = units
+    b = d.blocks.new("DOT")
+    b.add_circle((0, 0), 0.5)
+    b.add_hatch().paths.add_polyline_path([(-.3, 0), (0, .3), (.3, 0)])
+    m = d.modelspace()
+
+    def text(s, x, y, layer):
+        m.add_text(s, height=1.0, dxfattribs={"layer": layer, "insert": (x, y)})
+
+    fill(d, m, text)
+    path = os.path.join(tempfile.mkdtemp(), "t.dxf")
+    d.saveas(path)
+    return extract_dxf_network(path)
+
+
+def water(old_pipes=False, network_hidden=False):
+    def fill(d, m, text):
+        for i in range(N):
+            m.add_blockref("DOT", (40 * i, 0), dxfattribs={"layer": "NODE"})
+            text(f"J-{i + 1}", 40 * i + 1, 2, "NODE")
+            text(f"EL-{78 + i / 10:.2f} m", 40 * i + 1, 3.5, "NODE")
+            if i:
+                m.add_lwpolyline([(40 * i - 40, 0), (40 * i, 0)], dxfattribs={"layer": "PIPE"})
+                for k, s in enumerate((f"P-{i}", "L-40m", "110HD")):
+                    text(s, 40 * i - 22, 1 + 1.5 * k, "PIPE")
+                if old_pipes:
+                    m.add_lwpolyline([(40 * i - 40, 0), (40 * i - 20, 15), (40 * i, 0)], dxfattribs={"layer": "OLD"})
+        if old_pipes:
+            d.layers.add("OLD").freeze()
+        if network_hidden:
+            d.layers.add("PIPE").freeze()
+            d.layers.add("NODE").freeze()
+            m.add_lwpolyline([(0, 50), (500, 50)], dxfattribs={"layer": "ROAD"})
+    return fill
+
+
+def sewer(levels):
+    def fill(d, m, text):
+        for i in range(N):
+            m.add_blockref("DOT", (30.5 * i, 0), dxfattribs={"layer": "MH"})
+            text(f"MH-{i + 1}", 30.5 * i + 1, 2, "MH")
+            text(f"{85 - i / 10:.2f} m" if levels else f"IL-{80 - i / 10:.2f} m", 30.5 * i + 1, 3.5, "MH")
+            if i:
+                m.add_lwpolyline([(30.5 * i - 30.5, 0), (30.5 * i, 0)], dxfattribs={"layer": "SEWER"})
+                # with IL only, some lengths stand close to a manhole
+                x = 30.5 * i - (4 if not levels and i % 5 == 0 else 17)
+                for k, s in enumerate((f"P-{i}", "30.50 m", "200.0 mm", "250 1/S")):
+                    text(s, x, -1.5 - 1.5 * k, "SEWER")
+        if levels:
+            text("GL-71.50", 2, 6, "NOTE")  # one stray "GL" text
+    return fill
+
+
+def count(c, part, key):
+    return sum(x.get(key) is not None for x in c[part])
+
+
+for units in (1, 2, 4, 6):
+    c = read(water(), units)
+    assert (len(c["nodes"]), len(c["links"])) == (N, N - 1), units
+    assert count(c, "nodes", "gl") == N and all(l["dia_mm"] == 110 and abs(l["geom_len_m"] - 40) < 0.5 for l in c["links"]), units
+assert len(read(water(old_pipes=True))["links"]) == N - 1, "pipes of a frozen layer were read"
+assert len(read(water(network_hidden=True))["links"]) == N - 1, "a network on frozen layers was lost"
+c = read(sewer(levels=True))
+assert count(c, "nodes", "gl") >= N - 1 and all(n["gl"] > 80 for n in c["nodes"] if n["gl"]), "plain levels lost beside a stray GL"
+c = read(sewer(levels=False))
+assert count(c, "nodes", "il") == N and count(c, "nodes", "gl") == 0, "a pipe length was read as ground level"
+print("REAL DRAWING FAULTS: ALL PASSED")

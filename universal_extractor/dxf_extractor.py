@@ -105,6 +105,66 @@ def _bare_levels(node_toks, explicit, bare, whole):
     return near + [t for t in whole if lo - 5.0 <= t["val"] <= hi + 5.0 and names.query((t["x"], t["y"]))[0] <= 10.0]
 
 
+_UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)
+
+
+def _unit_by_lengths(ents, header_unit):
+    """
+    Metres per drawing unit when the header tells a wrong one (a plan in metres saved as inches or millimetres): the ratio
+    of the printed lengths to the lines beside them that most of the lengths agree on. The header's unit when it fits or
+    when nothing is proven.
+    """
+    said, lines = [], []
+    for e in ents:
+        et = e.dxftype()
+        if et == "TEXT":
+            m = re.match(r"^(?:L[-:=_\s]*)?(\d[\d,]*(?:\.\d+)?)\s*m$", (e.dxf.text or "").strip(), re.I)
+            v = float(m.group(1).replace(",", "")) if m else 0.0
+            if v >= 8.0:
+                said.append((v, float(e.dxf.insert.x), float(e.dxf.insert.y)))
+        elif et == "LWPOLYLINE":
+            pts = [(float(p[0]), float(p[1])) for p in e.get_points("xy")]
+            if len(pts) >= 2:
+                lines.append(pts)
+        elif et == "LINE":
+            lines.append([(float(e.dxf.start.x), float(e.dxf.start.y)), (float(e.dxf.end.x), float(e.dxf.end.y))])
+    lines = [(poly_len(p), p) for p in lines]
+    lines = [(L, p) for L, p in lines if L > 0 and math.isfinite(L)]
+    if len(said) < 10 or not lines:
+        return header_unit
+    tree = cKDTree(np.array([poly_midpoint_and_tangent(p)[0] for _, p in lines]))
+    ratios = []  # for each printed length: that length over each of the lines nearest to it
+    for v, x, y in said:
+        _, near = tree.query((x, y), k=min(12, len(lines)))
+        ratios.append([math.log(v / lines[int(i)][0]) for i in np.atleast_1d(near)])
+
+    def agree(unit):
+        return sum(1 for rs in ratios if any(abs(q - math.log(unit)) <= 0.05 for q in rs)) / len(ratios)
+
+    best = max(_UNITS, key=agree)
+    if agree(best) >= max(0.5, 1.5 * agree(header_unit)):
+        return best
+    votes = Counter(round(q / 0.04) for rs in ratios for q in rs)
+    free = math.exp(0.04 * max(votes, key=lambda k: votes[k - 1] + votes[k] + votes[k + 1]))
+    return free if agree(free) >= max(0.5, 1.5 * agree(header_unit)) else header_unit
+
+
+def _quarter_arc(e):
+    """(x, y, r) of the circle whose quarter this spline is, as plans imported from PDF draw their circles; else None."""
+    cp = e.control_points
+    if len(cp) != 4:
+        return None
+    (x0, y0), (x1, y1), (x3, y3) = ((float(cp[k][0]), float(cp[k][1])) for k in (0, 1, 3))
+    tx, ty = x1 - x0, y1 - y0
+    t = math.hypot(tx, ty)
+    if t <= 0:
+        return None
+    along = ((x3 - x0) * tx + (y3 - y0) * ty) / t
+    cx, cy = x3 - along * tx / t, y3 - along * ty / t
+    r = math.hypot(cx - x0, cy - y0)
+    return (cx, cy, r) if r > 0 and abs(along - r) <= 0.05 * r and 0.5 <= t / r <= 0.6 else None
+
+
 def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     """
     Extract a topologically pure, flow-oriented Water or Gravity Sewer network from an AutoCAD/BricsCAD DXF.
@@ -114,11 +174,27 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         dxf = ezdxf.readfile(dxf_path)
     except Exception as e:
         raise ValueError(f"Invalid or unreadable DXF file: {e}") from e
-    msp = dxf.modelspace()
+    # Layers switched off or frozen are not part of the plan (old pipes, house lengths), except the app's own hidden names.
+    # A drawing that keeps most junction and pipe names on such layers is read whole: there the network itself is hidden.
+    hidden = {l.dxf.name.lower() for l in dxf.layers if l.is_off() or l.is_frozen()}
+    msp = list(dxf.modelspace())
+    shown = [e for e in msp if (e.dxf.layer or "0").lower() not in hidden
+             or (e.dxftype() == "TEXT" and (e.dxf.text or "").startswith(("WLN|", "WLP|")))]
+    skipped = len(msp) - len(shown)
+    named = [sum(1 for e in part if e.dxftype() == "TEXT" and re.match(r"^(?:MH|J|P)[-_]\d", (e.dxf.text or "").strip(), re.I)) for part in (msp, shown)]
+    if 2 * named[1] >= named[0] and any(e.dxftype() in ("LINE", "LWPOLYLINE", "POLYLINE") for e in shown):
+        msp = shown
+    else:
+        skipped = 0
     # Read DXF $INSUNITS to normalize millimeter/centimeter/feet drawings cleanly to meters
     insunits = int(dxf.header.get("$INSUNITS", 0) or 0)
     unit_to_m = {1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1.0}.get(insunits, 1.0)
     unit_name = {1: "inches", 2: "feet", 4: "millimetres", 5: "centimetres", 6: "metres"}.get(insunits)
+    header_unit = unit_to_m
+    if unit_to_m != 1.0:
+        unit_to_m = _unit_by_lengths(msp, unit_to_m)
+        if unit_to_m != header_unit:
+            unit_name = "metres" if unit_to_m == 1.0 else None
 
     # 1. Pure Geometric Block Classification (ZERO reliance on block names when blind_mode=True!)
     block_geom_type = {}
@@ -127,6 +203,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         if blk.name.startswith("*"):
             continue
         ents = list(blk)
+        ents = [e for e in ents if e.dxftype() not in ("HATCH", "SOLID", "ATTDEF", "POINT")] or ents  # a filled circle is a circle
         etypes = Counter(e.dxftype() for e in ents)
         if len(ents) in (1, 2) and etypes.get("CIRCLE", 0) == len(ents):
             block_geom_type[blk.name] = "circle_anchor"
@@ -138,6 +215,7 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
 
     inserts_by_sig = defaultdict(list)
     raw_circles = []
+    arcs = []
     all_polylines = []
     raw_texts = []
     own_names, own_pipes = [], []
@@ -176,6 +254,10 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             r = float(e.dxf.radius or 0.0) * u_s
             if _ok_xy(cx, cy) and 0.02 <= r <= 20.0:
                 raw_circles.append({"x": cx, "y": cy, "r": r, "lyr": lyr})
+        elif et == "SPLINE":
+            arc = _quarter_arc(e)
+            if arc and _ok_xy(arc[0], arc[1]):
+                arcs.append((arc[0] * u_s, arc[1] * u_s, arc[2] * u_s, lyr))
         elif et == "LWPOLYLINE":
             pts = [(float(pt[0]) * u_s, float(pt[1]) * u_s) for pt in e.get_points("xy") if _ok_xy(float(pt[0]), float(pt[1]))]
             if len(pts) >= 2:
@@ -225,6 +307,15 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                                                     int(e.dxf.attachment_point or 1)):
                     raw_texts.append({"text": txt, "x": lx, "y": ly, "ang": ang, "lyr": lyr, "h": h, "box": box})
 
+    if arcs:
+        arc_tree, taken = cKDTree(np.array([a[:2] for a in arcs])), set()
+        for i, (x, y, r, lyr) in enumerate(arcs):
+            if i not in taken:
+                same = [j for j in arc_tree.query_ball_point((x, y), 0.1 * r) if j not in taken and abs(arcs[j][2] - r) <= 0.1 * r]
+                if len(same) >= 4 and 0.02 <= r <= 20.0:
+                    taken.update(same)
+                    raw_circles.append({"x": x, "y": y, "r": r, "lyr": lyr})
+
     # Several facts on one line, as "P-12 D110": one text for each. Where sizes stand beside the pipe names like that, a plain
     # "L33" is a length too
     split = [(t, split_label(t["text"])) for t in raw_texts]
@@ -233,8 +324,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     raw_texts = [dict(t, text=one) for t, s in split for one in (s or [t["text"]])]
 
     # 2. Auto-detect Domain (Sewer vs Water) & Parse Text Tokens
-    mh_hits = sum(1 for t in raw_texts if re.match(r"^MH[-_]?\d+$", t["text"], re.I))
-    sl_hits = sum(1 for t in raw_texts if re.search(r"1/S|\b1\s*:\s*\d+", t["text"], re.I))
+    mh_hits = sum(1 for t in raw_texts if re.match(r"^MH[-_]?\d+(?:[-_]\d+)*$", t["text"], re.I))
+    sl_hits = sum(1 for t in raw_texts if re.search(r"1/S|\b1\s*:\s*\d+|\d\s*H\s*:\s*V", t["text"], re.I))
     j_hits = sum(1 for t in raw_texts if re.match(r"^J[-_]?\d+$", t["text"], re.I))
     if domain_override in ("water", "sewer"):
         domain = domain_override
@@ -251,11 +342,11 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     for tk in raw_texts:
         txt = tk["text"]
         x, y, ang = tk["x"], tk["y"], tk["ang"]
-        if re.match(r"^(?:MH|M|IC|SMH|DMH)[-_]\d+[A-Z]?$", txt, re.I):
+        if re.match(r"^(?:MH|M|IC|SMH|DMH)[-_]\d+(?:[-_]\d+)*[A-Z]?$", txt, re.I):
             node_id_toks.append({"val": txt, "x": x, "y": y, "box": tk["box"]})
         elif re.match(r"^J[-_]\d+[A-Z]?$", txt, re.I):
             node_id_toks.append({"val": txt, "x": x, "y": y, "box": tk["box"]})
-        elif re.match(r"^(?:GL|E|RL)[-:=_\s]*(\d{1,4}\.\d+)\s*m?$", txt, re.I):
+        elif re.match(r"^(?:GL|EL|E|RL)[-:=_\s]*(\d{1,4}\.\d+)\s*m?$", txt, re.I):
             v = float(re.search(r"(\d{1,4}\.\d+)", txt).group(1))
             gl_explicit.append({"val": v, "x": x, "y": y})
         elif re.match(r"^IL[-:=_\s]*(\d{1,4}\.\d+)\s*m?$", txt, re.I):
@@ -264,12 +355,17 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         elif re.match(r"^d[-:=_\s]*(\d{1,3}\.\d+)\s*m?$", txt):
             v = float(re.search(r"(\d{1,3}\.\d+)", txt).group(1))
             dep_toks.append({"val": v, "x": x, "y": y})
-        elif re.match(r"^(?:P|CO|FM|RM)[-_]\d+[A-Z]?$", txt, re.I):
-            p_toks.append({"val": txt, "x": x, "y": y, "ang": ang, "box": tk["box"]})
+        elif re.match(r"^(?:P|CO|FM|RM)[-_]\d+[A-Z]?(?:\(\d+\))?$", txt, re.I):
+            p_toks.append({"val": txt, "x": x, "y": y, "ang": ang, "box": tk["box"], "lyr": tk["lyr"]})
         elif re.match(r"^([\d,]+)\s*1/S$", txt, re.I):
             lhs = re.split(r"1/s", txt, flags=re.I)[0]
             v = float(re.sub(r"[^0-9.]", "", lhs))
             slope_toks.append({"val": v, "str": f"1:{int(round(v))}", "x": x, "y": y, "ang": ang, "box": tk["box"]})
+        elif m := re.match(r"^([\d,]+(?:\.\d+)?)\s*H\s*:\s*V$", txt, re.I):
+            v = float(m.group(1).replace(",", ""))
+            slope_toks.append({"val": v, "str": f"1:{int(round(v))}", "x": x, "y": y, "ang": ang, "box": tk["box"]})
+        elif m := re.match(r"^(\d{2,4})\s*(HDPE|HD|DI|CI|PVC|MS|RCC)$", txt, re.I):
+            dia_toks.append({"val": normalize_diameter_mm(float(m.group(1)), domain=domain), "mat": m.group(2), "x": x, "y": y, "ang": ang, "box": tk["box"]})
         elif re.match(r"^1\s*[:/]\s*([\d,]+)$", txt, re.I):
             v = float(re.sub(r"[^0-9.]", "", re.split(r"[:/]", txt)[1]))
             slope_toks.append({"val": v, "str": f"1:{int(round(v))}", "x": x, "y": y, "ang": ang, "box": tk["box"]})
@@ -281,10 +377,12 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         elif re.match(r"^(?:HD|DI|CI|PVC|HDPE|MS|RCC)[-:=_\s]*(\d+)$", txt, re.I):
             m = re.match(r"^([A-Za-z]+)[-:=_\s]*(\d+)$", txt, re.I)
             dia_toks.append({"val": normalize_diameter_mm(float(m.group(2)), domain=domain), "mat": m.group(1), "x": x, "y": y, "ang": ang, "box": tk["box"]})
+        elif m := re.match(r"^D[-:=\s]*(\d{2,4}(?:\.0+)?)$", txt):
+            dia_toks.append({"val": normalize_diameter_mm(float(m.group(1)), domain=domain), "mat": None, "x": x, "y": y, "ang": ang, "box": tk["box"]})
         elif re.match(r"^(?:L[-:=_\s]*)?([\d,]+(?:\.\d+)?)\s*m$", txt, re.I):
             v = float(re.search(r"([\d,]+(?:\.\d+)?)", txt).group(1).replace(",", ""))
             is_prefixed_l = txt.upper().startswith("L")
-            meter_toks.append({"val": v, "x": x, "y": y, "ang": ang, "prefixed_l": is_prefixed_l, "box": tk["box"]})
+            meter_toks.append({"val": v, "x": x, "y": y, "ang": ang, "prefixed_l": is_prefixed_l, "box": tk["box"], "lyr": tk["lyr"]})
         elif re.match(r"^\d{1,4}\.\d{1,4}$", txt):
             gl_bare.append({"val": float(txt), "x": x, "y": y})
         elif re.match(r"^\d{2,4}$", txt):
@@ -365,6 +463,14 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
                     sure[k] = nodes[int(ni)]
         given = {id(n) for n in sure.values()}
         led = {**{k: n for k, n in led.items() if id(n) not in given}, **sure}
+    # Pipe labels on the layers of the pipes themselves, with a line for every label: then roads and walls are no pipes
+    said = p_toks or [t for t in meter_toks if not (25.0 <= t["val"] <= 3000.0 and t["val"] != int(t["val"]))]
+    on = Counter(t["lyr"] for t in said)
+    own = {lyr for lyr in on if lyr != "0"}
+    if len(said) >= 10 and sum(on[lyr] for lyr in own) >= 0.95 * len(said):
+        drawn = Counter(pl["lyr"] for pl in all_polylines if not pl.get("leader"))
+        if sum(min(drawn[lyr], on[lyr]) for lyr in own) >= 0.95 * len(said):
+            all_polylines = [pl for pl in all_polylines if pl["lyr"] in own or pl.get("leader") or size_from_layer(pl["lyr"])[0]]
     pipes, joins, loose = build_pipes(all_polylines, nodes, small_polys, src_toks, domain, letters=float(np.median(letters)) if letters else 0.0)
     edges = [{
         **p, "label": None, "dia_mm": None, "material": "", "slope_str": "", "slope_ratio": None,
@@ -406,9 +512,20 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
 
     # 6. Sparse Optimal 1-to-1 Node & Pipe Attribute Matching
     used_meter_as_gl = set()
-    mh_to_gl = {}
+    mh_to_gl, mh_to_il = {}, {}
+    if il_toks and node_id_toks:
+        il_tree = cKDTree(np.array([(t["x"], t["y"]) for t in il_toks]))
+        reach = [(mi, ii, math.hypot(il_toks[ii]["x"] - m["x"], il_toks[ii]["y"] - m["y"])) for mi, m in enumerate(node_id_toks)
+                 for ii in il_tree.query_ball_point([m["x"], m["y"]], 10.0)]
+        mh_to_il = {mi: il_toks[ii]["val"] for mi, ii, _ in sparse_bipartite_match(len(node_id_toks), len(il_toks), reach)}
 
-    if gl_explicit and node_id_toks:
+    plain = 0
+    if meter_toks and node_id_toks:
+        mt_tree = cKDTree(np.array([(t["x"], t["y"]) for t in meter_toks]))
+        plain = sum(1 for m in node_id_toks if any(not meter_toks[k]["prefixed_l"] and 25.0 <= meter_toks[k]["val"] <= 3000.0
+                                                   for k in mt_tree.query_ball_point([m["x"], m["y"]], 6.5)))
+    few = len(gl_explicit) < 0.3 * len(node_id_toks) and plain >= 0.6 * len(node_id_toks)  # a stray "GL" beside plain levels
+    if gl_explicit and node_id_toks and not few:
         gt = cKDTree(np.array([(t["x"], t["y"]) for t in gl_explicit]))
         mg = []
         for mi, m in enumerate(node_id_toks):
@@ -417,13 +534,15 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         mh_to_gl = {mi: gl_explicit[gi]["val"] for mi, gi, _ in sparse_bipartite_match(len(node_id_toks), len(gl_explicit), mg)}
     elif meter_toks and node_id_toks:
         # Sewer DXF style: '85.41 m' right beside 'MH-1173' (distinct from pipe lengths!)
-        mt_tree = cKDTree(np.array([(t["x"], t["y"]) for t in meter_toks]))
         mg = []
         for mi, m in enumerate(node_id_toks):
             for ti in mt_tree.query_ball_point([m["x"], m["y"]], 6.5):
                 tk = meter_toks[ti]
                 if not tk["prefixed_l"] and 25.0 <= tk["val"] <= 3000.0:
                     mg.append((mi, ti, math.hypot(tk["x"] - m["x"], tk["y"] - m["y"])))
+        # Levels only when most names have one: a few numbers in reach are lengths of the pipes beside them
+        if plain < 0.6 * len(node_id_toks):
+            mg = []
         for mi, ti, _ in sparse_bipartite_match(len(node_id_toks), len(meter_toks), mg):
             mh_to_gl[mi] = meter_toks[ti]["val"]
             used_meter_as_gl.add(ti)
@@ -443,6 +562,22 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             if mi in mh_to_gl:
                 nodes[ni]["gl"] = mh_to_gl[mi]
                 nodes[ni]["gl_source"] = "text"
+            if mi in mh_to_il:
+                nodes[ni]["il"] = mh_to_il[mi]
+    elif meter_toks or gl_bare:
+        # Junctions without names: the level written beside each, again only when most have one
+        levels = [(None, t) for t in gl_bare] + [(ti, t) for ti, t in enumerate(meter_toks)
+                                                 if not t["prefixed_l"] and 25.0 <= t["val"] <= 3000.0 and t["val"] != int(t["val"])]
+        if levels:
+            lv_tree = cKDTree(np.array([(t["x"], t["y"]) for _, t in levels]))
+            reach = [(ni, k, math.dist((n["x"], n["y"]), (levels[k][1]["x"], levels[k][1]["y"]))) for ni, n in enumerate(nodes)
+                     for k in lv_tree.query_ball_point((n["x"], n["y"]), 10.0)]
+            if len({ni for ni, _, _ in reach}) >= 0.6 * len(nodes):
+                for ni, k, _ in sparse_bipartite_match(len(nodes), len(levels), reach):
+                    ti, t = levels[k]
+                    nodes[ni]["gl"], nodes[ni]["gl_source"] = t["val"], "text"
+                    if ti is not None:
+                        used_meter_as_gl.add(ti)
 
     # A tank drawn with the same circle as the junctions: no junction name of its own, but a tank text beside it
     if domain != "sewer" and src_toks:
@@ -481,6 +616,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         box = t["box"]
         t["mx"], t["my"], t["h"] = box[0], box[1], 2.0 * box[3]
     pipe_len_toks = [t for i, t in enumerate(meter_toks) if i not in used_meter_as_gl]
+    if sum(t["prefixed_l"] for t in pipe_len_toks) >= 0.5 * max(len(p_toks), 1):
+        pipe_len_toks = [t for t in pipe_len_toks if t["prefixed_l"]]  # "1.20 m" is a depth where lengths are written "L-4.1 m"
 
     def pair_to_p(toks, rad=12.0):
         if not toks or not p_toks:
@@ -504,8 +641,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
     es_tree, es_owner = build_polyline_sample_tree(edges, step=10.0, pts_key="pts")
     ratios = []
     if es_tree is not None:
-        for pi, pt in enumerate(p_toks[:500]):
-            lt = p_to_len.get(pi)
+        for pi, pt in enumerate((p_toks or [dict(t, x=t["mx"], y=t["my"]) for t in pipe_len_toks])[:500]):
+            lt = p_to_len.get(pi) if p_toks else pt
             if not lt or lt["val"] < 5.0:
                 continue
             cand_es = set(es_owner[h] for h in es_tree.query_ball_point([pt["x"], pt["y"]], 15.0))
@@ -517,6 +654,10 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             if best_e is not None and best_d <= 10.0 and edges[best_e]["len"] >= 2.0:
                 ratios.append(lt["val"] / edges[best_e]["len"])
     raw_scale = float(np.median(ratios)) if ratios else 1.0
+    if ratios:  # lines of other pipes nearer to the label pull the middle away: a true 1:1 shows as many ratios at 1
+        at = lambda c: sum(1 for q in ratios if abs(q / c - 1.0) <= 0.04)
+        if at(1.0) >= max(5, 0.25 * len(ratios), at(raw_scale)):
+            raw_scale = 1.0
     # Snap near-1.0 UTM/meter DXFs to exact 1.0
     scale_m_per_unit = 1.0 if 0.96 <= raw_scale <= 1.04 else raw_scale
 
@@ -562,6 +703,24 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
             edges[ei]["material"] = infer_material(edges[ei]["dia_mm"], p_to_dia[pi].get("mat"), domain=domain)
         if pi in p_to_len:
             edges[ei]["text_len_m"] = float(p_to_len[pi]["val"])
+
+    if not p_toks and es_tree is not None:
+        # Pipes without names: each size, slope and length goes to the pipe it stands beside
+        def beside(toks, by_length=False):
+            es = []
+            for ti, t in enumerate(toks):
+                for ei in {es_owner[h] for h in es_tree.query_ball_point([t["mx"], t["my"]], 15.0)}:
+                    dd, ang_e = pt_to_poly_dist_and_ang(t["mx"], t["my"], edges[ei]["pts"])
+                    if dd <= 10.0:
+                        off = min(abs(edges[ei]["len"] * scale_m_per_unit - t["val"]) / max(t["val"], 2.0), 3.0) * 8.0 if by_length else 0.0
+                        es.append((ei, ti, dd + abs(math.sin(t["ang"] - ang_e)) * 2.0 + off))
+            return [(edges[ei], toks[ti]) for ei, ti, _ in sparse_bipartite_match(len(edges), len(toks), es)]
+        for e, t in beside(pipe_len_toks, by_length=True):
+            e["text_len_m"] = float(t["val"])
+        for e, t in beside(slope_toks):
+            e["slope_ratio"], e["slope_str"] = t["val"], t["str"]
+        for e, t in beside(dia_toks):
+            e["dia_mm"], e["material"] = int(t["val"]), infer_material(int(t["val"]), t.get("mat"), domain=domain)
 
     # A pipe without a size of its own on a layer named after one
     by_layer = {lyr: size_from_layer(lyr) for lyr in {e["layer"] for e in edges}}
@@ -615,6 +774,8 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         "dxfVersion": dxf.dxfversion,
         "encodingUsed": ["DXF_LWPOLYLINE_INSERT"],
         "drawingUnit": unit_name,
+        "hiddenSkipped": skipped,
+        "headerUnitWrong": unit_to_m != header_unit,
         "scaleSamples": len(ratios),
     }
     s = scale_m_per_unit
