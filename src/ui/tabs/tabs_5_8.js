@@ -37,31 +37,10 @@
 
     const getForecastAndAlloc = () => {
       if (!P || !pop) return { pf: null, stageMld: 0, alloc: null, loadKey: '' };
-      let pf = pop.lastForecast;
-      if (!pf || pf.isSewer !== isSewer) {
-        const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
-        const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
-        pf = P.computeForecast({
-          censusSeries: pop.census,
-          projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
-          directUltPop: pop.directUltPop || 0,
-          selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
-          baseYear: pop.baseYear,
-          areaHa: effArea,
-          maxDensityPpha: pop.satDensity,
-          lpcd: pop.lpcd,
-          sewageLpcd: st.sewerCriteria.sewageLpcd,
-          floatingPct: pop.floatingPct,
-          lossPct: st.waterCriteria.lossPct,
-          peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
-          isSewer
-        });
-        pop.lastForecast = pf;
-      }
+      const pf = P.forecastForState(st);
       const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
       // No population entered: keep the demands already in the network (e.g. from an EPANET file) instead of zeroing them
-      const alloc = pf.noPopulationData ? null : P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld: stageMld });
-      const loadKey = `${pop.allocMethod}:${pop.stageUse}:${stageMld.toFixed(4)}:${(st.network && st.network.nodes || []).filter((n) => !n.cutOf).length}:${isSewer ? 'S' : 'W'}`;
+      const loads = P.loadsFor(st.network, pop, pf, stageMld), alloc = pf.noPopulationData ? null : loads.make(), loadKey = loads.key;
       return { pf, stageMld, alloc, loadKey };
     };
 

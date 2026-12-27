@@ -148,9 +148,48 @@ const flow = async () => {
     assert((await P.save()).ok && copy === null && JSON.parse(files.get('Town').text).links[0].length === 4321);
     // Edited while it is being written: still unsaved
     const slow = P.save(); await Promise.resolve(); st.network.links[0].length = 1; await slow; assert(State.hasUnsavedWork());
+    // The town's list and the factors go with the project; one from before grows as it did
+    st.population.town = require('../src/engine/common/town_wards.js').clean({ name: 'Sampleton', year: 2021, rows: [{ no: '21A', name: 'New', pop: 5 }] });
+    Object.assign(st.population, { growth: { core: [1, 1.1, 1.2] }, wardYear: 2021 }); st.population.wards[0].no = '21A';
+    await P.save(); const old = JSON.parse(files.get('Town').text); delete old.waterliteProject.population.wardGrowth; files.set('Before', { text: JSON.stringify(old) });
+    State.resetPopulation('blank'); (await P.read('Town')).apply();
+    assert.deepStrictEqual([st.population.town.rows[0].no, st.population.growth.core[2], st.population.wardYear, st.population.wards[0].no, st.population.wardGrowth], ['21A', 1.2, 2021, '21A', 'character']);
+    (await P.read('Before')).apply(); assert.strictEqual(st.population.wardGrowth, 'town'); (await P.read('Town')).apply();
     files.set('Bad', { text: '{"nodes":5}' }); assert(!(await P.read('Bad')).ok);
     console.log('  [PASS] projects are files with their own rates, loads and tanks; unsaved work is kept');
   } finally { wl.UI = uiWas; delete root.localStorage; }
+};
+// Wards by character, balanced over the whole town (the figures of the same case worked out by hand)
+tests['a ward grows by its character and the whole town adds up to the projection'] = () => {
+  const P = require('../src/engine/common/population.js'), T = require('../src/engine/common/town_wards.js'), near = (a, b, e) => assert(Math.abs(a - b) <= (e || 1e-9), `${a} is not ${b}`);
+  const people = { core: 100000, high: 100000, medium: 100000, low: 100000 }, g = P.growthOf(null);
+  assert.deepStrictEqual([g.core, g.high, g.medium], [[1.02, 1.25, 1.5], [1.04, 1.4, 1.85], [1.06, 1.63, 2.45]]);
+  P.farOpenBalance(people, g, [1.1, 1.6, 2.4]).factors.forEach((x, i) => near(x, [1.28, 2.12, 3.8][i])); // 2.4 x 4 - 1.5 - 1.85 - 2.45
+  assert.deepStrictEqual([P.farOpenBalance(people, g, [1, 1, 1]).error, P.farOpenBalance(Object.assign({}, people, { low: 0 }), g, [1, 2, 3]).error], ['high', 'none']);
+  const fit = P.growthOf(P.fitGrowth(people, [1.03, 1.2, 1.4])), b = P.farOpenBalance(people, fit, [1.03, 1.2, 1.4]); assert(!b.below && !b.slow);
+  const rows = [['1', 'Old Bazar', 60000, 60], ['2', 'Hill Side', 40000, 100], ['3', 'Lake View', 40000, 160], ['21A', 'New Fields', 60000, 900]].map(([no, name, pop, areaHa]) => ({ no, name, pop, households: 10, areaHa, census: null, character: '' }));
+  const town = T.clean({ name: 'Sampleton', year: 2021, rows });
+  const st = { module: 'water', waterCriteria: State.defaultWaterCriteria(), sewerCriteria: State.defaultSewerCriteria(), population: Object.assign(State.defaultPopulation(), { selectedMethod: 'geometrical', town, wardYear: 2021, census: [{ year: 2001, pop: 100000 }, { year: 2011, pop: 140000 }, { year: 2021, pop: 200000 }] }) };
+  const forecast = (names, more) => { Object.assign(st.population, { wards: town.rows.filter((w) => names.includes(w.name)).map((w) => T.fill({ no: '', name: '', pctCovered: 100 }, w)) }, more); return P.projectForecast(st); };
+  const all = forecast(rows.map((r) => r.name)), one = all.chosen.projectUlt; near(one, all.chosen.ultimate, 10);
+  // A ward has the same people in every project of the town
+  const low = all.wards.rows[3].ultPop; assert.strictEqual(forecast(['New Fields']).wards.rows[0].ultPop, low); near(forecast(['Old Bazar']).chosen.projectUlt, 90000, 5);
+  // Projects from before: all wards alike, as they were
+  const alike = forecast(['Old Bazar'], { wardGrowth: 'town' }); near(alike.chosen.projectUlt, 60000 * alike.chosen.ratioToLast, 35); assert(alike.chosen.projectUlt > 100000);
+  // The loads on the map follow the grown people of the ward drawn there
+  const pf = forecast(['Old Bazar', 'New Fields'], { wardGrowth: 'character' }), sq = (x) => [{ x, y: 0 }, { x: x + 100, y: 0 }, { x: x + 100, y: 100 }, { x, y: 100 }];
+  const net = { nodes: [{ id: 'A', type: 'junction', x: 50, y: 50 }, { id: 'B', type: 'junction', x: 250, y: 50 }], links: [], wardsPoly: [{ id: 'p1', name: 'x', pop: 0, points: sq(0) }, { id: 'p2', name: 'New Fields', pop: 0, points: sq(200) }] };
+  st.population.wards[0].poly = 'p1'; const again = P.projectForecast(st), d = P.loadsFor(net, st.population, again, 8.64).make().demands;
+  near(d.B / d.A, again.wards.rows[1].ultPop / again.wards.rows[0].ultPop, 0.01); assert(pf.designPopUlt === again.designPopUlt);
+};
+tests['a ward list is found by number and name, and nothing is filled on a number alone'] = () => {
+  const T = require('../src/engine/common/town_wards.js');
+  const list = T.parseRows([['WARDWISE POPULATION AND AREA'], ['Sl. No', 'Name of ULB', 'No of ward', 'name of ward', 'population in Year 2025', '', 'Eq.area (IN HECTARE)', 'Census Population 2011', 'Density', 'Character'], ['', '', '', '', 'Total', 'house hold'],
+    ['1', 'Sampleton', '1.0', 'Old Bazar', '37,040', '7000', '50', '30000', '', 'Proximal Developed'], ['2', '', '2', 'Lake View', 'many', '', '10', '', '', 'odd'], ['3', '', '2', 'Lake View', '5', '', '', '', '', ''], ['', '', '', 'Total', '37045']], 'x.xlsx');
+  assert.deepStrictEqual([list.name, list.year, list.rows.length, list.rows[0].no, list.rows[0].pop, list.rows[0].households, list.rows[0].character, list.rows[1].pop, list.notes.length], ['Sampleton', 2025, 2, '1', 37040, 7000, 'core', null, 4]);
+  const wards = [{ no: 9, name: 'old bazar', pop: 100 }, { no: 2, name: 'Ward 2', pop: 5 }, { no: 7, name: 'Else', pop: 1 }], r = T.fillAll(T.clean(list), wards);
+  assert.deepStrictEqual([r.filled, r.changed.length, r.byNumber.length, r.missing, wards[0].pop, wards[1].pop], [1, 1, 1, ['Else'], 37040, 5]);
+  assert.strictEqual(T.parseRows([['a', 'b']], 'x'), null); assert.strictEqual(T.clean({ rows: 'x' }), null);
 };
 let failed = 0;
 Object.keys(tests).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });

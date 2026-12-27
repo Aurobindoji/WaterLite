@@ -767,7 +767,7 @@
           boundaries.push(Object.assign({ id: `BND-${batchId}-${idx + 1}`, name: bName, color: pm.styleHex || '#475569', labelPt, points: pts }, tags));
         } else {
           const popM = (pm.name + ' ' + pm.desc).match(/(?:pop|population|आबादी)\D{0,6}(\d[\d,]*)/i);
-          const popVal = popM ? parseInt(popM[1].replace(/,/g, ''), 10) : 15000;
+          const popVal = popM ? parseInt(popM[1].replace(/,/g, ''), 10) : 0;
           const wName = pm.name || `Ward ${wardsPoly.length + 1}`;
           const col = getZoneColor(wName, pm.styleHex);
           const tags = registerLayerFeature(pm, wName, col, 'polygon', pts);

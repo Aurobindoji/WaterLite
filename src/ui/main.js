@@ -791,7 +791,10 @@
           net.barriers.push(...parsed.barriers);
           parsed.sources.forEach((s) => net.nodes.push(s));
           if (Array.isArray(parsed.kmlLayers) && parsed.kmlLayers.length) net.kmlLayers.push(...parsed.kmlLayers);
-          parsed.wardsPoly.forEach((wp) => S().population.wards.push({ no: S().population.wards.length + 1, name: wp.name, character: 'medium', pop: wp.pop, pctCovered: 100, households: Math.round(wp.pop / 5), areaHa: 60 }));
+          const newWards = parsed.wardsPoly.map((wp, i) => ({ poly: wp.id, no: S().population.wards.length + i + 1, name: wp.name, character: 'medium', pop: wp.pop, pctCovered: 100, households: Math.round(wp.pop / 5), areaHa: Math.max(0.1, Number((root.WL.Spatial.polygonArea(wp.points) / 10000).toFixed(1))) }));
+          if (S().population.town) root.WL.TownWards.fillAll(S().population.town, newWards, S().population.dens);
+          S().population.wards.push(...newWards);
+          if (newWards.length) S().population.lastForecast = null;
           if (!S().zoning) S().viewMode = 'layout';
           fullRefresh(true);
           if (root.WL.Canvas && root.WL.Canvas.renderKmlLayersPanel) root.WL.Canvas.renderKmlLayersPanel(true);

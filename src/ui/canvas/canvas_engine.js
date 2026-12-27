@@ -1901,9 +1901,11 @@
         labelHi: `वार्ड पॉलीगॉन Ward ${wNo} (${pts.length} बिंदु)`,
         labelEn: `Ward Polygon Ward ${wNo} (${pts.length} pts)`
       });
-      net.wardsPoly.push({ id: `WD_${Date.now()}`, no: wNo, name: `Ward ${wNo}`, pop: 15000, areaHa, points: pts.slice() });
-      st.population.wards.push({ no: st.population.wards.length + 1, name: `Ward ${wNo}`, character: 'medium', pop: 15000, pctCovered: 100, households: 3000, areaHa });
-      root.WL.UI.toast(`Ward ${wNo} added (${areaHa} ha)`);
+      const wardId = `WD_${Date.now()}`;
+      net.wardsPoly.push({ id: wardId, no: wNo, name: `Ward ${wNo}`, pop: 0, areaHa, points: pts.slice() });
+      st.population.wards.push({ poly: wardId, no: st.population.wards.length + 1, name: `Ward ${wNo}`, character: 'medium', pop: 0, pctCovered: 100, households: 0, areaHa });
+      st.population.lastForecast = null;
+      root.WL.UI.toast(st.lang !== 'en' ? `Ward ${wNo} जुड़ा (${areaHa} ha) — इसके लोग आबादी tab में भरें` : `Ward ${wNo} added (${areaHa} ha) — enter its people in the Population tab`);
     } else if (st.tool === 'zonePoly' && pts.length >= 3) {
       const nm = `OZ-Loop-${net.zonePolys.length + 1}`;
       root.WL.State.snapshotNetwork({

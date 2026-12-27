@@ -94,6 +94,11 @@
       keptMark: '', // the user's own demands that were to stay
       loadStage: '', // stage whose loads now stand on the junctions; '' = the loads came with the network
       directUltPop: 0,
+      wardGrowth: 'character', // 'character': every ward by its character; 'town': all alike, as projects before 3.9.15 were made
+      wardYear: 0, // year of the wards' people; 0 = the last census
+      growth: {}, // factors of the characters the user changed
+      dens: {}, // densities of the characters, likewise
+      town: null, // ward list of the whole town
       wards: defaultWards(),
       census: defaultCensus(),
       lastForecast: null
@@ -526,7 +531,8 @@
     return {
       baseYear: p.baseYear, areaHa: p.areaHa, satDensity: p.satDensity, lpcd: p.lpcd,
       floatingPct: p.floatingPct, selectedMethod: p.selectedMethod, allocMethod: p.allocMethod,
-      stageUse: p.stageUse, loadStage: p.loadStage || '', loadMark: p.loadMark || '', keptMark: p.keptMark || '', directUltPop: Number(p.directUltPop) || 0, wards: p.wards, census: p.census
+      stageUse: p.stageUse, loadStage: p.loadStage || '', loadMark: p.loadMark || '', keptMark: p.keptMark || '', directUltPop: Number(p.directUltPop) || 0,
+      wardGrowth: p.wardGrowth, wardYear: p.wardYear, growth: p.growth, dens: p.dens, town: p.town, wards: p.wards, census: p.census
     };
   }
 
@@ -775,7 +781,7 @@
     // Start from defaults so nothing from the previously open project leaks in
     const copy = (v) => JSON.parse(JSON.stringify(v));
     resetPopulation('sample');
-    if (rec.population) Object.assign(store.population, copy(rec.population));
+    if (rec.population) Object.assign(store.population, copy(rec.population), { wardGrowth: rec.population.wardGrowth === 'character' ? 'character' : 'town' });
     resetCriteria();
     if (rec.waterCriteria) Object.assign(store.waterCriteria, copy(rec.waterCriteria));
     if (rec.sewerCriteria) Object.assign(store.sewerCriteria, copy(rec.sewerCriteria));
@@ -845,6 +851,17 @@
   const numbersOf = (o) => Object.fromEntries(Object.entries(o).filter(([d, v]) => Number(d) > 0 && v !== null && v !== '' && Number.isFinite(Number(v))).map(([d, v]) => [d, Number(v)]));
   const loadsOf = (list) => (Array.isArray(list) ? list.filter((x) => isObj(x) && Number.isFinite(x.lps)).map((x) => ({ nodeId: x.nodeId, label: String(x.label || ''), lps: x.lps })) : []);
 
+  function populationOf(given) {
+    const out = Object.assign({ wards: [], census: [] }, fitting(defaultPopulation(), given)), g = isObj(given) ? given : {};
+    const rows = Array.isArray(g.wards) ? g.wards.filter(isObj) : [], Town = typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.TownWards;
+    out.wards.forEach((w, i) => { // a ward number may be "21A"
+      if (typeof rows[i].no === 'string') w.no = rows[i].no;
+      if (typeof rows[i].poly === 'string') w.poly = rows[i].poly;
+    });
+    out.town = Town ? Town.clean(g.town) : null;
+    return out;
+  }
+
   /** Open the project of a JSON file. False when the file holds a network only. */
   function openProjectFile(file, name) {
     const given = file && file[PROJECT_KEY];
@@ -859,7 +876,7 @@
       projectName: String(p.projectName || name),
       module: p.module === 'sewer' ? 'sewer' : 'water',
       network,
-      population: Object.assign({ wards: [], census: [] }, fitting(Object.assign(defaultPopulation(), { lastForecast: null }), p.population)),
+      population: populationOf(p.population),
       waterCriteria: fitting(defaultWaterCriteria(), p.waterCriteria),
       sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
       intze: fitting(defaultIntzeInputs(), p.intze),

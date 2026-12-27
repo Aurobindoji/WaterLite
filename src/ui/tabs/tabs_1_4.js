@@ -768,41 +768,49 @@
     const isHi = st.lang === 'hi';
     const isSewer = st.module === 'sewer';
 
-    const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
-    const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
-    const pf = P.computeForecast({
-      censusSeries: pop.census,
-      projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
-      directUltPop: Number(pop.directUltPop) || 0,
-      selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
-      baseYear: pop.baseYear,
-      areaHa: effArea,
-      maxDensityPpha: pop.satDensity,
-      lpcd: pop.lpcd,
-      sewageLpcd: st.sewerCriteria.sewageLpcd,
-      floatingPct: pop.floatingPct,
-      lossPct: st.waterCriteria.lossPct,
-      peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
-      isSewer
-    });
-    pop.lastForecast = pf;
+    const pf = P.projectForecast(st), wm = pf.wards;
+    const Town = root.WL.TownWards, byCharacter = pf.wardGrowth === 'character';
 
     const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
     const selMethodObj = pf.methods.find((m) => m.key === pf.selectedKey) || pf.methods[0];
-    st.stepDone.population = true;
+    st.stepDone.population = !pf.noPopulationData;
 
+    const say = (hi, en) => (isHi ? hi : en);
+    const short = { core: 'Core', high: 'High', medium: 'Medium', low: 'Far-open' };
+    const meaning = { core: say('Core: भरा हुआ पुराना इलाका', 'Core: saturated old town'), high: say('High: घना, विकसित', 'High: dense, developed'), medium: say('Medium: विकसित हो रहा', 'Medium: developing'), low: say('Far-open: बाहरी खुला इलाका', 'Far-open: open outskirts') };
+    const inTown = (w) => (pop.town ? Town.find(pop.town, w) : null);
     const wardRows = pop.wards.map((w, idx) => {
-      const c = wm.rows[idx] || {};
-      const opts = Object.values(P.WARD_CHARACTERS).map((ch) => `<option value="${ch.key}" ${ch.key === w.character ? 'selected' : ''}>${esc(isHi ? ch.hi : ch.label)}</option>`).join('');
+      const c = wm.rows[idx] || {}, f = inTown(w);
+      const mark = !pop.town ? '' : f && f.how !== 'no' ? `<span title="${esc(say('शहर की सूची में मिला', 'Found in the town list'))}">✔</span>`
+        : f ? `<button class="btn-tiny" data-wfill="${idx}" title="${esc(say(`सिर्फ़ नंबर मिला: ${f.ward.name}। दबाने पर यही वार्ड भरेगा`, `Only the number matches: ${f.ward.name}. Press to take this ward`))}">⚠ ${esc(f.ward.name)}?</button>`
+          : `<span title="${esc(say('शहर की सूची में नहीं मिला', 'Not in the town list'))}">✖</span>`;
+      const opts = P.CHAR_KEYS.map((k) => `<option value="${k}" ${k === w.character ? 'selected' : ''}>${esc(short[k])}</option>`).join('');
       return `<tr data-wi="${idx}">
-        <td><input data-wf="name" type="text" value="${esc(w.name)}" style="width:76px"/></td>
-        <td><select data-wf="character" style="width:90px">${opts}</select></td>
-        <td><input data-wf="pop" type="number" value="${w.pop}" style="width:56px"/></td>
-        <td><input data-wf="areaHa" type="number" value="${w.areaHa}" style="width:40px"/></td>
-        <td>${c.curDensity || 0}</td>
-        <td><button class="btn-tiny" data-wdel="${idx}">×</button></td>
+        <td><input data-wf="no" type="text" value="${esc(w.no)}" style="width:34px" title="${esc(say('वार्ड नंबर', 'Ward number'))}"/></td>
+        <td colspan="3"><input data-wf="name" type="text" value="${esc(w.name)}" style="width:100%;min-width:90px" title="${esc(w.name)}"/></td>
+        <td colspan="2"><select data-wf="character" style="width:100%" title="${esc(P.CHAR_KEYS.map((k) => meaning[k]).join('\n'))}">${opts}</select></td>
+        <td>${mark}</td>
+        <td><button class="btn-tiny" data-wdel="${idx}" title="${esc(say('यह वार्ड हटाएँ', 'Remove this ward'))}">×</button></td>
+      </tr><tr data-wi="${idx}" style="border-bottom:2px solid var(--border)">
+        <td></td>
+        <td><input data-wf="pop" type="number" min="0" value="${w.pop || ''}" placeholder="0" style="width:62px"/></td>
+        <td><input data-wf="pctCovered" type="number" min="0" max="100" value="${c.pctCovered}" style="width:50px"/></td>
+        <td><input data-wf="areaHa" type="number" min="0" value="${w.areaHa || ''}" placeholder="?" style="width:48px"/></td>
+        <td title="${esc(say('लोग प्रति हेक्टेयर', 'Persons per hectare'))}">${w.areaHa > 0 ? c.curDensity || 0 : '–'}</td>
+        <td colspan="3"><b>${(c.ultPop || 0).toLocaleString()}</b></td>
       </tr>`;
     }).join('');
+
+    // The characters: their factors, densities and the town's people the Far-open wards are balanced on
+    const townSum = pop.town ? Town.peopleByCharacter(pop.town, pop.dens) : null, dens = P.densitiesOf(pop.dens);
+    const people = townSum ? townSum.people : pf.ownPeople || { core: 0, high: 0, medium: 0, low: 0 }, balanced = byCharacter && pf.chosen.balance && !pf.chosen.balance.error;
+    const growthRows = P.CHAR_KEYS.map((k) => {
+      const used = byCharacter ? pf.chosen.factors[k] : pf.growth[k];
+      return `<tr><td title="${esc(meaning[k])}">${esc(short[k])}</td><td>${k === 'low' ? say('बाकी', 'rest') : `<input data-dens="${k}" type="number" min="1" value="${dens[k]}" style="width:42px"/>`}</td>
+        ${used.map((v, j) => `<td>${k === 'low' ? (byCharacter ? `<b>${v.toFixed(3)}</b>` : '–') : `<input data-grow="${k}" data-j="${j}" type="number" step="0.01" min="0.01" value="${pf.growth[k][j]}" style="width:44px"/>`}</td>`).join('')}
+        <td>${people[k].toLocaleString()}</td></tr>`;
+    }).join('');
+    const kept = Town.towns();
 
     const cenRows = pop.census.map((c, idx) => `<tr data-ci="${idx}">
       <td><input data-cf="year" type="number" value="${c.year}" style="width:65px"/></td>
@@ -813,7 +821,7 @@
     const methodRows = pf.methods.map((m) => {
       const sel = m.key === pf.selectedKey;
       return `<tr class="clickable${sel ? ' sel' : ''}" data-pm="${m.key}">
-        <td><input type="radio" name="t3m" ${sel ? 'checked' : ''} style="width:auto;margin-right:4px"/><span style="display:inline-block;width:8px;height:8px;background:${m.color};margin-right:4px"></span>${esc(isHi ? m.hi : m.shortName)}${m.key === pf.recommendedKey ? ' <span class="badge ok">Rec</span>' : ''}</td>
+        <td><input type="radio" name="t3m" ${sel ? 'checked' : ''} style="width:auto;margin-right:4px"/><span style="display:inline-block;width:8px;height:8px;background:${m.color};margin-right:4px"></span>${esc(isHi ? m.hi : m.shortName)}${m.key === pf.recommendedKey ? ` <span class="badge ok">${say('सुझाव', 'Rec')}</span>` : ''}</td>
         <td>${m.projectBase.toLocaleString()}</td>
         <td>${m.projectInter.toLocaleString()}</td>
         <td><b>${m.projectUlt.toLocaleString()}</b></td>
@@ -821,39 +829,66 @@
       </tr>`;
     }).join('');
 
-    const warns = [...pf.warnings, ...wm.advisories];
+    const farOpen = pf.warnings.find((w) => /^far_open/.test(w.code)), warns = [...pf.warnings.filter((w) => w !== farOpen), ...wm.advisories];
 
     host.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi hi"><div class="kpi-l">${isHi ? `अंतिम आबादी (${pf.ultYear})` : `Ult Pop (${pf.ultYear})`}</div><div class="kpi-v">${pf.designPopUlt.toLocaleString()}</div><div class="kpi-s">Base ${pf.designPopBase.toLocaleString()}</div></div>
-        <div class="kpi"><div class="kpi-l">${isSewer ? 'Sewage MLD' : 'Gross MLD'}</div><div class="kpi-v">${stageMld.toFixed(2)} MLD</div><div class="kpi-s">+${pf.floatingPct}% Floating</div></div>
+        <div class="kpi hi"><div class="kpi-l">${isHi ? `${pf.ultYear} की आबादी` : `Ult Pop (${pf.ultYear})`}</div><div class="kpi-v">${pf.designPopUlt.toLocaleString()}</div><div class="kpi-s">Base ${pf.designPopBase.toLocaleString()}</div></div>
+        <div class="kpi"><div class="kpi-l">${isSewer ? 'Sewage MLD' : 'Gross MLD'}</div><div class="kpi-v">${stageMld.toFixed(2)} MLD</div><div class="kpi-s">${isSewer ? `+${pf.floatingPct}% Floating` : say(`${pf.lossPct}% रिसाव, ${pf.floatingPct}% floating व आग समेत`, `with ${pf.lossPct}% losses, ${pf.floatingPct}% floating, fire`)}</div></div>
         <div class="kpi ok"><div class="kpi-l">${isHi ? 'चयनित विधि' : 'Method'}</div><div class="kpi-v" style="font-size:13px">${pf.isDirectPop ? (isHi ? 'सीधा मान' : 'Direct Pop') : esc(isHi ? selMethodObj.hi : selMethodObj.shortName)}</div><div class="kpi-s">${pop.stageUse === 'base' ? 'Base' : pop.stageUse === 'inter' ? '+15 yr' : '+30 yr'}</div></div>
+      </div>
+
+      ${farOpen ? `<div class="callout warn">⚠ ${esc(isHi ? farOpen.hi : farOpen.en)}${farOpen.code === 'far_open_none' ? '' : `<br/><button data-fit class="btn-tiny">⇅ ${say('गुणक शहर से मिलाएँ', 'Fit factors')}</button>`}</div>` : ''}
+      <div class="card">
+        <div class="card-head">
+          <span>🏙️ ${say('पूरे शहर की वार्ड सूची', "The town's ward list")}</span>
+          <div class="field-row">
+            <button id="t3TownImp" class="btn-tiny" title="${esc(say('पूरे शहर के वार्डों की Excel या CSV पढ़ें', 'Read the Excel or CSV of all wards of the town'))}">⬆ ${say('Excel भरें', 'Import Excel')}</button>
+            <button id="t3TownExp" class="btn-tiny" title="${esc(say('सूची Excel में निकालें; सूची न हो तो भरने के लिए खाली Excel मिलेगी', 'Write the list to Excel; without a list, an Excel to fill in'))}">⬇ ${pop.town ? 'Excel' : say('खाली Excel', 'Blank Excel')}</button>
+          </div>
+        </div>
+        ${kept.length || pop.town ? `<label class="field"><span>${say('शहर', 'Town')}</span><select id="t3Town"><option value="">${say('— कोई नहीं —', '— none —')}</option>${pop.town ? `<option value="*" selected>${esc(pop.town.name)} (${pop.town.rows.length}${pop.town.year ? `, ${pop.town.year}` : ''})</option>` : ''}${kept.filter((n) => !pop.town || n !== pop.town.name).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select></label>` : ''}
+        ${pop.town ? `<button id="t3Pick" class="btn btn-primary" style="width:100%">☑ ${say('सूची से प्रोजेक्ट के वार्ड चुनें', "Choose the project's wards from the list")}</button>
+          ${townSum.unknown ? `<div class="callout warn">⚠ ${say(`${townSum.unknown} वार्डों का न चरित्र है न क्षेत्रफल, इसलिए वे मिलान में नहीं गिने गए।`, `${townSum.unknown} ward(s) have neither a character nor an area and are left out of the balance.`)}</div>` : ''}`
+    : `<div style="font-size:11px;color:var(--text-muted)">${say('सूची एक बार भरें; वह इस शहर के हर प्रोजेक्ट में मिलेगी।', 'Import the list once; every project of this town can use it.')}</div>`}
       </div>
 
       <div class="card">
         <div class="card-head">
-          <span>🏘️ ${isHi ? 'वार्ड-वार आबादी (Annex 2.7)' : 'Ward-Wise Population (Annex 2.7)'}</span>
+          <span>🏘️ ${say('प्रोजेक्ट के वार्ड', "The project's wards")} (${pop.wards.length})</span>
           <div class="field-row">
-            <button id="t3AddWard" class="btn-tiny">+ Ward</button>
-            <button id="t3AutoChar" class="btn-tiny">↻ Density</button>
-            <button id="t3ExpWard" class="btn-tiny">⬇ CSV</button>
+            <button id="t3AddWard" class="btn-tiny" title="${esc(say('खाली वार्ड जोड़ें', 'Add an empty ward'))}">+ ${say('वार्ड', 'Ward')}</button>
+            <button id="t3AutoChar" class="btn-tiny" title="${esc(say('सबका चरित्र घनत्व (लोग प्रति हेक्टेयर) से तय करें', 'Set every character by density (persons per hectare)'))}">↻ ${say('घनत्व से', 'By density')}</button>
+            <button id="t3ExpWard" class="btn-tiny" title="${esc(say('ये वार्ड CSV में निकालें', 'Write these wards to CSV'))}">⬇ CSV</button>
           </div>
         </div>
-        <div class="tbl-wrap" style="max-height:140px"><table class="wl-tbl"><thead><tr><th>Ward</th><th>Character</th><th>Pop</th><th>ha</th><th>Dens</th><th></th></tr></thead><tbody>${wardRows}</tbody></table></div>
+        <div class="tbl-wrap" style="max-height:230px"><table class="wl-tbl"><thead><tr><th>${say('नं.', 'No.')}</th><th>${say('आबादी', 'People')}</th><th title="${esc(say('प्रोजेक्ट में शामिल हिस्सा', 'Share inside the project'))}">%</th><th>ha</th><th>${say('घनत्व', '/ha')}</th><th colspan="3">${pf.ultYear}</th></tr></thead><tbody>${wardRows}</tbody></table></div>
+        <div class="grid-2">
+          <label class="field"><span>${say('वार्ड आबादी का वर्ष', 'Year of these people')}</span><input id="t3WardYr" type="number" value="${pop.wardYear || ''}" placeholder="${pf.series[pf.series.length - 1].year}"/></label>
+          <label class="field"><span>${say('वार्ड कैसे बढ़ें', 'Wards grow')}</span><select id="t3Grow"><option value="character" ${pop.wardGrowth === 'character' ? 'selected' : ''}>${say('चरित्र के हिसाब से', 'by character')}</option><option value="town" ${pop.wardGrowth !== 'character' ? 'selected' : ''}>${say('सब एक दर से', 'all alike')}</option></select></label>
+        </div>
+        <details class="wl-details" ${st.uiGrowthOpen ? 'open' : ''} id="t3GrowthBox"><summary>${say('चरित्र के गुणक और मिलान', 'Factors of the characters and balance')}</summary>
+          <div class="tbl-wrap" style="margin-top:5px"><table class="wl-tbl"><thead><tr><th>${say('चरित्र', 'Character')}</th><th title="${esc(say('इससे ज़्यादा लोग प्रति हेक्टेयर', 'Persons per hectare above'))}">&gt;/ha</th><th>${pf.baseYear}</th><th>${pf.interYear}</th><th>${pf.ultYear}</th><th>${pop.town ? say('शहर में', 'In town') : say('प्रोजेक्ट में', 'In project')}</th></tr></thead><tbody>${growthRows}</tbody></table></div>
+          <div style="font-size:11px;color:var(--text-muted)">${!byCharacter ? say('अभी सब वार्ड शहर की एक ही दर से बढ़ रहे हैं; ये गुणक नहीं लगे।', "All wards grow at the town's one rate now; these factors are not used.")
+    : !balanced ? '' : pop.town ? say(`Far-open का गुणक ${esc(pop.town.name)} के सभी वार्डों से निकला है, ताकि शहर का जोड़ चुनी विधि के बराबर रहे।`, `Far-open is balanced over all wards of ${esc(pop.town.name)}, so the town adds up to the chosen method.`)
+      : say('शहर की सूची नहीं है, इसलिए Far-open का मिलान सिर्फ़ इन्हीं वार्डों से हुआ है। सूची भरने पर पूरे शहर से होगा।', 'Without a town list Far-open is balanced over these wards only; with one, over the whole town.')}</div>
+          <div class="field-row"><button data-fit class="btn-tiny" ${byCharacter ? '' : 'disabled'} title="${esc(say('तीनों गुणक इस शहर की वृद्धि के अनुपात में बदलें', "Scale the three factors to this town's growth"))}">⇅ ${say('गुणक शहर से मिलाएँ', 'Fit factors')}</button>
+          <button id="t3Std" class="btn-tiny" title="${esc(say('गुणक और घनत्व की मूल सीमाएँ वापस लाएँ', 'Bring back the standard factors and densities'))}">↺ ${say('मूल गुणक', 'Standard')}</button></div>
+        </details>
       </div>
 
       <div class="card">
-        <div class="card-head"><span>📊 ${isHi ? 'ULB जनगणना व पैरामीटर' : 'ULB Census & Parameters'}</span><button id="t3AddDec" class="btn-tiny">+ Decade</button></div>
+        <div class="card-head"><span>📊 ${isHi ? 'ULB जनगणना व पैरामीटर' : 'ULB Census & Parameters'}</span><button id="t3AddDec" class="btn-tiny" title="${esc(say('जनगणना की खाली पंक्ति जोड़ें', 'Add an empty census row'))}">+ ${say('दशक', 'Decade')}</button></div>
         <div class="grid-2">
           <label class="field" style="grid-column:1 / -1">
             <span>🎯 ${isHi ? 'सीधी अंतिम आबादी (Direct Ult Pop — वैकल्पिक, 0 = ऑटो प्रक्षेपण)' : 'Direct Ultimate Pop (Optional — 0 = Auto Forecast)'}</span>
             <input id="t3DirectPop" type="number" min="0" step="100" value="${Number(pop.directUltPop) > 0 ? Math.round(Number(pop.directUltPop)) : ''}" placeholder="${isHi ? 'जैसे 479189 (खाली = 6 विधियों से ऑटो)' : 'e.g. 479189 (blank = auto 6-method)'}"/>
           </label>
-          <label class="field"><span>Base Yr</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
-          <label class="field"><span>LPCD</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
-          <label class="field"><span>Floating %</span><input id="t3Float" type="number" value="${pop.floatingPct}"/></label>
-          <label class="field"><span>Stage</span><select id="t3Stage"><option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>+30 yr</option><option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>+15 yr</option><option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>Base</option></select></label>
-          <label class="field adv-only"><span>Sat /ha</span><input id="t3Sat" type="number" value="${pop.satDensity}"/></label>
+          <label class="field"><span>${say('आधार वर्ष', 'Base year')}</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
+          <label class="field"><span>${say('पानी, लीटर/व्यक्ति/दिन', 'LPCD')}</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
+          <label class="field"><span>${say('बाहर से आने वाले %', 'Floating %')}</span><input id="t3Float" type="number" value="${pop.floatingPct}"/></label>
+          <label class="field"><span>${say('मांग किस चरण की', 'Stage')}</span><select id="t3Stage"><option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>+30 yr</option><option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>+15 yr</option><option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>Base</option></select></label>
+          <label class="field adv-only"><span>${say('अधिकतम घनत्व /ha', 'Saturation /ha')}</span><input id="t3Sat" type="number" value="${pop.satDensity}"/></label>
         </div>
         <details class="wl-details"><summary>${isHi ? `पूरे शहर की जनगणना (${pop.census.length} दशक)` : `Whole City Census (${pop.census.length} Decades)`}</summary>
           <div class="tbl-wrap" style="max-height:125px;margin-top:5px"><table class="wl-tbl"><thead><tr><th>Year</th><th>ULB City Pop</th><th></th></tr></thead><tbody>${cenRows}</tbody></table></div>
@@ -873,14 +908,18 @@
 
     host.querySelectorAll('[data-wf]').forEach((el) => el.addEventListener('change', () => {
       const i = Number(el.closest('tr').getAttribute('data-wi')), f = el.getAttribute('data-wf');
-      const v = (f === 'name' || f === 'character') ? el.value : root.WL.UI.readNumber(el, pop.wards[i][f], { min: f === 'areaHa' ? 0.1 : 0 });
+      const v = (f === 'name' || f === 'character' || f === 'no') ? el.value.trim() : root.WL.UI.readNumber(el, pop.wards[i][f], { min: 0, max: f === 'pctCovered' ? 100 : undefined, empty: f === 'pctCovered' ? 100 : 0 });
       if (v === null) return;
       pop.wards[i][f] = v;
+      if ((f === 'name' || f === 'no') && pop.town) { // an empty row takes its ward from the town's list
+        const hit = Town.find(pop.town, f === 'no' ? { no: v, name: '' } : { no: '', name: v });
+        if (hit && !(pop.wards[i].pop > 0)) Town.fill(pop.wards[i], hit.ward, pop.dens);
+      }
       renderTabPopulation(host, ctxApi);
     }));
     host.querySelectorAll('[data-wdel]').forEach((b) => b.addEventListener('click', () => { pop.wards.splice(Number(b.getAttribute('data-wdel')), 1); renderTabPopulation(host, ctxApi); }));
-    host.querySelector('#t3AddWard').addEventListener('click', () => { pop.wards.push({ no: pop.wards.length + 1, name: `Ward ${pop.wards.length + 1}`, character: 'medium', pop: 12000, pctCovered: 100, households: 2400, areaHa: 60 }); renderTabPopulation(host, ctxApi); });
-    host.querySelector('#t3AutoChar').addEventListener('click', () => { pop.wards = P.autoClassifyWardsByDensity(pop.wards); renderTabPopulation(host, ctxApi); });
+    host.querySelector('#t3AddWard').addEventListener('click', () => { pop.wards.push({ no: pop.wards.length + 1, name: `Ward ${pop.wards.length + 1}`, character: 'medium', pop: 0, pctCovered: 100, households: 0, areaHa: 0 }); renderTabPopulation(host, ctxApi); });
+    host.querySelector('#t3AutoChar').addEventListener('click', () => { pop.wards = pop.wards.map((w) => Object.assign({}, w, { character: P.characterOf(w.pop, w.areaHa, pop.dens) || w.character })); renderTabPopulation(host, ctxApi); });
     host.querySelector('#t3ExpWard').addEventListener('click', () => {
       const safeCsv = (v) => {
         let s = String(v == null ? '' : v);
@@ -898,19 +937,114 @@
     host.querySelectorAll('[data-cdel]').forEach((b) => b.addEventListener('click', () => { if (pop.census.length > 2) { pop.census.splice(Number(b.getAttribute('data-cdel')), 1); renderTabPopulation(host, ctxApi); } }));
     host.querySelector('#t3AddDec').addEventListener('click', () => {
       const last = pop.census[pop.census.length - 1];
-      // First rows start empty (0 = not entered yet) instead of an invented figure
-      pop.census.push(last ? { year: last.year + 10, pop: Math.round(last.pop * 1.22) } : { year: 2001, pop: 0 });
+      pop.census.push({ year: last ? last.year + 10 : 2001, pop: 0 }); // 0 = not entered yet, never an invented figure
       renderTabPopulation(host, ctxApi);
     });
     const bindNum = (sel, key, lim) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, pop[key], lim); if (v !== null) { pop[key] = v; renderTabPopulation(host, ctxApi); } }); };
     bindNum('#t3DirectPop', 'directUltPop', { min: 0, empty: 0 }); // empty = forecast from the census
     bindNum('#t3BaseYr', 'baseYear', { min: 1900, max: 2200 }); bindNum('#t3Lpcd', 'lpcd', { min: 40, max: 500 });
     bindNum('#t3Float', 'floatingPct', { min: 0, max: 30 }); bindNum('#t3Sat', 'satDensity', { min: 50 });
+    bindNum('#t3WardYr', 'wardYear', { min: 1900, max: pf.baseYear, empty: 0 });
+    const redraw = () => renderTabPopulation(host, ctxApi), on = (sel, ev, fn) => { const el = host.querySelector(sel); if (el) el.addEventListener(ev, fn); };
+    on('#t3Grow', 'change', (e) => { pop.wardGrowth = e.target.value; redraw(); });
+    on('#t3GrowthBox', 'toggle', (e) => { st.uiGrowthOpen = e.target.open; });
+    on('#t3Std', 'click', () => { pop.growth = {}; pop.dens = pop.town ? Object.assign({}, pop.town.densities) : {}; redraw(); });
+    host.querySelectorAll('[data-fit]').forEach((b) => b.addEventListener('click', () => {
+      const g = P.fitGrowth(people, pf.chosen.townRatio);
+      if (!g) { root.WL.UI.toast(say('⚠ गुणक नहीं निकल सके — जनगणना और वार्डों की आबादी जाँचें।', '⚠ The factors could not be fitted — check the census and the wards.')); return; }
+      pop.growth = { core: g.core, high: g.high, medium: g.medium }; redraw();
+    }));
+    host.querySelectorAll('[data-grow]').forEach((el) => el.addEventListener('change', () => {
+      const k = el.getAttribute('data-grow'), j = Number(el.getAttribute('data-j')), v = root.WL.UI.readNumber(el, pf.growth[k][j], { min: 0.01, max: 20 });
+      if (v !== null) { const row = pf.growth[k].slice(); row[j] = v; pop.growth = Object.assign({}, pop.growth, { [k]: row }); redraw(); }
+    }));
+    host.querySelectorAll('[data-dens]').forEach((el) => el.addEventListener('change', () => {
+      const k = el.getAttribute('data-dens'), v = root.WL.UI.readNumber(el, dens[k], { min: 1 });
+      if (v !== null) { pop.dens = Object.assign({}, pop.dens, { [k]: v }); redraw(); }
+    }));
+    host.querySelectorAll('[data-wfill]').forEach((b) => b.addEventListener('click', () => { const w = pop.wards[Number(b.getAttribute('data-wfill'))], f = inTown(w); if (f) Town.fill(w, f.ward, pop.dens); redraw(); }));
+    on('#t3TownExp', 'click', () => {
+      const list = pop.town || { name: '', year: pop.wardYear || 0, rows: [], census: [], densities: pop.dens };
+      root.WL.UI.downloadBytes(Town.buildXlsx(list), `${root.WL.UI.safeSlug(list.name || 'town')}-wards.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    });
+    on('#t3Town', 'change', (e) => {
+      if (e.target.value === '*') return;
+      if (!e.target.value) { pop.town = null; redraw(); return; }
+      const list = Town.load(e.target.value);
+      if (list) takeTown(list, []); else redraw();
+    });
+    on('#t3TownImp', 'click', () => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.xlsx,.xls,.csv,.txt';
+      inp.addEventListener('change', async () => {
+        const file = inp.files && inp.files[0];
+        if (!file) return;
+        const r = await Town.readFile(file.name, new Uint8Array(await file.arrayBuffer()));
+        if (st.population !== pop) return;
+        if (!r.ok) {
+          root.WL.UI.toast(r.error === 'password' ? say('⚠ File पर password है, इसलिए नहीं पढ़ी जा सकी।', '⚠ The file has a password and cannot be read.')
+            : r.error === 'xls' ? say('⚠ यह file खराब है या Excel की नहीं है।', '⚠ The file is damaged or no Excel file.')
+              : say('⚠ वार्डों की तालिका नहीं मिली। "खाली Excel" निकालकर उसी में भरें।', '⚠ No table of wards found. Take the "Blank Excel" and fill that in.'));
+          return;
+        }
+        if (!Town.keep(r.list)) r.list.notes.push({ hi: 'सूची दूसरे प्रोजेक्टों के लिए सहेजी नहीं जा सकी; इस प्रोजेक्ट में है', en: 'The list could not be kept for other projects; it is in this one' });
+        takeTown(Town.clean(r.list), r.list.notes);
+      });
+      inp.click();
+    });
+    on('#t3Pick', 'click', pickWards);
+
+    // The town's list into this project: its census, densities and year, and the wards already here
+    async function takeTown(list, notes) {
+      const told = notes.map((n) => esc(say(n.hi, n.en)));
+      root.WL.State.dropSamplePopulation();
+      const sameCensus = JSON.stringify(list.census) === JSON.stringify(P.parseCensus(pop.census));
+      if (list.census.length >= 2 && !sameCensus) {
+        const go = !P.parseCensus(pop.census).length || await root.WL.UI.ask(say('📊 सूची में शहर की जनगणना भी है', "📊 The list has the town's census too"),
+          say(`प्रोजेक्ट में भरी जनगणना की जगह ${esc(list.name)} की सूची वाली (${list.census.length} वर्ष) लगाएँ?`, `Replace the census of this project by the one of ${esc(list.name)} (${list.census.length} years)?`),
+          [{ label: say('मेरी रहने दें', 'Keep mine'), value: false }, { label: say('सूची वाली लगाएँ', 'Take the list’s'), value: true, cls: 'btn-primary' }]);
+        if (st.population !== pop) return;
+        if (go) pop.census = list.census.map((c) => Object.assign({}, c));
+      }
+      pop.town = list; pop.dens = Object.assign({}, list.densities);
+      if (list.year) pop.wardYear = Math.min(list.year, pop.baseYear);
+      const res = Town.fillAll(list, pop.wards, pop.dens), few = (a) => a.slice(0, 8).map(esc).join(', ') + (a.length > 8 ? ' …' : '');
+      if (res.changed.length) told.push(say('आबादी सूची की ली गई: ', 'People taken from the list: ') + few(res.changed.map((c) => `${c.name} ${c.from.toLocaleString()} → ${c.to.toLocaleString()}`)));
+      if (res.byNumber.length) told.push(say('सिर्फ़ नंबर मिला, नाम अलग (नहीं भरे): ', 'Only the number matches, not filled: ') + few(res.byNumber));
+      if (res.missing.length) told.push(say('सूची में नहीं मिले: ', 'Not in the list: ') + few(res.missing));
+      redraw();
+      const head = say(`${esc(list.name)}: ${list.rows.length} वार्ड${list.year ? ` (${list.year})` : ''}। ${pop.wards.length ? `प्रोजेक्ट के ${res.filled} वार्ड इससे भरे।` : 'अब प्रोजेक्ट के वार्ड चुनें।'}`, `${esc(list.name)}: ${list.rows.length} wards${list.year ? ` (${list.year})` : ''}. ${pop.wards.length ? `${res.filled} of the project's wards filled from it.` : "Now choose the project's wards."}`);
+      if (told.length) root.WL.UI.openModal(say('🏙️ वार्ड सूची', '🏙️ Ward list'), `<div style="font-size:13px;line-height:1.6">${head}<br/>⚠ ${told.slice(0, 12).join('<br/>⚠ ')}${told.length > 12 ? `<br/>… +${told.length - 12}` : ''}</div>`, [{ label: say('ठीक है', 'OK'), cls: 'btn-primary', onClick: root.WL.UI.closeModal }]);
+      else root.WL.UI.toast(`✔ ${head.replace(/&amp;/g, '&')}`);
+    }
+
+    // Tick the wards of the project in the town's list
+    function pickWards() {
+      const list = pop.town, hit = pop.wards.map((w) => { const f = Town.find(list, w); return f && f.how !== 'no' ? list.rows.indexOf(f.ward) : -1; });
+      const rows = list.rows.map((w, i) => { const c = Town.characterIn(w, pop.dens); return `<tr class="clickable" data-pick="${i}"><td><input type="checkbox" ${hit.includes(i) ? 'checked' : ''} style="width:auto"/></td><td>${esc(w.no)}</td><td>${esc(w.name)}</td><td>${c ? esc(short[c]) : '?'}</td><td>${w.pop === null ? '–' : w.pop.toLocaleString()}</td><td>${w.areaHa === null ? '–' : w.areaHa}</td></tr>`; }).join('');
+      root.WL.UI.openModal(`☑ ${esc(list.name)}`,
+        `<input id="t3PickFind" type="search" placeholder="${esc(say('नंबर या नाम से खोजें', 'Find by number or name'))}" style="width:100%;margin-bottom:6px"/>
+         <div class="tbl-wrap" style="max-height:52vh"><table class="wl-tbl" style="width:100%"><thead><tr><th></th><th>${say('नं.', 'No.')}</th><th>${say('नाम', 'Name')}</th><th>${say('चरित्र', 'Character')}</th><th>${say('आबादी', 'People')} ${list.year || ''}</th><th>ha</th></tr></thead><tbody id="t3PickRows">${rows}</tbody></table></div><div id="t3PickSum" style="margin-top:6px;font-weight:600"></div>`,
+        [{ label: say('रद्द करें', 'Cancel'), cls: 'btn', onClick: root.WL.UI.closeModal },
+          { label: say('ये वार्ड लगाएँ', 'Use these wards'), cls: 'btn-primary', onClick: () => {
+            const want = ticked();
+            // Wards that are not in the list, or only by number, are the user's own and stay
+            pop.wards = pop.wards.filter((w, i) => hit[i] < 0 || want.includes(hit[i]));
+            want.filter((i) => !hit.includes(i)).forEach((i) => pop.wards.push(Town.fill({ no: '', name: '', character: 'medium', pop: 0, pctCovered: 100, households: 0, areaHa: 0 }, list.rows[i], pop.dens)));
+            root.WL.UI.closeModal(); redraw();
+          } }], { wide: true });
+      const box = document.getElementById('t3PickRows'), sum = document.getElementById('t3PickSum');
+      const ticked = () => Array.from(box.querySelectorAll('tr')).filter((tr) => tr.querySelector('input').checked).map((tr) => Number(tr.getAttribute('data-pick')));
+      const count = () => { const t = ticked(); sum.textContent = say(`${t.length} वार्ड चुने, आबादी ${t.reduce((s, i) => s + (list.rows[i].pop || 0), 0).toLocaleString()}`, `${t.length} wards, ${t.reduce((s, i) => s + (list.rows[i].pop || 0), 0).toLocaleString()} people`); };
+      box.addEventListener('click', (e) => { const tr = e.target.closest('tr'), c = tr && tr.querySelector('input'); if (c && e.target !== c) c.checked = !c.checked; count(); });
+      document.getElementById('t3PickFind').addEventListener('input', (e) => { const q = e.target.value.trim().toLowerCase(); box.querySelectorAll('tr').forEach((tr) => { const w = list.rows[Number(tr.getAttribute('data-pick'))]; tr.style.display = !q || w.name.toLowerCase().includes(q) || String(w.no).toLowerCase() === q ? '' : 'none'; }); });
+      count();
+    }
     host.querySelector('#t3Stage').addEventListener('change', (e) => { pop.stageUse = e.target.value; renderTabPopulation(host, ctxApi); });
     host.querySelectorAll('[data-pm]').forEach((tr) => tr.addEventListener('click', () => { pop.selectedMethod = tr.getAttribute('data-pm'); renderTabPopulation(host, ctxApi); }));
     const openBigChart = () => {
       const mRows = pf.methods.map((m) => `<tr${m.key === pf.selectedKey ? ' style="font-weight:700"' : ''}>
-        <td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${m.color};margin-right:6px"></span>${esc(isHi ? m.hi : m.shortName)}${m.key === pf.recommendedKey ? ' <span class="badge ok">Rec</span>' : ''}</td>
+        <td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${m.color};margin-right:6px"></span>${esc(isHi ? m.hi : m.shortName)}${m.key === pf.recommendedKey ? ` <span class="badge ok">${say('सुझाव', 'Rec')}</span>` : ''}</td>
         <td>${m.projectBase.toLocaleString()}</td>
         <td>${m.projectInter.toLocaleString()}</td>
         <td><b>${m.projectUlt.toLocaleString()}</b></td>
@@ -1017,27 +1151,7 @@
     const pop = st.population;
     // Always ensure a real CPHEEO population forecast exists (NEVER fall back to dummy DXF 0.25 L/s × 16k nodes!)
     const ensurePopForecast = () => {
-      if (pop.lastForecast) return pop.lastForecast;
-      if (!P) return null;
-      const wm = P.computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
-      const effArea = wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa;
-      const pf = P.computeForecast({
-        censusSeries: pop.census,
-        projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
-        directUltPop: Number(pop.directUltPop) || 0,
-        selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
-        baseYear: pop.baseYear,
-        areaHa: effArea,
-        maxDensityPpha: pop.satDensity,
-        lpcd: pop.lpcd,
-        sewageLpcd: st.sewerCriteria.sewageLpcd,
-        floatingPct: pop.floatingPct,
-        lossPct: cr.lossPct,
-        peakFactor: cr.peakFactor,
-        isSewer: false
-      });
-      pop.lastForecast = pf;
-      return pf;
+      return P ? P.forecastForState(st) : null;
     };
     const pfActive = ensurePopForecast();
     const activePop = pfActive
@@ -1304,10 +1418,9 @@
         // Silently ensure nodal demand weights match Tab 3 population & Load Alloc method before Zoning
         root.WL.State.snapshotNetwork({ kind: 'zoning', labelHi: 'ज़ोनिंग', labelEn: 'Zoning' });
         if (!own && P && pf && totalDemandMld > 0 && st.network && (st.network.nodes || []).length > 0) {
-          const loadKey = `${pop.allocMethod}:${pop.stageUse}:${totalDemandMld.toFixed(4)}:${(st.network.nodes || []).length}`;
+          const given = P.loadsFor(st.network, pop, pf, totalDemandMld), loadKey = given.key;
           if (pop._lastAppliedKey !== loadKey) {
-            const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld });
-            P.applyNodalDemands(st.network, alloc);
+            P.applyNodalDemands(st.network, given.make());
             pop._lastAppliedKey = loadKey;
             pop.loadStage = pop.stageUse;
             root.WL.State.markLoads();

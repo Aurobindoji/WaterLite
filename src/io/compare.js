@@ -496,6 +496,15 @@
     });
   }
 
+  /** The sheets of an .xls, .xlsx or text table as rows of texts. Throws, with 'password' as message where a password is needed. */
+  async function readSheets(bytes) {
+    if (bytes.length > 3 && bytes[0] === 0xd0 && bytes[1] === 0xcf) return need('Xls', './xls_reader.js').readXls(bytes);
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b) return readXlsx(bytes);
+    const wide = bytes[0] === 0xff && bytes[1] === 0xfe, text = new TextDecoder(wide ? 'utf-16le' : 'utf-8').decode(bytes).replace(/^\ufeff/, '');
+    const first = text.slice(0, 4000), sep = ['\t', ';', ','].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
+    return [splitTable(text, sep)];
+  }
+
   /** The pipes of a file: { ok, rows, has } or { ok: false, error: 'xls' | 'password' | 'header' }. */
   async function readPipeTable(name, bytes) {
     if (/\.inp$/i.test(name)) {
@@ -508,14 +517,7 @@
       };
     }
     let sheets;
-    if (bytes.length > 3 && bytes[0] === 0xd0 && bytes[1] === 0xcf) {
-      try { sheets = need('Xls', './xls_reader.js').readXls(bytes); } catch (e) { return { ok: false, error: e.message === 'password' ? 'password' : 'xls' }; }
-    } else if (bytes[0] === 0x50 && bytes[1] === 0x4b) sheets = await readXlsx(bytes);
-    else {
-      const wide = bytes[0] === 0xff && bytes[1] === 0xfe, text = new TextDecoder(wide ? 'utf-16le' : 'utf-8').decode(bytes).replace(/^\ufeff/, '');
-      const first = text.slice(0, 4000), sep = ['\t', ';', ','].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
-      sheets = [splitTable(text, sep)];
-    }
+    try { sheets = await readSheets(bytes); } catch (e) { return { ok: false, error: e.message === 'password' ? 'password' : 'xls' }; }
     const found = sheets.map(pipesOfSheet).filter(Boolean).sort((a, b) => b.rows.length - a.rows.length)[0];
     return found ? Object.assign({ ok: true }, found) : { ok: false, error: 'header' };
   }
@@ -586,5 +588,5 @@
     return changed;
   }
 
-  return { matchNetworks, revise, matchSheet, joinSheet, readPipeTable, pipesOfSheet, readXlsx, compareTable, applyTable };
+  return { matchNetworks, revise, matchSheet, joinSheet, readPipeTable, pipesOfSheet, readXlsx, readSheets, compareTable, applyTable };
 });

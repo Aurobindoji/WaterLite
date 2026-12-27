@@ -17,21 +17,82 @@
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
 
   const WARD_CHARACTERS = {
-    core:   { key: 'core',   label: 'Saturated (Core)',             hi: 'Saturated (Core)',       minDensity: 585, mBase: 1.01, mInter: 1.10, mUlt: 1.20 },
-    high:   { key: 'high',   label: 'High (Proximal Developed)',    hi: 'High (विकसित निकटवर्ती)', minDensity: 310, mBase: 1.02, mInter: 1.20, mUlt: 1.40 },
-    medium: { key: 'medium', label: 'Medium (Proximal Developing)', hi: 'Medium (विकासशील)',      minDensity: 170, mBase: 1.03, mInter: 1.32, mUlt: 1.70 },
-    low:    { key: 'low',    label: 'Low (Far-open)',               hi: 'Low (बाहरी खुला क्षेत्र)', minDensity: 0,   mBase: 1.05, mInter: 1.46, mUlt: 2.05 }
+    core:   { key: 'core',   label: 'Saturated (Core)',             hi: 'Saturated (Core)',       minDensity: 585, growth: [1.02, 1.25, 1.50] },
+    high:   { key: 'high',   label: 'High (Proximal Developed)',    hi: 'High (विकसित निकटवर्ती)', minDensity: 310, growth: [1.04, 1.40, 1.85] },
+    medium: { key: 'medium', label: 'Medium (Proximal Developing)', hi: 'Medium (विकासशील)',      minDensity: 170, growth: [1.06, 1.63, 2.45] },
+    low:    { key: 'low',    label: 'Low (Far-open)',               hi: 'Low (बाहरी खुला क्षेत्र)', minDensity: 0,   growth: [1.0932, 1.9183, 3.3282] }
   };
 
-  function autoClassifyWardsByDensity(wards) {
+  const CHAR_KEYS = ['core', 'high', 'medium', 'low'];
+  const FIXED_KEYS = CHAR_KEYS.slice(0, 3); // "low" (Far-open) takes what is left of the town's growth
+
+  /** Growth of each character to the base, +15 and +30 years (people of the ward table's year = 1); the standard where `given` has no three numbers above 0. */
+  function growthOf(given) {
+    const out = {};
+    CHAR_KEYS.forEach((k) => {
+      const g = given && given[k], ok = Array.isArray(g) && g.length === 3 && g.every((v) => Number(v) > 0 && Number.isFinite(Number(v)));
+      out[k] = (ok ? g : WARD_CHARACTERS[k].growth).map(Number);
+    });
+    return out;
+  }
+
+  /** Persons per ha above which a ward is core / high / medium. */
+  function densitiesOf(given) {
+    const out = {};
+    FIXED_KEYS.forEach((k) => { const v = given ? num(given[k], NaN) : NaN; out[k] = v > 0 ? v : WARD_CHARACTERS[k].minDensity; });
+    return out;
+  }
+
+  /** Character by density; '' when the people or the area are not known. */
+  function characterOf(people, areaHa, densities) {
+    const p = num(people, 0), a = num(areaHa, 0), limits = densitiesOf(densities);
+    return p > 0 && a > 0 ? FIXED_KEYS.find((k) => p / a > limits[k]) || 'low' : '';
+  }
+
+  /**
+   * Far-open balanced: the town of every stage (its people x ratio) less the other characters x their fixed factors, over the
+   * people of Far-open, so all wards of the town together add up to the adopted projection.
+   * people: { core, high, medium, low } of the whole town; ratio: its growth to the three stages.
+   * Returns { factors, below, slow, total } or { error: 'none' (no Far-open people) | 'high' (the others alone outgrow the town), at }.
+   */
+  function farOpenBalance(people, growth, ratio) {
+    const P = (k) => Math.max(0, num(people && people[k], 0));
+    const total = CHAR_KEYS.reduce((s, k) => s + P(k), 0);
+    if (!(P('low') > 0)) return { error: 'none', total };
+    const factors = [0, 1, 2].map((j) => (total * ratio[j] - FIXED_KEYS.reduce((s, k) => s + P(k) * growth[k][j], 0)) / P('low'));
+    const at = factors.findIndex((x) => !(x > 0));
+    if (at >= 0) return { error: 'high', at, total };
+    return {
+      factors, total,
+      below: factors.some((x) => x < 1),
+      slow: factors[2] < Math.max(0, ...FIXED_KEYS.filter((k) => P(k) > 0).map((k) => growth[k][2]))
+    };
+  }
+
+  /** The fixed factors brought to a town's own growth: every character's growth above 1 scaled alike. null when that cannot be done. */
+  function fitGrowth(people, ratio) {
+    const P = (k) => Math.max(0, num(people && people[k], 0)), std = growthOf(null), out = {};
+    const total = CHAR_KEYS.reduce((s, k) => s + P(k), 0);
+    CHAR_KEYS.forEach((k) => { out[k] = []; });
+    for (let j = 0; j < 3; j++) {
+      const den = CHAR_KEYS.reduce((s, k) => s + P(k) * (std[k][j] - 1), 0);
+      if (!(den > 0)) return null;
+      const m = total * (ratio[j] - 1) / den;
+      CHAR_KEYS.forEach((k) => out[k].push(Number((1 + m * (std[k][j] - 1)).toFixed(4))));
+    }
+    return CHAR_KEYS.every((k) => out[k].every((x) => x > 0)) ? out : null;
+  }
+
+  function autoClassifyWardsByDensity(wards, densities) {
     if (!Array.isArray(wards)) return [];
+    const limits = densitiesOf(densities);
     return wards.map((w) => {
       const area = Math.max(0.1, num(w.areaHa, 50));
       const dens = num(w.pop, 0) / area;
       let ch = 'low';
-      if (dens > WARD_CHARACTERS.core.minDensity) ch = 'core';
-      else if (dens > WARD_CHARACTERS.high.minDensity) ch = 'high';
-      else if (dens > WARD_CHARACTERS.medium.minDensity) ch = 'medium';
+      if (dens > limits.core) ch = 'core';
+      else if (dens > limits.high) ch = 'high';
+      else if (dens > limits.medium) ch = 'medium';
       return Object.assign({}, w, { character: ch });
     });
   }
@@ -39,6 +100,7 @@
   function computeWardModel(wards, opts) {
     const list = Array.isArray(wards) ? wards : [];
     const satDensity = Math.max(50, num(opts && opts.saturationDensity, 1880));
+    const growth = growthOf(opts && opts.growth);
     let totalCurPop = 0, totalAreaHa = 0, totalBase = 0, totalInter = 0, totalUlt = 0;
     const satWarns = [];
 
@@ -49,12 +111,12 @@
       const areaHa = Math.max(0.5, num(w.areaHa, 0) > 0 ? num(w.areaHa) : 50); // 0 or empty = not known
       const hh = Math.max(0, Math.round(num(w.households, Math.round(pop / 5))));
       const chKey = WARD_CHARACTERS[w.character] ? w.character : 'medium';
-      const cm = WARD_CHARACTERS[chKey];
-      const basePop = Math.round(covPop * cm.mBase);
-      const interPop = Math.round(covPop * cm.mInter);
-      const ultPop = Math.round(covPop * cm.mUlt);
+      const by = growth[chKey];
+      const basePop = Math.round(covPop * by[0]);
+      const interPop = Math.round(covPop * by[1]);
+      const ultPop = Math.round(covPop * by[2]);
       const curDensity = Math.round(pop / areaHa);
-      const ultDensity = Math.round(ultPop / areaHa);
+      const ultDensity = Math.round(pop * by[2] / areaHa);
       const exceedsSaturation = ultDensity > satDensity;
       if (exceedsSaturation) satWarns.push(`${w.name || 'Ward ' + (idx + 1)} (${ultDensity}/ha)`);
 
@@ -64,7 +126,7 @@
       totalInter += interPop;
       totalUlt += ultPop;
 
-      return { no: w.no || idx + 1, name: w.name || `Ward ${idx + 1}`, character: chKey, pop, pctCovered: pct, covPop, households: hh, areaHa, curDensity, ultDensity, basePop, interPop, ultPop, exceedsSaturation };
+      return { poly: w.poly || '', no: w.no || idx + 1, name: w.name || `Ward ${idx + 1}`, character: chKey, pop, pctCovered: pct, covPop, households: hh, areaHa, curDensity, ultDensity, basePop, interPop, ultPop, exceedsSaturation };
     });
 
     const advisories = [];
@@ -187,18 +249,44 @@
       { key: 'semilog',      shortName: 'Semi-log', color: '#ec4899', name: 'Semi-Log (Exp. OLS)', hi: 'सेमी-लॉग (Exp. OLS)' }
     ];
 
+    // The town in the year of the wards' people; the wards grow from there. Not given: the last census.
+    const wardYear = Math.min(baseYear, Math.round(num(p.wardYear, 0)) || last.year);
+    const townIn = (yr, key) => {
+      if (yr === last.year) return last.pop;
+      if (yr > last.year) return Math.max(1, projectAt(yr, key));
+      const i = series.findIndex((s) => s.year >= yr);
+      if (i <= 0) return series[0].pop;
+      const a = series[i - 1], b = series[i];
+      return a.pop + (b.pop - a.pop) * (yr - a.year) / (b.year - a.year);
+    };
+    // Wards growing by their character: only with a town whose growth is known
+    const wards = p.wardGrowth === 'character' && censusRowCount >= 2 && Array.isArray(p.wards) && projSeed > 0 ? p.wards : null;
+    const growth = growthOf(p.growth);
+    const people = (list) => { const s = { core: 0, high: 0, medium: 0, low: 0 }; list.forEach((w) => { s[WARD_CHARACTERS[w.character] ? w.character : 'medium'] += Math.max(0, num(w.pop, 0)); }); return s; };
+    const ownPeople = wards ? people(wards.map((w) => ({ character: w.character, pop: Math.round(Math.round(num(w.pop, 0)) * Math.max(0, Math.min(100, num(w.pctCovered, 100))) / 100) }))) : null;
+    const town = p.townPeople && CHAR_KEYS.some((k) => num(p.townPeople[k], 0) > 0) ? p.townPeople : null;
+
     const yrsToUlt = Math.max(1, ultYear - last.year);
     const methods = defs.map((d) => {
       const base = projectAt(baseYear, d.key);
       const intermediate = projectAt(interYear, d.key);
       const ultimate = projectAt(ultYear, d.key);
-      const ratioToLast = ultimate / Math.max(1, last.pop);
-      const cagrPct = (Math.pow(Math.max(ratioToLast, 1e-6), 1 / yrsToUlt) - 1) * 100;
-      const projectBase = projSeed > 0 ? ceil5(projSeed * (base / last.pop)) : base;
-      const projectInter = projSeed > 0 ? ceil5(projSeed * (intermediate / last.pop)) : intermediate;
-      const projectUlt = projSeed > 0 ? ceil5(projSeed * ratioToLast) : ultimate;
+      const from = projSeed > 0 ? townIn(wardYear, d.key) : last.pop;
+      const townRatio = [base / Math.max(1, from), intermediate / Math.max(1, from), ultimate / Math.max(1, from)];
+      let balance = null, factors = { core: townRatio, high: townRatio, medium: townRatio, low: townRatio }, grown = townRatio.map((r) => projSeed * r);
+      if (wards) {
+        balance = farOpenBalance(town || ownPeople, growth, townRatio);
+        factors = Object.assign({}, growth, { low: balance.factors || townRatio });
+        grown = [0, 1, 2].map((j) => CHAR_KEYS.reduce((s, k) => s + ownPeople[k] * factors[k][j], 0));
+      }
+      const up = (v) => ceil5(v - 1e-6);
+      const projectBase = projSeed > 0 ? up(grown[0]) : base;
+      const projectInter = projSeed > 0 ? up(grown[1]) : intermediate;
+      const projectUlt = projSeed > 0 ? up(grown[2]) : ultimate;
+      const ratioToLast = projSeed > 0 ? grown[2] / projSeed : townRatio[2];
+      const cagrPct = (Math.pow(Math.max(ratioToLast, 1e-6), 1 / (projSeed > 0 ? Math.max(1, ultYear - wardYear) : yrsToUlt)) - 1) * 100;
       return {
-        ...d, base, intermediate, ultimate, projectBase, projectInter, projectUlt,
+        ...d, base, intermediate, ultimate, townRatio, balance, factors, projectBase, projectInter, projectUlt,
         ratioToLast: Number(ratioToLast.toFixed(3)),
         cagrPct: Number(cagrPct.toFixed(2)),
         designUltimate: Math.min(projectUlt, saturationPop),
@@ -243,6 +331,29 @@
 
     const selectedKey = (p.selectedMethod && methods.some((m) => m.key === p.selectedMethod)) ? p.selectedMethod : recommendedKey;
     const chosen = methods.find((m) => m.key === selectedKey) || methods[1];
+    const bal = chosen.balance;
+    if (bal && ownPeople.low > 0 && bal.error) {
+      warnings.push(bal.error === 'none' ? {
+        code: 'far_open_none',
+        en: "The town's list has no Far-open ward — these wards grow at the town's average rate.",
+        hi: 'शहर की सूची में कोई Far-open वार्ड नहीं — ये वार्ड शहर की औसत दर से बढ़ाए गए हैं।'
+      } : {
+        code: 'far_open_high',
+        en: "Far-open could not be balanced: the other characters' factors alone outgrow the town — it grows at the town's average rate. Press \"Fit factors\".",
+        hi: 'Far-open का मिलान नहीं हुआ: बाकी चरित्रों के गुणक ही शहर की कुल वृद्धि से ज़्यादा हैं — इसे शहर की औसत दर दी गई है। "गुणक शहर से मिलाएँ" दबाएँ।'
+      });
+    } else if (bal && !bal.error && (bal.below || bal.slow)) {
+      const x = bal.factors.map((v) => v.toFixed(3)).join(' / ');
+      warnings.push(bal.below ? {
+        code: 'far_open_below',
+        en: `Far-open's factor is below 1 (${x}): its people would fall — the other factors are too high for this town. Press "Fit factors".`,
+        hi: `Far-open का गुणक 1 से कम है (${x}), यानी वहाँ आबादी घटती दिखेगी — बाकी गुणक इस शहर के लिए ज़्यादा हैं। "गुणक शहर से मिलाएँ" दबाएँ।`
+      } : {
+        code: 'far_open_slow',
+        en: `Far-open (× ${bal.factors[2].toFixed(2)}) grows slower than a denser character — the other factors seem high for this town.`,
+        hi: `Far-open (× ${bal.factors[2].toFixed(2)}) किसी घने वार्ड से धीमा बढ़ रहा है — इस शहर के लिए बाकी गुणक ज़्यादा लगते हैं।`
+      });
+    }
     const cap = p.capAtSaturation !== false;
     const rawBase = cap ? Math.min(chosen.projectBase, saturationPop) : chosen.projectBase;
     const rawInter = cap ? Math.min(chosen.projectInter, saturationPop) : chosen.projectInter;
@@ -284,6 +395,7 @@
       series, baseYear, interYear, ultYear, areaHa, maxDensityPpha, saturationPop,
       lpcd, lossPct, peakFactor, floatingPct, isSewer,
       xBar, yBar, rGeomPct: rGeom * 100, sAvgChangePct: Number(sAvgChangePct.toFixed(2)),
+      wardYear, wardGrowth: wards ? 'character' : 'town', townPeople: town, ownPeople, growth,
       warnings, recommendedKey, selectedKey, chosen, methods, noPopulationData, censusRowCount,
       designPopBase, designPopInter, designPopUlt, isDirectPop,
       baseMld, interMld, ultMld,
@@ -319,14 +431,23 @@
   function forecastForState(st) {
     const pop = st.population, isSewer = st.module === 'sewer';
     if (pop.lastForecast && pop.lastForecast.isSewer === isSewer) return pop.lastForecast;
-    const wm = computeWardModel(pop.wards, { saturationDensity: pop.satDensity });
-    pop.lastForecast = computeForecast({
+    return projectForecast(st);
+  }
+
+  /** Population tab, zoning, design and DPR all take their people from here. result.wards: the ward model with the factors that were used. */
+  function projectForecast(st) {
+    const pop = st.population, isSewer = st.module === 'sewer', list = Array.isArray(pop.wards) ? pop.wards : [];
+    const now = computeWardModel(list);
+    const Town = (typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.TownWards) || null;
+    const pf = computeForecast({
       censusSeries: pop.census,
-      projectCurrentPop: wm.wardCount > 0 ? wm.totalCurPop : 0,
+      projectCurrentPop: now.wardCount > 0 ? now.totalCurPop : 0,
+      wards: list, wardGrowth: pop.wardGrowth, wardYear: pop.wardYear, growth: pop.growth,
+      townPeople: pop.town && Town ? Town.peopleByCharacter(pop.town, pop.dens).people : null,
       directUltPop: Number(pop.directUltPop) || 0,
       selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
       baseYear: pop.baseYear,
-      areaHa: wm.wardCount > 0 ? wm.totalAreaHa : pop.areaHa,
+      areaHa: now.wardCount > 0 ? now.totalAreaHa : pop.areaHa,
       maxDensityPpha: pop.satDensity,
       lpcd: pop.lpcd,
       sewageLpcd: st.sewerCriteria.sewageLpcd,
@@ -335,7 +456,29 @@
       peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
       isSewer
     });
-    return pop.lastForecast;
+    pf.wards = computeWardModel(list, { saturationDensity: pop.satDensity, growth: pf.chosen.factors });
+    pop.lastForecast = pf;
+    return pf;
+  }
+
+  /** People of each ward drawn on the map in a stage: those of its row in the ward table, grown as the table grows. */
+  function drawnWardPeople(network, pf, stage) {
+    const rows = (pf && pf.wards && pf.wards.rows) || [], key = stage === 'base' ? 'basePop' : stage === 'inter' ? 'interPop' : 'ultPop';
+    const j = stage === 'base' ? 0 : stage === 'inter' ? 1 : 2, average = pf && pf.chosen && pf.chosen.townRatio ? pf.chosen.townRatio[j] : 1;
+    return ((network && network.wardsPoly) || []).map((wp) => {
+      let row = rows.find((r) => r.poly && r.poly === wp.id);
+      if (!row && pf && pf.wardGrowth === 'character') { const same = rows.filter((r) => !r.poly && r.name === wp.name); row = same.length === 1 ? same[0] : null; }
+      return row ? row[key] : num(wp.pop, 0) * average;
+    });
+  }
+
+  /** The population's loads for the junctions, and a key that changes when they do. */
+  function loadsFor(network, pop, pf, totalDemandMld) {
+    const people = drawnWardPeople(network, pf, pop.stageUse);
+    return {
+      key: `${pop.allocMethod}:${pop.stageUse}:${totalDemandMld.toFixed(4)}:${((network && network.nodes) || []).filter((n) => !n.cutOf).length}:${people.map(Math.round).join(',')}`,
+      make: () => allocateNodalDemands(network, { method: pop.allocMethod, totalDemandMld, wardPeople: people })
+    };
   }
 
   function buildChartSVG(pf, opts) {
@@ -466,7 +609,7 @@
     // strictly among junctions inside that Ward polygon (high-density core vs low-density fringe),
     // conserving 100.00% of totalMld!
     const validWards = (opts && opts.useWardPolygons !== false && Spatial && Spatial.pointInPolygon && Array.isArray(network.wardsPoly))
-      ? network.wardsPoly.filter((wp) => Array.isArray(wp.points) && wp.points.length >= 3 && num(wp.pop, 0) > 0)
+      ? network.wardsPoly.map((wp, i) => ({ points: wp.points, pop: Array.isArray(o.wardPeople) ? num(o.wardPeople[i], 0) : num(wp.pop, 0) })).filter((wp) => Array.isArray(wp.points) && wp.points.length >= 3 && wp.pop > 0)
       : [];
 
     const demands = {};
@@ -558,7 +701,7 @@
     autoClassifyWardsByDensity,
     computeWardModel,
     parseCensus,
-    forecastForState,
+    forecastForState, projectForecast, drawnWardPeople, loadsFor, growthOf, densitiesOf, characterOf, farOpenBalance, fitGrowth, CHAR_KEYS,
     computeForecast,
     stageRatios,
     loadedStage,
