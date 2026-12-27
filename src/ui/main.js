@@ -509,7 +509,7 @@
     const KEY = 'wl3_last_dpr', kept = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
     const name = st.projectName, job = Full.build(st, root.WL.State.waterDesignState());
     const r = await UI.withBusy(isHi ? 'विभागीय DPR बन रही है…' : 'Writing the department DPR…',
-      () => root.WL.UniversalBridge.writeWorkbook(job, `${UI.safeSlug(name)}-DPR.xlsx`, { previous: kept[name] }));
+      () => root.WL.Universal.writeWorkbook(job, `${UI.safeSlug(name)}-DPR.xlsx`, { previous: kept[name] }));
     if (!r.ok) { UI.toast(`⚠ ${isHi ? 'DPR नहीं बनी' : 'The DPR was not written'}: ${r.error}`, 9000); return; }
     try { localStorage.setItem(KEY, JSON.stringify(Object.assign(kept, { [name]: r.path }))); } catch (_) { /* only the typed names of the next DPR depend on it */ }
     root.WL.State.registerOutput({ id: 'full_dpr', kind: 'XLSX', title: isHi ? 'विभागीय DPR' : 'Department DPR', detail: r.path, path: r.path, notes: r.notes });

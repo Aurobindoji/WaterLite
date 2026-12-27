@@ -1117,7 +1117,7 @@
       ? ctxApi.sewerCost(st)
       : root.WL.WaterDpr.computeWaterDpr(st.network, root.WL.Population.forecastForState(st), st.zoning, sor, st.projectName, root.WL.State.waterDesignState());
 
-    const tr = (hi, en) => (isHi ? hi : en), desktop = Boolean(root.WL.UniversalBridge && root.WL.UniversalBridge.isTauri());
+    const tr = (hi, en) => (isHi ? hi : en), desktop = Boolean(root.WL.Universal && root.WL.Universal.isTauri());
     const RL = root.WL.RateList, ownRates_ = isSewer ? 0 : RL.ownCount(sor);
     const lakh = (inr) => `₹${(Number(inr || 0) / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`;
     const c = previewDpr.costs, parts = isSewer ? [] : [
@@ -1196,7 +1196,7 @@
     const full = host.querySelector('#t8FullDpr');
     if (full) full.addEventListener('click', () => ctxApi.downloadFullDpr());
     host.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', async () => {
-      const r = await root.WL.UniversalBridge.openWritten(b.getAttribute('data-open'));
+      const r = await root.WL.Universal.openWritten(b.getAttribute('data-open'));
       if (!r.ok) root.WL.UI.toast(tr('⚠ File नहीं खुली; वह हटाई या कहीं और रखी गई होगी।', '⚠ The file did not open; it may have been moved or deleted.'), 6000);
     }));
     host.querySelector('#t8DprXlsx').addEventListener('click', () => ctxApi.downloadDpr());
@@ -1246,7 +1246,7 @@
       if (desktop) {
         const Full = root.WL.DprFull, ready = !Full.missing(st) && !root.WL.Population.forecastForState(st).noPopulationData;
         const job = { rows: RL.rows(sor, previewDpr.usedDias), own: { schedule: sor.schedule || null }, project: ready ? Full.build(st, root.WL.State.waterDesignState()) : null };
-        const r = await root.WL.UI.withBusy(tr('दर-सूची बन रही है…', 'Writing the rate list…'), () => root.WL.UniversalBridge.writeWorkbook(job, file, { rates: true }));
+        const r = await root.WL.UI.withBusy(tr('दर-सूची बन रही है…', 'Writing the rate list…'), () => root.WL.Universal.writeWorkbook(job, file, { rates: true }));
         if (r.ok) {
           root.WL.State.registerOutput({ id: 'rates', kind: 'XLSX', title: tr('दर-सूची', 'Rate list'), detail: r.path, path: r.path });
           renderTabOutputs(host, ctxApi);

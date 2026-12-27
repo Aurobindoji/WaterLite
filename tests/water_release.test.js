@@ -39,6 +39,13 @@ const tests = {
     assert(tools.length > 14); tools.forEach((t) => assert(Tips.TIPS[`data-settool=${t}`], t));
     Object.entries(Tips.TIPS).forEach(([k, v]) => assert(v.length === 2 && /[\u0900-\u097f]/.test(v[0]) && !/[\u0900-\u097f]/.test(v[1]), k));
   },
+  'every part of the app that is asked for exists'() {
+    const all = [], walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) && all.push(fs.readFileSync(path.join(d, e.name), 'utf8'))));
+    walk(path.join(__dirname, '..', 'src'));
+    const text = all.join('\n'), names = (re) => new Set([...text.matchAll(re)].map((m) => m[1]));
+    const made = names(/\bWL\.(\w+)\s*=(?!=)/g);
+    assert.deepStrictEqual([...names(/\bWL\.([A-Z]\w+)/g)].filter((n) => !made.has(n)), []);
+  },
   'a road has two edges beside its line'() {
     const p = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }], a = Spatial.offsetPolyline(p, 5), b = Spatial.offsetPolyline(p, -5);
     assert(a.length === 3 && b.length === 3);
