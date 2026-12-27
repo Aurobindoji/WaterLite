@@ -15,7 +15,8 @@
     cityWards: 'wl3_city_wards_v1',
     customSor: 'wl3_custom_sor_v1',
     materialLib: 'wl3_material_lib_v1',
-    prefs: 'wl3_prefs_v1'
+    prefs: 'wl3_prefs_v1',
+    resume: 'wl3_resume_v1'
   };
 
   function safeStorageGet(key, fallback) {
@@ -699,6 +700,28 @@
     return true;
   }
 
+  // --- The open work over an update: kept before the installer closes the app, opened again by the new version ---
+  // A copy of its own, so that no saved project is overwritten. Without room for a copy the project is saved under its name.
+  function keepForUpdate(fromVersion) {
+    const kept = { at: new Date().toISOString(), from: fromVersion || '', name: store.projectName, tab: store.activeTab, viewMode: store.viewMode, unsaved: hasUnsavedWork(),
+      record: Object.assign({ network: store.network }, projectInputs()) };
+    if (safeStorageSet(STORAGE_KEYS.resume, kept).ok) return { ok: true, saved: 'copy' };
+    const name = saveCurrentProject();
+    if (!store.lastSaveOk) return { ok: false };
+    const res = safeStorageSet(STORAGE_KEYS.resume, Object.assign(kept, { name, unsaved: false, record: null }));
+    return { ok: res.ok, saved: 'project' };
+  }
+  function dropKept() { try { localStorage.removeItem(STORAGE_KEYS.resume); } catch (_) { /* nothing kept */ } }
+
+  /** Open the work kept for an update. Returns { name, from, tab, viewMode, unsaved }, or null when there is none. */
+  function openKept() {
+    const kept = safeStorageGet(STORAGE_KEYS.resume, null);
+    if (!kept || typeof kept !== 'object') return null;
+    if (kept.record && kept.record.network) openRecord(kept.record, kept.name);
+    else if (!loadSavedProject(kept.name)) { dropKept(); return null; }
+    return kept;
+  }
+
   function openRecord(rec, name) {
     store.projectName = rec.projectName || name;
     store.module = rec.module || store.module;
@@ -863,6 +886,9 @@
     staleResults,
     designIsStale,
     waterDesignState,
+    keepForUpdate,
+    openKept,
+    dropKept,
     setZoning,
     zoningIsStale,
     markLoads,

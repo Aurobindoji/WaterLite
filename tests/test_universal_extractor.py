@@ -36,11 +36,11 @@ CASES = [
     ("ZONE-4 Water PDF", os.path.join(BRAIN, ".user_uploaded", "media_1797531868107_6b6d90c6.pdf"),
      {"domain": "water", "min_pipes": 407, "max_pipes": 407, "min_gl_pct": 99.5, "max_comps": 1, "check_blind": True, "expected_text_m": 29448}),
     ("ZONE-14 Water PDF", os.path.join(BRAIN, ".user_uploaded", "media_1797531885661_5f1a4f49.pdf"),
-     {"domain": "water", "min_pipes": 985, "max_pipes": 985, "min_gl_pct": 99.5, "max_comps": 1, "check_blind": True, "expected_text_m": 59613}),
+     {"domain": "water", "min_pipes": 985, "max_misfits": 0, "max_pipes": 985, "min_gl_pct": 99.5, "max_comps": 1, "check_blind": True, "expected_text_m": 59613}),
     ("LAHARTARA 15-Zone Water PDF", os.path.join(BRAIN, ".user_uploaded", "media_1797532488882_f034bc74.pdf"),
-     {"domain": "water", "min_pipes": 6160, "max_pipes": 6190, "min_gl_pct": 99.3, "max_comps": 20, "check_blind": True, "expected_text_m": None}),
+     {"domain": "water", "min_pipes": 6160, "max_misfits": 15, "max_pipes": 6190, "min_gl_pct": 99.3, "max_comps": 20, "check_blind": True, "expected_text_m": None}),
     ("ZONE-15 Water PDF", os.path.join(BRAIN, ".user_uploaded", "media_1797532501349_cb4d1eae.pdf"),
-     {"domain": "water", "min_pipes": 1679, "max_pipes": 1680, "min_gl_pct": 99.5, "max_comps": 1, "check_blind": True, "expected_text_m": None}),
+     {"domain": "water", "min_pipes": 1679, "max_misfits": 2, "max_pipes": 1680, "min_gl_pct": 99.5, "max_comps": 1, "check_blind": True, "expected_text_m": None}),
     ("LAHARTARA 0-Layer Sewer PDF", os.path.join(BRAIN, "scratch", "lahartara sewer drawing.pdf"),
      {"domain": "sewer", "min_pipes": 12475, "max_pipes": 12520, "min_gl_pct": 99.2, "max_comps": 50, "check_blind": False, "expected_text_m": None}),
     ("LAHARTARA Sewer DXF", os.path.join(BRAIN, "scratch", "Lahartara Sewer dia revise.dxf"),
@@ -70,6 +70,8 @@ def run_suite():
 
         assert c_norm["domain"] == exp["domain"], f"{name}: domain mismatch {c_norm['domain']}"
         assert exp["min_pipes"] <= s["links"] <= exp["max_pipes"], f"{name}: pipes {s['links']} out of [{exp['min_pipes']}, {exp['max_pipes']}]"
+        off = [l["label"] for l in c_norm["links"] if l.get("text_len_m") and abs(l["text_len_m"] - l["geom_len_m"]) > max(2.0, 0.15 * l["text_len_m"])]
+        assert len(off) <= exp.get("max_misfits", len(off)), f"{name}: {len(off)} names on pipes of another length: {off[:9]}"
         assert s["directGlPct"] >= exp["min_gl_pct"], f"{name}: Direct GL {s['directGlPct']}% < {exp['min_gl_pct']}%"
         assert s["components"] <= exp["max_comps"], f"{name}: comps {s['components']} > {exp['max_comps']}"
         # REVIEW B is right for a drawing with labels or lines left out; the report must then say which

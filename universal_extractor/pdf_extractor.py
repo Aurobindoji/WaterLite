@@ -312,11 +312,44 @@ def _merge_unlabelled_stubs(nodes, edges, max_len, joins):
         done += 1
 
 
+def _pipes_by_leader(edges, bundles, lines, scale, font):
+    """
+    {label: pipe} for labels written away from their pipe and tied to it by a leader: a short line of one to three strokes
+    that starts on the pipe, leaves it and stops at the label. The written length has to fit the pipe, which also decides
+    between the pipes that meet at the start; labels or pipes with two such ties are left to the usual matching.
+    """
+    lined = [i for i, b in enumerate(bundles) if b["len"]]
+    lines = [l["pts"] for l in lines if 2 <= len(l["pts"]) <= 4 and 1.5 * font <= l["len"] <= 25.0 * font]
+    tree, owner = build_polyline_sample_tree(edges, step=font, pts_key="_pdf_pts")
+    if not lined or not lines or tree is None:
+        return {}
+    names = cKDTree([(bundles[i]["x"], bundles[i]["y"]) for i in lined])
+    ties = defaultdict(dict)
+    for pts in lines:
+        for foot, tip, inner in ((pts[0], pts[-1], pts[1]), (pts[-1], pts[0], pts[-2])):
+            at_name = names.query_ball_point(tip, 1.8 * font)
+            if not at_name:
+                continue
+            on = [(e, pt_to_poly_dist_and_ang(*foot, edges[e]["_pdf_pts"])[0]) for e in {owner[h] for h in tree.query_ball_point(foot, 2.0 * font)}]
+            on = [e for e, d in on if d <= 0.35 * font]
+            # A line that runs along the pipe is part of it
+            if not on or min(pt_to_poly_dist_and_ang((foot[0] + inner[0]) / 2, (foot[1] + inner[1]) / 2, edges[e]["_pdf_pts"])[0] for e in on) < 0.35 * font:
+                continue
+            for h in at_name:
+                want = bundles[lined[h]]["len"]
+                off, e = min((abs(edges[e]["len_pt"] * scale - want), e) for e in on)
+                if off <= max(1.0, 0.1 * want):
+                    ties[lined[h]][e] = min(off, ties[lined[h]].get(e, off))
+    sure = {b: next(iter(t)) for b, t in ties.items() if len(t) == 1}
+    taken = Counter(sure.values())
+    return {b: e for b, e in sure.items() if taken[e] == 1}
+
+
 def _without_doubles(edges, tol):
     """
     (edges, number dropped) without the nameless pipes that are the coloured edge drawn along named ones, read as one pipe
     that jumps the junctions between them. All of such a pipe lies within `tol` of named pipes that themselves lie along it
-    and join its two ends. One whose ends no such pipes join stays.
+    and join its two ends. One whose ends no such pipes join stays, unless it is long and lies along named pipes from end to end.
     """
     def near(pts, others, step=2.0):
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
@@ -340,7 +373,12 @@ def _without_doubles(edges, tol):
             more = {n for w in under if w["u"] in reached or w["v"] in reached for n in (w["u"], w["v"])}
             grown = not more <= reached
             reached |= more
-        return e["v"] in reached and near(pts, [w["_pdf_pts"] for w in under])
+        if e["v"] in reached and near(pts, [w["_pdf_pts"] for w in under]):
+            return True
+        # Ending at the junction next to theirs, or lying along part of a longer pipe: only when long, for a short pipe
+        # between two junctions side by side is easily near others all along
+        beside = [w["_pdf_pts"] for w, a, b, c, d in named if a <= x1 and b <= y1 and c >= x0 and d >= y0]
+        return e["len_pt"] >= 12.0 * tol and bool(beside) and near(pts, beside)
 
     kept = [e for e in edges if e["label"] or e["dia_mm"] is not None or e["text_len_m"] is not None or not doubled(e)]
     return kept, len(edges) - len(kept)
@@ -781,6 +819,7 @@ def extract_pdf_network(
     f_triangles = []         # Encoding D (Microsoft Print-to-PDF separate 3-line 'f' triangles)
     clip_seams_x = set()
     clip_seams_y = set()
+    short_lines = []         # as drawn, before dashes are joined: leaders are among them
 
     for idx, d in enumerate(drawings_ext):
         tp = d.get("type")
@@ -840,6 +879,8 @@ def extract_pdf_network(
                         "pts": pts, "len": L, "color": rgb_hex(d.get("color")),
                         "width": round(d.get("width") or 0, 2), "layer": lay, "enc": "stroke",
                     })
+                    if len(pts) <= 4:
+                        short_lines.append({"pts": pts, "len": L})
             continue
 
         # 2e. Encoding B, C, D: Filled primitives ('fs' / 'f')
@@ -1681,11 +1722,16 @@ def extract_pdf_network(
     scale_m_per_pt = float(np.median(ratios)) if ratios else 1.0
 
     search_r_ep = max(4.5, main_font_sz * 4.8) if anchor_on_len else max(18.0, main_font_sz * 7.5)
-    pe_edges = []
+    led = _pipes_by_leader(edges, p_bundles, short_lines, scale_m_per_pt, main_font_sz) if domain == "water" and p_bundles else {}
+    led_pipes = set(led.values())
+    metrics["pipeLabelsByLeader"] = len(led)
+    pe_edges = [(ei, bi, 0.0) for bi, ei in led.items()]
     if es_tree is not None and p_bundles:
         around = es_tree.query_ball_point([[b["x"], b["y"]] for b in p_bundles], search_r_ep * 1.4, return_sorted=False)
         for bi, b in enumerate(p_bundles):
-            cand_es = set(es_owner[h] for h in around[bi])
+            if bi in led:
+                continue
+            cand_es = set(es_owner[h] for h in around[bi]) - led_pipes
             for ei in cand_es:
                 e = edges[ei]
                 if anchor_on_len and use_color_ep and e["color"] != b["color"]:
@@ -1701,8 +1747,28 @@ def extract_pdf_network(
                     len_pen = min(rel, 3.0) * (5.0 if anchor_on_len else 15.0)
                 pe_edges.append((ei, bi, dd + c_pen + ang_pen + len_pen))
 
+    # First the labels whose written length fits a pipe beside them. Matched all at once, one label without its pipe pushes a
+    # whole chain of them to the pipe next to theirs, just to find a place for every one.
+    def fits(ei, bi):
+        want = p_bundles[bi]["len"]
+        return bi in led or (want is not None and abs(edges[ei]["len_pt"] * scale_m_per_pt - want) <= max(2.0, 0.15 * want))
+    pairs = []
+    if domain == "water":
+        pairs = sparse_bipartite_match(len(edges), len(p_bundles), [t for t in pe_edges if fits(*t[:2])])
+        used_e, used_b = {t[0] for t in pairs}, {t[1] for t in pairs}
+        pe_edges = [t for t in pe_edges if t[0] not in used_e and t[1] not in used_b]
+    pairs += sparse_bipartite_match(len(edges), len(p_bundles), pe_edges)
+    if domain == "water":
+        # What is left on both sides: a name written farther off, when its length fits that one pipe and no other name does
+        used_e, used_b = {t[0] for t in pairs}, {t[1] for t in pairs}
+        left = [bi for bi, b in enumerate(p_bundles) if bi not in used_b and b["len"]]
+        fit = [(ei, bi) for ei, e in enumerate(edges) if ei not in used_e for bi in left
+               if abs(e["len_pt"] * scale_m_per_pt - p_bundles[bi]["len"]) <= max(0.6, 0.03 * p_bundles[bi]["len"])
+               and pt_to_poly_dist_and_ang(p_bundles[bi]["x"], p_bundles[bi]["y"], e["_pdf_pts"])[0] <= 12.0 * main_font_sz]
+        per_e, per_b = Counter(t[0] for t in fit), Counter(t[1] for t in fit)
+        pairs += [(ei, bi, 0.0) for ei, bi in fit if per_e[ei] == 1 and per_b[bi] == 1]
     spare_pipes = dict(enumerate(p_bundles))
-    for ei, bi, _ in sparse_bipartite_match(len(edges), len(p_bundles), pe_edges):
+    for ei, bi, _ in pairs:
         b = spare_pipes.pop(bi)
         edges[ei]["_label_xy"] = (b["x"], b["y"])
         if b["label"]:

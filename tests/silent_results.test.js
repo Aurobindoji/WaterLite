@@ -80,6 +80,24 @@ const tests = {
     assert(Dpr.buildWaterDprXlsx(at('missing')).length > 1000);
   }
 };
+tests['the open work comes back after an update, and no saved project is overwritten'] = () => {
+  const mem = new Map(); let room = Infinity;
+  global.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), removeItem: (k) => mem.delete(k),
+    setItem: (k, v) => { if (String(v).length > room) { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; } mem.set(k, String(v)); } };
+  const st = State.store;
+  st.module = 'water'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); st.projectName = 'Town'; State.resetPopulation('sample');
+  assert.strictEqual(State.openKept(), null);
+  State.saveCurrentProject('Town'); State.markWorkClean();
+  const was = st.network.links[0].length; st.network.links[0].length = was + 50; st.activeTab = 'design';
+  assert(State.keepForUpdate('1.0.0').ok);
+  assert.strictEqual(State.listSavedProjects().Town.network.links[0].length, was, 'the saved project is as it was');
+  st.network = State.ensureNetworkArrays({ nodes: [], links: [] }); st.projectName = 'x'; st.activeTab = 'project';
+  const kept = State.openKept();
+  assert(kept.unsaved && kept.tab === 'design' && kept.from === '1.0.0' && st.projectName === 'Town' && st.network.links[0].length === was + 50);
+  State.dropKept(); assert.strictEqual(State.openKept(), null);
+  room = 10; assert(!State.keepForUpdate('1.0.0').ok, 'nothing could be kept: the update must not start');
+  delete global.localStorage;
+};
 let failed = 0;
 Object.keys(tests).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
 process.exit(failed ? 1 : 0);

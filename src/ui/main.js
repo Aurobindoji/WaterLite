@@ -181,7 +181,7 @@
 
   function applyThemeAndMode() {
     const st = S();
-    document.body.setAttribute('data-theme', st.theme);
+    [document.documentElement, document.body].forEach((el) => el.setAttribute('data-theme', st.theme));
     document.body.classList.toggle('mode-simple', st.uiMode === 'simple');
     document.getElementById('modeSimpleBtn').classList.toggle('active', st.uiMode === 'simple');
     document.getElementById('modeAdvBtn').classList.toggle('active', st.uiMode !== 'simple');
@@ -845,11 +845,41 @@
     }
   }
 
-  function bootstrap() {
-    // Immediately reveal Tauri desktop window with zero startup sleep
-    if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) {
-      try { window.__TAURI__.core.invoke('show_main_window'); } catch (_) {}
+  /** The desktop window stays hidden until this page is ready, or it would flash. Frames may not run while it is hidden. */
+  function showDesktopWindow() {
+    const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
+    if (!invoke) return;
+    let asked = false;
+    const show = () => { if (!asked) { asked = true; Promise.resolve(invoke('show_main_window', { dark: S().theme === 'dark' })).catch(() => {}); } };
+    requestAnimationFrame(() => requestAnimationFrame(show));
+    setTimeout(show, 150);
+  }
+
+  /** After an update: the work that was open before it, on the same tab. */
+  function resumeAfterUpdate() {
+    const isHi = S().lang === 'hi';
+    try {
+      const kept = root.WL.State.openKept();
+      if (!kept) return;
+      solveSeq++;
+      S().activeTab = kept.tab || S().activeTab;
+      applyThemeAndMode();
+      setViewMode(kept.viewMode || S().viewMode);
+      updateHeader();
+      fullRefresh(true, { skipSolve: kept.viewMode === 'layout' });
+      renderStepTabs();
+      if (!kept.unsaved) root.WL.State.markWorkClean();
+      root.WL.State.dropKept();
+      document.getElementById('homeSplash').classList.add('hidden');
+      root.WL.UI.toast(isHi ? `✅ अपडेट पूरा। "${S().projectName}" वहीं से खुल गया है।${kept.unsaved ? ' यह अभी सेव नहीं है, Ctrl+S दबाएँ।' : ''}`
+        : `✅ Updated. "${S().projectName}" is open where you left it.${kept.unsaved ? ' It is not saved yet: press Ctrl+S.' : ''}`, 8000);
+    } catch (e) {
+      console.error('Work kept for the update could not be opened', e);
+      root.WL.UI.toast(isHi ? '⚠ अपडेट से पहले का काम नहीं खुल सका। वह हटाया नहीं गया है।' : '⚠ The work from before the update could not be opened. It has not been removed.', 9000);
     }
+  }
+
+  function bootstrap() {
     root.WL.Canvas.init();
     root.WL.Drawer.init(ctxApi);
     wireMenus();
@@ -1081,6 +1111,8 @@
 
     // Preload default water sample behind splash
     loadSample('water_gravity', 'water');
+    resumeAfterUpdate();
+    showDesktopWindow();
 
     // Safe Exit Confirmation (Tauri v2 Window CloseRequested + Browser beforeunload)
     let exitConfirmed = false;

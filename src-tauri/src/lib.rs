@@ -854,11 +854,27 @@ async fn save_export_file(app: tauri::AppHandle, filename: String, bytes: Vec<u8
 }
 
 #[tauri::command]
-fn show_main_window(window: tauri::WebviewWindow) {
+fn show_main_window(window: tauri::WebviewWindow, dark: Option<bool>) {
+    // For the moment between the window and its page: the colour of the page to come
+    if dark == Some(true) {
+        let _ = window.set_background_color(Some(tauri::window::Color(14, 17, 32, 255)));
+    }
+    show_once(&window);
+}
+
+/// The window is made hidden and shown one time, when its page is painted: shown earlier, it flashes an empty or light screen.
+fn show_once(window: &tauri::WebviewWindow) {
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+    if SHOWN.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let _ = window.maximize();
     let _ = window.show();
     let _ = window.set_focus();
 }
+
+/// The switches that make the installer do an update by itself: a progress bar only, files replaced in place, app started again.
+const UNATTENDED_UPDATE: [&str; 3] = ["/P", "/UPDATE", "/R"];
 
 /// The page answers a close request, which proves it is not frozen.
 #[tauri::command]
@@ -1320,7 +1336,7 @@ async fn download_and_install_update(
 
     let path_str = out_path.to_string_lossy().to_string();
     if will_launch_exe {
-        match std::process::Command::new(&out_path).spawn() {
+        match std::process::Command::new(&out_path).args(UNATTENDED_UPDATE).spawn() {
             Ok(_) => {
                 let app_handle = app.clone();
                 std::thread::spawn(move || {
@@ -3272,9 +3288,12 @@ pub fn run() {
                 remove_used_installers(&updates_root(), env!("CARGO_PKG_VERSION"), Duration::from_secs(24 * 3600));
             });
             if let Some(win) = app.get_webview_window("main") {
-                let _ = win.maximize();
-                let _ = win.show();
-                let _ = win.set_focus();
+                // The page asks for the window once it is painted. Should it never do so, the window comes up all the same
+                let late = win.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(6));
+                    show_once(&late);
+                });
                 let win_clone = win.clone();
                 win.on_window_event(move |event| {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {

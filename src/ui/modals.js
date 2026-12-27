@@ -863,8 +863,9 @@
             return;
           }
           const statusBox = bodyEl.querySelector('#updActionStatus');
-          try { root.WL.State.saveCurrentProject(); } catch (_) { S().lastSaveOk = false; }
-          if (launchNow && S().lastSaveOk === false) {
+          let kept = null;
+          if (launchNow) try { kept = root.WL.State.keepForUpdate(info.currentVersion); } catch (_) { kept = { ok: false }; }
+          if (kept && !kept.ok) {
             // The installer closes the app, so never start it while the open project could not be stored
             if (statusBox) {
               statusBox.className = 'callout err';
@@ -922,10 +923,11 @@
             if (dlRes.launched) {
               if (statusBox) {
                 statusBox.textContent = isHi
-                  ? `✅ डाउनलोड पूर्ण (${dlRes.path || primaryAsset.name}) — नया संस्करण शुरू हो रहा है…`
-                  : `✅ Downloaded (${dlRes.path || primaryAsset.name}) — Launching update…`;
+                  ? '✅ डाउनलोड पूरा, आपका काम सुरक्षित रख लिया गया है। WaterLite अभी बंद होगी, नया version install होगा, और वही काम अपने-आप खुल जाएगा।'
+                  : '✅ Downloaded, and your work is kept. WaterLite now closes, installs the new version and opens the same work again by itself.';
               }
             } else {
+              if (kept) root.WL.State.dropKept();
               if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = false; });
               const savedNote = dlRes.path
                 ? (isHi ? `✅ डाउनलोड पूर्ण: ${dlRes.path}` : `✅ Saved to: ${dlRes.path}`)
@@ -934,6 +936,7 @@
               root.WL.UI.toast(savedNote, 6000);
             }
           } else {
+            if (kept) root.WL.State.dropKept();
             if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = false; });
             const errTxt = (dlRes && dlRes.error) || (isHi ? 'डाउनलोड विफल रहा' : 'Download failed');
             if (statusBox) {

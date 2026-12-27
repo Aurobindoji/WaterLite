@@ -80,4 +80,26 @@ c = read(sewer(levels=True))
 assert count(c, "nodes", "gl") >= N - 1 and all(n["gl"] > 80 for n in c["nodes"] if n["gl"]), "plain levels lost beside a stray GL"
 c = read(sewer(levels=False))
 assert count(c, "nodes", "il") == N and count(c, "nodes", "gl") == 0, "a pipe length was read as ground level"
+
+# A pipe named by a leader line; a nameless line drawn along two named pipes to the junction beside theirs
+from universal_extractor.pdf_extractor import _pipes_by_leader, _without_doubles
+
+
+def pipe(u, v, *pts, label=""):
+    return {"u": u, "v": v, "_pdf_pts": list(pts), "len_pt": sum(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5 for a, b in zip(pts, pts[1:])),
+            "label": label, "dia_mm": 110 if label else None, "text_len_m": None}
+
+
+short, long_ = pipe(0, 1, (0, 0), (6, 0)), pipe(1, 2, (6, 0), (100, 0))
+name = {"label": "P-65", "len": 6.0, "x": 20.0, "y": 32.0}
+leader = {"pts": [(5.5, 0.2), (17, 28), (19, 28)], "len": 32.0}
+assert _pipes_by_leader([short, long_], [name], [leader], 1.0, 4.0) == {0: 0}
+assert _pipes_by_leader([short, long_], [dict(name, len=50.0)], [leader], 1.0, 4.0) == {}, "a length that fits no pipe there"
+assert _pipes_by_leader([short, long_], [name], [{"pts": [(60, 0.2), (62, 28)], "len": 28.0}], 1.0, 4.0) == {}, "a line to no name"
+a, b = pipe(0, 1, (0, 0), (100, 0), label="P-1"), pipe(1, 2, (100, 0), (200, 0), label="P-2")
+kept, dropped = _without_doubles([a, b, pipe(0, 3, (0, 1), (100, 1), (200, 1), (202, 1))], 3.5)
+assert dropped == 1 and kept == [a, b]
+stub = pipe(1, 4, (100, 0), (100, 3))
+far = pipe(0, 3, (0, 1), (100, 9), (200, 1))
+assert _without_doubles([a, b, stub, far], 3.5)[1] == 0, "a short pipe between neighbours, or a line that leaves the others, stays"
 print("REAL DRAWING FAULTS: ALL PASSED")
