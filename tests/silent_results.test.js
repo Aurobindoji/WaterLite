@@ -191,6 +191,36 @@ tests['a ward list is found by number and name, and nothing is filled on a numbe
   assert.deepStrictEqual([r.filled, r.changed.length, r.byNumber.length, r.missing, wards[0].pop, wards[1].pop], [1, 1, 1, ['Else'], 37040, 5]);
   assert.strictEqual(T.parseRows([['a', 'b']], 'x'), null); assert.strictEqual(T.clean({ rows: 'x' }), null);
 };
+tests['new zones go from one side of the town to the other'] = () => {
+  const town = (nx, ny, gl) => {
+    const nodes = [], links = [];
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+      const id = `J${x}_${y}`;
+      nodes.push({ id, type: 'junction', label: id, x: x * 50, y: y * 50, elevation: gl(x), demand: 0.05 });
+      if (x) links.push({ id: `H${id}`, type: 'pipe', from: `J${x - 1}_${y}`, to: id, length: 50, diameter: 110, status: 'open' });
+      if (y) links.push({ id: `V${id}`, type: 'pipe', from: `J${x}_${y - 1}`, to: id, length: 50, diameter: 110, status: 'open' });
+    }
+    return { nodes, links, barriers: [], crossings: [], zonePolys: [] };
+  };
+  const run = (net, totalPop, more) => Zoning.runWaterZoning(net, Object.assign(State.defaultWaterCriteria(), { zoningMode: 'tank', totalPop }, more));
+  const whole = (net, z) => z.zones.forEach((q) => {
+    const ids = new Set(net.nodes.filter((n) => z.nodeZone[n.id] === q.zoneId).map((n) => n.id)), stack = [ids.values().next().value];
+    ids.delete(stack[0]);
+    while (stack.length) { const v = stack.pop(); net.links.forEach((l) => { const o = l.from === v ? l.to : l.to === v ? l.from : null; if (ids.delete(o)) stack.push(o); }); }
+    assert.strictEqual(ids.size, 0, `${q.zoneId} is in one piece`);
+  });
+  // Flat: full zones, then the last two alike instead of a tiny one
+  const net = town(40, 12, () => 100), z = run(net, 115000), pops = z.zones.map((q) => q.pop).sort((a, b) => a - b);
+  assert.strictEqual(z.growWay, 'side'); assert.strictEqual(z.zoneCount, 3); whole(net, z);
+  assert(pops[2] <= 50000 && pops[2] > 45000 && pops[0] > pops[1] * 0.75, pops.join()); assert(Math.abs(pops.reduce((a, b) => a + b, 0) - 115000) <= 3);
+  // Every zone but the first and last lies between its neighbours: no zone is spread around another
+  const mid = z.zones.map((q) => { const xs = net.nodes.filter((n) => z.nodeZone[n.id] === q.zoneId).map((n) => n.x); return xs.reduce((a, b) => a + b, 0) / xs.length; }).sort((a, b) => a - b);
+  assert(mid[1] - mid[0] > 350 && mid[2] - mid[1] > 350, mid.join());
+  // Slope: dGL closes a zone before the people limit does; and the old way is still there for a comparison
+  const hill = town(40, 12, (x) => 100 + x * 14 / 39), h = run(hill, 90000); whole(hill, h);
+  assert(h.zones.every((q) => q.glSpread <= 6.31 && q.pop <= 50000) && h.zoneCount >= 3, JSON.stringify(h.zones.map((q) => [q.pop, q.glSpread])));
+  assert.strictEqual(run(net, 115000, { oneSide: false }).growWay, '');
+};
 let failed = 0;
 Object.keys(tests).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
 flow().catch((e) => { failed++; console.log(`  [FAIL] project files\n     ${e.stack.split('\n').slice(0, 5).join('\n     ')}`); }).finally(() => process.exit(failed ? 1 : 0));

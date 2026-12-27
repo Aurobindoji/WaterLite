@@ -224,7 +224,10 @@
 
   /**
    * Fixed-tank zoning of ONE barrier-bounded piece of the network.
-   * Every tank grows its zone along the pipes at the same time (each junction goes to its nearest tank). A zone stops at the
+   * Every tank grows its zone along the pipes at the same time (each junction goes to its nearest tank).
+   * What no tank reaches is zoned from one side of the town to the other (oneSide): a zone starts at the outer edge, stops at
+   * the people limit or dGl, the next goes on from there, and the last two share their people. All eight sides are tried. Only
+   * where that would need at least one tank more, new zones start all over the area at once instead (`way`: 'together'). A zone stops at the
    * people limit (never crossed) or its tank's capacity, and keeps its ground spread within dGl where it can; it may go up
    * to `span`, the spread that still fits the pressure range. What is left over: a large part becomes the next zone, cut the
    * same way; a small pocket joins a neighbour (reported in `pockets`) instead of getting a tank of its own.
@@ -237,8 +240,9 @@
    * A built tank too low to give that pressure to anyone worth mentioning keeps a zone by its capacity, and the plan says that
    * it needs a booster (Table 2.7 S.No. 10, p. 77).
    */
+  const SIDES = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
   function growTankZones(p) {
-    const { nodes, adj, sources, extraSeeds, popOf, mldOf, capPop, capMldOf, dGl, span, smallPop, forcedCount, minP, maxP } = p;
+    const { nodes, adj, sources, extraSeeds, popOf, mldOf, capPop, capMldOf, dGl, span, smallPop, forcedCount, minP, maxP, oneSide } = p;
     const EPS = 1e-6, OVERLOAD = 1.05;
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const isJ = (n) => n.type === 'junction';
@@ -309,10 +313,10 @@
       const beside = (adj.get(roots[0].id) || []).map((e) => byId.get(e.to)).find((n) => n && isJ(n));
       return Math.min(builtWaterLevel(roots, true) - maxP, num(roots[0].groundGl, beside ? glOf(beside) : level) - dGl);
     };
-    const build = (starts, capped) => {
+    const build = (starts, capped, side = 0) => {
       const owner = new Map(), distOf = new Map(), zones = [], pockets = new Map();
       const fits = (z, n, limit, metres) => !isJ(n) || (
-        (!capped || (z.pop + (popOf.get(n.id) || 0) <= capPop + EPS && z.mld + (mldOf.get(n.id) || 0) <= z.capMld + EPS))
+        (!capped || (z.pop + (popOf.get(n.id) || 0) <= z.limit + EPS && z.mld + (mldOf.get(n.id) || 0) <= z.capMld * z.share + EPS))
         && (odd.has(n.id) || (z.level !== null // null: a new tank, or a built one that needs a booster anyway
           ? glOf(n) <= top(z.level, metres) + EPS && glOf(n) >= z.floor - EPS
           : Math.max(z.hi, glOf(n)) - Math.min(z.lo, glOf(n)) <= limit + EPS)));
@@ -328,7 +332,7 @@
       };
       const addZone = (roots, w) => {
         const water = builtWaterLevel(roots), level = tooLow.has(roots[0].id) ? null : water;
-        const z = { w: w || 1, root: roots[0], hasTank: !isJ(roots[0]), capMld: capMldOf(roots), pop: 0, mld: 0, lo: Infinity, hi: -Infinity,
+        const z = { w: w || 1, limit: capPop, share: 1, root: roots[0], hasTank: !isJ(roots[0]), capMld: capMldOf(roots), pop: 0, mld: 0, lo: Infinity, hi: -Infinity,
           water, usual: builtWaterLevel(roots, true), level, floor: level === null ? 0 : floorOf(roots, level), dry: 0 };
         zones.push(z);
         roots.forEach((n) => take(z, n, 0));
@@ -373,9 +377,9 @@
           spread(it.id);
         }
       };
-      const leftovers = () => {
+      const leftovers = (among) => {
         const seen = new Set(), out = [];
-        nodes.forEach((n) => {
+        (among || nodes).forEach((n) => {
           if (owner.has(n.id) || seen.has(n.id)) return;
           const ids = [n.id];
           seen.add(n.id);
@@ -389,15 +393,95 @@
         return out.sort((a, b) => b.pop - a.pop);
       };
 
-      starts.forEach((st) => { if (!owner.has(st.roots[0].id)) addZone(st.roots, st.w); });
-      const all = new Set(zones);
-      grow(all, dGl);
-      grow(all, span);
-      if (!capped) return { owner, zones };
+      // A full tank would leave the ends of its streets behind as pockets that nobody has room for: then it stops a little earlier
+      // and takes those ends in instead
+      const shares = new Map();
+      for (let round = 0; ; round++) {
+        starts.forEach((st) => { if (!owner.has(st.roots[0].id)) { const z = addZone(st.roots, st.w); z.share = shares.get(z.root) || st.share || 1; z.limit = capPop * z.share; } });
+        const all = new Set(zones);
+        grow(all, dGl);
+        grow(all, span);
+        if (!capped) return { owner, zones };
+        if (!oneSide || forcedCount || !zones.length || round === 12) break;
+        const need = new Map();
+        leftovers().filter((c) => c.pop <= smallPop).forEach((c) => {
+          const near = new Set();
+          c.ids.forEach((id) => (adj.get(id) || []).forEach((e) => { if (owner.has(e.to)) near.add(owner.get(e.to)); }));
+          const z = Array.from(near).sort((a, b) => a.pop / capPop + a.mld / a.capMld - b.pop / capPop - b.mld / b.capMld)[0];
+          if (!z) return;
+          const t = need.get(z) || need.set(z, [0, 0]).get(z);
+          t[0] += c.pop; t[1] += c.ids.reduce((a, id) => a + (mldOf.get(id) || 0), 0);
+        });
+        let again = false;
+        need.forEach((t, z) => {
+          const over = Math.max((z.pop + t[0]) / capPop, (z.mld + t[1]) / (z.capMld * OVERLOAD)) - 1;
+          if (over > EPS && z.share > 0.4) { shares.set(z.root, Math.max(0.4, z.share - over - 0.01)); again = true; }
+        });
+        if (!again) break;
+        owner.clear(); distOf.clear(); zones.length = 0;
+      }
+      zones.forEach((z) => { z.limit = capPop; z.share = 1; });
+
+      // From one side of the town to the other: the zone starts at the outermost junction that is left, takes in what is nearest
+      // along the pipes until the people limit or dGl is reached, and the next one goes on from there. A pocket that would be
+      // left behind it still belongs to it: the zone stops a little earlier in front and keeps room for that pocket.
+      const [sx, sy] = SIDES[side], ahead = (n) => n.x * sx + n.y * sy;
+      const undo = (z) => { owner.forEach((o, id) => { if (o === z) { owner.delete(id); distOf.delete(id); } }); zones.splice(zones.indexOf(z), 1); };
+      const cutOne = (area, start, limit) => {
+        for (let room = 0, round = 0; ; round++) {
+          const z = addZone([start]), one = new Set([z]);
+          z.limit = Math.max(limit * 0.6, limit - room);
+          grow(one, dGl);
+          // A larger corner cut off from the rest comes along too when its ground suits the zone; else it becomes a zone itself
+          const suits = (c) => {
+            const g = c.ids.filter((id) => isJ(byId.get(id)) && !odd.has(id)).map((id) => glOf(byId.get(id)));
+            return Math.max(z.hi, ...g) - Math.min(z.lo, ...g) <= span + EPS && c.ids.some((id) => (adj.get(id) || []).some((e) => owner.get(e.to) === z));
+          };
+          const behind = leftovers(area).filter((c, k) => c.pop <= smallPop || (c.pop <= capPop * 0.35 && (k > 0 || z.pop + c.pop <= limit) && suits(c)));
+          const need = behind.reduce((a, c) => a + c.pop, 0);
+          z.limit = capPop;
+          if (z.pop + need > limit + EPS && round < 12 && room < limit * 0.4) { room += (z.pop + need - limit) * 1.2 + 1; undo(z); continue; }
+          behind.forEach((c) => {
+            if (z.pop + c.pop <= capPop + EPS && suits(c)) c.ids.forEach((id) => take(z, byId.get(id), 0));
+          });
+          return z;
+        }
+      };
+      const first = (area) => area.filter((n) => isJ(n) && !odd.has(n.id)).concat(area).reduce((a, n) => (ahead(n) < ahead(a) - EPS && (isJ(n) && !odd.has(n.id)) ? n : a));
+      const sweep = (ids) => {
+        const area = ids.map((id) => byId.get(id)), cuts = [];
+        for (let rest = leftovers(area); rest.length && (rest[0].pop > smallPop || !cuts.length); rest = leftovers(area)) {
+          const parts = rest.filter((c) => c.pop > smallPop || !cuts.length).map((c) => first(c.ids.map((id) => byId.get(id))));
+          cuts.push(cutOne(area, parts.reduce((a, n) => (ahead(n) < ahead(a) ? n : a)), capPop));
+        }
+        // The last zone gets what is left. It shares its people evenly with a neighbour, so that it is not a tiny one; so does a
+        // corner that was cut off on the way.
+        const end = cuts[cuts.length - 1];
+        for (const last of cuts.filter((z) => z === end || z.pop < capPop * 0.4).sort((a, b) => a.pop - b.pop)) {
+          if (!cuts.includes(last)) continue;
+          const touching = new Set();
+          owner.forEach((z, id) => { if (z === last) (adj.get(id) || []).forEach((e) => touching.add(owner.get(e.to))); });
+          for (const mate of cuts.slice().reverse()) {
+            if (mate === last || !touching.has(mate) || mate.pop < last.pop * 1.25) continue;
+            const was = new Map(), both = [];
+            owner.forEach((z, id) => { if (z === mate || z === last) { was.set(id, [z, distOf.get(id)]); both.push(byId.get(id)); } });
+            const half = (mate.pop + last.pop) / 2, wide = (z) => z.hi - z.lo, before = zones.slice();
+            undo(mate); undo(last);
+            const a = cutOne(both, first(both), half * 1.03), rest = leftovers(both);
+            const b = rest.length === 1 && rest[0].pop <= capPop ? addZone([first(rest[0].ids.map((id) => byId.get(id)))]) : null;
+            if (b) rest[0].ids.forEach((id) => { if (!owner.has(id)) take(b, byId.get(id), 0); });
+            const limit = Math.max(dGl, wide(mate), wide(last)) + EPS;
+            if (b && Math.min(a.pop, b.pop) > last.pop * 1.1 && wide(a) <= limit && wide(b) <= limit) { cuts.splice(cuts.indexOf(mate), 1, a); cuts.splice(cuts.indexOf(last), 1, b); break; }
+            both.forEach((n) => { const w = was.get(n.id); owner.set(n.id, w[0]); distOf.set(n.id, w[1]); });
+            zones.splice(0, zones.length, ...before);
+          }
+        }
+      };
 
       let small = 0;
       for (let rest = leftovers(); rest.length; rest = leftovers()) {
         if (rest[0].pop > smallPop && !forcedCount) {
+          if (oneSide) { sweep(rest[0].ids); continue; }
           const one = new Set([addZone([bestStart(rest[0].ids)])]);
           grow(one, dGl);
           grow(one, span);
@@ -449,7 +533,7 @@
         pockets.set(id, low ? 'low' : 'high');
         if (z.water === null || (high && z.level !== null)) misfit += popOf.get(id) || 0;
       });
-      return { owner, zones, pockets, score: zones.length + small * 2 + misfit / capPop + 2 * unused(owner, zones).reduce((a, v) => a + v, 0) };
+      return { owner, zones, pockets, starts, score: zones.length + small * 2 + misfit / capPop + 2 * unused(owner, zones).reduce((a, v) => a + v, 0) };
     };
 
     const FULL = 0.97; // a built tank with this share of its load counts as filled
@@ -546,18 +630,36 @@
     };
 
     if (forcedCount) return attempt(Math.max(1, forcedCount));
-    // Fewest zones first; a few more starting points are tried when that leaves pockets nobody has room for
-    const mldTotal = nodes.reduce((a, n) => a + (mldOf.get(n.id) || 0), 0), popPerMld = mldTotal > 0 ? totalPop / mldTotal : Infinity;
-    const servedByTanks = campuses.reduce((a, g, k) => a + Math.min(capPop, capMldOf(g) * OVERLOAD * popPerMld, reach[k] ? popSum(Array.from(reach[k])) : Infinity), 0);
-    const first = Math.max(1, campuses.length + Math.ceil(Math.max(0, totalPop - servedByTanks) / capPop - EPS));
-    let best = null;
-    if (reach.some(Boolean) && first > campuses.length) best = attempt(campuses.length); // built tanks alone, then the rest
-    for (let k = first; k < first + 4; k++) {
-      const r = attempt(k);
-      if (!best || r.score < best.score - EPS) best = r;
-      if (best.score <= k + EPS) break;
+    const allAtOnce = () => {
+      // Fewest zones first; a few more starting points are tried when that leaves pockets nobody has room for
+      const mldTotal = nodes.reduce((a, n) => a + (mldOf.get(n.id) || 0), 0), popPerMld = mldTotal > 0 ? totalPop / mldTotal : Infinity;
+      const servedByTanks = campuses.reduce((a, g, k) => a + Math.min(capPop, capMldOf(g) * OVERLOAD * popPerMld, reach[k] ? popSum(Array.from(reach[k])) : Infinity), 0);
+      const first = Math.max(1, campuses.length + Math.ceil(Math.max(0, totalPop - servedByTanks) / capPop - EPS));
+      let best = null;
+      if (reach.some(Boolean) && first > campuses.length) best = attempt(campuses.length); // built tanks alone, then the rest
+      for (let k = first; k < first + 4; k++) {
+        const r = attempt(k);
+        if (!best || r.score < best.score - EPS) best = r;
+        if (best.score <= k + EPS) break;
+      }
+      return best;
+    };
+    if (oneSide) {
+      // The zones of the tanks first, then the rest from one side: whichever side of the town leaves the fewest zones and pockets
+      const tanks = campuses.map((roots) => ({ roots, w: 1 })), base = tanks.length ? share(tanks, 0) : null;
+      if (base && base.zones.length <= tanks.length) return Object.assign(base, { way: 'tanks' });
+      // A tank that is only planned may serve fewer people when that saves a zone; a built one is used as far as it goes
+      const planned = (base ? base.starts : []).map((st) => !reach[campuses.findIndex((g) => g[0] === st.roots[0])]);
+      const from = (planned.some(Boolean) ? [1, 0.85, 0.7] : [1]).map((part) => (base ? base.starts : []).map((st, k) => Object.assign({}, st, { share: planned[k] ? part : 1 })));
+      const neat = (r) => r.score + 0.02 * r.zones.reduce((a, z) => a + Math.max(0, z.hi - z.lo), 0) / dGl;
+      const side = from.flatMap((st) => SIDES.map((_, k) => build(st, true, k))).reduce((a, r) => (neat(r) < neat(a) - EPS ? r : a));
+      side.way = 'side';
+      if (side.score <= Math.ceil(totalPop / capPop - EPS) + EPS) return side;
+      // Where the ground or the tanks cut the town up, zones that all grow at the same time may need fewer tanks
+      const together = allAtOnce();
+      return together.score < side.score - 0.9 ? Object.assign(together, { way: 'together' }) : side;
     }
-    return best;
+    return allAtOnce();
   }
 
   /**
@@ -910,6 +1012,7 @@
     // Fixed-tank mode: ground spread that still fits minP..maxP
     const useTankMode = o.zoningMode === 'tank';
     const pressureSpanM = groundSpan(minRes, num(o.maxPressureM, 28), maxElevSpread);
+    const growWays = new Set(); // 'side' | 'together' | 'tanks': how the fixed-tank mode came to its zones
     const pocketOf = new Map(); // junction -> 'low' | 'high': ground outside what its zone's tank can serve within the pressure range
 
     if (o.customNodeZone && typeof o.customNodeZone === 'object') {
@@ -1397,8 +1500,9 @@
             const kl = roots.reduce((a, s) => a + (s.isExisting === true ? num(s.ohtCapKl, 0) : 0), 0);
             return kl > 0 ? kl / Math.max(0.33, storageShare) / 1000 : Infinity;
           },
-          forcedCount: userForcedK > 0 ? kP : 0, minP: minRes, maxP: Math.max(minRes + 4, num(o.maxPressureM, 28))
+          forcedCount: userForcedK > 0 ? kP : 0, minP: minRes, maxP: Math.max(minRes + 4, num(o.maxPressureM, 28)), oneSide: o.oneSide !== false
         });
+        if (grown.way) growWays.add(grown.way);
         const idOf = new Map(grown.zones.map((z) => [z, allocOzId()]));
         const rootFrags = new Set(grown.zones.map((z) => fragOf.get(z.root.id)));
         idOf.forEach((zId, z) => {
@@ -2629,7 +2733,8 @@
       boundaryPipes,
       boundaryValves,
       barrierBlocked,
-      nearGaps: qa.nearGaps || []
+      nearGaps: qa.nearGaps || [],
+      growWay: growWays.has('side') ? (growWays.has('together') ? 'mixed' : 'side') : growWays.has('together') ? 'together' : ''
     };
   }
 

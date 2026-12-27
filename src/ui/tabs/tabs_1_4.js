@@ -1166,6 +1166,10 @@
     const elevInfo = root.WL.Contours ? root.WL.Contours.analyzeElevationBands(st.network, cr.maxElevSpreadM || 5) : { ok: false };
     const isElevMode = cr.zoningMode === 'elevation';
     const isTankMode = cr.zoningMode === 'tank';
+    const grew = st.zoning && st.zoning.growWay;
+    const growNote = grew !== 'together' && grew !== 'mixed' ? '' : ` <b>${isHi
+      ? `${grew === 'mixed' ? 'इस नतीजे के कुछ हिस्से में' : 'इस नतीजे में'} नए ज़ोन एक साथ बढ़ाए गए, क्योंकि एक तरफ से चलने पर एक टंकी ज़्यादा लगती।`
+      : `${grew === 'mixed' ? 'In part of this result' : 'In this result'} the new zones grew at the same time, because going from one side would need another tank.`}</b>`;
     const tankSpanM = Number(root.WL.WaterZoning.groundSpan(Number(cr.minPressureM) || 17, Number(cr.maxPressureM) || 28, Number(cr.maxElevSpreadM) || 5).toFixed(1));
     const bandPillsHtml = (elevInfo.ok && elevInfo.bands.length)
       ? elevInfo.bands.map((b) => `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:10px;font-size:10px;border:1px solid ${b.color};color:${b.color};background:rgba(15,23,42,0.06)">● ${esc(isHi ? b.nameHi : b.nameEn)} ${b.minGl}–${b.maxGl}m (${b.pct}%)</span>`).join(' ')
@@ -1218,8 +1222,8 @@
             <button type="button" id="t4ModeElev" class="${isElevMode ? 'active' : ''}" style="flex:1">⛰️ ${isHi ? 'कंटूर / GL बैंड' : 'Contour / GL Bands'}</button>
           </div>
           ${isTankMode ? `<div id="t4TankInfo" style="font-size:10.5px;color:var(--text-dim);margin-top:3px">${isHi
-            ? `मौजूदा टंकी का ज़ोन पहले बनता है: जहाँ तक वह ${esc(cr.minPressureM)} m दबाव और अपनी क्षमता दे सके; बाकी इलाका नई टंकी का (CPHEEO 2024 Sec. 12.11)। नई टंकियों से ज़ोन एक साथ बढ़ते हैं और बैरियर पार नहीं करते। आबादी सीमा पक्की है। ΔGL ${esc(cr.maxElevSpreadM)} m लक्ष्य है; ${esc(cr.minPressureM)}–${esc(cr.maxPressureM)} m दबाव के लिए ${tankSpanM} m तक जा सकता है। छोटे टुकड़े पड़ोसी ज़ोन में मिलते हैं।`
-            : `An existing tank's zone comes first: as far as it gives ${esc(cr.minPressureM)} m and its capacity lasts; new tanks take the rest (CPHEEO 2024 Sec. 12.11). Zones of new tanks grow at once and never cross a barrier. The people limit is firm. ΔGL ${esc(cr.maxElevSpreadM)} m is a target and may reach ${tankSpanM} m to fit ${esc(cr.minPressureM)}–${esc(cr.maxPressureM)} m pressure. Small pockets join a neighbouring zone.`}</div>` : ''}
+            ? `मौजूदा टंकी का ज़ोन पहले बनता है: जहाँ तक वह ${esc(cr.minPressureM)} m दबाव और अपनी क्षमता दे सके; बाकी इलाका नई टंकी का (CPHEEO 2024 Sec. 12.11)। बचे इलाके में नए ज़ोन एक किनारे से शुरू होकर आगे बढ़ते हैं और बैरियर पार नहीं करते; आख़िरी दो ज़ोन आबादी बराबर बाँटते हैं। आबादी सीमा पक्की है। ΔGL ${esc(cr.maxElevSpreadM)} m लक्ष्य है; ${esc(cr.minPressureM)}–${esc(cr.maxPressureM)} m दबाव के लिए ${tankSpanM} m तक जा सकता है। छोटे टुकड़े पड़ोसी ज़ोन में मिलते हैं।${growNote}`
+            : `An existing tank's zone comes first: as far as it gives ${esc(cr.minPressureM)} m and its capacity lasts; new tanks take the rest (CPHEEO 2024 Sec. 12.11). There, new zones start at one edge, go on from zone to zone and never cross a barrier; the last two share their people evenly. The people limit is firm. ΔGL ${esc(cr.maxElevSpreadM)} m is a target and may reach ${tankSpanM} m to fit ${esc(cr.minPressureM)}–${esc(cr.maxPressureM)} m pressure. Small pockets join a neighbouring zone.${growNote}`}</div>` : ''}
         </div>
         <div class="grid-3">
           <label class="field"><span>${isHi ? 'ज़ोन आबादी सीमा' : 'Max Pop / OZ'}</span><input id="t4MaxOzPop" type="number" min="1000" max="500000" step="1000" value="${maxOzPopVal}" title="${isHi ? 'प्रति ज़ोन अधिकतम आबादी सीमा (डिफ़ॉल्ट 50,000)' : 'Maximum population limit per OZ (default 50,000)'}"/></label>
