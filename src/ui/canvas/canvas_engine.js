@@ -1920,6 +1920,15 @@
     render();
   }
 
+  /** A pump or PRV from one node to the next: into the pipe that joins them, or a link of its own where there is none. */
+  function putDevice(net, device, fromId, toId) {
+    const pipe = net.links.find((l) => l.type === 'pipe' && ((l.from === fromId && l.to === toId) || (l.from === toId && l.to === fromId)));
+    if (pipe && device.type === 'valve' && pipe.diameter) device.diameter = pipe.diameter;
+    if (pipe && root.WL.Layout.insertInPipe(net, pipe.id, device, toId)) return pipe.label;
+    net.links.push(device);
+    return null;
+  }
+
   function createJunctionAt(net, wx, wy, isSewer) {
     const idx = (net.nodes || []).length + 1;
     const gl = estimateLocalGL(net, wx, wy, 100);
@@ -2066,16 +2075,16 @@
         const len = Math.max(1, Math.round(Sp().dist2D(a.x, a.y, targetN.x, targetN.y)));
         const idx = net.links.length + 1;
         let createdLabel = '';
-        let createdLinkObj = null;
+        let createdLinkObj = null, inPipe = null;
         if (st.tool === 'pump') {
           createdLabel = `PMP-${idx}`;
           createdLinkObj = { id: `PMP_${Date.now()}`, type: 'pump', label: createdLabel, from: prevFromId, to: targetN.id, designFlow: 45, designHead: 30, efficiency: 75, status: 'open' };
-          net.links.push(createdLinkObj);
+          inPipe = putDevice(net, createdLinkObj, prevFromId, targetN.id);
           st.pendingFrom = null; // Single-span pump
         } else if (st.tool === 'valve') {
           createdLabel = `PRV-${idx}`;
           createdLinkObj = { id: `V_${Date.now()}`, type: 'valve', label: createdLabel, from: prevFromId, to: targetN.id, valveType: 'PRV', setting: 22, diameter: 150, status: 'open' };
-          net.links.push(createdLinkObj);
+          inPipe = putDevice(net, createdLinkObj, prevFromId, targetN.id);
           st.pendingFrom = null; // Single-span valve
         } else {
           createdLabel = `${isSewer ? 'CO-' : 'P-'}${idx}`;
@@ -2092,7 +2101,10 @@
           createdLink: Object.assign({}, createdLinkObj)
         });
         if (!st.pendingFrom) commitActiveChain(true);
-        root.WL.UI.toast(`Added ${createdLabel} (${a.label || 'start'} → ${targetN.label}, ${len} m)${st.pendingFrom ? ' • continuing chain… (Ctrl+Z: undo point)' : ''}`);
+        if (inPipe) root.WL.UI.toast(st.lang === 'hi'
+          ? `${createdLabel} पाइप ${inPipe} के अंदर लगा; पानी ${a.label} से ${targetN.label} की ओर। पाइप की लंबाई वही रही।`
+          : `${createdLabel} put into pipe ${inPipe}, flow ${a.label} → ${targetN.label}; the pipe keeps its length.`, 6000);
+        else root.WL.UI.toast(`Added ${createdLabel} (${a.label || 'start'} → ${targetN.label}, ${len} m)${st.pendingFrom ? ' • continuing chain… (Ctrl+Z: undo point)' : ''}`);
         root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
       }
     } else if (st.tool === 'merge') {

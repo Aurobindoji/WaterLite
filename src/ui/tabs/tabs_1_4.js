@@ -1016,7 +1016,7 @@
       <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${safeZCol};margin-right:4px"></span><b>${esc(z.zoneId)}</b></td>
       <td>${z.pop.toLocaleString()}</td>
       <td>${z.demandMld}</td>
-      <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ' <span class="badge ok">Ex</span>' : ''} @${z.stagingM}m</td>
+      <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ` <span class="badge ok">${isHi ? 'मौजूदा' : 'Ex'}</span>${z.requiredOhtKl > z.ohtKl ? `<br/><span class="badge warn">${isHi ? 'ज़रूरत' : 'needs'} ${z.requiredOhtKl} KL</span>` : ''}` : ''} @${z.stagingM}m</td>
       <td>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</td>
       <td>${z.workingTw}+${z.standbyTw}</td>
       <td>${z.dmas.length} DMA</td>
@@ -1081,6 +1081,9 @@
         </div>
       </div>
       ${plan ? `<div class="card">
+        <div id="t4Stale" class="callout warn" style="margin-bottom:6px;font-size:11px${root.WL.State.zoningIsStale() ? '' : ';display:none'}">⚠ ${isHi
+          ? 'ऊपर की सेटिंग बदली है; नीचे के ज़ोन पुरानी सेटिंग के हैं। "ज़ोनिंग चलाएँ" दोबारा दबाएँ।'
+          : 'A setting above has changed; the zones below were made with the earlier one. Run zoning again.'}</div>
         ${popChangedWarn ? `<div class="callout warn" style="margin-bottom:6px;font-size:11px">⚠ ${isHi
           ? `टैब ③ की आबादी बदल गई है (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — अपडेट हेतु "ज़ोनिंग चलाएँ" दबाएँ।`
           : `Population in Tab ③ changed (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — click "Run Zoning" to refresh.`}</div>` : ''}
@@ -1164,7 +1167,11 @@
     });
     const bindCr = (sel, key, lim, after) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, cr[key], lim); if (v !== null) { cr[key] = v; if (after) after(); } }); };
     bindCr('#t4Pph', 'personsPerConn', { min: 1, max: 50 });
-    host.querySelector('#t4Fill').addEventListener('change', (e) => { cr.ohtFillHours = e.target.value; });
+    host.querySelector('#t4Fill').addEventListener('change', (e) => {
+      if (root.WL.WaterZoning.fillingWindowsOk(e.target.value)) { cr.ohtFillHours = e.target.value; return; }
+      e.target.value = cr.ohtFillHours;
+      root.WL.UI.toast(isHi ? '⚠ घंटे ऐसे लिखें: 5-12, 13-22 या रात के लिए 22-5। पुराना मान रखा गया है।' : '⚠ Write the hours as 5-12, 13-22, or 22-5 for the night. The earlier value is kept.', 6000);
+    });
     bindCr('#t4Targ', 'targetZones', { min: 0, max: 80, empty: 0 }); // 0 = automatic
     bindCr('#t4MaxGl', 'maxElevSpreadM', { min: 1, max: 500 }, () => renderTabZoning(host, ctxApi));
     bindCr('#t4GapM', 'gapWarnM', { min: 0 });
@@ -1209,7 +1216,28 @@
       root.WL.UI.toast(isHi ? 'सभी मैनुअल ज़ोन लूप हटाए गए' : 'All manual Zone Loops cleared');
     });
 
-    host.querySelector('#t4RunWaterZone').addEventListener('click', () => {
+    // A changed setting shows at once that the zones below were made with the earlier one
+    host.querySelectorAll('input, select').forEach((el) => el.addEventListener('change', () => {
+      const note = host.querySelector('#t4Stale');
+      if (note) note.style.display = root.WL.State.zoningIsStale() ? '' : 'none';
+    }));
+
+    host.querySelector('#t4RunWaterZone').addEventListener('click', async () => {
+      const pf0 = ensurePopForecast();
+      let loads = 'apply';
+      if (pf0 && !pf0.noPopulationData) {
+        loads = await root.WL.UI.askLoads(isHi, pop.stageUse === 'base' ? pf0.baseMld : pop.stageUse === 'inter' ? pf0.interMld : pf0.ultMld);
+        if (!loads) return;
+        // A tank with a capacity but not said to be standing or planned: its capacity counts only when it stands
+        for (const t of (st.network.nodes || []).filter((n) => (n.type === 'tank' || n.type === 'reservoir') && Number(n.ohtCapKl) > 0 && n.isExisting === undefined && !n.isSuggested)) {
+          const built = await root.WL.UI.ask(isHi ? '🏗️ यह टंकी मौजूदा है?' : '🏗️ Is this tank standing?',
+            isHi ? `<b>${esc(t.label)}</b> की क्षमता ${esc(t.ohtCapKl)} KL भरी है। मौजूदा हो तो ज़ोन इसी क्षमता से बनेगा और यह लागत में नई टंकी नहीं गिनी जाएगी।`
+              : `<b>${esc(t.label)}</b> has ${esc(t.ohtCapKl)} KL entered. If it stands, its zone is made for that capacity and it is not costed as a new tank.`,
+            [{ label: isHi ? 'हाँ, मौजूदा है' : 'Yes, it stands', value: 'yes', cls: 'btn-primary' }, { label: isHi ? 'नहीं, प्रस्तावित है' : 'No, planned', value: 'no' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
+          if (!built) return;
+          t.isExisting = built === 'yes';
+        }
+      }
       root.WL.UI.withBusy(isHi ? 'OZ / DMA ज़ोनिंग गणना चल रही है…' : 'Running OZ / DMA Zoning…', async () => {
         const pf = ensurePopForecast();
         if (pf && pf.noPopulationData) {
@@ -1219,17 +1247,20 @@
         const totalPop = pf
           ? (pop.stageUse === 'base' ? pf.designPopBase : pop.stageUse === 'inter' ? pf.designPopInter : pf.designPopUlt)
           : undefined;
-        const totalDemandMld = pf
+        const own = loads === 'keep' ? root.WL.State.ownLoads() : null;
+        const totalDemandMld = own ? own.lps * 0.0864 : pf
           ? (pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld)
           : undefined;
         // Silently ensure nodal demand weights match Tab 3 population & Load Alloc method before Zoning
-        if (P && pf && totalDemandMld > 0 && st.network && (st.network.nodes || []).length > 0) {
+        root.WL.State.snapshotNetwork({ kind: 'zoning', labelHi: 'ज़ोनिंग', labelEn: 'Zoning' });
+        if (!own && P && pf && totalDemandMld > 0 && st.network && (st.network.nodes || []).length > 0) {
           const loadKey = `${pop.allocMethod}:${pop.stageUse}:${totalDemandMld.toFixed(4)}:${(st.network.nodes || []).length}`;
           if (pop._lastAppliedKey !== loadKey) {
             const alloc = P.allocateNodalDemands(st.network, { method: pop.allocMethod, totalDemandMld });
             P.applyNodalDemands(st.network, alloc);
             pop._lastAppliedKey = loadKey;
             pop.loadStage = pop.stageUse;
+            root.WL.State.markLoads();
           }
         }
         const zoned = st.network;
@@ -1246,7 +1277,7 @@
         const hadAutoValves = (st.network.links || []).some((l) => l._autoOzValve);
         st.zoneMergeFrom = null;
         if (st.tool === 'mergeZone') st.tool = 'select';
-        st.zoning = res;
+        root.WL.State.setZoning(res);
         root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
         if (hadSuggested || hadAutoValves) {
           st.design = null;

@@ -27,13 +27,19 @@
     String(str || '5-12, 13-22').split(',').forEach((seg) => {
       const m = seg.trim().match(/(\d+)\s*-\s*(\d+)/);
       if (m) {
-        const a = Math.max(0, Math.min(23, parseInt(m[1], 10)));
-        const b = Math.max(0, Math.min(24, parseInt(m[2], 10)));
-        for (let h = a; h < b; h++) hrs[h] = true;
+        const a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+        if (a > 24 || b > 24 || a === b) return;
+        for (let h = a % 24, n = (b - a + 24) % 24 || 24; n > 0; n--, h = (h + 1) % 24) hrs[h] = true; // "22-5" runs over midnight
       }
     });
     if (!hrs.some(Boolean)) for (let h = 5; h < 21; h++) hrs[h] = true;
     return hrs;
+  }
+
+  /** Can the filling hours be read, every part of them? */
+  function fillingWindowsOk(str) {
+    const parts = String(str || '').split(',').map((s) => s.trim()).filter(Boolean);
+    return parts.length > 0 && parts.every((s) => { const m = s.match(/^(\d{1,2})\s*-\s*(\d{1,2})$/); return m && +m[1] <= 24 && +m[2] <= 24 && m[1] !== m[2]; });
   }
 
   // Mass-balance required storage fraction from draw-off pattern & filling windows
@@ -3279,6 +3285,7 @@
   return {
     ZONE_PALETTE,
     parseFillingWindows,
+    fillingWindowsOk,
     computeMassBalanceShare,
     computeStandbyTubewells,
     groundSpan,

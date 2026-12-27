@@ -298,7 +298,26 @@
    * MAIN 7-SECTION IS-CODE / UPJN INTZE TANK DESIGN ENGINE
    * =========================================================================
    */
+  const MIN_SBC_KPA = 20, STAGING_RANGE_M = [8, 32];
+
+  /** Every code check of a design that is not met: [] = the tank can be used. */
+  function failedChecks(des) {
+    const c = (des && des.checks) || {};
+    return ['inputsAsAsked', 'wallCrackSafe', 'swdWithinCpheeo', 'hydroSafe', 'sloshingSafe', 'colSafe', 'scwbSafe', 'bearingSafe', 'raftShearSafe']
+      .filter((k) => c[k] === false);
+  }
+
+  /** Design a tank; a wall that cracks is made thicker, 20 mm at a time, until it passes. */
   function designIntzeTank(params) {
+    let des = designOnce(params);
+    for (let extra = 20; extra <= 300 && des.checks.wallCrackSafe === false; extra += 20) {
+      const next = designOnce(Object.assign({}, params, { wallExtraMm: extra }));
+      if (next.checks.wallCrackSafe) { next.geometry.wallThickenedMm = extra; des = next; }
+    }
+    return des;
+  }
+
+  function designOnce(params) {
     const p = params || {};
     const tankName = p.tankName || 'Prop-OHT-1';
     const capKl = Math.max(50, num(p.capacityKl, 500));
@@ -306,11 +325,20 @@
     const seismicZone = SEISMIC_Z[p.seismicZone] ? p.seismicZone : 'III';
     const Z = SEISMIC_Z[seismicZone];
     const soilType = SOIL_FACTORS[p.soilType] ? p.soilType : 'II';
-    const sbcKpa = Math.max(50, num(p.sbcKpa, 100)); // e.g. 80 kN/m2 = 8.0 t/m2
+    // The soil's own value, never a better one: a weak soil taken as 50 kN/m2 gave a raft called safe that was not
+    const sbcKpa = num(p.sbcKpa, 100); // e.g. 80 kN/m2 = 8.0 t/m2
+    if (!(sbcKpa >= MIN_SBC_KPA)) throw new Error(`SBC ${sbcKpa} kN/m² < ${MIN_SBC_KPA} kN/m²: राफ्ट नींव संभव नहीं, पाइल नींव चाहिए (raft not possible, piles needed)`);
     const sbcTm2 = r2(sbcKpa / 10); // standard UPJN MKS equivalent (10 kN/m2 = 1 t/m2)
     const windSpeedMs = Math.max(33, num(p.windSpeedMs, 47));
     const foundingDepthM = Math.max(1.5, num(p.foundingDepthM, 2.5)); // below existing GL
     const madeUpGlM = num(p.madeUpGlM, 0.30);
+    // What was asked but lies outside the range this design covers
+    const limited = [
+      ['क्षमता / Capacity', num(p.capacityKl, 500), capKl, 'KL'],
+      ['स्टेजिंग / Staging', num(p.stagingM, 16), stagingM, 'm'],
+      ['हवा / Wind Vb', num(p.windSpeedMs, 47), windSpeedMs, 'm/s'],
+      ['नींव गहराई / Founding depth', num(p.foundingDepthM, 2.5), foundingDepthM, 'm']
+    ].filter((x) => Math.abs(x[1] - x[2]) > 1e-9);
     const foundingFromMadeUpM = r2(foundingDepthM + madeUpGlM);
     const tankGrade = p.tankGrade || 'M30';
     const foundGrade = p.foundGrade || 'M25';
@@ -372,7 +400,7 @@
       const R_in_top = D_in / 2;
       const HtMax_kNm = 10.0 * Hcyl * R_in_top;
       const tReqMm = HtMax_kNm * (1 / sigmaCt - mMinus1 / sigmaSt);
-      tWallBot = Math.max(200, ceilTo(tReqMm + 16, 20));
+      tWallBot = Math.max(200, ceilTo(tReqMm + 16, 20)) + num(p.wallExtraMm, 0);
       const D_cl_top = D_in + tWallTop / 1000;
       const D_cl_bot = D_cl_top - (tWallBot - tWallTop) / 1000;
       const D_in_bot = D_cl_bot - tWallBot / 1000;
@@ -905,7 +933,7 @@
     let raftThickMm = Math.max(500, foundRingD, ceilTo(dRaftReqMm + 120, 50));
     let dRaftEffMm = raftThickMm - 60;
     let astRaftRad = 0, raftRadPick = null, VuRaft_kN_m = 0, tauV_raft = 0, tauC_raft = 0;
-    for (let sIter = 0; sIter < 10; sIter++) {
+    for (let sIter = 0; sIter < 40; sIter++) {
       dRaftEffMm = raftThickMm - 60;
       astRaftRad = r2((1.5 * M_raftMax_kNm * 1e6) / (0.87 * fy * 0.90 * dRaftEffMm) / 100);
       raftRadPick = pickBarsForLength(astRaftRad, Math.PI * D0, capKl >= 1000 ? 16 : 12, 25);
@@ -1032,7 +1060,7 @@
     if (autoRaiseFreeboard && !sloshingSafe && !p._fbRaisedPass && sloshingWaveM > freeboard) {
       const raisedFb = r2(Math.ceil(sloshingWaveM / 0.05) * 0.05);
       if (raisedFb > freeboard && raisedFb <= 2.5) {
-        const raisedDes = designIntzeTank(Object.assign({}, p, { freeboardM: raisedFb, _fbRaisedPass: true }));
+        const raisedDes = designOnce(Object.assign({}, p, { freeboardM: raisedFb, _fbRaisedPass: true }));
         if (raisedDes && raisedDes.geometry) raisedDes.geometry.freeboardAutoRaisedFrom = freeboard;
         return raisedDes;
       }
@@ -1040,7 +1068,10 @@
 
     // Comprehensive Engineering Warnings (catching EVERY real-world deficiency!)
     const warnings = [];
-    if (!wallCrackSafe) warnings.push(`IS 3370 वॉल टेंशन/क्रैक (${wallTensileMpa} MPa, w_cr=${maxWallCrackMm} mm) सीमा से अधिक — वॉल मोटाई बढ़ाएँ।`);
+    limited.forEach(([what, asked, used, unit]) => warnings.push(`${what}: ${asked} ${unit} माँगा, डिज़ाइन ${used} ${unit} पर हुआ — यह डिज़ाइन आपकी माँग का नहीं है (designed for ${used}, not ${asked}).`));
+    if (sbcKpa < 50) warnings.push(`SBC ${sbcKpa} kN/m² बहुत कम है — राफ्ट के साथ पाइल नींव या मिट्टी सुधार की जाँच कराएँ (very weak soil: have piles or ground improvement checked).`);
+    const worstBand = wallBands.find((b) => !b.crackSafe) || maxWallBand;
+    if (!wallCrackSafe) warnings.push(`IS 3370 वॉल टेंशन/क्रैक (${worstBand.sigmaC_Mpa} MPa, w_cr=${worstBand.wcrMm} mm) सीमा ${sigmaCt} MPa / 0.20 mm से अधिक, पानी की गहराई ${r1(worstBand.zToMm / 1000)} m पर — क्षमता घटाएँ या दो टंकियाँ लें।`);
     if (!swdWithinCpheeo) warnings.push(`CPHEEO 2024 Table 2.7 S.No. 12: SWD (${swd} m) > अधिकतम अनुशंसित सीमा ${cpheeoMaxSwdM} m (${capKl} KL टैंक हेतु)।`);
     if (!sloshingSafe) warnings.push(`IS 1893 Pt 2 स्लॉशिंग वेव ऊँचाई d_max = ${sloshingWaveM} m > Freeboard ${freeboard} m — Freeboard बढ़ाकर ≥${r2(sloshingWaveM + 0.1)} m करें या टॉप डोम अपलिफ्ट चेक करें।`);
     if (!hydroSafe) warnings.push(`हाइड्रोडायनामिक दाब (${hydroPct}%) > 33.3% हाइड्रोस्टैटिक — वॉल सरिया बढ़ाएँ।`);
@@ -1134,6 +1165,7 @@
       },
       checks: {
         wallCrackSafe, wallTensileMpa, maxWallCrackMm,
+        inputsAsAsked: limited.length === 0,
         swdWithinCpheeo, cpheeoMaxSwdM,
         sloshingSafe, hydroSafe, hydroPct,
         colSafe, scwbSafe, scwbRatio,
@@ -1554,7 +1586,7 @@
 
   return {
     parseSbcOverrides,
-    designIntzeTank,
+    designIntzeTank, failedChecks, MIN_SBC_KPA, STAGING_RANGE_M,
     buildSheetSVG,
     exportIntze4SheetDXF,
     buildCalcReportHtml,

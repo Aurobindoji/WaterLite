@@ -69,8 +69,8 @@
     const stale = root.WL.State.designIsStale();
     const verdict = (pass, yes, no, noCls) => (stale ? '<span class="badge">?</span>' : `<span class="badge ${pass ? 'ok' : noCls}">${pass ? yes : no}</span>`);
     const staleHtml = stale ? `<div id="t5Stale" class="callout warn">⚠ ${isHi
-      ? 'यह नतीजा पुराना है: डिज़ाइन के बाद नेटवर्क बदला है। नीचे के अंक बदलाव से पहले के हैं; डिज़ाइन दोबारा चलाएँ।'
-      : 'These results are out of date: the network was changed after the design. The figures below are from before the change; run the design again.'}</div>` : '';
+      ? 'यह नतीजा पुराना है: डिज़ाइन के बाद नेटवर्क या ऊपर की सीमा बदली है। नीचे के अंक बदलाव से पहले के हैं; डिज़ाइन दोबारा चलाएँ।'
+      : 'These results are out of date: the network or a limit was changed after the design. The figures below are from before the change; run the design again.'}</div>` : '';
     const scaleHtml = st.network && st.network.settings && st.network.settings.scaleUnknown ? `<div class="callout warn">📏 ${isHi
       ? 'इस नक्शे का स्केल पता नहीं है, इसलिए लंबाई, दबाव और व्यास सही नहीं हैं। पहले Tab ② में स्केल दें, फिर डिज़ाइन चलाएँ।'
       : 'The scale of this drawing is not known, so lengths, pressures and sizes are not true. Set the scale in Tab ② first, then run the design.'}</div>` : '';
@@ -131,6 +131,7 @@
         if (isSewer) st.network.settings = Object.assign(st.network.settings || {}, { sewerPeak: root.WL.SewerSolver.sewerPeakBasis(st.sewerCriteria, cur.pf) });
         pop._lastAppliedKey = cur.loadKey;
         pop.loadStage = pop.stageUse;
+        root.WL.State.markLoads();
         st.stepDone.population = true;
         ctxApi.renderCanvasAndDrawer();
         ctxApi.renderStepTabs();
@@ -209,15 +210,19 @@
           </div>` : ''}`;
 
       wireLoadAlloc();
-      host.querySelector('#t5RunSewerDes').addEventListener('click', () => {
+      host.querySelector('#t5RunSewerDes').addEventListener('click', async () => {
+        const cur0 = getForecastAndAlloc();
+        const loads = cur0.alloc ? await root.WL.UI.askLoads(isHi, cur0.stageMld) : 'keep';
+        if (!loads) return;
         root.WL.UI.withBusy(isHi ? 'ग्रैविटी सीवर ऑटो-डिज़ाइन चल रहा है…' : 'Running Gravity Sewer Auto-Design…', async () => {
           const cur = getForecastAndAlloc();
           if (noDemandAtAll(cur)) { toastNoPop(); return; }
           root.WL.State.snapshotNetwork();
-          if (cur.alloc && pop._lastAppliedKey !== cur.loadKey) {
+          if (loads === 'apply' && cur.alloc && pop._lastAppliedKey !== cur.loadKey) {
             P.applyNodalDemands(st.network, cur.alloc);
             pop._lastAppliedKey = cur.loadKey;
             pop.loadStage = pop.stageUse;
+            root.WL.State.markLoads();
             st.stepDone.population = true;
           }
           const res = await ctxApi.runEngine('design_sewer', st.sewerCriteria, cur.pf || st.population.lastForecast, { zoneOption, loadStage: P.loadedStage(pop) });
@@ -358,12 +363,26 @@
     host.querySelector('#t5PrvChk').addEventListener('change', (e) => { cr.enablePrvSuggest = e.target.checked; });
 
     wireLoadAlloc();
-    host.querySelector('#t5RunWaterDes').addEventListener('click', () => {
+    host.querySelector('#t5RunWaterDes').addEventListener('click', async () => {
+      const cur0 = getForecastAndAlloc();
+      const loads = cur0.alloc ? await root.WL.UI.askLoads(isHi, cur0.stageMld) : 'keep';
+      if (!loads) return;
+      // Tanks the zoning proposed but that are not on the map: without them the tanks that are there feed everyone
+      const nodes = (st.network && st.network.nodes) || [], proposed = (st.zoning && st.zoning.suggestedOhts) || [];
+      let placeTanks = false;
+      if (proposed.length && nodes.some((n) => n.type === 'tank' || n.type === 'reservoir') && !nodes.some((n) => n.isSuggested)) {
+        const got = await root.WL.UI.ask(isHi ? '🏗️ प्रस्तावित टंकियाँ लगी नहीं हैं' : '🏗️ The proposed tanks are not placed',
+          isHi ? `ज़ोनिंग ने <b>${proposed.length}</b> नई टंकियाँ सुझाई हैं, पर वे नक्शे पर नहीं हैं। ऐसे चलाने पर पूरा पानी सिर्फ़ मौजूद टंकियों से जाएगा।`
+            : `The zoning proposes <b>${proposed.length}</b> new tank(s) that are not on the map. Run like this, all the water comes from the tanks that are.`,
+          [{ label: isHi ? 'टंकियाँ लगाकर चलाएँ' : 'Place them and run', value: 'place', cls: 'btn-primary' }, { label: isHi ? 'बिना लगाए चलाएँ' : 'Run without them', value: 'no' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
+        if (!got) return;
+        placeTanks = got === 'place';
+      }
       root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', async () => {
         root.WL.State.snapshotNetwork();
         let autoPlacedOhts = 0;
         const hasSrcBeforeDes = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
-        if (!hasSrcBeforeDes) {
+        if (!hasSrcBeforeDes || placeTanks) {
           if (st.zoning && Array.isArray(st.zoning.suggestedOhts) && st.zoning.suggestedOhts.length && root.WL.WaterZoning) {
             root.WL.WaterZoning.applyZoningToNetwork(st.network, st.zoning, true);
             autoPlacedOhts = st.zoning.suggestedOhts.length;
@@ -380,10 +399,11 @@
         const pf = cur.pf;
         if (noDemandAtAll(cur)) { toastNoPop(); return; }
         let autoLoaded = false;
-        if (cur.alloc && pop._lastAppliedKey !== cur.loadKey && st.network && (st.network.nodes || []).length > 0) {
+        if (loads === 'apply' && cur.alloc && pop._lastAppliedKey !== cur.loadKey && st.network && (st.network.nodes || []).length > 0) {
           P.applyNodalDemands(st.network, cur.alloc);
           pop._lastAppliedKey = cur.loadKey;
           pop.loadStage = pop.stageUse;
+          root.WL.State.markLoads();
           st.stepDone.population = true;
           autoLoaded = true;
         }
@@ -440,8 +460,11 @@
       const lk = st.network.links.find((l) => l.id === sug.linkId);
       if (lk) {
         root.WL.State.snapshotNetwork();
-        lk.type = 'valve'; lk.valveType = 'PRV'; lk.setting = sug.recommendedSettingM;
-        root.WL.UI.toast(`Converted ${lk.label} to PRV (${sug.recommendedSettingM}m) — re-running!`);
+        const no = st.network.links.filter((l) => l.type === 'valve').length + 1;
+        root.WL.Layout.insertInPipe(st.network, lk.id, { id: `V_${Date.now()}`, type: 'valve', label: `PRV-${no}`, valveType: 'PRV', setting: sug.recommendedSettingM, diameter: lk.diameter }, sug.downId);
+        st.networkVersion = (st.networkVersion || 0) + 1;
+        root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
+        root.WL.UI.toast(isHi ? `${lk.label} में PRV-${no} लगा (${sug.recommendedSettingM} m)। पाइप की लंबाई वही रही।` : `PRV-${no} put into ${lk.label} (${sug.recommendedSettingM} m); the pipe keeps its length.`, 6000);
         ctxApi.quickSolve();
         ctxApi.refreshResultState();
       }
@@ -456,6 +479,8 @@
     const sim = st.sim;
     const isHi = st.lang === 'hi';
     const last = sim.lastRun;
+    const judge = (run) => root.WL.WaterSim.verdict(run, { minP: st.waterCriteria.minPressureM, maxP: st.waterCriteria.maxPressureM });
+    const judged = last ? judge(last) : null;
     const sumPat = sim.pattern.reduce((a, b) => a + b, 0);
 
     const patInputs = sim.pattern.map((v, i) => `<label style="font-size:9.5px;display:flex;flex-direction:column">${String(i).padStart(2, '0')}h<input data-pat="${i}" type="number" step="0.05" value="${v}" style="padding:2px;font-size:10px"/></label>`).join('');
@@ -497,6 +522,7 @@
         </div>
         <button id="t6RunSim" class="btn-primary">▶ ${isHi ? 'सिमुलेशन चलाएँ' : 'Run Simulation'}</button>
       </div>
+      ${last && !root.WL.State.simulationIsStale() ? `<div id="t6Verdict" class="callout ${judged.pass ? 'ok' : 'err'}"><b>${judged.pass ? (isHi ? '✔ पास — दबाव और टंकियाँ सीमा में हैं।' : '✔ Passes: pressures and tanks are within the limits.') : (isHi ? '✖ फ़ेल' : '✖ Fails')}</b>${judged.reasons.map((r) => `<br/>• ${esc(isHi ? r.hi : r.en)}`).join('')}</div>` : ''}
       ${last ? `
         <div id="t6Stale" class="callout warn hidden">⚠ ${isHi
           ? 'यह नतीजा पुराना है: सिमुलेशन के बाद नेटवर्क या ऊपर की सेटिंग बदली है। नीचे के अंक बदलाव से पहले के हैं; सिमुलेशन दोबारा चलाएँ।'
@@ -508,7 +534,7 @@
             <span id="t6HrLbl" class="badge info">${String(sim.currentHour).padStart(2, '0')}:00</span>
           </div>
           <div id="t6Dry" class="callout warn hidden"></div>
-          ${root.WL.WaterSim.buildSimChartSVG(last)}
+          ${root.WL.WaterSim.buildSimChartSVG(last, st.waterCriteria.minPressureM)}
           ${shortHtml ? `<div class="callout warn">🚱 ${isHi ? 'खाली होने वाली टंकियाँ: क्षमता जाँचें/बढ़ाएँ, या भरने के घंटे बढ़ाएँ।' : 'Tanks that run empty: check or raise their capacity, or fill them for longer.'}<br/>${shortHtml}</div>` : ''}
           ${tankRows ? `<div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Level Range</th><th>Short</th><th>Over</th></tr></thead><tbody>${tankRows}</tbody></table></div>` : ''}
         </div>` : ''}
@@ -527,6 +553,7 @@
       if (!last) return;
       const stale = root.WL.State.simulationIsStale(), play = host.querySelector('#t6PlayBtn');
       host.querySelector('#t6Stale').classList.toggle('hidden', !stale);
+      const vd = host.querySelector('#t6Verdict'); if (vd) vd.classList.toggle('hidden', stale);
       [play, host.querySelector('#t6Slider')].forEach((el) => { if (el) el.disabled = stale; });
       if (stale && sim.playing) { stopSimPlayback(); if (play) play.textContent = '▶ Play'; }
       ctxApi.renderStepTabs();
@@ -546,8 +573,36 @@
     host.querySelector('#t6PickFire').addEventListener('click', () => { st.tool = 'pickFireNode'; root.WL.UI.toast('Click any junction on the map to add 15 L/s Fire demand'); });
     const cl = host.querySelector('#t6ClearLoads'); if (cl) cl.addEventListener('click', () => { sim.extraLoads = []; sim.fireNodes = []; renderTabSimulation(host, ctxApi); });
 
-    host.querySelector('#t6RunSim').addEventListener('click', () => {
+    host.querySelector('#t6RunSim').addEventListener('click', async () => {
       stopSimPlayback();
+      if (Math.abs(sim.pattern.reduce((a, b) => a + b, 0) - 24) >= 0.2) {
+        const sum = sim.pattern.reduce((a, b) => a + b, 0);
+        const got = await root.WL.UI.ask(isHi ? '⏱️ 24 घंटे के पैटर्न का जोड़ 24 नहीं है' : '⏱️ The 24-hour pattern does not add up to 24',
+          isHi ? `जोड़ <b>${sum.toFixed(2)}</b> है, इसलिए दिन की मांग असल की <b>${(sum / 24).toFixed(2)} गुना</b> हो जाएगी।` : `It adds up to <b>${sum.toFixed(2)}</b>, which makes the day's demand <b>${(sum / 24).toFixed(2)} times</b> the real one.`,
+          [{ label: isHi ? 'जोड़ 24 करके चलाएँ' : 'Scale to 24 and run', value: 'fix', cls: 'btn-primary' }, { label: isHi ? 'ऐसे ही चलाएँ' : 'Run as it is', value: 'run' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
+        if (!got) return;
+        if (got === 'fix' && sum > 0) sim.pattern = sim.pattern.map((v) => Number((v * 24 / sum).toFixed(3)));
+      }
+      // An overhead tank entered as a reservoir would give water without end: its level is worked out only as a tank
+      const endless = sim.mode === 'eps' ? (st.network.nodes || []).filter((n) => n.type === 'reservoir' && Number(n.ohtCapKl) > 0 && !n.endless) : [];
+      if (endless.length) {
+        const names = endless.slice(0, 5).map((n) => `${esc(n.label)} (${esc(n.ohtCapKl)} KL)`).join(', ');
+        const got = await root.WL.UI.ask(isHi ? '🚱 इन टंकियों में पानी कभी ख़त्म नहीं होगा' : '🚱 These tanks would never run empty',
+          isHi ? `<b>${names}</b> "reservoir" के रूप में दर्ज है, इसलिए इसका जलस्तर नहीं निकलेगा। टंकी मानें तो इसकी क्षमता से हर घंटे का जलस्तर निकलेगा; पानी का दबाव स्तर वही रहेगा।`
+            : `<b>${names}</b> is entered as a reservoir, so no water level is worked out. As a tank its level follows from its capacity, hour by hour; the head stays the same.`,
+          [{ label: isHi ? 'टंकी मानकर चलाएँ' : 'Run as a tank', value: 'tank', cls: 'btn-primary' }, { label: isHi ? 'लगातार स्रोत ही है' : 'It is an endless source', value: 'source' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
+        if (!got) return;
+        root.WL.State.snapshotNetwork();
+        endless.forEach((n) => {
+          if (got === 'source') { n.endless = true; return; }
+          const head = Number(n.head ?? n.elevation ?? 0);
+          Object.assign(n, { type: 'tank', groundGl: n.groundGl ?? n.elevation });
+          root.WL.WaterZoning.setTankCapacity(n, Number(n.ohtCapKl));
+          n.elevation = Number((head - n.initialLevel).toFixed(2)); // the same head as before
+        });
+        root.WL.State.bumpNetworkVersion();
+        if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
+      }
       root.WL.UI.withBusy(isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / EPS) चल रहा है…' : 'Running Hydraulic Simulation (SSA / EPS)…', async () => {
         let autoPlacedOhts = 0;
         const hasSrcBeforeSim = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
@@ -584,10 +639,12 @@
         ctxApi.setViewMode('design');
         ctxApi.renderCanvasAndDrawer();
         renderTabSimulation(host, ctxApi);
-        root.WL.UI.toast(`Simulation finished (${res.mode.toUpperCase()} — ${res.steps.length} step(s))` + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
+        const v = judge(res), chip = document.getElementById('hudStatusPill');
+        if (chip) { chip.className = `badge ${v.pass ? 'ok' : 'err'}`; chip.textContent = v.pass ? (isHi ? 'सिमुलेशन पास' : 'Simulation passes') : (isHi ? 'सिमुलेशन फ़ेल' : 'Simulation fails'); }
+        root.WL.UI.toast((v.pass ? (isHi ? '✔ सिमुलेशन पास' : '✔ Simulation passes') : (isHi ? `✖ सिमुलेशन फ़ेल: ${v.reasons[0].hi}` : `✖ Simulation fails: ${v.reasons[0].en}`)) + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
           + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे (पीक)` : ` • 🔥 fire at ${res.fireHour}:00 (peak)`) : '')
           + (res.dryHours ? (isHi ? ` • ⚠ ${res.dryHours} घंटे OHT खाली रही, उन घंटों में आपूर्ति बंद मानी गई` : ` • ⚠ OHT empty for ${res.dryHours} h — supply is cut in those hours`) : '')
-          + (res.failedHours ? (isHi ? ` • ⚠ ${res.failedHours} घंटों की गणना नहीं हो सकी` : ` • ⚠ ${res.failedHours} hour(s) could not be solved`) : ''), (res.dryHours || res.failedHours) ? 7000 : 3200);
+          + (res.failedHours ? (isHi ? ` • ⚠ ${res.failedHours} घंटों की गणना नहीं हो सकी` : ` • ⚠ ${res.failedHours} hour(s) could not be solved`) : ''), !v.pass ? 8000 : 3200);
       });
     });
 
@@ -718,9 +775,31 @@
     const prCnt = tankList.length - exCnt;
     const sbcMap = root.WL.Intze.parseSbcOverrides(iz.tankSbcOverrides);
     const activeDes = iz.designedTanks[activeIntzeTankId];
+    // The inputs a tank is designed with; kept in the design, so a later change shows it is out of date
+    const designInputs = (tk) => ({
+      tankName: tk.label, capacityKl: tk.capKl, stagingM: tk.stagingM,
+      seismicZone: iz.seismicZone, sbcKpa: sbcMap[tk.label.toLowerCase()] || iz.sbcKpa, soilType: iz.soilType,
+      windSpeedMs: iz.windSpeedMs, foundingDepthM: iz.foundingDepthM,
+      freeboardM: iz.freeboardM || 0.30, enforceCpheeoSwd: true,
+      autoRaiseFreeboard: iz.autoRaiseFreeboard !== false,
+      tankGrade: iz.tankGrade, foundGrade: iz.foundGrade || 'M25', steelGrade: iz.steelGrade || 'Fe500D'
+    });
+    const tankState = (tk) => {
+      const des = tk && iz.designedTanks[tk.id];
+      if (!des) return 'pending';
+      if (des.madeFrom !== JSON.stringify(designInputs(tk))) return 'old';
+      return root.WL.Intze.failedChecks(des).length ? 'fail' : 'ok';
+    };
+    const STATE_BADGE = {
+      pending: `<span class="badge">${isHi ? 'बाकी' : 'Pending'}</span>`,
+      old: `<span class="badge warn">${isHi ? '↻ दोबारा चलाएँ' : '↻ Run again'}</span>`,
+      fail: `<span class="badge err">${isHi ? '✖ फ़ेल' : '✖ Fails'}</span>`,
+      ok: `<span class="badge ok">${isHi ? '✔ पास' : '✔ Passes'}</span>`
+    };
+    const activeState = tankState(tankList.find((t) => t.id === activeIntzeTankId));
+    const toDesign = tankList.filter((t) => t.kind !== 'Existing' && ['pending', 'old'].includes(tankState(t)));
 
     const tankRows = tankList.map((tk) => {
-      const done = iz.designedTanks[tk.id];
       const kindBadge = tk.kind === 'Existing'
         ? '<span class="badge ok">Existing</span>'
         : tk.kind === 'Custom'
@@ -728,10 +807,8 @@
           : '<span class="badge warn">Proposed</span>';
       return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
         <td><b>${esc(tk.label)}</b> ${kindBadge}${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
-        <td>${esc(tk.capKl)} KL</td>
-        <td>${esc(tk.stagingM)} m</td>
-        <td>${done ? '<span class="badge ok">✔ Ready</span>' : '<span class="badge">Pending</span>'}</td>
-        <td><button class="btn-primary" style="padding:2px 7px;font-size:10.5px" data-designtk="${esc(tk.id)}">Design</button></td>
+        <td>${esc(tk.capKl)} KL<br/>${esc(tk.stagingM)} m</td>
+        <td>${STATE_BADGE[tankState(tk)]}<br/><button class="btn-primary" style="padding:2px 7px;font-size:10.5px;margin-top:3px" data-designtk="${esc(tk.id)}">${isHi ? 'डिज़ाइन' : 'Design'}</button></td>
       </tr>`;
     }).join('');
 
@@ -768,9 +845,12 @@
           <span class="badge info">${tankList.length} OHT (${exCnt} Ex • ${prCnt} New)</span>
         </div>
         <label class="field adv-only" style="margin-bottom:4px"><span>Per-Tank SBC Overrides (e.g. Zone-15=80)</span><input id="t7SbcOv" type="text" value="${esc(iz.tankSbcOverrides)}"/></label>
-        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>OHT</th><th>Cap</th><th>Stag.</th><th>Status</th><th>Action</th></tr></thead><tbody>${tankRows}</tbody></table></div>
+        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'टंकी' : 'OHT'}</th><th>${isHi ? 'क्षमता / ऊँचाई' : 'Capacity / staging'}</th><th>${isHi ? 'स्थिति' : 'Status'}</th></tr></thead><tbody>${tankRows}</tbody></table></div>
+        ${toDesign.length > 1 ? `<button id="t7All" class="btn" style="width:100%;margin-top:6px">🏗️ ${isHi ? `बाकी ${toDesign.length} टंकियाँ एक साथ डिज़ाइन करें` : `Design the ${toDesign.length} tanks left`}</button>` : ''}
       </div>
       ${activeDes ? `
+        ${activeState === 'fail' ? `<div class="callout err"><b>✖ ${isHi ? 'यह टंकी जाँच में फ़ेल है — इससे निर्माण न करें।' : 'This tank fails its checks: do not build from it.'}</b> ${isHi ? 'कारण नीचे हैं। क्षमता घटाएँ, एक की जगह दो टंकियाँ लें, या ऊपर के मान बदलकर दोबारा चलाएँ।' : 'The reasons are below. Take a smaller capacity, two tanks instead of one, or change the values above and run again.'}</div>` : ''}
+        ${activeState === 'old' ? `<div class="callout warn">↻ ${isHi ? 'ऊपर के मान बदल चुके हैं; नीचे का डिज़ाइन पुराने मानों का है। "डिज़ाइन" दोबारा दबाएँ।' : 'The values above have changed; the design below is for the earlier ones. Press Design again.'}</div>` : ''}
         <div class="kpi-grid">
           <div class="kpi hi"><div class="kpi-l">Container</div><div class="kpi-v">Ø${activeDes.geometry.D} m</div><div class="kpi-s">SWD ${activeDes.geometry.swd}m • ${activeDes.geometry.actualCapKl} KL</div></div>
           <div class="kpi"><div class="kpi-l">Total RCC</div><div class="kpi-v">${activeDes.totals.totalConcM3} m³</div><div class="kpi-s">${activeDes.geometry.nCols}×Ø${activeDes.geometry.colDiaMm} • PCC ${activeDes.totals.concPcc || 0}</div></div>
@@ -827,29 +907,42 @@
 
     const runDesignForTank = (tk) => {
       activeIntzeTankId = tk.id;
-      const customSbc = sbcMap[tk.label.toLowerCase()] || iz.sbcKpa;
-      const des = root.WL.Intze.designIntzeTank({
-        tankName: tk.label, capacityKl: tk.capKl, stagingM: tk.stagingM,
-        seismicZone: iz.seismicZone, sbcKpa: customSbc, soilType: iz.soilType,
-        windSpeedMs: iz.windSpeedMs, foundingDepthM: iz.foundingDepthM,
-        freeboardM: iz.freeboardM || 0.30,
-        autoRaiseFreeboard: iz.autoRaiseFreeboard !== false,
-        tankGrade: iz.tankGrade, foundGrade: iz.foundGrade || 'M25', steelGrade: iz.steelGrade || 'Fe500D'
-      });
+      let des;
+      try { des = root.WL.Intze.designIntzeTank(designInputs(tk)); } catch (err) {
+        delete iz.designedTanks[tk.id];
+        renderTabTank(host, ctxApi);
+        root.WL.UI.toast(`⚠ ${tk.label}: ${err.message}`, 9000);
+        return false;
+      }
+      des.madeFrom = JSON.stringify(designInputs(tk));
       iz.designedTanks[tk.id] = des;
       st.stepDone.tank = true;
       root.WL.State.registerOutput({ id: `intze_${tk.id}`, kind: 'INTZE', title: `Intze ${tk.label} (${tk.capKl} KL)`, detail: `${des.totals.totalConcM3}m³ RCC • ${des.totals.totalSteelMT} MT` });
       renderTabTank(host, ctxApi);
       ctxApi.renderStepTabs();
-      root.WL.UI.toast(`Designed Intze ${tk.label}: Ø${des.geometry.D}m, ${des.totals.totalConcM3} m³ RCC, ${des.totals.totalSteelMT} MT Steel`);
+      const failed = root.WL.Intze.failedChecks(des).length;
+      if (failed) root.WL.UI.toast(isHi ? `✖ ${tk.label}: ${failed} जाँच में फ़ेल — कारण नीचे देखें` : `✖ ${tk.label}: fails ${failed} check(s), see below`, 8000);
+      else root.WL.UI.toast(isHi ? `✔ ${tk.label}: सारी जाँचें पास` : `✔ ${tk.label}: all checks pass`);
+      return !failed;
     };
+    const allBtn = host.querySelector('#t7All');
+    if (allBtn) allBtn.addEventListener('click', () => {
+      const bad = toDesign.filter((tk) => !runDesignForTank(tk)).map((tk) => tk.label);
+      root.WL.UI.toast(bad.length
+        ? (isHi ? `${toDesign.length} में से ${bad.length} टंकियाँ फ़ेल: ${bad.join(', ')}` : `${bad.length} of ${toDesign.length} tanks fail: ${bad.join(', ')}`)
+        : (isHi ? `${toDesign.length} टंकियाँ डिज़ाइन हुईं, सब पास` : `${toDesign.length} tanks designed, all pass`), 8000);
+    });
+    // Values of the tank design: a change shows at once which designs are out of date
+    host.querySelectorAll('#t7Seis,#t7Sbc,#t7Soil,#t7Wind,#t7Found,#t7Fb,#t7Grade,#t7FGrade,#t7Steel,#t7AutoFb,#t7SbcOv').forEach((el) =>
+      el.addEventListener('change', () => { if (Object.keys(iz.designedTanks).length) renderTabTank(host, ctxApi); }));
 
     const addCustBtn = host.querySelector('#t7AddCust');
     if (addCustBtn) {
       addCustBtn.addEventListener('click', () => {
         const nm = (host.querySelector('#t7CustName').value || '').trim() || `OHT-${iz.customTanks.length + 1}`;
-        const cap = Math.max(50, Number(host.querySelector('#t7CustCap').value) || 500);
-        const stg = Math.max(8, Math.min(32, Number(host.querySelector('#t7CustStag').value) || 16));
+        const cap = root.WL.UI.readNumber(host.querySelector('#t7CustCap'), iz.standaloneCapKl || 500, { min: 50 });
+        const stg = root.WL.UI.readNumber(host.querySelector('#t7CustStag'), iz.standaloneStagingM || 16, { min: root.WL.Intze.STAGING_RANGE_M[0], max: root.WL.Intze.STAGING_RANGE_M[1] });
+        if (cap === null || stg === null) return;
         iz.standaloneName = nm;
         iz.standaloneCapKl = cap;
         iz.standaloneStagingM = stg;
@@ -877,27 +970,38 @@
     }));
 
     if (activeDes) {
-      const doDlDxf = () => {
+      // A failed or out-of-date design is given out only knowingly, and its file says so
+      const mark = activeState === 'fail' ? '-FAILED-CHECKS' : activeState === 'old' ? '-OUT-OF-DATE' : '';
+      const guarded = (give) => () => {
+        if (!mark) { give(); return; }
+        root.WL.UI.openModal(isHi ? '⚠️ यह डिज़ाइन इस्तेमाल लायक नहीं है' : '⚠️ This design is not fit for use',
+          `<div style="font-size:13px;line-height:1.55">${activeState === 'fail'
+            ? (isHi ? 'टंकी जाँच में फ़ेल है। File के नाम में FAILED-CHECKS लिखा जाएगा।' : 'The tank fails its checks. The file name will say FAILED-CHECKS.')
+            : (isHi ? 'मान बदलने के बाद डिज़ाइन दोबारा नहीं चला। File के नाम में OUT-OF-DATE लिखा जाएगा।' : 'The values changed after this design. The file name will say OUT-OF-DATE.')}</div>`,
+          [{ label: isHi ? 'रुकें' : 'Cancel', cls: 'btn-primary', onClick: root.WL.UI.closeModal },
+            { label: isHi ? 'फिर भी निकालें' : 'Give it anyway', cls: 'btn-danger', onClick: () => { root.WL.UI.closeModal(); give(); } }], { warnGlow: true });
+      };
+      const doDlDxf = guarded(() => {
         try {
           const dxf = root.WL.Intze.exportIntze4SheetDXF(activeDes);
           if (!dxf) { root.WL.UI.toast('⚠ DXF तैयार नहीं हो सका।'); return; }
-          root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(activeDes.tankName)}-4sheet.dxf`, 'application/dxf');
+          root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(activeDes.tankName)}${mark}-4sheet.dxf`, 'application/dxf');
         } catch (err) { root.WL.UI.toast(`⚠ DXF त्रुटि: ${err.message}`); }
-      };
-      const doDlBbs = () => {
+      });
+      const doDlBbs = guarded(() => {
         try {
           const bytes = root.WL.Intze.buildIntzeBbsXlsx(activeDes);
           if (!bytes || !bytes.length) { root.WL.UI.toast('⚠ BBS Excel तैयार नहीं हो सका।'); return; }
-          root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(activeDes.tankName)}-bbs.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+          root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(activeDes.tankName)}${mark}-bbs.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         } catch (err) { root.WL.UI.toast(`⚠ Excel त्रुटि: ${err.message}`); }
-      };
-      const doDlCalc = () => {
+      });
+      const doDlCalc = guarded(() => {
         try {
           const html = root.WL.Intze.buildCalcReportHtml(activeDes);
           if (!html) { root.WL.UI.toast('⚠ Calc Report तैयार नहीं हो सका।'); return; }
-          root.WL.UI.downloadText(html, `${root.WL.UI.safeSlug(activeDes.tankName)}-calc-report.html`, 'text/html;charset=utf-8');
+          root.WL.UI.downloadText(html, `${root.WL.UI.safeSlug(activeDes.tankName)}${mark}-calc-report.html`, 'text/html;charset=utf-8');
         } catch (err) { root.WL.UI.toast(`⚠ Report त्रुटि: ${err.message}`); }
-      };
+      });
 
       const openFullSheet = () => {
         let zoomPct = 120;
@@ -1006,7 +1110,7 @@
 
     const previewDpr = isSewer
       ? ctxApi.sewerCost(st)
-      : root.WL.WaterDpr.computeWaterDpr(st.network, root.WL.Population.forecastForState(st), st.zoning, sor, st.projectName);
+      : root.WL.WaterDpr.computeWaterDpr(st.network, root.WL.Population.forecastForState(st), st.zoning, sor, st.projectName, root.WL.State.waterDesignState());
 
     // Rate of every pipe size, those of this project first
     const used = previewDpr.usedDias || [], ownRates = sor.pipeRates || {};

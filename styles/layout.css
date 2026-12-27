@@ -173,6 +173,7 @@ table.wl-tbl input, table.wl-tbl select { padding: 2px 4px; font-size: 10.5px; }
   background: var(--surface); border-left: 3px solid var(--accent);
   border-radius: 6px; padding: 6px 9px; font-size: 11px; color: var(--text-muted); line-height: 1.45;
 }
+.callout.ok { border-left-color: var(--ok); }
 .callout.warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
 .callout.err { border-left-color: var(--err); background: var(--err-soft); color: var(--err); }
 

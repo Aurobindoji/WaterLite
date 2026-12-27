@@ -173,7 +173,7 @@
       pill.textContent = res && res.ok
         ? (st.module === 'sewer'
           ? `Sewer OK (${Number(res.summary && res.summary.totalSupplyLps || 0).toFixed(1)} L/s)`
-          : `Balanced (MinP ${minPVal})`)
+          : (st.lang === 'hi' ? `औसत मांग पर: न्यूनतम ${minPVal}` : `At average demand: min ${minPVal}`))
         : 'Check Network';
     }
     renderCanvasAndDrawer();
@@ -494,10 +494,11 @@
         root.WL.UI.toast(isHi ? '⚠ आबादी दर्ज नहीं है — पहले Tab ③ (आबादी) में वार्ड, जनगणना या सीधी अंतिम आबादी डालें।' : '⚠ No population entered — add wards, census or a Direct Ultimate Pop in Tab ③ first.', 5000);
         return;
       }
-      const dpr = root.WL.WaterDpr.computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, st.projectName);
+      const dpr = root.WL.WaterDpr.computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, st.projectName, root.WL.State.waterDesignState());
       root.WL.UI.downloadBytes(root.WL.WaterDpr.buildWaterDprXlsx(dpr), `${slug}-water-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       root.WL.State.registerOutput({ id: 'water_dpr', kind: 'XLSX', title: 'Water DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
-      root.WL.UI.toast(`Water DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
+      if (dpr.notFinal) root.WL.UI.toast(`⚠ ${st.lang === 'hi' ? dpr.notes[0].hi : dpr.notes[0].en}`, 8000);
+      else root.WL.UI.toast(`Water DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
     }
     st.stepDone.outputs = true;
     renderStepTabs();
@@ -630,6 +631,7 @@
     document.addEventListener('click', closeAll);
 
     const actions = {
+      solveNow: () => { root.WL.UI.withBusy(S().lang === 'hi' ? 'हाइड्रॉलिक सॉल्वर चल रहा है…' : 'Running Hydraulic Solver…', quickSolve); },
       home: () => { const hs = document.getElementById('homeSplash'); if (hs) hs.classList.remove('hidden'); },
       newProj: newEmptyProject,
       saveProj: () => { saveProjectWithToast(); },
@@ -888,9 +890,6 @@
     document.getElementById('hudZoomIn').addEventListener('click', () => root.WL.Canvas.zoomBy(1.35));
     document.getElementById('hudZoomOut').addEventListener('click', () => root.WL.Canvas.zoomBy(1 / 1.35));
     document.getElementById('hudFitBtn').addEventListener('click', () => root.WL.Canvas.fitView());
-    document.getElementById('hudQuickSolveBtn').addEventListener('click', () => {
-      root.WL.UI.withBusy(S().lang === 'hi' ? 'हाइड्रॉलिक सॉल्वर चल रहा है…' : 'Running Hydraulic Solver…', quickSolve);
-    });
 
     // Modal close
     document.getElementById('wlModalClose').addEventListener('click', root.WL.UI.closeModal);

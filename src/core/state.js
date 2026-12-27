@@ -89,6 +89,8 @@
       selectedMethod: 'recommended',
       allocMethod: 'pipeLength',
       stageUse: 'ult',
+      loadMark: '', // the junction demands as they were given out from the population; other ones are the user's own
+      keptMark: '', // the user's own demands that were to stay
       loadStage: '', // stage whose loads now stand on the junctions; '' = the loads came with the network
       directUltPop: 0,
       wards: defaultWards(),
@@ -348,12 +350,13 @@
 
   // Which loads stand on the junctions. Goes back and forth with the network, or the next design would take the loads of
   // before an Undo for the ones of the chosen stage.
-  const loadMark = () => ({ key: store.population._lastAppliedKey || '', stage: store.population.loadStage || '' });
+  const loadMark = () => ({ key: store.population._lastAppliedKey || '', stage: store.population.loadStage || '', mark: store.population.loadMark || '' });
   const withLoads = (zoningJson) => ({ zoning: zoningJson != null ? zoningJson : null, loads: loadMark() });
   function putBack(snap) {
     try { store.zoning = snap.zoning ? JSON.parse(snap.zoning) : null; } catch (_) { store.zoning = null; }
     store.population._lastAppliedKey = snap.loads.key;
     store.population.loadStage = snap.loads.stage;
+    store.population.loadMark = snap.loads.mark || '';
   }
 
   function pushRawSnapshot(netJson, zoningJson, meta) {
@@ -521,7 +524,7 @@
     return {
       baseYear: p.baseYear, areaHa: p.areaHa, satDensity: p.satDensity, lpcd: p.lpcd,
       floatingPct: p.floatingPct, selectedMethod: p.selectedMethod, allocMethod: p.allocMethod,
-      stageUse: p.stageUse, loadStage: p.loadStage || '', directUltPop: Number(p.directUltPop) || 0, wards: p.wards, census: p.census
+      stageUse: p.stageUse, loadStage: p.loadStage || '', loadMark: p.loadMark || '', keptMark: p.keptMark || '', directUltPop: Number(p.directUltPop) || 0, wards: p.wards, census: p.census
     };
   }
 
@@ -564,10 +567,37 @@
       (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), (net.links || []).map(pick(DESIGN_LINK_KEYS))]);
   }
 
-  /** Keep a design together with the state of the network it belongs to. */
+  // --- Whose are the demands on the junctions: given out from the population, or the user's own (typed, imported)? ---
+  function demandMark() {
+    const d = ((store.network && store.network.nodes) || []).filter((n) => n.type === 'junction' && Number(n.demand)).map((n) => [n.id, Number(n.demand)]);
+    return d.length ? fingerprint(d) : '';
+  }
+  /** Call after giving out the demands from the population. */
+  function markLoads() { store.population.loadMark = demandMark(); store.population.keptMark = ''; }
+  /** The user's own demands stand on the junctions: { kept: asked before and to stay, lps: their sum }; null = they are the population's. */
+  function ownLoads() {
+    const p = store.population, now = demandMark();
+    if (!now || now === p.loadMark || (!p.loadMark && p.loadStage)) return null; // (a file written before the mark was kept)
+    return { kept: now === p.keptMark, lps: store.network.nodes.reduce((s, n) => s + (n.type === 'junction' ? Number(n.demand) || 0 : 0), 0) };
+  }
+  function keepOwnLoads() { store.population.keptMark = demandMark(); store.population.loadStage = ''; store.population._lastAppliedKey = ''; }
+
+  // The settings a design or a zoning is made with: changed later, the result is out of date though the network is the same
+  const DESIGN_CRITERIA = ['peakFactor', 'minPressureM', 'maxPressureM', 'pipeLibrary', 'minPipeMm', 'maxPipeMm', 'maxHdpeMm', 'maxHeadlossPerKm',
+    'minorLossPct', 'maxStagingM', 'mainOutMinHeadM', 'designForLoadCases', 'ohtFillHours'];
+  const ZONING_CRITERIA = ['zoningMode', 'maxOzPop', 'ozPopTolPct', 'targetZones', 'maxElevSpreadM', 'personsPerConn', 'ohtFillHours', 'twSpacingM',
+    'useCustomStandbyTw', 'standbyTwTable', 'minPressureM', 'maxPressureM', 'maxStagingM', 'ohtCapacityRoundKl', 'lossPct'];
+  const criteriaStamp = (keys) => fingerprint(store.module === 'sewer' ? store.sewerCriteria : keys.map((k) => store.waterCriteria[k] ?? null));
+  function setZoning(plan) {
+    store.zoning = plan || null;
+    if (store.zoning) store.zoning.criteriaStamp = criteriaStamp(ZONING_CRITERIA);
+  }
+  const zoningIsStale = () => Boolean(store.zoning && store.zoning.criteriaStamp) && store.zoning.criteriaStamp !== criteriaStamp(ZONING_CRITERIA);
+
+  /** Keep a design together with the state of the network and the settings it belongs to. */
   function setDesign(design) {
     store.design = design || null;
-    if (store.design) store.design.stamp = designStamp();
+    if (store.design) Object.assign(store.design, { stamp: designStamp(), criteriaStamp: criteriaStamp(DESIGN_CRITERIA) });
   }
 
   // A simulation depends on the network and on what is set in its own tab
@@ -588,10 +618,14 @@
     const run = store.sim.lastRun;
     if (!store.design && !run) return { design: false, simulation: false };
     const now = designStamp();
-    return { design: Boolean(store.design) && store.design.stamp !== now, simulation: Boolean(run) && run.stamp !== simulationStamp(now) };
+    const limits = Boolean(store.design && store.design.criteriaStamp) && store.design.criteriaStamp !== criteriaStamp(DESIGN_CRITERIA);
+    return { design: Boolean(store.design) && (store.design.stamp !== now || limits), simulation: Boolean(run) && run.stamp !== simulationStamp(now) };
   }
   const designIsStale = () => staleResults().design;
   const simulationIsStale = () => staleResults().simulation;
+
+  /** Of the water design, for the cost estimate: 'missing', 'outdated' or 'current'. */
+  const waterDesignState = () => (!store.design ? 'missing' : designIsStale() ? 'outdated' : 'current');
 
   /** The design for the cost estimate, marked when it no longer belongs to the network. */
   function designForCost() {
@@ -828,6 +862,12 @@
     setSimulation,
     staleResults,
     designIsStale,
+    waterDesignState,
+    setZoning,
+    zoningIsStale,
+    markLoads,
+    ownLoads,
+    keepOwnLoads,
     simulationIsStale,
     designForCost,
     defaultWaterCriteria,

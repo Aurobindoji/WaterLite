@@ -357,7 +357,27 @@
     };
   }
 
-  function buildSimChartSVG(simData) {
+  /** Is the network good enough in this run? { pass, reasons: [{ hi, en }] } - limits: { minP, maxP } in m. */
+  function verdict(run, limits) {
+    const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), reasons = [];
+    (run.loadCases || []).forEach((c) => {
+      const fire = /fire/i.test(c.name);
+      if (!c.ok) reasons.push({ hi: `${c.name}: गणना नहीं हो सकी`, en: `${c.name}: could not be solved` });
+      else {
+        const low = fire ? 0 : minP;
+        const n = Object.values((c.res && c.res.nodeResults) || {}).filter((r) => r.tankLevel == null && (r.connected === false ? num(r.demand, 0) > 0 : num(r.pressure, 0) < low - 0.05)).length;
+        if (c.minP < 0) reasons.push({ hi: `${c.name}: दबाव ${c.minP} m — ${n || 'कुछ'} जंक्शन पर पानी नहीं पहुँचेगा या सीमा से कम है`, en: `${c.name}: pressure ${c.minP} m, water does not reach or is short at ${n || 'some'} junction(s)` });
+        else if (c.minP < low - 0.05) reasons.push({ hi: `${c.name}: सबसे कम दबाव ${c.minP} m, चाहिए ${low} m${n ? ` (${n} जंक्शन)` : ''}`, en: `${c.name}: lowest pressure ${c.minP} m, ${low} m needed${n ? ` (${n} junctions)` : ''}` });
+        if (!fire && c.maxP > maxP + 0.05) reasons.push({ hi: `${c.name}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
+      }
+    });
+    if (run.dryHours) reasons.push({ hi: `टंकी ${run.dryHours} घंटे खाली रही`, en: `a tank is empty for ${run.dryHours} h` });
+    if (run.failedHours) reasons.push({ hi: `${run.failedHours} घंटों की गणना नहीं हो सकी`, en: `${run.failedHours} hour(s) could not be solved` });
+    return { pass: !reasons.length, reasons };
+  }
+
+  function buildSimChartSVG(simData, minPressureM) {
+    const limitP = num(minPressureM, 17);
     if (!simData || !Array.isArray(simData.steps) || simData.steps.length < 2) return '';
     const W = 440, H = 155, pL = 40, pR = 16, pT = 16, pB = 24;
     const plotW = W - pL - pR, plotH = H - pT - pB;
@@ -365,8 +385,8 @@
     const sx = (i) => pL + (i / Math.max(1, n - 1)) * plotW;
 
     const minPs = simData.steps.map((s) => num(s.minPressureM, s.res.ok ? num(s.res.summary.minPressure, 0) : 0));
-    const maxP = Math.max(30, ...minPs) * 1.1;
-    const syP = (v) => pT + plotH - (Math.max(0, v) / maxP) * plotH;
+    const maxP = Math.max(30, limitP, ...minPs) * 1.1, lowP = Math.min(0, ...minPs) * 1.05; // pressures below zero are drawn below zero
+    const syP = (v) => pT + plotH - ((v - lowP) / (maxP - lowP)) * plotH;
     const pPts = minPs.map((p, i) => `${sx(i).toFixed(1)},${syP(p).toFixed(1)}`).join(' ');
 
     const colors = ['#38bdf8', '#22c55e', '#f97316', '#c084fc'];
@@ -375,11 +395,12 @@
       return `<polyline points="${pts}" fill="none" stroke="${colors[ti % colors.length]}" stroke-width="2"/>`;
     }).join('');
 
-    const cpheeoY = syP(17).toFixed(1);
+    const cpheeoY = syP(limitP).toFixed(1);
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="background:var(--canvas-bg, #ffffff);border:1px solid var(--border, #cbd5e1);border-radius:7px">
       <line x1="${pL}" y1="${pT + plotH}" x2="${W - pR}" y2="${pT + plotH}" stroke="var(--text-dim, #334155)"/>
       <line x1="${pL}" y1="${cpheeoY}" x2="${W - pR}" y2="${cpheeoY}" stroke="var(--err, #ef4444)" stroke-dasharray="4,3" stroke-width="1"/>
-      <text x="${W - pR - 2}" y="${Number(cpheeoY) - 3}" text-anchor="end" font-size="8" fill="var(--err, #dc2626)">17m CPHEEO Min</text>
+      <text x="${W - pR - 2}" y="${Number(cpheeoY) - 3}" text-anchor="end" font-size="8" fill="var(--err, #dc2626)">${limitP} m Min</text>
+      ${lowP < 0 ? `<line x1="${pL}" y1="${syP(0).toFixed(1)}" x2="${W - pR}" y2="${syP(0).toFixed(1)}" stroke="var(--text-dim, #334155)" stroke-width="0.8"/><text x="${pL - 4}" y="${(syP(0) + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--text-dim, #475569)">0 m</text><text x="${pL - 4}" y="${pT + plotH}" text-anchor="end" font-size="8" fill="var(--err, #dc2626)">${lowP.toFixed(0)}</text>` : ''}
       <polyline points="${pPts}" fill="none" stroke="var(--text, #0f172a)" stroke-width="2.2" stroke-dasharray="3,2"/>
       ${tankLines}
       <text x="${pL}" y="${H - 6}" font-size="8.5" fill="var(--text-dim, #475569)">0h</text>
@@ -392,6 +413,7 @@
     runSimulation,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
+    verdict,
     extractWeakSpots
   };
 });

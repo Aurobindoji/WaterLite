@@ -123,6 +123,33 @@
     if (modal) modal.classList.add('hidden');
   }
 
+  /** Ask, with one button for each answer { label, value, cls }. Gives the value; null when the window is closed. */
+  function ask(title, bodyHtml, answers) {
+    return new Promise((resolve) => {
+      let answer = null;
+      const shown = openModal(title, `<div style="font-size:13px;line-height:1.6">${bodyHtml}</div>`,
+        answers.map((a) => ({ label: a.label, cls: a.cls || 'btn', onClick: () => { answer = a.value; closeModal(); } })),
+        { onClose: () => resolve(answer) });
+      if (!shown) resolve(answers[0].value);
+    });
+  }
+
+  /** Before demands are given out from the population: may the user's own be replaced? 'apply', 'keep', or null = stop. */
+  async function askLoads(isHi, mld) {
+    const WL = globalThis.WL; // set after this file is loaded
+    const own = WL.State.ownLoads();
+    if (!own) return 'apply';
+    if (own.kept) return 'keep';
+    const got = await ask(isHi ? '💧 मांग किसकी रखें?' : '💧 Which demands?',
+      isHi ? `जंक्शनों पर अभी आपकी भरी या import की हुई मांग है: <b>${own.lps.toFixed(1)} L/s</b>।<br/>आबादी के हिसाब से नई बँटे तो कुल <b>${(mld / 0.0864).toFixed(1)} L/s</b> होगी और हर जंक्शन का पुराना अंक बदलेगा (Ctrl+Z से लौटेगा)।`
+        : `The junctions carry demands typed or imported by you: <b>${own.lps.toFixed(1)} L/s</b>.<br/>Given out anew from the population they come to <b>${(mld / 0.0864).toFixed(1)} L/s</b> and every junction's figure changes (Ctrl+Z brings yours back).`,
+      [{ label: isHi ? 'आबादी से नई बाँटें' : 'From the population', value: 'apply', cls: 'btn-primary' },
+        { label: isHi ? 'मेरी मांग रखें' : 'Keep mine', value: 'keep' },
+        { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
+    if (got === 'keep') WL.State.keepOwnLoads();
+    return got;
+  }
+
   /**
    * The number typed into a field. An empty field or one outside min..max gives null, says so and shows the old value
    * again, so that a cleared field never turns into a 0. opts.empty: what an empty field stands for, where that has a meaning.
@@ -211,6 +238,8 @@
   }
 
   return {
+    ask,
+    askLoads,
     getTauriInvoke,
     toast,
     downloadText,

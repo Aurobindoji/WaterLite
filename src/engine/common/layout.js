@@ -740,6 +740,48 @@
     return midNode;
   }
 
+  /**
+   * Put a PRV or a pump INTO a pipe: the pipe keeps its name and its whole length, so its quantity and cost stay.
+   * A PRV stands at the end the water runs to (its setting is the pressure there), a pump at the end it comes from.
+   * device: { id, type, label, ... }; downId: the end node of the pipe the water runs to. Returns the new node, or null.
+   */
+  function insertInPipe(network, linkId, device, downId) {
+    const l = (network.links || []).find((x) => x.id === linkId);
+    if (!l || l.type !== 'pipe' || (downId !== l.from && downId !== l.to)) return null;
+    const nodeMap = new Map((network.nodes || []).map((n) => [n.id, n]));
+    const upId = downId === l.to ? l.from : l.to;
+    const atId = device.type === 'pump' ? upId : downId, at = nodeMap.get(atId);
+    if (!at || !nodeMap.get(upId) || !nodeMap.get(downId)) return null;
+    let pts = getLinkPolyline(l, nodeMap);
+    const fromEnd = atId === l.to;
+    if (fromEnd) pts = pts.slice().reverse();
+    // A little way along the pipe from that end, so that the valve can be seen and picked
+    let total = 0;
+    for (let s = 0; s < pts.length - 1; s++) total += Spatial.dist2D(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y);
+    let left = Math.min(total * 0.25, 20), seg = 0, x = at.x, y = at.y;
+    for (; seg < pts.length - 1; seg++) {
+      const d = Spatial.dist2D(pts[seg].x, pts[seg].y, pts[seg + 1].x, pts[seg + 1].y);
+      if (left <= d || seg === pts.length - 2) {
+        const f = d > 1e-6 ? Math.min(1, left / d) : 0;
+        x = pts[seg].x + (pts[seg + 1].x - pts[seg].x) * f; y = pts[seg].y + (pts[seg + 1].y - pts[seg].y) * f;
+        break;
+      }
+      left -= d;
+    }
+    let mid = pts.slice(seg + 1, -1).map((p) => ({ x: p.x, y: p.y }));
+    if (fromEnd) mid = mid.reverse();
+    const used = new Set(network.nodes.map((n) => n.label));
+    let no = network.nodes.length + 1;
+    while (used.has(`J-${no}`)) no++;
+    const node = { id: `N_${device.id}`, type: 'junction', label: `J-${no}`, x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), elevation: num(at.elevation, 100), demand: 0 };
+    ['zone', 'dma'].forEach((k) => { if (at[k] !== undefined) node[k] = at[k]; });
+    network.nodes.push(node);
+    if (fromEnd) l.to = node.id; else l.from = node.id;
+    if (Array.isArray(l.vertices)) l.vertices = mid;
+    network.links.push(Object.assign({ status: 'open' }, device, device.type === 'pump' ? { from: upId, to: node.id } : { from: node.id, to: downId }));
+    return node;
+  }
+
   // Shift entire network by (dx, dy)
   function shiftNetwork(network, dx, dy) {
     (network.nodes || []).forEach((n) => { n.x = Number((n.x + dx).toFixed(2)); n.y = Number((n.y + dy).toFixed(2)); });
@@ -1291,6 +1333,7 @@
     autoRenumberFromSources,
     mergeNodes,
     splitPipe,
+    insertInPipe,
     shiftNetwork,
     importSpotLevelsCSV,
     prunePassThroughJunctions

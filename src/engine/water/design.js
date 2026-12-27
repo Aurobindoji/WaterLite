@@ -112,6 +112,7 @@
           suggestions.push({
             linkId: l.id,
             linkLabel: l.label,
+            downId,
             downNode: nodeMap.get(downId).label,
             overPressureNodes: overCount,
             maxBeforeM: Number(maxSubP.toFixed(1)),
