@@ -2327,8 +2327,8 @@
     window.WL.UI.openModal(
       isHi ? '📏 स्केल अज्ञात है' : '📏 The scale is unknown',
       `<div style="font-size:13px;line-height:1.55">${isHi
-        ? 'नक्शे में पाइप की लंबाई नहीं लिखी है। स्केल दिए बिना लोड करने पर लंबाई, दबाव और लागत ग़लत आ सकती हैं।'
-        : 'No pipe length is printed in the drawing. Loaded without a scale, lengths, pressures and costs may be wrong.'}</div>`,
+        ? 'नक्शे में पाइप की लंबाई नहीं लिखी है। स्केल दिए बिना लोड करने पर लंबाई, दबाव और लागत ग़लत आ सकती हैं। बाद में Tab ② में किसी एक पाइप की असली लंबाई लिखकर भी स्केल दे सकते हैं।'
+        : 'No pipe length is printed in the drawing. Loaded without a scale, lengths, pressures and costs may be wrong. You can also give the scale later in Tab ②, by the real length of one pipe.'}</div>`,
       [
         { label: isHi ? 'बिना स्केल लोड करें' : 'Load without scale', cls: 'btn', onClick: () => { window.WL.UI.closeModal(); next(); } },
         { label: isHi ? 'स्केल दें' : 'Set scale', cls: 'btn-primary', onClick: () => { window.WL.UI.closeModal(); startScalePick(); } }
@@ -2350,6 +2350,8 @@
       maxNodes: 50000,
       autoAssignSource: cfg.autoAssignSource
     });
+    // Loaded without a scale: the project remembers it, and says so until one is given
+    if (window.WaterLiteUniversal && window.WaterLiteUniversal.needsScale(dxfState.extracted)) conv.network.settings.scaleUnknown = true;
     let revised = null;
     const load = () => {
       if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नया नेटवर्क लोड हो रहा है…', runLoad);
@@ -2357,7 +2359,7 @@
     };
     // The same town again is a revision of the open project; anything else replaces it, and unsaved work is asked about first
     const asNew = () => { if (window.WaterLiteApp.guardUnsaved) window.WaterLiteApp.guardUnsaved(load); else load(); };
-    const how = { asNew, revise: (match, opts) => { revised = { match, opts }; load(); } };
+    const how = { asNew, revise: (match, opts) => { revised = { match, opts }; load(); }, join: (match) => { revised = { match, sheet: true }; load(); } };
     if (!(window.WL && window.WL.CompareUI && window.WL.CompareUI.offerRevision(conv.network, how))) asNew();
 
     function runLoad() {
@@ -2373,9 +2375,14 @@
       if (window.WL && window.WL.State) window.WL.State.store.underlay = null;
       if (revised) {
         // The project keeps its own place on the canvas; the drawing behind it is laid there too
-        const { put } = revised.match, t = conv.coordTransform;
-        window.WaterLiteApp.reviseNetwork(window.WL.Compare.revise(window.WL.State.store.network, conv.network, revised.match, revised.opts));
-        Object.assign(t, { scale: t.scale * put.s, offsetX: t.offsetX * put.s + put.dx, offsetY: t.offsetY * put.s + put.dy });
+        const { put, turn } = revised.match, t = conv.coordTransform, open = window.WL.State.store.network;
+        if (revised.sheet) {
+          const r = window.WL.Compare.joinSheet(open, conv.network, revised.match);
+          window.WaterLiteApp.reviseNetwork(r.network, { added: r.added, pipes: r.pipes });
+        } else window.WaterLiteApp.reviseNetwork(window.WL.Compare.revise(open, conv.network, revised.match, revised.opts));
+        // The picture behind the network cannot be turned: better none than one that lies wrong
+        if (Math.abs(turn) > 0.5) conv.coordTransform = null;
+        else Object.assign(t, { scale: t.scale * put.c, offsetX: t.offsetX * put.c + put.dx, offsetY: t.offsetY * put.c + put.dy });
       } else {
         window.WaterLiteApp.loadExternalNetwork(conv.network, {
           highlightEstimatedGl: cfg.highlightEstimatedGl

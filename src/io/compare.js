@@ -2,7 +2,8 @@
  * WaterLite — the open network against another source:
  *  1) a revised drawing of the same town: which junctions and pipes are the same, what is new, gone or changed, and the
  *     project carried over to the new drawing (tanks, design, demands and closed valves stay);
- *  2) a pipe table (Excel, CSV or EPANET .inp): which pipes differ in length, diameter, material or ends.
+ *  2) the next sheet of a network that is drawn on several: where the sheets meet, and both as one network;
+ *  3) a pipe table (Excel, CSV or EPANET .inp): which pipes differ in length, diameter, material or ends.
  */
 (function (root, factory) {
   const api = factory(root);
@@ -17,6 +18,20 @@
   const median = (list) => { const s = list.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
   // Ground levels worked out by the app, as against those written in the drawing or measured
   const ESTIMATED_GL = new Set(['pipe-interp', 'il+depth', 'il-only', 'idw', 'default', 'missing', 'none', undefined, null, '']);
+
+  /** Both in true metres: a drawing without a scale takes that of the other one. */
+  const noScale = (net) => Boolean(net.settings && net.settings.scaleUnknown);
+  function sizeOfNew(old, neu, put) {
+    const Geo = need('Geo', '../core/geo.js'), fa = Geo.drawingFrame(old.nodes), fb = Geo.drawingFrame(neu.nodes);
+    return noScale(old) !== noScale(neu) && fa && fb ? Math.hypot(put.c, put.s) * fa.k / fb.k : 1;
+  }
+  function evenScales(old, neu, put) {
+    const f = sizeOfNew(old, neu, put);
+    if (f === 1) return [old, neu];
+    const Geo = need('Geo', '../core/geo.js'), copy = (v) => JSON.parse(JSON.stringify(v)), a = copy(old), b = copy(neu);
+    if (noScale(neu)) Geo.scaleNetwork(b, f); else Geo.scaleNetwork(a, 1 / f);
+    return [a, b];
+  }
 
   // Has the drawing itself given this pipe its diameter? Where it says nothing the reader fills in the usual one.
   const printedSize = (l) => Number(l.diameter) > 0 && l.diaSource !== 'default';
@@ -45,18 +60,51 @@
   }
 
 
-  /** Scale and shift that lay the pairs [{ a, b }] on each other (b -> a); the usual pair decides, single odd ones do not. */
-  function fitPlacement(pairs) {
-    if (pairs.length < 3) return null;
-    const c = (f) => median(pairs.map(f)), ax = c((p) => p.a.x), ay = c((p) => p.a.y), bx = c((p) => p.b.x), by = c((p) => p.b.y);
-    const half = Math.floor(pairs.length / 2), ratios = [], sorted = pairs.slice().sort((p, q) => p.b.x + p.b.y - q.b.x - q.b.y);
-    for (let i = 0; i + half < sorted.length; i++) {
-      const p = sorted[i], q = sorted[i + half], db = Math.hypot(p.b.x - q.b.x, p.b.y - q.b.y);
-      if (db > 1e-6) ratios.push(Math.hypot(p.a.x - q.a.x, p.a.y - q.a.y) / db);
+  // A placement turns, scales and shifts: x' = c x - s y + dx, y' = s x + c y + dy
+  const putAt = (p, x, y) => ({ x: p.c * x - p.s * y + p.dx, y: p.s * x + p.c * y + p.dy });
+  const turnOf = (p) => Math.atan2(p.s, p.c) * 180 / Math.PI;
+
+  /** The placement that fits the pairs [{ a, b }] best in the sense of least squares (b -> a), or null. */
+  function leastSquares(pairs) {
+    const n = pairs.length, m = (f) => pairs.reduce((t, p) => t + f(p), 0) / n;
+    const ax = m((p) => p.a.x), ay = m((p) => p.a.y), bx = m((p) => p.b.x), by = m((p) => p.b.y);
+    let bb = 0, re = 0, im = 0;
+    pairs.forEach((p) => { const x = p.b.x - bx, y = p.b.y - by, u = p.a.x - ax, v = p.a.y - ay; bb += x * x + y * y; re += x * u + y * v; im += x * v - y * u; });
+    if (!(bb > 1e-9)) return null;
+    const c = re / bb, s = im / bb;
+    return Math.hypot(c, s) > 0 ? { c, s, dx: ax - c * bx + s * by, dy: ay - s * bx - c * by } : null;
+  }
+
+  /**
+   * The placement under which most of the pairs [{ a, b }] (b -> a) fall together within `tol`; wrong pairs do no harm.
+   * o.scale: the scale where it is known, met within 3 %; o.upright: no turning. Returns { put, pairs } or null.
+   */
+  function findPlacement(pairs, tol, o) {
+    const n = pairs.length, opt = o || {};
+    if (n < 2) return null;
+    const step = Math.max(1, Math.floor(n / 400)), sample = pairs.filter((_, i) => i % step === 0);
+    let best = null, most = 1;
+    const tried = new Set();
+    // Far pairs give the turn best; near ones are tried too, as a few wrong pairs may lie everywhere
+    [Math.floor(n / 2), Math.floor(n / 3), Math.floor(n / 5), 1, 2, 3, 7].filter((d) => d > 0 && !tried.has(d) && tried.add(d)).forEach((d) => {
+      for (let i = 0; i < n; i += Math.max(1, Math.floor(n / 150))) {
+        const j = (i + d) % n, p = pairs[i], q = pairs[j];
+        if (i === j || Math.hypot(p.b.x - q.b.x, p.b.y - q.b.y) < 4 * tol) continue;
+        const put = leastSquares([p, q]);
+        if (!put || (opt.scale && Math.abs(Math.hypot(put.c, put.s) / opt.scale - 1) > 0.03) || (opt.upright && Math.abs(turnOf(put)) > 1)) continue;
+        const hits = sample.reduce((k, r) => { const w = putAt(put, r.b.x, r.b.y); return k + (Math.hypot(w.x - r.a.x, w.y - r.a.y) <= tol ? 1 : 0); }, 0);
+        if (hits > most) { most = hits; best = put; }
+      }
+    });
+    for (let round = 0; best && round < 3; round++) {
+      const inside = pairs.filter((r) => { const w = putAt(best, r.b.x, r.b.y); return Math.hypot(w.x - r.a.x, w.y - r.a.y) <= tol; });
+      if (inside.length < 2) return null;
+      const put = leastSquares(inside);
+      if (!put) return null;
+      best = put;
+      if (round === 2) return { put: best, pairs: inside };
     }
-    const s = median(ratios);
-    if (!(s > 0)) return null;
-    return { s, dx: ax + median(pairs.map((p) => (p.a.x - ax) - s * (p.b.x - bx))) - s * bx, dy: ay + median(pairs.map((p) => (p.a.y - ay) - s * (p.b.y - by))) - s * by };
+    return null;
   }
 
   /**
@@ -75,12 +123,12 @@
     const singles = singleLabels(own), pairs = [];
     singleLabels(fresh).forEach((n, k) => { if (singles.has(k)) pairs.push({ a: singles.get(k), b: n }); });
     const Geo = need('Geo', '../core/geo.js'), places = [], fa = Geo.drawingFrame(own), fb = Geo.drawingFrame(fresh);
-    if (fa && fb) places.push({ s: fb.k / fa.k, dx: (fb.x0 - fa.x0) / fa.k, dy: (fa.y0 - fb.y0) / fa.k });
-    const byName = fitPlacement(pairs);
-    if (byName) places.push(byName);
+    if (fa && fb) places.push({ c: fb.k / fa.k, s: 0, dx: (fb.x0 - fa.x0) / fa.k, dy: (fa.y0 - fb.y0) / fa.k });
+    const byName = findPlacement(pairs, tol);
+    if (byName && byName.pairs.length >= 3) places.push(byName.put);
     // Good is a place where a node of the same name lies; without names in common, any node
     const agree = (put) => fresh.reduce((sum, n) => {
-      const hits = nearOld(put.s * n.x + put.dx, put.s * n.y + put.dy, tol);
+      const w = putAt(put, n.x, n.y), hits = nearOld(w.x, w.y, tol);
       return sum + (hits.some((h) => keyOf(h.it.label) === keyOf(n.label)) ? 1 : hits.length ? 0.6 : 0);
     }, 0);
     let put = null, best = 0;
@@ -89,7 +137,7 @@
 
     const nodes = new Map(), used = new Set(), moved = [], renamed = [];
     const take = (n, o) => { nodes.set(n.id, o); used.add(o.id); };
-    const at = new Map(fresh.map((n) => [n.id, { x: put.s * n.x + put.dx, y: put.s * n.y + put.dy }]));
+    const at = new Map(fresh.map((n) => [n.id, putAt(put, n.x, n.y)]));
     const hitsOf = (n, r) => nearOld(at.get(n.id).x, at.get(n.id).y, r).filter((h) => !used.has(h.it.id));
     fresh.forEach((n) => { const h = hitsOf(n, tol).find((x) => keyOf(x.it.label) === keyOf(n.label)); if (h) take(n, h.it); });
     fresh.filter((n) => !nodes.has(n.id)).map((n) => ({ n, h: hitsOf(n, tol)[0] })).filter((x) => x.h).sort((a, b) => a.h.d - b.h.d).forEach(({ n, h }) => {
@@ -122,15 +170,15 @@
       const n = newById.get(id), was = o.groundGl ?? o.elevation, now = n.groundGl ?? n.elevation;
       if (!ESTIMATED_GL.has(n.glSource) && Math.abs(now - was) > 0.05) glChanged.push({ node: n, was, now });
     });
-    const sizeChanged = [], lengthChanged = [];
+    const sizeChanged = [], lengthChanged = [], f = sizeOfNew(old, neu, put);
     (neu.links || []).forEach((l) => {
       const o = links.get(l.id);
       if (!o) return;
       if (printedSize(l) && Number(o.diameter) !== Number(l.diameter)) sizeChanged.push({ link: l, was: o.diameter, now: l.diameter });
-      if (Math.abs(l.length - o.length) > Math.max(1, 0.05 * o.length)) lengthChanged.push({ link: l, was: o.length, now: l.length });
+      if (Math.abs(l.length * f - o.length) > Math.max(1, 0.05 * o.length)) lengthChanged.push({ link: l, was: o.length, now: l.length * f });
     });
     return {
-      ok: true, put, tol, usual, nodes, links, at,
+      ok: true, put, turn: turnOf(put), tol, usual, nodes, links, at,
       share: nodes.size / Math.min(own.length, fresh.length),
       report: {
         nodesAdded: fresh.filter((n) => !nodes.has(n.id)),
@@ -143,17 +191,23 @@
     };
   }
 
+  // The place in the drawing goes with the place on the canvas, or the plan and the map would not find the node
+  const inFrame = (n, f) => { if (f) { n.worldX = Number((f.x0 + f.k * n.x).toFixed(3)); n.worldY = Number((f.y0 - f.k * n.y).toFixed(3)); } else { delete n.worldX; delete n.worldY; } };
+  const placed = (pts, put) => (Array.isArray(pts) ? pts.map((v) => { const w = putAt(put, v.x, v.y); return { x: Number(w.x.toFixed(2)), y: Number(w.y.toFixed(2)) }; }) : null);
+
   /**
    * The project's network brought to the state of the new drawing. Same junctions and pipes keep their id, so that zones and
    * whatever else names them stays right; what the drawing says (place, name, printed level, length) comes from the new one,
    * the rest (tanks, demands, closed valves, and the diameters unless opts.keepDiameters is false) from the project.
    */
-  function revise(old, neu, match, opts) {
+  function revise(before, drawing, match, opts) {
+    const [old, neu] = evenScales(before, drawing, match.put);
     const keepDia = !opts || opts.keepDiameters !== false, copy = (v) => JSON.parse(JSON.stringify(v));
     const taken = new Set(old.nodes.map((n) => n.id).concat((old.links || []).map((l) => l.id)));
     let next = 1;
     const freshId = (p) => { let id; do { id = `${p}${next++}`; } while (taken.has(id)); taken.add(id); return id; };
     const idOf = new Map(), usualDemand = median(old.nodes.filter((n) => n.type === 'junction').map((n) => Number(n.demand) || 0));
+    const frame = need('Geo', '../core/geo.js').drawingFrame(old.nodes);
 
     const nodes = neu.nodes.map((n) => {
       const o = match.nodes.get(n.id), place = match.at.get(n.id), out = copy(o || n);
@@ -161,7 +215,8 @@
       out.id = idOf.get(n.id);
       out.x = Number(place.x.toFixed(2));
       out.y = Number(place.y.toFixed(2));
-      ['worldX', 'worldY', 'label', 'cadLabel', 'labelSource', 'il', 'depth'].forEach((k) => { if (n[k] !== undefined && n[k] !== null) out[k] = n[k]; });
+      ['label', 'cadLabel', 'labelSource', 'il', 'depth'].forEach((k) => { if (n[k] !== undefined && n[k] !== null) out[k] = n[k]; });
+      inFrame(out, frame);
       if (!o) {
         if (out.type === 'junction') out.demand = usualDemand; // until the population is given out again
         return out;
@@ -200,7 +255,7 @@
       const o = match.links.get(l.id), out = copy(o || l);
       out.from = idOf.get(l.from);
       out.to = idOf.get(l.to);
-      out.vertices = Array.isArray(l.vertices) ? l.vertices.map((v) => ({ x: Number((match.put.s * v.x + match.put.dx).toFixed(2)), y: Number((match.put.s * v.y + match.put.dy).toFixed(2)) })) : null;
+      out.vertices = placed(l.vertices, match.put);
       if (o) {
         ['label', 'cadLabel', 'labelSource', 'length', 'geomLength', 'textLength', 'layer'].forEach((k) => { if (l[k] !== undefined) out[k] = l[k]; });
         if (!keepDia && printedSize(l)) ['diameter', 'material', 'roughness'].forEach((k) => { if (l[k]) out[k] = l[k]; });
@@ -221,6 +276,119 @@
     });
     const hung = new Set(links.flatMap((l) => [l.from, l.to]));
     return Object.assign(copy(old), { nodes: nodes.filter((n) => !n.isSuggested || hung.has(n.id)), links });
+  }
+
+  // --- Sheets of one network -----------------------------------------------------------------------------------------
+
+  /** The chance of k or more hits where lambda are usual (Poisson). */
+  function chanceOf(k, lambda) {
+    let term = Math.exp(-lambda), below = 0;
+    for (let i = 0; i < k; i++) { below += term; term *= lambda / (i + 1); }
+    return Math.max(0, 1 - below);
+  }
+
+  /**
+   * Is `neu` the next sheet of the network `old`? The junctions both sheets show (at the match line) tell where it belongs:
+   * same name, same printed level, and all of them in one place at the scale of the two sheets. Names stand on many sheets
+   * by chance (every zone has a J-1), so as few as agree by chance do not count. Sheets drawn in the coordinates of one
+   * survey need no common junction. Returns { ok, put, turn, at, joints: [{ node, was }], surveyed } or { ok: false }.
+   */
+  function matchSheet(old, neu) {
+    const own = (old.nodes || []).filter((n) => !n.isSuggested), fresh = neu.nodes || [], none = { ok: false };
+    if (own.length < 3 || fresh.length < 3) return none;
+    const Geo = need('Geo', '../core/geo.js'), fa = Geo.drawingFrame(own), fb = Geo.drawingFrame(fresh), byId = new Map(old.nodes.map((n) => [n.id, n]));
+    const spans = (old.links || []).map((l) => [byId.get(l.from), byId.get(l.to)]).filter(([a, b]) => a && b).map(([a, b]) => Math.hypot(a.x - b.x, a.y - b.y)).filter((d) => d > 0);
+    const usual = median(spans) || 20, box = (list) => { const x = list.map((n) => n.x), y = list.map((n) => n.y); return { x0: x.reduce((a, b) => Math.min(a, b)), x1: x.reduce((a, b) => Math.max(a, b)), y0: y.reduce((a, b) => Math.min(a, b)), y1: y.reduce((a, b) => Math.max(a, b)) }; };
+    const A = box(own), size = Math.max(A.x1 - A.x0, A.y1 - A.y0, 1), nearOld = placeIndex(own, usual), scale = fa && fb && !noScale(old) && !noScale(neu) ? fb.k / fa.k : null;
+    const tol = Math.min(usual * 0.1, fa ? Math.max(2 / fa.k, usual * 0.02) : usual * 0.1);
+    const close = (put, r) => fresh.map((n) => { const w = putAt(put, n.x, n.y); return { n, h: nearOld(w.x, w.y, r)[0] }; }).filter((x) => x.h);
+    const result = (put, joints, surveyed) => {
+      // Two sheets lie beside each other and meet at a line; one upon the other is another drawing of the same place
+      const fewer = Math.min(own.length, fresh.length);
+      if (joints.length > 0.6 * fewer || close(put, usual * 0.5).length - joints.length > 0.3 * fewer) return none;
+      // Once the place is known, a junction without a level or a name of its own is the one that lies there
+      const met = new Set(joints.flatMap((j) => [j.node, j.was])), nameless = (n) => n.labelSource === 'auto' || !keyOf(n.label);
+      close(put, tol).forEach(({ n, h }) => {
+        if (met.has(n) || met.has(h.it) || !(keyOf(n.label) === keyOf(h.it.label) || nameless(n) || nameless(h.it))) return;
+        met.add(n); met.add(h.it);
+        joints.push({ node: n, was: h.it });
+      });
+      return { ok: true, put, turn: turnOf(put), surveyed, joints, at: new Map(fresh.map((n) => [n.id, putAt(put, n.x, n.y)])), usual };
+    };
+
+    const surveyed = [old, neu].every((n) => n.georef && n.georef.enabled && n.georef.locked && n.georef.mode === 'utm') && old.georef.zone === neu.georef.zone && old.georef.hemi === neu.georef.hemi;
+    if (surveyed && scale) {
+      const put = { c: scale, s: 0, dx: (fb.x0 - fa.x0) / fa.k, dy: (fa.y0 - fb.y0) / fa.k }, B = box(fresh.map((n) => putAt(put, n.x, n.y)));
+      const apart = Math.max(A.x0 - B.x1, B.x0 - A.x1, A.y0 - B.y1, B.y0 - A.y1, 0);
+      if (apart > Math.max(size, B.x1 - B.x0, B.y1 - B.y0)) return none; // another town
+      return result(put, close(put, 1 / fa.k).map((x) => ({ node: x.n, was: x.h.it })), true);
+    }
+
+    const level = (n) => (ESTIMATED_GL.has(n.glSource) ? null : n.groundGl ?? n.elevation), named = new Map();
+    own.forEach((n) => { const k = keyOf(n.label); if (k && n.labelSource !== 'auto') named.set(k, (named.get(k) || []).concat(n)); });
+    const pairs = [];
+    fresh.forEach((n) => {
+      if (n.labelSource === 'auto') return;
+      const g = level(n);
+      (named.get(keyOf(n.label)) || []).slice(0, 6).forEach((o) => { const h = level(o); if (g === null || h === null || Math.abs(g - h) <= 0.051) pairs.push({ a: o, b: n }); });
+    });
+    if (pairs.length < 2) return none;
+    const area = Math.max((A.x1 - A.x0) * (A.y1 - A.y0), usual * usual), lambda = pairs.length * Math.PI * tol * tol / area, tries = pairs.length * (pairs.length - 1) / 2;
+    // The chance that some two wrong pairs suggest a placement the others then happen to follow
+    const luck = (k, upright) => tries * (scale ? 0.06 : 1) * (upright ? 2 / 360 : 1) * chanceOf(k - 2, lambda);
+    // Streets in a regular grid fit each other in many ways. Of the names that stand once on each sheet, a good part has to
+    // mean the same junction, unless the agreement is beyond all chance
+    const once = singleLabels(own), both = Array.from(singleLabels(fresh)).filter(([k]) => once.has(k)).map(([k, n]) => [once.get(k), n]);
+    const agreeing = (put) => both.filter(([o, n]) => { const w = putAt(put, n.x, n.y); return Math.hypot(w.x - o.x, w.y - o.y) <= tol; }).length;
+    let best = null;
+    [true, false].forEach((upright) => {
+      const f = best ? null : findPlacement(pairs, tol, { scale, upright });
+      if (!f) return;
+      const chance = luck(f.pairs.length, upright);
+      if (chance < 1e-9 || (chance < 0.01 && agreeing(f.put) >= 0.4 * both.length)) best = f;
+    });
+    return best ? result(best.put, best.pairs.map((p) => ({ node: p.b, was: p.a })), false) : none;
+  }
+
+  /** Both sheets as one network: junctions on both become one, pipes drawn on both are taken once, the rest is added. */
+  function joinSheet(before, sheet, match) {
+    const [old, neu] = evenScales(before, sheet, match.put);
+    const copy = (v) => JSON.parse(JSON.stringify(v)), out = copy(old), frame = need('Geo', '../core/geo.js').drawingFrame(old.nodes);
+    const taken = new Set(old.nodes.map((n) => n.id).concat((old.links || []).map((l) => l.id)));
+    let next = 1;
+    const freshId = (p) => { let id; do { id = `${p}${next++}`; } while (taken.has(id)); taken.add(id); return id; };
+    const demand = median(old.nodes.filter((n) => n.type === 'junction').map((n) => Number(n.demand) || 0));
+    const idOf = new Map(match.joints.map((j) => [j.node.id, j.was.id])), byId = new Map(out.nodes.map((n) => [n.id, n]));
+    const fed = out.nodes.some((n) => n.type !== 'junction' && !n.isAutoSource), feeds = neu.nodes.some((n) => n.type !== 'junction' && !n.isAutoSource);
+    const plain = (n) => { n.type = 'junction'; n.demand = demand; ['head', 'isAutoSource'].forEach((k) => delete n[k]); return n; };
+    // A source the import only assumed gives way to a real one, and one of two is enough
+    if (feeds) out.nodes.filter((n) => n.isAutoSource).forEach(plain);
+    const assumed = out.nodes.some((n) => n.isAutoSource);
+    neu.nodes.forEach((n) => {
+      const twin = byId.get(idOf.get(n.id));
+      if (twin) {
+        if (twin.type === 'junction' && n.type !== 'junction' && !n.isAutoSource) Object.assign(twin, copy(n), { id: twin.id, x: twin.x, y: twin.y, worldX: twin.worldX, worldY: twin.worldY });
+        return;
+      }
+      const m = copy(n), at = match.at.get(n.id);
+      m.id = freshId('S');
+      idOf.set(n.id, m.id);
+      Object.assign(m, { x: Number(at.x.toFixed(2)), y: Number(at.y.toFixed(2)) });
+      inFrame(m, frame);
+      if (m.isAutoSource && (fed || assumed || feeds)) plain(m);
+      else if (m.type === 'junction') m.demand = demand;
+      out.nodes.push(m);
+    });
+    const ends = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`), there = new Map();
+    (out.links || []).forEach((l) => there.set(ends(l.from, l.to), (there.get(ends(l.from, l.to)) || []).concat(l)));
+    let twice = 0;
+    neu.links.forEach((l) => {
+      const from = idOf.get(l.from), to = idOf.get(l.to);
+      if (from === to) return;
+      if ((there.get(ends(from, to)) || []).some((o) => Math.abs(o.length - l.length) <= Math.max(2, 0.1 * o.length))) { twice++; return; }
+      out.links.push(Object.assign(copy(l), { id: freshId('SP'), from, to, vertices: placed(l.vertices, match.put) }));
+    });
+    return { network: out, added: out.nodes.length - old.nodes.length, pipes: out.links.length - (old.links || []).length, twice };
   }
 
   // --- Pipe tables ---------------------------------------------------------------------------------------------------
@@ -328,7 +496,7 @@
     });
   }
 
-  /** The pipes of a file: { ok, rows, has } or { ok: false, error: 'xls' | 'header' }. */
+  /** The pipes of a file: { ok, rows, has } or { ok: false, error: 'xls' | 'password' | 'header' }. */
   async function readPipeTable(name, bytes) {
     if (/\.inp$/i.test(name)) {
       const res = need('Epanet', './epanet_io.js').parseEPANET(new TextDecoder('utf-8').decode(bytes), name);
@@ -339,9 +507,10 @@
         rows: res.network.links.filter((l) => !l.type || l.type === 'pipe').map((l, i) => ({ label: l.label || l.id, from: label.get(l.from), to: label.get(l.to), length: l.length, diameter: l.diameter, material: '', roughness: l.roughness, line: i + 1 }))
       };
     }
-    if (bytes.length > 3 && bytes[0] === 0xd0 && bytes[1] === 0xcf) return { ok: false, error: 'xls' };
     let sheets;
-    if (bytes[0] === 0x50 && bytes[1] === 0x4b) sheets = await readXlsx(bytes);
+    if (bytes.length > 3 && bytes[0] === 0xd0 && bytes[1] === 0xcf) {
+      try { sheets = need('Xls', './xls_reader.js').readXls(bytes); } catch (e) { return { ok: false, error: e.message === 'password' ? 'password' : 'xls' }; }
+    } else if (bytes[0] === 0x50 && bytes[1] === 0x4b) sheets = await readXlsx(bytes);
     else {
       const wide = bytes[0] === 0xff && bytes[1] === 0xfe, text = new TextDecoder(wide ? 'utf-16le' : 'utf-8').decode(bytes).replace(/^\ufeff/, '');
       const first = text.slice(0, 4000), sep = ['\t', ';', ','].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
@@ -417,5 +586,5 @@
     return changed;
   }
 
-  return { matchNetworks, revise, readPipeTable, pipesOfSheet, readXlsx, compareTable, applyTable };
+  return { matchNetworks, revise, matchSheet, joinSheet, readPipeTable, pipesOfSheet, readXlsx, compareTable, applyTable };
 });

@@ -46,22 +46,45 @@
     ];
   }
 
+  /** The drawing is the next sheet of the open network: ask whether to put the two together. */
+  function offerSheet(net, neu, how) {
+    const m = root.WL.Compare.matchSheet(net, neu);
+    if (!m.ok) return false;
+    const names = m.joints.map((j) => [j.was.label || j.was.id, num(j.was.groundGl ?? j.was.elevation, 2), j.node.label || j.node.id]);
+    root.WL.UI.openModal(
+      say('🧩 इसी नेटवर्क की अगली शीट?', '🧩 The next sheet of this network?'),
+      `<p style="margin:0 0 8px;line-height:1.55">${m.surveyed
+        ? say(`यह नक्शा खुले हुए प्रोजेक्ट <b>${esc(S().projectName)}</b> के ही सर्वे निर्देशांक (UTM) में है और उसके बगल में पड़ता है।`, `This drawing has the survey coordinates (UTM) of the open project <b>${esc(S().projectName)}</b> and lies beside it.`)
+        : say(`इस शीट के <b>${m.joints.length}</b> जंक्शन खुले हुए प्रोजेक्ट <b>${esc(S().projectName)}</b> में भी हैं और आपस में सही बैठते हैं।`, `<b>${m.joints.length}</b> junctions of this sheet stand in the open project <b>${esc(S().projectName)}</b> too, and fit together.`)}
+        ${say(`जोड़ने पर <b>${(neu.nodes.length - m.joints.length).toLocaleString()}</b> नए जंक्शन आएँगे।`, `Joining adds <b>${(neu.nodes.length - m.joints.length).toLocaleString()}</b> junctions.`)}</p>
+       ${list(say('दोनों शीट में एक ही जंक्शन', 'Junctions on both sheets'), [say('प्रोजेक्ट में', 'In the project'), 'GL (m)', say('इस शीट में', 'On this sheet')], names)}
+       ${m.joints.length ? '' : `<p>${say('⚠ दोनों में कोई साझा जंक्शन नहीं मिला। जोड़ने के बाद बीच की पाइप हाथ से या Auto-Join (Tab 2) से जोड़ें।', '⚠ The two share no junction. Draw the pipe between them afterwards, or use Auto-Join (Tab 2).')}</p>`}
+       <div class="callout">${say('ऊपर के जंक्शन एक बार मिला लें। जोड़ने के बाद आबादी, ज़ोनिंग और डिज़ाइन पूरे नेटवर्क के लिए दोबारा चलाएँ। Undo से वापस जा सकते हैं।', 'Check the junctions above. Afterwards run population, zoning and design again for the whole network. Undo brings the old state back.')}</div>`,
+      [
+        { label: say('नए प्रोजेक्ट की तरह खोलें', 'Open as a new project'), cls: 'btn', onClick: () => { root.WL.UI.closeModal(); how.asNew(); } },
+        { label: say('इसी नेटवर्क में जोड़ें', 'Join to this network'), cls: 'btn-primary', onClick: () => { root.WL.UI.closeModal(); how.join(m); } }
+      ],
+      { wide: true }
+    );
+    return true;
+  }
+
   /**
    * A drawing was read while a project is open. When it is the same town, ask whether it is a revision.
-   * how: { asNew(), revise(match, opts) }. Returns false, without asking, when it is another place.
+   * how: { asNew(), revise(match, opts), join(match) }. Returns false, without asking, when it is another place.
    */
   function offerRevision(neu, how) {
     const net = S().network;
     if (!net || (net.nodes || []).length < 10 || (net.links || []).length < 5) return false;
     const m = root.WL.Compare.matchNetworks(net, neu);
-    if (!m.ok || m.share < 0.5) return false;
+    if (!m.ok || m.share < 0.5) return offerSheet(net, neu, how);
     const groups = revisionGroups(m, neu), changed = groups.some((g) => g[2].length);
     const byHand = m.report.nodesByHand.length;
     root.WL.UI.openModal(
       say('🔁 इसी प्रोजेक्ट का सुधरा हुआ नक्शा?', '🔁 A revised drawing of this project?'),
       `<p style="margin:0 0 8px;line-height:1.55">${say(
         `नए नक्शे के <b>${m.nodes.size.toLocaleString()}</b> जंक्शन खुले हुए प्रोजेक्ट <b>${esc(S().projectName)}</b> से मिलते हैं (${Math.round(m.share * 100)}%)।`,
-        `<b>${m.nodes.size.toLocaleString()}</b> junctions of the new drawing are those of the open project <b>${esc(S().projectName)}</b> (${Math.round(m.share * 100)}%).`)}</p>
+        `<b>${m.nodes.size.toLocaleString()}</b> junctions of the new drawing are those of the open project <b>${esc(S().projectName)}</b> (${Math.round(m.share * 100)}%).`)}${Math.abs(m.turn) > 0.5 ? say(` नक्शा <b>${Math.round(Math.abs(m.turn))}°</b> घुमा हुआ है; प्रोजेक्ट की दिशा में सीधा कर दिया जाएगा।`, ` The drawing is turned by <b>${Math.round(Math.abs(m.turn))}°</b>; it is brought into the direction of the project.`) : ''}</p>
        ${changed ? groups.map((g) => list(...g)).join('') : `<p>${say('दोनों में कोई फ़र्क नहीं मिला।', 'No difference between the two was found.')}</p>`}
        <label class="field-row" style="margin-top:8px"><input type="checkbox" id="cmpKeepDia" checked style="width:auto"/> ${say('पाइप का व्यास और सामग्री प्रोजेक्ट वाली रखें (अपना डिज़ाइन)', 'Keep the pipe sizes and materials of the project (your design)')}</label>
        <div class="callout">${say(
@@ -102,7 +125,9 @@
     try { table = await root.WL.Compare.readPipeTable(file.name, new Uint8Array(await file.arrayBuffer())); } catch (e) { table = { ok: false, error: String((e && e.message) || e) }; }
     if (!table.ok) {
       toast(table.error === 'xls'
-        ? say('⚠ पुराने .xls को Excel में .xlsx या CSV में सहेजकर दोबारा चुनें।', '⚠ Save the old .xls as .xlsx or CSV in Excel and choose it again.')
+        ? say('⚠ यह .xls फ़ाइल नहीं पढ़ी जा सकी। Excel में .xlsx या CSV में सहेजकर दोबारा चुनें।', '⚠ This .xls file could not be read. Save it as .xlsx or CSV in Excel and choose it again.')
+        : table.error === 'password'
+          ? say('⚠ फ़ाइल पर पासवर्ड है। Excel में पासवर्ड हटाकर दोबारा चुनें।', '⚠ The file has a password. Remove it in Excel and choose the file again.')
         : table.error === 'header'
           ? say('⚠ पाइप की सारणी नहीं मिली। शीर्षक में पाइप नंबर (या From और To) के साथ लंबाई या व्यास होना चाहिए।', '⚠ No pipe table found. The headings must have a pipe number (or From and To) and a length or diameter.')
           : say(`⚠ फ़ाइल नहीं पढ़ी जा सकी: ${table.error}`, `⚠ The file could not be read: ${table.error}`), 8000);

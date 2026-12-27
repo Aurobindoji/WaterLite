@@ -71,6 +71,9 @@
     const staleHtml = stale ? `<div id="t5Stale" class="callout warn">⚠ ${isHi
       ? 'यह नतीजा पुराना है: डिज़ाइन के बाद नेटवर्क बदला है। नीचे के अंक बदलाव से पहले के हैं; डिज़ाइन दोबारा चलाएँ।'
       : 'These results are out of date: the network was changed after the design. The figures below are from before the change; run the design again.'}</div>` : '';
+    const scaleHtml = st.network && st.network.settings && st.network.settings.scaleUnknown ? `<div class="callout warn">📏 ${isHi
+      ? 'इस नक्शे का स्केल पता नहीं है, इसलिए लंबाई, दबाव और व्यास सही नहीं हैं। पहले Tab ② में स्केल दें, फिर डिज़ाइन चलाएँ।'
+      : 'The scale of this drawing is not known, so lengths, pressures and sizes are not true. Set the scale in Tab ② first, then run the design.'}</div>` : '';
     const STAGE_NAME = { base: isHi ? 'आधार वर्ष' : 'Base year', inter: '+15 yr', ult: '+30 yr' };
     const stageLabel = (g) => `${esc(g.label)}${g.designed ? ` <span class="badge info" title="${isHi ? 'डिज़ाइन इसी चरण के लोड पर हुआ है' : 'The design was made for the loads of this stage'}">${isHi ? 'डिज़ाइन' : 'design'}</span>` : ''}`;
 
@@ -171,7 +174,7 @@
           </div>
         </div>
         ${sd ? `
-          ${staleHtml}
+          ${scaleHtml}${staleHtml}
           <div class="kpi-grid">
             <div class="kpi hi"><div class="kpi-l">Outfall</div><div class="kpi-v">${esc(sd.outfallLabel)}</div></div>
             <div class="kpi ${sd.maxDepthM > 6 ? 'warn' : 'ok'}"><div class="kpi-l">Max Depth</div><div class="kpi-v">${sd.maxDepthM} m</div></div>
@@ -298,7 +301,7 @@
         </div>
       </div>
       ${wd ? `
-        ${staleHtml}
+        ${scaleHtml}${staleHtml}
         <div class="kpi-grid">
           <div class="kpi ${wd.allPass && !stale ? 'ok' : 'warn'}"><div class="kpi-l">Status</div><div class="kpi-v">${stale ? (isHi ? 'पुराना' : 'OUT OF DATE') : wd.allPass ? 'ALL PASS' : 'CHECK'}</div><div class="kpi-s">${STAGE_NAME[wd.loadStage] || ''}</div></div>
           <div class="kpi"><div class="kpi-l">Upsized</div><div class="kpi-v">+${wd.upsized}</div></div>

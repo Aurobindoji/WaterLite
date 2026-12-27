@@ -4,7 +4,7 @@ and Pipe-Path Harmonic GL Interpolation.
 """
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.optimize import linear_sum_assignment
@@ -172,7 +172,65 @@ DOUBT = math.log(4.0)  # a second way to place a label that is at least a quarte
 DOUBT_CROWDED = math.log(20.0)  # ... a twentieth, where so many are unsure that some of them must be wrong
 
 
-def match_junction_labels(nodes_xy, labels, pairs, pipes, stats=None):
+def split_leaders(polylines, nodes, texts, names):
+    """
+    Leader lines: from a junction mark (or a pipe) to a text written away from it. A style of lines counts as leaders when most
+    of them stop, touching nothing, at a text (LEADER entities always do). `polylines` = [{pts, lyr, color, leader?}], `nodes` = [{x, y, r}],
+    `texts` = [(text_box)] of the whole drawing, `names` = [text_box] of the junction names.
+    Returns (the other lines, {name: node}): the names a leader ties to a junction, without those two leaders disagree about.
+    """
+    if not polylines or not nodes or not texts:
+        return polylines, {}
+    marks, at_text = cKDTree(np.array([(n["x"], n["y"]) for n in nodes])), np.array(texts, dtype=float)
+    reach = np.array([max(0.5, 1.1 * min(n.get("r") or 0.0, 5.0)) for n in nodes])
+    ends = np.array([(*p["pts"][0], *p["pts"][-1]) for p in polylines], dtype=float)
+    (d0, i0), (d1, i1) = marks.query(ends[:, :2]), marks.query(ends[:, 2:])
+    h0, h1 = d0 <= reach[i0], d1 <= reach[i1]
+    # Line ends that no mark and no other line end touches, and of those the ones at a text (within one letter height)
+    at = np.vstack((ends[:, :2], ends[:, 2:]))
+    alone = np.array([len(h) == 1 for h in cKDTree(at).query_ball_point(at, 0.05)]).reshape(2, -1).T & ~np.column_stack((h0, h1))
+    text_tree, longest = cKDTree(at_text[:, :2]), float(np.hypot(at_text[:, 2], at_text[:, 3]).max())
+    at_a_text = np.zeros((len(polylines), 2), dtype=bool)
+    for i, e in zip(*np.nonzero(alone)):
+        point = ends[i, 2 * e:2 * e + 2]
+        near = text_tree.query_ball_point(point, longest + 2.0 * float(np.median(at_text[:, 3])))
+        if near:
+            gap = _gap_to_boxes(at_text[near], np.repeat(point[None, :], len(near), axis=0))[0]
+            at_a_text[i, e] = bool(np.any(gap <= 2.0 * at_text[near, 3]))
+    to_text = at_a_text[:, 0] != at_a_text[:, 1]
+
+    of_style = defaultdict(list)
+    for i, p in enumerate(polylines):
+        of_style["leader" if p.get("leader") else (p["lyr"], p.get("color"))].append(i)
+    leaders = set()
+    for style, ids in of_style.items():
+        if style == "leader" or (len(ids) >= 3 and np.count_nonzero(to_text[ids]) >= 0.6 * len(ids)):
+            leaders.update(ids)
+    if not leaders:
+        return polylines, {}
+
+    ties = defaultdict(set)
+    if names:
+        boxes = np.array(names, dtype=float)
+        block = boxes.copy()
+        block[:, 3] *= 5.0  # a name often has its level and pressure below it, and the leader ends at that block
+        name_tree, most = cKDTree(boxes[:, :2]), float(np.hypot(block[:, 2], block[:, 3]).max())
+        for i in leaders:
+            if to_text[i] and h0[i] != h1[i]:
+                point = ends[i, 2:] if h0[i] else ends[i, :2]
+                near = name_tree.query_ball_point(point, most + 2.0 * float(np.median(boxes[:, 3])))
+                if near:
+                    pts = np.repeat(point[None, :], len(near), axis=0)
+                    gap, own = _gap_to_boxes(block[near], pts)[0], _gap_to_boxes(boxes[near], pts)[0]
+                    best = min(range(len(near)), key=lambda j: (gap[j] > 1e-6, gap[j], own[j]))
+                    if gap[best] <= 2.0 * boxes[near[best], 3]:
+                        ties[near[best]].add(int(i0[i] if h0[i] else i1[i]))
+    taken = Counter(n for t in ties.values() for n in t)
+    return ([p for i, p in enumerate(polylines) if i not in leaders],
+            {l: next(iter(t)) for l, t in ties.items() if len(t) == 1 and taken[next(iter(t))] == 1})
+
+
+def match_junction_labels(nodes_xy, labels, pairs, pipes, stats=None, ties=None):
     """
     Which label names which junction. Distance alone swaps two labels as soon as one is pushed aside, so three things
     count, each weighed by what this drawing itself shows:
@@ -183,8 +241,11 @@ def match_junction_labels(nodes_xy, labels, pairs, pipes, stats=None):
     Returns ([(node, label)], [(label, node, other label or None, other node)]); the second list names the places
     where another reading is nearly as good. `stats`, a dict, gets "swapped": how many of the labels not named there are
     likely to be wrong all the same (each a little unlikely, but there can be many of them), and "least_sure", one of them.
+    `ties` = {label: node} where a leader line of the drawing leaves no doubt.
     """
-    pairs = sorted(set(pairs))
+    ties = ties or {}
+    held = set(ties.values())
+    pairs = sorted({(n, l) for n, l in pairs if l not in ties and n not in held} | {(n, l) for l, n in ties.items()})
     if not pairs:
         return [], []
     ni, li = np.array(pairs).T
@@ -192,6 +253,8 @@ def match_junction_labels(nodes_xy, labels, pairs, pipes, stats=None):
     boxes = np.array([b for _, b in labels], dtype=float)
     gap, near = _gap_to_boxes(boxes[li], xy[ni])
     behind = _pipe_between(near, xy[ni], ni, pipes)
+    tied = np.array([l in ties for l in li.tolist()])
+    gap[tied], behind[tied] = 0.0, False
     index = {p: k for k, p in enumerate(pairs)}
     text_h = 2.0 * float(np.median(boxes[:, 3]))
 
@@ -211,7 +274,10 @@ def match_junction_labels(nodes_xy, labels, pairs, pipes, stats=None):
     # Weights 1 and 2, from a first reading by distance. The added counts keep a small drawing near usual values.
     place = solve(gap)
     for _ in range(2):
-        right = np.array([index[(n, l)] for l, n in place.items()])
+        right = np.array([index[(n, l)] for l, n in place.items() if l not in ties], dtype=int)
+        if not len(right):
+            cost = gap / max(0.1 * text_h, 1e-9)
+            break
         wrong = np.array([k for k in next_best(place) if k is not None], dtype=int)
         spread = max(float(np.percentile(gap[right], 90)) / math.log(10.0), 0.1 * text_h, 1e-9)
         p_right = (behind[right].sum() + 1.0) / (len(right) + 20.0)

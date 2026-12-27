@@ -168,8 +168,14 @@
       });
     }
 
+    const scaleUnknown = Boolean(network && network.settings && network.settings.scaleUnknown);
+    if (scaleUnknown) notes.unshift({
+      en: 'NOT A FINAL COST: the drawing had no scale and none was given, so sewer lengths, slopes and costs are not true. Set the scale in Tab 2 first.',
+      hi: 'यह अंतिम लागत नहीं है: नक्शे में स्केल नहीं था और दिया भी नहीं गया, इसलिए सीवर की लंबाई, ढलान और लागत सही नहीं हैं। पहले Tab ② में स्केल दें।'
+    });
+
     return {
-      notes, designState,
+      notes, designState, scaleUnknown,
       projectName: projName || (network && network.name) || 'Municipal Sewerage Scheme DPR',
       mhCount, drawnMh, betweenMh, dropMhCount, flushMhCount, houseConnQty, houseConnBasis, roadLenM,
       totalLenM: Math.round(totalLenM), totalLenKm: r2(totalLenM / 1000),
@@ -301,7 +307,7 @@
       { style: 6, cells: ['', 'GRAND TOTAL SEWER DPR (WITH CENTAGE, GST & 5-YR O&M)', 'Form_J_Sewer', { f: `'Form_J_Sewer'!E17*100000`, v: c.grandTotalInr }, { f: `'Form_J_Sewer'!E17`, v: fj.grandTotalLakhs }] }
     ];
 
-    if (dpr.designState !== 'current') absSheet.push(['', `NOTE: ${dpr.notes[0].en}`]);
+    if (dpr.designState !== 'current' || dpr.scaleUnknown) absSheet.push(['', `NOTE: ${dpr.notes[0].en}`]);
 
     // Sheet 1: Form_J_Sewer (Official UPJN Sewerage Form-J Comprehensive in ₹ Lakhs)
     const formJSheet = [

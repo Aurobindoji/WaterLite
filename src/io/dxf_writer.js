@@ -34,8 +34,8 @@
     out.push('0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed __ __ __', '72', '65', '73', '2', '40', (12 * dash).toFixed(1), '49', (8 * dash).toFixed(1), '49', (-4 * dash).toFixed(1));
     out.push('0', 'ENDTAB');
     out.push('0', 'TABLE', '2', 'LAYER', '70', String(layers.length));
-    layers.forEach(([name, aci, ltype]) => {
-      out.push('0', 'LAYER', '2', name, '70', '0', '62', String(aci), '6', ltype || 'CONTINUOUS');
+    layers.forEach(([name, aci, ltype, frozen]) => {
+      out.push('0', 'LAYER', '2', name, '70', frozen ? '1' : '0', '62', String(aci), '6', ltype || 'CONTINUOUS');
     });
     out.push('0', 'ENDTAB', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES');
     return out;
@@ -212,6 +212,7 @@
     });
     ratios.sort((a, b) => a - b);
     const part = (f) => ratios[Math.floor((ratios.length - 1) * f)];
+    if ((network.settings || {}).scaleUnknown) return Object.assign(frame || { k: 1, x0: 0, y0: 0 }, { toScale: false, unknown: true });
     if (frame) return Object.assign(frame, { toScale: !ratios.length || Math.abs(part(0.5) / frame.k - 1) <= 0.1 });
     const agree = ratios.length > 0 && part(0.8) <= 1.1 * part(0.2), k = agree ? part(0.5) : 1;
     return { k: Math.abs(k - 1) < 0.02 ? 1 : k, x0: 0, y0: 0, toScale: agree };
@@ -236,7 +237,8 @@
       ['WL_LABELS', [7, 'CONTINUOUS']], ['WL_ZONES', [4, 'CONTINUOUS']], ['WL_OZ_BOUNDARY', [4, 'CONTINUOUS']],
       ['WL_DMA_BOUNDARY', [3, 'DASHED']], ['WL_ZONE_LABELS', [2, 'CONTINUOUS']], ['WL_ZONE_VALVES', [1, 'CONTINUOUS']],
       ['WL_BARRIERS', [1, 'CONTINUOUS']], ['WL_LEADERS', [8, 'CONTINUOUS']],
-      ['WL_TUBEWELLS', [6, 'CONTINUOUS']], ['WL_RISING_MAIN', [6, 'DASHED']]
+      ['WL_TUBEWELLS', [6, 'CONTINUOUS']], ['WL_RISING_MAIN', [6, 'DASHED']],
+      ['WL_DATA', [8, 'CONTINUOUS', 'frozen']]
     ]);
     if (isSewer) layerMap.set('WL_FLOW', [5, 'CONTINUOUS']);
     links.forEach((l) => {
@@ -264,7 +266,7 @@
     // The plan is laid out in canvas units, on which the sizes of letters and marks rest, and written in metres
     const frame = useUtm ? { k: 1, x0: 0, y0: 0, toScale: true } : planFrame(network), k = frame.k;
     const X = (x) => frame.x0 + k * x, Y = (y) => frame.y0 + k * y;
-    const layerRows = Array.from(layerMap.entries()).map(([name, val]) => [name, val[0], val[1]]);
+    const layerRows = Array.from(layerMap.entries()).map(([name, val]) => [name, ...val]);
     const out = dxfHeader(layerRows, frame.toScale ? 6 : null, k);
     const write = {
       line: (layer, x1, y1, x2, y2, aci) => dxfLine(out, layer, X(x1), Y(y1), X(x2), Y(y2), aci),
@@ -352,7 +354,9 @@
         out.push('0', 'SOLID', '8', 'WL_FLOW', '62', '5');
         [tip, c1, c2, c2].forEach((q, n) => out.push(`1${n}`, X(q[0]).toFixed(3), `2${n}`, Y(q[1]).toFixed(3), `3${n}`, '0.0'));
       }
-      jobs.push({ rank: 2, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: alongLine(pts, rows), own: l.id, from: middleOf(pts, len) });
+      const half = middleOf(pts, len);
+      write.text('WL_DATA', half.x, half.y, 0.05, `WLP|${l.label || l.id}`, 0, 8);
+      jobs.push({ rank: 2, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: alongLine(pts, rows), own: l.id, from: half });
     });
 
     // 2. Nodes (Junctions/Manholes + OHT/Reservoirs/STP)
@@ -365,6 +369,8 @@
       const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
       if (n.type === 'junction') {
         write.circle('WL_NODES', nx, ny, ringR, 3);
+        // For reading the plan back: in a crowded place nobody can tell whose a label is, so the name stands here once more
+        write.text('WL_DATA', nx, ny, 0.05, `WLN|${n.label || n.id}`, 0, 8);
         placer.add({ x: nx, y: ny, w: 2 * ringR, h: 2 * ringR, rot: 0 }, RING, `ring ${n.id}`);
         const info = isSewer
           ? [n.label, `GL:${fmt(n.elevation, 2)}`, `IL:${fmt(n.il ?? (n.elevation - 1.2), 2)}`]
@@ -505,7 +511,8 @@
 
     if (Number.isFinite(minOutX) && drawn.length) { // below every label
       write.text('WL_LABELS', minOutX, minOutY - 12, 3.2, useUtm ? `CRS: WGS84 / UTM ZONE ${utmZone}${utmHemi} (METERS - GEOREFERENCED BY WATERLITE)`
-        : frame.toScale ? 'DRAWN TO THE WRITTEN LENGTHS: 1 UNIT = 1 M' : 'NOT TO SCALE: USE THE WRITTEN LENGTHS', 0, 4);
+        : frame.unknown ? 'SCALE NOT KNOWN: NEITHER THE DRAWING NOR THE WRITTEN LENGTHS ARE TRUE METRES'
+          : frame.toScale ? 'DRAWN TO THE WRITTEN LENGTHS: 1 UNIT = 1 M' : 'NOT TO SCALE: USE THE WRITTEN LENGTHS', 0, 4);
     }
 
     return dxfEnd(out);

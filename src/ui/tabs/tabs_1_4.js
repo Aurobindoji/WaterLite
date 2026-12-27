@@ -257,6 +257,15 @@
         <div class="kpi hi"><div class="kpi-l">${isHi ? 'कुल लंबाई' : 'Length'}</div><div class="kpi-v">${totalKm} km</div></div>
         <div class="kpi ${qa.problems.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'समस्याएँ' : 'QA Issues'}</div><div class="kpi-v">${qa.problems.length}</div></div>
       </div>
+      ${net.settings && net.settings.scaleUnknown ? `<div class="callout warn">
+        📏 <b>${isHi ? 'इस नक्शे का स्केल पता नहीं है।' : 'The scale of this drawing is not known.'}</b> ${isHi
+          ? 'लंबाई, दबाव और लागत अभी सही नहीं हैं। किसी एक पाइप की असली लंबाई लिखें; बाकी सारी लंबाइयाँ उसी से ठीक हो जाएँगी। लंबी पाइप चुनें।'
+          : 'Lengths, pressures and costs are not true yet. Enter the real length of one pipe and all others follow. Choose a long one.'}
+        <div class="field-row" style="margin-top:6px">
+          <label class="field"><span>${isHi ? 'पाइप (नक्शे पर चुनें या नंबर लिखें)' : 'Pipe (pick it on the map or type its number)'}</span><input id="t2ScalePipe" type="text" value="${esc(((net.links || []).find((l) => st.selected && st.selected.kind === 'link' && l.id === st.selected.id) || {}).label || '')}" /></label>
+          <label class="field"><span>${isHi ? 'असली लंबाई (m)' : 'Real length (m)'}</span><input id="t2ScaleLen" type="number" min="0" step="any" /></label>
+          <button id="t2ScaleSet" class="btn-primary btn-tiny">${isHi ? 'स्केल लगाएँ' : 'Set the scale'}</button>
+        </div></div>` : ''}
 
       <div class="card">
         <div class="card-head"><span>✏️ ${isHi ? 'नक्शे पर ड्रॉ करें (Draw Tools)' : 'Draw on Map'}</span></div>
@@ -384,6 +393,26 @@
         if (root.WL.Canvas) root.WL.Canvas.render();
         renderTabNetwork(host, ctxApi);
       });
+    });
+
+    const scaleBtn = host.querySelector('#t2ScaleSet');
+    if (scaleBtn) scaleBtn.addEventListener('click', () => {
+      const name = host.querySelector('#t2ScalePipe').value.trim(), real = Number(host.querySelector('#t2ScaleLen').value), pipes = (net.links || []).filter((l) => (!l.type || l.type === 'pipe') && l.length > 0);
+      const picked = st.selected && st.selected.kind === 'link' ? pipes.find((l) => l.id === st.selected.id && l.label === name) : null, same = picked ? [picked] : pipes.filter((l) => String(l.label).toUpperCase() === name.toUpperCase());
+      if (same.length !== 1) {
+        root.WL.UI.toast(same.length
+          ? (isHi ? `⚠ ${name} नाम की ${same.length} पाइप हैं। सही वाली को नक्शे पर चुनें।` : `⚠ ${same.length} pipes are called ${name}. Pick the right one on the map.`)
+          : (isHi ? '⚠ यह पाइप नहीं मिली। नक्शे पर एक पाइप चुनें या उसका नंबर लिखें।' : '⚠ No such pipe. Pick one on the map or type its number.'), 5000);
+        return;
+      }
+      if (!(real > 0)) { root.WL.UI.toast(isHi ? '⚠ असली लंबाई 0 से बड़ी संख्या में लिखें।' : '⚠ Enter a real length greater than 0.', 4000); return; }
+      root.WL.State.snapshotNetwork({ labelHi: 'नक्शे का स्केल', labelEn: 'Scale of the drawing' });
+      const f = real / same[0].length;
+      root.WL.Geo.scaleNetwork(net, f);
+      root.WL.State.bus.emit('network:changed', { reason: 'scale' });
+      renderTabNetwork(host, ctxApi);
+      const km = (pipes.reduce((s, l) => s + l.length, 0) / 1000).toFixed(2);
+      root.WL.UI.toast(isHi ? `📏 स्केल लग गया। पाइप की कुल लंबाई अब ${km} km है। ज़ोनिंग और डिज़ाइन चलाएँ।` : `📏 Scale set. The pipes are ${km} km long now. Run zoning and design.`, 7000);
     });
 
     // Calibrated PDF Underlay controls (shown only when active)
@@ -1181,7 +1210,7 @@
     });
 
     host.querySelector('#t4RunWaterZone').addEventListener('click', () => {
-      root.WL.UI.withBusy(isHi ? 'OZ / DMA ज़ोनिंग गणना चल रही है…' : 'Running OZ / DMA Zoning…', () => {
+      root.WL.UI.withBusy(isHi ? 'OZ / DMA ज़ोनिंग गणना चल रही है…' : 'Running OZ / DMA Zoning…', async () => {
         const pf = ensurePopForecast();
         if (pf && pf.noPopulationData) {
           root.WL.UI.toast(isHi ? '⚠ आबादी दर्ज नहीं है — पहले Tab ③ (आबादी) में वार्ड, जनगणना या सीधी अंतिम आबादी डालें।' : '⚠ No population entered — add wards, census or a Direct Ultimate Pop in Tab ③ first.', 5000);
@@ -1203,13 +1232,15 @@
             pop.loadStage = pop.stageUse;
           }
         }
-        const res = root.WL.WaterZoning.runWaterZoning(st.network, Object.assign({}, cr, {
+        const zoned = st.network;
+        const res = await ctxApi.runEngine('zone_water', Object.assign({}, cr, {
           totalPop,
           totalDemandMld,
           lpcd: pop.lpcd || cr.lpcd,
           pattern24: st.sim.pattern,
           sor: st.sor
         }));
+        if (st.network !== zoned) return; // another project was opened meanwhile
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
         const hadSuggested = (st.network.nodes || []).some((n) => n.isSuggested);
         const hadAutoValves = (st.network.links || []).some((l) => l._autoOzValve);

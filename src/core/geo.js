@@ -232,6 +232,27 @@
     return near >= known.length / 2 ? { k, x0, y0 } : null;
   }
 
+  /**
+   * Gives a network its true size: every length, and what is known of the size of its drawing, times `factor`. For networks
+   * loaded from a drawing without a scale (settings.scaleUnknown), whose lengths are only those of the paper.
+   */
+  function scaleNetwork(network, factor) {
+    const f = Number(factor), r = (v, d) => Number((v * f).toFixed(d));
+    if (!network || !(f > 0) || !Number.isFinite(f)) return false;
+    (network.links || []).forEach((l) => {
+      if (l.type && l.type !== 'pipe') return;
+      if (l.length > 0) l.length = Math.max(0.5, r(l.length, 2));
+      if (l.geomLength > 0) l.geomLength = r(l.geomLength, 2);
+    });
+    (network.nodes || []).forEach((n) => { if (Number.isFinite(n.worldX) && Number.isFinite(n.worldY)) { n.worldX = r(n.worldX, 3); n.worldY = r(n.worldY, 3); } });
+    (network.risingMains || []).forEach((m) => { if (m.lengthM > 0) m.lengthM = r(m.lengthM, 1); });
+    new Set([network.geo, network.georef]).forEach((g) => { if (g && !g.locked && g.metersPerCanvasPx > 0) g.metersPerCanvasPx *= f; });
+    network.settings = Object.assign({}, network.settings);
+    if (network.settings.gridMeters > 0) network.settings.gridMeters = Math.max(1, Math.round(network.settings.gridMeters * f));
+    delete network.settings.scaleUnknown;
+    return true;
+  }
+
   /** Do these ranges look like UTM metres (easting 100-900 km, northing 500-9500 km)? */
   function looksLikeUtm(minX, maxX, minY, maxY) {
     return minX > 100000 && maxX < 900000 && minY > 500000 && maxY < 9500000;
@@ -472,7 +493,7 @@
     utmToLatLng,
     latLngToUtm,
     createDefaultGeo,
-    homeZone, setHomeZone, looksLikeUtm, drawingFrame,
+    homeZone, setHomeZone, looksLikeUtm, drawingFrame, scaleNetwork,
     buildTwoPointGeo,
     canvasToGeo,
     mercatorToCanvas,

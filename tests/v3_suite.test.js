@@ -1421,8 +1421,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.10') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.10 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.10 README verified`);
+  assert(readmeTxt33.includes('3.9.11') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.11 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.11 README verified`);
 
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
@@ -1933,8 +1933,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require('../src/core/updater.js');
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.10', 'Updater CURRENT_VERSION matches v3.9.10');
-  assert.strictEqual(Updater42.compareVersions('v3.9.10', '3.9.0'), 1, 'v3.9.10 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.11', 'Updater CURRENT_VERSION matches v3.9.11');
+  assert.strictEqual(Updater42.compareVersions('v3.9.11', '3.9.0'), 1, 'v3.9.11 > 3.9.0');
   assert.deepStrictEqual([Updater42.compareVersions('v3.9.10', '3.9.9'), Updater42.compareVersions('3.9.9', '3.9.10')], [1, -1], 'ten comes after nine');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
@@ -3954,7 +3954,137 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 87: Plan DXF in metres at the coordinates of the drawing, sketches marked as not to scale');
   }
 
-  console.log('\nAll 87 WaterLite v3.9.10 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 88: a revised drawing that was turned, and a network drawn on several sheets
+  {
+    const Cmp = require('../src/io/compare.js'), Fin = require('../src/io/dxf_finalize.js');
+    const town = (NX, NY, name) => { const nodes = [], links = []; for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { nodes.push({ id: `${i},${j}`, type: 'junction', label: name(i, j), labelSource: 'text', x: 1000 + i * 40 + (j % 3) * 5, y: 2000 + j * 40 + (i % 4) * 3, gl: Number((80 + i * 0.13 + j * 0.07).toFixed(2)), glSource: 'text', _rawGl: 1, component: 1, degree: 2 }); if (i) links.push([`${i - 1},${j}`, `${i},${j}`]); if (j && i % 3 === 0) links.push([`${i},${j - 1}`, `${i},${j}`]); } return { nodes, links }; };
+    // The drawing as the reader gives it, turned by `turn` degrees about its origin and shifted; `keep` picks the pipes of a sheet
+    const draw = (t, o) => {
+      const a = (o.turn || 0) * Math.PI / 180, mv = (p) => ({ x: Math.cos(a) * p.x - Math.sin(a) * p.y + (o.x || 0), y: Math.sin(a) * p.x + Math.cos(a) * p.y + (o.y || 0) }), at = new Map(t.nodes.map((n) => [n.id, Object.assign({}, n, mv(n))]));
+      const ways = t.links.filter(([p, q]) => !o.keep || o.keep(p) || o.keep(q)), ids = new Set(ways.flat());
+      const links = ways.map(([p, q], i) => { const A = at.get(p), B = at.get(q), len = Math.hypot(A.x - B.x, A.y - B.y); return { id: `P${i}`, label: `P-${i}`, labelSource: 'text', from: p, to: q, pts: [A, B].map(({ x, y }) => ({ x, y })), length: len, geomLength: len, diameter: 110, component: 1 }; });
+      return Fin.toWaterLiteNetwork({ nodes: Array.from(at.values()).filter((n) => ids.has(n.id)), links, components: [{ index: 1, nodeCount: ids.size }], finalizeChoices: {} }, { autoAssignSource: Boolean(o.source) }).network;
+    };
+    const t = town(12, 9, (i, j) => `J-${j * 12 + i + 1}`), old = State.ensureNetworkArrays(draw(t, {}));
+    old.links.forEach((l) => { l.diameter = 160; });
+    [90, -33, 180].forEach((turn) => {
+      const neu = draw({ nodes: t.nodes.concat({ id: 'new', type: 'junction', label: 'J-500', labelSource: 'text', x: 960, y: 2000, gl: 79, glSource: 'text', component: 1, degree: 1 }), links: t.links.concat([['new', '0,0']]) }, { turn, x: 700, y: -90 });
+      const m = Cmp.matchNetworks(old, neu), r = Cmp.revise(old, neu, m, {}), j1 = r.nodes.find((n) => n.label === 'J-1'), was = old.nodes.find((n) => n.label === 'J-1'), j500 = r.nodes.find((n) => n.label === 'J-500');
+      assert(m.share === 1 && m.nodes.size === 108 && m.report.nodesAdded.length === 1 && m.report.moved.length === 0, `${turn}: ${m.nodes.size} found`);
+      assert(Math.abs(Math.abs(m.turn) - Math.abs(turn)) < 0.1 && Math.hypot(j1.x - was.x, j1.y - was.y) < 0.1, `${turn}: laid straight again (${m.turn})`);
+      assert(Math.abs(Math.hypot(j500.worldX - j1.worldX, j500.worldY - j1.worldY) - 40) < 0.1 && r.links.filter((l) => l.diameter === 160).length === t.links.length, `${turn}: the new junction lies where it belongs, also in the plan`);
+    });
+
+    // Two sheets that meet at a line; the second begins at its own origin, turned or not. J-7 has no level on it.
+    const left = (id) => Number(id.split(',')[0]) < 6, A = State.ensureNetworkArrays(draw(t, { keep: left, source: true }));
+    [0, 90].forEach((turn) => {
+      const B = draw(t, { keep: (id) => !left(id), turn, x: -4000, y: 250, source: true });
+      const shared = B.nodes.filter((n) => A.nodes.some((o) => o.label === n.label)).length;
+      const m = Cmp.matchSheet(A, B);
+      assert(!Cmp.matchNetworks(A, B).ok || Cmp.matchNetworks(A, B).share < 0.5, 'a sheet is no revision');
+      assert(m.ok && m.joints.length === shared && m.joints.every((j) => j.node.label === j.was.label), `${turn}: ${m.ok && m.joints.length} of ${shared} joints`);
+      const keep = JSON.stringify(A), r = Cmp.joinSheet(A, B, m), ids = new Set(r.network.nodes.map((n) => n.id));
+      assert.strictEqual(JSON.stringify(A), keep, 'the open network is not touched');
+      assert(r.network.nodes.length === 108 && r.network.links.length === t.links.length && ids.size === 108, `${turn}: ${r.network.nodes.length} junctions, ${r.network.links.length} pipes`);
+      assert(r.network.links.every((l) => ids.has(l.from) && ids.has(l.to)) && r.network.nodes.filter((n) => n.type !== 'junction').length === 1, 'one of the two assumed sources is enough');
+      const L = (n) => r.network.nodes.find((q) => q.label === n), d = Math.hypot(L('J-1').worldX - L('J-12').worldX, L('J-1').worldY - L('J-12').worldY);
+      assert(Math.abs(d - Math.hypot(440, 9)) < 0.2, `${turn}: from one end to the other ${d}`);
+    });
+    // Small sheets, of which nearly half is the line they meet at
+    const small = town(7, 5, (i, j) => `J-${j * 7 + i + 1}`), half = (id) => Number(id.split(',')[0]) < 3, s1 = State.ensureNetworkArrays(draw(small, { keep: half })), s2 = draw(small, { keep: (id) => !half(id), x: 3000 });
+    const ms = Cmp.matchSheet(s1, s2);
+    assert(ms.ok && Cmp.joinSheet(s1, s2, ms).network.nodes.length === 35, `small sheets: ${ms.ok}`);
+    // Another zone has the same names, even some of the same levels, but fits nowhere
+    const other = town(12, 9, (i, j) => `J-${((j * 12 + i) * 7) % 108 + 1}`);
+    assert(!Cmp.matchSheet(A, draw(other, { keep: (id) => !left(id), x: 9000 })).ok, 'same names by chance');
+    // Survey coordinates need no common junction
+    const far = (dx, name) => draw({ nodes: town(12, 9, name).nodes.map((n) => Object.assign(n, { x: n.x + 500000 + dx, y: n.y + 2848000 })), links: t.links }, {}), U = State.ensureNetworkArrays(far(0, (i, j) => `J-${j * 12 + i + 1}`));
+    const beside = Cmp.matchSheet(U, far(520, (i, j) => `K-${j * 12 + i + 1}`));
+    assert(beside.ok && beside.surveyed && beside.joints.length === 0 && Cmp.joinSheet(U, far(520, (i, j) => `K-${j * 12 + i + 1}`), beside).network.nodes.length === 216);
+    assert(!Cmp.matchSheet(U, far(50000, (i, j) => `K-${j * 12 + i + 1}`)).ok, '50 km away is another town');
+    console.log('  [PASS] Test 88: Turned drawings found again, sheets of one network joined at the junctions they share');
+  }
+
+  // Test 89: pipe tables in old Excel files
+  {
+    const Xls = require('../src/io/xls_reader.js'), Cmp = require('../src/io/compare.js');
+    const rec = (type, ...parts) => { const b = Buffer.concat(parts.map((p) => (Buffer.isBuffer(p) ? p : Buffer.from(p)))), h = Buffer.alloc(4); h.writeUInt16LE(type, 0); h.writeUInt16LE(b.length, 2); return Buffer.concat([h, b]); };
+    const u16 = (...v) => { const b = Buffer.alloc(2 * v.length); v.forEach((x, i) => b.writeUInt16LE(x, 2 * i)); return b; }, u32 = (...v) => { const b = Buffer.alloc(4 * v.length); v.forEach((x, i) => b.writeUInt32LE(x >>> 0, 4 * i)); return b; }, f64 = (v) => { const b = Buffer.alloc(8); b.writeDoubleLE(v); return b; };
+    const narrow = (s) => Buffer.concat([u16(s.length), Buffer.from([0]), Buffer.from(s, 'latin1')]), wide = (s) => Buffer.concat([u16(s.length), Buffer.from([1]), Buffer.from(s, 'utf16le')]);
+    // The compound file around a workbook: header, table of sectors, directory, the stream
+    const pack = (stream, name = 'Workbook') => {
+      const data = Buffer.concat([stream, Buffer.alloc(Math.max(4096 - stream.length, (512 - (stream.length % 512)) % 512))]), n = data.length / 512, head = Buffer.alloc(512, 0), fat = Buffer.alloc(512, 0xff), dir = Buffer.alloc(512, 0);
+      u32(0xe011cfd0, 0xe11ab1a1).copy(head, 0); head.writeUInt16LE(0x3e, 24); head.writeUInt16LE(3, 26); head.writeUInt16LE(0xfffe, 28); head.writeUInt16LE(9, 30); head.writeUInt16LE(6, 32);
+      head.writeUInt32LE(1, 44); head.writeUInt32LE(1, 48); head.writeUInt32LE(4096, 56); head.writeUInt32LE(0xfffffffe, 60); head.writeUInt32LE(0xfffffffe, 68); head.fill(0xff, 76); head.writeUInt32LE(0, 76);
+      fat.writeUInt32LE(0xfffffffd, 0); fat.writeUInt32LE(0xfffffffe, 4); for (let i = 0; i < n; i++) fat.writeUInt32LE(i + 1 < n ? i + 3 : 0xfffffffe, (i + 2) * 4);
+      [['Root Entry', 5, 0xfffffffe, 0], [name, 2, 2, data.length]].forEach(([t, type, start, size], i) => { Buffer.from(t, 'utf16le').copy(dir, i * 128); dir.writeUInt16LE((t.length + 1) * 2, i * 128 + 64); dir[i * 128 + 66] = type; dir.writeUInt32LE(start, i * 128 + 116); dir.writeUInt32LE(size, i * 128 + 120); });
+      return new Uint8Array(Buffer.concat([head, fat, dir, data]));
+    };
+    const texts = ['Pipe No.', 'From', 'To', 'Length (m)', 'Dia (mm)', 'Material', 'P-1', 'J-1', 'J-2', 'HDPE', 'P-2', 'J-3', 'पाइप', 'DI K-7'], sst = Buffer.concat([u32(20, texts.length)].concat(texts.map((t) => (/^[\x00-\x7f]*$/.test(t) ? narrow(t) : wide(t)))));
+    // The table of texts is cut in the middle of "Material"; the second piece begins with a byte about its letters
+    const cut = sst.indexOf(Buffer.from('Material', 'latin1')) + 3, bof = (kind, v = 0x600) => rec(0x809, u16(v, kind, 0, 0)), eof = rec(0x0a), s = (r, c, i) => rec(0xfd, u16(r, c, 0), u32(i)), rk = (v, cents) => u32(cents ? (Math.round(v * 100) << 2) | 3 : (v << 2) | 2);
+    const book = Buffer.concat([bof(5), rec(0x85, u32(0), [0, 0, 5, 0], 'Pipes'), rec(0xfc, sst.subarray(0, cut)), rec(0x3c, [0], sst.subarray(cut)), eof,
+      bof(0x10), ...[0, 1, 2, 3, 4, 5].map((c) => s(2, c, c)), s(3, 0, 6), s(3, 1, 7), s(3, 2, 8), rec(0x27e, u16(3, 3, 0), rk(95.5, true)), rec(0x27e, u16(3, 4, 0), rk(110)), s(3, 5, 9),
+      bof(0x20), s(0, 0, 12), eof, // a chart inside the sheet is no part of it
+      s(4, 0, 10), s(4, 1, 8), s(4, 2, 11), rec(0xbd, u16(4, 3), u16(0), rk(80), u16(0), rk(200), u16(4)), s(4, 5, 13),
+      rec(0x06, u16(5, 0, 0), [0, 0, 0, 0, 0, 0], u16(0xffff, 0), u32(0), u16(0)), rec(0x207, narrow('P-9')), rec(0x06, u16(5, 3, 0), f64(12.25), u16(0), u32(0), u16(0)), rec(0x203, u16(5, 4, 0), f64(90)), eof]);
+    const sheet = Xls.readXls(pack(book))[0];
+    assert.deepStrictEqual(sheet.slice(2), [['Pipe No.', 'From', 'To', 'Length (m)', 'Dia (mm)', 'Material'], ['P-1', 'J-1', 'J-2', '95.5', '110', 'HDPE'], ['P-2', 'J-2', 'J-3', '80', '200', 'DI K-7'], ['P-9', '', '', '12.25', '90']]);
+    const table = await Cmp.readPipeTable('t.xls', pack(book));
+    assert.deepStrictEqual(table.rows.map((r) => [r.label, r.from, r.to, r.length, r.diameter]), [['P-1', 'J-1', 'J-2', 95.5, 110], ['P-2', 'J-2', 'J-3', 80, 200], ['P-9', '', '', 12.25, 90]]);
+    // Excel 95: plain bytes, and sheets that say they are newer than the file
+    const v5 = Buffer.concat([bof(5, 0x500), eof, bof(0x10), rec(0x204, u16(0, 0, 0, 4), 'Pipe'), rec(0x204, u16(0, 1, 0, 8), 'Material'), eof]);
+    assert.deepStrictEqual(Xls.readXls(pack(v5, 'Book'))[0], [['Pipe', 'Material']]);
+    // A password, a loop in the table of sectors, and a file cut short are told, not waited for
+    assert.deepStrictEqual(await Cmp.readPipeTable('t.xls', pack(Buffer.concat([bof(5), rec(0x2f, u16(1, 1, 1)), eof]))), { ok: false, error: 'password' });
+    const loop = pack(book); new DataView(loop.buffer).setUint32(512 + 4 * 4, 3, true);
+    const t0 = Date.now();
+    for (const bad of [loop, pack(book).subarray(0, 900), new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0])]) assert.deepStrictEqual(await Cmp.readPipeTable('t.xls', bad), { ok: false, error: 'xls' });
+    assert(Date.now() - t0 < 1000);
+    console.log('  [PASS] Test 89: Pipe tables in .xls files of Excel 95 to 2003; damaged and locked ones are told');
+  }
+
+  // Test 90: a drawing without a scale stays marked until it gets one, and takes that of a drawing that has one
+  {
+    const Cmp = require('../src/io/compare.js'), Dpr = require('../src/engine/water/dpr_water.js'), SDpr = require('../src/engine/sewer/dpr_sewer.js');
+    const net = (k, unknown) => { const nodes = [], links = []; for (let i = 0; i < 24; i++) { nodes.push({ id: `N${i}`, type: 'junction', label: `J-${i + 1}`, labelSource: 'text', x: 100 + (i % 6) * 60, y: 100 + Math.floor(i / 6) * 60, worldX: k * (i % 6) * 100, worldY: -k * Math.floor(i / 6) * 100, elevation: 80, demand: 0.2 }); if (i % 6) links.push({ id: `P${i}`, type: 'pipe', label: `P-${i}`, labelSource: 'text', from: `N${i - 1}`, to: `N${i}`, length: 100 * k, geomLength: 100 * k, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); if (i >= 6) links.push({ id: `Q${i}`, type: 'pipe', label: `Q-${i}`, labelSource: 'text', from: `N${i - 6}`, to: `N${i}`, length: 100 * k, geomLength: 100 * k, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); } return State.ensureNetworkArrays({ nodes, links, settings: unknown ? { scaleUnknown: true, gridMeters: 10 } : { gridMeters: 25 } }); };
+    const paper = net(0.35, true), dxf = DxfWriter.exportPlanDXF(paper, null, {}), dpr = (n) => Dpr.computeWaterDpr(n, null, null, State.defaultSor(), 'x');
+    assert(dxf.includes('SCALE NOT KNOWN') && !dxf.includes('$INSUNITS'), 'the plan says so');
+    assert(dpr(paper).scaleUnknown && /स्केल/.test(dpr(paper).notes[0].hi) && !dpr(net(1)).scaleUnknown, 'and the estimate');
+    assert(SDpr.computeSewerDpr(paper, null, null, null, State.defaultSor(), 'x').notes[0].en.includes('no scale'));
+    const zipText = Buffer.from(Dpr.buildWaterDprXlsx(dpr(paper))).toString('latin1');
+    assert(/NOT A FINAL COST: the drawing had no scale/.test(zipText), 'also in the Excel file');
+    // One pipe of known length gives the scale
+    assert(Geo.scaleNetwork(paper, 100 / 35) && paper.links.every((l) => Math.abs(l.length - 100) < 0.02) && !paper.settings.scaleUnknown);
+    assert(Math.abs(Geo.drawingFrame(paper.nodes).k - Geo.drawingFrame(net(1).nodes).k) < 1e-3 && DxfWriter.exportPlanDXF(paper, null, {}).includes('1 UNIT = 1 M'));
+    assert(!Geo.scaleNetwork(paper, 0) && !Geo.scaleNetwork(paper, NaN) && Math.abs(paper.links[0].length - 100) < 0.02);
+    // A revision without a scale does not spoil the lengths of the project; one with a scale mends them
+    const bare = net(0.35, true), m = Cmp.matchNetworks(net(1), bare), r = Cmp.revise(net(1), bare, m, {});
+    assert(m.share === 1 && m.report.lengthChanged.length === 0 && r.links.every((l) => Math.abs(l.length - 100) < 0.1) && !(r.settings || {}).scaleUnknown);
+    const old = net(0.35, true), m2 = Cmp.matchNetworks(old, net(1)), r2 = Cmp.revise(old, net(1), m2, {});
+    assert(r2.links.every((l) => Math.abs(l.length - 100) < 0.1) && !r2.settings.scaleUnknown && Math.abs(Geo.drawingFrame(r2.nodes).k - 100 / 60) < 1e-3 && old.settings.scaleUnknown);
+    console.log('  [PASS] Test 90: Unknown scale told in plan, estimate and Excel, set by one pipe or by another drawing');
+  }
+
+  // Test 91: the place of a new tank with the tube wells of the user, and zoning in the background worker
+  {
+    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', 'workers'), sent = [];
+    const box = { console, setTimeout, performance: globalThis.performance, TextDecoder, TextEncoder, postMessage: (m) => sent.push(m) }; box.self = box;
+    box.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), box, { filename: f }));
+    vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(dir, 'compute.worker.js'), 'utf8'), box);
+    const town = (wellX) => { const nodes = [], links = []; for (let i = 0; i < 16; i++) for (let j = 0; j < 9; j++) { nodes.push({ id: `T${i}_${j}`, type: 'junction', label: `J${i}-${j}`, x: i * 60, y: j * 60, elevation: Number((80 + i * 0.05 + (j % 2) * 0.05).toFixed(2)), demand: 0.1 }); const pipe = (a, b) => links.push({ id: `${a}-${b}`, type: 'pipe', label: 'P', from: a, to: b, length: 60, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); if (i) pipe(`T${i - 1}_${j}`, `T${i}_${j}`); if (j && i % 3 === 0) pipe(`T${i}_${j - 1}`, `T${i}_${j}`); } return State.ensureNetworkArrays({ nodes, links, tubewells: wellX === undefined ? [] : [{ id: 'TW', x: wellX, y: 240, dischargeLpm: 4000 }] }); };
+    const o = Object.assign(State.defaultWaterCriteria(), { zoningMode: 'tank', totalPop: 9000, totalDemandMld: 9000 * 135e-6 * 1.2, lpcd: 135, sor: State.defaultSor() });
+    const at = (x) => WaterZoning.runWaterZoning(town(x), o), left = at(0), right = at(900), none = at();
+    assert(left.suggestedOhts[0].x < right.suggestedOhts[0].x && left.suggestedOhts[0].site.wells === 1 && none.suggestedOhts[0].site.wells === 0, `${left.suggestedOhts[0].x} ${right.suggestedOhts[0].x}: nearer to the well`);
+    assert(/ट्यूबवेल/.test(left.zones[0].why.hi) && !/ट्यूबवेल/.test(none.zones[0].why.hi.split('•').pop()));
+    box.onmessage({ data: { id: 3, action: 'zone_water', payload: JSON.parse(JSON.stringify({ network: town(0), args: [o] })) } });
+    const back = sent.pop();
+    assert(back.ok, back.error);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(back.result.value)), JSON.parse(JSON.stringify(left)), 'the worker zones as the app does');
+    console.log(`  [PASS] Test 91: Tank drawn towards the user's tube well (x ${left.suggestedOhts[0].x} and ${right.suggestedOhts[0].x}), zoning in the background worker`);
+  }
+
+  console.log('\nAll 91 WaterLite v3.9.11 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

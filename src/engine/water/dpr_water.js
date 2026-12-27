@@ -354,7 +354,11 @@
 
     const subTotal = civilWorksInr + emCost;
 
-    const notes = [];
+    const notes = [], scaleUnknown = Boolean(network && network.settings && network.settings.scaleUnknown);
+    if (scaleUnknown) notes.push({
+      en: 'NOT A FINAL COST: the drawing had no scale and none was given, so pipe lengths, pressures and costs are not true. Set the scale in Tab 2 first.',
+      hi: 'यह अंतिम लागत नहीं है: नक्शे में स्केल नहीं था और दिया भी नहीं गया, इसलिए पाइप की लंबाई, दबाव और लागत सही नहीं हैं। पहले Tab ② में स्केल दें।'
+    });
     const estimateNote = (en, hi, ds) => {
       if (ds.length) notes.push({
         en: `${en} rate for Ø${ds.join(', ')} mm is an ESTIMATE extended from the 500-600 mm trend — replace it with the sanctioned SOR rate.`,
@@ -392,7 +396,7 @@
     const contInr = Math.round(contLakhs * 1e5);
 
     return {
-      notes, demandBasis,
+      notes, scaleUnknown, demandBasis,
       projectName: projName || (network && network.name) || 'Municipal Water Supply DPR',
       designPop, designPopBase, designPopInter,
       designMld: r2(designMld), baseMld, interMld,
@@ -852,7 +856,7 @@
 
     return Xlsx.buildWorkbook([
       { name: 'Form_J_Salient',      colWidths: [7, 44, 15, 10, 15, 14, 14, 12], rows: formJ },
-      { name: 'Abstract_Summary',    colWidths: [6, 48, 20, 16, 16], rows: absRows },
+      { name: 'Abstract_Summary',    colWidths: [6, 48, 20, 16, 16], rows: dpr.scaleUnknown ? absRows.concat([['', `NOTE: ${dpr.notes[0].en}`]]) : absRows },
       { name: 'T1_Pop_Demand',       colWidths: [34, 14, 18, 16, 14, 12], rows: t1Rows },
       { name: 'T2_Zones_OHT_CWR',    colWidths: [10, 10, 14, 10, 13, 13, 12, 12, 12, 10, 11], rows: t2Rows },
       { name: 'D1_Pipe_BOQ',         colWidths: [7, 46, 8, 14, 8, 14, 16], rows: d1Rows },

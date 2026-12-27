@@ -3,6 +3,7 @@ Universal Geometric Primitives & CAD-to-PDF Decoders (Encodings A, B, C, D + Arr
 Zero drawing/city/layer hardcoding — pure computational geometry.
 """
 import math
+import re
 from collections import namedtuple
 from functools import lru_cache
 
@@ -318,6 +319,54 @@ def normalize_diameter_mm(raw_val, domain="water"):
         if 143.0 <= raw_val <= 146.0:
             return 160
     return int(round(raw_val))
+
+
+_MAT = r"(?:HDPE|HD|U-?PVC|PVC|DWC|DI|CI|GI|MS|RCC|SWG|SW|AC|PE)"
+_PIPE_CLASS = re.compile(r"(?<![A-Z0-9])(?:PN[-\s]?\d+(?:\.\d+)?|PE[-\s]?(?:80|100)|K[-_\s]?[79]|NP[-\s]?[234]|CLASS[-\s]?[A-Z0-9]+)(?![A-Z0-9])", re.I)
+# What a line of a pipe or junction label can hold: (pattern, how the reader wants it written by itself)
+_LABEL_PARTS = [(re.compile(rx, re.I), form) for rx, form in (
+    (r"(?<![A-Z0-9])((?:P|CO|FM|RM|J|MH|SMH|DMH)[-_]\d+[A-Z]?)(?![A-Z0-9])", lambda m: m.group(1)),
+    (r"(?<![A-Z0-9])((?:GL|RL|IL)[-:=\s]*\d{1,4}\.\d+)\s*(?:M(?![A-Z]))?", lambda m: m.group(1)),
+    (r"(?<![\d.])1\s*[:/]\s*(\d[\d,]*)(?![\d.])", lambda m: f"1:{m.group(1)}"),
+    (r"(\d[\d,]*)\s*1/S(?![A-Z])", lambda m: f"1:{m.group(1)}"),
+    (rf"(?<![A-Z0-9])({_MAT})[-_:\s]*(?:DIA|D|Ø|%%C)?[-_:\s]*(\d{{2,4}})(?![\d.])\s*(?:MM)?\s*(?:DIA|Ø|%%C)?", lambda m: f"{m.group(1).replace('-', '')}-{m.group(2)}"),
+    (rf"(?<![A-Z0-9.])(\d{{2,4}})\s*(?:MM)?\s*(?:DIA|Ø|%%C)?[-_\s]*({_MAT})(?![A-Z0-9])", lambda m: f"{m.group(2).replace('-', '')}-{m.group(1)}"),
+    (r"(?<![A-Z0-9])(?:DIA|DN|OD|D|Ø|%%C)[-:=.\s]*(\d{2,4})(?![\d.])\s*(?:MM)?", lambda m: f"{m.group(1)} mm"),
+    (r"(?<![A-Z0-9.])(\d{2,4})\s*(?:MM\s*(?:DIA|Ø|%%C)?|DIA|Ø|%%C)(?![A-Z0-9])", lambda m: f"{m.group(1)} mm"),
+    (r"(?<![A-Z0-9])L(?:EN(?:GTH)?)?[-:=.\s]*(\d[\d,]*(?:\.\d+)?)\s*(?:MTRS?|MTS?|M)?(?![A-Z0-9])", lambda m: f"L-{m.group(1)} m"),
+    (r"(?<![A-Z0-9.])(\d[\d,]*(?:\.\d+)?)\s*(?:MTRS?|MTS?|M)(?![A-Z0-9/])", lambda m: f"L-{m.group(1)} m"),
+    (r"(?<![A-Z0-9])V[-:=\s]*\d+(?:\.\d+)?\s*(?:M/S)?(?![A-Z0-9])", lambda m: ""),
+)]
+
+
+def split_label(text):
+    """
+    A line that holds several facts ("P-12 D110 1:500", "110 mm HDPE L=33 m", "J-7 GL 78.40") as one text for each, written
+    the way the reader knows them singly. None when it holds fewer than two, or anything besides.
+    """
+    rest, parts = _PIPE_CLASS.sub(" ", text), []
+    for rx, form in _LABEL_PARTS:
+        hit = rx.search(rest)
+        if hit:
+            parts.append(form(hit))
+            rest = rest[:hit.start()] + " " + rest[hit.end():]
+    if len(parts) < 2 or re.sub(r"[\s,;:/|()\[\]@=.-]+", "", rest):
+        return None
+    return [p for p in parts if p]
+
+
+def size_from_layer(layer):
+    """(diameter in mm, material or None) told by the name of a layer: DI_400, 110HDPE, W_PIPE_DI_K_7_200, PIPE200; else (None, None)."""
+    s = _PIPE_CLASS.sub(" ", str(layer or "").replace("_", " "))
+    m = re.search(rf"(?<![A-Z0-9])({_MAT})[\s-]*(\d{{2,4}})(?![0-9])", s, re.I)
+    mat, dia = (m.group(1), m.group(2)) if m else (None, None)
+    if not m:
+        m = re.search(rf"(?<![0-9])(\d{{2,4}})\s*(?:MM)?[\s-]*({_MAT})(?![A-Z0-9])", s, re.I)
+        dia, mat = (m.group(1), m.group(2)) if m else (None, None)
+    if not m:
+        m = re.search(r"(?:PIPE|SEWER|DIA|DN|MAIN|LINE)[\s-]*(\d{2,4})\s*(?:MM)?(?![A-Z0-9])", s, re.I) or re.search(r"(?<![0-9])(\d{2,4})\s*MM(?![A-Z0-9])", s, re.I)
+        dia = m.group(1) if m else None
+    return (int(dia), mat.replace("-", "") if mat else None) if dia and 25 <= int(dia) <= 3000 else (None, None)
 
 
 def infer_material(dia_mm, raw_mat=None, domain="water"):

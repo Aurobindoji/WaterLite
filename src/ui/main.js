@@ -83,7 +83,8 @@
   const ENGINES = {
     design_water: (net, args) => root.WL.WaterDesign.runWaterDesign(net, ...args),
     design_sewer: (net, args) => root.WL.SewerDesign.runSewerDesign(net, ...args),
-    simulate_water: (net, args) => root.WL.WaterSim.runSimulation(net, ...args)
+    simulate_water: (net, args) => root.WL.WaterSim.runSimulation(net, ...args),
+    zone_water: (net, args) => root.WL.WaterZoning.runWaterZoning(net, ...args)
   };
 
   /**
@@ -94,7 +95,7 @@
     const st = S(), net = st.network, w = net.nodes.length > LARGE_NET_THRESHOLD ? getComputeWorker() : null;
     if (!w) return ENGINES[action](net, args);
     root.WL.UI.offerBusyCancel(stopWorker);
-    const sent = { name: net.name, formula: net.formula, settings: net.settings, gridMeters: net.gridMeters, nodes: net.nodes, links: net.links, risingMains: net.risingMains, tubewells: net.tubewells, barriers: net.barriers, crossings: net.crossings };
+    const sent = { name: net.name, formula: net.formula, settings: net.settings, gridMeters: net.gridMeters, nodes: net.nodes, links: net.links, risingMains: net.risingMains, tubewells: net.tubewells, barriers: net.barriers, crossings: net.crossings, zonePolys: net.zonePolys };
     let back;
     try {
       back = await askWorker(w, action, { network: sent, args });
@@ -937,15 +938,18 @@
       guardUnsaved,
       t: (k) => root.WL.I18n.t(k, S().lang),
       // The open project on the basis of a revised drawing: only the network changes, and Undo brings the old one back
-      reviseNetwork: (net) => {
+      reviseNetwork: (net, sheet) => {
         const st = S(), isHi = st.lang !== 'en';
-        root.WL.State.snapshotNetwork({ labelHi: 'सुधरा हुआ नक्शा', labelEn: 'Revised drawing' });
+        root.WL.State.snapshotNetwork(sheet ? { labelHi: 'जोड़ी हुई शीट', labelEn: 'Joined sheet' } : { labelHi: 'सुधरा हुआ नक्शा', labelEn: 'Revised drawing' });
         st.network = root.WL.State.ensureNetworkArrays(net);
         st.population._lastAppliedKey = ''; // the demand is given out again to the junctions there are now
         root.WL.State.clearSelection();
         fullRefresh(true, { skipSolve: st.viewMode === 'layout' || !st.results });
         refreshResultState();
-        root.WL.UI.toast(isHi
+        if (sheet) root.WL.UI.toast(isHi
+          ? `✅ शीट जुड़ गई: ${sheet.added.toLocaleString()} जंक्शन और ${sheet.pipes.toLocaleString()} पाइप और। अब आबादी, ज़ोनिंग और डिज़ाइन पूरे नेटवर्क के लिए चलाएँ।`
+          : `✅ Sheet joined: ${sheet.added.toLocaleString()} more junctions and ${sheet.pipes.toLocaleString()} pipes. Now run population, zoning and design for the whole network.`, 8000);
+        else root.WL.UI.toast(isHi
           ? '✅ नए नक्शे के बदलाव इसी प्रोजेक्ट में आ गए। अब ज़ोनिंग और डिज़ाइन दोबारा चलाएँ।'
           : '✅ The changes of the new drawing are in this project. Now run zoning and design again.', 7000);
       },

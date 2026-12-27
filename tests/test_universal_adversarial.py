@@ -1273,9 +1273,69 @@ def test_case_o_pages_strays_crowds(tmp_dir):
     print(f"  [PASS] Adv Case O (Pages of a PDF, Stray Short Lines, Crowded Labels: {wrong - unsaid} of {wrong} Told One by One, {expected:.0f} More Announced): OK")
 
 
+def test_case_p_label_lines_and_leaders(tmp_dir):
+    """Case P: several facts on one line, sizes told by the layer, names led to their junction by a line, the app's own plan."""
+    from universal_extractor.geometry import size_from_layer, split_label
+
+    for text, want in (("P-12 D110 1:500", ["P-12", "1:500", "110 mm"]), ("L33 V1.2", ["L-33 m"]), ("110 mm HDPE L=33 m", ["HDPE-110", "L-33 m"]),
+                       ("J-7 GL 78.40", ["J-7", "GL 78.40"]), ("P-3 DI K9 400 L-120.5m", ["P-3", "DI-400", "L-120.5 m"]),
+                       ("P-1", None), ("L-300m", None), ("OHT 750 KL 20M", None), ("ROAD 12M WIDE", None), ("P-1 P-2", None)):
+        assert split_label(text) == want, f"Case P {text}: {split_label(text)}"
+    for layer, want in (("DI_400", (400, "DI")), ("110HDPE", (110, "HDPE")), ("W_PIPE_DI_K_7_200", (200, "DI")), ("PIPE200", (200, None)),
+                        ("ROAD_12M", (None, None)), ("ZONE-12", (None, None)), ("0", (None, None))):
+        assert size_from_layer(layer) == want, f"Case P {layer}: {size_from_layer(layer)}"
+
+    path = os.path.join(tmp_dir, "case_p.dxf")
+
+    def street(leaders=None, marks=False, swap=False):
+        """Two rows of junctions 4 m apart, joined at the ends; all names written away from them, in the wrong order if `swap`."""
+        doc = ezdxf.new("R2010")
+        doc.header["$INSUNITS"] = 6
+        msp = doc.modelspace()
+        at = {f"J-{k + 1}": (k % 8 * 30.0, k // 8 * 4.0) for k in range(16)}
+        ways = [(f"J-{k + 1}", f"J-{k + 2}") for k in range(15) if k != 7] + [("J-8", "J-16")]
+        for n, (x, y) in at.items():
+            up = 1 if y else -1
+            other = f"J-{int(n[2:]) + (8 if y == 0 else -8)}"
+            # The names of two junctions above each other stand side by side, both on the side of the wrong one if `swap`
+            tx, ty = x + (-7 if y else 7), (y + 20 * up) if not swap else (at[other][1] - 20 * up)
+            msp.add_circle((x, y), 0.5, dxfattribs={"layer": "NODES"})
+            msp.add_text(n, height=2).set_placement((tx, ty), align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+            if leaders == "LINE":
+                msp.add_line((x, y + 0.5 * (1 if ty > y else -1)), (tx, ty - 1.2 * (1 if ty > y else -1)), dxfattribs={"layer": "LEAD"})
+            elif leaders == "LEADER":
+                msp.add_leader([(x, y + 0.5 * (1 if ty > y else -1)), (tx, ty - 1.2 * (1 if ty > y else -1))], dxfattribs={"layer": "0"})
+            if marks:
+                msp.add_text(f"WLN|{n}", height=0.05, dxfattribs={"insert": (x, y), "layer": "WL_DATA"})
+        for k, (a, b) in enumerate(ways):
+            (x0, y0), (x1, y1) = at[a], at[b]
+            msp.add_line((x0, y0), (x1, y1), dxfattribs={"layer": "DI_400" if k == 14 else "PIPE_HDPE_110"})
+            if k != 14:
+                msp.add_text(f"P-{k + 1} D{160 if k == 3 else 110}", height=1, dxfattribs={"insert": ((x0 + x1) / 2 - 4, y0 + (0.6 if y0 else -1.6))})
+                msp.add_text(f"L{math.dist(at[a], at[b]):.0f}", height=1, dxfattribs={"insert": ((x0 + x1) / 2 + 6, y0 + (0.6 if y0 else -1.6))})
+        doc.saveas(path)
+        net = extract_network(path)
+        lab = [n["label"] for n in net["nodes"]]
+        right = sum(any(math.dist((n["x"], n["y"]), at[k]) < 0.1 for k in at if k == n["label"]) for n in net["nodes"])
+        joined = {frozenset((lab[l["u"]], lab[l["v"]])) for l in net["links"]} == {frozenset(w) for w in ways}
+        return net, right, joined
+
+    plain, right, _ = street(swap=True)
+    assert right < 16, "Case P: the sample is no puzzle, so it proves nothing"
+    for how in ({"leaders": "LINE"}, {"leaders": "LEADER"}, {"marks": True}):
+        net, right, joined = street(swap=True, **how)
+        assert right == 16 and joined and len(net["links"]) == 15, f"Case P {how}: {right} names right, {len(net['links'])} pipes"
+        assert "doubtful_label" not in net["certification"]["anomalyKinds"], f"Case P {how}: {net['certification']['anomalyKinds']}"
+    sizes = {l["label"]: (l["dia_mm"], l["material"], l["text_len_m"]) for l in net["links"]}
+    assert sizes["P-1"] == (110, "HDPE", 30.0) and sizes["P-4"][0] == 160, f"Case P sizes: {sizes}"
+    main = next(l for l in net["links"] if l["layer"] == "DI_400")
+    assert (main["dia_mm"], main["material"], main["dia_source"]) == (400, "DI", "layer"), f"Case P layer: {main}"
+    print("  [PASS] Adv Case P (Several Facts on a Line, Sizes from Layers, Leader Lines, the App's Own Plan): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 15-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 16-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -1293,8 +1353,9 @@ def run_all():
         test_case_m_labels_pushed_aside(tmp)
         test_case_n_tank_texts(tmp)
         test_case_o_pages_strays_crowds(tmp)
+        test_case_p_label_lines_and_leaders(tmp)
     print("=" * 96)
-    print("ALL 15/15 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 16/16 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

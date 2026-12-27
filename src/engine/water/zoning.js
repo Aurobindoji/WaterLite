@@ -106,7 +106,8 @@
    * left for its longest branch allows. Pipe rates are those of the cost estimate; what the height costs comes from the
    * quantities of the app's own tank design. That is good enough to pick out a few places; between those and the middle of the
    * zone p.design(place, staging) decides, which designs the pipes of the zone in earnest: { low, high, pipes, staging }.
-   * p: { js, adj, byId, inZone, lps, centre, kl, minP, maxP, maxStaging, peakFactor, rates, ratePerKl, design }
+   * p: { js, adj, byId, inZone, lps, centre, kl, minP, maxP, maxStaging, peakFactor, rates, ratePerKl, design, wells }
+   * wells = [{ id: nearest junction, lps }]: tube wells that pump to the tank, each through a rising main along the streets.
    * Returns { at, staging, compared, saving } (saving in rupees against the middle), or null when nothing can be compared.
    */
   function chooseTankSite(p) {
@@ -126,6 +127,8 @@
       return sizes.find((d) => bore(d) >= need) || sizes[sizes.length - 1];
     };
 
+    // A rising main carries its well's flow at about 1 m/s
+    const risingRate = (lps) => p.rates[sizes.find((d) => bore(d) >= Math.sqrt((4 * lps) / 1000 / Math.PI)) || sizes[sizes.length - 1]];
     const known = new Map(), SHORT = 20;
     const price = (at) => {
       if (known.has(at.id)) return known.get(at.id);
@@ -169,7 +172,8 @@
         }
         if (sum < cost) { cost = sum; staging = h; }
       });
-      const r = { at, staging, outside: least, cost };
+      const rising = (p.wells || []).reduce((s, w) => s + (dist.get(w.id) ?? 0) * risingRate(w.lps), 0);
+      const r = { at, staging, outside: least, cost: cost + rising, rising };
       known.set(at.id, r);
       return r;
     };
@@ -195,12 +199,14 @@
       if (next === best) break;
       best = next;
     }
+    // A large zone takes long to design: not where even the rough figures speak for the middle
+    if (p.js.length > 1200 && (best === centre || (best.cost > centre.cost * 0.97 && best.outside >= centre.outside - few))) return { at: centre.at, staging: centre.staging, compared: known.size, designed: 0, saving: 0, reach: 0 };
     // The best places that lie apart from each other, against the middle: a real design of each
     const wide = Math.max(...far.map((f) => Spatial.dist2D(f.x, f.y, p.centre.x, p.centre.y))), picks = [];
     [best].concat(Array.from(known.values()).sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0))).forEach((c) => {
-      if (picks.length < 2 && c !== centre && [centre].concat(picks).every((q) => Spatial.dist2D(q.at.x, q.at.y, c.at.x, c.at.y) > wide * 0.15)) picks.push(c);
+      if (picks.length < (p.js.length > 1200 ? 1 : 2) && c !== centre && [centre].concat(picks).every((q) => Spatial.dist2D(q.at.x, q.at.y, c.at.x, c.at.y) > wide * 0.15)) picks.push(c);
     });
-    const real = (c, staging) => { const d = p.design(c.at, staging); return d && { at: c.at, staging: d.staging, low: d.low, high: d.high, cost: d.pipes + tankCost(Math.round(d.staging)) }; };
+    const real = (c, staging) => { const d = p.design(c.at, staging); return d && { at: c.at, staging: d.staging, low: d.low, high: d.high, cost: d.pipes + tankCost(Math.round(d.staging)) + c.rising }; };
     const middle = real(centre, 0);
     if (!middle) return null;
     let pick = middle;
@@ -2503,7 +2509,7 @@
     const pipeRates = Dpr ? Dpr.computeWaterDpr(null, null, null, o.sor || {}, '').sor.pipeRates : null; // with the user's own rates
     // The pipes of one zone designed with its tank at a place: junctions short of pressure and above the limit, cost of the pipes.
     // Large networks would keep the user waiting: once this many junctions were designed the tanks stay in the middle.
-    let budget = 15000;
+    let budget = num(o.siteBudget, 15000);
     const designZone = (so, z, jList, at, staging) => {
       const WD = getPart('WaterDesign', './design.js');
       if (!WD || budget < jList.length) return null;
@@ -2539,16 +2545,22 @@
         if (d2 < bestD2) { bestD2 = d2; nearJ = jList[i]; }
       }
       if (o.siteByCost !== false && pipeRates && nearJ.type === 'junction') {
+        // Tube wells the user has placed in this zone: their rising mains lead to the tank, wherever it stands
+        const wells = (network.tubewells || []).filter((t) => !t.isAuto && Number.isFinite(t.x) && Number.isFinite(t.y)).map((t) => ({ t, at: jList.reduce((b, n) => { const d = (n.x - t.x) ** 2 + (n.y - t.y) ** 2; return d < b.d ? { d, n } : b; }, { d: Infinity, n: null }) }))
+          .filter(({ t, at }) => at.n && !(network.nodes || []).some((n) => n.type === 'junction' && nodeZone.get(n.id) !== so.zoneId && (n.x - t.x) ** 2 + (n.y - t.y) ** 2 < at.d))
+          .map(({ t, at }) => ({ id: at.n.id, lps: Math.max(5, num(t.dischargeLpm, 1500) / 60) }));
         const site = chooseTankSite({
-          js: jList, adj, byId: nodeMap, inZone: (id) => nodeZone.get(id) === so.zoneId, lps: (id) => (nodeMld.get(id) || 0) * MLD_TO_LPS, centre: nearJ, kl: so.ohtCapKl,
+          wells, js: jList, adj, byId: nodeMap, inZone: (id) => nodeZone.get(id) === so.zoneId, lps: (id) => (nodeMld.get(id) || 0) * MLD_TO_LPS, centre: nearJ, kl: so.ohtCapKl,
           minP: minRes, maxP: Math.max(minRes + 4, num(o.maxPressureM, 28)), maxStaging: Math.max(12, num(o.maxStagingM, 25)), peakFactor: num(o.peakFactor, 0) >= 1 ? num(o.peakFactor) : 2.5,
           rates: pipeRates, ratePerKl: num(o.sor && o.sor.ohtRatePerKl, 24500), design: (at, staging) => designZone(so, z, jList, at, staging)
         });
         if (site) {
           const lakh = (site.saving / 1e5).toFixed(1), gl = num(site.at.elevation, 100).toFixed(1), same = site.at === nearJ;
-          so.site = { compared: site.compared, designed: site.designed, savingInr: site.saving, central: same };
+          so.site = { compared: site.compared, designed: site.designed, savingInr: site.saving, central: same, wells: wells.length };
           z.why.hi += ` • टंकी की जगह: ${site.compared} जगहों की तुलना में ${same ? 'ज़ोन के बीच वाली ही ठीक' : `यह बेहतर, GL ${gl} m, ऊँचाई ${site.staging} m${site.saving > 0 ? `; बीच में रखने से पाइप और टंकी लगभग ₹${lakh} लाख सस्ती` : ''}${site.reach > 0 ? `; ${site.reach} और जंक्शन सही दबाव में` : ''}`}`;
           z.why.en += ` • Site of the tank: ${site.compared} places compared, ${same ? 'the middle of the zone is as good as any' : `this one is better, GL ${gl} m, ${site.staging} m high${site.saving > 0 ? `; pipes and tank about Rs ${lakh} lakh cheaper than in the middle` : ''}${site.reach > 0 ? `; ${site.reach} more junction(s) within the pressure limits` : ''}`}`;
+          if (wells.length) { z.why.hi += ` (आपके ${wells.length} ट्यूबवेल की rising main भी गिनी गई)`; z.why.en += ` (the rising mains of your ${wells.length} tube well(s) are counted)`; }
+          if (!same) { z.why.hi += '; ज़मीन मिलने की जाँच आप करें'; z.why.en += '; check that the land can be had'; }
           if (!same) { nearJ = site.at; siteHeight = site.staging; }
         }
       }
