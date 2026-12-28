@@ -45,7 +45,7 @@ CASES = [
      {"domain": "sewer", "min_pipes": 12475, "max_pipes": 12520, "min_gl_pct": 99.2, "max_comps": 50, "check_blind": False, "expected_text_m": None}),
     ("LAHARTARA Sewer DXF", os.path.join(BRAIN, "scratch", "Lahartara Sewer dia revise.dxf"),
      {"domain": "sewer", "min_pipes": 7180, "max_pipes": 7180, "min_gl_pct": 99.5, "max_comps": 3, "check_blind": True, "expected_text_m": None}),
-    ("FINAL ZONE 05 Water PDF", r"C:\Users\share\Downloads\FINAL ZONE 05.pdf",
+    ("FINAL ZONE 05 Water PDF", next((p for p in (os.path.join(os.path.expanduser("~"), *d, "FINAL ZONE 05.pdf") for d in (("Downloads",), ("Desktop", "dwg"))) if os.path.exists(p)), "FINAL ZONE 05.pdf"),
      {"domain": "water", "min_pipes": 785, "max_pipes": 800, "min_gl_pct": 96.0, "max_comps": 8, "check_blind": True, "expected_text_m": None}),
 ]
 
