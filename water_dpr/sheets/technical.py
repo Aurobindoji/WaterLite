@@ -97,6 +97,15 @@ def t_projection(B):
     B.TPROJ = {"adopted_row": row["za1"]}
 
 
+
+def demand_factors(B):
+    """{what is designed: factor on the demand without losses}: the network's losses, + 1 % to the OHT, + 3 % in the WTP, + 1 % of the
+    raw water main (CPHEEO Table 2.7 S.No.6)."""
+    loss = round(B.crit["distribution_losses"]["value"] * 100, 4)
+    return {f"{name} ({loss + more:g} %)": round(1 + (loss + more) / 100, 6) for name, more in
+            (("Pumping Main from WTP / TW to OHT", 1), ("Water Treatment Plant", 4), ("Raw Water Rising Main", 5))}
+
+
 def projection_charts(B, ws):
     """The graphs of sheet T1 Population (user decision 9-Nov-2026; example technical.xlsx 'T' charts 1-3): the census
     as bars, the simple graph method and the semi-log graph method (log scale) each with the census, and all the
@@ -186,7 +195,7 @@ def t1(B):
              "Population design year", "Floating base", "Floating middle", "Floating design",
              "Demand without losses base (KLD)", "middle (KLD)", "design (KLD)",
              "Distribution network (with losses) base (KLD)", "middle (KLD)", "design (KLD)"]
-    fac = list(B.S["demand_factors"].items())
+    fac = list(demand_factors(B).items())
     for lab, _ in fac:
         heads += [f"{lab} base", "middle", "design"]
     heads += ["Fire demand design year (KLD)", "Total for OHT storage design year (KLD)",
@@ -255,7 +264,7 @@ def t3(B, k, z):
     cone = _cone_of(z)
     # the friction of its new tube wells' rising mains (the highest, + minor losses - sheet RM Design), else the allowance
     rm = ((B.info.get("rising") or {}).get("oz") or {}).get(z["name"])
-    ctx = {"k": k, "z": z, "PR": B.PR, "crit": B.crit, "P": P, "fac0": list(S["demand_factors"])[0],
+    ctx = {"k": k, "z": z, "PR": B.PR, "crit": B.crit, "P": P, "fac0": list(demand_factors(B))[0],
            "fire": B.T1["fire_col"], "x1": B.T1["rows"][z["name"]], "mass": B.mass, "cap_kl": z["capacity_kl"] or 0,
            "zoning_note": f"zoning: {z['required_kl']:,.0f} KL required ({'existing' if z['existing'] else 'new'} OHT)",
            "tw": 5 + k, "stg": z["staging_m"] if z["staging_m"] is not None else 0,

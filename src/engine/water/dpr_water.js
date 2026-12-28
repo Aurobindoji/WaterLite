@@ -203,14 +203,14 @@
     const designPop = popForecast ? popForecast.designPopUlt : 75000;
     const designPopBase = popForecast ? (popForecast.designPopBase || Math.round(designPop * 0.62)) : Math.round(designPop * 0.62);
     const designPopInter = popForecast ? (popForecast.designPopInter || Math.round(designPop * 0.80)) : Math.round(designPop * 0.80);
-    const designMld = popForecast ? popForecast.ultMld : r2((designPop * 135 * 1.15) / 1e6);
+    const designMld = popForecast ? popForecast.ultMld : r2((designPop * 135 * 1.1) / 1e6);
     // Same demand basis as the ultimate stage: take every stage from the forecast when there is one
-    const stageMld = (key, pop) => r2(popForecast && Number.isFinite(popForecast[key]) ? popForecast[key] : (pop * 135 * 1.15) / 1e6);
+    const stageMld = (key, pop) => r2(popForecast && Number.isFinite(popForecast[key]) ? popForecast[key] : (pop * 135 * 1.1) / 1e6);
     const baseMld = stageMld('baseMld', designPopBase);
     const interMld = stageMld('interMld', designPopInter);
     const demandBasis = {
       lpcd: num(popForecast && popForecast.lpcd, 135),
-      lossPct: num(popForecast && popForecast.lossPct, 15),
+      lossPct: num(popForecast && popForecast.lossPct, 10),
       floatingPct: num(popForecast && popForecast.floatingPct, 0)
     };
     const hscCount = Math.max(50, Math.round(designPop / 6));
@@ -821,7 +821,7 @@
     }
     const db = dpr.demandBasis;
     const netLpcd = r2(db.lpcd + 45 * db.floatingPct / 100); // resident + floating population
-    t1Rows.push({ style: 3, cells: [`STAGE-WISE WATER DEMAND (${db.lpcd} LPCD + ${db.floatingPct}% floating, ${db.lossPct}% losses)`, 'Population', 'Net Demand (MLD)', 'Losses + Fire (MLD)', 'Gross Demand (MLD)', 'FHTC (Pop/6)'] });
+    t1Rows.push({ style: 3, cells: [`STAGE-WISE WATER DEMAND (${db.lpcd} LPCD + ${db.floatingPct}% floating, ${db.lossPct}% distribution losses)`, 'Population', 'Net Demand (MLD)', 'Losses + Fire (MLD)', 'Gross Demand (MLD)', 'FHTC (Pop/6)'] });
     const stageRow = (label, rn, pop, gross, fhtc) => {
       const net = r2(pop * netLpcd / 1e6);
       return [label, pop, { f: `ROUND(B${rn}*${netLpcd}/1000000,2)`, v: net }, { f: `ROUND(E${rn}-C${rn},2)`, v: r2(gross - net) }, gross, { f: `ROUND(B${rn}/6,0)`, v: fhtc }];

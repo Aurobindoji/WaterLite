@@ -679,7 +679,7 @@
     if (!junctions.length) return { ok: false, error: 'No junctions in network.' };
 
     const lpcd = Math.max(40, num(o.lpcd, 135));
-    const lossPct = Math.max(0, num(o.lossPct, 15));
+    const lossPct = Math.max(0, num(o.lossPct, 10));
     const isHilly = o.terrain === 'hilly';
     const isGroundwater = o.sourceType === 'groundwater';
     const pph = Math.max(3, num(o.personsPerConn, 6));
@@ -2299,7 +2299,8 @@
       const existingTwFromSrc = zoneSources.reduce((acc, s) => acc + Math.max(0, Math.round(num(s.existingTw, 0))), 0);
       const existingTw = Math.max(0, Math.round(num(o.existingTwByZone && o.existingTwByZone[zId], existingTwNodes + existingTwFromSrc)));
       const existingTwMld = existingTw * 1.152;
-      const netRemMld = Math.max(0, zMld - existingTwMld);
+      // Tube wells also give what is lost on the way to the tank: 1 % more than the network's losses
+      const netRemMld = Math.max(0, zMld * (1 + (lossPct + 1) / 100) / (1 + lossPct / 100) - existingTwMld);
       const newWorkingTw = netRemMld > 0 ? Math.max(1, Math.ceil(netRemMld / 1.44)) : 0;
       const workingTw = newWorkingTw + existingTw;
       const standbyTw = computeStandbyTubewells(newWorkingTw, o);

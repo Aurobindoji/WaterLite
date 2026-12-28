@@ -192,7 +192,7 @@
     const maxDensityPpha = Math.max(10, num(p.maxDensityPpha, 1880));
     const saturationPop = Math.round(areaHa * maxDensityPpha);
     const lpcd = Math.max(40, num(p.lpcd, 135));
-    const lossPct = Math.max(0, Math.min(35, num(p.lossPct, 15)));
+    const lossPct = Math.max(0, Math.min(35, num(p.lossPct, 10)));
     const peakFactor = Math.max(1, num(p.peakFactor, 2.5));
     const floatingPct = Math.max(0, Math.min(30, num(p.floatingPct, 10)));
     const isSewer = Boolean(p.isSewer);
@@ -384,6 +384,11 @@
         en: `The population of the entire city is not available: the fire demand is worked out as if these ${n} people were the whole city. For a part of a larger city it comes out too high, and so do the demand and the tank. Enter the city's census or its population of ${ultYear}.`,
         hi: `पूरे शहर की आबादी उपलब्ध नहीं है: आग का पानी इन ${n} लोगों को ही पूरा शहर मानकर निकला है। यह बड़े शहर का हिस्सा हो, तो आग का पानी, मांग और टंकी ज़रूरत से बड़ी आएँगी। शहर की जनगणना या ${ultYear} की आबादी भरें।`
       });
+      if (lossPct > 10) warnings.push({
+        code: 'high_loss',
+        en: `Losses of ${lossPct}% in the distribution network: at most 10% are allowed there. The 15% often quoted are all losses from the river to the consumer.`,
+        hi: `वितरण नेटवर्क में ${lossPct}% हानि भरी है, जबकि वहाँ सीमा 10% है। 15% नदी से घर तक की कुल हानि है।`
+      });
       if (cityPop[2] >= 1000000 && lpcd < 150) warnings.push({
         code: 'big_city_lpcd',
         en: `The city has ${n} people in ${ultYear}: cities of 10 lakh or more are designed for 150 LPCD, here it is ${lpcd}.`,
@@ -400,7 +405,7 @@
       const net = (pop * lpcd + floatPop * 45) / 1e6;
       // CPHEEO March 2024 Table 2.7 S.No. 13 (p. 80-81): >=50k -> 100*sqrt(P_k); <50k -> compute for 50k & scale down!
       const fire = pop <= 0 ? 0 : fireKld(city) * (pop / city) / 1000;
-      return net / Math.max(0.5, 1 - lossPct / 100) + fire;
+      return net * (1 + lossPct / 100) + fire; // the losses are added to the water used
     };
 
     if (!isDirectPop && !noPopulationData && cap && chosen.projectUlt > saturationPop) {

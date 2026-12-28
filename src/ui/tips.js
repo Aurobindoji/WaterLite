@@ -150,6 +150,7 @@
     t7DlDxf: ['चारों नक्शे एक DXF में निकालें', 'Save the four drawings in one DXF'], t7DlBbs: ['सरिये की कटाई की सूची Excel में निकालें', 'Save the bar bending schedule as Excel'], t7DlCalc: ['डिज़ाइन की पूरी गणना निकालें', 'Save the full calculation'],
     izZOut: ['छोटा करें', 'Zoom out'], izZIn: ['बड़ा करें', 'Zoom in'], izZFit: ['पूरी sheet दिखाएँ', 'Show the whole sheet'], izZ200: ['दोगुना बड़ा', 'Twice the size'], izZ300: ['तिगुना बड़ा', 'Three times the size'],
     // Outputs
+    t3Loss: ['टंकी से घर तक की हानि, ज़्यादा से ज़्यादा 10%; टंकी तक के पंपिंग मेन में 1%, WTP में 3% और कच्चे पानी की लाइन में 1% और जुड़ता है', 'Losses from the tank to the consumer, 10% at most; the pumping main to the tank has 1% more, the treatment plant 3% and the raw water main 1% on top'],
     t3CityPop: ['आग का पानी पूरे शहर की आबादी से निकलता है और फिर आबादी के हिसाब से बँटता है; जनगणना भरी हो तो खाली छोड़ें', 'The fire demand is that of the entire city, shared by population; leave empty when the census is entered'],
     selOhtAuto: ['टंकी की क्षमता उसके हिस्से की मांग से निकालना', 'Work out the tank\'s capacity from the demand it serves'], selOhtJoin: ['टंकी से सबसे पास के जंक्शन तक पाइप बनाना', 'Make a pipe from the tank to the nearest junction'],
     t8FullDpr: ['पूरी DPR की Excel: ज़ोन, टंकी, पाइप, पंप, लागत और रखरखाव', 'The full Excel estimate: zones, tanks, pipes, pumps, cost and upkeep'], t8DprXlsx: ['मात्रा और लागत की छोटी Excel', 'A short Excel file of quantities and cost'],

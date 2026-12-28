@@ -145,6 +145,17 @@ const tests = {
     assert(cells(w.out, `print(json.dumps([c.value for row in wb['T2 Zone Demand' if 'T2 Zone Demand' in wb.sheetnames else 'T1'].iter_rows() for c in row if 'SQRT' in str(c.value)][:1] if any(n in wb.sheetnames for n in ('T2 Zone Demand','T1')) else [c.value for s in wb for row in s.iter_rows() for c in row if 'MAX(5449977' in str(c.value)][:1]))`)[0].includes('MAX(5449977'));
     project = null;
   },
+  'losses are added part by part from the consumer back to the source'() {
+    const P = require('../src/engine/common/population.js'), codes = (f) => f.warnings.map((w) => w.code);
+    const zone = { directUltPop: 29675, cityUltPop: 6014405, lpcd: 150, censusSeries: [] }, f = P.computeForecast(zone);
+    const fire = P.fireKld(6014405) * 29675 / 6014405, net = 29675 * (150 + 0.1 * 45) / 1000;
+    assert(f.lossPct === 10 && f.floatingPct === 10 && Math.abs(f.ultMld * 1000 - net * 1.1 - fire) < 0.01, `${f.ultMld}`);
+    assert(!codes(f).includes('high_loss') && codes(P.computeForecast(Object.assign({ lossPct: 15 }, zone))).includes('high_loss'));
+    const heads = (job, name) => cells(write(job, name).out, `print(json.dumps([str(c.value) for c in wb['T10 OZ Demand'][5]]+[str(c.value) for c in wb['T10 OZ Demand'][4]]+[str(c.value) for c in wb['T10 OZ Demand'][6]]))`).join('|');
+    const job = JSON.parse(JSON.stringify(madeProject())), h = heads(job, 'loss10');
+    assert(['(11 %)', '(14 %)', '(15 %)', '*1.11', '*1.14', '*1.15'].every((t) => h.includes(t)), h.slice(0, 900));
+    job.criteria.lossPct = 8; assert(['(9 %)', '(12 %)', '(13 %)', '*1.09'].every((t) => heads(job, 'loss8').includes(t)), 'follow the losses entered');
+  },
   'demand and people of the DPR are those of the design, and no page is empty'() {
     const job = madeProject(), { out, info } = write(job, 'same');
     assert(!info.notes.some((n) => /people in all/.test(n.en)), JSON.stringify(info.notes));

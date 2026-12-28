@@ -19,9 +19,8 @@ def _criteria(c, factors):
         if ref:
             crit[key]["ref"] = ref
     loss = min(50.0, max(0.0, c["lossPct"])) / 100.0
-    # WaterLite's losses are a share of the water put in; the sheets add theirs to the water used
-    put("distribution_losses", round(loss / (1 - loss), 6),
-        f"losses {c['lossPct']:g} % of the water put into the system = {loss / (1 - loss) * 100:.2f} % on the water used")
+    put("distribution_losses", loss, f"losses of the distribution network {c['lossPct']:g} %, added to the water used (at most 10 %)")
+    put("pumping_main_factor", round(1.01 + loss, 4), "losses of the distribution network + 1 % from the WTP / tube wells to the OHT")
     put("lpcd", c["lpcd"], "the project's rate of supply (CPHEEO Table 2.7 S.No.4: 135 LPCD, 150 for cities of 10 lakh or more)")
     put("floating_share", c["floatingPct"] / 100.0)
     put("peak_factor", c["peak"])

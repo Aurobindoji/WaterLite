@@ -137,7 +137,7 @@
   function defaultWaterCriteria() {
     return {
       lpcd: 135,
-      lossPct: 15,
+      lossPct: 10, // of the distribution network, added to the water used; what lies before the tank has its own (dpr)
       floatingPct: 10,
       peakFactor: 2.5,
       personsPerConn: 6,

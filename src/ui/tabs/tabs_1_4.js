@@ -864,7 +864,7 @@
       </tr>`;
     }).join('');
 
-    const farOpen = pf.warnings.find((w) => /^far_open/.test(w.code)), cityWarns = pf.warnings.filter((w) => w.code === 'city_unknown' || w.code === 'big_city_lpcd'),
+    const farOpen = pf.warnings.find((w) => /^far_open/.test(w.code)), cityWarns = pf.warnings.filter((w) => ['city_unknown', 'big_city_lpcd', 'high_loss'].includes(w.code)),
       warns = [...pf.warnings.filter((w) => w !== farOpen && !cityWarns.includes(w)), ...wm.advisories];
     const fireShare = P.fireKld(pf.cityPop.ult) * pf.designPopUlt / Math.max(1, pf.cityPop.ult);
 
@@ -930,6 +930,7 @@
           <label class="field"><span>${say('आधार वर्ष', 'Base year')}</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
           <label class="field"><span>${say('पानी, लीटर/व्यक्ति/दिन', 'LPCD')}</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
           <label class="field"><span>${say('बाहर से आने वाले %', 'Floating %')}</span><input id="t3Float" type="number" value="${pop.floatingPct}"/></label>
+          ${isSewer ? '' : `<label class="field"><span>${say('वितरण की हानि %', 'Distribution losses %')}</span><input id="t3Loss" type="number" min="0" max="35" step="1" value="${pf.lossPct}"/></label>`}
           <label class="field"><span>${say('मांग किस चरण की', 'Stage')}</span><select id="t3Stage"><option value="ult" ${pop.stageUse === 'ult' ? 'selected' : ''}>+30 yr</option><option value="inter" ${pop.stageUse === 'inter' ? 'selected' : ''}>+15 yr</option><option value="base" ${pop.stageUse === 'base' ? 'selected' : ''}>Base</option></select></label>
           <label class="field adv-only"><span>${say('अधिकतम घनत्व /ha', 'Saturation /ha')}</span><input id="t3Sat" type="number" value="${pop.satDensity}"/></label>
         </div>
@@ -987,6 +988,8 @@
     bindNum('#t3DirectPop', 'directUltPop', { min: 0, empty: 0 }); // empty = forecast from the census
     if (!isSewer) bindNum('#t3CityPop', 'cityUltPop', { min: 0, empty: 0 }); // empty = from the census
     bindNum('#t3BaseYr', 'baseYear', { min: 1900, max: 2200 }); bindNum('#t3Lpcd', 'lpcd', { min: 40, max: 500 });
+    const lossEl = host.querySelector('#t3Loss');
+    if (lossEl) lossEl.addEventListener('change', () => { const v = root.WL.UI.readNumber(lossEl, st.waterCriteria.lossPct, { min: 0, max: 35 }); if (v !== null) { st.waterCriteria.lossPct = v; renderTabPopulation(host, ctxApi); } });
     bindNum('#t3Float', 'floatingPct', { min: 0, max: 30 }); bindNum('#t3Sat', 'satDensity', { min: 50 });
     bindNum('#t3WardYr', 'wardYear', { min: 1900, max: pf.baseYear, empty: 0 });
     const redraw = () => renderTabPopulation(host, ctxApi), on = (sel, ev, fn) => { const el = host.querySelector(sel); if (el) el.addEventListener(ev, fn); };
