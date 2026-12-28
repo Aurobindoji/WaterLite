@@ -194,7 +194,7 @@
     const lpcd = Math.max(40, num(p.lpcd, 135));
     const lossPct = Math.max(0, Math.min(35, num(p.lossPct, 15)));
     const peakFactor = Math.max(1, num(p.peakFactor, 2.5));
-    const floatingPct = Math.max(0, Math.min(30, num(p.floatingPct, 5)));
+    const floatingPct = Math.max(0, Math.min(30, num(p.floatingPct, 10)));
     const isSewer = Boolean(p.isSewer);
     const projSeed = Math.max(0, num(p.projectCurrentPop, 0));
 

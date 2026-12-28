@@ -86,7 +86,7 @@
       areaHa: 450,
       satDensity: 1880,
       lpcd: 135,
-      floatingPct: 5,
+      floatingPct: 10,
       selectedMethod: 'recommended',
       allocMethod: 'pipeLength',
       stageUse: 'ult',
@@ -138,7 +138,7 @@
     return {
       lpcd: 135,
       lossPct: 15,
-      floatingPct: 5,
+      floatingPct: 10,
       peakFactor: 2.5,
       personsPerConn: 6,
       ohtFillHours: '5-12, 13-22',
