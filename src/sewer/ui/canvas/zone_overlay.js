@@ -11,7 +11,6 @@
 })(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (root) {
   'use strict';
 
-  function S() { return root.WL.State.store; }
   function Sp() { return root.WL.Spatial; }
   function esc(s) { return Sp().escHtml(s); }
 
@@ -19,23 +18,14 @@
   function getActiveZoningModel(st) {
     const z = st.zoning;
     if (!z) return null;
-    if (st.module === 'sewer') {
-      if (!Array.isArray(z.options)) return null;
-      const opt = z.options.find((o) => o.id === (st.sewerSelectedOpt || z.recommendedId)) || z.options[0];
-      if (!opt || !Array.isArray(opt.subzones)) return null;
-      return {
-        kind: 'sewer',
-        option: opt,
-        zones: opt.subzones,
-        boundaryValves: []
-      };
-    }
-    if (!Array.isArray(z.zones)) return null;
+    if (!Array.isArray(z.options)) return null;
+    const opt = z.options.find((o) => o.id === (st.sewerSelectedOpt || z.recommendedId)) || z.options[0];
+    if (!opt || !Array.isArray(opt.subzones)) return null;
     return {
-      kind: 'water',
-      plan: z,
-      zones: z.zones,
-      boundaryValves: z.boundaryValves || []
+      kind: 'sewer',
+      option: opt,
+      zones: opt.subzones,
+      boundaryValves: []
     };
   }
 
@@ -101,7 +91,7 @@
 
     const hovered = st.hoveredZone;
     const isDark = st.theme === 'dark';
-    const mergeFromId = (isZonesView && model.kind === 'water' && st.zoneMergeFrom) ? st.zoneMergeFrom : null;
+    const mergeFromId = null;
 
     // 1. Operational Zone (or Sewer Sub-zone) non-overlapping boundary rings
     for (let i = 0; i < model.zones.length; i++) {
@@ -296,24 +286,11 @@
       return inside;
     };
 
-    if (model.kind === 'water' && st.viewMode === 'zones') {
-      for (let i = 0; i < model.zones.length; i++) {
-        const z = model.zones[i];
-        const dmas = z.dmas || [];
-        for (let d = 0; d < dmas.length; d++) {
-          const dma = dmas[d];
-          if (hitAnyRing(dma)) {
-            return { kind: 'water_zone', zone: z, dma, zoneId: z.zoneId, dmaId: dma.dmaId };
-          }
-        }
-      }
-    }
-
     // 3. Check OZ / Sewer Sub-zone outer rings
     for (let i = 0; i < model.zones.length; i++) {
       const z = model.zones[i];
       if (hitAnyRing(z)) {
-        return { kind: model.kind === 'sewer' ? 'sewer_zone' : 'water_zone', zone: z, dma: null, zoneId: z.zoneId, dmaId: null };
+        return { kind: 'sewer_zone', zone: z, dma: null, zoneId: z.zoneId, dmaId: null };
       }
     }
 
@@ -337,7 +314,7 @@
       const halfH = 14;
       if (Math.abs(sx - pos.x) <= halfW && Math.abs(sy - pos.y) <= halfH) {
         return {
-          kind: model.kind === 'sewer' ? 'sewer_zone' : 'water_zone',
+          kind: 'sewer_zone',
           zone: z,
           dma: null,
           zoneId: z.zoneId,
@@ -368,18 +345,7 @@
     for (let i = 0; i < model.zones.length; i++) {
       const z = model.zones[i];
       if (hitAnyRing(z)) {
-        return { kind: model.kind === 'sewer' ? 'sewer_zone' : 'water_zone', zone: z, dma: null, zoneId: z.zoneId, dmaId: null, fromBadge: false };
-      }
-    }
-    if (model.kind === 'water') {
-      for (let i = 0; i < model.zones.length; i++) {
-        const z = model.zones[i];
-        const dmas = z.dmas || [];
-        for (let d = 0; d < dmas.length; d++) {
-          if (hitAnyRing(dmas[d])) {
-            return { kind: 'water_zone', zone: z, dma: dmas[d], zoneId: z.zoneId, dmaId: dmas[d].dmaId, fromBadge: false };
-          }
-        }
+        return { kind: 'sewer_zone', zone: z, dma: null, zoneId: z.zoneId, dmaId: null, fromBadge: false };
       }
     }
     return null;
@@ -401,48 +367,17 @@
           : `<b>Closed Boundary Valve:</b> Separates ${esc(v.fromLabel)} and ${esc(v.toLabel)} hydraulically (CPHEEO OZ/DMA isolation).`}</div>`;
     }
 
-    if (hit.kind === 'sewer_zone') {
-      const z = hit.zone;
-      const whyTxt = z.why ? (isHi ? z.why.hi : z.why.en) : '';
-      return `
-        <div class="zt-head"><span class="zt-dot" style="background:${z.color}"></span><b>${esc(z.zoneId)}</b> <span class="zt-pill">${esc(z.outfallType)}</span></div>
-        <div class="zt-why"><b>${isHi ? 'यह ज़ोन क्यों बना:' : 'Why this zone:'}</b> ${esc(whyTxt)}</div>
-        <div class="zt-grid">
-          <div><span>${isHi ? 'आउटफ़ॉल' : 'Outfall'}</span><b>${esc(z.outfallNode)}</b></div>
-          <div><span>${isHi ? 'मैनहोल' : 'Manholes'}</span><b>${z.manholes}</b></div>
-          <div><span>${isHi ? 'पीक प्रवाह' : 'Peak Q'}</span><b>${z.flowLps} L/s</b></div>
-          <div><span>${isHi ? 'अधिकतम गहराई' : 'Max Depth'}</span><b>${z.maxDepthM} m</b></div>
-        </div>`;
-    }
-
-    // Water OZ + optional DMA
     const z = hit.zone;
-    const dma = hit.dma;
     const whyTxt = z.why ? (isHi ? z.why.hi : z.why.en) : '';
-    const dmaWhy = dma ? (isHi ? dma.whyHi : dma.whyEn) : '';
-    const warnHtml = (z.warnings && z.warnings.length)
-      ? `<div class="zt-warn">⚠ ${z.warnings.map(esc).join(' • ')}</div>` : '';
-
     return `
-      <div class="zt-head">
-        <span class="zt-dot" style="background:${z.color}"></span>
-        <b>${esc(z.zoneId)}</b>
-        ${dma ? `<span class="zt-pill">${esc(dma.dmaId)}</span>` : `<span class="zt-pill">${z.dmas.length} DMA</span>`}
-        ${z.areaHa ? `<span class="zt-meta">${z.areaHa} ha</span>` : ''}
-      </div>
+      <div class="zt-head"><span class="zt-dot" style="background:${z.color}"></span><b>${esc(z.zoneId)}</b> <span class="zt-pill">${esc(z.outfallType)}</span></div>
       <div class="zt-why"><b>${isHi ? 'यह ज़ोन क्यों बना:' : 'Why this zone:'}</b> ${esc(whyTxt)}</div>
-      ${dmaWhy ? `<div class="zt-dma-why"><b>${esc(dma.dmaId)}:</b> ${esc(dmaWhy)}</div>` : ''}
       <div class="zt-grid">
-        <div><span>${isHi ? 'आबादी' : 'Population'}</span><b>${(z.pop || 0).toLocaleString()}</b></div>
-        <div><span>HSC</span><b>${(z.hsc || 0).toLocaleString()}</b></div>
-        <div><span>${isHi ? 'माँग' : 'Demand'}</span><b>${z.demandMld} MLD</b></div>
-        <div><span>OHT</span><b>${z.ohtKl} KL @${z.stagingM}m</b></div>
-        <div><span>CWR</span><b>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</b></div>
-        <div><span>${isHi ? 'नलकूप (TW)' : 'Tubewells'}</span><b>${z.workingTw}W + ${z.standbyTw}S</b></div>
-        <div><span>GL Range</span><b>${z.minGl}–${z.maxGl}m</b></div>
-        <div><span>ΔGL</span><b>${z.glSpread} m</b></div>
-      </div>
-      ${warnHtml}`;
+        <div><span>${isHi ? 'आउटफ़ॉल' : 'Outfall'}</span><b>${esc(z.outfallNode)}</b></div>
+        <div><span>${isHi ? 'मैनहोल' : 'Manholes'}</span><b>${z.manholes}</b></div>
+        <div><span>${isHi ? 'पीक प्रवाह' : 'Peak Q'}</span><b>${z.flowLps} L/s</b></div>
+        <div><span>${isHi ? 'अधिकतम गहराई' : 'Max Depth'}</span><b>${z.maxDepthM} m</b></div>
+      </div>`;
   }
 
   return {

@@ -100,12 +100,11 @@
 
   function openLSectionModal() {
     const st = S();
-    const isSewer = st.module === 'sewer';
     const prof = root.WL.DxfWriter.extractTrunkProfile(st.network, st.results, { vExag: 10 });
     if (!prof.ok) { root.WL.UI.toast(prof.error); return; }
 
     root.WL.UI.openModal(
-      `📈 Longitudinal Section (${isSewer ? 'Gravity Sewer GL/IL/Depth' : 'Water Trunk + HGL'}) — ${prof.totalLengthM} m`,
+      `📈 Longitudinal Section (Gravity Sewer GL/IL/Depth) — ${prof.totalLengthM} m`,
       `<div class="kpi-grid">
          <div class="kpi hi"><div class="kpi-l">Trunk Length</div><div class="kpi-v">${prof.totalLengthM} m</div></div>
          <div class="kpi"><div class="kpi-l">Stations</div><div class="kpi-v">${prof.stationCount}</div></div>
@@ -204,7 +203,7 @@
   function openCpheeoModal() {
     const st = S();
     const isHi = st.lang === 'hi';
-    const initialTab = st.module === 'sewer' ? 'sewer' : 'water';
+    const initialTab = 'sewer';
 
     const secHdr = (icon, titleHi, titleEn) =>
       `<div style="margin:12px 0 5px;padding:5px 9px;border-left:3px solid var(--accent,#38bdf8);background:rgba(56,189,248,0.08);border-radius:4px;font-weight:700;font-size:12.5px">${icon} ${isHi ? titleHi : titleEn}</div>`;
@@ -603,22 +602,17 @@
             }
             root.WL.State.snapshotNetwork();
             let updated = 0;
-            const isSewer = st.module === 'sewer';
             net.links.forEach((l) => {
               if (l.type && l.type !== 'pipe' && l.type !== 'conduit') return;
               const match = root.WL.State.findMaterial(l.material);
               if (!match) return;
-              if (isSewer) {
-                if (Number(l.manningN) !== match.manningN) { l.manningN = match.manningN; updated++; }
-              } else {
-                if (Number(l.roughness) !== match.hazenC) { l.roughness = match.hazenC; updated++; }
-              }
+              if (Number(l.manningN) !== match.manningN) { l.manningN = match.manningN; updated++; }
             });
             root.WL.State.bus.emit('network:changed', { reason: 'material_library' });
             if (ctxApi && ctxApi.quickSolve) ctxApi.quickSolve();
             root.WL.UI.toast(isHi
-              ? `✅ लाइब्रेरी सेव हुई • ${updated.toLocaleString()} पाइपों पर ${isSewer ? 'Manning n' : 'Hazen-W C'} लागू`
-              : `✅ Library saved • Synced ${isSewer ? 'Manning n' : 'Hazen-W C'} to ${updated.toLocaleString()} pipe(s)`, 3600);
+              ? `✅ लाइब्रेरी सेव हुई • ${updated.toLocaleString()} पाइपों पर Manning n लागू`
+              : `✅ Library saved • Synced Manning n to ${updated.toLocaleString()} pipe(s)`, 3600);
           }
         },
         {
@@ -705,7 +699,7 @@
       const n = draft.filter((m) => !m.builtin).length + 1;
       draft.push({
         id: `CUSTOM-${n}`, name: `Custom Pipe ${n}`,
-        category: st.module === 'sewer' ? 'sewer' : 'water',
+        category: 'sewer',
         hazenC: 140, manningN: 0.012, darcyMm: 0.05, modulusGpa: 50, mopM: 100, std: 'Custom', builtin: false
       });
       catFilter = 'all';
@@ -948,7 +942,7 @@
             if (kept) await root.WL.Projects.dropForUpdate();
             if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = false; });
             const errTxt = dlRes && dlRes.error === 'OTHER_APP_OPEN'
-              ? (isHi ? `WaterLite का ${root.WL.State.APP === 'sewer' ? 'पेयजल' : 'सीवर'} app भी खुला है। उसका काम सेव करके उसे बंद करें, फिर अपडेट दोबारा दबाएँ।` : `The ${root.WL.State.APP === 'sewer' ? 'Water' : 'Sewer'} app of WaterLite is open too. Save its work, close it, then press update again.`)
+              ? (isHi ? `WaterLite का पेयजल app भी खुला है। उसका काम सेव करके उसे बंद करें, फिर अपडेट दोबारा दबाएँ।` : `The Water app of WaterLite is open too. Save its work, close it, then press update again.`)
               : (dlRes && dlRes.error) || (isHi ? 'डाउनलोड विफल रहा' : 'Download failed');
             if (statusBox) {
               statusBox.className = 'callout err';

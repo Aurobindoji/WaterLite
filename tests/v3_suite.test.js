@@ -269,13 +269,13 @@ const scripts = Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).m
 scripts.forEach((sc) => {
   assert(fs.existsSync(path.join(__dirname, '..', sc)), `Missing script referenced in index.html: ${sc}`);
 });
-const dxfUi = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'modals', 'dxf_studio.js'), 'utf8');
+const dxfUi = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'modals', 'dxf_studio.js'), 'utf8');
 const dxfMissing = Array.from(dxfUi.matchAll(/document\.getElementById\(['"]([^'"]+)['"]\)/g))
   .map((m) => m[1])
   .filter((id) => id !== 'importDxfBtn' && !html.includes(`id="${id}"`));
 assert.strictEqual(dxfMissing.length, 0, `Missing DXF Studio DOM IDs in index.html: ${dxfMissing.join(', ')}`);
 assert(!/l-role[^>]+disabled/.test(dxfUi), 'DXF Studio OFF/FROZEN layer role checkboxes must remain unlocked');
-const dxfCss = fs.readFileSync(path.join(__dirname, '..', 'styles', 'dxf_splash.css'), 'utf8');
+const dxfCss = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'styles', 'dxf_splash.css'), 'utf8');
 assert(dxfCss.includes('body[data-theme="dark"] #dxfModal .dxf-audit-box.found'), 'DXF Studio Dark Mode audit-box overrides present');
 assert(dxfCss.includes('#dxfModal .aci-chip'), 'DXF Studio Dark Mode ACI chip overrides present');
 ['refPipWindow', 'refPipCanvas', 'refPipTitle', 'refPipMode', 'refPipFoot', 'refPipZoomBtn', 'refPipSizeBtn', 'refPipCloseBtn', 'refPipRestoreBtn'].forEach((pid) => {
@@ -284,8 +284,8 @@ assert(dxfCss.includes('#dxfModal .aci-chip'), 'DXF Studio Dark Mode ACI chip ov
 const PdfParserRef = require(`../src/${APP}/io/pdf_parser.js`);
 const dxfVu = PdfParserRef.buildVectorUnderlayData(parsedDxf, { unitScale: 1.0, coordTransform: convDxf.coordTransform });
 assert(dxfVu && dxfVu.kind === 'vector' && dxfVu.lines.length >= 4 && dxfVu.lineGrid instanceof Map && dxfVu.gridCell > 0, 'Live Vector Reference (DXF) builds spatial grid & lines cleanly');
-global.WL = Object.assign(global.WL || {}, { State, Viewport: require('../src/ui/canvas/viewport.js') });
-const CanvasRenderer = require('../src/ui/canvas/renderer.js');
+global.WL = Object.assign(global.WL || {}, { State, Viewport: require(`../src/${APP}/ui/canvas/viewport.js`) });
+const CanvasRenderer = require(`../src/${APP}/ui/canvas/renderer.js`);
 assert.strictEqual(typeof CanvasRenderer.drawRefPip, 'function', 'CanvasRenderer.drawRefPip exported');
 const noopCtx = {
   clearRect() {}, fillRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {},
@@ -361,8 +361,8 @@ assert(szCmp.options[0].subzones.every((sz) => Array.isArray(sz.hull) && sz.hull
 }
 global.WL = { State, Spatial };
 global.WaterLiteGeo = Geo;
-const Viewport = require('../src/ui/canvas/viewport.js');
-const ZoneOverlay = require('../src/ui/canvas/zone_overlay.js');
+const Viewport = require(`../src/${APP}/ui/canvas/viewport.js`);
+const ZoneOverlay = require(`../src/${APP}/ui/canvas/zone_overlay.js`);
 assert(Viewport.MIN_ZOOM <= 0.005 && Viewport.MAX_ZOOM >= 50, `High-range zoom verified: ${Viewport.MIN_ZOOM}..${Viewport.MAX_ZOOM}`);
 State.store.viewMode = 'zones';
 State.store.zoning = WATER ? wz : szCmp;
@@ -1394,7 +1394,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   }
   // 32E: 2-Tab Detailed CPHEEO Reference Modal verification
-  const modalsSrc = fs.readFileSync(path.join(__dirname, '..', 'src/ui/modals.js'), 'utf8');
+  const modalsSrc = fs.readFileSync(path.join(__dirname, '..', `src/${APP}/ui/modals.js`), 'utf8');
   assert(modalsSrc.includes('cpTabWater') && modalsSrc.includes('cpTabSewer') && modalsSrc.includes('Table 2.7') && modalsSrc.includes('Table 3.13') && modalsSrc.includes('Table 11.4'), '2-Tab CPHEEO Reference Modal (Water 2024 + Sewer 2013) verified');
   console.log(`  [PASS] Test 32: CPHEEO 2024 Verified Rules (<50k Fire, Ward 4:1 Alloc, HDPE ID 99.4mm, Hilly <=30k OZ, ESR SWD <=4.0m & 2-Tab CPHEEO Modal)`);
 
@@ -1446,16 +1446,16 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Verify index.html, canvas_engine.js, renderer.js & main.js Ctrl+F + Pinpoint wiring
   const idxHtml33 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
-  const ceSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/canvas/canvas_engine.js'), 'utf8');
-  const rnSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/canvas/renderer.js'), 'utf8');
-  const mainSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/main.js'), 'utf8');
+  const ceSrc33 = fs.readFileSync(path.join(__dirname, '..', `src/${APP}/ui/canvas/canvas_engine.js`), 'utf8');
+  const rnSrc33 = fs.readFileSync(path.join(__dirname, '..', `src/${APP}/ui/canvas/renderer.js`), 'utf8');
+  const mainSrc33 = fs.readFileSync(path.join(__dirname, '..', `src/${APP}/ui/main.js`), 'utf8');
   assert(idxHtml33.includes('canvasSearchInput') && idxHtml33.includes('pinHoverTooltip') && idxHtml33.includes('activePinChip'), 'index.html contains Canvas Search & Pin Tooltip DOM');
   assert(ceSrc33.includes('focusProblem') && ceSrc33.includes('focusFeature') && ceSrc33.includes('openCanvasSearch') && ceSrc33.includes('updatePinTooltip'), 'canvas_engine.js exports pinpoint focus & search APIs');
   assert(rnSrc33.includes('st.activePin') && rnSrc33.includes('pinHovered'), 'renderer.js renders animated activePin overlay');
   assert(mainSrc33.includes("e.key.toLowerCase() === 'f'") && mainSrc33.includes('openCanvasSearch'), 'main.js wires Ctrl+F shortcut to openCanvasSearch');
 
   // Verify Clean Mid-Nodes button next to Renumber + oriented polyline pruning + clean README (no UPJN/CPHEEO)
-  const tabs14Src33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/tabs/tabs_1_4.js'), 'utf8');
+  const tabs14Src33 = fs.readFileSync(path.join(__dirname, '..', `src/${APP}/ui/tabs/tabs_1_4.js`), 'utf8');
   assert(tabs14Src33.includes('t2PruneMidBtn') && tabs14Src33.includes('prunePassThroughJunctions'), 'Tab 2 has Clean Mid-Nodes button beside Renumber');
   const midNet = {
     nodes: [
@@ -1632,8 +1632,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(parsedKml36.sources.length === 1 && parsedKml36.sources[0].kmlLayerId === parsedKml36.kmlLayers[2].id, 'OHT point tagged with OHT Sites layer ID');
 
   const idxHtml36 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
-  const ceSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
-  const renSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'renderer.js'), 'utf8');
+  const ceSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  const renSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'canvas', 'renderer.js'), 'utf8');
   assert(idxHtml36.includes('id="kmlLayerPanel"') && idxHtml36.includes('id="kmlLayerRestoreBtn"'), 'index.html includes collapsible #kmlLayerPanel & restore pill');
   assert(ceSrc36.includes('renderKmlLayersPanel') && ceSrc36.includes('lastKmlPanelKey') && ceSrc36.includes('deleteKmlLayer'), 'canvas_engine.js wires memoized KML layer checklist panel & delete/zoom controls');
   assert(renSrc36.includes('hiddenKmlLayers') && renSrc36.includes('hiddenKmlItems') && renSrc36.includes('kmlShown'), 'renderer.js filters all KML geometry by folder/item visibility in O(1)');
@@ -1685,7 +1685,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(pm1 && Math.abs(pm1.rotDeg - 183.1) < 1e-6, `1-Pin preserves prior 183.1° Gizmo rotation (got ${pm1 && pm1.rotDeg})`);
   assert(Math.hypot(afterA.x - (beforeA.x + 12), afterA.y - (beforeA.y + 4)) < 1e-4, '1-Pin lands exact on dst');
   assert(Math.hypot(afterB.x - (beforeB.x + 12), afterB.y - (beforeB.y + 4)) < 1e-4, 'Opposite end B translates smoothly by (+12,+4) with ZERO 183° flip!');
-  const ceSrc37 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  const ceSrc37 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
   assert(ceSrc37.includes('hasUnsavedGeorefChanges') && ceSrc37.includes('ensureNetworkVisibleInViewport') && ceSrc37.includes('Apply & Close'), 'Georef close guard prompts Apply/Discard/Stay & auto-fits off-screen network');
   console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (1 block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank) & Rotated-Gizmo 1-Pin + Georef Close Guard verified`);
 
@@ -1753,10 +1753,10 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(wz60k.zoneCount, 2, `118k pop @ 60k+0% custom cap MUST yield 2 OZs (got ${wz60k.zoneCount})`);
   const max153 = Math.max(...wz153.zones.map((z) => z.pop));
   assert(max153 <= 52500, `153k 3-OZ split @ +5% tol must keep every OZ <=52,500 (max was ${Math.round(max153)})`);
-  const ceSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
-  const rnSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'renderer.js'), 'utf8');
-  const t4Src38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
-  const t58Src38 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_5_8.js'), 'utf8');
+  const ceSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  const rnSrc38 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'canvas', 'renderer.js'), 'utf8');
+  const t4Src38 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
+  const t58Src38 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'tabs', 'tabs_5_8.js'), 'utf8');
   assert(ceSrc38.includes('dragOverlay') && ceSrc38.includes('hitOvVertex') && ceSrc38.includes('move_barrier') && rnSrc38.includes('खींचें'), 'Interactive Barrier/Crossing vertex-handle & whole-line drag verified');
   assert(t4Src38.includes('t4MaxOzPop') && t4Src38.includes('t4OzTolPct') && t4Src38.includes('t4EffCapInfo'), 'Tab 4 Max Pop/OZ (50,000) & Tolerance % (0%) boxes verified');
   // Zero-source Simulation MUST return ok:false with clear message (NEVER silent 0 L/s / 0m / 0m/s) & Tab 5/6 auto-place zoned OHTs!
@@ -1768,7 +1768,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   }
 
   // Test 39: Full Hydraulic FlexTables CSV Export (Nodes with Head/Pressure/Status, Links with Flow/Vel/HL/HL-per-km/Status & Alerts with Advice!)
-  const Drawer = require('../src/ui/drawer_tables.js');
+  const Drawer = require(`../src/${APP}/ui/drawer_tables.js`);
   const csvMockSt = {
     module: 'water',
     lang: 'en',
@@ -1798,6 +1798,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const csvNodes = Drawer.buildCsvRows(csvMockSt, 'nodes');
   const csvLinks = Drawer.buildCsvRows(csvMockSt, 'links');
   const csvAlerts = Drawer.buildCsvRows(csvMockSt, 'alerts');
+  if (WATER) {
   assert.deepStrictEqual(csvNodes[0], ['Label', 'Type', 'Zone', 'DMA', 'X', 'Y', 'GL_m', 'Demand_Lps', 'Head_m', 'Pressure_m', 'Status'], 'Nodes CSV header has full hydraulic columns');
   assert.strictEqual(csvNodes.length, 3, 'Nodes CSV exports all nodes');
   assert.strictEqual(csvNodes[2][8], '102.50', 'Nodes CSV includes solved Head_m');
@@ -1810,6 +1811,10 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(csvLinks[1][11], '0.450', 'Links CSV includes Headloss_m');
   assert.strictEqual(csvLinks[1][12], '4.50', 'Links CSV includes HL_per_km');
   assert.strictEqual(csvLinks[1][13], 'OK', 'Links CSV includes Status');
+  } else {
+    assert.deepStrictEqual(csvNodes[0], ['Label', 'Type', 'Zone', 'X', 'Y', 'GL_m', 'IL_m', 'Depth_m', 'Flow_Lps'], 'Manholes are listed by their invert and depth');
+    assert(csvNodes.length === 3 && csvLinks.length === 2 && csvLinks[1][1] === 'OHT-1' && !csvLinks[0].includes('Roughness_C'), 'the sewers are listed too');
+  }
   assert.deepStrictEqual(csvAlerts[0], ['Severity', 'Kind', 'Element', 'Message', 'Suggestion'], 'Alerts CSV exports true QA alerts with suggestions');
   assert.strictEqual(csvAlerts.length, 2, 'Alerts CSV has alert row');
   // Verify non-worsening batch economiser downsizes oversized Ø300mm low-V pipe in Zone A even if Zone B has a hilltop < minP!
@@ -1839,7 +1844,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(State.findMaterial('GRP').hazenC, 155, 'Custom Material Library entry saved & matched');
   State.resetMaterialLibrary();
   const idx39 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
-  const mod39 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'modals.js'), 'utf8');
+  const mod39 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'modals.js'), 'utf8');
   assert(idx39.includes('data-act="openMatLib"') && mod39.includes('openMaterialLibraryModal'), 'File menu Material Library item & modal verified');
   console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export, Zone-Safe Batch Economiser & File-Menu Material Library (${defMats.length} materials) verified`);
 
@@ -1876,7 +1881,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(p40.sources.length, 1, 'True OHT source preserved');
   assert.strictEqual(p40.roads.length, 120, `All 120 real PIPE network lines preserved cleanly (got ${p40.roads.length})`);
   // Verify Viewport.fitPoints ignores single far-away outlier and fits core cluster
-  const Vp40 = require('../src/ui/canvas/viewport.js');
+  const Vp40 = require(`../src/${APP}/ui/canvas/viewport.js`);
   const fitTestPts = [];
   for (let i = 0; i < 60; i++) fitTestPts.push({ x: 100 + (i % 10) * 50, y: 100 + Math.floor(i / 10) * 50 });
   fitTestPts.push({ x: -2000000, y: 5500000 }); // stray Mauritius outlier
@@ -2097,7 +2102,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     measureText: (s) => ({ width: String(s || '').length * 6 })
   };
   const prevTheme43 = State.store.theme;
-  global.WL = Object.assign(global.WL || {}, { State, Spatial, Viewport: require('../src/ui/canvas/viewport.js') });
+  global.WL = Object.assign(global.WL || {}, { State, Spatial, Viewport: require(`../src/${APP}/ui/canvas/viewport.js`) });
   State.store.theme = 'dark';
   State.store.underlay = Object.assign(vuPdf43, { name: 'test_doc.pdf', sourceKind: 'PDF', pipVisible: true, pipZoomMul: 1.0 });
   State.store.network = { nodes: [{ id: 'N1', x: 250, y: 200, elevation: 100 }], links: [] };
@@ -2243,8 +2248,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     }
   }, false);
   assert(scannedBannerInstalled.includes('dxfVpRerunBtn') && !scannedBannerInstalled.includes('dxfVpRemoveBtn') && scannedBannerInstalled.includes('SCANNED VISION AI'), 'Scanned PDF banner keeps Re-Extract safe (no accidental Remove button in Studio)');
-  const modalsSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'modals.js'), 'utf8');
-  const mainSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'main.js'), 'utf8');
+  const modalsSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'modals.js'), 'utf8');
+  const mainSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'main.js'), 'utf8');
   assert(modalsSrc44.includes('openVisionPackModal') && modalsSrc44.includes('vpModalDelConfirmChk') && modalsSrc44.includes('vpModalRemoveBtn') && modalsSrc44.includes('updProgBar') && modalsSrc44.includes('updCancelBtn') && mainSrc44.includes('openVisionPack'), 'Help menu Vision AI Pack Manager (with warning/checkbox gate) & live Update Progress Bar verified');
   const rustSrc44 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
   assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('scanned_extractor.py') && rustSrc44.includes('vision_ai.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('update-download-progress') && rustSrc44.includes('cancel_update_download') && rustSrc44.includes('run_qwen_recover_missing') && rustSrc44.includes('cancel_qwen_recover') && rustSrc44.includes('qwen-recover-progress') && rustSrc44.includes('is_vision_asset_installed') && rustSrc44.includes('llama-server-impl.dll') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('render_u4_pdf_tile') && rustSrc44.includes('check_vision_pack_status') && rustSrc44.includes('download_vision_pack') && rustSrc44.includes('cancel_vision_pack_download') && rustSrc44.includes('remove_vision_pack') && rustSrc44.includes('is_allowed_vision_url') && rustSrc44.includes('Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') && rustSrc44.includes('ch_PP-OCRv4_det_server_infer.onnx') && rustSrc44.includes('llama-b13435-bin-win-cpu-x64.zip') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, Qwen2.5-VL missing-element streaming recovery, llama-server stub+DLL detection, live streaming updater progress & strict security guards');
@@ -2252,7 +2257,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(sidecarPs44.includes('scipy.ndimage') && sidecarPs44.includes('universal_extractor.scanned_extractor') && sidecarPs44.includes('universal_extractor.vision_ai'), 'PyInstaller build script packages scipy.ndimage, scanned_extractor & vision_ai into offline sidecar');
   const htmlSrc44 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
   assert(htmlSrc44.includes('refPipZoomOutBtn') && htmlSrc44.includes('refPipZoomInBtn') && htmlSrc44.includes('refPipSizeBtn') && htmlSrc44.includes('data-act="openVisionPack"'), 'Top-right Live PDF/DXF PiP controls & Help menu Vision Pack entry verified');
-  const tabs14Src44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
+  const tabs14Src44 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
   assert(tabs14Src44.includes('t1U4Btn') && tabs14Src44.includes('t1U4Status') && tabs14Src44.includes('bundled-offline'), 'Project Tab 1 prominently displays Universal v4.6 engine button & bundled-offline live status');
   assert(fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'cli.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'planar_graph.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'scanned_extractor.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'vision_ai.py')) && fs.existsSync(path.join(__dirname, '..', 'universal_extractor', 'entry_sidecar.py')) && fs.existsSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1')) && fs.existsSync(path.join(__dirname, '..', 'tests', 'test_universal_adversarial.py')), 'Universal v4.6 CLI, planar_graph, scanned_extractor, vision_ai, adversarial suite & offline build script packaged in workspace');
   console.log('  [PASS] Test 44: Universal v4.6 Vector + Scanned PDF Engine, Optional Heavy Vision AI Pack (Qwen2.5-VL-3B + PP-OCRv4 Server), High-DPI PDF PiP & Rust Security Guards verified');
@@ -2353,7 +2358,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   //          Interactive Click-to-Merge Zone Target Hit-Test, Threaded Animated Line Overlay & Ctrl+Z Undo/Redo!
   // =========================================================================
   // 1. Verify canvas_engine.js defines module-scope esc() so updateLegend() NEVER throws ReferenceError in Zones view
-  const canvasEngSrc46 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  const canvasEngSrc46 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  assert(canvasEngSrc46.includes('function esc(s) { return Sp().escHtml(s); }'));
+  if (WATER) {
   assert(
     canvasEngSrc46.includes('function esc(s) { return Sp().escHtml(s); }') &&
     canvasEngSrc46.includes('executeZoneMerge') &&
@@ -2361,17 +2368,16 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     canvasEngSrc46.includes('cancelZoneMerge'),
     'canvas_engine.js defines module-scope esc() for updateLegend() & interactive zone click-merge handlers'
   );
-  const tabs14Src46 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
+  const tabs14Src46 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
   assert(
     tabs14Src46.includes('t4MergeClickMode') &&
     tabs14Src46.includes('popChangedWarn') &&
     tabs14Src46.includes('plan.zones.length'),
     'Tab 4 exposes interactive click-to-merge button, exact plan.zones.length count & stale-pop warning'
   );
-  const mainSrc46 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'main.js'), 'utf8');
+  const mainSrc46 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'main.js'), 'utf8');
   assert(mainSrc46.includes('st.zoneMergeFrom') && mainSrc46.includes('cancelZoneMerge'), 'main.js Esc & view-switch cleanly cancel active merge thread');
 
-  if (WATER) {
   // 2. Manual Zone Loop (OZ-Loop-1) + Multi-Zone Auto-Split + Coalescing: ZERO numbering gaps & exact zoneCount === zones.length!
   const z46Nodes = [], z46Links = [];
   for (let gy = 0; gy < 8; gy++) {
@@ -2399,9 +2405,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   });
 
   // 3. ZoneOverlay badge & polygon merge hit-testing (ignores valves) + Renderer threaded animated line draw!
-  const ZoneOverlay46 = require('../src/ui/canvas/zone_overlay.js');
-  const Viewport46 = require('../src/ui/canvas/viewport.js');
-  const Renderer46 = require('../src/ui/canvas/renderer.js');
+  const ZoneOverlay46 = require(`../src/${APP}/ui/canvas/zone_overlay.js`);
+  const Viewport46 = require(`../src/${APP}/ui/canvas/viewport.js`);
+  const Renderer46 = require(`../src/${APP}/ui/canvas/renderer.js`);
   State.store.module = 'water';
   State.store.viewMode = 'zones';
   State.store.network = z46Net;
@@ -2494,8 +2500,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   State.store.network = null;
 
   // 3. Static verification of canvas_engine.js & main.js wiring (in-progress step undo + completed multi-click warning modal)
-  const canvasEngSrc47 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
-  const mainSrc47 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'main.js'), 'utf8');
+  const canvasEngSrc47 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
+  const mainSrc47 = fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'ui', 'main.js'), 'utf8');
   assert(
     canvasEngSrc47.includes('function undoPendingStep()') &&
     canvasEngSrc47.includes('function redoPendingStep()') &&
@@ -2982,7 +2988,7 @@ if (WATER) {
   assert(small.demandMld <= 500 / 0.33 / 1000 + 0.01 && small.pop < 10000 && zf.suggestedOhts.length === 0, `500 KL tank got ${small.demandMld} MLD, ${zf.suggestedOhts.length} new tanks`);
 
   // The button is there and leads to this mode
-  const tab = fs.readFileSync(path.join(__dirname, '../src/ui/tabs/tabs_1_4.js'), 'utf8');
+  const tab = fs.readFileSync(path.join(__dirname, `../src/${APP}/ui/tabs/tabs_1_4.js`), 'utf8');
   assert(/id="t4ModeTank"/.test(tab) && /pickMode\('tank'\)/.test(tab));
   console.log('  [PASS] Test 57: Fixed-tank zoning (tanks, barriers, people limit, flexible dGL, tank capacity)');
 }
@@ -3067,8 +3073,10 @@ if (WATER) {
     assert(bad.ok === false && typeof bad.error === 'string' && bad.error.length > 5, `${mode} without a source: ${JSON.stringify(bad).slice(0, 120)}`);
   });
   }
-  const tabKey = src('src', 'ui', 'tabs', 'tabs_5_8.js').match(/curSt\.activeTab !== '(\w+)'/)[1];
-  assert(src('src', 'ui', 'main.js').includes(`{ id: '${tabKey}',`), `Playback runs on a real tab, not "${tabKey}"`);
+  if (WATER) {
+  const tabKey = src('src', APP, 'ui', 'tabs', 'tabs_5_8.js').match(/curSt\.activeTab !== '(\w+)'/)[1];
+  assert(src('src', APP, 'ui', 'main.js').includes(`{ id: '${tabKey}',`), `Playback runs on a real tab, not "${tabKey}"`);
+  }
   console.log('  [PASS] Test 58: Import review list, two-point scale, embedded reader files & simulation that cannot be solved');
 }
 
@@ -3571,7 +3579,7 @@ if (SEWER) {
 
   // Test 71: an emptied field never becomes a 0 in a design
   {
-    const UI = require('../src/ui/utils.js'), had = Object.getOwnPropertyDescriptor(globalThis, 'document'), bar = { classList: { add() {}, remove() {} } };
+    const UI = require(`../src/${APP}/ui/utils.js`), had = Object.getOwnPropertyDescriptor(globalThis, 'document'), bar = { classList: { add() {}, remove() {} } };
     Object.defineProperty(globalThis, 'document', { configurable: true, value: { documentElement: { lang: 'hi' }, getElementById: () => bar } });
     try {
       const read = (value, old, lim) => { const el = { value }; bar.textContent = ''; return [UI.readNumber(el, old, lim), el.value, bar.textContent !== '']; };

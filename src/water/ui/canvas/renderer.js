@@ -129,7 +129,7 @@
   // Pipes and junctions that no water reaches (an empty tank, a closed valve): not to be taken for good or bad ones
   const NO_WATER = '#64748b', NO_WATER_DASH = [3, 5];
 
-  function pipeColorFor(l, lr, viewMode, isSewer) {
+  function pipeColorFor(l, lr, viewMode) {
     if (l.status === 'closed') return '#94a3b8';
     const st = S();
     const customCol = st.display && st.display.customPipeColor;
@@ -138,15 +138,6 @@
     if (viewMode === 'zones') return l.zoneColor || '#0284c7';
     if (l.type === 'pump') return '#ea580c';
     if (l.type === 'valve') return '#db2777';
-    if (isSewer) {
-      if (lr && lr.depthRatio != null) {
-        if (lr.depthRatio > 0.85) return '#dc2626';
-        if (lr.depthRatio > 0.65) return '#d97706';
-        return '#16a34a';
-      }
-      const d = l.diameter || 200;
-      return d <= 200 ? '#0284c7' : d <= 300 ? '#16a34a' : d <= 450 ? '#d97706' : '#dc2626';
-    }
     if (lr && lr.active) {
       const cr = S().waterCriteria || {};
       const maxV = Number.isFinite(Number(cr.maxVelocityMs)) ? Number(cr.maxVelocityMs) : 3.0;
@@ -161,11 +152,11 @@
     return d <= 110 ? '#38bdf8' : d <= 160 ? '#10b981' : d <= 250 ? '#f59e0b' : '#ef4444';
   }
 
-  function nodeColorFor(n, nr, viewMode, isSewer) {
-    if (n.type !== 'junction') return isSewer ? '#9333ea' : '#0284c7';
+  function nodeColorFor(n, nr, viewMode) {
+    if (n.type !== 'junction') return '#0284c7';
     if (viewMode === 'layout') return '#475569';
     if (viewMode === 'zones') return n.zoneColor || '#0284c7';
-    if (!isSewer && nr && nr.connected) {
+    if (nr && nr.connected) {
       const cr = S().waterCriteria || {};
       const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 17;
       const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
@@ -174,7 +165,7 @@
       if (nr.pressure > maxP) return '#9333ea';
       return '#16a34a';
     }
-    if (!isSewer && nr) return NO_WATER;
+    if (nr) return NO_WATER;
     return '#16a34a';
   }
 
@@ -219,7 +210,6 @@
     const st = S();
     const net = st.network;
     const isDark = st.theme === 'dark';
-    const isSewer = st.module === 'sewer';
     const baseW2s = Vp().worldToScreen;
     const ga = (st.georefAlign && st.georefAlign.active && root.WL.GeorefAlign) ? st.georefAlign : null;
     const w2s = ga
@@ -733,7 +723,7 @@
           selBatch.push(pts);
         }
         const lr = res && res.linkResults ? res.linkResults[l.id] : null;
-        const col = pipeColorFor(l, lr, st.viewMode, isSewer);
+        const col = pipeColorFor(l, lr, st.viewMode);
         let arr = byCol.get(col);
         if (!arr) { arr = []; byCol.set(col, arr); }
         arr.push(pts);
@@ -787,7 +777,7 @@
         const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
         if (!a || !b) continue;
         const lr = res && res.linkResults ? res.linkResults[l.id] : null;
-        const col = pipeColorFor(l, lr, st.viewMode, isSewer);
+        const col = pipeColorFor(l, lr, st.viewMode);
         const isSel = (st.selected && st.selected.kind === 'link' && st.selected.id === l.id) || multiLinks.has(l.id);
         const rawPts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
         const dStartA = Math.hypot(rawPts[0].x - a.x, rawPts[0].y - a.y);
@@ -855,7 +845,7 @@
             linkLblCells.add(lck);
             c.font = '600 10px Segoe UI';
             let vStr = '';
-            if (!isLayoutView && !isSewer && lr && lr.active === false && l.status !== 'closed') {
+            if (!isLayoutView && lr && lr.active === false && l.status !== 'closed') {
               vStr = st.lang === 'hi' ? ' • पानी नहीं' : ' • no water';
             } else if (!isLayoutView && lr && lr.velocity != null) {
               const vAbs = Math.abs(lr.velocity);
@@ -890,7 +880,7 @@
       if (n.type === 'junction' && hideJunctionDots && !isSel) continue;
       const p = w2s(n.x, n.y);
       const nr = (!isLayoutView && res && res.nodeResults) ? res.nodeResults[n.id] : null;
-      const col = nodeColorFor(n, nr, st.viewMode, isSewer);
+      const col = nodeColorFor(n, nr, st.viewMode);
 
       if (n.type === 'junction') {
         if (tinyJunctionDots && !isSel) {
@@ -913,7 +903,7 @@
       } else {
         c.beginPath();
         c.moveTo(p.x - 9, p.y - 6); c.lineTo(p.x + 9, p.y - 6); c.lineTo(p.x + 6, p.y + 7); c.lineTo(p.x - 6, p.y + 7); c.closePath();
-        c.fillStyle = isSewer ? '#9333ea' : '#059669'; c.fill();
+        c.fillStyle = '#059669'; c.fill();
         c.strokeStyle = isSel ? '#facc15' : '#ffffff'; c.lineWidth = 2; c.stroke();
       }
 
@@ -927,10 +917,7 @@
         const glTxt = hasGl ? ` GL:${Number(n.elevation).toFixed(2)}m` : '';
         let suffix = '';
         if (n.type === 'junction') {
-          if (isSewer) {
-            const ilTxt = n.il != null ? ` IL:${Number(n.il).toFixed(2)}m` : '';
-            suffix = `${glTxt}${ilTxt}`;
-          } else if (!isLayoutView && nr && nr.pressure != null) {
+          if (!isLayoutView && nr && nr.pressure != null) {
             suffix = `${glTxt} • P:${nr.pressure.toFixed(1)}m`;
           } else if (!isLayoutView && nr && nr.connected === false) {
             suffix = `${glTxt}${st.lang === 'hi' ? ' • पानी नहीं' : ' • no water'}`;
@@ -938,18 +925,16 @@
             suffix = glTxt;
           }
         } else {
-          if (!isSewer && n.type === 'tank' && Number.isFinite(Number(n.stagingM))) {
+          if (n.type === 'tank' && Number.isFinite(Number(n.stagingM))) {
             suffix = ` (Stg ${Number(n.stagingM).toFixed(0)}m)`;
-          } else if (!isSewer && nr && nr.pressure != null && !isLayoutView) {
+          } else if (nr && nr.pressure != null && !isLayoutView) {
             suffix = ` (${nr.pressure.toFixed(1)}m)`;
-          } else if (isSewer && n.il != null) {
-            suffix = ` IL:${Number(n.il).toFixed(2)}m`;
           } else if (hasGl) {
             suffix = ` (GL ${Number(n.elevation).toFixed(2)}m)`;
           }
         }
         let baseLbl = n.label;
-        if (!isSewer && n.type !== 'junction') {
+        if (n.type !== 'junction') {
           const isProp = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
           const cleanNm = String(n.label || n.id).replace(/^Proposed\s+/i, '').replace(/^Prop-/i, '').replace(/^Existing\s+/i, '');
           baseLbl = isProp ? `Proposed ${cleanNm}` : root.WL.WaterDesign.isBuiltTank(n) ? `Existing ${cleanNm}` : cleanNm;
@@ -1559,7 +1544,7 @@
     }
 
     // 5.5 Interactive Zone-to-Zone Merge Threaded Animated Connector (Braided Double-Strand Thread + Flowing Beads + Live Pill!)
-    if (st.zoneMergeFrom && st.viewMode === 'zones' && st.module === 'water' && Zo()) {
+    if (st.zoneMergeFrom && st.viewMode === 'zones' && Zo()) {
       const model = Zo().getActiveZoningModel(st);
       const fromZone = model && Array.isArray(model.zones)
         ? model.zones.find((z) => z.zoneId === st.zoneMergeFrom)
@@ -1837,7 +1822,6 @@
       ctx.restore();
     }
   }
-
 
   function drawRefPip(pCtx, pw, ph, spatialIdx, overlayState, mainW, mainH) {
     const pip = (root.WL && root.WL.RefPip) || (typeof require === 'function' ? require('./ref_pip.js') : null);

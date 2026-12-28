@@ -72,7 +72,7 @@
   function needsOverlayAnimation() {
     const st = S();
     return Boolean(
-      (st.zoneMergeFrom && st.viewMode === 'zones' && st.module === 'water') ||
+      (st.zoneMergeFrom && st.viewMode === 'zones') ||
       (Array.isArray(st.lassoSelectionPoly) && st.lassoSelectionPoly.length >= 3) ||
       (st.tool === 'lasso' && st.pendingPts && st.pendingPts.length >= 1) ||
       (st.activePin && Number.isFinite(st.activePin.x) && Number.isFinite(st.activePin.y))
@@ -443,7 +443,6 @@
   function buildPinTooltipHtml(pin) {
     const st = S();
     const isHi = st.lang !== 'en';
-    const isSewer = st.module === 'sewer';
     const esc = Sp().escHtml;
 
     if (pin.kind === 'issue') {
@@ -478,9 +477,7 @@
       const nr = res && res.nodeResults ? res.nodeResults[nd.id] : null;
       const deg = (net.links || []).reduce((c, l) => c + (l.from === nd.id || l.to === nd.id ? 1 : 0), 0);
       const glStr = Number.isFinite(Number(nd.elevation)) ? `${Number(nd.elevation).toFixed(2)} m` : '—';
-      const extraRow = isSewer
-        ? `<div><span>IL:</span><b>${nd.il != null ? Number(nd.il).toFixed(2) + ' m' : '—'}</b></div><div><span>${isHi ? 'गहराई' : 'Depth'}:</span><b>${(nd.il != null && Number.isFinite(Number(nd.elevation))) ? (Number(nd.elevation) - Number(nd.il)).toFixed(2) + ' m' : '—'}</b></div>`
-        : `<div><span>${isHi ? 'मांग' : 'Demand'}:</span><b>${Number(nd.demand || 0).toFixed(3)} L/s</b></div><div><span>${isHi ? 'प्रेशर' : 'Pressure'}:</span><b>${nr && Number.isFinite(nr.pressure) ? nr.pressure.toFixed(2) + ' m' : '—'}</b></div>`;
+      const extraRow = `<div><span>${isHi ? 'मांग' : 'Demand'}:</span><b>${Number(nd.demand || 0).toFixed(3)} L/s</b></div><div><span>${isHi ? 'प्रेशर' : 'Pressure'}:</span><b>${nr && Number.isFinite(nr.pressure) ? nr.pressure.toFixed(2) + ' m' : '—'}</b></div>`;
       return `
         <div class="pt-head">
           <span class="badge info">${esc(nd.type || 'junction')}</span>
@@ -506,7 +503,7 @@
       const a = spatialIdx.nodeMap.get(lk.from), b = spatialIdx.nodeMap.get(lk.to);
       const spanLbl = `${a ? (a.label || a.id) : lk.from} → ${b ? (b.label || b.id) : lk.to}`;
       const sg = lk.surge || null;
-      const surgeRow = (!isSewer && sg)
+      const surgeRow = (sg)
         ? `<div><span>${isHi ? 'वाटर हैमर' : 'Hammer ΔH'}:</span><b>+${sg.surgeHeadM} m</b></div><div><span>${isHi ? 'पीक सर्ज' : 'Peak Surge'}:</span><b${sg.overMop ? ' style="color:#ef4444"' : ''}>${sg.maxTotalHeadM} / ${sg.allowableMopM} m</b></div>`
         : '';
       return `
@@ -520,8 +517,8 @@
           <div><span>${isHi ? 'लंबाई' : 'Length'}:</span><b>${lk.length ?? '—'} m</b></div>
           <div><span>${isHi ? 'सामग्री' : 'Material'}:</span><b>${esc(lk.material || '—')}</b></div>
           <div><span>${isHi ? 'बहाव' : 'Flow'}:</span><b>${lr && lr.flowLps != null ? Math.abs(lr.flowLps).toFixed(2) + ' L/s' : '—'}</b></div>
-          <div><span>${isHi ? 'वेग' : 'Velocity'}:</span><b>${!isSewer && lr && lr.active === false ? (isHi ? 'पानी नहीं' : 'no water') : lr && lr.velocity != null ? lr.velocity.toFixed(2) + ' m/s' : '—'}</b></div>
-          <div><span>${isSewer ? 'd/D' : (isHi ? 'हेडलॉस' : 'Headloss')}:</span><b>${lr ? (isSewer ? (lr.depthRatio != null ? lr.depthRatio.toFixed(2) : '—') : (lr.headloss != null ? Math.abs(lr.headloss).toFixed(2) + ' m' : '—')) : '—'}</b></div>
+          <div><span>${isHi ? 'वेग' : 'Velocity'}:</span><b>${lr && lr.active === false ? (isHi ? 'पानी नहीं' : 'no water') : lr && lr.velocity != null ? lr.velocity.toFixed(2) + ' m/s' : '—'}</b></div>
+          <div><span>${isHi ? 'हेडलॉस' : 'Headloss'}:</span><b>${lr ? (lr.headloss != null ? Math.abs(lr.headloss).toFixed(2) + ' m' : '—') : '—'}</b></div>
           ${surgeRow}
         </div>
         <div class="pt-foot">
@@ -593,11 +590,10 @@
   function syncSearchLocale() {
     const st = S();
     const isHi = st.lang !== 'en';
-    const isSewer = st.module === 'sewer';
     if (searchInputEl) {
       searchInputEl.placeholder = isHi
-        ? (isSewer ? 'मैनहोल / सीवर खोजें (Ctrl+F)…' : 'जंक्शन / पाइप खोजें (Ctrl+F)…')
-        : (isSewer ? 'Find manhole / conduit (Ctrl+F)…' : 'Find junction / pipe (Ctrl+F)…');
+        ? ('जंक्शन / पाइप खोजें (Ctrl+F)…')
+        : ('Find junction / pipe (Ctrl+F)…');
     }
     updateActivePinChip();
     renderKmlLayersPanel();
@@ -619,7 +615,6 @@
       return;
     }
     const isHi = st.lang !== 'en';
-    const isSewer = st.module === 'sewer';
     searchMatches = (root.WL.Layout && root.WL.Layout.searchNetworkFeatures)
       ? root.WL.Layout.searchNetworkFeatures(st.network, q, { limit: 12, results: st.results })
       : [];
@@ -633,11 +628,11 @@
     const esc = Sp().escHtml;
     searchDropEl.innerHTML = searchMatches.map((m, idx) => {
       let icon = '⬤';
-      let kindTag = isSewer ? 'MH' : 'Node';
+      let kindTag = 'Node';
       let meta = '';
       if (m.kind === 'node') {
         if (m.subType && m.subType !== 'junction') {
-          icon = isSewer ? '🏭' : '🏗️';
+          icon = '🏗️';
           kindTag = String(m.subType).toUpperCase();
         }
         const parts = [];
@@ -647,7 +642,7 @@
         meta = parts.join(' • ');
       } else {
         icon = m.subType === 'pump' ? '⚙️' : m.subType === 'valve' ? '🔧' : '╱';
-        kindTag = isSewer ? 'Conduit' : (m.subType === 'pipe' ? 'Pipe' : m.subType);
+        kindTag = m.subType === 'pipe' ? 'Pipe' : m.subType;
         const parts = [];
         if (m.diameter != null) parts.push(`Ø${m.diameter}`);
         if (m.length != null) parts.push(`${Math.round(m.length)}m`);
@@ -951,11 +946,11 @@
     if (st.viewMode === 'zones') {
       const model = Zo().getActiveZoningModel(st);
       const zs = model ? model.zones : [];
-      const countTag = zs.length ? ` (${zs.length} ${model && model.kind === 'sewer' ? (isHi ? 'ज़ोन' : 'Basins') : 'OZ'})` : '';
+      const countTag = zs.length ? ` (${zs.length} OZ)` : '';
       const moreRow = zs.length > 6
         ? `<div style="color:var(--text-dim);font-size:10px">+${zs.length - 6} ${isHi ? 'अन्य ज़ोन (बाएँ टेबल में देखें)' : 'more zones (see left table)'}</div>`
         : '';
-      const mergeTip = (model && model.kind === 'water' && zs.length >= 2)
+      const mergeTip = (model && zs.length >= 2)
         ? `<div style="color:var(--accent,#38bdf8);font-size:10px;margin-top:2px">🔗 ${isHi ? 'मर्ज हेतु किसी ज़ोन पर क्लिक कर दूसरे पर क्लिक करें' : 'Click any zone then another to merge'}</div>`
         : '';
       html = `<strong>${isHi ? 'ज़ोन व DMA सीमाएँ' : 'OZ & DMA Boundaries'}${countTag}</strong>` +
@@ -967,8 +962,6 @@
           : `<div style="color:var(--text-dim)">${isHi ? 'टैब ④ में ज़ोनिंग चलाएँ' : 'Run Zoning in Tab ④'}</div>`);
     } else if (st.viewMode === 'layout') {
       html = `<strong>${isHi ? 'लेआउट व्यू' : 'Layout View'}</strong><div>— ${isHi ? 'सड़कें / पाइप / स्पॉट GL' : 'Roads / Pipes / Spot GLs'}</div>`;
-    } else if (st.module === 'sewer') {
-      html = `<strong>${isHi ? 'सीवर भराव (d/D)' : 'Sewer Fill (d/D)'}</strong><div>🟢 ≤0.65 • 🟠 0.65–0.85 • 🔴 >0.85</div>`;
     } else {
       const cr = st.waterCriteria || {};
       const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 17;
@@ -998,7 +991,7 @@
       return;
     }
     const isHi = st.lang === 'hi';
-    const hasWaterZones = st.module === 'water' && st.zoning && Array.isArray(st.zoning.zones) && st.zoning.zones.length > 0 && nCnt > 0;
+    const hasWaterZones = st.zoning && Array.isArray(st.zoning.zones) && st.zoning.zones.length > 0 && nCnt > 0;
     const zoneOptsHtml = hasWaterZones
       ? st.zoning.zones.map((z) => `<option value="${Sp().escHtml(z.zoneId)}">${Sp().escHtml(z.zoneId)}</option>`).join('') +
         `<option value="__NEW__">${isHi ? '+ नया ज़ोन (New OZ)' : '+ New OZ'}</option>`
@@ -1289,7 +1282,7 @@
 
   function canInteractiveZoneMerge(st) {
     return Boolean(
-      st && st.module === 'water' && st.viewMode === 'zones' &&
+      st && st.viewMode === 'zones' &&
       st.zoning && Array.isArray(st.zoning.zones) && st.zoning.zones.length >= 2
     );
   }
@@ -1311,7 +1304,7 @@
     const st = S();
     const isHi = st.lang !== 'en';
     const plan = st.zoning;
-    if (!st.network || !plan || !Array.isArray(plan.zones) || st.module !== 'water') {
+    if (!st.network || !plan || !Array.isArray(plan.zones)) {
       root.WL.UI.toast(isHi ? 'पहले पेयजल ज़ोनिंग चलाएँ' : 'Run water zoning first');
       return false;
     }
@@ -1438,7 +1431,7 @@
       hideZoneTooltip();
       return;
     }
-    const isMergeActive = Boolean((st.tool === 'mergeZone' || st.zoneMergeFrom) && st.viewMode === 'zones' && st.module === 'water');
+    const isMergeActive = Boolean((st.tool === 'mergeZone' || st.zoneMergeFrom) && st.viewMode === 'zones');
     let hit = isMergeActive && Zo().hitTestZoneTarget
       ? Zo().hitTestZoneTarget(wx, wy, sx, sy, Vp().worldToScreen, st)
       : Zo().hitTestZoneHover(wx, wy, st.view.zoom, st);
@@ -1931,18 +1924,18 @@
     return null;
   }
 
-  function createJunctionAt(net, wx, wy, isSewer) {
+  function createJunctionAt(net, wx, wy) {
     const idx = (net.nodes || []).length + 1;
     const gl = estimateLocalGL(net, wx, wy, 100);
     const nd = {
       id: `N_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
       type: 'junction',
-      label: `${isSewer ? 'MH-' : 'J-'}${idx}`,
+      label: `J-${idx}`,
       x: Number(wx.toFixed(1)),
       y: Number(wy.toFixed(1)),
       elevation: gl,
-      il: isSewer ? Number((gl - 1.2).toFixed(2)) : undefined,
-      demand: isSewer ? 0 : 0.25
+      il: undefined,
+      demand: 0.25
     };
     net.nodes.push(nd);
     markSpatialDirty();
@@ -1962,7 +1955,6 @@
     const hitCrossing = hitTestPolylineList(net.crossings, wx, wy, tol * 1.15);
     const hitN = spatialIdx.hitTestNode(wx, wy, tol);
     const hitL = (!hitN && !hitSpot) ? spatialIdx.hitTestLink(wx, wy, tol) : null;
-    const isSewer = st.module === 'sewer';
 
     if (st.tool === 'select') {
       if (hitSpot && (!hitN || Sp().dist2D(hitSpot.x, hitSpot.y, wx, wy) <= Sp().dist2D(hitN.x, hitN.y, wx, wy) + 4 / z)) {
@@ -1985,36 +1977,34 @@
 
     if (st.tool === 'junction') {
       root.WL.State.snapshotNetwork();
-      createJunctionAt(net, wx, wy, isSewer);
+      createJunctionAt(net, wx, wy);
       root.WL.State.bus.emit('network:changed', { reason: 'add_node' });
     } else if (st.tool === 'source') {
       root.WL.State.snapshotNetwork();
       const idx = net.nodes.filter((n) => n.type !== 'junction').length + 1;
       const localGl = estimateLocalGL(net, wx, wy, 100);
       const newSrc = {
-        id: `SRC_${Date.now()}`, type: isSewer ? 'reservoir' : 'tank',
-        label: isSewer ? `STP-${idx}` : `Existing OHT-${idx}`,
+        id: `SRC_${Date.now()}`, type: 'tank',
+        label: `Existing OHT-${idx}`,
         x: Number(wx.toFixed(1)), y: Number(wy.toFixed(1)),
         groundGl: Number(localGl.toFixed(2)),
-        elevation: isSewer ? Number((localGl - 4).toFixed(2)) : Number((localGl + 18).toFixed(2)),
-        head: isSewer ? Number((localGl - 6).toFixed(2)) : Number((localGl + 21.5).toFixed(2)),
-        il: isSewer ? Number((localGl - 6).toFixed(2)) : undefined,
+        elevation: Number((localGl + 18).toFixed(2)),
+        head: Number((localGl + 21.5).toFixed(2)),
+        il: undefined,
         initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 13.5, demand: 0,
-        ohtCapKl: 500, stagingM: 18, isExisting: !isSewer, existingTw: 0
+        ohtCapKl: 500, stagingM: 18, isExisting: true, existingTw: 0
       };
       net.nodes.push(newSrc);
       st.selected = { kind: 'node', id: newSrc.id };
       root.WL.State.bus.emit('network:changed', { reason: 'add_source' });
       root.WL.State.bus.emit('selection:changed', st.selected);
-      if (!isSewer) {
-        root.WL.UI.askLooseTanks(st.lang === 'hi', net, newSrc).then((got) => {
-          if (got === 'join') {
-            markSpatialDirty();
-            root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
-          }
-          root.WL.UI.toast(st.lang === 'hi' ? `🏗️ ${newSrc.label}: मौजूदा टंकी, 500 KL, ऊँचाई 18 m मानी गई। नई टंकी है तो नेटवर्क tab के "चुना गया तत्व" में "प्रस्तावित" चुनें, क्षमता मांग से भर जाएगी।` : `🏗️ ${newSrc.label} is taken as an existing 500 KL tank, 18 m high. For a new tank choose "Proposed" under "Selected Element" in the Network tab: its capacity then follows from the demand.`, 8000);
-        });
-      }
+      root.WL.UI.askLooseTanks(st.lang === 'hi', net, newSrc).then((got) => {
+        if (got === 'join') {
+          markSpatialDirty();
+          root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
+        }
+        root.WL.UI.toast(st.lang === 'hi' ? `🏗️ ${newSrc.label}: मौजूदा टंकी, 500 KL, ऊँचाई 18 m मानी गई। नई टंकी है तो नेटवर्क tab के "चुना गया तत्व" में "प्रस्तावित" चुनें, क्षमता मांग से भर जाएगी।` : `🏗️ ${newSrc.label} is taken as an existing 500 KL tank, 18 m high. For a new tank choose "Proposed" under "Selected Element" in the Network tab: its capacity then follows from the demand.`, 8000);
+      });
     } else if (st.tool === 'spot') {
       root.WL.State.snapshotNetwork();
       const gl = estimateLocalGL(net, wx, wy, 100);
@@ -2063,7 +2053,7 @@
 
       let createdNode = false;
       if (!targetN) {
-        targetN = createJunctionAt(net, wx, wy, isSewer);
+        targetN = createJunctionAt(net, wx, wy);
         createdNode = true;
       }
 
@@ -2098,8 +2088,8 @@
           inPipe = putDevice(net, createdLinkObj, prevFromId, targetN.id);
           st.pendingFrom = null; // Single-span valve
         } else {
-          createdLabel = `${isSewer ? 'CO-' : 'P-'}${idx}`;
-          createdLinkObj = { id: `L_${Date.now()}`, type: 'pipe', label: createdLabel, from: prevFromId, to: targetN.id, length: len, diameter: isSewer ? 200 : 110, roughness: 145, manningN: 0.013, material: isSewer ? 'RCC NP3' : 'HDPE', status: 'open' };
+          createdLabel = `P-${idx}`;
+          createdLinkObj = { id: `L_${Date.now()}`, type: 'pipe', label: createdLabel, from: prevFromId, to: targetN.id, length: len, diameter: 110, roughness: 145, manningN: 0.013, material: 'HDPE', status: 'open' };
           net.links.push(createdLinkObj);
           // KEEP CHAINING continuously from targetN!
           st.pendingFrom = targetN.id;
@@ -2383,18 +2373,18 @@
         root.WL.Modals.openKmlExportModal();
       } else {
         const st = S();
-        const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning, { sewerSelectedOpt: st.sewerSelectedOpt });
+        const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning);
         root.WL.UI.downloadText(kml, `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
       }
     });
     if (gaExpDxfBtn) gaExpDxfBtn.addEventListener('click', () => {
       const st = S();
-      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { georefUtm: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
+      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { georefUtm: true, zoning: st.zoning });
       root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-utm-georef.dxf`, 'application/dxf');
     });
     if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => {
       const st = S();
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
+      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning });
       root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
     });
     if (gaSettingsBtn) gaSettingsBtn.addEventListener('click', () => root.WL.Modals.openGeorefModal());

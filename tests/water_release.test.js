@@ -4,7 +4,7 @@ const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water', WATER = APP === 
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const ROOT = path.join(__dirname, '..'), at = (p) => path.join(ROOT, p);
 const State = require(`../src/${APP}/core/state.js`), Samples = require(`../src/${APP}/core/samples.js`), Spatial = require(`../src/${APP}/core/spatial.js`), Layout = require(`../src/${APP}/engine/common/layout.js`);
-const Full = WATER ? require('../src/water/engine/water/dpr_full.js') : null, RateList = WATER ? require('../src/water/engine/water/rate_list.js') : null, Tips = require('../src/ui/tips.js');
+const Full = WATER ? require('../src/water/engine/water/dpr_full.js') : null, RateList = WATER ? require('../src/water/engine/water/rate_list.js') : null, Tips = require(`../src/${APP}/ui/tips.js`);
 const PY = process.env.PYTHON || 'python';
 const python = (args) => cp.spawnSync(PY, args, { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 26 });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-dpr-'));
@@ -25,8 +25,8 @@ const cells = (file, code) => {
 };
 const tests = {
   'every button says what it does'() {
-    const files = [PAGE, 'src/ui/modals.js', 'src/ui/drawer_tables.js', 'src/ui/canvas/canvas_engine.js', 'src/ui/utils.js']
-      .concat(['tabs', 'modals'].flatMap((d) => fs.readdirSync(at(`src/ui/${d}`)).filter((f) => f.endsWith('.js')).map((f) => `src/ui/${d}/${f}`)));
+    const files = [PAGE, `src/${APP}/ui/modals.js`, `src/${APP}/ui/drawer_tables.js`, `src/${APP}/ui/canvas/canvas_engine.js`, `src/${APP}/ui/utils.js`]
+      .concat(['tabs', 'modals'].flatMap((d) => fs.readdirSync(at(`src/${APP}/ui/${d}`)).filter((f) => f.endsWith('.js')).map((f) => `src/${APP}/ui/${d}/${f}`)));
     const bare = [];
     let seen = 0;
     files.forEach((f) => (fs.readFileSync(at(f), 'utf8').match(/<button\b(?:\$\{(?:[^{}]|\{[^{}]*\})*\}|=>|[^>$]|\$)*>/g) || []).forEach((tag) => {
@@ -37,22 +37,19 @@ const tests = {
     }));
     assert(seen > 150, `${seen} buttons`);
     assert.deepStrictEqual(bare, []);
-    const tools = [...fs.readFileSync(at('src/ui/tabs/tabs_1_4.js'), 'utf8').matchAll(/tBtn\('(\w+)'/g)].map((m) => m[1]);
+    const tools = [...fs.readFileSync(at(`src/${APP}/ui/tabs/tabs_1_4.js`), 'utf8').matchAll(/tBtn\('(\w+)'/g)].map((m) => m[1]);
     assert(tools.length > 14); tools.forEach((t) => assert(Tips.TIPS[`data-settool=${t}`], t));
     Object.entries(Tips.TIPS).forEach(([k, v]) => assert(v.length === 2 && /[\u0900-\u097f]/.test(v[0]) && !/[\u0900-\u097f]/.test(v[1]), k));
   },
   'every part of the app that is asked for exists'() {
     const all = [], walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) && all.push(fs.readFileSync(path.join(d, e.name), 'utf8'))));
-    ['ui', APP].forEach((d) => walk(path.join(__dirname, '..', 'src', d)));
+    walk(path.join(__dirname, '..', 'src', APP));
     const text = all.join('\n'), names = (re) => new Set([...text.matchAll(re)].map((m) => m[1]));
     const made = names(/\bWL\.(\w+)\s*=(?!=)/g);
-    // What the shared screens ask of the other app only: its engines, and nothing else
-    const others = WATER ? /^Sewer(Zoning|Design|Dpr|Solver)$/ : /^(Water(Zoning|Design|Sim|Dpr)|DprFull|Intze|RateList)$/;
-    assert.deepStrictEqual([...names(/\bWL\.([A-Z]\w+)/g)].filter((n) => !made.has(n) && !others.test(n)), []);
-    assert(![...made].some((n) => others.test(n)), 'an engine of the other app is not here');
+    assert.deepStrictEqual([...names(/\bWL\.([A-Z]\w+)/g)].filter((n) => !made.has(n)), []);
   },
   'no part of a screen calls what only another part of it has'() {
-    const dir = path.join(__dirname, '..', 'src', 'ui'), files = [], walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) && files.push(path.join(d, e.name))));
+    const dir = path.join(__dirname, '..', 'src', APP, 'ui'), files = [], walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) && files.push(path.join(d, e.name))));
     walk(dir);
     const strays = (text) => {
       const parts = text.split(/\n(?=  (?:async )?function \w+\()/), known = new Set([...text.matchAll(/\n {0,2}(?:async )?(?:function|const|let|var) (\w+)/g)].map((m) => m[1])), out = [];
@@ -305,7 +302,7 @@ print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} 
     } finally { st.display.offlineOnly = false; if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
   },
   'looking for updates by itself can be switched off, and the page itself never goes online'() {
-    const src = fs.readFileSync(at('src/ui/main.js'), 'utf8');
+    const src = fs.readFileSync(at(`src/${APP}/ui/main.js`), 'utf8');
     assert(/autoUpdateCheck === false\)\) \|\|/.test(src));
     const d = State.store.display; assert.strictEqual(d.autoUpdateCheck, true, 'on until switched off');
     const args = JSON.parse(fs.readFileSync(at('src-tauri/tauri.conf.json'), 'utf8')).app.windows[0].additionalBrowserArgs;

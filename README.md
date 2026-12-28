@@ -83,15 +83,15 @@ WaterLite is designed around a **100% local, zero-cloud security model**:
 
 ```text
 WaterLite/
-├── index.html, sewer.html            # Page of the water program and of the sewer program: the same screens, each with its own code
-├── styles/                           # Light/Dark themes, layout & Studio CSS
+├── index.html, sewer.html            # Page of the water program and of the sewer program: each with its own code and screens
 ├── src/
-│   ├── ui/                           # SHARED screens: main, modals, drawer_tables, utils, canvas/, tabs/, modals/dxf_studio
 │   ├── water/                        # Full copy of the code for water; nothing in it is used by the sewer app
 │   │   ├── core/                     # state, i18n (HI/EN), spatial, geo, georef_align, updater, samples
-│   │   ├── engine/                   # common, water, sewer, intze (hydraulics, zoning, design, DPR, tanks)
+│   │   ├── engine/                   # common, water, intze (hydraulics, zoning, design, DPR, tanks)
 │   │   ├── io/                       # universal_bridge, epanet_io, dxf/pdf/kml/xlsx/geopdf I/O
-│   │   └── workers/                  # compute.worker.js (async solver worker)
+│   │   ├── workers/                  # compute.worker.js (async solver worker)
+│   │   ├── ui/                       # main, modals, drawer_tables, utils, canvas/, tabs/, modals/dxf_studio
+│   │   └── styles/                   # Light/Dark themes, layout & Studio CSS
 │   └── sewer/                        # Full copy of the code for sewers, the same folders
 ├── universal_extractor/              # Sovereign Python 3.12 Universal v4.6 + Vision AI sidecar
 │   ├── cli.py, entry_sidecar.py      # CLI commands: status, extract, render-tile, extract-zip, recover-missing
