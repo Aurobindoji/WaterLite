@@ -90,6 +90,8 @@
     // A hoop with laps, one to every 11.2 m of it
     const hoop = (rM, dia, laps = 40) => 2 * Math.PI * rM + Math.max(1, Math.ceil((2 * Math.PI * rM) / 11.2)) * (laps * dia) / 1000;
     const box = (wMm, dMm, hooksM) => (2 * (wMm + dMm)) / 1000 + hooksM;
+    // Two 135 degree hooks with 8 diameters, 75 mm at least, beyond the bend (IS 13920 Cl. 3.5 as amended)
+    const hooks135 = (dia) => (2 * (Math.max(8 * dia, 75) + 5 * dia)) / 1000;
     const at = (b) => `${b.nos}-Ø${b.dia} @ ${b.spacingMm} c/c`;
     // Radial bars of a dome, thinned out towards the crown: [share of the bars, radius where they stop]
     const radials = (prefix, name, dia, spacingMm, rEdge, arc, stops, anchorM, faces) => {
@@ -174,13 +176,13 @@
     comp = 'C8';
     const cb = st.column.bars, H = g.colTotalLenM;
     add('CL', `Staging Columns (${g.nCols}) — Main Bars`, 'L-bend', cb.dia, `${cb.nos}-Ø${cb.dia} each`, g.nCols * cb.nos, r2(H + 1.60 + Math.floor(H / 11) * (40 * cb.dia) / 1000));
-    add('CL', `Staging Columns (${g.nCols}) — Ties`, 'ring', st.column.ties.dia, `Ø${st.column.ties.dia} @ ${st.column.ties.endMm} (${st.column.ties.l0Mm} mm at joints) / ${st.column.ties.midMm}`, g.nCols * st.column.ties.perColumn, Math.PI * (g.colDiaMm / 1000 - 0.08) + 0.22);
+    add('CL', `Staging Columns (${g.nCols}) — Ties`, 'ring', st.column.ties.dia, `Ø${st.column.ties.dia} @ ${st.column.ties.endMm} (${st.column.ties.l0Mm} mm at joints) / ${st.column.ties.midMm}`, g.nCols * st.column.ties.perColumn, Math.PI * (g.colDiaMm / 1000 - 0.08) + hooks135(st.column.ties.dia));
 
     // C9 Braces
     comp = 'C9';
     const bb = st.brace.bars, ss = st.brace.stirrups, nBr = g.nCols * g.nBraceTiers;
     ['top', 'bottom'].forEach((side) => add('BR', `Staging Braces (${g.nBraceTiers} tiers) — Main, ${side}`, 'straight', bb.dia, `${bb.nos}-Ø${bb.dia} each`, nBr * bb.nos, g.Lb_cc + 0.80));
-    add('BR', `Staging Braces (${g.nBraceTiers} tiers) — Stirrups`, 'stirrup', st.brace.stirrDia, `2L-Ø${st.brace.stirrDia} (${ss.text}) @ ${ss.endMm} / ${ss.midMm}`, nBr * ss.nos, box(g.braceW - 80, g.braceD - 80, 0.22));
+    add('BR', `Staging Braces (${g.nBraceTiers} tiers) — Stirrups`, 'stirrup', st.brace.stirrDia, `2L-Ø${st.brace.stirrDia} (${ss.text}) @ ${ss.endMm} / ${ss.midMm}`, nBr * ss.nos, box(g.braceW - 80, g.braceD - 80, hooks135(st.brace.stirrDia)));
 
     // C10 Annular raft
     comp = 'C10'; grade = inp.foundGrade;

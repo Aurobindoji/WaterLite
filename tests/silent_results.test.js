@@ -52,6 +52,24 @@ const tests = {
       assert(svg.includes('SIDE FACE') && svg.includes(`Ø${c.ties.dia} @ ${c.ties.endMm}/${c.ties.midMm}`), `${at}: drawing`);
     }
   },
+  'the tower follows the codes with their amendments: R = 3, sway, vertical shaking, axial limit, brace links, wind height'() {
+    const Zf = { II: 0.10, III: 0.16, IV: 0.24, V: 0.36 }, least = { II: 0.015, III: 0.02, IV: 0.03, V: 0.045 };
+    for (const [kl, zone, h] of [[500, 'II', 30], [1000, 'III', 20], [2500, 'IV', 24], [2700, 'V', 12]]) {
+      const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: h, seismicZone: zone, soilType: 'II', sbcKpa: 80, autoRaiseFreeboard: true, enforceCpheeoSwd: true });
+      const g = d.geometry, s = d.staging, t = s.twoMass, at = `${kl} KL zone ${zone}`, near = (a, b, tol, what) => assert(Math.abs(a / b - 1) < tol, `${at}: ${what} ${a}, by hand ${b}`);
+      const Sa = t.Ti_full <= 0.55 ? 2.5 : 1.36 / Math.min(4, t.Ti_full);
+      near(t.Ah_i_full, Math.max(least[zone], (Zf[zone] / 2) * (1.5 / 3) * Sa), 0.01, 'impulsive coefficient');
+      const x = 3.68 * t.hByD;
+      near(t.mcByM, (0.23 * Math.tanh(x)) / t.hByD, 0.01, 'convective mass');
+      near(t.Tc_full, 2 * Math.PI * Math.sqrt(g.D_in / (9.81 * 3.68 * Math.tanh(x))), 0.01, 'convective period');
+      assert(s.pdCol > 1 && s.pdOtm > 1 && s.pdCol < 1.25, `${at}: sway factor ${s.pdCol}`);
+      assert.strictEqual(s.evShare > 0, zone === 'IV' || zone === 'V', `${at}: vertical shaking`);
+      assert((s.column.Pu_leeward_kN * 4000) / (Math.PI * g.colDiaMm ** 2) <= 0.4 * 30, `${at}: axial stress`);
+      assert(s.brace.stirrups.endMm <= Math.min((g.braceD - 55) / 4, 6 * s.brace.bars.dia, 100), `${at}: links of the brace @ ${s.brace.stirrups.endMm}`);
+    }
+    const w = Intze.designIntzeTank({ capacityKl: 500, stagingM: 20, seismicZone: 'II', soilType: 'II', sbcKpa: 80, windSpeedMs: 47 }).staging.wind;
+    assert(Math.abs(w.VzStag - 47 * 1.07 * 1.07) < 0.02, `wind at 20 m: ${w.VzStag}`);
+  },
   'the tank stands by statics and IS 3370: water shared once, minimum steel on each face, hoop tension within limits'() {
     const I = require('../src/engine/intze/intze.js');
     const area = (b) => (Math.PI * b.dia * b.dia) / 400 * (1000 / b.spacingMm);

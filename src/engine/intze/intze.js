@@ -72,24 +72,24 @@
     return sf.saNum / Teff;
   }
 
-  // IS 1893 (Part 2):2014 Fig. 2 & Fig. 5 (analytical closed-form curves for circular tank)
+  // IS 1893 (Part 2):2014 Fig. 2 & Fig. 5, by the expressions of its Annex A (Amendment 1, March 2022)
   function twoMassParams(hByD) {
     const r = clamp(hByD, 0.15, 3.0);
     const argI = Math.max(0.05, 0.866 / r);
     const miByM = clamp(Math.tanh(argI) / argI, 0.16, 0.92);
-    const mcByM = clamp(0.264 * (1 / r) * Math.tanh(3.67 * r), 0.08, 0.78);
+    const mcByM = clamp(0.23 * (1 / r) * Math.tanh(3.68 * r), 0.08, 0.84);
     // Impulsive CG height (without / with base pressure)
-    const hiByH = r <= 1.5 ? 0.375 : (0.5 - 0.09375 / r);
-    const hiStarByH = r <= 0.75
+    const hiByH = r <= 0.75 ? 0.375 : (0.5 - 0.09375 / r);
+    const hiStarByH = r <= 1.33
       ? (0.866 / (2 * r * Math.tanh(0.866 / r)) - 0.125)
       : 0.45;
     // Convective CG height (without / with base pressure)
-    const ch = Math.cosh(3.67 * r);
-    const sh = Math.sinh(3.67 * r);
-    const hcByH = clamp(1 - (ch - 1) / (3.67 * r * sh), 0.50, 0.92);
-    const hcStarByH = clamp(1 - (ch - 2.01) / (3.67 * r * sh), 0.52, 2.60);
-    // Convective time period coefficient Cc = 2*pi / sqrt(3.67 * tanh(3.67 * h/D))
-    const Cc = (2 * Math.PI) / Math.sqrt(3.67 * Math.tanh(3.67 * r));
+    const ch = Math.cosh(3.68 * r);
+    const sh = Math.sinh(3.68 * r);
+    const hcByH = clamp(1 - (ch - 1) / (3.68 * r * sh), 0.50, 0.92);
+    const hcStarByH = clamp(1 - (ch - 2.01) / (3.68 * r * sh), 0.52, 4.00);
+    // Convective time period coefficient Cc = 2*pi / sqrt(3.68 * tanh(3.68 * h/D))
+    const Cc = (2 * Math.PI) / Math.sqrt(3.68 * Math.tanh(3.68 * r));
     return {
       miByM: r3(miByM),
       mcByM: r3(mcByM),
@@ -372,9 +372,9 @@
     const weakCol = () => ['colSafe', 'colShearSafe', 'scwbSafe', 'jointSafe'].some((k) => des.checks[k] === false);
     for (let i = 0; i < 40; i++) {
       if (des.checks.ringSafe === false && des.geometry.botRingD < 1300) again({ botRingDMm: des.geometry.botRingD + 100 });
-      else if ((!des.staging.brace.barsFit || des.staging.brace.barsSpare > 1.12) && des.geometry.braceW < (des.staging.brace.barsFit ? 350 : 450)) again({ braceWMm: des.geometry.braceW + 50 });
+      else if ((!des.staging.brace.barsFit || des.staging.brace.barsSpare > 1.12) && des.geometry.braceW < (des.staging.brace.barsFit ? 350 : 600)) again({ braceWMm: des.geometry.braceW + 50 });
       else if (heavyBrace() && des.geometry.braceD < 900) again({ braceDMm: des.geometry.braceD + 50 });
-      else if (weakCol() && !ownCol && des.geometry.colDiaMm < 1000) again({ colDiaMm: des.geometry.colDiaMm + 50 });
+      else if (weakCol() && !ownCol && des.geometry.colDiaMm < 1200) again({ colDiaMm: des.geometry.colDiaMm + 50 });
       else if (des.checks.jointSafe === false && des.geometry.braceD < 900) again({ braceDMm: des.geometry.braceD + 50 });
       else break;
     }
@@ -893,8 +893,15 @@
     const Ti_full = r3(2 * Math.PI * Math.sqrt(((ms_t + mi_t) * 10) / (stiff.K_kN_m * 9.81)));
     const Tc_full = r3(tm.Cc * Math.sqrt(D_in / 9.81));
     const I_imp = 1.5;
-    const R_resp = 4.0; // SMRF per IS 1893 Pt 2 Table 2 (requires IS 13920 ductile detailing!)
-    const Ah_i_full = r4((Z / 2) * (I_imp / R_resp) * spectralSaByG(Ti_full, soilType));
+    const R_resp = 3.0; // Frame detailed to IS 13920 (SMRF): IS 1893-2 Table 2 as amended in March 2022 (it was 4)
+    const AhMin = { II: 0.015, III: 0.020, IV: 0.030, V: 0.045 }[seismicZone]; // least impulsive coefficient, Cl. 4.6.4 (same amendment)
+    const Av = r4((2 / 3) * (Z / 2) * (I_imp / R_resp) * 2.5); // vertical coefficient, Cl. 4.10.1
+    // Vertical shaking counts in zones IV and V and on soft soil, 30 % of it with the horizontal (IS 1893-1 Cl. 6.3.3.1, 6.3.4.1)
+    // The balcony on its own: five times the vertical coefficient on its weight (Cl. 6.6.2, same amendment), top bars Ø12 @ 180
+    const balcQuakeM_kNm = r2(balcCantM_kNm * (balcDL * (1 + 5 * Av) + balcLL) / (balcDL + balcLL));
+    const balcCantSafe = balcQuakeM_kNm <= (barAreaCm2(12) * (1000 / 180) * 100 * sigmaSt * jWsm * (balcThickMm - 51)) / 1e6;
+    const evShare = seismicZone === 'IV' || seismicZone === 'V' || soilType === 'III' ? r4(0.3 * Av) : 0;
+    const Ah_i_full = r4(Math.max(AhMin, (Z / 2) * (I_imp / R_resp) * spectralSaByG(Ti_full, soilType)));
     const Ah_c_full = r4((Z / 2) * (I_imp / R_resp) * 1.75 * spectralSaByG(Tc_full, soilType));
 
     const Vi_full_kN = r1(Ah_i_full * (ms_t + mi_t) * 10);
@@ -906,7 +913,7 @@
 
     // Tank Empty Seismic Case
     const Ti_empty = r3(2 * Math.PI * Math.sqrt((ms_t * 10) / (stiff.K_kN_m * 9.81)));
-    const Ah_i_empty = r4((Z / 2) * (I_imp / R_resp) * spectralSaByG(Ti_empty, soilType));
+    const Ah_i_empty = r4(Math.max(AhMin, (Z / 2) * (I_imp / R_resp) * spectralSaByG(Ti_empty, soilType)));
     const V_seis_empty_kN = r1(Ah_i_empty * ms_t * 10);
     const M_seis_empty_kNm = r1(V_seis_empty_kN * cgContFromFound_m);
 
@@ -922,15 +929,17 @@
     const pcw_bot_kPa = r3(Qcw_bot * Ah_c_full * 10 * D_in * 0.667);
     const pcw_top_kPa = r3(Qcw_top * Ah_c_full * 10 * D_in * 0.667);
     const pww_kPa = r3(Ah_i_full * tWallAvgM * 25);
-    const pv_kPa = r3((2 / 3) * (Z / 2) * (I_imp / R_resp) * 2.5 * 10 * swd);
+    const pv_kPa = r3(Av * 10 * swd);
     const P_hydro_kPa = r3(Math.sqrt(Math.pow(piw_kPa + pww_kPa, 2) + pcw_bot_kPa * pcw_bot_kPa + pv_kPa * pv_kPa));
     const hydroPct = r2((P_hydro_kPa / (10 * swd)) * 100);
     const hydroSafe = hydroPct <= 33.3;
 
     // 5.1(e) IS 875 (Part 3):2015 Wind Loads
-    const k1Wind = 1.07; // Important OHT structure (50–100 yr return)
-    const k2Cont = stagingM + Hcone + swd > 30 ? 1.06 : stagingM > 20 ? 1.04 : 1.01;
-    const k2Stag = stagingM > 20 ? 1.02 : 0.99;
+    const k1Wind = windSpeedMs < 39 ? 1.05 : windSpeedMs < 44 ? 1.06 : windSpeedMs < 50 ? 1.07 : 1.08; // 100 year life, IS 875-3 Table 1
+    // Height factor of open country with scattered obstructions (IS 875-3 Table 2, terrain category 2), at the top of each part
+    const k2At = (z) => { const t = [[10, 1.00], [15, 1.05], [20, 1.07], [30, 1.12], [50, 1.17]]; const i = t.findIndex((x) => z <= x[0]); return i === 0 ? 1 : i < 0 ? 1.17 : r3(t[i - 1][1] + ((z - t[i - 1][0]) * (t[i][1] - t[i - 1][1])) / (t[i][0] - t[i - 1][0])); };
+    const k2Cont = k2At(stagingM + Hcone + Hcyl + hTopDomeIn);
+    const k2Stag = k2At(stagingM);
     const VzCont = r2(windSpeedMs * k1Wind * k2Cont);
     const VzStag = r2(windSpeedMs * k1Wind * k2Stag);
     const pzCont_kPa = r3(0.6 * VzCont * VzCont / 1000);
@@ -951,7 +960,13 @@
     // Governing Lateral Shear & Overturning Moment
     const governingShearKn = r1(Math.max(V_seis_full_kN, V_wind_base_kN));
     const governingShearCase = V_wind_base_kN >= V_seis_full_kN ? 'Wind (IS 875 Pt 3)' : 'Seismic Full (IS 1893 Pt 2)';
-    const governingOtmKnM = r1(Math.max(M_seis_full_kNm, M_wind_kNm));
+    // P-delta (IS 1893-2 Table 2, note): the weight on the swayed tower adds to the moments, by 1 / (1 - Q) with the
+    // stability index Q = W / (K h) of IS 456 Annex E-2; at 1.5 times the load for the columns, as it is for the soil
+    const swayH = stiff.Hcg_m, swayFactor = (W_kN, h) => { const q = W_kN / (stiff.K_kN_m * h); return q < 0.6 ? 1 / (1 - q) : 2.5; };
+    const wFull_kN = loadBotRing_kN + wtStaging_kN / 3, wEmpty_kN = wtEmptyCont_kN + wtStaging_kN / 3, hPanels = panelHeightsM.reduce((a, b) => a + b, 0);
+    const pdCol = r3(swayFactor(1.5 * wFull_kN, hPanels)), pdOtm = r3(swayFactor(wFull_kN, swayH));
+    const pdColEmpty = swayFactor(1.5 * wEmpty_kN, hPanels), pdOtmEmpty = swayFactor(wEmpty_kN, swayH);
+    const governingOtmKnM = r1(Math.max(M_seis_full_kNm, M_wind_kNm) * pdOtm);
     const governingOtmCase = M_seis_full_kNm >= M_wind_kNm ? 'Seismic Full' : 'Wind';
 
     // 5.2 Design of Staging Columns (SP-16 Chart 60 + Leeward Axial + Ductility)
@@ -959,7 +974,7 @@
     const loadPerCol_kN = r1(totalColBase_kN / nCols);
     const addThrustLeeward_kN = r1((4 * governingOtmKnM) / (nCols * D0));
     const colDistFactor = 1.95; // Max share for column on neutral axis of circular staging (2*cos^2 + torsion)
-    const M_col_kNm = r2((governingShearKn * (clearPanelH + 0.1) * colDistFactor) / (nCols * 2));
+    const M_col_kNm = r2((governingShearKn * pdCol * (clearPanelH + 0.1) * colDistFactor) / (nCols * 2));
     const Pu_col_kN = r1(1.5 * loadPerCol_kN);
     const Mu_col_kNm = r2(1.5 * M_col_kNm);
     const astColMin = r2(0.008 * (Math.PI * colDiaMm * colDiaMm) / 400); // 0.8% IS 456 Cl. 26.5.3.1
@@ -983,7 +998,7 @@
     const Mb_cap_kNm = r1(0.87 * fy * (braceBarPick.astProvCm2 * 100) * 0.9 * dBraceEffMm / 1e6);
     // Shear when both ends of the brace yield (IS 13920 Cl. 6.3.3), all of it on the stirrups (Cl. 6.3.4)
     const Vu_brace_kN = r1((1.4 * 2 * Mb_cap_kNm) / Math.max(0.8, braceClearSpanM) + (1.2 * 25 * braceW * braceD * braceClearSpanM) / 2e6);
-    const braceEndMax = Math.floor(Math.min(dBraceEffMm / 4, 8 * braceBarPick.dia, 100)) / 1000; // over 2d at each end, Cl. 6.3.5
+    const braceEndMax = Math.floor(Math.min(dBraceEffMm / 4, 6 * braceBarPick.dia, 100)) / 1000; // over 2d at each end, Cl. 6.3.5 (6 times the bar since Amendment 1)
     const braceShearCap = (dia, s) => (0.87 * Math.min(415, fy) * 2 * barAreaCm2(dia) * 100 * dBraceEffMm) / s / 1000;
     // On a short span the two close zones meet, and the pitch is the same all along
     const braceNEnd = Math.max(2, Math.min(Math.ceil((2 * dBraceEffMm) / 1000 / braceEndMax) + 1, Math.ceil((Math.ceil((braceClearSpanM - 0.10) / braceEndMax) - 3) / 2) + 1));
@@ -1008,10 +1023,10 @@
     const addMoment = (P) => (slenderness > 12 ? (Math.max(0, P) * colDiaM * slenderness * slenderness) / 2000 : 0);
     const minMoment = (P) => Math.max(0, P) * Math.max(0.02, clearPanelH / 500 + colDiaM / 30);
     const emptyPerCol_kN = (wtEmptyCont_kN + wtStaging_kN) / nCols;
-    const Vempty_kN = Math.max(V_seis_empty_kN, V_wind_base_kN), Oempty_kNm = Math.max(M_seis_empty_kNm, M_wind_kNm);
-    const Pu_leeward_kN = r1(1.5 * (loadPerCol_kN + addThrustLeeward_kN));
-    const Pu_windward_kN = r1(0.9 * emptyPerCol_kN - (1.5 * 4 * Oempty_kNm) / (nCols * D0));
-    const MuEmpty = (1.5 * Vempty_kN * (clearPanelH + 0.1) * colDistFactor) / (nCols * 2);
+    const Vempty_kN = Math.max(V_seis_empty_kN, V_wind_base_kN), Oempty_kNm = r1(Math.max(M_seis_empty_kNm, M_wind_kNm) * pdOtmEmpty);
+    const Pu_leeward_kN = r1(1.5 * (loadPerCol_kN * (1 + evShare) + addThrustLeeward_kN));
+    const Pu_windward_kN = r1((0.9 - 1.5 * evShare) * emptyPerCol_kN - (1.5 * 4 * Oempty_kNm) / (nCols * D0));
+    const MuEmpty = (1.5 * Vempty_kN * pdColEmpty * (clearPanelH + 0.1) * colDistFactor) / (nCols * 2);
     const colCases = [
       { name: 'Full, side column', Pu: Pu_col_kN, Mu: Math.max(Mu_col_kNm, minMoment(Pu_col_kN)) + addMoment(Pu_col_kN) },
       { name: 'Full, leeward column', Pu: Pu_leeward_kN, Mu: minMoment(Pu_leeward_kN) + addMoment(Pu_leeward_kN) },
@@ -1034,10 +1049,12 @@
     }
     const AscColMm2 = colBarPick.astProvCm2 * 100;
     const Pu_colCap_kN = r1((0.4 * fckTank * (AgColMm2 - AscColMm2) + 0.67 * fy * AscColMm2) / 1000);
-    const colSafe = Pu_colCap_kN >= Pu_leeward_kN && colUse <= 1;
+    // With earthquake the axial stress stays within 0.40 fck (IS 13920 Cl. 7.1)
+    const colAxialMpa = r2((Pu_leeward_kN * 1000) / AgColMm2), colAxialMax = r2(0.4 * fckTank);
+    const colSafe = Pu_colCap_kN >= Pu_leeward_kN && colUse <= 1 && colAxialMpa <= colAxialMax;
     const scwbSafe = scwbRatio >= SCWB_MIN;
 
-    // Rings: confining the core near the joints (IS 13920 Cl. 7.6 / 8.1), and for the shear when the braces yield (Cl. 7.5)
+    // Rings: confining the core near the joints (IS 13920 Cl. 7.6.1, which was 8.1 before Amendment 1), and for the shear when the braces yield (Cl. 7.5)
     const coreMm = colDiaMm - 80, coreRatio = (colDiaMm / coreMm) ** 2;
     const ringPerMm = Math.max(0.09 * coreMm * (fckTank / fy) * (coreRatio - 1), 0.024 * coreMm * (fckTank / fy)); // mm2 per mm
     const ringEndMax = Math.min(colDiaMm / 4, 6 * colBarPick.dia, 100);
@@ -1046,11 +1063,11 @@
     const ringShearCap = (dia, s) => (tauCol * 0.8 * colDiaMm * colDiaMm + (0.87 * Math.min(415, fy) * 2 * barAreaCm2(dia) * 100 * 0.8 * colDiaMm) / s) / 1000;
     const ringMidMax = Math.min(200, colDiaMm / 2, 16 * colBarPick.dia);
     const ringOf = (dia) => ({ dia, endMm: Math.floor(Math.min(ringEndMax, (barAreaCm2(dia) * 100) / ringPerMm) / 5) * 5, midMm: Math.floor(ringMidMax / 5) * 5 });
-    let ties = [8, 10, 12].map(ringOf).find((x) => x.endMm >= 75 && ringShearCap(x.dia, x.midMm) >= Vu_col_kN) || ringOf(12);
+    let ties = [8, 10, 12, 16].map(ringOf).find((x) => x.endMm >= 75 && ringShearCap(x.dia, x.midMm) >= Vu_col_kN) || ringOf(16);
     const l0Mm = Math.ceil(Math.max(colDiaMm, (clearPanelH * 1000) / 6, 450) / 50) * 50;
     ties = Object.assign(ties, { l0Mm, nEnd: Math.ceil(l0Mm / ties.endMm) + 1 });
     const nMidTies = Math.max(0, Math.ceil((clearPanelH * 1000 - 2 * l0Mm) / ties.midMm) - 1);
-    ties.perColumn = nPanels * (2 * ties.nEnd + nMidTies) + nBraceTiers * Math.max(1, Math.ceil(braceD / ties.endMm) - 1) + Math.ceil((botRingD + foundRingD) / 100);
+    ties.perColumn = nPanels * (2 * ties.nEnd + nMidTies) + nBraceTiers * Math.max(1, Math.ceil(braceD / ties.endMm) - 1) + Math.ceil((botRingD + foundRingD) / ties.endMm);
     const colShearSafe = ringShearCap(ties.dia, ties.midMm) >= Vu_col_kN && barAreaCm2(ties.dia) * 100 >= ringPerMm * ties.endMm * 0.999;
 
     // Joint of brace and column (IS 13920 Cl. 9.1): braces on two faces only, so 1.0 sqrt(fck); a round column counts as a
@@ -1087,10 +1104,10 @@
       raftZ_m3 = r2(raftInertiaM4 / (raftOuterD / 2));
       qStatic_kPa = r2(loadFound_kN / raftAreaM2);
       qOtm_kPa = r2(governingOtmKnM / raftZ_m3);
-      qMaxSeis_kPa = r2(qStatic_kPa + qOtm_kPa);
-      qMinSeis_kPa = r2(qStatic_kPa - qOtm_kPa);
+      qMaxSeis_kPa = r2(qStatic_kPa * (1 + evShare) + qOtm_kPa);
+      qMinSeis_kPa = r2(qStatic_kPa * (1 - evShare) - qOtm_kPa);
       qEmptyStatic_kPa = r2(loadFoundEmpty_kN / raftAreaM2);
-      qMinEmpty_kPa = r2(qEmptyStatic_kPa - Math.max(M_seis_empty_kNm, M_wind_kNm) / raftZ_m3);
+      qMinEmpty_kPa = r2(qEmptyStatic_kPa * (1 - evShare) - Oempty_kNm / raftZ_m3);
       if (qStatic_kPa <= sbcKpa * 0.995 && qMaxSeis_kPa <= sbcKpa * (bearingRise - 0.005) && qMinEmpty_kPa >= 0 && qMinSeis_kPa >= 0) break;
       raftWidthM = r2(raftWidthM + 0.20);
     }
@@ -1130,9 +1147,9 @@
     }
     const raftShearSafe = tauV_raft <= tauC_raft;
     const tauPunchMax = r2(0.25 * Math.sqrt(fckFound)), punchSafe = tauPunch <= tauPunchMax;
-    // The whole tower: overturning about the raft's edge, sliding (friction 0.35), floating with the ground water at ground level
-    const fosOver = r2(Math.min((loadFound_kN * raftOuterD) / 2 / governingOtmKnM, (loadFoundEmpty_kN * raftOuterD) / 2 / Oempty_kNm));
-    const fosSlide = r2(Math.min((0.35 * loadFound_kN) / governingShearKn, (0.35 * loadFoundEmpty_kN) / Vempty_kN));
+    // The whole tower (IS 1904:2021 Cl. 17.1): overturning about the raft's edge, sliding (friction 0.35), floating with the ground water at ground level
+    const fosOver = r2((1 - evShare) * Math.min((loadFound_kN * raftOuterD) / 2 / governingOtmKnM, (loadFoundEmpty_kN * raftOuterD) / 2 / Oempty_kNm));
+    const fosSlide = r2((1 - evShare) * Math.min((0.35 * loadFound_kN) / governingShearKn, (0.35 * loadFoundEmpty_kN) / Vempty_kN));
     const fosFloat = r2(loadFoundEmpty_kN / (10 * raftAreaM2 * foundingDepthM));
     // How deep the ground water has to stay below the ground for 1.25 against floating while the tank is empty (IS 3370-1:2021
     // Cl. 8 c); 0 = it may come up to the ground. Its real level is not among the inputs, so this is said, not judged
@@ -1298,6 +1315,7 @@
     if (waterBelowGlM > 0) warnings.push(`भूजल ज़मीन से कम से कम ${waterBelowGlM} m नीचे रहे, नहीं तो खाली टंकी में floatation का FOS 1.25 से कम होगा (IS 3370-1 Cl. 8). भूजल का स्तर app को मालूम नहीं (keep ground water ${waterBelowGlM} m below ground while empty).`);
     if (!scwbSafe) warnings.push(`IS 13920 Strong-Column Weak-Beam अनुपात ${scwbRatio} < 1.4 — कॉलम सेक्शन/सरिया बढ़ाएँ।`);
     if (!coneSafe) warnings.push(`शंकु दीवार का रिंग तनाव सीमा से अधिक: ऊपर ${coneStressMpa} MPa (सीमा ${sigmaCt}), नीचे ${T_coneEdge} kN/m — staging व्यास बढ़ाएँ (cone hoop tension).`);
+    if (!balcCantSafe) warnings.push('बालकनी का ऊपरी सरिया खड़े भूकंप में कम है (balcony top steel, vertical earthquake).');
     if (!balconySafe) warnings.push(`बालकनी रिंग का तनाव ${b2StressMpa} MPa > ${sigmaCt} MPa (balcony ring tension).`);
     if (!ringSafe) warnings.push(`नीचे की रिंग बीम: तनाव ${ringStressMpa} MPa (सीमा ${sigmaCt}), शीयर + मरोड़ ${ringShear.tauVe} MPa (सीमा ${ringShear.tauMax}) — staging व्यास बढ़ाएँ (bottom ring girder).`);
     if (!bearingStaticSafe) warnings.push(`राफ्ट स्टैटिक दाब ${qStatic_kPa} kPa > SBC ${sbcKpa} kPa — राफ्ट चौड़ाई बढ़ाएँ।`);
@@ -1333,7 +1351,7 @@
         topRing: { H_kNm: HTopRing_kNm, bars: topRingPick },
         wallBands,
         wallVertOuter, wallVertInnerBot, wallVertInnerTop,
-        balcony: { loadTopCone_kN, hoopB2_kN, astB2Req, bars: b2HoopPick, stressMpa: b2StressMpa, cantM_kNm: balcCantM_kNm },
+        balcony: { loadTopCone_kN, hoopB2_kN, astB2Req, bars: b2HoopPick, stressMpa: b2StressMpa, cantM_kNm: balcCantM_kNm, quakeM_kNm: balcQuakeM_kNm },
         cone: { wt_kN: wtCone_kN, water_kN: wtWaterCone_kN, minFaceCm2PerM: astConeMin, edgeCm2PerM: astConeEdge, T2Top_kNm: T2ConeTop_kNm, T2Bot_kNm: T2ConeBot_kNm, T1Bot_kNm: T1ConeBot_kNm, HOut_kNm: HOutCone_kNm, hoops: coneHoopPick, meridInner: coneMeridInner, meridOuter: coneMeridOuter, stressMpa: coneStressMpa },
         bottomDome: { alphaDeg: alphaBDDeg, hCrownWater, T1_kNm: T1BotDome_kNm, HIn_kNm: HInBotDome_kNm, netThrust_kNm: netBottomThrust_kNm, bars: botDomeBars, edgeRad: botDomeEdgeRad, edgeHoopNos: botDomeEdgeHoopNos, stressMpa: botDomeStressMpa, fosBuckle: fosBuckleBot, fosBuckleTop, sigmaCc },
         bottomRing: {
@@ -1348,12 +1366,12 @@
         bottomJoint: { M_cone: M_coneEdge, M_botDome: M_botDomeEdge, M_botRingTwist, T_cone: T_coneEdge, T_botDome: T_botDomeEdge, T_botRing: T_botRingHoop }
       },
       staging: {
-        stiff,
+        stiff, R_resp, AhMin, Av, evShare, pdCol, pdOtm,
         wtEmptyCont_kN, wtStaging_kN, ms_t, mWater_t,
         twoMass: { hEq, hByD, ...tm, mi_t, mc_t, hi_m, hc_m, hiStar_m, hcStar_m, Ti_full, Tc_full, Ah_i_full, Ah_c_full, Vi_full_kN, Vc_full_kN, V_seis_full_kN, M_seis_full_kNm, Ti_empty, Ah_i_empty, V_seis_empty_kN, M_seis_empty_kNm },
         hydrodynamic: { Qiw, piw_kPa, Qcw_bot, pcw_bot_kPa, pcw_top_kPa, pww_kPa, pv_kPa, P_hydro_kPa, hydroPct, hydroSafe },
         wind: { VzCont, VzStag, pzCont_kPa, pzStag_kPa, projAreaCont, windCont_kN, windColPanel_kN, windBraceTier_kN, windPerPanel_kN, V_wind_base_kN, M_wind_kNm },
-        column: { totalColBase_kN, loadPerCol_kN, addThrustLeeward_kN, M_col_kNm, Pu_col_kN, Mu_col_kNm, cases: colCases, use: colUse, slenderness, leFactor, ties, Vu_col_kN, tauJoint, tauJointMax, astColMin, bars: colBarPick, Pu_leeward_kN, Pu_colCap_kN, colSafe },
+        column: { totalColBase_kN, loadPerCol_kN, addThrustLeeward_kN, M_col_kNm, Pu_col_kN, Mu_col_kNm, cases: colCases, use: colUse, slenderness, leFactor, ties, Vu_col_kN, tauJoint, tauJointMax, astColMin, bars: colBarPick, Pu_leeward_kN, Pu_colCap_kN, axialMpa: colAxialMpa, axialMax: colAxialMax, colSafe },
         brace: { M_brace_kNm, Mu_brace_kNm, Vu_brace_kN, astBraceReq, bars: braceBarPick, stirrDia: braceStirrDia, stirrups: braceStirrups, scwbRatio, scwbSafe, Mb_cap_kNm, Mc_cap_kNm, barsFit: braceBarsFit, barsSpare: r2(braceBarPick.astProvCm2 / astBraceReq) }
       },
       foundation: {
@@ -1391,7 +1409,7 @@
         inputsAsAsked: limited.length === 0,
         swdWithinCpheeo, cpheeoMaxSwdM,
         sloshingSafe, hydroSafe, hydroPct,
-        colSafe, scwbSafe, scwbRatio, coneSafe, balconySafe, ringSafe, ringStressMpa, sigmaCtMpa: sigmaCt,
+        colSafe, scwbSafe, scwbRatio, coneSafe, balconySafe: balconySafe && balcCantSafe, ringSafe, ringStressMpa, sigmaCtMpa: sigmaCt,
         bearingSafe, bearingStaticSafe, bearingCombinedSafe, upliftSafe, raftShearSafe,
         domeSafe, colShearSafe, jointSafe, braceSafe, stabilitySafe, punchSafe, foundBeamSafe: foundShear.ok, stairSafe
       },
@@ -1558,7 +1576,7 @@
       ${ln('Staging height', `<b>${g.stagingM} m</b> above made-up GL`)}
       ${ln('Foundation depth', `${inp.foundingDepthM} m below existing GL (${inp.foundingFromMadeUpM} m below made-up GL)`)}
       ${ln('Net safe bearing capacity (SBC)', `${inp.sbcKpa} kN/m² (${inp.sbcTm2} t/m²) &nbsp;;&nbsp; Soil Type: ${soilName}`)}
-      ${ln('Seismic Zone', `Zone <b>${inp.seismicZone}</b> (Z = ${zVal}, I = 1.5, R = 4.0) &nbsp;;&nbsp; Basic Wind Speed V<sub>b</sub> = ${inp.windSpeedMs} m/s`)}
+      ${ln('Seismic Zone', `Zone <b>${inp.seismicZone}</b> (Z = ${zVal}, I = 1.5, R = 3.0 by Amendment 1 of 2022) &nbsp;;&nbsp; Basic Wind Speed V<sub>b</sub> = ${inp.windSpeedMs} m/s`)}
       ${ln('Material Grades', `Container &amp; Staging: <b>${inp.tankGrade}</b>, Foundation &amp; Staircase: <b>${inp.foundGrade}</b>, Steel: <b>${inp.steelGrade}</b>`)}
 
       <div class="sub">1.1 Dimensions of Tank</div>
@@ -1700,6 +1718,7 @@
       ${ln('Design Wind Speed &amp; Pressure', `V<sub>z</sub> (cont / stag) = ${f2(st.wind.VzCont)} / ${f2(st.wind.VzStag)} m/s &nbsp;→&nbsp; p<sub>z</sub> = ${f2(st.wind.pzCont_kPa)} / ${f2(st.wind.pzStag_kPa)} kPa`)}
       ${ln('Wind Force &amp; Base Shear', `Container = ${f1(st.wind.windCont_kN)} kN &nbsp;;&nbsp; Panel = ${f1(st.wind.windPerPanel_kN)} kN &nbsp;→&nbsp; V<sub>wind</sub> = <b>${f1(st.wind.V_wind_base_kN)} kN</b>, OTM = <b>${f1(st.wind.M_wind_kNm)} kNm</b>`)}
       ${ln('<b>Governing Lateral Load</b>', `Base Shear = <b>${f1(des.loads.governingShearKn)} kN</b> (${des.loads.governingShearCase}) &nbsp;;&nbsp; OTM = <b>${f1(des.loads.governingOtmKnM)} kNm</b> (${des.loads.governingOtmCase})`)}
+      ${ln('P-Δ and vertical earthquake', `sway adds ×${f3(st.pdCol)} to the column moments, ×${f3(st.pdOtm)} to the overturning (included) &nbsp;;&nbsp; 0.3 A<sub>v</sub> = ${f3(st.evShare)} on the weight`)}
 
       <div class="sub">5.2 Design of Staging Columns (${g.nCols} Nos × Ø${g.colDiaMm} mm, ${inp.tankGrade})</div>
       ${ln('Total vertical load &amp; Load / column', `${f1(st.column.totalColBase_kN)} / ${g.nCols}`, `<b>${f1(st.column.loadPerCol_kN)} kN</b> (+ Leeward ΔP = ${f1(st.column.addThrustLeeward_kN)} kN)`)}
@@ -1709,7 +1728,7 @@
         <thead><tr><th>Load case (strain compatibility, IS 456 Cl. 39)</th><th>P<sub>u</sub> (kN)</th><th>M<sub>u</sub> (kNm)</th><th>M capacity at P<sub>u</sub> (kNm)</th></tr></thead>
         <tbody>${st.column.cases.map((x) => `<tr><td>${x.name}</td><td class="r">${f1(x.Pu_kN)}</td><td class="r">${f1(x.Mu_kNm)}</td><td class="r">${f1(x.Mcap_kNm)}</td></tr>`).join('')}</tbody>
       </table>
-      ${ln('Leeward Column, Axial', `P<sub>u,leeward</sub> = <b>${f1(st.column.Pu_leeward_kN)} kN</b> ≤ Axial Capacity <b>${f1(st.column.Pu_colCap_kN)} kN</b> &nbsp;;&nbsp; highest use ${Math.round(st.column.use * 100)}%, ${ok(chk.colSafe)}`)}
+      ${ln('Leeward Column, Axial', `P<sub>u,leeward</sub> = <b>${f1(st.column.Pu_leeward_kN)} kN</b> ≤ Axial Capacity <b>${f1(st.column.Pu_colCap_kN)} kN</b> &nbsp;;&nbsp; ${f2(st.column.axialMpa)} ≤ 0.40 f<sub>ck</sub> = ${f2(st.column.axialMax)} MPa &nbsp;;&nbsp; highest use ${Math.round(st.column.use * 100)}%, ${ok(chk.colSafe)}`)}
       ${ln('Rings: Confinement &amp; Shear (IS 13920 Cl. 7)', `V<sub>u</sub> when the braces yield = ${f1(st.column.Vu_col_kN)} kN &nbsp;;&nbsp; Ø${st.column.ties.dia} @ ${st.column.ties.endMm} over ${st.column.ties.l0Mm} mm, ${ok(chk.colShearSafe)}`)}
       <div class="txt">Provide <b>${st.column.bars.nos}-Ø${st.column.bars.dia}</b> longitudinal bars (${f2(st.column.bars.astProvCm2)} cm²) + Ø${st.column.ties.dia} rings @ ${st.column.ties.endMm} c/c over ${st.column.ties.l0Mm} mm above and below every joint &amp; ${st.column.ties.midMm} c/c between.</div>
 
@@ -1724,7 +1743,7 @@
       ${ln('Total Vertical Load at Foundation', `Container + Staging + Foundation + Backfill surcharge`, `<b>${f1(f.loadFound_kN)} kN</b>`)}
       ${ln('Annular Raft Dimensions', `OD = <b>${f2(g.raftOuterD)} m</b>, ID = <b>${f2(g.raftInnerD)} m</b> (W = ${f2(g.raftWidthM)} m) &nbsp;;&nbsp; A = ${f2(f.raftAreaM2)} m² &nbsp;;&nbsp; Z = ${f2(f.raftZ_m3)} m³`)}
       ${ln('Static Bearing Pressure, q', `${fr(`${f1(f.loadFound_kN)}`, `${f2(f.raftAreaM2)}`)} = <b>${f2(f.qStatic_kPa)} kPa</b> ≤ SBC (${inp.sbcKpa} kPa), ${ok(chk.bearingStaticSafe)}`)}
-      ${ln('Combined EQ/Wind Pressure, q<sub>max</sub>', `${f2(f.qStatic_kPa)} + ${f2(f.qOtm_kPa)} = <b>${f2(f.qMaxSeis_kPa)} kPa</b> ≤ ${f.bearingRise}×SBC (${f1(inp.sbcKpa * f.bearingRise)} kPa), ${ok(chk.bearingCombinedSafe)}`)}
+      ${ln('Combined EQ/Wind Pressure, q<sub>max</sub>', `${f2(f.qStatic_kPa)}${st.evShare ? ` × ${f3(1 + st.evShare)}` : ''} + ${f2(f.qOtm_kPa)} = <b>${f2(f.qMaxSeis_kPa)} kPa</b> ≤ ${f.bearingRise}×SBC (${f1(inp.sbcKpa * f.bearingRise)} kPa), ${ok(chk.bearingCombinedSafe)}`)}
       ${ln('Overturning, Sliding, Floating', `FOS ${f2(f.fosOver)} / ${f2(f.fosSlide)} ≥ 1.5, ${ok(chk.stabilitySafe)} &nbsp;;&nbsp; ground water ${f.waterBelowGlM > 0 ? `has to stay ${f2(f.waterBelowGlM)} m below ground while the tank is empty` : 'may rise to the ground'} (FOS 1.25)`)}
       ${ln('Punching Shear at Columns (IS 456 Cl. 31.6)', `τ<sub>v</sub> = ${f2(f.tauPunch)} ≤ ${f2(f.tauPunchMax)} MPa, ${ok(chk.punchSafe)}`)}
       ${ln('Ring Beam: Shear + Torsion (IS 456 Cl. 41)', `τ<sub>ve</sub> = ${f2(f.ringBeam.shear.tauVe)} ≤ ${f2(f.ringBeam.shear.tauMax)} MPa &nbsp;;&nbsp; ${f.ringBeam.legs}L-Ø${f.ringBeam.stirrDia} @ ${f.ringBeam.stirrups.endMm} / ${f.ringBeam.stirrups.midMm}, side faces ${f.ringBeam.sideBars.nos}-Ø${f.ringBeam.sideBars.dia} each, ${ok(chk.foundBeamSafe)}`)}

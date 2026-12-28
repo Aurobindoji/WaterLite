@@ -274,6 +274,8 @@
       VFB.poly([[cx - colR - 0.18, 0.14], [cx - colR + 0.06, 0.14], [cx - colR + 0.06, hFB + 1.55]], 'REBAR');
       VFB.poly([[cx + colR + 0.18, 0.14], [cx + colR - 0.06, 0.14], [cx + colR - 0.06, hFB + 1.55]], 'REBAR');
       for (let k = 1, dz = st.column.ties.endMm / 1000; k * dz < 1.5; k++) if (k < st.column.ties.nEnd) VFB.line([cx - colR + 0.05, hFB + k * dz], [cx + colR - 0.05, hFB + k * dz], 'REBAR2');
+      // The rings go on into the foundation, 300 mm at least (IS 13920 Cl. 7.6.2)
+      for (let z = hFB - 0.05; z > 0.15; z -= st.column.ties.endMm / 1000) VFB.line([cx - colR + 0.05, z], [cx + colR - 0.05, z], 'REBAR2');
     });
     // Route Top Bar leader cleanly ABOVE column tops so text never touches the right column!
     sh.leader(VFB.p(spanFB * 0.48, hFB - 0.08), [VFB.p(spanFB * 0.48, 0)[0] + 4, VFB.p(0, hFB + 1.6)[1] + 6], `${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia} TOP (OVERLAP NEAR SUPPORT ONLY)`, 1.6, true);
@@ -303,6 +305,9 @@
     [0, spanFB].forEach((cx) => {
       VBR.line([cx - colR + 0.05, -0.75], [cx - colR + 0.05, bDm + 0.75], 'REBAR');
       VBR.line([cx + colR - 0.05, -0.75], [cx + colR - 0.05, bDm + 0.75], 'REBAR');
+      // And through the joint itself (IS 13920 Cl. 9.2.1), as the bar schedule counts them
+      const nJoint = Math.max(1, Math.ceil(g.braceD / st.column.ties.endMm) - 1);
+      for (let k = 1; k <= nJoint; k++) VBR.line([cx - colR + 0.04, (bDm * k) / (nJoint + 1)], [cx + colR - 0.04, (bDm * k) / (nJoint + 1)], 'REBAR2');
       for (let k = 1; k <= 5; k++) {
         VBR.line([cx - colR + 0.04, bDm + k * st.column.ties.endMm / 1000], [cx + colR - 0.04, bDm + k * st.column.ties.endMm / 1000], 'REBAR2');
         VBR.line([cx - colR + 0.04, -k * st.column.ties.endMm / 1000], [cx + colR - 0.04, -k * st.column.ties.endMm / 1000], 'REBAR2');
