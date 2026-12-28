@@ -664,6 +664,16 @@
     return allAtOnce();
   }
 
+  /** Whole numbers in proportion to `parts` that add up to `total`: what is left over goes to the largest fractions. */
+  function shareOut(parts, total) {
+    const sum = parts.reduce((s, v) => s + v, 0);
+    if (!(sum > 0)) return parts.map((_, i) => (i ? 0 : total));
+    const exact = parts.map((v) => (v * total) / sum), out = exact.map(Math.floor);
+    const order = exact.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    for (let i = 0, left = total - out.reduce((s, v) => s + v, 0); i < left; i++) out[order[i % order.length][1]]++;
+    return out;
+  }
+
   /**
    * Full CPHEEO Table 2.7 Operational Zoning (OZ) + 1–4 Spanning-Tree DMA Partitioning
    * + Strict Barrier Separation + Strict <=50,000 Pop / <=10,000 HSC Auto-Splitting + OHT/CWR Sizing
@@ -2248,6 +2258,11 @@
       (adj.get(st.pop()) || []).forEach((e) => { if (!watered.has(e.to)) { watered.add(e.to); st.push(e.to); } });
     }
 
+    // People and connections of the zones add up to those of the town, and those of the DMAs to their zone
+    const rawOfZone = Array.from(byZone, ([, js]) => js.reduce((s, j) => s + (nodePop.get(j.id) || 0), 0));
+    const rawTown = rawOfZone.reduce((s, v) => s + v, 0);
+    const popOfZones = shareOut(rawOfZone, Math.round(rawTown)), hscOfZones = shareOut(rawOfZone, Math.round(Math.round(rawTown) / pph));
+
     byZone.forEach((jList, zId) => {
       const color = ZONE_PALETTE[zIdx % ZONE_PALETTE.length];
       zIdx++;
@@ -2256,9 +2271,9 @@
         zPopRaw += (nodePop.get(jList[i].id) || 0);
         zMld += (nodeMld.get(jList[i].id) || 0);
       }
-      const zPop = Math.round(zPopRaw);
+      const zPop = popOfZones[zIdx - 1];
       const zLps = zMld * MLD_TO_LPS;
-      const hsc = Math.max(1, Math.round(zPop / pph));
+      const hsc = Math.max(1, hscOfZones[zIdx - 1]);
       let minGl = Infinity, maxGl = -Infinity, sumGl = 0, sumX = 0, sumY = 0;
       for (let i = 0; i < jList.length; i++) {
         const g = num(jList[i].elevation, 100);
@@ -2399,19 +2414,17 @@
       });
 
       const actualDmaCount = dmaRoots.length;
+      const rawOfDma = dmaMembersByIdx.slice(0, actualDmaCount).map((ids) => ids.reduce((s, id) => s + (nodePop.get(id) || 0), 0));
+      const popOfDmas = shareOut(rawOfDma, zPop), hscOfDmas = shareOut(rawOfDma, hsc);
       for (let d = 0; d < actualDmaCount; d++) {
         const dmaId = `${zId}-DMA${d + 1}`;
         const memIds = dmaMembersByIdx[d];
-        let jCount = 0, dPopRaw = 0;
+        let jCount = 0;
         for (let k = 0; k < memIds.length; k++) {
           const nd = nodeMap.get(memIds[k]);
-          if (nd && nd.type === 'junction') {
-            jCount++;
-            dPopRaw += (nodePop.get(memIds[k]) || 0);
-          }
+          if (nd && nd.type === 'junction') jCount++;
         }
-        const dPop = Math.round(dPopRaw);
-        const dHsc = Math.max(1, Math.round(dPop / pph));
+        const dPop = popOfDmas[d], dHsc = hscOfDmas[d];
         const inletPr = d > 0 ? treeParent.get(dmaRoots[d]) : null;
         const dWhyHi = actualDmaCount > 1
           ? `${zId} में कुल ${hsc.toLocaleString()} HSC (> 3,000 CPHEEO सीमा) होने से स्पैनिंग-ट्री सबट्री द्वारा ${actualDmaCount} DMA में बाँटा गया — यह हिस्सा: ${dHsc.toLocaleString()} HSC, आबादी ${dPop.toLocaleString()}`

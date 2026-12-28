@@ -119,6 +119,22 @@ wz = WaterZoning.runWaterZoning(wNet, Object.assign({}, State.defaultWaterCriter
 assert(wz.ok && wz.zoneCount === 2 && wz.dmaCount >= 2, `Water zoning produced ${wz.zoneCount} OZ, ${wz.dmaCount} DMAs`);
 assert(wz.zones.every((z) => z.ohtKl >= 50 && z.workingTw >= 1), 'OHT KL & Tubewell counts valid');
 WaterZoning.applyZoningToNetwork(wNet, wz, true);
+// The people and connections of the DMAs add up to their zone, those of the zones to the town; three equal parts show the rounding
+wz.zones.forEach((z) => ['pop', 'hsc'].forEach((k) => assert.strictEqual(z.dmas.reduce((s, d) => s + d[k], 0), z[k], `${z.zoneId} ${k}`)));
+{
+  const n = { nodes: [], links: [] };
+  for (let i = 0; i < 40; i++) for (let j = 0; j < 30; j++) {
+    n.nodes.push({ id: `${i}_${j}`, type: 'junction', x: i * 60, y: j * 60, elevation: 100, demand: 0.05 });
+    if (i) n.links.push({ id: `h${i}_${j}`, type: 'pipe', from: `${i - 1}_${j}`, to: `${i}_${j}`, length: 60, diameter: 110, status: 'open' });
+    if (j) n.links.push({ id: `v${i}_${j}`, type: 'pipe', from: `${i}_${j - 1}`, to: `${i}_${j}`, length: 60, diameter: 110, status: 'open' });
+  }
+  [88001, 88002, 88003, 88004, 88005, 120007].forEach((totalPop) => {
+    const w = WaterZoning.runWaterZoning(n, { totalPop, lpcd: 135 }), sum = (a, k) => a.reduce((s, x) => s + x[k], 0);
+    assert(w.ok && w.dmaCount > w.zoneCount, 'the town is split');
+    assert.strictEqual(sum(w.zones, 'pop'), totalPop, 'people of the zones');
+    w.zones.forEach((z) => ['pop', 'hsc'].forEach((k) => assert.strictEqual(sum(z.dmas, k), z[k], `${totalPop} ${z.zoneId} ${k}`)));
+  });
+}
 console.log(`  [PASS] Test 4: Water OZ/DMA Zoning (${wz.zoneCount} OZ, ${wz.dmaCount} DMAs, Mass-Bal ${wz.storageSharePct}%, ${wz.suggestedOhts.length} suggested OHT)`);
 }
 
@@ -127,6 +143,7 @@ if (WATER) {
 // Test 5: Water Multi-Constraint Optimizer (with Peak Factor!) + Batch Economiser + PRV Auto-Suggester + Rising Main Surge + Multi-Stage
 const baseDemBeforeDes = wNet.nodes.filter((n) => n.type === 'junction').reduce((s, n) => s + n.demand, 0);
 wd = WaterDesign.runWaterDesign(wNet, State.defaultWaterCriteria(), pf);
+assert(!wd.allPass || wd.results.summary.minPressure >= 17.1 - 1e-6, `a new design keeps 0.1 m above the least pressure: ${wd.results.summary.minPressure}`);
 const baseDemAfterDes = wNet.nodes.filter((n) => n.type === 'junction').reduce((s, n) => s + n.demand, 0);
 assert(Math.abs(baseDemAfterDes - baseDemBeforeDes) < 1e-6, 'WaterDesign MUST NOT permanently mutate base nodal demands');
 assert(wd.ok && wd.stages.length === 3 && wd.peakFactor === 2.5, 'Water design (2.5× Peak) + 3 stage checks completed');
