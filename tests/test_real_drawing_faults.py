@@ -102,4 +102,31 @@ assert dropped == 1 and kept == [a, b]
 stub = pipe(1, 4, (100, 0), (100, 3))
 far = pipe(0, 3, (0, 1), (100, 9), (200, 1))
 assert _without_doubles([a, b, stub, far], 3.5)[1] == 0, "a short pipe between neighbours, or a line that leaves the others, stays"
+
+# The rest of a pipe drawn as several lines end to end, with no junction between them
+import math
+
+import numpy as np
+from scipy.spatial import cKDTree
+from universal_extractor.planar_graph import extract_unified_stroked_graph
+
+
+def joined(tail, colour="#000000"):
+    spots = [(100.0 * i, 0.0) for i in range(5)] + [(200.0, 90.0)]
+    lines = [[spots[i], spots[i + 1]] for i in range(4)] + [[(200.0, 0.0), (200.0, 30.0)]]
+    made = [{"pts": p, "color": "#000000", "width": 0.7, "layer": "PIPE"} for p in lines] + [
+        {"pts": p, "color": colour, "width": 0.7, "layer": "PIPE"} for p in tail]
+    for x in made:
+        x.update(len=sum(math.dist(a, b) for a, b in zip(x["pts"], x["pts"][1:])), enc="stroke")
+    arrows = [{"cx": 200.0, "cy": 15.0, "dx": 0.0, "dy": 1.0, "color": "#000000"}]
+    got, _, _ = extract_unified_stroked_graph(made, [{"x": x, "y": y} for x, y in spots], cKDTree(np.array(spots)), 1.0, 0.8,
+                                              arrows, None, 4.0, lambda pt: False)
+    return sorted(round(p["len"]) for p in got if any(y > 1 for _, y in p["pts"]))
+
+
+two = [[(200.0, 30.0), (200.0, 60.0)], [(200.0, 90.0), (200.0, 60.0)]]
+assert joined(two) == [90], "a pipe in several lines was cut short"
+assert joined(two[:1]) == [30], "a line that leads to no junction was taken"
+assert joined(two, "#ff0000") == [30], "a line of another colour was taken"
+assert joined(two + [[(200.0, 60.0), (230.0, 60.0)]]) == [30], "a joint of three loose lines is not one pipe"
 print("REAL DRAWING FAULTS: ALL PASSED")

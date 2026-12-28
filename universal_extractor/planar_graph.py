@@ -583,6 +583,36 @@ def detect_no_circle_anchors(
 # INVARIANT 5: UNIFIED STROKED & TRIANGULATED PLANAR GRAPH BUILDER
 # =============================================================================
 
+def _chains_to_a_junction(polylines, starts, taken, road_pairs, end_hits, dist_to_pipe):
+    """
+    The rest of a pipe can be drawn as several lines, end to end. From each line that goes on from a pipe (starts: (index, its
+    free end)) follow lines of the same colour, width and layer, one at each joint, until a junction circle or a pipe is
+    reached. Returns the lines of the chains that get there.
+    """
+    if not starts:
+        return []
+    style = lambda i: (polylines[i]["color"], polylines[i]["width"], polylines[i]["layer"])  # noqa: E731
+    wanted = {style(i) for i, _ in starts}
+    ends = [(i, side) for i in range(len(polylines)) if i not in taken and i not in road_pairs and style(i) in wanted for side in (0, 1)]
+    at = lambda i, side: polylines[i]["pts"][-1 if side else 0]  # noqa: E731
+    tree = cKDTree(np.array([at(i, side) for i, side in ends]))
+    found = set()
+    for first, free in starts:
+        if first in found:
+            continue
+        chain, i, side = [first], first, free
+        while len(chain) <= 8:
+            nxt = [ends[k] for k in tree.query_ball_point(at(i, side), 0.15) if ends[k][0] not in chain and style(ends[k][0]) == style(first)]
+            if len(nxt) != 1 or polylines[nxt[0][0]]["len"] > 250.0:
+                break
+            i, side = nxt[0][0], 1 - nxt[0][1]
+            chain.append(i)
+            if end_hits[i][side] or dist_to_pipe(at(i, side)) <= 0.15:
+                found.update(chain)
+                break
+    return sorted(found)
+
+
 def extract_unified_stroked_graph(
     stroked_polylines,
     jn_circles,
@@ -735,7 +765,16 @@ def extract_unified_stroked_graph(
                     g_pts.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
                     g_ids.append(pi)
         gtree = cKDTree(np.array(g_pts))
-        added_r = []
+
+        def _min_acc_d(pt, gtree=gtree, g_ids=g_ids):
+            best_d = 999.0
+            for ci in gtree.query_ball_point(pt, 2.0):
+                dd, _ = pt_to_poly_dist_and_ang(pt[0], pt[1], stroked_polylines[g_ids[ci]]["pts"])
+                if dd < best_d:
+                    best_d = dd
+            return best_d
+
+        added_r, starts = [], []
         for pi, pl in enumerate(stroked_polylines):
             if pi in accepted_a or pi in road_pair_idxs:
                 continue
@@ -745,20 +784,15 @@ def extract_unified_stroked_graph(
             p0, p1 = pts[0], pts[-1]
             h0, h1 = pl_end_hits[pi]
 
-            def _min_acc_d(pt):
-                best_d = 999.0
-                for ci in gtree.query_ball_point(pt, 2.0):
-                    dd, _ = pt_to_poly_dist_and_ang(pt[0], pt[1], stroked_polylines[g_ids[ci]]["pts"])
-                    if dd < best_d:
-                        best_d = dd
-                return best_d
-
             touch0 = _min_acc_d(p0) <= 0.15
             touch1 = _min_acc_d(p1) <= 0.15
             if (h0 and touch1) or (h1 and touch0):
                 added_r.append(pi)
             elif touch0 and touch1 and 1.5 <= pl["len"] <= 250.0:
                 added_r.append(pi)
+            if touch0 != touch1 and not (h1 if touch0 else h0):
+                starts.append((pi, 1 if touch0 else 0))
+        added_r.extend(_chains_to_a_junction(stroked_polylines, starts, accepted_a | set(added_r), road_pair_idxs, pl_end_hits, _min_acc_d))
         if not added_r:
             break
         accepted_a.update(added_r)
