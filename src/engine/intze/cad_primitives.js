@@ -561,7 +561,15 @@
     const xConeOutRef = xConeInTop + coneNx * tCone;
     const zConeOutRef = zConeInTop + coneNz * tCone;
     const xConeOutAtBalc = Math.min(xBalcOut - 0.15, xConeOutRef - (zConeOutRef - coneTop) / Math.tan(coneSlopeRad));
-    const zConeOutAtB3 = Math.max(B3_bot + 0.18, zConeOutRef - (xConeOutRef - xo3) * Math.tan(coneSlopeRad));
+    const zConeRoot = zConeOutRef - (xConeOutRef - xo3) * Math.tan(coneSlopeRad), coneRootM = zConeRoot - B3_bot;
+    const zConeOutAtB3 = Math.max(B3_bot + 0.18, zConeRoot);
+    // Outer meridional bar of the cone: 45 mm inside the outer face, on through the whole ring girder, then bent along its
+    // bottom or down its inner face, whichever it comes to first
+    const barAt = (z) => xConeOutRef - coneNx * 0.045 - (zConeOutRef - coneNz * 0.045 - z) / Math.tan(coneSlopeRad);
+    const zBarLow = B3_bot + 0.065, xBarIn = xi3 + 0.095, xBarTop = barAt(B2_top - 0.068);
+    const coneOuterBar = [[xBarTop + 0.28, B2_top - 0.100], [xBarTop + 0.24, B2_top - 0.068], [xBarTop, B2_top - 0.068]];
+    if (barAt(zBarLow) >= xBarIn) coneOuterBar.push([barAt(zBarLow), zBarLow], [xBarIn, zBarLow], [xBarIn, zBarLow + 0.10]);
+    else coneOuterBar.push([xBarIn, zBarLow + (xBarIn - barAt(zBarLow)) * Math.tan(coneSlopeRad)], [xBarIn, zBarLow]);
 
     // Merged single continuous concrete half-section outline (r >= 0) — Standard Intze profile!
     const out = [];
@@ -622,7 +630,7 @@
       rVent, curbW, curbH, rCurbOut, zVentIn, zCurbTop, thVent, thCurbOut, Ru,
       xOuterWall, xInnerWallBot, xB1Out, xBalcOut,
       xo3, xi3, xConeInTop, zConeInTop, xConeInBot, zConeInBot, coneDx, coneDz, coneLen, coneSlopeRad, coneNx, coneNz,
-      xConeOutAtBalc, zConeOutAtB3, zBotDomeSoffAtB3,
+      xConeOutAtBalc, zConeOutAtB3, coneRootM, coneOuterBar, zBotDomeSoffAtB3,
       raftBot, fBeamTop, B3_bot, LWL, zValley, coneTop, B2_top, wallTop, B1_top, zTopBeamExt, FSL, crownTop,
       Rb1, zc1, th1, Rb2, zc2, th2, zTaper, out, braceZ
     };

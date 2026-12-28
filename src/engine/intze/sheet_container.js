@@ -255,19 +255,7 @@
     ];
     VC.poly(coneInnerBarPts, 'REBAR');
 
-    const pCoBarRef = [s.xConeInTop + s.coneNx * cOutOff, s.zConeInTop + s.coneNz * cOutOff];
-    const tCoTop = (s.B2_top - 0.068 - pCoBarRef[1]) / (-coneTz);
-    const xCoBalcMeet = pCoBarRef[0] - coneTx * tCoTop;
-    const zCoBotEnd = s.B3_bot + 0.18;
-    const tCoBot = (pCoBarRef[1] - zCoBotEnd) / (-coneTz);
-    const xCoBotEnd = pCoBarRef[0] + coneTx * tCoBot;
-    const coneOuterBarPts = [
-      [xCoBalcMeet + 0.28, s.B2_top - 0.100],
-      [xCoBalcMeet + 0.24, s.B2_top - 0.068],
-      [xCoBalcMeet, s.B2_top - 0.068],
-      [xCoBotEnd, zCoBotEnd],
-      [xCoBotEnd - 0.040, zCoBotEnd + 0.040]
-    ];
+    const coneOuterBarPts = s.coneOuterBar;
     VC.poly(coneOuterBarPts, 'REBAR');
 
     // Dense Round Conical Wall Hoop Dots on BOTH faces (actual n/2 up to 25 per face!)

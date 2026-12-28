@@ -145,7 +145,7 @@
     add('CN', 'Conical Wall — Hoops, inner face', 'hoop', ch.dia, `${ch.nos - chOut} of ${ch.nos}-Ø${ch.dia}`, ch.nos - chOut, hoop(rCone + s.coneNx * 0.075, ch.dia));
     add('CN', 'Conical Wall — Hoops, outer face', 'hoop', ch.dia, `${chOut} of ${ch.nos}-Ø${ch.dia}`, chOut, hoop(rCone + s.coneNx * (s.tCone - 0.075), ch.dia));
     add('CN', 'Conical Wall — Meridional, inner face', 'cranked', ci.dia, at(ci), ci.nos, 0.31 + (s.xOuterWall - s.xi3 - 0.113) * slope + Math.max(0.3, s.d3 * 0.5) + 0.05);
-    add('CN', 'Conical Wall — Meridional, outer face', 'cranked', co.dia, at(co), co.nos, 0.29 + ((s.B2_top - s.B3_bot - 0.248) / (s.coneDz / s.coneDx)) * slope + 0.06);
+    add('CN', 'Conical Wall — Meridional, outer face', 'cranked', co.dia, at(co), co.nos, s.coneOuterBar.reduce((a, p, i, all) => a + (i ? Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) : 0), 0));
 
     // C6 Bottom dome, pipe openings
     comp = 'C6';
@@ -230,5 +230,5 @@
     return { bbs, kg };
   }
 
-  return { stairLayout, stirrupsOfSpan, ringGirderTopBars, buildBarSchedule };
+  return { coneRootM: (des) => Prim.getLevelsAndShapes(des).coneRootM, stairLayout, stirrupsOfSpan, ringGirderTopBars, buildBarSchedule };
 });
