@@ -84,7 +84,7 @@ const tests = {
     const Z = WATER ? require('../src/water/engine/water/zoning.js') : null, net = State.store.network, tanks = net.nodes.filter((n) => n.isSuggested);
     assert(tanks.length);
     tanks.forEach((t) => { const kl = Math.PI / 4 * t.diameter ** 2 * (t.maxLevel - t.minLevel); assert(Math.abs(kl - t.ohtCapKl) < t.ohtCapKl * 0.002, `${t.label}: ${kl} of ${t.ohtCapKl}`); });
-    const t = { type: 'tank' }; Z.setTankCapacity(t, 650); assert(Math.abs(Math.PI / 4 * t.diameter ** 2 * 4.2 - 650) < 1);
+    const t = { type: 'tank' }; Z.setTankCapacity(t, 650); assert(Math.abs(Math.PI / 4 * t.diameter ** 2 * (t.maxLevel - t.minLevel) - 650) < 1);
   },
   'a built tank that is too small gets a second one beside it, at the same water level'() {
     const job = require('../scripts/sample-dpr-job.js').sampleJob({ builtKl: 650 }), st = State.store, z = st.zoning.zones.find((q) => q.isExistingEsr);
@@ -125,7 +125,7 @@ const tests = {
     assert(a.label === 'Proposed OHT-A' && Math.abs(all - need) <= 50 * st.zoning.zones.length, `${all} of ${need}`);
     const b = put('B', Math.max(...xs)); Z.setTankStatus(b, false); Z.sizeAutoTanks(net, null, o);
     assert(b.ohtCapKl !== 500 && a.ohtCapKl < all && Math.abs(a.ohtCapKl + b.ohtCapKl - all) <= 100, `${a.ohtCapKl} + ${b.ohtCapKl} for ${all}`);
-    assert(Math.abs(Math.PI / 4 * b.diameter ** 2 * 4.2 - b.ohtCapKl) < 3);
+    assert(Math.abs(Math.PI / 4 * b.diameter ** 2 * (b.maxLevel - b.minLevel) - b.ohtCapKl) < 3);
     b.capAuto = false; Z.setTankCapacity(b, 700); Z.sizeAutoTanks(net, null, o); assert.strictEqual(b.ohtCapKl, 700, 'an entered capacity stays');
     assert(a.ohtCapKl === all - 700 && !a.capSpare, `the other takes the rest: ${a.ohtCapKl}`);
     Z.setTankCapacity(b, all + 100); Z.sizeAutoTanks(net, null, o); assert(a.ohtCapKl === 50 && a.capSpare, 'nothing left to hold');

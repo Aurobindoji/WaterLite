@@ -81,9 +81,38 @@
   // come to (about 1 to 2 on average, 2 where the pressure is lowest)
   const NEW_PIPE_LOSS = 2;
 
-  // Water depth in the app's own tanks (m): lowest supply level, usual, full. Pressures are designed for the lowest
-  // (CPHEEO 2024 Sec. 12.3.1, p. 681); the upper limit is checked at the usual depth.
+  // Water depth (m) in a tank of unknown capacity: lowest supply level, usual, full. Pressures are designed for the lowest
+  // (CPHEEO 2024 Sec. 12.3.1, p. 681); the upper limit is checked at the usual depth. See tankLevels for the others.
   const DEPTH = { lowest: 0.8, usual: 3.5, full: 5.0 };
+
+  /**
+   * The same three depths in the tank that the app designs for a capacity: 4 m of water at 100 KL, 7 m at 2500 KL, counted
+   * from the staging level. Usually it is seven tenths full, as in a tank of unknown capacity.
+   */
+  function tankLevels(kl) {
+    if (!(num(kl, 0) > 0)) return DEPTH;
+    const full = getPart('Intze', '../intze/intze.js').fullWaterDepth(kl);
+    return { lowest: DEPTH.lowest, usual: Number((full * DEPTH.usual / DEPTH.full).toFixed(2)), full };
+  }
+
+  /** Gives a tank these depths and the diameter that holds its capacity between the lowest and the full one. */
+  function setTankLevels(tank, levels) {
+    tank.diameter = tankDiameter(tank.ohtCapKl, levels);
+    tank.levelsByCapacity = true;
+    Object.assign(tank, { initialLevel: levels.usual, minLevel: levels.lowest, maxLevel: levels.full });
+  }
+
+  /**
+   * Tanks whose depths came from the app, also in projects made when every tank was 5 m deep, get those of their capacity.
+   * Tanks that feed the same pipes share one water level: that of the largest. Depths read from another program stay.
+   */
+  function refreshTankLevels(tanks) {
+    const own = tanks.filter((t) => t.type === 'tank' && num(t.ohtCapKl, 0) > 0
+      && (t.levelsByCapacity === true || (t.minLevel === DEPTH.lowest && t.maxLevel === DEPTH.full)));
+    if (!own.length || own.length < tanks.length) return;
+    const levels = tankLevels(Math.max(...own.map((t) => num(t.ohtCapKl))));
+    own.forEach((t) => { if (t.maxLevel !== levels.full || t.minLevel !== levels.lowest || t.initialLevel !== levels.usual) setTankLevels(t, levels); });
+  }
 
   /**
    * Lowest supply level (LSL) of a tank that is already built; null for every other start of a zone. The lower one of two on a
@@ -98,10 +127,11 @@
 
   /**
    * Ground spread (m) that one new tank can serve between `minP` at its lowest level and `maxP` at its usual one, with 2 m left
-   * for head loss in the pipes; never less than the target `dGl`. 17-28 m -> 6.3 m.
+   * for head loss in the pipes; never less than the target `dGl`. The tank is one of 1500 to 2500 KL, for a zone of the usual
+   * size: 7 m deep. 17-40 m -> 16.9 m.
    */
   function groundSpan(minP, maxP, dGl) {
-    return Number(Math.max(dGl, Math.max(minP + 4, maxP) - minP - (DEPTH.usual - DEPTH.lowest) - 2).toFixed(2));
+    return Number(Math.max(dGl, Math.max(minP + 4, maxP) - minP - (4.9 - DEPTH.lowest) - 2).toFixed(2));
   }
 
   // Looked up when used: these scripts load after this one
@@ -129,7 +159,7 @@
       if (!heightCost.has(h)) { const m = material(h); heightCost.set(h, p.kl * p.ratePerKl * (m[0] / base[0] + m[1] / base[1]) / 2); }
       return heightCost.get(h);
     };
-    const glOf = (n) => num(n.elevation, 100), bore = (d) => (d <= 160 ? d * 0.904 : d) / 1000;
+    const L = tankLevels(p.kl), glOf = (n) => num(n.elevation, 100), bore = (d) => (d <= 160 ? d * 0.904 : d) / 1000;
     const sizeFor = (lps, slope) => {
       const need = Math.pow(10.67 * Math.pow(lps / 1000, 1.852) / (Math.pow(140, 1.852) * slope), 1 / 4.8704);
       return sizes.find((d) => bore(d) >= need) || sizes[sizes.length - 1];
@@ -160,15 +190,15 @@
       // heights that leave out the fewest: the lowest, the highest and one between
       // Too little pressure counts far more than too much, as in the design: a PRV can take pressure away, nothing adds it.
       const outsideOf = (h) => {
-        const level = glOf(at) + h + DEPTH.lowest;
+        const level = glOf(at) + h + L.lowest;
         let c = (p.js.length - order.length) * SHORT;
-        order.forEach((id) => { const gl = glOf(p.byId.get(id)); if (gl > level - p.minP - 0.3 - NEW_PIPE_LOSS * dist.get(id) / 1000) c += SHORT; else if (gl < level - DEPTH.lowest + DEPTH.usual - p.maxP + 0.3) c++; });
+        order.forEach((id) => { const gl = glOf(p.byId.get(id)); if (gl > level - p.minP - 0.3 - NEW_PIPE_LOSS * dist.get(id) / 1000) c += SHORT; else if (gl < level - L.lowest + L.usual - p.maxP + 0.3) c++; });
         return c;
       };
       const heights = Array.from({ length: Math.floor(p.maxStaging) - 11 }, (_, i) => 12 + i), out = heights.map(outsideOf), least = Math.min(...out), good = heights.filter((_, i) => out[i] === least);
       let staging = good[0], cost = Infinity;
       new Set([good[0], good[good.length >> 1], good[good.length - 1]]).forEach((h) => {
-        const level = glOf(at) + h + DEPTH.lowest, flow = new Map(), slope = new Map();
+        const level = glOf(at) + h + L.lowest, flow = new Map(), slope = new Map();
         let sum = tankCost(h);
         for (let i = order.length - 1; i > 0; i--) {
           const id = order[i], left = level - glOf(p.byId.get(id)) - p.minP, e = up.get(id);
@@ -2295,8 +2325,9 @@
       const maxRes = Math.max(minRes + 4, num(o.maxPressureM, 28));
       const maxStg = Math.max(12, num(o.maxStagingM, 25));
       // Tank floor: high enough for minRes at the lowest supply level, low enough for maxRes at the usual one
-      const needFloor = maxGl + minRes + 2.5 - DEPTH.lowest;
-      const capFloor = minGl + maxRes - 0.5 - DEPTH.usual;
+      const L = tankLevels(ohtKl);
+      const needFloor = maxGl + minRes + 2.5 - L.lowest;
+      const capFloor = minGl + maxRes - 0.5 - L.usual;
       const cmdLsl = Number((capFloor >= needFloor ? (needFloor + capFloor) * 0.5 : Math.max(needFloor - 1.5, capFloor)).toFixed(1));
       const siteGl = Number((sumGl / jList.length).toFixed(1));
       const stagingM = Math.max(12, Math.min(maxStg, Math.round(cmdLsl - siteGl)));
@@ -2466,10 +2497,10 @@
       const short = useTankMode && builtWaterLevel(zoneSources) !== null ? balKl > existingOhtKl * 1.08 : requiredOhtKl > existingOhtKl * 1.08;
       if (old && !srcNotJoined && short) {
         extraOhtKl = Math.max(50, Math.ceil((requiredOhtKl - existingOhtKl) / ohtRoundKl) * ohtRoundKl);
-        const floor = old.type === 'tank' ? num(old.elevation, 100) : num(old.head, num(old.elevation, 100)) - DEPTH.usual;
+        const floor = old.type === 'tank' ? num(old.elevation, 100) : num(old.head, num(old.elevation, 100)) - tankLevels(old.ohtCapKl).usual;
         // A new tank that the user has already put into this zone takes the rest (sizeAutoTanks)
         if (!zoneSources.some((t) => t.isExisting === false && !t.isSuggested)) suggestedOhts.push({
-          id: `PROP_OHT_${zIdx}`, label: `Proposed OHT-${zIdx}`, zoneId: zId, beside: old.id,
+          id: `PROP_OHT_${zIdx}`, label: `Proposed OHT-${zIdx}`, zoneId: zId, beside: old.id, levelsOfKl: num(old.ohtCapKl),
           x: Number((num(old.x) + 8).toFixed(1)), y: Number((num(old.y) - 8).toFixed(1)),
           elevation: Number((floor - num(old.stagingM)).toFixed(1)), stagingM: num(old.stagingM),
           demandLps: Number((zLps * extraOhtKl / (existingOhtKl + extraOhtKl)).toFixed(2)), ohtCapKl: extraOhtKl
@@ -2584,7 +2615,7 @@
           const over = gls.filter((g) => g > built - minRes - 0.3).length;
           if (over) warnings.push(`${over} junction(s) lie too high for the existing tank to give ${minRes} m — check their GL, then a booster on their branch`);
         } else {
-          const room = maxRes - DEPTH.usual + DEPTH.lowest - minRes - 0.3;
+          const room = maxRes - L.usual + L.lowest - minRes - 0.3;
           let most = 0;
           for (let lo = 0, hi = 0; hi < gls.length; hi++) { while (gls[hi] - gls[lo] > room) lo++; most = Math.max(most, hi - lo + 1); }
           if (gls.length > most) warnings.push(`${gls.length - most} junction(s) lie outside the ${room.toFixed(1)} m of ground one tank can keep between ${minRes} and ${maxRes} m — check their GL, then a PRV or booster, or another zone`);
@@ -2777,13 +2808,12 @@
   }
 
   /** Diameter whose water between the lowest and the full level is the tank's capacity. */
-  const tankDiameter = (kl) => Number(Math.sqrt((kl / (DEPTH.full - DEPTH.lowest)) * 4 / Math.PI).toFixed(2));
+  const tankDiameter = (kl, levels = tankLevels(kl)) => Number(Math.sqrt((kl / (levels.full - levels.lowest)) * 4 / Math.PI).toFixed(2));
 
-  /** Capacity entered for a tank: its diameter, with the levels of the app's own tanks. */
+  /** Capacity entered for a tank: its diameter and water depths follow from it. */
   function setTankCapacity(tank, kl) {
     tank.ohtCapKl = kl;
-    tank.diameter = tankDiameter(kl);
-    if (tank.type === 'tank') Object.assign(tank, { initialLevel: DEPTH.usual, minLevel: DEPTH.lowest, maxLevel: DEPTH.full });
+    if (tank.type === 'tank') setTankLevels(tank, tankLevels(kl)); else tank.diameter = tankDiameter(kl);
   }
 
   /**
@@ -2989,11 +3019,10 @@
           x: so.x, y: so.y,
           elevation: Number((so.elevation + so.stagingM).toFixed(1)),
           groundGl: Number(so.elevation.toFixed(1)),
-          initialLevel: DEPTH.usual, minLevel: DEPTH.lowest, maxLevel: DEPTH.full,
-          diameter: tankDiameter(so.ohtCapKl),
           demand: 0, zone: so.zoneId, zoneColor: zColor.get(so.zoneId),
           ohtCapKl: so.ohtCapKl, stagingM: so.stagingM, isSuggested: true
         };
+        setTankLevels(tankNode, tankLevels(so.levelsOfKl || so.ohtCapKl)); // a second tank beside a built one stands at its water level
         network.nodes.push(tankNode);
 
         // Pick up to 2 well-spaced nearby junctions in this OZ for twin OHT feeder outlets (cuts exit velocity & headloss in half!)
@@ -3579,6 +3608,8 @@
     reassignNodesToZone,
     mergeZones,
     tankDiameter,
+    tankLevels,
+    refreshTankLevels,
     setTankCapacity,
     sizeAutoTanks,
     capacityStatement,

@@ -587,6 +587,9 @@
       });
       (network.links || []).forEach((l) => { if (l.type === 'pump' && l.status !== 'closed' && supplyOf.has(l.from)) supplies[supplyOf.get(l.from)].pumped = true; });
     }
+    const G = typeof self !== 'undefined' ? self : globalThis;
+    const Zoning = (G.WL && G.WL.WaterZoning) || (typeof require === 'function' ? require('./zoning.js') : null);
+    if (Zoning) supplies.forEach((s) => { if (s.tanks.length) Zoning.refreshTankLevels(s.tanks); });
     // A tank that is already built keeps its height, whatever the pressures say
     const isBuilt = isBuiltTank;
     const tankLevel = (t) => num(t.elevation, 100) + lowestDepth(t);
@@ -603,7 +606,7 @@
     // Run again with nothing changed, the design goes on from its own result
     const heightKey = [pfMult, wantP, maxP, maxStagingM, baseDemands.reduce((a, b) => a + b, 0).toFixed(3), pipes.length].join('|');
     freeSupplies.forEach((s) => {
-      if (s.tanks.every((t) => t.designedHeight === `${heightKey}|${num(t.stagingM, 18)}`)) return;
+      if (s.tanks.every((t) => t.designedHeight === `${heightKey}|${usualDepth(t)}|${num(t.stagingM, 18)}`)) return;
       const lowestGl = s.juncs.reduce((a, j) => Math.min(a, num(j.elevation, 0)), Infinity);
       s.tanks.forEach((t) => setStaging(t, Math.floor((lowestGl + maxP - usualDepth(t) - (num(t.elevation, 100) - num(t.stagingM, 18))) * 2 + 1e-6) / 2));
     });
@@ -953,7 +956,7 @@
     if (res.ok) runUpsizePass(12, false);
 
     if (res.ok) toLeastHeight();
-    freeSupplies.forEach((s) => s.tanks.forEach((t) => { t.designedHeight = `${heightKey}|${num(t.stagingM, 18)}`; }));
+    freeSupplies.forEach((s) => s.tanks.forEach((t) => { t.designedHeight = `${heightKey}|${usualDepth(t)}|${num(t.stagingM, 18)}`; }));
     // What the design made of the heights that were entered
     const stagingChanges = [...enteredStaging].filter(([t, v]) => Math.abs(num(t.stagingM, 18) - num(v.stagingM, 18)) >= 0.05)
       .map(([t, v]) => ({ id: t.id, label: t.label, from: num(v.stagingM, 18), to: num(t.stagingM, 18) }));

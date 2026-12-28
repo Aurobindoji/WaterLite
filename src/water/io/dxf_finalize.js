@@ -447,13 +447,13 @@
         base.groundGl = Number(effGl.toFixed(2));
         base.stagingM = Number(n.tankHeightM) > 0 ? Number(n.tankHeightM) : 15;
         base.elevation = Number((effGl + base.stagingM).toFixed(2));
-        base.initialLevel = 3.5; // same water depths as the app's own tanks; the size is a guess until the capacity is entered
+        base.initialLevel = 3.5; // the size is a guess until the capacity is entered
         base.minLevel = 0.8;
         base.maxLevel = 5;
         base.diameter = 20.5;
         if (Number(n.tankCapacityKl) > 0) {
-          base.ohtCapKl = Number(n.tankCapacityKl);
-          base.diameter = Number(Math.sqrt((base.ohtCapKl / (base.maxLevel - base.minLevel)) * 4 / Math.PI).toFixed(2)); // as tankDiameter in zoning.js
+          const Zoning = (root.WL && root.WL.WaterZoning) || (typeof require === 'function' ? require('../engine/water/zoning.js') : null);
+          Zoning.setTankCapacity(base, Number(n.tankCapacityKl));
         }
         if (n.tankExisting === true) base.isExisting = true;
       } else {

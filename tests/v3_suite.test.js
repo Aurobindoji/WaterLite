@@ -2998,12 +2998,12 @@ if (WATER) {
     assert.strictEqual(side.size, 1, `${q.zoneId} stays on its side of the barrier`);
   });
 
-  // dGL 5.8 m: one zone with a note, because 17-28 m still fits; 14 m of slope: several zones, none wider than 6.3 m
-  const c = grid((x) => 100 + (x / (NX - 1)) * 5.8, [[14, 9]]), zc = run(c, 30000);
+  // dGL 5.8 m: one zone with a note where 17-30 m still fits; 14 m of slope: several zones, none wider than one tank can serve
+  const c = grid((x) => 100 + (x / (NX - 1)) * 5.8, [[14, 9]]), zc = run(c, 30000, { maxPressureM: 30 });
   assert(zc.zoneCount === 1 && zc.zones[0].warnings.some((w) => /5\.8m > 5m/.test(w)) && !zc.zones[0].warnings.some((w) => /pressure window/.test(w)));
   const d = grid((x) => 100 + (x / (NX - 1)) * 14, [[14, 9]]), zd = run(d, 60000);
   check(d, zd, 'Slope');
-  assert(zd.zoneCount >= 3 && zd.zones.every((q) => q.glSpread <= 6.3), `Slope: ${zd.zones.map((q) => q.glSpread)}`);
+  assert(zd.zoneCount >= 3 && zd.zones.every((q) => q.glSpread <= WaterZoning.groundSpan(17, 28, 5) + 0.05), `Slope: ${zd.zones.map((q) => q.glSpread)}`);
 
   // One wrong GL neither moves the zone nor gets a tank of its own; it is pointed out instead
   const e = grid((x, y) => (x === 13 && y === 9 ? 93 : 100 + (x / (NX - 1)) * 5), [[14, 9]]), ze = run(e, 30000);
@@ -3148,7 +3148,7 @@ if (WATER) {
   // Capacity entered in the panel: 750 KL fit into the water depth that the levels say, not into the 6 m guessed at import
   const imported = T('T', 0, { initialLevel: 6, minLevel: 1, maxLevel: 10 });
   WaterZoning.setTankCapacity(imported, 750);
-  assert(Math.abs(Math.PI / 4 * imported.diameter ** 2 * 4.2 - 750) < 1 && imported.initialLevel <= 4.5 && imported.maxLevel === 5 && imported.ohtCapKl === 750);
+  assert(Math.abs(Math.PI / 4 * imported.diameter ** 2 * (imported.maxLevel - 0.8) - 750) < 1 && imported.minLevel === 0.8 && imported.maxLevel > 5.5 && imported.maxLevel < 7 && imported.ohtCapKl === 750);
 
   // Status switched in the panel: a drawn tank stays through the next zoning, a tank suggested by zoning is replaced by it
   const street = () => N([T('T', 0, { label: 'T-1' }), ...[1, 2, 3, 4].map((k) => J(`A${k}`, k * 200, 80))],
@@ -3204,10 +3204,10 @@ if (WATER) {
     return { z, d, own, mine, low: (list) => list.filter((j) => d.results.nodeResults[j.id].pressure < cr.minPressureM - 0.01).length, js };
   };
 
-  // Ground rising 9 m: the old tank keeps what it can reach, a new tank stands on the high side, and everybody gets the pressure
+  // Ground rising 9 m: the old tank keeps what it can reach (the lowest one leaves 6 m of rise: two new tanks), a new tank stands on the high side, and everybody gets the pressure
   const sizes = [18, 20, 22, 24].map((stg) => {
     const net = town(9, [[4, stg, 3000]]), r = run(net, 40000);
-    assert(r.z.zoneCount === 2 && r.z.suggestedOhts.length === 1, `Staging ${stg} m: ${r.z.zoneCount} zones, ${r.z.suggestedOhts.length} new tanks`);
+    assert(r.z.suggestedOhts.length === (stg === 18 ? 2 : 1) && r.z.zoneCount === r.z.suggestedOhts.length + 1, `Staging ${stg} m: ${r.z.zoneCount} zones, ${r.z.suggestedOhts.length} new tanks`);
     assert((r.d.allPass || r.own.warnings.some((w) => /more than 28 m .* PRV/.test(w))) && r.low(r.js) === 0 && net.nodes.find((n) => n.id === 'T1').stagingM === stg, `Staging ${stg} m: enough pressure everywhere, old tank as it is`);
     assert(Math.max(...r.mine.map((j) => j.elevation)) < Math.min(...r.js.filter((j) => !r.mine.includes(j)).map((j) => j.elevation)) + 1, 'The high side goes to the new tank');
     assert(r.own.why.hi.includes('12.11.3') || JSON.stringify(r.own.why).includes('12.11.3'), 'The plan says why');
@@ -3272,7 +3272,7 @@ if (WATER) {
   assert(!('initialLevel' in bareNet.nodes[0]) && !('minLevel' in bareNet.nodes[0]));
   assert(Math.abs(WaterDesign.runWaterDesign(res, cr, null).results.summary.minPressure - at(res).minPressure) < 1e-6);
   // Zoning asks for tanks that are high enough at their lowest level, and the ground range follows from the pressures
-  assert.deepStrictEqual([WaterZoning.groundSpan(17, 28, 5), WaterZoning.groundSpan(19, 28, 5), WaterZoning.groundSpan(17, 40, 5)], [6.3, 5, 18.3]);
+  assert.deepStrictEqual([WaterZoning.groundSpan(17, 28, 5), WaterZoning.groundSpan(19, 28, 5), WaterZoning.groundSpan(17, 40, 5)], [5, 5, 16.9]);
   const town = { nodes: [], links: [], barriers: [], crossings: [], zonePolys: [] };
   for (let i = 0; i < 60; i++) { town.nodes.push(J(`K${i}`, i * 50, 80 + (i % 5) * 0.5)); if (i) town.links.push(L(`Q${i}`, `K${i - 1}`, `K${i}`, 50)); }
   const z = WaterZoning.runWaterZoning(town, Object.assign({}, cr, { totalPop: 9000, totalDemandMld: 1.4 })), so = z.suggestedOhts[0];
@@ -3281,6 +3281,21 @@ if (WATER) {
   const F = require(`../src/${APP}/io/dxf_finalize.js`).toWaterLiteNetwork({ nodes: [{ id: '1', type: 'tank', label: 'T-1', x: 0, y: 0, gl: 80, degree: 1, component: 1 }, { id: '2', type: 'junction', label: 'J-1', x: 100, y: 0, gl: 80, degree: 1, component: 1 }],
     links: [{ id: 'a', label: 'P-1', from: '1', to: '2', component: 1, length: 100, geomLength: 100, textLength: null, diameter: 110, pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }], components: [{ index: 1, nodeCount: 2, linkCount: 1 }], finalizeChoices: {}, stats: {} }, { name: 'x' }).network.nodes.find((n) => n.type === 'tank');
   assert.deepStrictEqual([F.initialLevel, F.minLevel, F.maxLevel], [3.5, 0.8, 5]);
+  // The network has the water depths of the tank that is drawn for the capacity; its usual level is seven tenths of that
+  [100, 500, 2500].forEach((kl) => {
+    const g = Intze.designIntzeTank({ capacityKl: kl, enforceCpheeoSwd: true, autoRaiseFreeboard: true }).geometry, l = WaterZoning.tankLevels(kl);
+    assert(Math.abs(l.full - g.Hcone - g.swd) < 0.006 && Math.abs(l.usual - 0.7 * l.full) < 0.006 && l.lowest === 0.8, `${kl} KL: ${JSON.stringify(l)}`);
+  });
+  assert.deepStrictEqual(WaterZoning.tankLevels(0), { lowest: 0.8, usual: 3.5, full: 5 });
+  // A project from the time when every tank was 5 m deep gets them with its next design; depths of another program stay
+  const deep = WaterZoning.tankLevels(700), older = N(T({ ohtCapKl: 700 }), 80, 81), read = N(T({ ohtCapKl: 700, minLevel: 1, maxLevel: 6 }), 80, 81);
+  [older, read].forEach((n) => WaterDesign.runWaterDesign(n, cr, null));
+  assert.deepStrictEqual(['minLevel', 'initialLevel', 'maxLevel'].map((k) => older.nodes[0][k]), [deep.lowest, deep.usual, deep.full]);
+  assert.deepStrictEqual(['minLevel', 'initialLevel', 'maxLevel'].map((k) => read.nodes[0][k]), [1, 3.5, 6]);
+  // Tanks on the same pipes stand at one level, that of the largest, each with its own capacity
+  const pair = [T({ id: 'A', ohtCapKl: 300 }), T({ id: 'B', ohtCapKl: 1500 })];
+  WaterZoning.refreshTankLevels(pair);
+  pair.forEach((t) => assert(t.maxLevel === WaterZoning.tankLevels(1500).full && Math.abs(Math.PI / 4 * t.diameter ** 2 * (t.maxLevel - t.minLevel) - t.ohtCapKl) < 3, `${t.id}: ${t.diameter}`));
   console.log('  [PASS] Test 61: Least pressure at the lowest supply level of the tank, upper limit at the usual level');
 }
 }

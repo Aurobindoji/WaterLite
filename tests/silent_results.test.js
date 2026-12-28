@@ -121,10 +121,15 @@ const tests = {
       const d = I.designIntzeTank({ capacityKl, stagingM: 20, seismicZone, sbcKpa: 80, autoRaiseFreeboard: true, enforceCpheeoSwd: true });
       const g = d.geometry, m = d.membrane, at = `${capacityKl} KL, zone ${seismicZone}`;
       // Water above the cone: the ring between its two inner edges, by thin rings
-      const r1 = g.D0 / 2 + 0.12, r2 = (g.D_cl_bot - g.tWallBot / 1000) / 2, tan = Math.tan((g.coneInAngleDeg * Math.PI) / 180), n = 2000;
+      const s = require('../src/water/engine/intze/cad_primitives.js').getLevelsAndShapes(d), r1 = s.xConeInBot, r2 = s.xConeInTop, tan = (s.zConeInTop - s.zConeInBot) / (r2 - r1), n = 2000;
       let w = 0;
-      for (let i = 0; i < n; i++) { const r = r1 + ((r2 - r1) * (i + 0.5)) / n; w += 2 * Math.PI * r * ((r2 - r1) / n) * 10 * (g.swd + (r2 - r) * tan); }
+      for (let i = 0; i < n; i++) { const r = r1 + ((r2 - r1) * (i + 0.5)) / n; w += 2 * Math.PI * r * ((r2 - r1) / n) * 10 * (s.FSL - s.zConeInTop + (r2 - r) * tan); }
       assert.ok(Math.abs(m.cone.water_kN / w - 1) < 0.01, `${at}: water on the cone ${m.cone.water_kN}, by rings ${w.toFixed(0)}`);
+      // The capacity is the water inside the section as it is drawn, by thin slices, and not less than asked for
+      const at2 = (z) => (z < s.zConeInTop ? r1 + (z - s.zConeInBot) / tan : z < s.B2_top ? s.xInnerWallBot : Math.min(s.R, s.xInnerWallBot + (s.R - s.xInnerWallBot) * (z - s.B2_top) / (s.zTaper - s.B2_top)));
+      let kl = 0;
+      for (let i = 0; i < n; i++) { const z = s.zConeInBot + ((s.FSL - s.zConeInBot) * (i + 0.5)) / n, q = s.Rb2 ** 2 - (z - s.zc2) ** 2; kl += Math.PI * (at2(z) ** 2 - (q > 0 ? q : 0)) * (s.FSL - s.zConeInBot) / n; }
+      assert.ok(Math.abs(g.actualCapKl / kl - 1) < 0.001 && kl > capacityKl * 0.9995, `${at}: capacity ${g.actualCapKl}, drawn ${kl.toFixed(1)}`);
       const L = Math.PI * g.D_in, need = (t) => (0.28 + 0.14 * Math.max(0, Math.min(1, (L - 14) / 14))) * Math.min(t / 2, 250) / 10;
       [['wall outer', m.wallVertOuter, g.tWallBot], ['wall inner', m.wallVertInnerBot, g.tWallBot], ['cone outer', m.cone.meridOuter, g.tConeTop], ['cone inner', m.cone.meridInner, g.tConeTop]]
         .forEach(([name, b, t]) => assert.ok(area(b) >= need(t) - 0.02, `${at}: ${name} ${area(b).toFixed(2)} of ${need(t).toFixed(2)} cm2/m`));

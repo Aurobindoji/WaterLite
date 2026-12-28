@@ -403,6 +403,35 @@
       .filter((k) => c[k] === false);
   }
 
+  /**
+   * Water up to the full level inside the section as it is drawn (cad_primitives.js, getLevelsAndShapes): a cylinder whose wall
+   * grows thicker downwards, the frustum of the cone and the cap of the bottom dome that stands in it. m and m3.
+   */
+  function waterInside(s) {
+    const frustum = (h, a, b) => (Math.PI * h * (a * a + a * b + b * b)) / 3;
+    const RDome = (s.R0 * s.R0 + s.hDome * s.hDome) / (2 * s.hDome);
+    const zFoot = s.hDome - RDome + RDome * Math.cos(Math.asin(clamp((s.R0 - 0.07) / RDome, 0.1, 0.98)));
+    const rFoot = s.R0 + 0.07, rTop = s.R + s.tTopM - s.tBotM, zTop = s.Hcone - 0.026, zFull = s.Hcone + s.swd;
+    const wallTop = s.Hcone + s.Hcyl - 0.2; // under the top ring beam
+    const zThin = Math.min(wallTop - 0.25, Math.max(s.Hcone + 0.5, wallTop - s.zConstM)); // above it the wall has its least thickness
+    const hTaper = Math.min(zThin, zFull) - s.Hcone, rFull = rTop + ((s.R - rTop) * hTaper) / (zThin - s.Hcone);
+    const hLow = s.Hcone - zTop, hHigh = Math.max(0, zFull - zThin), hCone = zTop - zFoot, hDome = s.hDome - zFoot;
+    return {
+      RDome, hDome, rFoot, rTop, rFull, hCone, hLow, hTaper, hHigh,
+      dome: Math.PI * hDome * hDome * (RDome - hDome / 3),
+      cone: frustum(hCone, rFoot, rTop),
+      cyl: Math.PI * rTop * rTop * hLow + frustum(hTaper, rTop, rFull) + Math.PI * s.R * s.R * hHigh
+    };
+  }
+
+  const depthOf = new Map();
+  /** Depth of water (m) from the staging level to the full level in the tank that the app designs for a capacity. */
+  function fullWaterDepth(capacityKl) {
+    const kl = Math.max(50, Math.round(num(capacityKl, 500)));
+    if (!depthOf.has(kl)) { const g = designIntzeTank({ capacityKl: kl, enforceCpheeoSwd: true, autoRaiseFreeboard: true }).geometry; depthOf.set(kl, r2(g.Hcone + g.swd)); }
+    return depthOf.get(kl);
+  }
+
   /** Design a tank; a wall that cracks is made thicker, 20 mm at a time, until it passes. */
   function designIntzeTank(params) {
     let des = designOnce(params);
@@ -525,6 +554,7 @@
     let volCyl = 0, volCone = 0, volBotDome = 0, actualCapKl = 0;
     let Hcone = 0, coneInAngleDeg = coneAngleDeg;
     let RmBotDome = 0, RtopBotDome = 0, hBotDomeTop = 0;
+    let zConstM = 0, water = null;
 
     // Fix clean staging diameter D0 on iteration 3, then converge D_in precisely
     for (let iter = 0; iter < 60; iter++) {
@@ -548,17 +578,12 @@
       RtopBotDome = r3(RmBotDome + (tBotDomeInit / 2000));
       hBotDomeTop = r2(Math.max(0.6, hBotDomeMean + (tBotDomeInit / 2000) - 0.35));
 
-      const rConeTopIn = D_in_bot / 2;
-      const rConeBotIn = R0 + 0.12;
       coneInAngleDeg = r3(coneAngleDeg + 1.5);
-      const coneInRad = (coneInAngleDeg * Math.PI) / 180;
       Hcone = r2(Math.max(0.8, (D_cl_bot / 2 - R0) * Math.tan(coneRad)));
 
-      volBotDome = r1(Math.PI * hBotDomeTop * hBotDomeTop * (RtopBotDome - hBotDomeTop / 3));
-      volCone = r1((Math.PI * (Math.pow(rConeTopIn, 3) - Math.pow(rConeBotIn, 3)) * Math.tan(coneInRad)) / 3);
-      const taperDelta = Math.max(0, (tWallBot - tWallTop) / 1000);
-      const taperLoss = taperDelta > 0 ? Math.PI * (D_in / 2) * (swd * 0.62) * taperDelta : 0;
-      volCyl = r1(Math.PI * R_in_top * R_in_top * swd - taperLoss);
+      zConstM = r2(clamp(Math.min(Hcyl * 0.45, ((tWallTop / mmPerKn) / (10 * R_in_top)) - freeboard - 0.005), 0, Hcyl - 0.5));
+      water = waterInside({ R: R_in_top, R0, hDome: hBotDomeMean, Hcone, Hcyl, swd, tTopM: tWallTop / 1000, tBotM: tWallBot / 1000, zConstM });
+      volBotDome = r1(water.dome); volCone = r1(water.cone); volCyl = r1(water.cyl);
       actualCapKl = r1(volCyl + volCone - volBotDome);
 
       if (p.D_inM) break;
@@ -631,7 +656,6 @@
 
     // 2.3 Tapered Cylindrical Wall (5 Height Bands!)
     // The straight upper part ends where its thickness is used up, however soon: kept longer, no thicker foot could save the wall
-    const zConstM = r2(clamp(Math.min(Hcyl * 0.45, ((tWallTop / (1 / sigmaCt - mMinus1 / sigmaSt)) / (10 * R_in_top)) - freeboard - 0.005), 0, Hcyl - 0.5));
     const wallBands = [];
     const nBands = 5;
     const bandStart = 0.15;
@@ -730,9 +754,9 @@
 
     const wtCone_kN = r1(Math.PI * (Math.pow(D_cl_bot / 2, 2) - R0 * R0) * (tConeAvgM * 25) / Math.cos(coneRad));
     // Only the water that stands above the cone, outside its inner bottom edge; the rest stands above the bottom dome
-    const rConeIn = R0 + 0.12;
-    const wtWaterCone_kN = r1(10 * (Math.PI * (Math.pow(D_in_bot / 2, 2) - rConeIn * rConeIn) * swd
-      + volCone - Math.PI * rConeIn * rConeIn * (D_in_bot / 2 - rConeIn) * Math.tan((coneInAngleDeg * Math.PI) / 180)));
+    const rConeIn = water.rFoot;
+    const wtWaterCone_kN = r1(10 * (Math.PI * (Math.pow(D_in_bot / 2, 2) - rConeIn * rConeIn) * (swd + water.hLow)
+      + volCone - Math.PI * rConeIn * rConeIn * water.hCone));
     const loadBotCone_kN = r1(loadTopCone_kN + wtCone_kN + wtWaterCone_kN);
     const T1ConeBot_kNm = r1(loadBotCone_kN / (Math.PI * (D0 + 0.6) * Math.sin(coneRad)));
     const HOutCone_kNm = r1(loadBotCone_kN / (Math.PI * D0 * Math.tan(coneRad)));
@@ -1534,7 +1558,7 @@
         D, D_in, D_cl_top, D_cl_bot, D_in_bot, D0, swd, freeboard, Hcyl, Hcone, coneAngleDeg, coneInAngleDeg, coneSlantM,
         hTopDome: hTopDomeIn, hBotDome: hBotDomeMean, hBotDomeTop, RmTopDome, RbTopDome, RmBotDome, RtopBotDome,
         stagingM, rlBalconyM, rlRoofM, totalHeightM: r2(rlRoofM + hTopDomeIn),
-        actualCapKl, volCyl, volCone, volBotDome,
+        actualCapKl, volCyl, volCone, volBotDome, water,
         tTopDome, tTopDomeEdge, topDomeEdgeBandMm, topRingW, topRingD,
         tWallTop, tWallBot, zConstM, balcW, balcThickMm,
         tConeTop, tConeBot, tBotDome, tBotDomeEdge, botDomeEdgeBandMm,
@@ -1796,9 +1820,9 @@
       <div class="sub">1.2 Checking for Capacity</div>
       ${ln('Mean radius of bottom dome, R<sub>m</sub>', `( ${f2(r0)}² + ${f2(g.hBotDome)}² ) / ( 2 × ${f2(g.hBotDome)} )`, `${f3(g.RmBotDome)} m`)}
       ${ln('Radius of top surface, R<sub>t</sub>', `${f3(g.RmBotDome)} + ${f3(g.tBotDome / 2000)}`, `${f3(g.RtopBotDome)} m`)}
-      ${ln('Capacity replaced by bottom dome', `π × ${f2(g.hBotDomeTop)}² × ( ${f3(g.RtopBotDome)} − ${f2(g.hBotDomeTop)} / 3 )`, `${f1(g.volBotDome)} m³`)}
-      ${ln('Capacity of conical portion', `(π / 3) × ( ${f2(rConeTopIn)}³ − ${f2(rConeBotIn)}³ ) × tan ${f2(g.coneInAngleDeg)}°`, `${f1(g.volCone)} m³`)}
-      ${ln('Capacity of cylindrical portion', `π × ${f2(rIn)}² × ${f2(g.swd)} (− taper)`, `${f1(g.volCyl)} m³`)}
+      ${ln('Capacity replaced by bottom dome', `π × ${f2(g.water.hDome)}² × ( ${f3(g.water.RDome)} − ${f2(g.water.hDome)} / 3 )`, `${f1(g.volBotDome)} m³`)}
+      ${ln('Capacity of conical portion', `(π × ${f2(g.water.hCone)} / 3) × ( ${f2(g.water.rFoot)}² + ${f2(g.water.rFoot)} × ${f2(g.water.rTop)} + ${f2(g.water.rTop)}² )`, `${f1(g.volCone)} m³`)}
+      ${ln('Capacity of cylindrical portion', `π × ${f2(g.water.rTop)}² × ${f2(g.water.hLow)} + (π × ${f2(g.water.hTaper)} / 3) × ( ${f2(g.water.rTop)}² + ${f2(g.water.rTop)} × ${f2(g.water.rFull)} + ${f2(g.water.rFull)}² ) + π × ${f2(rIn)}² × ${f2(g.water.hHigh)}`, `${f1(g.volCyl)} m³`)}
       ${ln('<b>Net Capacity of Tank</b>', `${f1(g.volCyl)} + ${f1(g.volCone)} − ${f1(g.volBotDome)}`, `<b>${f1(g.actualCapKl)} m³</b> ≥ ${inp.capKl} m³, ${okRow('inputsAsAsked', 'Capacity')}`)}
 
       <div class="sec">2.0 DESIGN OF TANK (${inp.tankGrade} Concrete, ${inp.steelGrade} Steel — IS 3370 WSM)</div>
@@ -2045,7 +2069,7 @@
 
   return {
     parseSbcOverrides,
-    designIntzeTank, failedChecks, checkText, checkSummary, stagingFrame, MIN_SBC_KPA, STAGING_RANGE_M,
+    designIntzeTank, fullWaterDepth, failedChecks, checkText, checkSummary, stagingFrame, MIN_SBC_KPA, STAGING_RANGE_M,
     buildSheetSVG,
     exportIntze4SheetDXF,
     buildCalcReportHtml,

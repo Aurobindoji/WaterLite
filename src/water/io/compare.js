@@ -230,7 +230,7 @@
           if (Number.isFinite(out.groundGl)) out.groundGl = now;
         }
       }
-      if (n.type === 'tank' && Number(n.ohtCapKl) > 0 && !(Number(o.ohtCapKl) > 0)) { out.ohtCapKl = n.ohtCapKl; out.diameter = n.diameter; }
+      if (n.type === 'tank' && Number(n.ohtCapKl) > 0 && !(Number(o.ohtCapKl) > 0)) { ['ohtCapKl', 'diameter', 'initialLevel', 'minLevel', 'maxLevel', 'levelsByCapacity'].forEach((k) => { out[k] = n[k]; }); }
       if (n.isExisting && o.isExisting === undefined) out.isExisting = true;
       return out;
     });

@@ -1994,6 +1994,8 @@
         initialLevel: 3.5, minLevel: 0.8, maxLevel: 5.0, diameter: 13.5, demand: 0,
         ohtCapKl: 500, stagingM: 18, isExisting: true, existingTw: 0
       };
+      root.WL.WaterZoning.setTankCapacity(newSrc, newSrc.ohtCapKl);
+      newSrc.head = Number((newSrc.elevation + newSrc.initialLevel).toFixed(2));
       net.nodes.push(newSrc);
       st.selected = { kind: 'node', id: newSrc.id };
       root.WL.State.bus.emit('network:changed', { reason: 'add_source' });
