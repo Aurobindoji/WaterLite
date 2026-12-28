@@ -14,9 +14,25 @@ const tests = {
   },
   'usual tanks pass, others are said to fail'() {
     [100, 500, 1000, 2000, 3000].forEach((kl) => assert.deepStrictEqual(Intze.failedChecks(Intze.designIntzeTank({ capacityKl: kl, stagingM: 20, sbcKpa: 120, enforceCpheeoSwd: true, autoRaiseFreeboard: true })), [], `${kl} KL`));
-    assert(Intze.failedChecks(Intze.designIntzeTank({ capacityKl: 5000, stagingM: 20, sbcKpa: 120, enforceCpheeoSwd: true, autoRaiseFreeboard: true })).includes('wallCrackSafe'));
+    const worst = Intze.designIntzeTank({ capacityKl: 5000, stagingM: 20, sbcKpa: 120, seismicZone: 'V', enforceCpheeoSwd: true, autoRaiseFreeboard: true });
+    assert(Intze.failedChecks(worst).includes('sloshingSafe') && worst.warnings.some((w) => /d_max/.test(w)), 'a wave higher than any freeboard given');
     const high = Intze.designIntzeTank({ capacityKl: 1000, stagingM: 45, sbcKpa: 120, enforceCpheeoSwd: true });
     assert(Intze.failedChecks(high).includes('inputsAsAsked') && high.warnings.some((w) => /45/.test(w)));
+  },
+  'big tanks: a wall thick enough at every depth, a freeboard above the wave, the capacity asked for'() {
+    ['III', 'IV'].forEach((seismicZone) => [1000, 2700, 3000, 3500, 4000, 4500, 5000].forEach((kl) => {
+      const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: 20, sbcKpa: 100, seismicZone, enforceCpheeoSwd: true, autoRaiseFreeboard: true }), g = d.geometry, at = `${kl} KL, zone ${seismicZone}`;
+      assert.deepStrictEqual(Intze.failedChecks(d), [], at);
+      assert(g.freeboard >= d.loads.sloshingWaveM && Math.abs(g.actualCapKl / kl - 1) < 0.006, `${at}: ${g.actualCapKl} KL`);
+      // The thickness as drawn, against the pull of the water at that depth: concrete and hoops share it, 1.5 MPa at most
+      const straight = g.zConstM + g.freeboard;
+      for (let z = 0.2; z <= g.Hcyl; z += 0.05) {
+        const thick = z <= straight ? g.tWallTop : g.tWallTop + (g.tWallBot - g.tWallTop) * (z - straight) / (g.Hcyl - straight);
+        const pull = 10 * z * g.D_in / 2, steel = pull * 1000 / 130;
+        assert(pull * 1000 / (1000 * thick + 8.33 * steel) <= 1.505, `${at}: ${thick.toFixed(0)} mm at ${z.toFixed(2)} m`);
+      }
+      assert(Intze.buildSheetSVG(d, 'container').includes('<svg') && !/NaN|undefined/.test(Intze.buildSheetSVG(d, 'container')), at);
+    }));
   },
   'a PRV or pump goes into the pipe, which keeps its length'() {
     ['valve', 'pump'].forEach((type) => [false, true].forEach((turned) => {

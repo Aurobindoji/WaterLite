@@ -386,7 +386,7 @@
 
     // Solve D_in smoothly so exact net capacity = 100.1%..100.5% of capKl (just like 903.2 / 2501.4 / 2703.1 m3!)
     const tBotDomeInit = capKl >= 1500 ? 200 : 180;
-    const tWallTop = 200;
+    let tWallTop = 200;
     let tWallBot = 200;
     let hBotDomeMean = 0;
     let hTopDomeIn = 0;
@@ -395,12 +395,15 @@
     let RmBotDome = 0, RtopBotDome = 0, hBotDomeTop = 0;
 
     // Fix clean staging diameter D0 on iteration 3, then converge D_in precisely
-    for (let iter = 0; iter < 24; iter++) {
+    for (let iter = 0; iter < 60; iter++) {
       if (!p.D0_M && iter <= 3) D0 = Math.max(3.6, Math.round((D_in * d0Ratio) * 2) / 2);
       const R_in_top = D_in / 2;
       const HtMax_kNm = 10.0 * Hcyl * R_in_top;
-      const tReqMm = HtMax_kNm * (1 / sigmaCt - mMinus1 / sigmaSt);
-      tWallBot = Math.max(200, ceilTo(tReqMm + 16, 20)) + num(p.wallExtraMm, 0);
+      const mmPerKn = 1 / sigmaCt - mMinus1 / sigmaSt;
+      const tReqMm = HtMax_kNm * mmPerKn;
+      // 200 mm at the top, more only where a wide tank with a high freeboard needs it already at the water level
+      tWallTop = Math.max(200, ceilTo(10.0 * freeboard * R_in_top * mmPerKn, 20));
+      tWallBot = Math.max(tWallTop, ceilTo(tReqMm + 16, 20)) + num(p.wallExtraMm, 0);
       const D_cl_top = D_in + tWallTop / 1000;
       const D_cl_bot = D_cl_top - (tWallBot - tWallTop) / 1000;
       const D_in_bot = D_cl_bot - tWallBot / 1000;
@@ -428,7 +431,8 @@
       if (p.D_inM) break;
       const errRatio = (capKl * 1.002) / Math.max(10, actualCapKl);
       if (iter > 3 && Math.abs(errRatio - 1) < 0.002) break;
-      D_in = r2(D_in * Math.pow(errRatio, 0.42));
+      // Smaller steps when it has not settled: in a wide tank the cone's volume grows so fast that it swung to and fro, 1-2 % off
+      D_in = r2(D_in * Math.pow(errRatio, iter < 12 ? 0.42 : 0.15));
     }
     D_in = r2(D_in);
     const D = D_in; // Backward compatible alias
@@ -492,7 +496,8 @@
     const HTopRing_kNm = r2(T1TopDome_kNm * cosThetaTop);
 
     // 2.3 Tapered Cylindrical Wall (5 Height Bands!)
-    const zConstM = r2(clamp(Math.min(Hcyl * 0.45, ((tWallTop / (1 / sigmaCt - mMinus1 / sigmaSt)) / (10 * R_in_top)) - freeboard), 1.0, Hcyl - 0.5));
+    // The straight upper part ends where its thickness is used up, however soon: kept longer, no thicker foot could save the wall
+    const zConstM = r2(clamp(Math.min(Hcyl * 0.45, ((tWallTop / (1 / sigmaCt - mMinus1 / sigmaSt)) / (10 * R_in_top)) - freeboard - 0.005), 0, Hcyl - 0.5));
     const wallBands = [];
     const nBands = 5;
     const bandStart = 0.15;
@@ -1056,11 +1061,11 @@
     const totalConcM3 = r2(concM30 + concM25);
 
     // W-INT-2 (IS 1893 Pt 2 Cl. 4.11): If autoRaiseFreeboard is enabled and sloshing wave exceeds freeboard,
-    // automatically raise freeboard in 5 cm steps to >= sloshingWaveM and re-design once so every element & drawing stays consistent!
-    if (autoRaiseFreeboard && !sloshingSafe && !p._fbRaisedPass && sloshingWaveM > freeboard) {
+    // automatically raise freeboard in 5 cm steps to >= sloshingWaveM and re-design (again while the wider tank's wave is still higher) so every element & drawing stays consistent!
+    if (autoRaiseFreeboard && !sloshingSafe && (p._fbRaisedPass || 0) < 5 && sloshingWaveM > freeboard) {
       const raisedFb = r2(Math.ceil(sloshingWaveM / 0.05) * 0.05);
       if (raisedFb > freeboard && raisedFb <= 2.5) {
-        const raisedDes = designOnce(Object.assign({}, p, { freeboardM: raisedFb, _fbRaisedPass: true }));
+        const raisedDes = designOnce(Object.assign({}, p, { freeboardM: raisedFb, _fbRaisedPass: (p._fbRaisedPass || 0) + 1 }));
         if (raisedDes && raisedDes.geometry) raisedDes.geometry.freeboardAutoRaisedFrom = freeboard;
         return raisedDes;
       }
