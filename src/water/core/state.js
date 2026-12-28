@@ -807,6 +807,8 @@
     // The ticks of this project, not those of the one that was open before
     Object.assign(store.stepDone, { network: store.network.nodes.length > 0, population: Boolean(store.population.loadStage), zoning: Boolean(store.zoning), design: Boolean(store.design) });
     designTanksAgain(rec.tanks && copy(rec.tanks));
+    const { WaterZoning, Population } = globalThis.WL || {};
+    if (store.zoning && WaterZoning && Population) WaterZoning.renewMachinery(store.network, store.zoning, Population.forecastForState(store));
     bus.emit('project:loaded', rec);
     return true;
   }

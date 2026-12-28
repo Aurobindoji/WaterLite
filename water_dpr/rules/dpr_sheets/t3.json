@@ -1010,7 +1010,7 @@
   ],
   [
    "F39",
-   "=IF(F38>{PR[cwr_tw]},CEILING((F32+F33)*{PR[cwr_share]},{PR[round_kl]}),0)",
+   "=IF(F38>{PR[cwr_tw]},CEILING((F32+F33)*{PR[cwr_share]},25),0)",
    {
     "border": "box",
     "fmt": "#,##0"
@@ -1332,7 +1332,7 @@
   ],
   [
    "B51",
-   "Frictional losses in rising main and pumping plant",
+   "Frictional losses in rising main and pumping plant, with the rise of the ground to the OHT",
    {
     "border": "box"
    }

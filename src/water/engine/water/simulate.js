@@ -157,9 +157,11 @@
     // The peak of the design, unless the pattern goes higher
     const peakMult = Math.max(...pattern, num(o.peakFactor, 0) >= 1 ? num(o.peakFactor) : 1.8);
 
-    // Always run 3 standard Design Load Cases (Average, Peak, Night, Fire)
-    const runCase = (name, mult, addFire) => {
+    // Always run 3 standard Design Load Cases (Average, Peak, Night, Fire). The peak has to do with the tanks down at their
+    // lowest supply level, as in the design; the others are run at the usual level.
+    const runCase = (name, mult, addFire, lowest) => {
       const cl = JSON.parse(JSON.stringify(network));
+      if (lowest) cl.nodes.forEach((n) => { if (n.type === 'tank') n.initialLevel = Math.min(num(n.minLevel, 0.8), num(n.initialLevel, 3.5)); });
       applyExtraAndFire(cl, mult * stageScale, extraLoads, addFire ? fireNodes : []);
       const r = Solver.solveNetwork(cl);
       return {
@@ -176,7 +178,7 @@
 
     const loadCases = [
       runCase('Average (×1.0)', 1.0, false),
-      runCase(`Peak (Design, ×${Number(peakMult.toFixed(2))})`, peakMult, false),
+      runCase(`Peak (Design, ×${Number(peakMult.toFixed(2))}, tanks at their lowest level)`, peakMult, false, true),
       runCase('Night (Min Hr)', Math.min(...pattern, 0.35), false)
     ];
     let fireScreening = null;
@@ -388,7 +390,7 @@
   function caseHi(name) {
     const n = String(name), x = (/[×x]\s?([\d.]+)/.exec(n) || [])[1];
     const hi = /fire/i.test(n) ? 'आग के समय' : /^average/i.test(n) ? 'औसत मांग' : /^peak/i.test(n) ? 'पीक' : /^night/i.test(n) ? 'रात' : '';
-    return hi ? `${hi}${x ? ` (×${x})` : ''}` : n;
+    return hi ? `${hi}${x ? ` (×${x}${/lowest level/.test(n) ? ', टंकी सबसे निचले स्तर पर' : ''})` : ''}` : n;
   }
 
   function verdict(run, limits) {

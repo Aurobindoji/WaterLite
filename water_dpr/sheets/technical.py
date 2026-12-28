@@ -264,16 +264,17 @@ def t3(B, k, z):
     cone = _cone_of(z)
     # the friction of its new tube wells' rising mains (the highest, + minor losses - sheet RM Design), else the allowance
     rm = ((B.info.get("rising") or {}).get("oz") or {}).get(z["name"])
+    depth = z.get("water_depth_m")                # the full water depth of the design's tank, as the pump heads of T15 take it
     ctx = {"k": k, "z": z, "PR": B.PR, "crit": B.crit, "P": P, "fac0": list(demand_factors(B))[0],
            "fire": B.T1["fire_col"], "x1": B.T1["rows"][z["name"]], "mass": B.mass, "cap_kl": z["capacity_kl"] or 0,
            "zoning_note": f"zoning: {z['required_kl']:,.0f} KL required ({'existing' if z['existing'] else 'new'} OHT)",
            "tw": 5 + k, "stg": z["staging_m"] if z["staging_m"] is not None else 0,
            "stg_note": "the design" + (f" (+{z['vfd_head_m']:g} m VFD pump at the outlet)" if z.get("vfd_head_m") else ""),
-           "depth_f": f"={swd}" + (f"+IF(F{ref['new']}>0,{cone},0)" if cone else ""),
-           "depth_note": "CPHEEO Table 2.7 S.No.12 p175 (side water depth at the wall)" + (
+           "depth_f": round(depth, 2) if depth else f"={swd}" + (f"+IF(F{ref['new']}>0,{cone},0)" if cone else ""),
+           "depth_note": "the design: the tank full" if depth else "CPHEEO Table 2.7 S.No.12 p175 (side water depth at the wall)" + (
                f" + {cone:.2f} m cone below it of a new Intze OHT (intze.py, user decision 10-Nov-2026)" if cone else ""),
            "fr": math.ceil(rm["friction_m"] * 2) / 2 if rm else P["friction_m"],
-           "fr_note": ("rising mains of the new tube wells: the highest friction (+ minor losses), sheet RM Design" if rm else
+           "fr_note": ("rising mains of the new tube wells: the highest friction (+ minor losses) with the ground of the OHT above that of the tube well, sheet RM Design" if rm else
                        "allowance - no new tube well (existing rising mains)"),
            "margin_f": f"={motor_margin(P, 'F58*0.746')}"}
     ws = spec.write(B, spec.load("T3"), ctx)

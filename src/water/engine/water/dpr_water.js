@@ -67,6 +67,35 @@
     return { s1, s2, s3, s4, total: r2(s1 + s2 + s3 + s4) };
   }
 
+  // Electricity of the new tube wells and CWR pumps, counted as in the full DPR (rules/dpr_water.json, em.om): motors of the next
+  // 5 HP above the power with the margin of the manual, 16 hours a day for the wells that the water of 15 years needs, fixed
+  // charges for the whole connected load.
+  const POWER = { perKwh: 8.6, perKvaMonth: 375, dutyPct: 7.5, powerFactor: 0.8, hours: 16, wellAuxKw: 2, cwrAuxKw: 5 };
+  const motorKw = (kw) => Math.ceil((kw * (1 + (kw <= 1.5 ? 0.5 : kw <= 3.7 ? 0.4 : kw <= 7.5 ? 0.3 : kw <= 15 ? 0.2 : kw <= 75 ? 0.15 : 0.1))) / 0.746 / 5 - 1e-9) * 5 * 0.746;
+  function pumpPower(network, zones, townMld, totalTw, lossPct) {
+    const Z = (typeof self !== 'undefined' && self.WL && self.WL.WaterZoning) || (typeof require === 'function' ? require('./zoning.js') : null);
+    const mains = Z.currentRisingMains(network), all = zones.reduce((s, z) => s + num(z.demandMld), 0);
+    let kwh = 0, kw = 0;
+    (all > 0 ? zones : [{ demandMld: 1, totalTw }]).forEach((z) => {
+      const own = mains.filter((m) => !z.zoneId || m.zoneId === z.zoneId), mean = (k) => own.reduce((s, m) => s + num(m[k]), 0) / own.length;
+      const tank = { groundGl: 0, stagingM: num(z.stagingM, 18), ohtCapKl: num(z.ohtKl), cwrKl: num(z.cwrKl) };
+      const lps = own.length ? mean('qLps') : 25; // 1500 LPM
+      const well = motorKw(own.length ? mean('pumpKw') : 9.81 * lps * (Z.wellStaticHead({}, tank) + 2) / 720) + POWER.wellAuxKw; // with 2 m of friction
+      const kld = num(z.pumpMld15, townMld * num(z.demandMld) / (all || 1) * (101 + lossPct) / (100 + lossPct)) * 1000; // with the losses
+      kwh += num(z.wells15, Math.max(0, Math.ceil((kld - num(z.existingTw) * 1152) / (lps * 3.6 * POWER.hours) - 1e-9))) * well * POWER.hours * 365;
+      kw += num(z.totalTw) * well;
+      if (tank.cwrKl > 0) { // two pumps lift the water of the CWR, 7 m deep, to the tank; 1 m at the outlet, 0.5 m of friction
+        const head = tank.stagingM + Z.tankLevels(tank.ohtCapKl).full + 8.5;
+        const lift = 2 * motorKw(9.81 * kld / (POWER.hours * 3.6) / 2 * head / 720) + POWER.cwrAuxKw;
+        kwh += lift * POWER.hours * 365;
+        kw += lift;
+      }
+    });
+    const energyL = r2(Math.round(kwh) * POWER.perKwh / 1e5), fixedL = r2(Math.round(kw / POWER.powerFactor) * POWER.perKvaMonth * 12 / 1e5);
+    const dutyL = r2((energyL + fixedL) * POWER.dutyPct / 100);
+    return { kwh: Math.round(kwh), kva: Math.round(kw / POWER.powerFactor), energyL, fixedL, dutyL, yearL: r2(energyL + fixedL + dutyL) };
+  }
+
   function computeWaterDpr(network, popForecast, zoning, sorInput, projName, designState = 'current') {
     const sor = sorInput || {};
     const customCombined = sor.pipeRates || null;
@@ -349,7 +378,9 @@
     const om5YrSubLakhs = r2(omYears.reduce((s, y) => s + y.amountLakhs, 0));
     const om5YrCessLakhs = r2(om5YrSubLakhs * 0.01);
     const om5YrGstLakhs = r2(om5YrSubLakhs * (gstPct / 100));
-    const om5YrTotalLakhs = r2(om5YrSubLakhs + om5YrCessLakhs + om5YrGstLakhs);
+    const power = pumpPower(network, zones, interMld, totalTw, demandBasis.lossPct);
+    const om5YrPowerLakhs = r2(power.yearL * 5); // one tariff through the five years; no GST on electricity
+    const om5YrTotalLakhs = r2(om5YrSubLakhs + om5YrCessLakhs + om5YrGstLakhs + om5YrPowerLakhs);
 
     const grandTotalLakhs = r2(totalCapitalLakhs + om5YrTotalLakhs);
     const grandTotalInr = Math.round(grandTotalLakhs * 1e5);
@@ -430,7 +461,7 @@
       popForecast,
       om: {
         yr1CivilRepL, yr1EmRepL, yr1StaffL, yr1ChemL, yr1BaseOmL,
-        omYears, om5YrSubLakhs, om5YrCessLakhs, om5YrGstLakhs, om5YrTotalLakhs
+        omYears, om5YrSubLakhs, om5YrCessLakhs, om5YrGstLakhs, power, om5YrPowerLakhs, om5YrTotalLakhs
       },
       formJ: {
         civilLakhs, emLakhs, subTotalWorkLakhs,
@@ -493,6 +524,9 @@
     addSor('SOR-CONT', 'Contingency (%) — UPJN Form-J',                      '%',   s.contingencyPct, true);
     addSor('SOR-EFF',  'Less Efficiency Deduction (%) — AMRUT 2.0',          '%',   s.efficiencyPct, true);
     addSor('SOR-CESS', 'Labour Welfare Cess (%)',                            '%',   s.labourCessPct, true);
+    addSor('SOR-KWH',  'Electricity: Energy Charge',                         'kWh', POWER.perKwh, true);
+    addSor('SOR-KVA',  'Electricity: Fixed Charge per Month',                'kVA', POWER.perKvaMonth, true);
+    addSor('SOR-DUTY', 'Electricity Duty (%)',                               '%',   POWER.dutyPct, true);
     addSor('SOR-PWR',  'Dedicated HT/LT Power Transmission Line per Source', 'No.', 350000,         true);
 
     // Pipe Supply Rates (HDPE PN-6 PE-100 & DI K-7)
@@ -723,6 +757,8 @@
     // =========================================================================
     // SHEET 8: OM_5Yr_Economics (Authentic UPJN 5-Year O&M + 3-Stage Financial Viability)
     // =========================================================================
+    // The electricity is that of 15 years on: dear for the first years, more by the demand for the last
+    const ultPower = dpr.interMld > 0 ? r2(Math.max(1, dpr.designMld / dpr.interMld)) : 1, stageOm = (k, p) => r2(om.yr1BaseOmL * k + om.power.yearL * p + 1e-9);
     const omRows = [
       { style: 1, cells: ['5-YEAR COMPREHENSIVE O&M SCHEDULE (5% ESCALATION) & SCHEME ECONOMICS'] },
       { style: 2, cells: ['Sl.', 'Annual O&M Head (Year-1 Base)', 'Basis', 'Amount (₹ Lakhs)'] },
@@ -740,11 +776,15 @@
       { style: 6, cells: ['', 'Sub-Total 5-Year O&M (Excl. Tax)', '', { f: 'ROUND(SUM(D9:D13),2)', v: om.om5YrSubLakhs }] },
       ['', 'Add Labour Welfare Cess @ 1%', '1%', { f: `ROUND(D14*${sorRef('SOR-CESS')}/100,2)`, v: om.om5YrCessLakhs }],
       ['', `Add GST @ ${s.gstPct}%`, `${s.gstPct}%`, { f: `ROUND(D14*${sorRef('SOR-GST')}/100,2)`, v: om.om5YrGstLakhs }],
-      { style: 6, cells: ['', 'TOTAL 5-YEAR COMPREHENSIVE O&M COST (₹ Lakhs)', '', { f: 'ROUND(D14+D15+D16,2)', v: om.om5YrTotalLakhs }] },
+      ['', 'Electricity of the Pumps: Energy, kWh a Year', om.power.kwh, { f: `ROUND(C17*${sorRef('SOR-KWH')}/100000,2)`, v: om.power.energyL }],
+      ['', 'Electricity of the Pumps: Fixed Charge, kVA Connected', om.power.kva, { f: `ROUND(C18*${sorRef('SOR-KVA')}*12/100000,2)`, v: om.power.fixedL }],
+      ['', 'Electricity Duty, a Year', `${POWER.dutyPct}%`, { f: `ROUND((D17+D18)*${sorRef('SOR-DUTY')}/100,2)`, v: om.power.dutyL }],
+      { style: 6, cells: ['', 'Electricity for 5 Years (One Tariff, No GST)', '', { f: 'ROUND((D17+D18+D19)*5,2)', v: om.om5YrPowerLakhs }] },
+      { style: 6, cells: ['', 'TOTAL 5-YEAR COMPREHENSIVE O&M COST (₹ Lakhs)', '', { f: 'ROUND(D14+D15+D16+D20,2)', v: om.om5YrTotalLakhs }] },
       { style: 3, cells: ['', 'SCHEME ECONOMICS & TARIFF VIABILITY (INITIAL / MID / ULTIMATE)', 'Annual O&M (₹L)', 'Monthly Tariff (₹/HH)'] },
-      ['Init', `Initial Stage (${dpr.designPopBase.toLocaleString()} pop / ${dpr.baseMld} MLD)`, { f: 'D7', v: om.yr1BaseOmL }, { f: `ROUND((C19*100000)/(MAX(1,${Math.round(dpr.designPopBase / 6)})*12),0)`, v: Math.round((om.yr1BaseOmL * 1e5) / (Math.max(1, Math.round(dpr.designPopBase / 6)) * 12)) }],
-      ['Mid',  `Intermediate Stage (+15 Yr: ${dpr.designPopInter.toLocaleString()} pop / ${dpr.interMld} MLD)`, { f: 'ROUND(D7*1.25,2)', v: r2(om.yr1BaseOmL * 1.25) }, { f: `ROUND((C20*100000)/(MAX(1,${Math.round(dpr.designPopInter / 6)})*12),0)`, v: Math.round((om.yr1BaseOmL * 1.25 * 1e5) / (Math.max(1, Math.round(dpr.designPopInter / 6)) * 12)) }],
-      ['Ult',  `Ultimate Stage (+30 Yr: ${dpr.designPop.toLocaleString()} pop / ${dpr.designMld} MLD)`, { f: 'ROUND(D7*1.55,2)', v: r2(om.yr1BaseOmL * 1.55) }, { f: `ROUND((C21*100000)/(MAX(1,${dpr.hscCount})*12),0)`, v: Math.round((om.yr1BaseOmL * 1.55 * 1e5) / (Math.max(1, dpr.hscCount) * 12)) }]
+      ['Init', `Initial Stage (${dpr.designPopBase.toLocaleString()} pop / ${dpr.baseMld} MLD)`, { f: 'D7+D17+D18+D19', v: stageOm(1, 1) }, { f: `ROUND((C23*100000)/(MAX(1,${Math.round(dpr.designPopBase / 6)})*12),0)`, v: Math.round((stageOm(1, 1) * 1e5) / (Math.max(1, Math.round(dpr.designPopBase / 6)) * 12)) }],
+      ['Mid',  `Intermediate Stage (+15 Yr: ${dpr.designPopInter.toLocaleString()} pop / ${dpr.interMld} MLD)`, { f: 'ROUND(D7*1.25+D17+D18+D19,2)', v: stageOm(1.25, 1) }, { f: `ROUND((C24*100000)/(MAX(1,${Math.round(dpr.designPopInter / 6)})*12),0)`, v: Math.round((stageOm(1.25, 1) * 1e5) / (Math.max(1, Math.round(dpr.designPopInter / 6)) * 12)) }],
+      ['Ult',  `Ultimate Stage (+30 Yr: ${dpr.designPop.toLocaleString()} pop / ${dpr.designMld} MLD)`, { f: `ROUND(D7*1.55+(D17+D18+D19)*${ultPower},2)`, v: stageOm(1.55, ultPower) }, { f: `ROUND((C25*100000)/(MAX(1,${dpr.hscCount})*12),0)`, v: Math.round((stageOm(1.55, ultPower) * 1e5) / (Math.max(1, dpr.hscCount) * 12)) }]
     ];
 
     // =========================================================================
@@ -793,7 +833,7 @@
       { style: 6, cells: [12, 'Sub-Total Project Cost (7 + 11)', '', '', { f: 'ROUND(E10+E18,2)', v: fj.projectCapExclPowerLakhs }, { f: 'ROUND(F10+F18,2)', v: projCentralL }, { f: 'ROUND(G10+G18,2)', v: projStateL }, { f: 'ROUND(H10+H18,2)', v: projUlbL }] },
       [13, 'Dedicated Power Transmission Line', { f: `'Abstract_Summary'!E15`, v: fj.powerLineLakhs }, '100%', { f: 'ROUND(C20,2)', v: fj.powerLineLakhs }, ...splitCells(20, fj.powerLineLakhs)],
       { style: 6, cells: [14, 'TOTAL CAPITAL COST (12 + 13)', '', '', { f: 'ROUND(E19+E20,2)', v: fj.totalCapitalLakhs }, { f: 'ROUND(F19+F20,2)', v: capCentralL }, { f: 'ROUND(G19+G20,2)', v: capStateL }, { f: 'ROUND(H19+H20,2)', v: capUlbL }] },
-      [15, '5-Year Comprehensive O&M Cost (Incl. 18% GST & 1% Cess)', { f: `'OM_5Yr_Economics'!D17`, v: fj.om5YrTotalLakhs }, '100%', { f: 'ROUND(C22,2)', v: fj.om5YrTotalLakhs }, 0, { f: 'E22', v: fj.om5YrTotalLakhs }, 0],
+      [15, '5-Year Comprehensive O&M Cost (Incl. Electricity, 18% GST & 1% Cess)', { f: `'OM_5Yr_Economics'!D21`, v: fj.om5YrTotalLakhs }, '100%', { f: 'ROUND(C22,2)', v: fj.om5YrTotalLakhs }, 0, { f: 'E22', v: fj.om5YrTotalLakhs }, 0],
       { style: 6, cells: ['', 'GRAND TOTAL DPR COST (14 + 15) — ₹ Lakhs', '', '', { f: 'ROUND(E21+E22,2)', v: fj.grandTotalLakhs }, { f: 'ROUND(F21+F22,2)', v: capCentralL }, { f: 'ROUND(G21+G22,2)', v: r2(capStateL + fj.om5YrTotalLakhs) }, { f: 'ROUND(H21+H22,2)', v: capUlbL }] },
       { style: 3, cells: ['', 'SALIENT FEATURES OF WATER SUPPLY SCHEME', 'Value', 'Unit', '', '', '', ''] },
       ['', 'Design Ultimate Population (+30 Yr)', dpr.designPop, 'Souls'],

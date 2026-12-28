@@ -86,6 +86,68 @@ const tests = {
     tanks.forEach((t) => { const kl = Math.PI / 4 * t.diameter ** 2 * (t.maxLevel - t.minLevel); assert(Math.abs(kl - t.ohtCapKl) < t.ohtCapKl * 0.002, `${t.label}: ${kl} of ${t.ohtCapKl}`); });
     const t = { type: 'tank' }; Z.setTankCapacity(t, 650); assert(Math.abs(Math.PI / 4 * t.diameter ** 2 * (t.maxLevel - t.minLevel) - 650) < 1);
   },
+  'app, quick estimate and full DPR have one pump head, one CWR and one count of the electricity'() {
+    project = null;
+    const need = (f) => require(`../src/water/engine/${f}`), Z = need('water/zoning.js'), Pop = need('common/population.js'), Dpr = need('water/dpr_water.js'), Sim = need('water/simulate.js'), st = State.store, net = { nodes: [], links: [] };
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 12; j++) {
+      const id = `n${i}_${j}`, pipe = (from) => net.links.push({ id: `${from}-${id}`, type: 'pipe', from, to: id, length: 90, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' });
+      net.nodes.push({ id, label: id, type: 'junction', x: i * 90, y: j * 90, elevation: Number((100 + 1.5 * Math.sin(i / 4) + Math.cos(j / 3)).toFixed(2)), demand: 0 });
+      if (i) pipe(`n${i - 1}_${j}`); if (j) pipe(`n${i}_${j - 1}`);
+    }
+    st.module = 'water'; st.projectName = 'Mock Town'; st.network = State.ensureNetworkArrays(net); State.resetPopulation('sample'); State.resetCriteria();
+    Object.assign(st.population, { directUltPop: 70000, cityUltPop: 70000, lastForecast: null }); st.waterCriteria.maxOzPop = 50000;
+    const cr = st.waterCriteria, pf = Pop.forecastForState(st);
+    Pop.applyNodalDemands(net, Pop.loadsFor(net, st.population, pf, pf.ultMld).make());
+    State.setZoning(Z.runWaterZoning(net, Object.assign({}, cr, { totalPop: pf.designPopUlt, totalDemandMld: pf.ultMld, cityPop: 70000, basis: { lpcd: pf.lpcd, floatingPct: pf.floatingPct, lossPct: pf.lossPct, mld: pf.ultMld, midPop: pf.designPopInter } })));
+    Z.applyZoningToNetwork(net, st.zoning, true); Z.placeTubewellsAndRisingMains(net, st.zoning, {});
+    const D = need('water/design.js').runWaterDesign(net, cr, pf); State.setDesign(D);
+    const zones = st.zoning.zones, tankOf = (m) => net.nodes.find((n) => n.type === 'tank' && n.zone === m.zoneId), wellOf = (m) => net.tubewells.find((t) => t.id === m.twId);
+    // Of the two zones, both with more than 3 new wells for the last year, one has more than 3 in 15 years
+    const with3 = zones.find((z) => z.cwrKl > 0), c = zones.indexOf(with3);
+    assert(zones.length === 2 && zones.every((z) => z.newWorkingTw > 3 && (z.wells15 > 3) === (z === with3)) && with3.cwrKl === Math.ceil(with3.ohtKl * 0.25 / 25) * 25, JSON.stringify(zones.map((z) => [z.newWorkingTw, z.wells15, z.cwrKl])));
+    const pump = JSON.parse(fs.readFileSync(at('water_dpr/rules/dpr_water.json'), 'utf8')).pump.value;
+    assert.deepStrictEqual(Z.WELL, { waterBelowGl: pump.water_below_gl_m + pump.seasonal_m + pump.depression_m, terminal: pump.terminal_m }, 'the figures of the full DPR');
+    // The head of every main by hand: water 24.5 m down, up to the full tank or only to the CWR, 1 m at the outlet, friction + 10 %
+    const hand = (m, t = tankOf(m)) => 24.5 + t.elevation - t.stagingM - wellOf(m).gl + (t.cwrKl ? 0 : t.stagingM + t.maxLevel) + 1 + 1.1 * 10.67 * m.lengthM * (0.025 / 140) ** 1.852 / (m.diameterMm / 1000) ** 4.87;
+    net.risingMains.forEach((m) => assert(Math.abs(m.tdhM - hand(m)) < 0.1, `${m.id}: ${m.tdhM} for ${hand(m)}`));
+    const high = JSON.parse(JSON.stringify(net)), up = (n, m) => n.nodes.find((t) => t.type === 'tank' && t.zone === m.zoneId).stagingM;
+    need('water/design.js').runWaterDesign(high, Object.assign({}, cr, { minPressureM: cr.minPressureM + 3, maxPressureM: cr.maxPressureM + 3 }), pf);
+    assert(high.risingMains.some((m) => up(high, m) > up(net, m) + 1)); // the design raised the tanks, so the pumps lift more
+    high.risingMains.forEach((m, i) => assert(Math.abs(m.tdhM - net.risingMains[i].tdhM - (tankOf(m).cwrKl ? 0 : up(high, m) - up(net, m))) < 0.11, `${m.id}: ${m.tdhM}`));
+    const low = JSON.parse(JSON.stringify(net)); low.nodes.filter((n) => n.type === 'tank').forEach((t) => { t.elevation -= 3; t.stagingM -= 3; });
+    const less = Z.currentRisingMains(low); less.forEach((m, i) => assert(Math.abs(net.risingMains[i].tdhM - m.tdhM - (tankOf(m).cwrKl ? 0 : 3)) < 0.11 && low.risingMains[i].tdhM === net.risingMains[i].tdhM));
+    // The simulation judges the peak with the tanks at their lowest level, as the design does
+    const sim = (n) => Sim.runSimulation(n, { mode: 'eps', epsHours: 24, pattern: st.sim.pattern, fillHours: cr.ohtFillHours, peakFactor: cr.peakFactor }), good = sim(net), limits = { minP: cr.minPressureM, maxP: cr.maxPressureM };
+    assert(D.allPass && Math.abs(good.loadCases[1].minP - D.results.summary.minPressure) < 0.02 && Sim.verdict(good, limits).pass, JSON.stringify([good.loadCases[1].minP, Sim.verdict(good, limits)]));
+    const bad = Sim.verdict(sim(low), limits); assert(!bad.pass && /टंकी सबसे निचले स्तर पर/.test(bad.reasons[0].hi) && /lowest level/.test(bad.reasons[0].en), JSON.stringify(bad));
+    // The full DPR
+    const job = Full.build(st, 'current'), made = write(job, 'one-head').out;
+    const got = cells(made, `import water_dpr.adapt as a
+job=json.load(open(sys.argv[1][:-5]+'.json',encoding='utf8'))
+heads={r[1]:(r[2],r[6],r[9],r[10]) for r in wb['T15 Rising Main'].iter_rows(values_only=True) if isinstance(r[0],int) and isinstance(r[10],float)}
+t14={n[7:]:[wb[n]['F%d'%i].value for i in range(46,53)]+[wb[n]['F39'].value] for n in wb.sheetnames if n.startswith('T14-')}
+t20=[[c for c in r if isinstance(c,str) and ' to ' in c] for r in wb['T20 Static Head'].iter_rows(values_only=True) if r[0]=='S.NO']
+print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in a.info(job)[0]['zones']]}))`);
+    assert.deepStrictEqual(got.cwr.map((v) => v || 0), zones.map((z) => z.cwrKl)); assert(/,25\),0\)$/.test(got.t14[with3.zoneId][7]), got.t14[with3.zoneId][7]);
+    assert(Object.keys(got.heads).length === net.risingMains.length && got.t20[c].filter((x) => /to CWR$/.test(x)).length === with3.totalTw && got.t20[c].some((x) => x === 'CWR to OHT') && got.t20[1 - c].every((x) => /to OHT$/.test(x)), JSON.stringify(got.t20));
+    zones.forEach((z) => {
+      const of = Object.values(got.heads).filter((h) => h[0] === z.zoneId), top = Math.max(...of.map((h) => h[3])), f = got.t14[z.zoneId], sum = f[0] + f[1] + f[2] + (z.cwrKl ? 0 : f[3] + f[4]) + f[5] + f[6];
+      of.forEach((h) => assert(Math.abs(h[1] + h[2] - h[3]) < 0.06, `static and friction give the head: ${h}`));
+      assert(sum >= top - 0.06 && sum < top + 0.6, `${z.zoneId}: T14 ${sum}, T15 up to ${top}`);
+    });
+    // Electricity in the quick estimate: 16 hours a day of the wells of 15 years, and the two pumps of the CWR
+    const d = Dpr.computeWaterDpr(net, pf, st.zoning, st.sor, 'x'), hp = (kw) => Math.ceil(kw * (kw <= 7.5 ? 1.3 : kw <= 15 ? 1.2 : 1.15) / 0.746 / 5) * 5 * 0.746, mean = (z) => { const o = net.risingMains.filter((m) => m.zoneId === z.zoneId); return o.reduce((s, m) => s + m.pumpKw, 0) / o.length; };
+    const t0 = tankOf(with3), lift = 9.81 * with3.pumpMld15 * 1000 / 57.6 / 2 * (t0.stagingM + t0.maxLevel + 8.5) / 720;
+    const kwh = (zones.reduce((s, z) => s + z.wells15 * (hp(mean(z)) + 2), 0) + 2 * hp(lift) + 5) * 5840;
+    assert(Math.abs(d.om.power.kwh - kwh) < 2 && Math.abs(d.om.om5YrPowerLakhs - 5 * d.om.power.yearL) < 0.01, `${d.om.power.kwh} for ${kwh}`);
+    assert(Math.abs(d.om.om5YrTotalLakhs - d.om.om5YrSubLakhs * 1.19 - d.om.om5YrPowerLakhs) < 0.03 && d.totalCwrKl === with3.cwrKl);
+    // A plan of an older version, which took the wells of the last year, is counted again when its project is opened
+    const old = JSON.parse(JSON.stringify(st.zoning)); old.zones.forEach((z) => { delete z.wells15; delete z.pumpMld15; z.cwrKl = 425; }); delete old.basis.midPop;
+    const onet = JSON.parse(JSON.stringify(net)); onet.nodes.forEach((n) => delete n.cwrKl); onet.risingMains.forEach((m) => { m.tdhM = 37; });
+    Z.renewMachinery(onet, old, pf);
+    assert.deepStrictEqual(old.zones.map((z) => [z.wells15, z.cwrKl]), zones.map((z) => [z.wells15, z.cwrKl])); assert.deepStrictEqual(onet.risingMains, net.risingMains);
+    project = null;
+  },
   'a built tank that is too small gets a second one beside it, at the same water level'() {
     const job = require('../scripts/sample-dpr-job.js').sampleJob({ builtKl: 650 }), st = State.store, z = st.zoning.zones.find((q) => q.isExistingEsr);
     assert(z.extraOhtKl > 0 && z.existingOhtKl + z.extraOhtKl >= z.requiredOhtKl, JSON.stringify([z.existingOhtKl, z.extraOhtKl, z.requiredOhtKl]));

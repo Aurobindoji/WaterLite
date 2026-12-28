@@ -77,6 +77,30 @@
     return Math.ceil(workingTw * 0.33);
   }
 
+  /** New tube wells of 1500 LPM for so much water a day, beside the existing ones of 1200 LPM; 16 hours of pumping. */
+  const newWells = (mld, existingTw) => Math.max(0, Math.ceil((mld - existingTw * 1.152) / 1.44 - 1e-9));
+  /** Water (MLD) that people need at the tube wells, with the losses but without that for fires. `b`: { lpcd, floatingPct, lossPct } */
+  const waterIn15Years = (people, b) => people * (b.lpcd + b.floatingPct / 100 * 45) / 1e6 * (101 + b.lossPct) / 100;
+  /**
+   * Machinery is built for 15 years, so the new working tube wells of that year decide on the CWR: more than 3 of them ask for
+   * one of 25 % of the tanks. The full DPR counts the same way (sheets T12 and T14).
+   */
+  function machineryOf(mld15, existingTw, tankKl) {
+    const wells15 = newWells(mld15, existingTw);
+    return { pumpMld15: Number(mld15.toFixed(4)), wells15, cwrKl: wells15 > 3 ? Math.ceil(tankKl * 0.25 / 25) * 25 : 0 };
+  }
+
+  /** Plans made up to 3.9.25 took the wells of the last year for the CWR: count again, with the pump heads that follow from it. */
+  function renewMachinery(network, plan, forecast) {
+    const old = ((plan && plan.zones) || []).filter((z) => z.wells15 === undefined);
+    if (!old.length || !forecast || !(plan.totalPop > 0)) return;
+    old.forEach((z) => Object.assign(z, machineryOf(waterIn15Years(num(z.pop) * forecast.designPopInter / plan.totalPop, forecast), num(z.existingTw), num(z.ohtKl) + num(z.extraOhtKl))));
+    if (plan.basis) plan.basis.midPop = forecast.designPopInter;
+    const cwr = new Map(plan.zones.map((z) => [z.zoneId, num(z.cwrKl)]));
+    network.nodes.forEach((n) => { if (n.type !== 'junction') n.cwrKl = cwr.get(n.zone) || 0; });
+    currentRisingMains(network, true);
+  }
+
   // Head lost between a tank and its junctions at peak flow, m per km of newly designed pipe: what the app's own designs
   // come to (about 1 to 2 on average, 2 where the pressure is lowest)
   const NEW_PIPE_LOSS = 2;
@@ -93,6 +117,44 @@
     if (!(num(kl, 0) > 0)) return DEPTH;
     const full = getPart('Intze', '../intze/intze.js').fullWaterDepth(kl);
     return { lowest: DEPTH.lowest, usual: Number((full * DEPTH.usual / DEPTH.full).toFixed(2)), full };
+  }
+
+  // A tube well lifts its water from 24.5 m below the ground (15 m, 5 m seasonal variation, 4.5 m depression while it pumps)
+  // to the full tank, with 1 m left at the outlet. The full DPR (rules/dpr_water.json, pump) counts with the same figures.
+  const WELL = { waterBelowGl: 24.5, terminal: 1 };
+  const groundOfTank = (t) => num(t.groundGl, t.type === 'tank' ? num(t.elevation, 118) - num(t.stagingM, 18) : num(t.elevation, 100));
+  const fullDepthOf = (t) => (num(t.maxLevel, 0) > 0 ? num(t.maxLevel) : tankLevels(t.ohtCapKl).full);
+
+  /** Head of a tube well's pump without the friction of its main (m). Where a CWR stands at the tank the well only fills that. */
+  function wellStaticHead(tw, tank) {
+    const ground = groundOfTank(tank), lift = num(tank.cwrKl, 0) > 0 ? 0 : num(tank.stagingM, 18) + fullDepthOf(tank);
+    return Math.max(15, Number((WELL.waterBelowGl + ground - num(tw.gl, ground) + lift + WELL.terminal).toFixed(2)));
+  }
+
+  /** Size, head, pump and surge of the rising main between a tube well and its tank. */
+  function mainFigures(tw, tank, lengthM) {
+    const qLps = Math.max(5, num(tw.dischargeLpm, 1500) / 60), staticM = wellStaticHead(tw, tank); // 1500 LPM = 25 L/s
+    const d = getPart('WaterDesign', './design.js').designRisingMainAndSurge(qLps, lengthM, staticM);
+    return {
+      qLps, staticM, diameterMm: d.diameterMm, material: d.recommendedClass, velocityMs: d.velocityMs, tdhM: d.tdhM, pumpKw: d.pumpKw,
+      surgeHeadM: d.surgeHeadM, maxPressureHeadM: d.maxPressureHeadM, protectionDevice: d.protectionDevice || ''
+    };
+  }
+
+  /** The tank a tube well fills: the one it was placed for, or that of its zone when that one has been placed anew. */
+  const tankOfWell = (nodes, tw) => nodes.find((n) => n.id === tw.esrId)
+    || nodes.find((n) => (n.type === 'tank' || n.type === 'reservoir') && (n.zone || n.zoneId) === tw.zoneId);
+
+  /**
+   * The placed rising mains with the figures that belong to the tanks as they stand now: the design changes the staging after
+   * the tube wells were placed. Routes and lengths stay. Returns copies unless `keep` is set, which writes them on the network.
+   */
+  function currentRisingMains(network, keep) {
+    const nodes = (network && network.nodes) || [], wells = new Map(((network && network.tubewells) || []).map((t) => [t.id, t]));
+    return ((network && network.risingMains) || []).map((rm) => {
+      const tw = wells.get(rm.twId), tank = tw && tankOfWell(nodes, tw);
+      return Object.assign(keep ? rm : Object.assign({}, rm), tank ? mainFigures(tw, tank, rm.lengthM) : null);
+    });
   }
 
   /** Gives a tank these depths and the diameter that holds its capacity between the lowest and the full one. */
@@ -2342,17 +2404,14 @@
       const finalStagingM = (isExistingEsr && existingStagingM > 0) ? existingStagingM : stagingM;
 
       // W-CWR-1: Existing TWs (1200 LPM × 16h = 1.152 MLD) stay on existing structures;
-      // New TWs @ 1500 LPM × 16h = 1.44 MLD/TW; CWR mandatory ONLY when >3 NEW WORKING TWs fill an ESR (25% of ESR)!
+      // New TWs @ 1500 LPM × 16h = 1.44 MLD/TW; CWR mandatory ONLY when >3 NEW WORKING TWs of 15 years fill an ESR (25% of ESR)!
       const existingTwNodes = (network.nodes || []).filter((n) => nodeZone.get(n.id) === zId && n.isExistingTw).length;
       const existingTwFromSrc = zoneSources.reduce((acc, s) => acc + Math.max(0, Math.round(num(s.existingTw, 0))), 0);
       const existingTw = Math.max(0, Math.round(num(o.existingTwByZone && o.existingTwByZone[zId], existingTwNodes + existingTwFromSrc)));
-      const existingTwMld = existingTw * 1.152;
       // Tube wells also give what is lost on the way to the tank: 1 % more than the network's losses
-      const netRemMld = Math.max(0, zMld * (1 + (lossPct + 1) / 100) / (1 + lossPct / 100) - existingTwMld);
-      const newWorkingTw = netRemMld > 0 ? Math.max(1, Math.ceil(netRemMld / 1.44)) : 0;
+      const pumpMld = zMld * (101 + lossPct) / (100 + lossPct), newWorkingTw = newWells(pumpMld, existingTw);
       const workingTw = newWorkingTw + existingTw;
       const standbyTw = computeStandbyTubewells(newWorkingTw, o);
-      const cwrKl = newWorkingTw > 3 ? Math.ceil((finalOhtKl * 0.25) / 25) * 25 : 0;
 
       // Sub-partition OZ spanning tree into 1..4 balanced Subtree DMAs (<=3,000 HSC plains / <=1,500 HSC hilly!)
       const dmaCount = Math.max(1, Math.min(4, Math.ceil(hsc / maxDmaHsc)));
@@ -2507,6 +2566,8 @@
         });
       }
 
+      const machinery = machineryOf(o.basis && o.basis.midPop > 0 ? waterIn15Years(zPop * o.basis.midPop / totalPop, o.basis) : pumpMld, existingTw, finalOhtKl + extraOhtKl);
+
       // Build rich PravaahForge-style Bilingual "Why This Zone" Rationale (100% CPHEEO Table 2.7 authentic!)
       const whyHiParts = [];
       const whyEnParts = [];
@@ -2638,8 +2699,8 @@
         minGl: Number(minGl.toFixed(2)), maxGl: Number(maxGl.toFixed(2)), glSpread: zSpread,
         siteGl, cmdLsl, stagingM: finalStagingM, requiredStagingM: stagingM,
         ohtKl: finalOhtKl, requiredOhtKl, isExistingEsr, existingOhtKl, extraOhtKl, existingStagingM,
-        cwrKl, fireKld: Number(fireKld.toFixed(1)),
-        existingTw, newWorkingTw, workingTw, standbyTw, totalTw: newWorkingTw + standbyTw,
+        fireKld: Number(fireKld.toFixed(1)),
+        existingTw, newWorkingTw, ...machinery, workingTw, standbyTw, totalTw: newWorkingTw + standbyTw,
         dmas, hasExistingSrc, warnings,
         rings: [], hull: [], labelPt: { x: cx, y: cy },
         why: {
@@ -2789,7 +2850,7 @@
       totalPop,
       cityPop,
       loads,
-      basis: o.basis || null, // { lpcd, floatingPct, lossPct, year }: what the demand was made from, for the capacity statement
+      basis: o.basis || null, // { lpcd, floatingPct, lossPct, mld, midPop (people of the town in 15 years), year }: what the demand was made from, for the capacity statement
       balanceShare: massBalanceShare(fillHours, o.pattern24),
       storageShare,
       ohtRoundKl: Math.max(25, num(o.ohtCapacityRoundKl, 50)),
@@ -2962,7 +3023,7 @@
 
   function applyZoningToNetwork(network, plan, placeSuggestedOhts = false) {
     if (!network || !plan || !plan.ok) return;
-    const zColor = new Map(plan.zones.map((z) => [z.zoneId, z.color]));
+    const zColor = new Map(plan.zones.map((z) => [z.zoneId, z.color])), zCwr = new Map(plan.zones.map((z) => [z.zoneId, num(z.cwrKl)]));
 
     // 1. Always remove any stale Proposed (isSuggested) OHTs & their feeder links from previous zoning runs,
     //    and reopen any previously auto-closed OZ boundary isolation valves before applying fresh zoning!
@@ -2982,6 +3043,7 @@
       if (plan.nodeZone[n.id]) {
         n.zone = plan.nodeZone[n.id];
         n.zoneColor = zColor.get(n.zone);
+        if (n.type !== 'junction') n.cwrKl = zCwr.get(n.zone) || 0;
       }
       if (plan.nodeDma[n.id]) n.dma = plan.nodeDma[n.id];
     });
@@ -3020,7 +3082,7 @@
           elevation: Number((so.elevation + so.stagingM).toFixed(1)),
           groundGl: Number(so.elevation.toFixed(1)),
           demand: 0, zone: so.zoneId, zoneColor: zColor.get(so.zoneId),
-          ohtCapKl: so.ohtCapKl, stagingM: so.stagingM, isSuggested: true
+          ohtCapKl: so.ohtCapKl, stagingM: so.stagingM, cwrKl: zCwr.get(so.zoneId) || 0, isSuggested: true
         };
         setTankLevels(tankNode, tankLevels(so.levelsOfKl || so.ohtCapKl)); // a second tank beside a built one stands at its water level
         network.nodes.push(tankNode);
@@ -3367,18 +3429,7 @@
       }
     }
 
-    const qLps = Math.max(5, num(tw.dischargeLpm, 1500) / 60); // 1500 LPM = 25 L/s
-    const esrGroundGl = num(esrNode.groundGl, esrNode.type === 'tank' ? (num(esrNode.elevation, 118) - num(esrNode.stagingM, 18)) : num(esrNode.elevation, 100));
-    const esrStaging = num(esrNode.stagingM, 18);
-    const twGl = num(tw.gl, esrGroundGl);
-    // Static lift = (ESR FTL - TW GL) + 12m pumping water level below GL
-    const staticHeadM = Math.max(15, Number(((esrGroundGl + esrStaging + 4.5 - twGl) + 12).toFixed(1)));
-    const WD = (typeof self !== 'undefined' && self.WL && self.WL.WaterDesign) || (typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.WaterDesign) || (typeof require === 'function' ? require('./design.js') : null);
-    const rmDesign = (WD && WD.designRisingMainAndSurge)
-      ? WD.designRisingMainAndSurge(qLps, lengthM, staticHeadM)
-      : { diameterMm: 200, velocityMs: 0.8, tdhM: staticHeadM + 4, pumpKw: 15, surgeHeadM: 95, maxPressureHeadM: staticHeadM + 99, recommendedClass: 'DI K-7', protectionDevice: 'Zero-Velocity NRV + Air Valve' };
-
-    return {
+    return Object.assign({
       id: `RM_${tw.id}`,
       twId: tw.id,
       esrId: esrNode.id,
@@ -3386,16 +3437,8 @@
       label: `RM-${tw.label}`,
       isCampus: Boolean(tw.isCampusTw),
       lengthM,
-      diameterMm: rmDesign.diameterMm,
-      material: rmDesign.recommendedClass || 'DI K-7',
-      velocityMs: rmDesign.velocityMs,
-      tdhM: rmDesign.tdhM,
-      pumpKw: rmDesign.pumpKw,
-      surgeHeadM: rmDesign.surgeHeadM,
-      maxPressureHeadM: rmDesign.maxPressureHeadM,
-      protectionDevice: rmDesign.protectionDevice || '',
       points
-    };
+    }, mainFigures(tw, esrNode, lengthM));
   }
 
   /**
@@ -3467,17 +3510,19 @@
           x: z.labelPt.x, y: z.labelPt.y,
           groundGl: z.siteGl || 100,
           stagingM: z.stagingM || 18,
-          elevation: (z.siteGl || 100) + (z.stagingM || 18)
+          elevation: (z.siteGl || 100) + (z.stagingM || 18),
+          ohtCapKl: z.ohtKl
         };
       }
       if (!esrNode) return;
+      esrNode.cwrKl = num(z.cwrKl);
 
       const nWork = Math.max(0, Math.round(num(z.newWorkingTw, 1)));
       const nSb = Math.max(0, Math.round(num(z.standbyTw, 0)));
       const totalNew = nWork + nSb;
       if (totalNew <= 0) return;
 
-      const esrGl = num(esrNode.groundGl, esrNode.type === 'tank' ? (num(esrNode.elevation, 118) - num(esrNode.stagingM, 18)) : num(esrNode.elevation, 100));
+      const esrGl = groundOfTank(esrNode);
 
       // 1) TW #1 (Working #1): ALWAYS inside the ESR Campus (~10m offset from ESR center!)
       const tw1 = {
@@ -3583,9 +3628,7 @@
   function updateTubewellRisingMain(network, tw) {
     if (!network || !tw) return null;
     const nodes = network.nodes || [];
-    let esrNode = nodes.find((n) => n.id === tw.esrId);
-    if (!esrNode) esrNode = nodes.find((n) => (n.type === 'tank' || n.type === 'reservoir') && (n.zone || n.zoneId) === tw.zoneId);
-    if (!esrNode) esrNode = nodes.find((n) => n.type === 'tank' || n.type === 'reservoir');
+    const esrNode = tankOfWell(nodes, tw) || nodes.find((n) => n.type === 'tank' || n.type === 'reservoir');
     if (!esrNode) return null;
     tw.distFromEsrM = Math.round(Spatial.dist2D(esrNode.x, esrNode.y, tw.x, tw.y));
     tw.isCampusTw = tw.distFromEsrM <= 25;
@@ -3610,6 +3653,10 @@
     tankDiameter,
     tankLevels,
     refreshTankLevels,
+    WELL,
+    wellStaticHead,
+    currentRisingMains,
+    renewMachinery,
     setTankCapacity,
     sizeAutoTanks,
     capacityStatement,

@@ -1058,7 +1058,8 @@
       [tr('भूमिगत जलाशय (CWR)', 'Ground reservoirs (CWR)'), c.cwrCost], [tr('ट्यूबवेल', 'Tube wells'), c.twCost], [tr('परिसर विकास', 'Site development'), c.siteDevCost],
       [tr('पंप, बिजली और SCADA', 'Pumps, power and SCADA'), c.emCost + c.powerLineCost],
       [tr('GST, आकस्मिकता, सेंटेज आदि', 'GST, contingency, centage etc.'), c.capitalCrores * 1e7 - c.subTotal - c.powerLineCost],
-      [tr('5 साल का रखरखाव', '5 years of upkeep (O&M)'), c.om5YrCrores * 1e7]
+      [tr('5 साल का रखरखाव', '5 years of upkeep (O&M)'), c.om5YrCrores * 1e7 - previewDpr.om.om5YrPowerLakhs * 1e5],
+      [tr('5 साल की पंपों की बिजली', '5 years of electricity for the pumps'), previewDpr.om.om5YrPowerLakhs * 1e5]
     ];
     // A tank that is no longer designed has no drawing to list
     const tanks = new Set(Object.keys((st.intze && st.intze.designedTanks) || {}).map((id) => `intze_${id}`));

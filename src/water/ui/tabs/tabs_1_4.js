@@ -1267,6 +1267,7 @@
           <div class="kpi ${plan.barrierBlocked && plan.barrierBlocked.length ? 'warn' : 'ok'}"><div class="kpi-l">${isHi ? 'बैरियर / गैप' : 'Barrier / Gaps'}</div><div class="kpi-v">${(plan.barrierBlocked || []).length} / ${plan.nearGaps.length}</div></div>
         </div>
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'ज़ोन' : 'OZ'}</th><th>${isHi ? 'आबादी' : 'Pop'}</th><th>MLD</th><th>${isHi ? 'टंकी' : 'OHT'}</th><th>CWR</th><th>${isHi ? 'ट्यूबवेल' : 'TW'}</th><th>DMA</th></tr></thead><tbody>${zRows}</tbody></table></div>
+        ${plan.zones.some((z) => !z.cwrKl && z.newWorkingTw > 3) ? `<div style="font-size:10.5px;color:var(--text-dim);margin-top:4px">${isHi ? 'CWR तभी लगता है जब 15 साल की मांग पर किसी टंकी को 3 से ज़्यादा नए ट्यूबवेल भरें। ऊपर के ट्यूबवेल अंतिम वर्ष की मांग के हैं।' : 'A CWR is needed only where more than 3 new tube wells fill a tank for the demand of 15 years. The tube wells above are those for the last year.'}</div>` : ''}
         ${plan.zones.length >= 2 ? `<div class="field-row" style="margin-top:6px;flex-wrap:wrap;gap:5px;align-items:center">
           <button id="t4MergeClickMode" class="${mergeModeOn ? 'btn-primary active' : 'btn-sm'}" style="width:100%" title="${isHi ? 'नक्शे पर किसी ज़ोन पर क्लिक करें (एनिमेटेड लाइन दिखेगी), फिर दूसरे ज़ोन पर क्लिक कर दोनों को मर्ज करें' : 'Click any zone on map to show an animated thread, then click a second zone to merge them'}">🔗 ${st.zoneMergeFrom
             ? (isHi ? `${esc(st.zoneMergeFrom)} चुना — दूसरे ज़ोन पर क्लिक करें (रद्द ✕)` : `${esc(st.zoneMergeFrom)} picked — click target zone (Cancel ✕)`)
@@ -1437,7 +1438,7 @@
           cityPop: pf ? pf.cityPop[pop.stageUse === 'base' || pop.stageUse === 'inter' ? pop.stageUse : 'ult'] : undefined,
           totalDemandMld,
           loads: given ? given.demands : undefined,
-          basis: pf ? { lpcd: pf.lpcd, floatingPct: pf.floatingPct, floatingIn: pf.floatingIn, lossPct: pf.lossPct, mld: pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld, year: pop.stageUse === 'base' ? pf.baseYear : pop.stageUse === 'inter' ? pf.interYear : pf.ultYear } : null,
+          basis: pf ? { lpcd: pf.lpcd, floatingPct: pf.floatingPct, floatingIn: pf.floatingIn, lossPct: pf.lossPct, mld: pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld, midPop: pf.designPopInter, year: pop.stageUse === 'base' ? pf.baseYear : pop.stageUse === 'inter' ? pf.interYear : pf.ultYear } : null,
           lpcd: pop.lpcd || cr.lpcd,
           pattern24: st.sim.pattern,
           sor: st.sor

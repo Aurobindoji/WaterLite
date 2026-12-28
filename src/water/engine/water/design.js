@@ -314,7 +314,7 @@
       const opHeadM = num(rm.tdhM, 34);
       const surgeHeadM = num(rm.surgeHeadM, Number(((spec.waveSpeedMs * vel) / 9.81).toFixed(1)));
       const maxTotalHeadM = num(rm.maxPressureHeadM, Number((opHeadM + surgeHeadM).toFixed(1)));
-      const minTransientHeadM = Number((Math.max(10, opHeadM - 4) - 0.65 * surgeHeadM).toFixed(1));
+      const minTransientHeadM = Number((num(rm.staticM, Math.max(10, opHeadM - 4)) - 0.65 * surgeHeadM).toFixed(1));
       const isK9 = opHeadM > DI_K7_AOP_M || maxTotalHeadM > DI_K7_MOP_M;
       const pipeClass = isK9 ? 'DI K-9' : 'DI K-7';
       const mopM = isK9 ? DI_K9_MOP_M : DI_K7_MOP_M;
@@ -434,7 +434,7 @@
    */
   function designRisingMainAndSurge(qLps, lengthM, staticHeadM) {
     const qM3s = Math.max(0.002, qLps / 1000);
-    const L = Math.max(50, num(lengthM, 600));
+    const L = Math.max(10, num(lengthM, 600));
     const hs = Math.max(5, num(staticHeadM, 25));
     const dias = [100, 150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800, 900, 1000];
     const maar = 0.065;
@@ -1157,21 +1157,20 @@
     const prvSuggestions = cr.enablePrvSuggest !== false ? suggestBridgePRVs(network, atNight, { maxPressureM: maxP, minPressureM: minP, peakRes: res }) : [];
 
     // Rising Main + Surge calculation: use actual placed Rising Mains if present, else daily avg pumping (16 hr)
+    if (Zoning) Zoning.currentRisingMains(network, true); // the tanks have their final height and depth only now
     const srcCnt = Math.max(1, (network.nodes || []).filter((n) => n.type !== 'junction').length);
     const pumpLpsPerOht = Math.max(10, (avgBaseLps * (24 / 16)) / srcCnt);
     const placedRms = Array.isArray(network.risingMains) ? network.risingMains : [];
     let risingMain;
     if (placedRms.length > 0) {
       const govRm = placedRms.slice().sort((a, b) => num(b.lengthM, 0) - num(a.lengthM, 0))[0];
-      const rmQ = Math.max(15, num(govRm.qLps, 25));
-      const rmLen = Math.max(50, num(govRm.lengthM, 200));
-      const rmHead = Math.max(18, num(govRm.tdhM, 34) - 4);
-      risingMain = designRisingMainAndSurge(rmQ, rmLen, rmHead);
+      risingMain = designRisingMainAndSurge(num(govRm.qLps, 25), num(govRm.lengthM, 200), num(govRm.staticM, num(govRm.tdhM, 50)));
       risingMain.placedCount = placedRms.length;
       risingMain.totalPlacedLengthM = Math.round(placedRms.reduce((s, r) => s + num(r.lengthM, 0), 0));
       risingMain.governingLabel = govRm.label || govRm.id;
     } else {
-      risingMain = Object.assign(designRisingMainAndSurge(pumpLpsPerOht, 650, 28), { assumed: true, lengthM: 650 });
+      const lifts = Zoning ? allTanks.map((t) => Zoning.wellStaticHead({}, t)) : [];
+      risingMain = Object.assign(designRisingMainAndSurge(pumpLpsPerOht, 650, lifts.length ? Math.max(...lifts) : 50), { assumed: true, lengthM: 650 });
     }
 
     // Mains-Only Surge & Water Hammer Report (Placed Rising Mains + Pump-Connected Transmission Mains ONLY!)

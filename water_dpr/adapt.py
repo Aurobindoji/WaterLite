@@ -68,11 +68,12 @@ def _mains(project, crit, S):
     by = {s["name"]: s for s in di}
     loss = 1 + crit["rising_main_economics"]["value"]["minor"]
     tws, oz = [], {}
+    ground = {z["name"]: z["ground"] for z in project["zones"]}
     for m in ms:
         s = by[m["size"]]
         q = m["lps"] / 1000.0
         hf = rising.hf(m["length"], q, s["id_mm"] / 1000.0, s["C"]) * loss
-        static = max(1.0, m["head"] - hf)
+        static = m.get("static") or max(1.0, m["head"] - hf)
         cls = "K9" if m["k9"] else "K7"
         alts = [dict(a, best=False) for a in rising.economic(m["length"], q, static, di, rate, crit) if a["size"] != m["size"]]
         alts.append(dict(rising.economic(m["length"], q, static, [s], rate, crit)[0], best=True, cls=cls))
@@ -90,11 +91,13 @@ def _mains(project, crit, S):
                     "celerity": round(rising.celerity(s, crit, wall), 1), "surge_m": m["surge"], "max_m": m["max"],
                     "rating_m": round(mop, 1), "surge_ok": m["max"] <= mop, "alts": alts})
         g = oz.setdefault(m["oz"], {"friction_m": 0.0, "length_m": 0.0, "n": 0, "by_size": {}})
-        g["friction_m"] = max(g["friction_m"], round(hf, 2))
+        # The zone's pump suits every one of its wells, also the one lowest under the tank
+        rise = ground[m["oz"]] - m["ground"] if m["ground"] is not None and ground.get(m["oz"]) is not None else 0.0
+        g["friction_m"] = max(g["friction_m"], round(hf + rise, 2))
         g["length_m"] += m["length"]
         g["n"] += 1
         g["by_size"][m["size"]] = g["by_size"].get(m["size"], 0.0) + m["length"]
-    return {"tws": tws, "oz": oz, "gl": {z["name"]: z["ground"] for z in project["zones"]}}
+    return {"tws": tws, "oz": oz, "gl": ground}
 
 
 def _plain(x):
@@ -121,12 +124,22 @@ def info(project):
     share = {"init": base / ult if ult else 1.0, "mid": mid / ult if ult else 1.0, "ult": 1.0}
     stage = lambda n: {t: round(n * share[t]) for t in STAGES}                          # noqa: E731
 
+    # New working tube wells of a zone for 15 years on, as sheet T12 counts them
+    c, K = project["criteria"], crit["tubewell_pumping_hours"]["value"] * 60 / 1000.0
+    pump = crit["pumping_main_factor"]["value"] if "pumping_main_factor" in crit else 1.11
+
+    def new_wells(z):
+        dry = z["people"] * share["mid"] * (c["lpcd"] + c["floatingPct"] / 100.0 * crit["floating_lpcd"]["value"]) / 1000.0
+        left = dry * pump - z["oldWells"] * crit["existing_tubewell_lpm"]["value"] * K
+        return max(0, math.ceil(left / (crit["tubewell_discharge_lpm"]["value"] * K) - 1e-9))
+
     zones, length, valves = [], {}, {}
     for z in project["zones"]:
         have, needed = z["existingKl"], z["neededKl"]
+        cwr = new_wells(z) > crit["cwr_when_tubewells_over"]["value"]
         zones.append({"name": z["name"], "population": z["people"], "connections": z["connections"],
                       "demand_kld": z["demandKld"], "bulk_kld": 0.0, "capacity_kl": have or None, "required_kl": needed,
-                      "cwr_kl": z["cwrKl"] or None, "tubewells": z["oldWells"], "rebore": 0, "dmas": len(z["dmas"]) or 1,
+                      "cwr_kl": math.ceil(needed * crit["cwr_capacity_share"]["value"] / 25) * 25 if cwr else None, "water_depth_m": z.get("depth"), "tubewells": z["oldWells"], "rebore": 0, "dmas": len(z["dmas"]) or 1,
                       "existing": bool(have), "new_oht": have < needed - 1e-6, "proposed": not have, "staging_m": z["staging"],
                       "vfd_head_m": None, "vfd_kw": None, "flow_lps": round(z["outflow"], 2), "outlet": z["outlet"],
                       "elev_min": z["minGl"], "elev_max": z["maxGl"]})
@@ -212,13 +225,9 @@ def info(project):
         note(f"इन ज़ोन के सारे ट्यूबवेल नक्शे पर नहीं लगे, इसलिए उनकी राइज़िंग मेन लागत में नहीं है: {', '.join(bare)}",
              f"Not all tube wells of these zones are on the map, so their rising mains are not in the cost: {', '.join(bare)}")
     # The schedule of works counts the tube wells for 15 years on, the map those of the design year
-    c, K = project["criteria"], crit["tubewell_pumping_hours"]["value"] * 60 / 1000.0
-    pump = crit["pumping_main_factor"]["value"] if "pumping_main_factor" in crit else 1.11
     count = 0
     for z in project["zones"]:
-        dry = z["people"] * share["mid"] * (c["lpcd"] + c["floatingPct"] / 100.0 * crit["floating_lpcd"]["value"]) / 1000.0
-        left = dry * pump - z["oldWells"] * crit["existing_tubewell_lpm"]["value"] * K
-        n = max(0, math.ceil(left / (crit["tubewell_discharge_lpm"]["value"] * K) - 1e-9))
+        n = new_wells(z)
         table = crit["standby_tubewells"]["value"]
         count += n + z["oldWells"] + (next((sb for up, sb in table if n <= up), table[-1][1]) if n else 0)
     if len(project["mains"]) > count:

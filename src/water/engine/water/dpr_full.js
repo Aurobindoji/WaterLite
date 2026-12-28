@@ -128,19 +128,19 @@
         name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandKld, num(z.demandMld) * 1000), neededKl: Math.max(need, placedKl ? built + placedKl : 0),
         requiredKl: num(z.requiredOhtKl), placedKl,
         existingKl: z.isExistingEsr ? num(z.existingOhtKl, num(z.ohtKl)) : 0, cwrKl: num(z.cwrKl), wells: num(z.totalTw), oldWells: num(z.existingTw),
-        staging: num(tank && tank.stagingM, num(z.stagingM)), ground: tank ? groundOf(tank) : num(z.siteGl), minGl: num(z.minGl), maxGl: num(z.maxGl),
+        staging: num(tank && tank.stagingM, num(z.stagingM)), depth: num(tank && tank.maxLevel, 0) || Z.tankLevels(num(z.ohtKl)).full, ground: tank ? groundOf(tank) : num(z.siteGl), minGl: num(z.minGl), maxGl: num(z.maxGl),
         outlet: out.length ? out.reduce((a, p) => (mm(p) > mm(a) ? p : a)).size : null, outflow: out.reduce((s, p) => s + Math.abs(p.flow), 0),
         press: press[z.zoneId] || null,
         dmas: (z.dmas || []).map((d) => ({ name: d.dmaId, people: num(d.pop), connections: num(d.hsc), inlet: byId.has(d.inletPipeId) ? byId.get(d.inletPipeId).size : null }))
       };
     });
     const wells = new Map((net.tubewells || []).map((t) => [t.id, t]));
-    const mains = (net.risingMains || []).filter((m) => num(m.lengthM) > 0).map((m) => {
+    const mains = Z.currentRisingMains(net).filter((m) => num(m.lengthM) > 0).map((m) => {
       const w = wells.get(m.twId) || {};
       return {
         name: w.label || m.label || m.id, oz: names.has(m.zoneId) ? m.zoneId : largest, length: num(m.lengthM), lps: Math.max(5, num(w.dischargeLpm, 1500) / 60),
         ground: num(w.gl, null), size: sizeOf(Math.max(161, num(m.diameterMm, 200)), 'DI K-7').replace(' K9', ''), k9: /K-?\s*9/i.test(String(m.material || '')),
-        v: num(m.velocityMs), head: num(m.tdhM), kw: num(m.pumpKw), surge: num(m.surgeHeadM), max: num(m.maxPressureHeadM), standby: w.role === 'standby', own: w.isAuto !== true
+        v: num(m.velocityMs), head: num(m.tdhM), static: num(m.staticM), kw: num(m.pumpKw), surge: num(m.surgeHeadM), max: num(m.maxPressureHeadM), standby: w.role === 'standby', own: w.isAuto !== true
       };
     });
     // Rates of the project's own; those of the schedule are the workbook's
