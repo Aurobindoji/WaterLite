@@ -26,6 +26,7 @@
   root.WL.Intze = api;
 })(typeof self !== 'undefined' ? self : this, function (Xlsx, DrawingsInit, Bars, root) {
   'use strict';
+  const { checkText, checkSummary } = Bars;
 
   const getDrawings = () => (root && root.WL && root.WL.IntzeDrawings) || DrawingsInit;
 
@@ -215,42 +216,95 @@
     return r3(clamp(tc, 0.28, 0.95));
   }
 
-  // Transparent 3D Circular Staging Lateral Stiffness K (kN/m) — Sameer & Jain / IS 1893:2016
-  // Uses IS 1893:2016 Cl. 6.4.3.1 cracked section modifiers (0.7*Ic columns, 0.35*Ib braces)
-  // + exact circular-ring brace projection (0.5*cos^2) + cantilever axial deformation to tank CG!
-  function calcStagingStiffnessKnM(nCols, colDiaM, braceWm, braceDm, R0, panelHeightsM, fck, cgAboveRingM) {
-    const Ec = 5000 * Math.sqrt(fck) * 1000; // kN/m2
-    const IcGross = (Math.PI * Math.pow(colDiaM, 4)) / 64;
-    const IbGross = (braceWm * Math.pow(braceDm, 3)) / 12;
-    const Ic = 0.70 * IcGross; // IS 1893:2016 Cl. 6.4.3.1 cracked column stiffness
-    const Ib = 0.35 * IbGross; // IS 1893:2016 Cl. 6.4.3.1 cracked brace beam stiffness
-    const Lb = 2 * R0 * Math.sin(Math.PI / nCols); // chord c/c between adjacent columns
-    const alpha = Math.PI / nCols;
-    const cos2 = Math.cos(alpha) * Math.cos(alpha);
-    const kColBase = 12 * Ec * Ic;
-    let totalInvK = 0;
-
-    let cumH = 0;
-    const Ac = (Math.PI * colDiaM * colDiaM) / 4;
-    const Iring = 0.5 * nCols * Ac * R0 * R0;
-
-    for (let i = 0; i < panelHeightsM.length; i++) {
-      const hi = panelHeightsM[i];
-      cumH += hi;
-      const isBottom = i === 0;
-      const isTop = i === panelHeightsM.length - 1;
-      // Sameer & Jain circular staging: average tangential brace stiffness per column = (6*Ec*Ib/Lb)*cos^2(alpha)
-      const kJointBrace = (6 * Ec * Ib / Lb) * cos2;
-      const kColSeg = (Ec * Ic) / hi;
-      const ratio = kColSeg / Math.max(1e-6, kJointBrace);
-      const jointFlexFactor = (isBottom || isTop) ? (1 + 2.2 * ratio) : (1 + 4.4 * ratio);
-      const kPanel = (nCols * kColBase / Math.pow(hi, 3)) / jointFlexFactor;
-      totalInvK += 1 / kPanel;
+  /**
+   * The staging as a real 3-D frame: a ring of columns fixed at the foundation, a brace ring at every level, a rigid
+   * container on top. Pushed sideways, every level of such a ring moves by cos / sin of the angle, so six numbers a level
+   * describe it exactly and the whole frame is a small set of equations. Cracked sections: 0.7 I of columns, 0.35 I of
+   * braces (IS 1893-1:2016 Cl. 6.4.3.1). Gives the stiffness at the tank's centre of gravity, and for a push of 1 kN there
+   * the greatest moments at the faces of columns and braces.
+   */
+  function stagingFrame(nCols, colDiaM, braceWm, braceDm, R0, panelHeightsM, fck, cgAboveRingM) {
+    const Ec = 5000 * Math.sqrt(fck) * 1000, G = Ec / 2.4; // kN/m2
+    const IcGross = (Math.PI * Math.pow(colDiaM, 4)) / 64, IbGross = (braceWm * Math.pow(braceDm, 3)) / 12;
+    const col = { A: (Math.PI * colDiaM * colDiaM) / 4, Iy: 0.7 * IcGross, Iz: 0.7 * IcGross, J: 1.4 * IcGross };
+    const short = Math.min(braceWm, braceDm), long = Math.max(braceWm, braceDm);
+    const brace = { A: braceWm * braceDm, Iy: 0.35 * IbGross, Iz: (0.35 * braceDm * Math.pow(braceWm, 3)) / 12, J: 0.1 * Math.pow(short, 3) * long * (1 / 3 - (0.21 * short) / long) };
+    const nLev = panelHeightsM.length, z = [0];
+    panelHeightsM.forEach((h) => z.push(z[z.length - 1] + h));
+    const c = Math.max(1.5, cgAboveRingM || 3), nq = 6 * (nLev - 1) + 2; // unknowns: 6 a level, then push X and tilt of the container
+    const at = (th, lev) => [R0 * Math.cos(th), R0 * Math.sin(th), z[lev]];
+    // The six movements of the joint at angle th on a level, from the unknowns: rows [column of the unknown, factor]
+    const joint = (th, lev) => {
+      const C = Math.cos(th), S = Math.sin(th), rows = [[], [], [], [], [], []];
+      if (lev === 0) return rows;
+      const top = lev === nLev, o = 6 * (lev - 1);
+      const put = (r, k, f) => {
+        if (!top) { rows[r].push([o + k, f]); return; }
+        const m = [[o, 1], [o, -1], [o + 1, -R0], [o + 1, 1], [o + 1, 1], null][k]; // rigid container
+        if (m) rows[r].push([m[0], f * m[1]]);
+      };
+      put(0, 0, C * C); put(0, 1, -S * S); put(1, 0, C * S); put(1, 1, S * C); put(2, 2, C);
+      put(3, 3, S * C); put(3, 4, -C * S); put(4, 3, S * S); put(4, 4, C * C); put(5, 5, S);
+      return rows;
+    };
+    const member = (P, Q, sec) => {
+      const d = P.map((v, i) => Q[i] - v), L = Math.hypot(...d), x = d.map((v) => v / L);
+      const ref = Math.abs(x[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      const cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      let y = cross(ref, x); const ly = Math.hypot(...y); y = y.map((v) => v / ly);
+      const R = [x, y, cross(x, y)], k = Array.from({ length: 12 }, () => new Array(12).fill(0));
+      [[0, 6, (Ec * sec.A) / L], [3, 9, (G * sec.J) / L]].forEach(([i, j, v]) => { k[i][i] += v; k[j][j] += v; k[i][j] -= v; k[j][i] -= v; });
+      [[[1, 5, 7, 11], sec.Iz, 1], [[2, 4, 8, 10], sec.Iy, -1]].forEach(([ix, I, sg]) => {
+        const e = (Ec * I) / (L * L * L), a = 6 * L * sg, M = [[12, a, -12, a], [a, 4 * L * L, -a, 2 * L * L], [-12, -a, 12, -a], [a, 2 * L * L, -a, 4 * L * L]];
+        ix.forEach((r, i) => ix.forEach((q, j) => { k[r][q] += e * M[i][j]; }));
+      });
+      // Forces at the ends in the member's own axes, from the movements in the axes of the ground
+      return k.map((row) => { const out = new Array(12).fill(0); for (let g = 0; g < 4; g++) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) out[3 * g + j] += row[3 * g + i] * R[i][j]; return Object.assign(out, { L, R }); });
+    };
+    const parts = (th) => {
+      const list = [], step = (2 * Math.PI) / nCols;
+      for (let l = 0; l < nLev; l++) list.push({ kind: 'col', lev: l, m: member(at(th, l), at(th, l + 1), col), ends: joint(th, l).concat(joint(th, l + 1)) });
+      for (let l = 1; l < nLev; l++) list.push({ kind: 'brace', lev: l, m: member(at(th, l), at(th + step, l), brace), ends: joint(th, l).concat(joint(th + step, l)) });
+      return list;
+    };
+    const K = Array.from({ length: nq }, () => new Array(nq + 1).fill(0));
+    for (let i = 0; i < nCols; i++) {
+      parts((2 * Math.PI * i) / nCols).forEach(({ m, ends }) => {
+        const R = m[0].R;
+        // forces back into the axes of the ground, then onto the unknowns
+        for (let g = 0; g < 4; g++) for (let a = 0; a < 3; a++) {
+          const to = ends[3 * g + a]; if (!to.length) continue;
+          for (let e = 0; e < 12; e++) {
+            const from = ends[e]; if (!from.length) continue;
+            const v = R[0][a] * m[3 * g][e] + R[1][a] * m[3 * g + 1][e] + R[2][a] * m[3 * g + 2][e];
+            to.forEach(([r, f]) => from.forEach(([q, h]) => { K[r][q] += f * v * h; }));
+          }
+        }
+      });
     }
-    // Cantilever axial deformation of circular column ring + rotation at tank CG
-    const Hcg = cumH + Math.max(1.5, cgAboveRingM || 3.0);
-    const invKAxial = (Math.pow(cumH, 3) / (3 * Ec * Iring)) + (cumH * Math.pow(cgAboveRingM || 3.0, 2) / (Ec * Iring));
-    const K_kN_m = 1 / (totalInvK + invKAxial);
+    K[nq - 2][nq] = 1; K[nq - 1][nq] = c;
+    for (let i = 0; i < nq; i++) {
+      let pv = i; for (let r = i + 1; r < nq; r++) if (Math.abs(K[r][i]) > Math.abs(K[pv][i])) pv = r;
+      [K[i], K[pv]] = [K[pv], K[i]];
+      for (let r = i + 1; r < nq; r++) { const f = K[r][i] / K[i][i]; if (f) for (let q = i; q <= nq; q++) K[r][q] -= f * K[i][q]; }
+    }
+    const u = new Array(nq).fill(0);
+    for (let i = nq - 1; i >= 0; i--) { let v = K[i][nq]; for (let q = i + 1; q < nq; q++) v -= K[i][q] * u[q]; u[i] = v / K[i][i]; }
+    const K_kN_m = 1 / (u[nq - 2] + c * u[nq - 1]);
+    // The push may come from any side: joints at every 3 degrees
+    let colSide = 0, colLee = 0, braceFace = 0;
+    for (let a = 0; a < 60; a++) {
+      const th = (a * Math.PI) / 60;
+      parts(th).forEach(({ kind, lev, m, ends }) => {
+        const v = ends.map((rows) => rows.reduce((sum, [q, f]) => sum + f * u[q], 0));
+        const F = m.map((row) => row.reduce((sum, k, i) => sum + k * v[i], 0)), L = m[0].L;
+        if (kind === 'brace') { const M = (x) => Math.abs(F[4] + F[2] * x); braceFace = Math.max(braceFace, M(colDiaM / 2), M(L - colDiaM / 2)); return; }
+        const M = (x) => Math.hypot(F[4] + F[2] * x, F[5] - F[1] * x), end = lev === nLev - 1 ? 0 : braceDm / 2;
+        const best = Math.max(M(lev === 0 ? 0 : braceDm / 2), M(L - end));
+        colSide = Math.max(colSide, best);
+        if (a === 0) colLee = Math.max(colLee, best); // straight in the line of the push: here the added thrust is greatest
+      });
+    }
     return {
       K_kN_m: r1(K_kN_m),
       K_kg_cm: r1(K_kN_m * 1.01972),
@@ -258,9 +312,17 @@
       Ec_MPa: Math.round(Ec / 1000),
       Ic_cm4: Math.round(IcGross * 1e8),
       Ib_cm4: Math.round(IbGross * 1e8),
-      Lb_m: r3(Lb),
-      Hcg_m: r2(Hcg)
+      Lb_m: r3(2 * R0 * Math.sin(Math.PI / nCols)),
+      Hcg_m: r2(z[nLev] + c),
+      colSide, colLee, braceFace // kNm for 1 kN of push
     };
+  }
+  // The same staging comes again and again while other parts are being sized
+  const frames = new Map();
+  function frameOnce(...args) {
+    const key = JSON.stringify(args);
+    if (!frames.has(key)) { if (frames.size > 300) frames.clear(); frames.set(key, stagingFrame(...args)); }
+    return frames.get(key);
   }
   const r5 = (v) => Number(Number(v).toFixed(5));
 
@@ -332,7 +394,7 @@
   /** Every code check of a design that is not met: [] = the tank can be used. */
   function failedChecks(des) {
     const c = (des && des.checks) || {};
-    return ['inputsAsAsked', 'wallCrackSafe', 'swdWithinCpheeo', 'hydroSafe', 'sloshingSafe', 'domeSafe', 'coneSafe', 'balconySafe', 'ringSafe', 'colSafe', 'colShearSafe', 'scwbSafe', 'jointSafe', 'braceSafe', 'bearingSafe', 'stabilitySafe', 'raftShearSafe', 'punchSafe', 'foundBeamSafe', 'stairSafe']
+    return ['inputsAsAsked', 'wallCrackSafe', 'swdWithinCpheeo', 'hydroSafe', 'sloshingSafe', 'domeSafe', 'coneSafe', 'balconySafe', 'ringSafe', 'colSafe', 'colShearSafe', 'scwbSafe', 'jointSafe', 'braceSafe', 'bearingSafe', 'stabilitySafe', 'raftShearSafe', 'raftBendSafe', 'punchSafe', 'foundBeamSafe', 'stairSafe']
       .filter((k) => c[k] === false);
   }
 
@@ -438,7 +500,7 @@
     const cpheeoMaxSwdM = capKl <= 100 ? 3.00 : capKl <= 1000 ? 4.00 : 5.00;
     const rawSwd = num(p.swdM, defaultSwd);
     const swd = p.enforceCpheeoSwd ? Math.min(rawSwd, cpheeoMaxSwdM) : rawSwd;
-    const swdWithinCpheeo = swd <= cpheeoMaxSwdM + 0.01;
+    const swdWithinCpheeo = swd <= cpheeoMaxSwdM;
     const Hcyl = r2(swd + freeboard);
 
     // Staging diameter ratio D0/D scales smoothly from 0.67 (small) to 0.80 (large 2500-2700 KL)
@@ -798,7 +860,7 @@
     const botDomeBars = pickBarsForLength(minFaceSteelCm2(tBotDome, D0), 1, 10, 12); // each face, both directions
     const astBDEdge = r2(Math.max(minFaceSteelCm2(tBotDomeEdge, D0),
       (T1BotDome_kNm * 10 * Math.max(2, eBD - 2 * kWsm * dBotDomeEff / 3)) / (sigmaSt * jWsm * dBotDomeEff)));
-    const botDomeEdgeRad = pickBarsForLength(astBDEdge, Math.PI * D0, 10, 12);
+    const botDomeEdgeRad = pickBarsForLength(astBDEdge, Math.PI * D0, 10, 20);
 
     // Domes: compression (IS 456 Table 21) and buckling. Classical load of a sphere, 1.15 E (t/R)^2, with a fifth of it for
     // the unevenness of a built shell and E halved for creep; 2.5 times the load has to be below it
@@ -872,9 +934,8 @@
     const ms_t = r2((wtEmptyCont_kN + wtStaging_kN / 3) / 10); // tonnes (10 kN = 1 t)
     const mWater_t = r1(actualCapKl);
 
-    // Transparent 3D Circular Staging Stiffness K (IS 1893:2016 cracked sections + Sameer & Jain)
     const cgContAboveRing_m = r2(Hcone * 0.55 + swd * 0.42);
-    const stiff = calcStagingStiffnessKnM(nCols, colDiaM, braceW / 1000, braceD / 1000, R0, panelHeightsM, fckTank, cgContAboveRing_m);
+    const stiff = frameOnce(nCols, colDiaM, braceW / 1000, braceD / 1000, R0, panelHeightsM, fckTank, cgContAboveRing_m);
 
     // IS 1893 (Part 2):2014 Two-Mass Model
     const hEq = r3(actualCapKl / (Math.PI * R_in_top * R_in_top));
@@ -897,7 +958,7 @@
     const AhMin = { II: 0.015, III: 0.020, IV: 0.030, V: 0.045 }[seismicZone]; // least impulsive coefficient, Cl. 4.6.4 (same amendment)
     const Av = r4((2 / 3) * (Z / 2) * (I_imp / R_resp) * 2.5); // vertical coefficient, Cl. 4.10.1
     // Vertical shaking counts in zones IV and V and on soft soil, 30 % of it with the horizontal (IS 1893-1 Cl. 6.3.3.1, 6.3.4.1)
-    // The balcony on its own: five times the vertical coefficient on its weight (Cl. 6.6.2, same amendment), top bars Ø12 @ 180
+    // The balcony on its own: five times the vertical coefficient on its weight (IS 1893-1 Cl. 7.12.2.2), top bars Ø12 @ 180
     const balcQuakeM_kNm = r2(balcCantM_kNm * (balcDL * (1 + 5 * Av) + balcLL) / (balcDL + balcLL));
     const balcCantSafe = balcQuakeM_kNm <= (barAreaCm2(12) * (1000 / 180) * 100 * sigmaSt * jWsm * (balcThickMm - 51)) / 1e6;
     const evShare = seismicZone === 'IV' || seismicZone === 'V' || soilType === 'III' ? r4(0.3 * Av) : 0;
@@ -974,7 +1035,9 @@
     const loadPerCol_kN = r1(totalColBase_kN / nCols);
     const addThrustLeeward_kN = r1((4 * governingOtmKnM) / (nCols * D0));
     const colDistFactor = 1.95; // Max share for column on neutral axis of circular staging (2*cos^2 + torsion)
-    const M_col_kNm = r2((governingShearKn * pdCol * (clearPanelH + 0.1) * colDistFactor) / (nCols * 2));
+    // From the 3-D frame, and never less than with the points of no moment taken at mid height
+    const M_col_kNm = r2(governingShearKn * pdCol * Math.max(((clearPanelH + 0.1) * colDistFactor) / (nCols * 2), stiff.colSide));
+    const M_colLee_kNm = r2(governingShearKn * pdCol * stiff.colLee);
     const Pu_col_kN = r1(1.5 * loadPerCol_kN);
     const Mu_col_kNm = r2(1.5 * M_col_kNm);
     const astColMin = r2(0.008 * (Math.PI * colDiaMm * colDiaMm) / 400); // 0.8% IS 456 Cl. 26.5.3.1
@@ -982,8 +1045,8 @@
 
     // 5.3 Braces: moment, steel (IS 13920 Cl. 6.2.1: at least 0.24 sqrt(fck) / fy on each face)
     const Lb_cc = r3(2 * R0 * Math.sin(Math.PI / nCols)), cosBr = Math.cos(Math.PI / nCols);
-    const M0_brace = r2(M_col_kNm * 1.95);
-    const M_brace_kNm = r2(0.5 * M0_brace * (braceClearSpanM / Lb_cc) / cosBr);
+    const M0_brace = r2((governingShearKn * pdCol * (clearPanelH + 0.1) * colDistFactor * 1.95) / (nCols * 2));
+    const M_brace_kNm = r2(Math.max(0.5 * M0_brace * (braceClearSpanM / Lb_cc) / cosBr, governingShearKn * pdCol * stiff.braceFace));
     const Mu_brace_kNm = r2(1.5 * M_brace_kNm);
     const dBraceEffMm = braceD - 55;
     const astBraceReq = r2(Math.max((Mu_brace_kNm * 1e6) / (0.87 * fy * 0.90 * dBraceEffMm) / 100, (0.24 * Math.sqrt(fckTank) / fy) * braceW * dBraceEffMm / 100)); // cm2 each face
@@ -1026,12 +1089,15 @@
     const Vempty_kN = Math.max(V_seis_empty_kN, V_wind_base_kN), Oempty_kNm = r1(Math.max(M_seis_empty_kNm, M_wind_kNm) * pdOtmEmpty);
     const Pu_leeward_kN = r1(1.5 * (loadPerCol_kN * (1 + evShare) + addThrustLeeward_kN));
     const Pu_windward_kN = r1((0.9 - 1.5 * evShare) * emptyPerCol_kN - (1.5 * 4 * Oempty_kNm) / (nCols * D0));
-    const MuEmpty = (1.5 * Vempty_kN * pdColEmpty * (clearPanelH + 0.1) * colDistFactor) / (nCols * 2);
+    const MuEmpty = 1.5 * Vempty_kN * pdColEmpty * Math.max(((clearPanelH + 0.1) * colDistFactor) / (nCols * 2), stiff.colSide);
+    const MuEmptyLee = 1.5 * Vempty_kN * pdColEmpty * stiff.colLee;
+    // A column may stand 20 mm out of plumb between two braces (IS 1893-2 Cl. 8.1.1 d): half of that at each end
+    const plumb = (P) => (Math.max(0, P) * 0.020) / 2;
     const colCases = [
-      { name: 'Full, side column', Pu: Pu_col_kN, Mu: Math.max(Mu_col_kNm, minMoment(Pu_col_kN)) + addMoment(Pu_col_kN) },
-      { name: 'Full, leeward column', Pu: Pu_leeward_kN, Mu: minMoment(Pu_leeward_kN) + addMoment(Pu_leeward_kN) },
-      { name: 'Empty, side column (0.9 DL)', Pu: r1(0.9 * emptyPerCol_kN), Mu: Math.max(MuEmpty, minMoment(0.9 * emptyPerCol_kN)) },
-      { name: 'Empty, windward column (0.9 DL)', Pu: Pu_windward_kN, Mu: minMoment(Pu_windward_kN) }
+      { name: 'Full, side column', Pu: Pu_col_kN, Mu: Math.max(Mu_col_kNm + plumb(Pu_col_kN), minMoment(Pu_col_kN)) + addMoment(Pu_col_kN) },
+      { name: 'Full, leeward column', Pu: Pu_leeward_kN, Mu: Math.max(1.5 * M_colLee_kNm + plumb(Pu_leeward_kN), minMoment(Pu_leeward_kN)) + addMoment(Pu_leeward_kN) },
+      { name: 'Empty, side column (0.9 DL)', Pu: r1(0.9 * emptyPerCol_kN), Mu: Math.max(MuEmpty + plumb(0.9 * emptyPerCol_kN), minMoment(0.9 * emptyPerCol_kN)) },
+      { name: 'Empty, windward column (0.9 DL)', Pu: Pu_windward_kN, Mu: Math.max(MuEmptyLee + plumb(Pu_windward_kN), minMoment(Pu_windward_kN)) }
     ].map((x) => ({ name: x.name, Pu_kN: x.Pu, Mu_kNm: r2(x.Mu) }));
     // Bars: enough for every case, and the columns 1.4 times as strong as the braces at each joint (IS 13920 Cl. 7.2.1), <= 4 %
     const colBarPick = pickBarCount(astColMin, 6, capKl >= 1000 ? 20 : 16, 25);
@@ -1051,7 +1117,9 @@
     const Pu_colCap_kN = r1((0.4 * fckTank * (AgColMm2 - AscColMm2) + 0.67 * fy * AscColMm2) / 1000);
     // With earthquake the axial stress stays within 0.40 fck (IS 13920 Cl. 7.1)
     const colAxialMpa = r2((Pu_leeward_kN * 1000) / AgColMm2), colAxialMax = r2(0.4 * fckTank);
-    const colSafe = Pu_colCap_kN >= Pu_leeward_kN && colUse <= 1 && colAxialMpa <= colAxialMax;
+    // Least size, and clear height not over ten times the size (IS 1893-2 Cl. 8.1.1 a, b)
+    const colMinMm = capKl > 200 ? 400 : 300, colSizeOk = colDiaMm >= colMinMm && clearPanelH * 1000 <= 10 * colDiaMm;
+    const colSafe = Pu_colCap_kN >= Pu_leeward_kN && colUse <= 1 && colAxialMpa <= colAxialMax && colSizeOk;
     const scwbSafe = scwbRatio >= SCWB_MIN;
 
     // Rings: confining the core near the joints (IS 13920 Cl. 7.6.1, which was 8.1 before Amendment 1), and for the shear when the braces yield (Cl. 7.5)
@@ -1116,36 +1184,73 @@
     const upliftSafe = qMinSeis_kPa >= 0 && qMinEmpty_kPa >= 0;
     const bearingSafe = bearingStaticSafe && bearingCombinedSafe && upliftSafe;
 
-    // Annular Cantilever Moments (Outer & Inner) + Auto-Sized Thickness for BOTH Flexure & One-Way Shear!
-    const M_raftOut_kNm = r2(((qStatic_kPa * outerProjM * outerProjM) / 6) * (1 + raftOuterD / (D0 + foundRingW / 1000)));
-    const M_raftIn_kNm = r2(((qStatic_kPa * innerProjM * innerProjM) / 6) * (1 + raftInnerD / Math.max(1, D0 - foundRingW / 1000)));
+    // The two parts of the raft as cantilevers of a ring, with the pressure of earthquake or wind on top of the static one
+    // (1.5 DL + 1.5 EL). A strip one metre wide at the beam gets wider outwards and narrower inwards, so moment and shear at
+    // radius r are the whole load beyond r, shared by the circle of radius r.
+    const faceOut = (D0 + foundRingW / 1000) / 2, faceIn = (D0 - foundRingW / 1000) / 2, Ro = raftOuterD / 2, Ri = raftInnerD / 2;
+    const pressAt = (r) => qStatic_kPa * (1 + evShare) + (qOtm_kPa * r) / Ro;
+    const qOut = pressAt(faceOut + 0.7 * (Ro - faceOut)), qIn = pressAt(faceIn);
+    const raftAt = (r, out) => { // kN and kNm on one metre, not factored
+      const area = Math.abs((out ? Ro * Ro : Ri * Ri) - r * r) / 2, cube = Math.abs((out ? Ro ** 3 : Ri ** 3) - r ** 3) / 3;
+      const q = out ? qOut : qIn;
+      return { V: (q * area) / r, M: (q * Math.abs(cube - r * area)) / r };
+    };
+    const M_raftOut_kNm = r2(raftAt(faceOut, true).M), M_raftIn_kNm = r2(raftAt(faceIn, false).M);
     const M_raftMax_kNm = Math.max(M_raftOut_kNm, M_raftIn_kNm);
     const Ru_lim_Found = 0.133 * fckFound; // Fe 500 LSM limiting Ru (3.325 MPa for M25)
     const dRaftReqMm = Math.sqrt((1.5 * M_raftMax_kNm * 1e6) / (Ru_lim_Found * 1000));
     const raftEdgeThickMm = 200; // Tapered to 200 mm at outer & inner edges
     let raftThickMm = Math.max(500, foundRingD, ceilTo(dRaftReqMm + 120, 50));
-    let dRaftEffMm = raftThickMm - 60;
+    let dRaftEffMm = raftThickMm - 65;
     let astRaftRad = 0, raftRadPick = null, VuRaft_kN_m = 0, tauV_raft = 0, tauC_raft = 0, tauPunch = 0;
-    for (let sIter = 0; sIter < 40; sIter++) {
-      dRaftEffMm = raftThickMm - 60;
-      astRaftRad = r2((1.5 * M_raftMax_kNm * 1e6) / (0.87 * fy * 0.90 * dRaftEffMm) / 100);
+    const raftThickAt = (x, proj) => raftThickMm - ((raftThickMm - raftEdgeThickMm) * Math.min(x, proj)) / proj; // x m from the beam
+    // Steel and strength of one metre at radius r with a share of the radial bars there
+    const raftSteel = (r, share = 1) => (raftRadPick.nos * share * barAreaCm2(raftRadPick.dia) * 100) / (2 * Math.PI * r); // mm2 per m
+    const raftCap = (ast, d) => (0.87 * fy * ast * (d - (0.42 * 0.87 * fy * ast) / (0.36 * fckFound * 1000))) / 1e6;
+    for (let sIter = 0; sIter < 60; sIter++) {
+      dRaftEffMm = raftThickMm - 65;
+      // Bars are counted round the column circle; at least 0.12 % of the slab (IS 456 Cl. 26.5.2.1)
+      const need = (M, r) => (Math.max((1.5 * M * 1e6) / (0.87 * fy * 0.90 * dRaftEffMm), 0.0012 * 1000 * raftThickMm) * r) / (D0 / 2) / 100;
+      astRaftRad = r2(Math.max(need(M_raftOut_kNm, faceOut), need(M_raftIn_kNm, faceIn)));
       raftRadPick = pickBarsForLength(astRaftRad, Math.PI * D0, capKl >= 1000 ? 16 : 12, 25);
-      // One-Way Shear at distance d from ring beam face (IS 456 Cl. 34.2.4.1, accounting for slab taper slope relief)
-      const critProjM = Math.max(0.25, Math.max(outerProjM, innerProjM) - dRaftEffMm / 1000);
-      const VuRaw = 1.5 * qStatic_kPa * critProjM;
-      const slopeRelief = (1.5 * M_raftMax_kNm / Math.max(0.4, dRaftEffMm / 1000)) * ((raftThickMm - raftEdgeThickMm) / (Math.max(outerProjM, innerProjM) * 1000)) * 0.35;
-      VuRaft_kN_m = r1(Math.max(VuRaw * 0.65, VuRaw - slopeRelief));
-      tauV_raft = r3((VuRaft_kN_m * 1000) / (1000 * dRaftEffMm));
-      const ptRaft = (raftRadPick.astProvCm2PerM * 100) / (100 * (dRaftEffMm / 10));
-      tauC_raft = tauC_IS456(ptRaft, fckFound);
+      // One-way shear at d from the beam, less the part the sloping top carries (IS 456 Cl. 34.2.4.1, 40.1.1)
+      let worst = null;
+      [[true, outerProjM, faceOut], [false, innerProjM, faceIn]].forEach(([out, proj, face]) => {
+        const x = Math.min(proj * 0.98, dRaftEffMm / 1000), r = out ? face + x : face - x, d = raftThickAt(x, proj) - 65;
+        const f = raftAt(r, out), Vu = Math.max(0, 1.5 * (f.V - (f.M / (d / 1000)) * ((raftThickMm - raftEdgeThickMm) / (proj * 1000))));
+        const tv = r3(Vu / d), tc = tauC_IS456(raftSteel(r) / (10 * d), fckFound);
+        if (!worst || tv / tc > worst.tv / worst.tc) worst = { Vu, tv, tc };
+      });
+      VuRaft_kN_m = r1(worst.Vu); tauV_raft = worst.tv; tauC_raft = worst.tc;
       // A column pushing through, at d/2 round it (IS 456 Cl. 31.6.1); the raft is already thinner there
       const rPunch = (colDiaMm + dRaftEffMm) / 2, dropMm = ((raftThickMm - raftEdgeThickMm) * Math.max(0, rPunch - foundRingW / 2)) / (Math.min(outerProjM, innerProjM) * 1000);
       const dPunch = Math.max(100, dRaftEffMm - dropMm / 2);
       tauPunch = r3(((Pu_leeward_kN - 1.5 * qStatic_kPa * Math.PI * (rPunch / 1000) ** 2) * 1000) / (2 * Math.PI * rPunch * dPunch));
-      if (tauV_raft <= tauC_raft && tauPunch <= 0.25 * Math.sqrt(fckFound)) break;
+      if (tauV_raft <= tauC_raft && tauPunch <= 0.25 * Math.sqrt(fckFound) && astRaftRad <= raftRadPick.astProvCm2PerM
+        && raftCap(raftSteel(faceOut), dRaftEffMm) >= 1.5 * M_raftOut_kNm && raftCap(raftSteel(faceIn), dRaftEffMm) >= 1.5 * M_raftIn_kNm) break;
       raftThickMm += 50;
     }
     const raftShearSafe = tauV_raft <= tauC_raft;
+    const raftCapOut = r1(raftCap(raftSteel(faceOut), dRaftEffMm)), raftCapIn = r1(raftCap(raftSteel(faceIn), dRaftEffMm));
+    const raftBendSafe = raftCapOut >= 1.5 * M_raftOut_kNm && raftCapIn >= 1.5 * M_raftIn_kNm;
+    // Inwards the bars come closer together, so half of them stop, and then half of the rest: each where the others are enough
+    // for the moment, the least steel and 300 mm between bars, and then the anchorage or the slab's depth further
+    const raftStop = (share) => {
+      for (let x = 0; x < innerProjM; x += 0.05) {
+        const enough = (() => {
+          for (let y = x; y < innerProjM - 0.05; y += 0.10) {
+            const r = faceIn - y, t = raftThickAt(y, innerProjM), ast = raftSteel(r, share);
+            if (raftCap(ast, t - 65) < 1.5 * raftAt(r, false).M || ast < 1.2 * t || (2 * Math.PI * r) / (raftRadPick.nos * share) > 0.30) return false;
+          }
+          return true;
+        })();
+        if (enough) return Math.max(x + (raftThickAt(x, innerProjM) - 65) / 1000, (50 * raftRadPick.dia) / 1000);
+      }
+      return innerProjM;
+    };
+    const stopAt = (x) => (x > innerProjM - 0.30 ? Ri : r2(faceIn - x)); // too near the edge to be worth stopping
+    const raftStops = { half: stopAt(raftStop(0.5)), quarter: 0 };
+    raftStops.quarter = Math.min(raftStops.half, stopAt(raftStop(0.25)));
     const tauPunchMax = r2(0.25 * Math.sqrt(fckFound)), punchSafe = tauPunch <= tauPunchMax;
     // The whole tower (IS 1904:2021 Cl. 17.1): overturning about the raft's edge, sliding (friction 0.35), floating with the ground water at ground level
     const fosOver = r2((1 - evShare) * Math.min((loadFound_kN * raftOuterD) / 2 / governingOtmKnM, (loadFoundEmpty_kN * raftOuterD) / 2 / Oempty_kNm));
@@ -1323,6 +1428,89 @@
     if (!upliftSafe) warnings.push(`राफ्ट न्यूनतम दाब ${Math.min(qMinSeis_kPa, qMinEmpty_kPa)} kPa < 0 (टैंक खाली/भूकंप में अपलिफ्ट) — राफ्ट व्यास बढ़ाएँ।`);
     if (!raftShearSafe) warnings.push(`राफ्ट वन-वे शीयर ${tauV_raft} MPa > τ_c ${tauC_raft} MPa — राफ्ट मोटाई बढ़ाएँ।`);
 
+    // =======================================================================
+    // EVERY CHECK, WITH ITS VALUE, ITS LIMIT AND ITS CLAUSE. The result comes from the two numbers here and from nowhere
+    // else; the report, the screen and the drawing all show this list
+    // =======================================================================
+    const checkRows = [];
+    const row = (key, hi, en, value, op, limit, unit, clause, digits = 2) => {
+      const pass = Number.isFinite(value) && Number.isFinite(limit) && (op === '<=' ? value <= limit : value >= limit);
+      // Shown so that a value just past its limit never looks equal to it
+      let d = digits; while (!pass && d < 5 && Number(value).toFixed(d) === Number(limit).toFixed(d)) d += 1;
+      checkRows.push({ key, hi, en, value: Number.isFinite(value) ? Number(value.toFixed(d)) : null, op, limit: Number.isFinite(limit) ? Number(limit.toFixed(d)) : null, unit, clause, pass });
+    };
+    const worstSigma = Math.max(...wallBands.map((b) => b.sigmaC_Mpa)), C456 = 'IS 456 Cl. ', C139 = 'IS 13920 Cl. ', C1893 = 'IS 1893-2 Cl. ';
+    const CT = 'IS 3370-2:2009 Table 1'; // the 2021 edition limits the crack only; the older limit on the concrete is kept as well
+    row('inputsAsAsked', 'माँग के जो मान बदलने पड़े', 'Values asked for that had to be changed', limited.length, '<=', 0, '', 'WaterLite', 0);
+    row('inputsAsAsked', 'क्षमता, माँग के मुकाबले', 'Capacity against the one asked for', (actualCapKl / capKl) * 100, '>=', 99, '%', 'WaterLite', 1);
+    row('wallCrackSafe', 'दीवार: कंक्रीट में तनाव', 'Wall: tension in the concrete', worstSigma, '<=', sigmaCt, 'MPa', CT);
+    row('wallCrackSafe', 'दीवार: दरार की चौड़ाई', 'Wall: crack width', maxWallCrackMm, '<=', 0.20, 'mm', 'IS 3370-2:2021 Cl. 4.4.3, Annex B', 3);
+    row('swdWithinCpheeo', 'पानी की गहराई', 'Depth of water', swd, '<=', cpheeoMaxSwdM, 'm', 'CPHEEO 2024 Table 2.7 (12)');
+    row('hydroSafe', 'भूकंप में पानी का दाब, स्थिर दाब के मुकाबले', 'Hydrodynamic pressure against the static one', hydroPct, '<=', 33.3, '%', 'IS 1893-2 Cl. 4.10.2; 33 %: IITK-GSDMA', 1);
+    row('sloshingSafe', 'पानी की लहर, freeboard के मुकाबले', 'Sloshing wave against the freeboard', sloshingWaveM, '<=', freeboard, 'm', C1893 + '4.11');
+    row('domeSafe', 'ऊपर का गुंबद: दबाव', 'Top dome: compression', Math.max(topDomeStressMpa, T1TopDome_kNm / tTopDome), '<=', sigmaCc, 'MPa', 'IS 456 Annex B, Table 21');
+    row('domeSafe', 'नीचे का गुंबद: दबाव', 'Bottom dome: compression', botDomeStressMpa, '<=', sigmaCc, 'MPa', 'IS 456 Annex B, Table 21');
+    row('domeSafe', 'ऊपर का गुंबद: बकलिंग FOS', 'Top dome: buckling, factor of safety', fosBuckleTop, '>=', 2.5, '', 'IS 2210 Cl. 9.4', 1);
+    row('domeSafe', 'नीचे का गुंबद: बकलिंग FOS', 'Bottom dome: buckling, factor of safety', fosBuckleBot, '>=', 2.5, '', 'IS 2210 Cl. 9.4', 1);
+    row('coneSafe', 'शंकु, ऊपर: कंक्रीट में तनाव', 'Cone, top: tension in the concrete', coneStressMpa, '<=', sigmaCt, 'MPa', CT);
+    row('coneSafe', 'शंकु, नीचे: कंक्रीट में तनाव', 'Cone, bottom: tension in the concrete', T_coneEdge / tConeBot, '<=', sigmaCt, 'MPa', CT);
+    row('coneSafe', 'शंकु, नीचे: रिंग तनाव, छल्लों की ताकत के मुकाबले', 'Cone, bottom: hoop tension against its hoops', T_coneEdge, '<=', T2ConeTop_kNm, 'kN/m', 'IS 3370-2:2021 Table 2', 1);
+    row('coneSafe', 'शंकु के छल्ले', 'Cone: hoops provided', coneHoopPick.astProvCm2, '>=', coneTotalHoopAst, 'cm²', 'IS 3370-2:2021 Table 2, 130 MPa', 1);
+    row('coneSafe', 'शंकु का खड़ा सरिया, पानी की तरफ़', 'Cone: sloping bars, water face', coneMeridInner.astProvCm2PerM, '>=', Math.max(astConeMin, M_coneEdge >= 0 ? astConeEdge : 0), 'cm²/m', 'IS 3370-2:2021 Cl. 8.1.1, Table 2, 5');
+    row('coneSafe', 'शंकु का खड़ा सरिया, बाहर की तरफ़', 'Cone: sloping bars, outer face', coneMeridOuter.astProvCm2PerM, '>=', Math.max(astConeMin, M_coneEdge < 0 ? astConeEdge : 0), 'cm²/m', 'IS 3370-2:2021 Cl. 8.1.1, Table 2, 5');
+    row('domeSafe', 'नीचे का गुंबद: किनारे का सरिया', 'Bottom dome: bars at the edge', botDomeEdgeRad.astProvCm2PerM, '>=', astBDEdge, 'cm²/m', 'IS 3370-2:2021 Cl. 8.1.1, Table 2, 5');
+    row('balconySafe', 'बालकनी रिंग: कंक्रीट में तनाव', 'Balcony ring: tension in the concrete', b2StressMpa, '<=', sigmaCt, 'MPa', CT);
+    row('balconySafe', 'बालकनी रिंग के छल्ले', 'Balcony ring: hoops provided', b2HoopPick.astProvCm2, '>=', astB2Req, 'cm²', 'IS 3370-2:2021 Table 2, 130 MPa', 1);
+    row('balconySafe', 'बालकनी: खड़े भूकंप में bending', 'Balcony: bending in a vertical earthquake', balcQuakeM_kNm, '<=', (barAreaCm2(12) * (1000 / 180) * 100 * sigmaSt * jWsm * (balcThickMm - 51)) / 1e6, 'kNm/m', 'IS 1893-1 Cl. 7.12.2.2');
+    row('ringSafe', 'नीचे की रिंग बीम: कंक्रीट में तनाव', 'Ring girder: tension in the concrete', ringStressMpa, '<=', sigmaCt, 'MPa', CT);
+    row('ringSafe', 'रिंग बीम: shear + मरोड़', 'Ring girder: shear + torsion', ringShear.tauVe, '<=', ringShear.tauMax, 'MPa', C456 + '41.3, Table 20');
+    row('ringSafe', 'रिंग बीम: shear + मरोड़, चलते भार पर', 'Ring girder: shear + torsion at working load', tauV_ring, '<=', { 25: 1.9, 30: 2.2, 35: 2.3, 40: 2.5 }[fckTank] || 1.9, 'MPa', 'IS 456 Annex B, Table 24');
+    row('ringSafe', 'रिंग बीम के stirrups', 'Ring girder: stirrups provided', ringShear.provMm2PerM, '>=', ringShear.needMm2PerM, 'mm²/m', C456 + '41.4.3', 0);
+    row('ringSafe', 'रिंग बीम का ऊपर का सरिया', 'Ring girder: top bars', ringTopPick.astProvCm2, '>=', astRingTop, 'cm²', 'IS 3370-2:2021 Table 2, 130 MPa', 1);
+    row('ringSafe', 'रिंग बीम का नीचे का सरिया', 'Ring girder: bottom bars', ringBotPick.astProvCm2, '>=', astRingBot, 'cm²', 'IS 3370-2:2021 Table 2, 130 MPa', 1);
+    row('colSafe', 'कॉलम: भार + bending, क्षमता के मुकाबले', 'Column: load + bending against its capacity', colUse * 100, '<=', 100, '%', C456 + '39.5, 39.7.1, 25.4', 0);
+    row('colSafe', 'कॉलम पर भार', 'Column: greatest load', Pu_leeward_kN, '<=', Pu_colCap_kN, 'kN', C456 + '39.3', 0);
+    row('colSafe', 'कॉलम पर दबाव, भूकंप में', 'Column: compression in an earthquake', colAxialMpa, '<=', colAxialMax, 'MPa', C139 + '7.1');
+    row('colSafe', 'कॉलम का व्यास', 'Column: diameter', colDiaMm, '>=', colMinMm, 'mm', C1893 + '8.1.1 a', 0);
+    row('colSafe', 'कॉलम की खुली ऊँचाई ÷ व्यास', 'Column: clear height ÷ diameter', (clearPanelH * 1000) / colDiaMm, '<=', 10, '', C1893 + '8.1.1 b', 1);
+    row('colShearSafe', 'कॉलम का shear', 'Column: shear', Vu_col_kN, '<=', ringShearCap(ties.dia, ties.midMm), 'kN', C139 + '7.5; ' + C456 + '40', 0);
+    row('colShearSafe', 'कॉलम के छल्लों की दूरी, जोड़ के पास', 'Column: ring spacing near the joints', ties.endMm, '<=', Math.min(ringEndMax, (barAreaCm2(ties.dia) * 100) / ringPerMm), 'mm', C139 + '7.6.1 (Amd. 1), 8.1', 0);
+    row('scwbSafe', 'कॉलम की ताकत ÷ ब्रेस की ताकत', 'Column strength ÷ brace strength', scwbRatio, '>=', SCWB_MIN, '', C139 + '7.2.1');
+    row('jointSafe', 'ब्रेस-कॉलम जोड़ का shear', 'Brace-column joint: shear', tauJoint, '<=', tauJointMax, 'MPa', C139 + '9.1');
+    row('jointSafe', 'कॉलम का व्यास ÷ ब्रेस का सरिया', 'Column diameter ÷ brace bar', colDiaMm / braceBarPick.dia, '>=', 20, '', C139 + '7.1.1', 1);
+    row('braceSafe', 'ब्रेस की bending', 'Brace: bending', Mu_brace_kNm, '<=', Mb_cap_kNm, 'kNm', C456 + '38; ' + C139 + '6.2', 1);
+    row('braceSafe', 'ब्रेस का shear, सिरों पर', 'Brace: shear at the ends', Vu_brace_kN, '<=', braceShearCap(braceStirrDia, braceStirrups.endMm), 'kN', C139 + '6.3.3, 6.3.4', 0);
+    row('braceSafe', 'ब्रेस का shear, बीच में', 'Brace: shear in the middle', Vu_brace_kN, '<=', braceShearCap(braceStirrDia, braceStirrups.midMm), 'kN', C139 + '6.3.3, 6.3.4', 0);
+    row('braceSafe', 'ब्रेस के छल्लों की दूरी, सिरों पर', 'Brace: stirrup spacing at the ends', braceStirrups.endMm, '<=', braceEndMax * 1000, 'mm', C139 + '6.3.5 (Amd. 1)', 0);
+    row('braceSafe', 'ब्रेस की चौड़ाई', 'Brace: width', braceW, '>=', Math.max(200, (braceClearSpanM * 1000) / 30), 'mm', C139 + '6.1.2; ' + C1893 + '8.1.2 a', 0);
+    row('braceSafe', 'ब्रेस की चौड़ाई ÷ गहराई', 'Brace: width ÷ depth', braceW / braceD, '>=', 0.3, '', C139 + '6.1.1');
+    row('braceSafe', 'ब्रेस का सरिया, सबसे ज़्यादा', 'Brace: bars, at most', (braceBarPick.astProvCm2 * 10000) / (braceW * dBraceEffMm), '<=', 2.5, '%', C139 + '6.2.2');
+    row('braceSafe', 'ब्रेस के सरियों के बीच जगह', 'Brace: gap between bars', (braceW - 100 - braceBarPick.nos * braceBarPick.dia) / Math.max(1, braceBarPick.nos - 1), '>=', Math.max(25, braceBarPick.dia), 'mm', C456 + '26.3.2', 0);
+    row('braceSafe', 'दो ब्रेस के बीच ऊँचाई', 'Height between braces', Math.max(...panelHeightsM), '<=', 6, 'm', 'IS 11682 Cl. 7.2.1');
+    row('bearingSafe', 'मिट्टी पर दाब, रोज़ का', 'Soil pressure, every day', qStatic_kPa, '<=', sbcKpa, 'kPa', 'IS 11682 Cl. 7.3; SBC', 1);
+    row('bearingSafe', 'मिट्टी पर दाब, भूकंप या हवा में', 'Soil pressure with earthquake or wind', qMaxSeis_kPa, '<=', sbcKpa * bearingRise, 'kPa', 'IS 1893-1 Cl. 6.3.5.2, Table 1', 1);
+    row('upliftSafe', 'सबसे कम दाब, टंकी भरी', 'Least soil pressure, tank full', qMinSeis_kPa, '>=', 0, 'kPa', 'IS 11682 Cl. 7.3.3', 1);
+    row('upliftSafe', 'सबसे कम दाब, टंकी खाली', 'Least soil pressure, tank empty', qMinEmpty_kPa, '>=', 0, 'kPa', 'IS 11682 Cl. 7.3.3', 1);
+    row('stabilitySafe', 'पलटने का FOS', 'Overturning, factor of safety', fosOver, '>=', 1.5, '', 'IS 1904 Cl. 17.1.2');
+    row('stabilitySafe', 'खिसकने का FOS', 'Sliding, factor of safety', fosSlide, '>=', 1.5, '', 'IS 1904 Cl. 17.1.1');
+    row('raftShearSafe', 'राफ्ट का shear', 'Raft: one-way shear', tauV_raft, '<=', tauC_raft, 'MPa', C456 + '34.2.4.1, Table 19', 3);
+    row('raftBendSafe', 'राफ्ट, बाहरी हिस्सा: bending', 'Raft, outer part: bending', 1.5 * M_raftOut_kNm, '<=', raftCapOut, 'kNm/m', C456 + '34.2.3, 38', 1);
+    row('raftBendSafe', 'राफ्ट, अंदर का हिस्सा: bending', 'Raft, inner part: bending', 1.5 * M_raftIn_kNm, '<=', raftCapIn, 'kNm/m', C456 + '34.2.3, 38', 1);
+    row('punchSafe', 'राफ्ट में कॉलम का punching shear', 'Raft: a column punching through', tauPunch, '<=', tauPunchMax, 'MPa', C456 + '31.6.1, 31.6.3');
+    row('foundBeamSafe', 'नींव की रिंग बीम: shear + मरोड़', 'Foundation ring beam: shear + torsion', foundShear.tauVe, '<=', foundShear.tauMax, 'MPa', C456 + '41.3, Table 20');
+    row('foundBeamSafe', 'नींव की रिंग बीम के stirrups', 'Foundation ring beam: stirrups provided', foundShear.provMm2PerM, '>=', foundShear.needMm2PerM, 'mm²/m', C456 + '41.4.3', 0);
+    row('foundBeamSafe', 'नींव की रिंग बीम का ऊपर का सरिया', 'Foundation ring beam: top bars', fbTopPick.astProvCm2, '>=', astFbTop, 'cm²', C456 + '38', 1);
+    row('foundBeamSafe', 'नींव की रिंग बीम का नीचे का सरिया', 'Foundation ring beam: bottom bars', fbBotPick.astProvCm2, '>=', astFbBot, 'cm²', C456 + '38', 1);
+    row('stairSafe', 'सीढ़ी के कॉलम की bending', 'Staircase column: bending', stairMu, '<=', stairColCap, 'kNm', C456 + '39.5, 39.7.1', 1);
+    row('stairSafe', 'सीढ़ी की फ़ुटिंग: मिट्टी पर दाब', 'Staircase footing: soil pressure', stairFootQ_kPa, '<=', sbcKpa, 'kPa', C456 + '34.1; SBC', 1);
+    row('stairSafe', 'सीढ़ी की फ़ुटिंग: punching shear', 'Staircase footing: punching shear', stairTauPunch, '<=', tauPunchMax, 'MPa', C456 + '31.6.1, 31.6.3');
+    row('stairSafe', 'सीढ़ी की फ़ुटिंग: shear', 'Staircase footing: one-way shear', stairTauV, '<=', tauC_IS456(0.15, fckFound), 'MPa', C456 + '34.2.4.1, Table 19', 3);
+    row('stairSafe', 'सीढ़ी की slab का सरिया', 'Staircase slab: bars', flightBarPick.astProvCm2, '>=', astFlight, 'cm²', C456 + '38', 1);
+    const rowsPass = (key) => checkRows.filter((x) => x.key === key).every((x) => x.pass);
+    // One result for the whole tank: a row that fails without a message of its own above gets one here
+    const told = { inputsAsAsked: limited.length === 0, wallCrackSafe, swdWithinCpheeo, hydroSafe, sloshingSafe, domeSafe, coneSafe, balconySafe: balconySafe && balcCantSafe, ringSafe, colSafe, colShearSafe, scwbSafe, jointSafe, braceSafe, bearingSafe, upliftSafe, stabilitySafe, raftShearSafe, raftBendSafe: true, punchSafe, foundBeamSafe: foundShear.ok, stairSafe };
+    checkRows.filter((x) => !x.pass && told[x.key]).forEach((x) => warnings.push(`${x.hi}: ${x.value} ${x.unit}, सीमा ${x.limit} ${x.unit} (${x.en}; ${x.clause})`));
+
     const des = {
       ok: true,
       standard: 'IS 3370:2021 + IS 1893 (Pt 2):2014 + IS 875 (Pt 3):2015 + IS 13920:2016 + IS 456:2000 (CPHEEO / UPJN)',
@@ -1377,7 +1565,7 @@
       foundation: {
         surcharge_kN, loadFound_kN, loadFoundEmpty_kN, reqAreaM2, raftAreaM2, raftInertiaM4, raftZ_m3,
         qStatic_kPa, qOtm_kPa, qMaxSeis_kPa, qMinSeis_kPa, qEmptyStatic_kPa, qMinEmpty_kPa,
-        M_raftOut_kNm, M_raftIn_kNm, astRaftRad, radBars: raftRadPick,
+        M_raftOut_kNm, M_raftIn_kNm, raftCapOut, raftCapIn, qOut_kPa: r2(qOut), qIn_kPa: r2(qIn), astRaftRad, radBars: raftRadPick, radStops: raftStops,
         VuRaft_kN_m, tauV_raft, tauC_raft, raftShearSafe, bearingRise, tauPunch, tauPunchMax, fosOver, fosSlide, fosFloat, waterBelowGlM,
         ringBeam: { stirrDia: foundShear.dia, legs: foundShear.legs, shear: foundShear, sideBars: foundSideBars, ratioFound: r3(ratioFound), M_sag_kNm: M_fbSag_kNm, M_hog_kNm: M_fbHog_kNm, V_kN: V_fb_kN, botBars: fbBotPick, topBars: fbTopPick, stirrups: foundStirrups }
       },
@@ -1405,14 +1593,10 @@
         minBearingEmptyKpa: qMinEmpty_kPa
       },
       checks: {
-        wallCrackSafe, wallTensileMpa, maxWallCrackMm,
-        inputsAsAsked: limited.length === 0,
-        swdWithinCpheeo, cpheeoMaxSwdM,
-        sloshingSafe, hydroSafe, hydroPct,
-        colSafe, scwbSafe, scwbRatio, coneSafe, balconySafe: balconySafe && balcCantSafe, ringSafe, ringStressMpa, sigmaCtMpa: sigmaCt,
-        bearingSafe, bearingStaticSafe, bearingCombinedSafe, upliftSafe, raftShearSafe,
-        domeSafe, colShearSafe, jointSafe, braceSafe, stabilitySafe, punchSafe, foundBeamSafe: foundShear.ok, stairSafe
+        ...Object.fromEntries(Object.keys(told).map((k) => [k, told[k] && rowsPass(k)])),
+        wallTensileMpa, maxWallCrackMm, cpheeoMaxSwdM, hydroPct, scwbRatio, ringStressMpa, sigmaCtMpa: sigmaCt, bearingStaticSafe, bearingCombinedSafe
       },
+      checkRows,
       warnings,
       components,
       bbs: [],
@@ -1461,6 +1645,10 @@
     const fr = (numHtml, denHtml) => `<span class="fr"><span class="fn">${numHtml}</span><span class="fd">${denHtml}</span></span>`;
     const ln = (label, expr, res) => `<div class="ln"><span class="lb">${label}</span><span class="eq">=</span><span class="ex">${expr}${res != null ? ` &nbsp;=&nbsp; ${res}` : ''}</span></div>`;
 
+    // Results come from the list of checks: rows of a key whose name begins so
+    const okRow = (key, ...names) => { const x = des.checkRows.filter((q) => q.key === key && names.some((n) => q.en.startsWith(n))); return ok(x.length >= names.length && x.every((q) => q.pass)); };
+    const chkRowsHtml = des.checkRows.map((x, i) => `<tr><td class="c">${i + 1}</td><td>${x.en}</td><td class="r">${x.value === null ? '?' : x.value} ${x.unit}</td><td class="r">${x.op === '<=' ? '≤' : '≥'} ${x.limit === null ? '?' : x.limit} ${x.unit}</td><td>${x.clause}</td><td class="c">${ok(x.pass)}</td></tr>`).join('');
+    const nFail = des.checkRows.filter((x) => !x.pass).length;
     const rIn = r3(g.D_in / 2);
     const r0 = r3(g.D0 / 2);
     const rConeTopIn = r3(g.D_in_bot / 2);
@@ -1571,6 +1759,13 @@
 
       ${des.warnings.length ? `<div class="warn"><b>Engineering Verification Notes:</b><br/>${des.warnings.map((w) => `&bull; ${escRep(w)}`).join('<br/>')}</div>` : ''}
 
+      <div class="sec">0.0 ALL CHECKS (${des.checkRows.length}) — ${nFail ? `<span style="color:#b91c1c">${nFail} DO NOT PASS: DO NOT BUILD FROM THIS DESIGN</span>` : 'ALL PASS'}</div>
+      <table>
+        <thead><tr><th>No.</th><th>Check</th><th>Value</th><th>Limit</th><th>Clause</th><th>Result</th></tr></thead>
+        <tbody>${chkRowsHtml}</tbody>
+      </table>
+      <div class="txt">IS 3370-2:2021 limits the width of the crack only; the tension in the concrete is held to the limit of its 2009 edition as well. A structural engineer has to check the design before it is built.</div>
+
       <div class="sec">1.0 DATA</div>
       ${ln('Capacity of Tank', `<b>${inp.capKl} kL</b>`)}
       ${ln('Staging height', `<b>${g.stagingM} m</b> above made-up GL`)}
@@ -1599,7 +1794,7 @@
       ${ln('Capacity replaced by bottom dome', `π × ${f2(g.hBotDomeTop)}² × ( ${f3(g.RtopBotDome)} − ${f2(g.hBotDomeTop)} / 3 )`, `${f1(g.volBotDome)} m³`)}
       ${ln('Capacity of conical portion', `(π / 3) × ( ${f2(rConeTopIn)}³ − ${f2(rConeBotIn)}³ ) × tan ${f2(g.coneInAngleDeg)}°`, `${f1(g.volCone)} m³`)}
       ${ln('Capacity of cylindrical portion', `π × ${f2(rIn)}² × ${f2(g.swd)} (− taper)`, `${f1(g.volCyl)} m³`)}
-      ${ln('<b>Net Capacity of Tank</b>', `${f1(g.volCyl)} + ${f1(g.volCone)} − ${f1(g.volBotDome)}`, `<b>${f1(g.actualCapKl)} m³</b> ≥ ${inp.capKl} m³, ${ok(g.actualCapKl >= inp.capKl)}`)}
+      ${ln('<b>Net Capacity of Tank</b>', `${f1(g.volCyl)} + ${f1(g.volCone)} − ${f1(g.volBotDome)}`, `<b>${f1(g.actualCapKl)} m³</b> ≥ ${inp.capKl} m³, ${okRow('inputsAsAsked', 'Capacity')}`)}
 
       <div class="sec">2.0 DESIGN OF TANK (${inp.tankGrade} Concrete, ${inp.steelGrade} Steel — IS 3370 WSM)</div>
 
@@ -1609,7 +1804,7 @@
       ${ln('Mean radius of top dome, R<sub>m</sub>', `${f3(g.RbTopDome)} + ${f3(g.tTopDome / 2000)} = ${f3(g.RmTopDome)} m &nbsp;;&nbsp; cos θ = ${cosTh} &nbsp;;&nbsp; sin θ = ${sinTh}`)}
       ${ln('Design load (DL + Finish + LL)', `${f2(g.tTopDome / 1000 * 25)} + 0.25 + 0.75`, `${f2(m.topDome.loadKnM2)} kN/m²`)}
       ${ln('Meridional thrust at edge, T<sub>1</sub>', `${f2(m.topDome.loadKnM2)} × ${f3(g.RmTopDome)} / ( 1 + ${cosTh} )`, `<b>${f1(m.topDome.T1_kNm)} kN/m</b>`)}
-      ${ln('Meridional compressive stress', `${f1(m.topDome.T1_kNm)} / ${g.tTopDomeEdge}`, `${f2(m.topDome.stressMpa)} MPa, <b>OK.</b>`)}
+      ${ln('Meridional compressive stress', `${f1(m.topDome.T1_kNm)} / ${g.tTopDomeEdge}`, `${f2(m.topDome.stressMpa)} MPa, ${okRow('domeSafe', 'Top dome: compression')}`)}
       <div class="txt">Provide nominal reinforcement @ ${m.topDome.nomPct}%, i.e., <b>Ø${m.topDome.bars.dia} @ ${m.topDome.bars.spacingMm} mm c/c</b> in both meridional &amp; circumferential directions.</div>
 
       <div class="sub">2.2 Top Ring Beam (B1 — ${inp.tankGrade} Concrete)</div>
@@ -1628,7 +1823,7 @@
       </table>
       ${ln('Weight of top dome (DL + LL)', `${f1(topDomeWt_kN)} + ${f1(topDomeLive_kN)}`, `${f1(topDomeWt_kN + topDomeLive_kN)} kN`)}
       ${ln('Weight of cylindrical wall &amp; top beam', `π × ${f2(g.D_cl_top)} × ${f2(g.Hcyl)} × ${f3((g.tWallTop + g.tWallBot) / 2000)} × 25 (+ B1)`, `${f1(cylWt_kN)} kN`)}
-      ${ln('<b>Total vertical weight at wall base</b>', `<b>${f1(wallBaseWt_kN)} kN</b> &nbsp;;&nbsp; Meridional stress = ${f2(wallBaseStress)} MPa, <b>OK.</b>`)}
+      ${ln('<b>Total vertical weight at wall base</b>', `<b>${f1(wallBaseWt_kN)} kN</b> &nbsp;;&nbsp; Meridional stress = ${f2(wallBaseStress)} MPa ≤ ${m.bottomDome.sigmaCc} MPa, ${ok(wallBaseStress <= m.bottomDome.sigmaCc)}`)}
       <div class="txt">Vertical reinforcement: Outer face <b>${m.wallVertOuter.nos}-Ø${m.wallVertOuter.dia} @ ${m.wallVertOuter.spacingMm} c/c</b> throughout; Inner water face <b>${m.wallVertInnerBot.nos}-Ø${m.wallVertInnerBot.dia} @ ${m.wallVertInnerBot.spacingMm} c/c</b> (curtailed to ${m.wallVertInnerTop.nos}-Ø${m.wallVertInnerTop.dia} above 60% height).</div>
 
       <div class="sub">2.4 Balcony Cum Ring Beam (B2 — ${inp.tankGrade} Concrete)</div>
@@ -1637,12 +1832,12 @@
       ${ln('<b>Total load at top of cone</b>', `${f1(wallBaseWt_kN)} + ${f1(balcWt_kN)} + ${f1(balcLive_kN)}`, `<b>${f1(m.balcony.loadTopCone_kN)} kN</b>`)}
       ${ln('Hoop tension in ring beam', `${f1(m.balcony.loadTopCone_kN)} × tan ${f1(g.coneAngleDeg)}° / (2π)`, `<b>${f1(m.balcony.hoopB2_kN)} kN</b>`)}
       ${ln('Hoop reinforcement required, A<sub>st</sub>', `${fr(`${f1(m.balcony.hoopB2_kN)} × 10`, `${sigmaStMpa}`)}`, `${f2(m.balcony.astB2Req)} cm²`)}
-      <div class="txt">Provide <b>${m.balcony.bars.nos}-Ø${m.balcony.bars.dia} hoops</b> (A<sub>st</sub> prov = ${f2(m.balcony.bars.astProvCm2)} cm², σ<sub>ct</sub> = ${f2(m.balcony.stressMpa)} MPa, <b>OK.</b>). Cantilever M = ${f2(m.balcony.cantM_kNm)} kNm/m.</div>
+      <div class="txt">Provide <b>${m.balcony.bars.nos}-Ø${m.balcony.bars.dia} hoops</b> (A<sub>st</sub> prov = ${f2(m.balcony.bars.astProvCm2)} cm², σ<sub>ct</sub> = ${f2(m.balcony.stressMpa)} MPa, ${okRow('balconySafe', 'Balcony ring: tension', 'Balcony ring: hoops')}). Cantilever M = ${f2(m.balcony.cantM_kNm)} kNm/m.</div>
 
       <div class="sub">2.5 Conical Wall (${inp.tankGrade} Concrete, Tapered ${g.tConeTop} mm top → ${g.tConeBot} mm bottom)</div>
       ${ln('(a) Hoop tension at top edge, T<sub>2,top</sub>', `9.81 × ${f2(g.swd)} × ${f2(rIn)} / sin ${f2(g.coneInAngleDeg)}° + sw/tan α`, `<b>${f1(m.cone.T2Top_kNm)} kN/m</b>`)}
       ${ln('(b) Hoop tension at bottom edge, T<sub>2,bot</sub>', `9.81 × ${f2(g.swd + g.Hcone)} × ${f2(rConeBotIn)} / sin ${f2(g.coneInAngleDeg)}° + sw/tan α`, `<b>${f1(m.cone.T2Bot_kNm)} kN/m</b>`)}
-      <div class="txt">Provide <b>${m.cone.hoops.nos}-Ø${m.cone.hoops.dia} hoops</b> (${Math.round(m.cone.hoops.nos / 2)}/face, σ<sub>ct</sub> = ${f2(m.cone.stressMpa)} MPa, <b>OK.</b>).</div>
+      <div class="txt">Provide <b>${m.cone.hoops.nos}-Ø${m.cone.hoops.dia} hoops</b> (${Math.round(m.cone.hoops.nos / 2)}/face, σ<sub>ct</sub> = ${f2(m.cone.stressMpa)} MPa, ${okRow('coneSafe', 'Cone, top', 'Cone: hoops')}).</div>
       ${ln('(c) Load at bottom edge: top of cone + cone + water on cone', `${f1(m.balcony.loadTopCone_kN)} + ${f1(m.cone.wt_kN)} + ${f1(m.cone.water_kN)}`, `${f1(m.balcony.loadTopCone_kN + m.cone.wt_kN + m.cone.water_kN)} kN`)}
       ${ln('Meridional thrust at bottom edge, T<sub>1</sub>', `Total load / (π × ${f2(g.D0 + 0.6)} × sin ${f1(g.coneAngleDeg)}°)`, `<b>${f1(m.cone.T1Bot_kNm)} kN/m</b>`)}
       ${ln('Horizontal outward thrust on bottom ring', `Total load / (π × ${f2(g.D0)} × tan ${f1(g.coneAngleDeg)}°)`, `<b>${f1(m.cone.HOut_kNm)} kN/m</b>`)}
@@ -1676,14 +1871,14 @@
       <div class="sec">4.0 DESIGN OF TANK FOR CONTINUITY STRESSES &amp; BOTTOM RING GIRDER</div>
       <div class="sub">4.1–4.5 Edge Continuity Detailing (${inp.tankGrade} Concrete)</div>
       <div class="txt">&bull; <b>Top Dome Edge:</b> T<sub>1</sub> = ${f1(m.topDome.T1_kNm)} kN/m, M = ${f2(c.topJoint.M_topDome)} kNm/m, Hoop = ${f1(c.topJoint.T_topDome)} kN/m → <b>${c.topJoint.edgeHoopNos}-Ø10 hoops</b> + Ø10@180 top radial over ${g.topDomeEdgeBandMm} mm.</div>
-      <div class="txt">&bull; <b>Cone Meridional Edge:</b> T<sub>1</sub> = ${f1(m.cone.T1Bot_kNm)} kN/m, M = ${f2(c.bottomJoint.M_cone)} kNm/m → <b>${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}</b> (water face) + <b>${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}</b> (outer face). Edge moment needs ${f2(m.cone.edgeCm2PerM)} cm²/m on the ${c.bottomJoint.M_cone >= 0 ? 'water' : 'outer'} face; minimum ${f2(m.cone.minFaceCm2PerM)} cm²/m on each face (IS 3370-2:2021 Table 5), <b>OK.</b></div>
-      <div class="txt">&bull; <b>Bottom Dome Edge:</b> T<sub>1</sub> = ${f1(m.bottomDome.T1_kNm)} kN/m, M = ${f2(c.bottomJoint.M_botDome)} kNm/m → <b>${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia} @ ${m.bottomDome.edgeRad.spacingMm} c/c</b> + ${m.bottomDome.edgeHoopNos}-Ø12 hoops over ${g.botDomeEdgeBandMm} mm, <b>OK.</b></div>
+      <div class="txt">&bull; <b>Cone Meridional Edge:</b> T<sub>1</sub> = ${f1(m.cone.T1Bot_kNm)} kN/m, M = ${f2(c.bottomJoint.M_cone)} kNm/m → <b>${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}</b> (water face) + <b>${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}</b> (outer face). Edge moment needs ${f2(m.cone.edgeCm2PerM)} cm²/m on the ${c.bottomJoint.M_cone >= 0 ? 'water' : 'outer'} face; minimum ${f2(m.cone.minFaceCm2PerM)} cm²/m on each face (IS 3370-2:2021 Table 5), ${okRow('coneSafe', 'Cone: sloping bars, water', 'Cone: sloping bars, outer')}</div>
+      <div class="txt">&bull; <b>Bottom Dome Edge:</b> T<sub>1</sub> = ${f1(m.bottomDome.T1_kNm)} kN/m, M = ${f2(c.bottomJoint.M_botDome)} kNm/m → <b>${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia} @ ${m.bottomDome.edgeRad.spacingMm} c/c</b> + ${m.bottomDome.edgeHoopNos}-Ø12 hoops over ${g.botDomeEdgeBandMm} mm, ${okRow('domeSafe', 'Bottom dome: bars')}</div>
 
       <div class="sub">4.6 Bottom Ring Beam / Girder (B3 — ${g.botRingW} mm × ${g.botRingD} mm on ${g.nCols} Columns of Ø${g.colDiaMm} mm)</div>
       ${ln('(a) Loads on Bottom Ring Beam', `Top of cone (${f1(m.balcony.loadTopCone_kN)}) + Dome (${f1(botDomeWt_kN)}) + Cone (${f1(coneWt_kN)}) + Ring (${f1(botRingWt_kN)}) + Water (${f1(des.loads.waterWtKn)})`, `<b>${f1(m.bottomRing.load_kN)} kN</b>`)}
       ${ln('(b) Circular Beam Factor f(α) = W·R / N', `${fr(`${f1(m.bottomRing.load_kN)} × ${f2(r0)}`, `${g.nCols}`)}`, `${f1(m.bottomRing.fAlpha_kNm)} kNm`)}
       ${ln('Design Moments (Hog / Sag / Torsion)', `M<sub>hog</sub> = <b>${f1(m.bottomRing.M_hog_kNm)} kNm</b> &nbsp;;&nbsp; M<sub>sag</sub> = <b>${f1(m.bottomRing.M_sag_kNm)} kNm</b> &nbsp;;&nbsp; T<sub>tor</sub> = ${f1(m.bottomRing.T_tor_kNm)} kNm`)}
-      ${ln('(c) Flexural Steel (Top / Bottom)', `Top: <b>${m.bottomRing.topBars.nos}-Ø${m.bottomRing.topBars.dia}</b> (${f2(m.bottomRing.topBars.astProvCm2)} cm²) &nbsp;;&nbsp; Bot: <b>${m.bottomRing.botBars.nos}-Ø${m.bottomRing.botBars.dia}</b> (${f2(m.bottomRing.botBars.astProvCm2)} cm²), <b>OK.</b>`)}
+      ${ln('(c) Flexural Steel (Top / Bottom)', `Top: <b>${m.bottomRing.topBars.nos}-Ø${m.bottomRing.topBars.dia}</b> (${f2(m.bottomRing.topBars.astProvCm2)} cm²) &nbsp;;&nbsp; Bot: <b>${m.bottomRing.botBars.nos}-Ø${m.bottomRing.botBars.dia}</b> (${f2(m.bottomRing.botBars.astProvCm2)} cm²), ${okRow('ringSafe', 'Ring girder: top bars', 'Ring girder: bottom bars')}`)}
       ${ln('(d) Equivalent Shear, V<sub>e</sub>', `V + 1.6·T / b = ${f1(m.bottomRing.V_kN)} + 1.6×${f1(m.bottomRing.T_tor_kNm)}/${f2(g.botRingW / 1000)}`, `<b>${f1(m.bottomRing.Ve_kN)} kN</b> (τ<sub>v</sub> = ${f2(m.bottomRing.tauV_Mpa)} MPa)`)}
       ${ln('(e) Hoop Tension in Ring Girder', `${f1(c.bottomJoint.T_botRing)} kN on concrete + transformed steel`, `${f2(chk.ringStressMpa)} MPa, ${ok(chk.ringSafe)}`)}
       ${ln('(f) Shear + Torsion, Limit State (IS 456 Cl. 41, 1.5 × load)', `τ<sub>ve</sub> = ${f2(m.bottomRing.shear.tauVe)} MPa ≤ ${f2(m.bottomRing.shear.tauMax)} MPa &nbsp;;&nbsp; stirrups needed ${f1(m.bottomRing.shear.needMm2PerM)} mm²/m, given ${f1(m.bottomRing.shear.provMm2PerM)} mm²/m, ${ok(m.bottomRing.shear.ok)}`)}
@@ -1751,13 +1946,13 @@
       ${ln('Tank Empty + EQ/Wind Uplift Check', `q<sub>min,empty</sub> = <b>${f2(f.qMinEmpty_kPa)} kPa</b> ≥ 0 (No uplift), ${ok(chk.upliftSafe)}`)}
       ${ln('Cantilever Moments &amp; Tapered Slab', `M<sub>out</sub> = ${f1(f.M_raftOut_kNm)} kNm/m &nbsp;;&nbsp; M<sub>in</sub> = ${f1(f.M_raftIn_kNm)} kNm/m &nbsp;;&nbsp; Slab t = <b>${g.raftThickMm} → ${g.raftEdgeThickMm} mm</b>`)}
       ${ln('One-Way Shear Check', `V<sub>u</sub> = ${f1(f.VuRaft_kN_m)} kN/m &nbsp;→&nbsp; τ<sub>v</sub> = <b>${f2(f.tauV_raft)} MPa</b> ≤ τ<sub>c</sub> = ${f2(f.tauC_raft)} MPa, ${ok(chk.raftShearSafe)}`)}
-      <div class="txt">Provide bottom radial steel <b>${f.radBars.nos}-Ø${f.radBars.dia} @ ${f.radBars.spacingMm} c/c</b> (curtailed N→N/2→N/4) + Ø12 distribution hoops + Ø10@200 top mesh.</div>
+      <div class="txt">Provide bottom radial steel <b>${f.radBars.nos}-Ø${f.radBars.dia} @ ${f.radBars.spacingMm} c/c</b> (${f.radStops.half > g.raftInnerD / 2 ? `half of them stop at R = ${f2(f.radStops.half)} m${f.radStops.quarter > g.raftInnerD / 2 ? `, a quarter at R = ${f2(f.radStops.quarter)} m` : ''}` : 'all of them over the full width'}) + Ø12 distribution hoops + Ø10@200 top mesh.</div>
       <div class="sub">6.1 Foundation Ring Beam (${g.foundRingW} mm × ${g.foundRingD} mm)</div>
       ${ln('Design Forces &amp; Bars', `M<sub>hog</sub> = ${f1(f.ringBeam.M_hog_kNm)} kNm, M<sub>sag</sub> = ${f1(f.ringBeam.M_sag_kNm)} kNm, V = ${f1(f.ringBeam.V_kN)} kN &nbsp;→&nbsp; Top <b>${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia}</b>, Bot <b>${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia}</b>, 2L-Ø12.`)}
 
       <div class="sec">7.0 STAIR CASE (${inp.foundGrade}) &amp; HYDRAULIC PIPING</div>
       ${ln('Staircase Layout', `Width = ${g.stairWidthMm} mm &nbsp;;&nbsp; RL Balcony = ${f2(g.rlBalconyM)} m, RL Roof = ${f2(g.rlRoofM)} m &nbsp;;&nbsp; ${sc.nFlights} Flights (${sc.nFlightsToBalc} + ${sc.nFlightsBalcToRoof}), Risers ${[...new Set(sc.flights.map((x) => `${x.risers} × ${x.riserMm} mm`))].join(' / ')}, Tread ${sc.treadMm} mm`)}
-      ${ln('7.1 Flights &amp; Landings (Waist ' + g.waistMm + ' mm)', `Span = ${f2(sc.stairSpanM)} m &nbsp;;&nbsp; M<sub>u</sub> = ${f2(sc.MuFlight_kNm)} kNm &nbsp;;&nbsp; A<sub>st</sub> = ${f2(sc.astFlight)} cm² &nbsp;→&nbsp; <b>${sc.flightBars.nos}-Ø${sc.flightBars.dia}</b> main + Ø8@200 dist, <b>OK.</b>`)}
+      ${ln('7.1 Flights &amp; Landings (Waist ' + g.waistMm + ' mm)', `Span = ${f2(sc.stairSpanM)} m &nbsp;;&nbsp; M<sub>u</sub> = ${f2(sc.MuFlight_kNm)} kNm &nbsp;;&nbsp; A<sub>st</sub> = ${f2(sc.astFlight)} cm² &nbsp;→&nbsp; <b>${sc.flightBars.nos}-Ø${sc.flightBars.dia}</b> main + Ø8@200 dist, ${okRow('stairSafe', 'Staircase slab')}`)}
       ${ln('7.2 Columns &amp; Isolated Footing', `2 Nos Ø${g.stairColDiaMm} mm (Load = ${f1(sc.stairColLoad_kN)} kN, ${sc.stairColBars.nos}-Ø${sc.stairColBars.dia} + Ø8@100/190) &nbsp;;&nbsp; Footing <b>${f2(sc.stairFootingSizeM)}×${f2(sc.stairFootingSizeM)} m</b> (t=${sc.stairFootThickMm}→150 mm, q=${f1(sc.stairFootQ_kPa)} kPa), Ø10@150 B/W.${sc.stairOutM > 0 ? ` Staircase set <b>${f2(sc.stairOutM)} m</b> out from the balcony so that its footings stand clear of the raft; the landing reaches across.` : ''}`)}
       ${ln('7.3 Auto-Sized Pipes (' + des.pipes.pipeClass + ')', `Inlet <b>Ø${des.pipes.inletMm} mm</b> &nbsp;;&nbsp; Outlet <b>Ø${des.pipes.outletMm} mm</b> &nbsp;;&nbsp; Overflow <b>Ø${des.pipes.overflowMm} mm</b> &nbsp;;&nbsp; Scour <b>Ø${des.pipes.scourMm} mm</b>`)}
 
@@ -1842,7 +2037,7 @@
 
   return {
     parseSbcOverrides,
-    designIntzeTank, failedChecks, MIN_SBC_KPA, STAGING_RANGE_M,
+    designIntzeTank, failedChecks, checkText, checkSummary, stagingFrame, MIN_SBC_KPA, STAGING_RANGE_M,
     buildSheetSVG,
     exportIntze4SheetDXF,
     buildCalcReportHtml,

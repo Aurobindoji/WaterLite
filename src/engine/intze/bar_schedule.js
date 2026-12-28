@@ -186,11 +186,12 @@
 
     // C10 Annular raft
     comp = 'C10'; grade = inp.foundGrade;
-    const Ro = g.raftOuterD / 2, Ri = g.raftInnerD / 2, rb = f.radBars, hook = Math.max(0.08, s.teRaft - 0.12), full = Math.round(rb.nos / 4), half = Math.round(rb.nos / 4);
+    const Ro = g.raftOuterD / 2, Ri = g.raftInnerD / 2, rb = f.radBars, hook = Math.max(0.08, s.teRaft - 0.12), stops = f.radStops, stop4 = stops.quarter > Ri, stop2 = stops.half > Ri;
+    const full = stop4 ? Math.ceil(rb.nos / 4) : stop2 ? Math.ceil(rb.nos / 2) : rb.nos, half = stop4 ? Math.ceil(rb.nos / 2) - full : 0;
     const ringIn = s.r0 - s.bF / 2, ringOut = s.r0 + s.bF / 2, sides = [['inner', Ri, ringIn], ['outer', ringOut, Ro]];
     add('RF', 'Raft — Radial, bottom, full width', 'U-hook', rb.dia, `${full} of ${rb.nos}-Ø${rb.dia} @ ${rb.spacingMm}`, full, Ro - Ri - 0.12 + 2 * hook);
-    add('RF', 'Raft — Radial, bottom, from mid of inner part', 'L-bend', rb.dia, `${half} of ${rb.nos}-Ø${rb.dia} @ ${rb.spacingMm}`, half, Ro - 0.06 - (Ri + s.r0) / 2 + hook);
-    add('RF', 'Raft — Radial, bottom, from the ring beam', 'L-bend', rb.dia, `${rb.nos - full - half} of ${rb.nos}-Ø${rb.dia} @ ${rb.spacingMm}`, rb.nos - full - half, Ro - 0.06 - 0.88 * s.r0 + hook);
+    if (half) add('RF', `Raft — Radial, bottom, from R ${r2(stops.quarter)} m`, 'L-bend', rb.dia, `${half} of ${rb.nos}-Ø${rb.dia} @ ${rb.spacingMm}`, half, Ro - 0.06 - stops.quarter + hook);
+    if (rb.nos > full + half) add('RF', `Raft — Radial, bottom, from R ${r2(stops.half)} m`, 'L-bend', rb.dia, `${rb.nos - full - half} of ${rb.nos}-Ø${rb.dia} @ ${rb.spacingMm}`, rb.nos - full - half, Ro - 0.06 - stops.half + hook);
     sides.forEach(([name, a, b]) => add('RF', `Raft — Hoops, bottom, ${name} part`, 'hoop', 12, `Ø12 @ 175, R ${r2(a)}-${r2(b)} m (mean)`, Math.floor((b - a - 0.10) / 0.175) + 1, hoop((a + b) / 2, 12, 50)));
     sides.forEach(([name, a, b]) => add('RF', `Raft — Radial, top, ${name} part`, 'straight', 10, 'Ø10 @ 200 c/c (mean)', Math.ceil((Math.PI * (a + b)) / 0.20), b - a - 0.06 + 0.50));
     sides.forEach(([name, a, b]) => add('RF', `Raft — Hoops, top, ${name} part`, 'hoop', 10, `Ø10 @ 200, R ${r2(a)}-${r2(b)} m (mean)`, Math.floor((b - a - 0.10) / 0.20) + 1, hoop((a + b) / 2, 10, 50)));
@@ -235,5 +236,5 @@
     return { bbs, kg };
   }
 
-  return { coneRingShortM: (des) => Prim.getLevelsAndShapes(des).coneRingShortM, stairLayout, stirrupsOfSpan, ringGirderTopBars, buildBarSchedule };
+  return { checkText: Prim.checkText, checkSummary: Prim.checkSummary, coneRingShortM: (des) => Prim.getLevelsAndShapes(des).coneRingShortM, stairLayout, stirrupsOfSpan, ringGirderTopBars, buildBarSchedule };
 });

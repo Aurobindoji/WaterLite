@@ -871,7 +871,10 @@
       </tr>`;
     }).join('');
 
-    const chkPill = (ok, lbl) => `<span class="badge ${ok ? 'ok' : 'warn'}" style="margin:2px">${ok ? '✔' : '⚠'} ${lbl}</span>`;
+    // Every check with its value, limit and clause; those that fail come first
+    const chkRow = (x) => `<tr${x.pass ? '' : ' style="background:rgba(239,68,68,0.12)"'}><td style="white-space:normal">${x.pass ? '✔' : '✖'} ${esc(isHi ? x.hi : x.en)}<div style="font-size:10px;color:#64748b">${esc(x.clause)}</div></td><td>${esc(root.WL.Intze.checkText(x))}</td></tr>`;
+    const chkTable = (rows) => `<div class="tbl-wrap" style="max-height:420px"><table class="wl-tbl" style="white-space:normal"><thead><tr><th>${isHi ? 'जाँच और नियम (clause)' : 'Check and clause'}</th><th>${isHi ? 'मान और सीमा' : 'Value and limit'}</th></tr></thead><tbody>${rows.map(chkRow).join('')}</tbody></table></div>`;
+    const chkAll = (activeDes && activeDes.checkRows) || [], chkBad = chkAll.filter((x) => !x.pass);
 
     host.innerHTML = `
       <div class="card" style="border-left:3.5px solid #d97706">
@@ -917,26 +920,9 @@
         </div>
         <div class="card" style="padding:7px 9px">
           <div style="font-size:10.5px;font-weight:700;margin-bottom:4px;color:#0369a1">🛡️ ${isHi ? 'IS कोड सत्यापन (IS 3370 / 1893 Pt 2 / 875 / 13920)' : 'IS Code Safety Verification'}</div>
-          <div style="display:flex;flex-wrap:wrap;gap:2px">
-            ${chkPill(activeDes.checks.wallCrackSafe, `Crack ${activeDes.checks.maxWallCrackMm || 0.14}mm`)}
-            ${chkPill(activeDes.checks.hydroSafe !== false, `Hydro ${activeDes.checks.hydroPct || 6}%`)}
-            ${chkPill(activeDes.checks.sloshingSafe, `Slosh ${activeDes.loads.sloshingWaveM}m`)}
-            ${chkPill(activeDes.checks.domeSafe !== false, `Domes`)}
-            ${chkPill(activeDes.checks.colSafe !== false, `Col Cap`)}
-            ${chkPill(activeDes.checks.colShearSafe !== false, `Col Shear`)}
-            ${chkPill(activeDes.checks.jointSafe !== false, `Joint`)}
-            ${chkPill(activeDes.checks.braceSafe !== false, `Brace`)}
-            ${chkPill(activeDes.checks.scwbSafe !== false, `SCWB ${activeDes.checks.scwbRatio || 1.3}`)}
-            ${chkPill(activeDes.checks.coneSafe !== false, `Cone`)}
-            ${chkPill(activeDes.checks.balconySafe !== false, `Balcony Ring`)}
-            ${chkPill(activeDes.checks.ringSafe !== false, `Ring Girder`)}
-            ${chkPill(activeDes.checks.bearingSafe, `Raft ${activeDes.loads.actualBearingKpa}/${activeDes.loads.maxBearingCombinedKpa || activeDes.loads.actualBearingKpa}kPa`)}
-            ${chkPill(activeDes.checks.raftShearSafe !== false, `Raft Shear`)}
-            ${chkPill(activeDes.checks.punchSafe !== false, `Punching`)}
-            ${chkPill(activeDes.checks.stabilitySafe !== false, `Overturning`)}
-            ${chkPill(activeDes.checks.foundBeamSafe !== false, `Found. Beam`)}
-            ${chkPill(activeDes.checks.stairSafe !== false, `Stairs`)}
-          </div>
+          <div style="font-size:11.5px;margin-bottom:4px"><span class="badge ${chkBad.length ? 'warn' : 'ok'}">${chkBad.length ? `✖ ${isHi ? `${chkAll.length} में से ${chkBad.length} फ़ेल` : `${chkBad.length} of ${chkAll.length} fail`}` : `✔ ${isHi ? `सभी ${chkAll.length} पास` : `all ${chkAll.length} pass`}`}</span></div>
+          ${chkBad.length ? chkTable(chkBad) : ''}
+          <details id="t7Checks"${chkBad.length ? '' : ' open'}><summary style="cursor:pointer;font-size:11px;margin:4px 0">${isHi ? 'हर जाँच: मान, सीमा और नियम' : 'Every check: value, limit and clause'}</summary>${chkTable(chkAll)}</details>
           <div style="font-size:10px;color:#475569;margin-top:4px">
             <b>Governing:</b> Shear ${activeDes.loads.governingShearKn} kN (${activeDes.loads.governingShearCase || 'Seismic/Wind'}) •
             Pipes: In Ø${(activeDes.pipes && activeDes.pipes.inletMm) || 200} / Out Ø${(activeDes.pipes && activeDes.pipes.outletMm) || 250} / OF Ø${(activeDes.pipes && activeDes.pipes.overflowMm) || 250} mm

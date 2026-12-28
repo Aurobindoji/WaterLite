@@ -9,7 +9,7 @@
   root.WL.IntzeSheetsGaStairBbs = api;
 })(typeof self !== 'undefined' ? self : this, function (Prim) {
   'use strict';
-  const { SW, SH, GAP, SCALES, LAYERS, CONCRETE, dxfAscii, esc, tw, dist, ord, fitScale, arcPts, CadSheet, CadView, getLevelsAndShapes, raftPoly } = Prim;
+  const { SW, SH, GAP, SCALES, LAYERS, CONCRETE, dxfAscii, esc, tw, dist, ord, fitScale, arcPts, CadSheet, CadView, getLevelsAndShapes, raftPoly, checkText, checkSummary } = Prim;
 
   // =========================================================================
   // SHEET 1 (DRG-01): STAGING AND FOUNDATION (True A1 Layout matching PDF!)
@@ -227,7 +227,7 @@
     const nRadDraw = 24;
     for (let i = 0; i <= nRadDraw; i++) {
       const a = -halfAng + (2 * halfAng * i) / nRadDraw;
-      const rStart = i % 4 === 0 ? rInP : i % 2 === 0 ? (rInP + rBeamP) * 0.5 : rBeamP * 0.88;
+      const rStart = i % 4 === 0 ? rInP : radMap(i % 2 === 0 ? f.radStops.quarter : f.radStops.half);
       sh.line([rpCx + rStart * Math.cos(a), rpOy + rStart * Math.sin(a)], [rpCx + rOutP * Math.cos(a), rpOy + rOutP * Math.sin(a)], 'REBAR2');
     }
     // Concentric bottom hoops
@@ -235,7 +235,7 @@
       sh.poly(arcPts(rpCx, rpOy, rr, -halfAng, halfAng, 24), 'REBAR2');
     }
     sh.leader([rpCx + rBeamP, rpOy + rBeamP * Math.sin(halfAng * 0.8)], [rpCx + rBeamP + 18, 434], [
-      `RADIAL CURTAILMENT: ${f.radBars.nos} -> ${Math.round(f.radBars.nos / 2)} -> ${Math.round(f.radBars.nos / 4)} (Ø${f.radBars.dia})`,
+      f.radStops.half > Ri ? `INWARDS: HALF OF ${f.radBars.nos}-Ø${f.radBars.dia} STOP AT R=${f.radStops.half.toFixed(2)}m${f.radStops.quarter > Ri ? `, A QUARTER AT R=${f.radStops.quarter.toFixed(2)}m` : ''}` : `ALL ${f.radBars.nos}-Ø${f.radBars.dia} OVER THE FULL WIDTH`,
       `CONCENTRIC HOOPS: Ø12 @ 175 C/C (INNER & OUTER)`
     ], 1.65, true);
     sh.heading('PART REINFORCEMENT PLAN OF RAFT SLAB (BOTTOM)', [485, 294], 2.3, `R_in=${Ri.toFixed(2)}m | R_beam=${s.r0.toFixed(2)}m | R_out=${Ro.toFixed(2)}m`);
@@ -681,19 +681,11 @@
     cy -= 8;
     sh.text(`AVERAGE STEEL RATIO: ${t.steelRatioKgPerM3} kg/m3`, [rx + 8, cy], 1.95, 'ML', 'TEXT', 0, true);
     cy -= 16;
-    sh.text('IS-CODE VERIFICATION SUMMARY:', [rx + 6, cy], 1.95, 'ML', 'DIM', 0, true);
-    cy -= 9;
-    sh.lines([
-      `- IS 3370 Crack Width w_cr: ${des.checks.maxWallCrackMm} mm (<=0.20)`,
-      `- IS 1893 Two-Mass Ti / Tc: ${des.staging.twoMass.Ti_full}s / ${des.staging.twoMass.Tc_full}s`,
-      `- Sloshing Wave d_max: ${des.loads.sloshingWaveM}m (FB ${des.geometry.freeboard}m)`,
-      `- Hydrodynamic Pressure: ${des.checks.hydroPct}% (<=33.3% OK)`,
-      `- Governing Lateral Shear: ${des.loads.governingShearKn} kN`,
-      `- Raft Bearing q_stat/q_max: ${des.foundation.qStatic_kPa}/${des.foundation.qMaxSeis_kPa} kPa`,
-      `- Raft Empty Uplift q_min: ${des.foundation.qMinEmpty_kPa} kPa (>=0)`,
-      `- Raft One-Way Shear: ${des.foundation.tauV_raft}/${des.foundation.tauC_raft} MPa`,
-      `- IS 13920 SCWB Ratio: ${des.checks.scwbRatio} (>=1.4)`
-    ], rx + 6, cy, 1.65, 5.2);
+    // The same checks as in the report: of each, the one nearest to its limit
+    const sum = checkSummary(des), bad = des.checkRows.filter((x) => !x.pass).length;
+    sh.text(bad ? `CHECKS: ${bad} OF ${des.checkRows.length} FAIL - DO NOT BUILD` : `CHECKS: ALL ${des.checkRows.length} PASS (NEAREST TO LIMIT SHOWN)`, [rx + 6, cy], 1.95, 'ML', 'DIM', 0, true);
+    cy -= 7;
+    sh.lines(sum.map((x) => `${x.pass ? '-' : 'X'} ${x.en.replace('÷', '/')}: ${checkText(x, true)} [${x.clause.replace(/ Cl\. /g, ' ')}]`), rx + 6, cy, 2.1, 6.4);
 
     return sh;
   }

@@ -665,9 +665,24 @@
     ];
   }
 
+  // Two numbers and the sign between them, as they are written everywhere: "0.13 mm ≤ 0.20 mm"
+  function checkText(x, ascii) {
+    const n = (v) => (v === null || v === undefined ? '?' : String(v)), u = x.unit ? (x.unit === '%' ? '%' : ` ${x.unit}`) : '';
+    const t = `${n(x.value)}${u} ${x.op === '<=' ? '≤' : '≥'} ${n(x.limit)}${u}`;
+    const bad = x.pass ? t : t.replace('≤', '>').replace('≥', '<');
+    return ascii ? bad.replace('≤', '<=').replace('≥', '>=').replace(/²/g, '2') : bad;
+  }
+
+  // One line for each check: the row that failed, else the one nearest to its limit
+  function checkSummary(des) {
+    const near = (x) => (x.limit === 0 ? 0 : x.op === '<=' ? x.value / x.limit : x.limit / x.value), best = new Map();
+    des.checkRows.forEach((x) => { const b = best.get(x.key); if (!b || (b.pass && (!x.pass || near(x) > near(b)))) best.set(x.key, x); });
+    return [...best.values()];
+  }
+
   return {
     SW, SH, GAP, SCALES, LAYERS, CONCRETE,
     dxfAscii, esc, tw, dist, ord, fitScale, arcPts,
-    CadSheet, CadView, getLevelsAndShapes, raftPoly
+    CadSheet, CadView, getLevelsAndShapes, raftPoly, checkText, checkSummary
   };
 });

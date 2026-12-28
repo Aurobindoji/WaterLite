@@ -19,6 +19,47 @@ const tests = {
     const high = Intze.designIntzeTank({ capacityKl: 1000, stagingM: 45, sbcKpa: 120, enforceCpheeoSwd: true });
     assert(Intze.failedChecks(high).includes('inputsAsAsked') && high.warnings.some((w) => /45/.test(w)));
   },
+  'the staging sways as a 3-D frame does'() {
+    // [columns, column m, brace width and depth m, radius m, panels m, stiffness kN/m, moments for 1 kN of push] from a
+    // separate frame program, every column and brace a member of its own
+    [[20, 0.65, 0.35, 0.6, 10, [5.06, 4.96, 4.96, 4.96, 4.96], 15902.3, 0.2448, 0.1858], [12, 0.8, 0.35, 0.6, 7, [5.06, 4.96, 4.96, 4.96, 4.96], 12711.6, 0.4794, 0.2693],
+      [8, 0.55, 0.25, 0.5, 3.75, [4.5, 4.4, 4.4], 9044.0, 0.4999, 0.3164], [20, 0.55, 0.25, 0.6, 10, [5.2, 5.1, 5.1, 5.1, 5.3], 8801.8, 0.2514, 0.2039]].forEach(([n, D, b, h, R, hp, K, col, brace]) => {
+      const f = Intze.stagingFrame(n, D, b, h, R, hp, 30, 3.96);
+      assert(Math.abs(f.K_kN_m / K - 1) < 0.001, `${n} columns: ${f.K_kN_m}, not ${K}`);
+      assert(f.colSide <= col * 1.001 && f.colSide > col * 0.9 && Math.abs(f.braceFace / brace - 1) < 0.01, `${n} columns: ${f.colSide}, ${f.braceFace}`);
+    });
+  },
+  'every check of a tank has its value, limit and clause, and OK is written only for one that passes'() {
+    const at = (kl, more) => Intze.designIntzeTank(Object.assign({ capacityKl: kl, stagingM: 24, sbcKpa: 80, seismicZone: 'IV', enforceCpheeoSwd: true, autoRaiseFreeboard: true }, more));
+    const judged = ['bearingStaticSafe', 'bearingCombinedSafe'];
+    [at(100), at(1000), at(3000), at(5000), at(5000, { seismicZone: 'V' }), at(1000, { stagingM: 45 })].forEach((d) => {
+      const by = (k) => d.checkRows.filter((x) => x.key === k), report = Intze.buildCalcReportHtml(d);
+      Object.keys(d.checks).filter((k) => typeof d.checks[k] === 'boolean' && !judged.includes(k)).forEach((k) => assert(by(k).length, `${k} is in the list`));
+      d.checkRows.forEach((x) => {
+        assert(Number.isFinite(x.value) && Number.isFinite(x.limit) && x.clause && x.hi && x.en, JSON.stringify(x));
+        assert.strictEqual(x.pass, x.op === '<=' ? x.value <= x.limit : x.value >= x.limit, `${x.en}: ${Intze.checkText(x)}`);
+        if (!x.pass) assert(d.checks[x.key] === false && Intze.failedChecks(d).includes(x.key) && d.warnings.length, x.en);
+        assert(report.includes(`<td>${x.en}</td>`) && report.includes(`<td>${x.clause}</td>`), x.en);
+      });
+      const bad = d.checkRows.filter((x) => !x.pass);
+      assert.strictEqual(bad.length > 0, Intze.failedChecks(d).length > 0);
+      assert.strictEqual(/DO NOT BUILD FROM/.test(report), bad.length > 0);
+      assert.strictEqual(/DO NOT BUILD/.test(Intze.buildSheetSVG(d, 'bbs')), bad.length > 0);
+    });
+    // A failure put in by hand reaches the line in the middle of the report as well
+    const d = at(1000), ok = Intze.buildCalcReportHtml(d).match(/CHECK \/ REVISE/g);
+    assert.strictEqual(ok, null);
+    d.checkRows.find((x) => x.en === 'Cone: hoops provided').pass = false;
+    assert.strictEqual(Intze.buildCalcReportHtml(d).match(/CHECK \/ REVISE/g).length, 2);
+  },
+  'raft: strong enough where the bars stop, and the ends as drawn'() {
+    [[500, 'III'], [2500, 'IV'], [5000, 'III']].forEach(([kl, seismicZone]) => {
+      const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: 24, sbcKpa: 80, seismicZone, enforceCpheeoSwd: true, autoRaiseFreeboard: true }), f = d.foundation, g = d.geometry;
+      assert(f.raftCapOut >= 1.5 * f.M_raftOut_kNm && f.raftCapIn >= 1.5 * f.M_raftIn_kNm, `${kl} KL`);
+      assert(f.radStops.quarter <= f.radStops.half && f.radStops.half < g.D0 / 2 && f.radStops.quarter >= g.raftInnerD / 2 - 0.01);
+      assert.strictEqual(d.bbs.filter((b) => /Raft — Radial, bottom/.test(JSON.stringify(b))).reduce((n, b) => n + b.nos, 0), f.radBars.nos, 'every radial bar is in the schedule');
+    });
+  },
   'big tanks: a wall thick enough at every depth, a freeboard above the wave, the capacity asked for'() {
     ['III', 'IV'].forEach((seismicZone) => [1000, 2700, 3000, 3500, 4000, 4500, 5000].forEach((kl) => {
       const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: 20, sbcKpa: 100, seismicZone, enforceCpheeoSwd: true, autoRaiseFreeboard: true }), g = d.geometry, at = `${kl} KL, zone ${seismicZone}`;
