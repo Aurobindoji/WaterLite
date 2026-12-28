@@ -37,6 +37,8 @@ struct VerifiedReleaseAsset {
     is_zip: bool,
 }
 
+/// Shared by all addresses of a server, so that one that never answers holds the update up for a few seconds only.
+const UPDATE_CONNECT_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_TILE_BYTES: usize = 2 * 1024 * 1024; // 2 MB hard safety cap per tile
 const MAX_EXPORT_BYTES: usize = 256 * 1024 * 1024; // 256 MB hard safety cap per exported file
 const MAX_INPUT_EXTRACT_BYTES: usize = 200 * 1024 * 1024; // 200 MB hard cap for PDF/DXF sidecar input
@@ -721,6 +723,12 @@ fn require_update_sha256(meta: Option<&VerifiedReleaseAsset>) -> Result<String, 
         })
 }
 
+/// "sha256:<64 hex digits>" of a file in the release data
+fn sha256_of_digest(raw: &str) -> Option<String> {
+    let h = raw.trim().strip_prefix("sha256:")?;
+    (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| h.to_ascii_lowercase())
+}
+
 fn parse_sha256_manifest(raw: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for line in raw.lines() {
@@ -923,6 +931,7 @@ async fn check_app_update() -> UpdateCheckResponse {
     };
 
     let client = match reqwest::Client::builder()
+        .connect_timeout(UPDATE_CONNECT_TIMEOUT)
         .timeout(Duration::from_secs(15))
         .redirect(update_redirect_policy())
         .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
@@ -997,6 +1006,7 @@ async fn check_app_update() -> UpdateCheckResponse {
     let mut portable_name = None;
     let mut portable_size = None;
     let mut sha256_url: Option<String> = None;
+    let mut checksums: HashMap<String, String> = HashMap::new();
 
     if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
         for asset in assets {
@@ -1009,6 +1019,9 @@ async fn check_app_update() -> UpdateCheckResponse {
             let lower = name.to_ascii_lowercase();
             if !is_allowed_update_download_url(dl_url) {
                 continue;
+            }
+            if let Some(h) = asset.get("digest").and_then(|v| v.as_str()).and_then(sha256_of_digest) {
+                checksums.insert(lower.clone(), h);
             }
             if lower == "sha256sums.txt" {
                 sha256_url = Some(dl_url.to_string());
@@ -1036,9 +1049,11 @@ async fn check_app_update() -> UpdateCheckResponse {
         }
     }
 
-    // Fetch SHA256SUMS.txt from the same release. Without a hash the download itself is refused later.
-    let mut checksums: HashMap<String, String> = HashMap::new();
-    if let Some(sum_url) = sha256_url {
+    // The release data names the checksum of each file. Only where it does not is SHA256SUMS.txt fetched, from a second
+    // server that may be slow to reach. Without a hash the download itself is refused later.
+    let wanted = [&setup_name, &portable_name];
+    let known = wanted.iter().filter_map(|n| n.as_ref()).all(|n| checksums.contains_key(&n.to_ascii_lowercase()));
+    if let Some(sum_url) = sha256_url.filter(|_| !known) {
         if let Ok(sum_resp) = client.get(&sum_url).send().await {
             if sum_resp.status().is_success()
                 && is_allowed_update_redirect_url(sum_resp.url().as_str())
@@ -1046,7 +1061,9 @@ async fn check_app_update() -> UpdateCheckResponse {
             {
                 if let Ok(sum_bytes) = sum_resp.bytes().await {
                     if sum_bytes.len() <= 256 * 1024 {
-                        checksums = parse_sha256_manifest(&String::from_utf8_lossy(&sum_bytes));
+                        for (name, hash) in parse_sha256_manifest(&String::from_utf8_lossy(&sum_bytes)) {
+                            checksums.entry(name).or_insert(hash);
+                        }
                     }
                 }
             }
@@ -1164,7 +1181,7 @@ async fn download_and_install_update(
     let is_zip = verified_meta.map(|m| m.is_zip).unwrap_or(false);
 
     let client = match reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(30))
+        .connect_timeout(UPDATE_CONNECT_TIMEOUT)
         .read_timeout(Duration::from_secs(60))
         .redirect(update_redirect_policy())
         .user_agent(format!("WaterLite/{}", env!("CARGO_PKG_VERSION")))
@@ -3590,6 +3607,11 @@ mod tests {
 
     #[test]
     fn test_sha256_manifest_and_vision_manifest() {
+        let good = "AB".repeat(32);
+        assert_eq!(sha256_of_digest(&format!("sha256:{good}")), Some("ab".repeat(32)));
+        for bad in [good.as_str(), "sha256:", "sha256:abc", "sha512:ab", ""] {
+            assert_eq!(sha256_of_digest(bad), None);
+        }
         let manifest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  WaterLite-Tauri-Setup-3.8.0.exe\n\
                         370cb8d2d0c1735a5fb83eec6d4a6916f39566b9fbb864baee9f0d409b47189c *dist/WaterLite-Full-Offline-Portable-3.8.0.zip\n\
                         badhash ignored.exe\n";

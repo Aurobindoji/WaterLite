@@ -1228,19 +1228,24 @@
       });
     }
 
-    // Silent background update check (once after 4s, strictly skipped in offlineOnly / offline mode)
-    setTimeout(() => {
-      const st = S();
-      if (st && st.display && st.display.offlineOnly) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      if (root.WL.Updater && typeof root.WL.Updater.checkForUpdates === 'function') {
-        root.WL.Updater.checkForUpdates().then((res) => {
-          if (res && res.ok && root.WL.Modals && typeof root.WL.Modals.syncUpdateBadge === 'function') {
-            root.WL.Modals.syncUpdateBadge(res);
-          }
-        }).catch(() => {});
-      }
-    }, 4000);
+    // Silent update check soon after the start, every 2 hours and when the network comes back; never in offline mode
+    let toldVersion = null, checkedAt = 0;
+    const lookForUpdate = () => {
+      const st = S(), U = root.WL.Updater;
+      if ((st && st.display && st.display.offlineOnly) || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      if (!U || Date.now() - checkedAt < 60000) return;
+      checkedAt = Date.now();
+      U.checkForUpdates().then((res) => {
+        if (!res || !res.ok) return;
+        root.WL.Modals.syncUpdateBadge(res);
+        if (!res.updateAvailable || toldVersion === res.latestVersion) return;
+        toldVersion = res.latestVersion;
+        root.WL.UI.toast(st.lang === 'hi' ? `🔄 नया version ${res.latestVersion} आ गया है: ऊपर "अपडेट" दबाएँ` : `🔄 Version ${res.latestVersion} is out: press "Update" above`, 8000);
+      }).catch(() => {});
+    };
+    setTimeout(lookForUpdate, 1500);
+    setInterval(lookForUpdate, 2 * 3600 * 1000);
+    window.addEventListener('online', lookForUpdate);
   }
 
   root.WL = root.WL || {};
