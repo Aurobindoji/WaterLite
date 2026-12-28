@@ -504,8 +504,21 @@
     });
   }
 
+  /** Ground level at a node; that of a tank is not its `elevation`, which is the floor of the water. */
+  function groundOf(n) {
+    return n.type === 'tank' ? num(n.groundGl, num(n.elevation, 118) - num(n.stagingM, 18)) : num(n.elevation, 100);
+  }
+
+  /** Staging of the tank of a zone as it stands in the network (the design may have changed it), else as the zoning proposed it. */
+  function zoneStaging(network, z) {
+    const tanks = ((network && network.nodes) || []).filter((n) => n.type === 'tank' && n.zone === z.zoneId);
+    return num((tanks.find((n) => n.isExisting === true) || tanks[0] || {}).stagingM, num(z.stagingM, 18));
+  }
+
   return {
     offsetPolyline,
+    groundOf,
+    zoneStaging,
     num,
     clamp,
     fmt,

@@ -1,4 +1,4 @@
-# WaterLite v3.9.25 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
+# WaterLite v3.9.26 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
 
 **WaterLite** is a **100% free**, standalone **Windows Desktop** engineering workbench (built on **Tauri v2** + a self-contained **Universal v4.6** Python/OCR sidecar) for municipal **Water Supply**, **Gravity Sewer**, and **Overhead Tank (Intze)** network extraction, zoning, hydraulic design, simulation, and CAD/GIS/DPR delivery — with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -12,8 +12,8 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 
 | Package | File Name | Best For |
 |---|---|---|
-| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.25.exe` | Standard per-user installation of both apps, **WaterLite** (water supply) and **WaterLite Sewer**, each with its own shortcut, and 1-click in-app updates |
-| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.25.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` or `WaterLite-Sewer.exe` directly; keep both in the same folder |
+| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.26.exe` | Standard per-user installation of both apps, **WaterLite** (water supply) and **WaterLite Sewer**, each with its own shortcut, and 1-click in-app updates |
+| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.26.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` or `WaterLite-Sewer.exe` directly; keep both in the same folder |
 | **Integrity Manifest** | `SHA256SUMS.txt` | Cryptographic SHA-256 hashes verified automatically by WaterLite's built-in updater |
 
 ### What Is Bundled Inside the App (Zero Extra Downloads Required)

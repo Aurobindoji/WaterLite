@@ -926,7 +926,7 @@
           }
         } else {
           if (n.type === 'tank' && Number.isFinite(Number(n.stagingM))) {
-            suffix = ` (Stg ${Number(n.stagingM).toFixed(0)}m)`;
+            suffix = ` (Stg ${Number(Number(n.stagingM).toFixed(1))}m)`;
           } else if (nr && nr.pressure != null && !isLayoutView) {
             suffix = ` (${nr.pressure.toFixed(1)}m)`;
           } else if (hasGl) {

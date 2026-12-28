@@ -410,7 +410,7 @@
         <div><span>${isHi ? 'आबादी' : 'Population'}</span><b>${(z.pop || 0).toLocaleString()}</b></div>
         <div><span>HSC</span><b>${(z.hsc || 0).toLocaleString()}</b></div>
         <div><span>${isHi ? 'माँग' : 'Demand'}</span><b>${z.demandMld} MLD</b></div>
-        <div><span>OHT</span><b>${z.ohtKl} KL @${z.stagingM}m</b></div>
+        <div><span>OHT</span><b>${z.ohtKl} KL @${Sp().zoneStaging(root.WL.State.store.network, z)}m</b></div>
         <div><span>CWR</span><b>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</b></div>
         <div><span>${isHi ? 'नलकूप (TW)' : 'Tubewells'}</span><b>${z.workingTw}W + ${z.standbyTw}S</b></div>
         <div><span>GL Range</span><b>${z.minGl}–${z.maxGl}m</b></div>

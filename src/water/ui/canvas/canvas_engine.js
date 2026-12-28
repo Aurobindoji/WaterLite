@@ -2370,25 +2370,13 @@
       scheduleRender(true);
     });
     if (gaApplyBtn) gaApplyBtn.addEventListener('click', applyGeorefAlign);
-    if (gaExpKmlBtn) gaExpKmlBtn.addEventListener('click', () => {
-      if (root.WL.Modals && root.WL.Modals.openKmlExportModal) {
-        root.WL.Modals.openKmlExportModal();
-      } else {
-        const st = S();
-        const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning);
-        root.WL.UI.downloadText(kml, `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
-      }
-    });
+    if (gaExpKmlBtn) gaExpKmlBtn.addEventListener('click', () => root.WL.Modals.openKmlExportModal());
     if (gaExpDxfBtn) gaExpDxfBtn.addEventListener('click', () => {
-      const st = S();
+      const st = S(), warn = root.WL.Modals.placeWarning();
       const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { georefUtm: true, zoning: st.zoning });
-      root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-utm-georef.dxf`, 'application/dxf');
+      root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-${warn ? 'plan' : 'utm-georef'}.dxf`, 'application/dxf', warn && `${st.lang === 'hi' ? 'DXF बिना UTM coordinates के बनी।' : 'The DXF was made without UTM coordinates.'} ${warn}`);
     });
-    if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => {
-      const st = S();
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning });
-      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
-    });
+    if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => root.WL.Modals.downloadMapPdf());
     if (gaSettingsBtn) gaSettingsBtn.addEventListener('click', () => root.WL.Modals.openGeorefModal());
     if (gaCloseBtn) gaCloseBtn.addEventListener('click', exitGeorefAlign);
     pipWrapEl = document.getElementById('refPipWindow');

@@ -258,6 +258,23 @@
     return minX > 100000 && maxX < 900000 && minY > 500000 && maxY < 9500000;
   }
 
+  // Where a network without coordinates is put, so that it can be drawn over a map until its real place is given
+  const ASSUMED = { lat: 25.3176, lng: 82.9739 };
+
+  /** Is the place on earth that of the network, or only the assumed one? */
+  function placeKnown(geo) {
+    if (!geo || !geo.enabled) return false;
+    if ((geo.mode || 'anchor') !== 'anchor' || geo.locked) return true;
+    const at = (v, assumed) => v === undefined || v === null || Math.abs(Number(v) - assumed) < 1e-9;
+    return !(at(geo.anchorLat, ASSUMED.lat) && at(geo.anchorLng, ASSUMED.lng) && !Number(geo.shiftEasting) && !Number(geo.shiftNorthing) && !Number(geo.rotationDeg));
+  }
+
+  /** The place of a network as the screen takes it. */
+  function geoOf(network) {
+    const g = network && network.georef && network.georef.enabled ? network.georef : createDefaultGeo(network);
+    return Object.assign({}, g, { metersPerCanvasPx: g.metersPerCanvasPx || g.metersPerPixel || 1 });
+  }
+
   /**
    * Build default georeference transform for a network (auto-detecting UTM DXF coords if present!)
    */
@@ -298,7 +315,7 @@
       };
     }
 
-    // Default anchor for sample / hand-drawn networks: Varanasi center (25.3176, 82.9739)
+    // Sample and hand-drawn networks have no place of their own
     const gridM = (network && network.settings && network.settings.gridMeters) || 50;
     const mPerPx = gridM / 40.0; // GRID_PX = 40
     let cx = 450, cy = 240;
@@ -309,8 +326,8 @@
     return {
       enabled: true,
       mode: 'anchor',
-      anchorLat: 25.3176,
-      anchorLng: 82.9739,
+      anchorLat: ASSUMED.lat,
+      anchorLng: ASSUMED.lng,
       canvasOriginX: cx,
       canvasOriginY: cy,
       metersPerCanvasPx: mPerPx,
@@ -492,7 +509,7 @@
     mercatorToLatLng,
     utmToLatLng,
     latLngToUtm,
-    createDefaultGeo,
+    createDefaultGeo, placeKnown, geoOf,
     homeZone, setHomeZone, looksLikeUtm, drawingFrame, scaleNetwork,
     buildTwoPointGeo,
     canvasToGeo,

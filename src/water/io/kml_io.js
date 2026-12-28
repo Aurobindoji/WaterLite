@@ -17,12 +17,6 @@
     ? Spatial.escXml
     : (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  function defaultGeo(network) {
-    return (network && network.georef && network.georef.enabled)
-      ? network.georef
-      : { enabled: true, mode: 'anchor', zone: 44, hemi: 'N', anchorLat: 25.3176, anchorLng: 82.9739, canvasOriginX: 100, canvasOriginY: 200, metersPerCanvasPx: 1.0, rotationDeg: 0, shiftEasting: 0, shiftNorthing: 0 };
-  }
-
   function pipeDiaKmlColor(dia) {
     if (dia <= 110) return 'ff38bdf8';
     if (dia <= 160) return 'ff10b981';
@@ -53,17 +47,18 @@
   function exportKML(network, results, zoning, opts) {
     const o = opts || {};
     const folders = new Set(Array.isArray(o.folders) && o.folders.length ? o.folders : ALL_FOLDERS);
-    const geo = defaultGeo(network);
+    const geo = Geo.geoOf(network), known = Geo.placeKnown(geo);
     const nodes = network.nodes || [];
     const links = network.links || [];
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-    const toLL = (x, y) => (Geo && Geo.canvasToGeo ? Geo.canvasToGeo(x, y, geo) : { lat: 25.3176 + y * 1e-5, lng: 82.9739 + x * 1e-5 });
+    const toLL = (x, y) => Geo.canvasToGeo(x, y, geo);
 
     const out = [];
     out.push('<?xml version="1.0" encoding="UTF-8"?>');
     out.push('<kml xmlns="http://www.opengis.net/kml/2.2">');
     out.push('<Document>');
-    out.push(`  <name>${escXml(network.name || 'WaterLite v3 Network')}</name>`);
+    out.push(`  <name>${escXml(network.name || 'WaterLite v3 Network')}${known ? '' : ' (PLACE NOT KNOWN)'}</name>`);
+    if (!known) out.push('  <description>The network has no coordinates of its own. It stands here at an assumed place, not where the town is. Give its place in WaterLite (Georef) and make this file again.</description>');
 
     // Styles
     const lineStyles = [
@@ -133,7 +128,7 @@
       out.push('  <Folder><name>OHT / ESR / Reservoirs / STP</name>');
       nodes.filter((n) => n.type !== 'junction').forEach((n) => {
         const g = toLL(n.x, n.y);
-        out.push(`    <Placemark><name>${escXml(n.label)}</name><styleUrl>#pt_oht</styleUrl><description>${escXml(n.type.toUpperCase())}${n.ohtCapKl ? ` • ${n.ohtCapKl} KL @${n.stagingM || 18}m` : ''} • GL=${Number(n.elevation || 0).toFixed(2)}m</description><Point><coordinates>${g.lng.toFixed(6)},${g.lat.toFixed(6)},${Number(n.elevation || 0).toFixed(2)}</coordinates></Point></Placemark>`);
+        out.push(`    <Placemark><name>${escXml(n.label)}</name><styleUrl>#pt_oht</styleUrl><description>${escXml(n.type.toUpperCase())}${n.ohtCapKl ? ` • ${n.ohtCapKl} KL @${n.stagingM || 18}m` : ''} • GL=${Spatial.groundOf(n).toFixed(2)}m</description><Point><coordinates>${g.lng.toFixed(6)},${g.lat.toFixed(6)},${Number(n.elevation || 0).toFixed(2)}</coordinates></Point></Placemark>`);
       });
       (network.tubewells || []).forEach((tw) => {
         const g = toLL(tw.x, tw.y);
@@ -190,7 +185,7 @@
         const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
         const geom = emitRingsGeom(rings);
         if (!geom) return;
-        const desc = `Pop: ${(z.pop || 0).toLocaleString()} • HSC: ${(z.hsc || 0).toLocaleString()} • Demand: ${z.demandMld || 0} MLD • OHT: ${z.ohtKl || 0} KL @ ${z.stagingM || 18}m • CWR: ${z.cwrKl || 0} KL • Area: ${z.areaHa || 0} ha`;
+        const desc = `Pop: ${(z.pop || 0).toLocaleString()} • HSC: ${(z.hsc || 0).toLocaleString()} • Demand: ${z.demandMld || 0} MLD • OHT: ${z.ohtKl || 0} KL @ ${Spatial.zoneStaging(network, z)}m • CWR: ${z.cwrKl || 0} KL • Area: ${z.areaHa || 0} ha`;
         out.push(`    <Placemark><name>${escXml(z.zoneId)}${z.ohtKl ? ` (${z.ohtKl} KL)` : ''}</name><styleUrl>#oz_st_${idx}</styleUrl><description>${desc}</description>${geom}</Placemark>`);
       });
       if (hasManualZones) {

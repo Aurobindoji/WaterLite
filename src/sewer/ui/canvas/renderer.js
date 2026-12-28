@@ -139,7 +139,7 @@
     if (l.type === 'pump') return '#ea580c';
     if (l.type === 'valve') return '#db2777';
     if (lr && lr.depthRatio != null) {
-      if (lr.depthRatio > 0.85) return '#dc2626';
+      if (lr.depthRatio > (Number((st.sewerCriteria || {}).maxFillRatio) || 0.8) + 1e-6) return '#dc2626'; // above the limit of the design
       if (lr.depthRatio > 0.65) return '#d97706';
       return '#16a34a';
     }
@@ -943,6 +943,23 @@
       }
     }
     } // end showNetwork !== false
+
+    // Pumping stations of the zoning option in use, each at its manhole
+    if (st.display.showNetwork !== false && st.viewMode !== 'layout') {
+      root.WL.SewerDesign.stationsOf(net, st.zoning, st.sewerSelectedOpt).forEach(({ zoneId, node }) => {
+        const p = w2s(node.x, node.y), name = `${st.lang === 'hi' ? 'पंपिंग स्टेशन' : 'Pumping station'} ${zoneId}`;
+        c.beginPath();
+        c.moveTo(p.x, p.y - 12); c.lineTo(p.x + 10.5, p.y + 7); c.lineTo(p.x - 10.5, p.y + 7); c.closePath();
+        c.fillStyle = '#ea580c'; c.fill();
+        c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.stroke();
+        if (!st.display.showLabels) return;
+        c.font = 'bold 11px Segoe UI';
+        c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
+        c.strokeText(name, p.x + 13, p.y - 5);
+        c.fillStyle = isDark || satHalo ? '#fdba74' : '#9a3412';
+        c.fillText(name, p.x + 13, p.y - 5);
+      });
+    }
 
     // 7. Spot Levels (GL)
     const spots = net.spots || [];

@@ -124,6 +124,22 @@
     );
   }
 
+  /** What to say when the network stands on the map at an assumed place only; '' when its place is known. */
+  function placeWarning() {
+    const st = S(), Geo = root.WL.Geo;
+    if (Geo.placeKnown(Geo.geoOf(st.network))) return '';
+    return st.lang === 'hi'
+      ? 'इस नेटवर्क की असली जगह पता नहीं है। सही जगह के लिए पहले "🌐 Georef" से उसे नक्शे पर बैठाएँ।'
+      : 'The real place of this network is not known. To have it at its true place, first put it on the map with "🌐 Georef".';
+  }
+
+  function downloadMapPdf() {
+    const st = S(), isHi = st.lang === 'hi', warn = placeWarning();
+    const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning });
+    root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-${warn ? 'map' : 'georef'}.pdf`, 'application/pdf', warn && `${isHi ? 'PDF बिना coordinates के बनी।' : 'The PDF was made without coordinates.'} ${warn}`);
+    root.WL.State.registerOutput({ id: 'georef_pdf', kind: warn ? 'PDF' : 'GeoPDF', title: warn ? 'Network Map PDF (no coordinates)' : 'Georeferenced Vector GeoPDF', detail: `${(st.network.links || []).length} links` });
+  }
+
   function openKmlExportModal() {
     const st = S();
     const isHi = st.lang === 'hi';
@@ -146,9 +162,11 @@
     const checks = root.WL.Kml.ALL_FOLDERS.map((f) =>
       `<label class="field-row" style="font-size:12px"><input type="checkbox" data-kf="${f}" ${defaultChecked(f) ? 'checked' : ''} style="width:auto"/> ${esc(labels[f] || f)}</label>`
     ).join('');
+    const warn = placeWarning(), kmlName = `${root.WL.UI.safeSlug(st.projectName)}-${warn ? 'assumed-place' : 'georef'}`;
     const body = root.WL.UI.openModal(
       isHi ? '🌍 KML / KMZ में क्या शामिल करें चुनें' : '🌍 Selective KML / KMZ Export',
-      `<div class="field-row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">
+      `${warn ? `<div class="callout warn" id="kmPlaceWarn">⚠ ${esc(isHi ? 'Google Earth में यह नेटवर्क एक मानी हुई जगह पर दिखेगा।' : 'Google Earth will show this network at an assumed place.')} ${esc(warn)}</div>` : ''}
+       <div class="field-row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">
          <button type="button" id="kmPresetClean" class="btn-tiny">✨ ${isHi ? 'साफ़ मैप (पाइप + टैंक + ज़ोन)' : 'Clean Map (Pipes + Tanks)'}</button>
          <button type="button" id="kmPresetAll" class="btn-tiny">☑ ${isHi ? 'सभी 11 फ़ोल्डर' : 'Select All 11'}</button>
          <button type="button" id="kmPresetPipes" class="btn-tiny">〰 ${isHi ? 'केवल पाइप' : 'Pipes Only'}</button>
@@ -166,7 +184,7 @@
             const sel = Array.from(body.querySelectorAll('[data-kf]:checked')).map((c) => c.getAttribute('data-kf'));
             if (!sel.length) { root.WL.UI.toast(isHi ? 'कम से कम एक लेयर चुनें' : 'Select at least one layer'); return; }
             const showJunctionLabels = Boolean(body.querySelector('#kmShowJuncLbl') && body.querySelector('#kmShowJuncLbl').checked);
-            root.WL.UI.downloadText(root.WL.Kml.exportKML(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
+            root.WL.UI.downloadText(root.WL.Kml.exportKML(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${kmlName}.kml`, 'application/vnd.google-earth.kml+xml');
             root.WL.UI.closeModal();
           }
         },
@@ -176,7 +194,7 @@
             const sel = Array.from(body.querySelectorAll('[data-kf]:checked')).map((c) => c.getAttribute('data-kf'));
             if (!sel.length) { root.WL.UI.toast(isHi ? 'कम से कम एक लेयर चुनें' : 'Select at least one layer'); return; }
             const showJunctionLabels = Boolean(body.querySelector('#kmShowJuncLbl') && body.querySelector('#kmShowJuncLbl').checked);
-            root.WL.UI.downloadBytes(root.WL.Kml.exportKMZ(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${root.WL.UI.safeSlug(st.projectName)}-georef.kmz`, 'application/vnd.google-earth.kmz');
+            root.WL.UI.downloadBytes(root.WL.Kml.exportKMZ(st.network, st.results, st.zoning, { folders: sel, showJunctionLabels }), `${kmlName}.kmz`, 'application/vnd.google-earth.kmz');
             root.WL.UI.closeModal();
           }
         }
@@ -736,7 +754,7 @@
     const st = S();
     const isHi = st.lang === 'hi';
     const Updater = root.WL && root.WL.Updater;
-    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.25';
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.26';
     const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
     const closeLabel = isHi ? 'बंद करें' : 'Close';
     const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';
@@ -1343,6 +1361,8 @@
     openOfflineMapModal,
     openLSectionModal,
     openKmlExportModal,
+    placeWarning,
+    downloadMapPdf,
     openHelpModal,
     openCpheeoModal,
     openAutoJoinConfirmModal,

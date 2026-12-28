@@ -13,11 +13,12 @@
  */
 (function (root, factory) {
   const Xlsx = (root.WL && root.WL.Xlsx) || (typeof require === 'function' ? require('../../io/xlsx_builder.js') : null);
-  const api = factory(Xlsx);
+  const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
+  const api = factory(Xlsx, Spatial);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.WaterDpr = api;
-})(typeof self !== 'undefined' ? self : this, function (Xlsx) {
+})(typeof self !== 'undefined' ? self : this, function (Xlsx, Spatial) {
   'use strict';
 
   const num = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
@@ -249,6 +250,7 @@
     const zonesKnown = planZones.some((z) => zonePipeLen.has(z.zoneId));
     const zones = planZones.map((z) => ({
       ...z,
+      stagingM: Spatial.zoneStaging(network, z),
       pipeLenM: Math.round(zonesKnown ? (zonePipeLen.get(z.zoneId) || 0) : totalPipeM / planZones.length)
     }));
     const unzonedPipeM = zonesKnown ? Math.max(0, Math.round(totalPipeM - zones.reduce((s, z) => s + (zonePipeLen.get(z.zoneId) || 0), 0))) : 0;

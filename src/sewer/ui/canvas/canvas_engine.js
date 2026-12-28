@@ -956,7 +956,11 @@
     } else if (st.viewMode === 'layout') {
       html = `<strong>${isHi ? 'लेआउट व्यू' : 'Layout View'}</strong><div>— ${isHi ? 'सड़कें / पाइप / स्पॉट GL' : 'Roads / Pipes / Spot GLs'}</div>`;
     } else {
-      html = `<strong>${isHi ? 'सीवर भराव (d/D)' : 'Sewer Fill (d/D)'}</strong><div>🟢 ≤0.65 • 🟠 0.65–0.85 • 🔴 >0.85</div>`;
+      const full = (Number((st.sewerCriteria || {}).maxFillRatio) || 0.8).toFixed(2);
+      html = `<strong>${isHi ? 'सीवर भराव (d/D)' : 'Sewer Fill (d/D)'}</strong><div>🟢 ≤0.65 • 🟠 0.65–${full} • 🔴 >${full}</div>`;
+    }
+    if (st.viewMode !== 'layout' && root.WL.SewerDesign.stationsOf(st.network, st.zoning, st.sewerSelectedOpt).length) {
+      html += `<div><span style="color:#ea580c">▲</span> ${isHi ? 'पंपिंग स्टेशन' : 'Pumping station'}</div>`;
     }
     if (html !== lastLegendHtml) {
       legendEl.innerHTML = html;
@@ -2134,25 +2138,13 @@
       scheduleRender(true);
     });
     if (gaApplyBtn) gaApplyBtn.addEventListener('click', applyGeorefAlign);
-    if (gaExpKmlBtn) gaExpKmlBtn.addEventListener('click', () => {
-      if (root.WL.Modals && root.WL.Modals.openKmlExportModal) {
-        root.WL.Modals.openKmlExportModal();
-      } else {
-        const st = S();
-        const kml = root.WL.Kml.exportKML(st.network, st.results, st.zoning, { sewerSelectedOpt: st.sewerSelectedOpt });
-        root.WL.UI.downloadText(kml, `${root.WL.UI.safeSlug(st.projectName)}-georef.kml`, 'application/vnd.google-earth.kml+xml');
-      }
-    });
+    if (gaExpKmlBtn) gaExpKmlBtn.addEventListener('click', () => root.WL.Modals.openKmlExportModal());
     if (gaExpDxfBtn) gaExpDxfBtn.addEventListener('click', () => {
-      const st = S();
+      const st = S(), warn = root.WL.Modals.placeWarning();
       const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { georefUtm: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
-      root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-utm-georef.dxf`, 'application/dxf');
+      root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-${warn ? 'plan' : 'utm-georef'}.dxf`, 'application/dxf', warn && `${st.lang === 'hi' ? 'DXF बिना UTM coordinates के बनी।' : 'The DXF was made without UTM coordinates.'} ${warn}`);
     });
-    if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => {
-      const st = S();
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
-      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
-    });
+    if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => root.WL.Modals.downloadMapPdf());
     if (gaSettingsBtn) gaSettingsBtn.addEventListener('click', () => root.WL.Modals.openGeorefModal());
     if (gaCloseBtn) gaCloseBtn.addEventListener('click', exitGeorefAlign);
     pipWrapEl = document.getElementById('refPipWindow');

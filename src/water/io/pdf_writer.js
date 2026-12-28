@@ -5,11 +5,12 @@
  */
 (function (root, factory) {
   const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
-  const api = factory(Geo);
+  const DxfWriter = (root.WL && root.WL.DxfWriter) || (typeof require === 'function' ? require('./dxf_writer.js') : null);
+  const api = factory(Geo, DxfWriter);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.PdfWriter = api;
-})(typeof self !== 'undefined' ? self : this, function (Geo) {
+})(typeof self !== 'undefined' ? self : this, function (Geo, DxfWriter) {
   'use strict';
 
   function pdfEsc(str) {
@@ -31,13 +32,24 @@
 
   const resolvePdfZones = (zoning) => (zoning && Array.isArray(zoning.zones) ? zoning.zones : []);
 
-  function pipeDiaRgb(dia) {
-    if (dia <= 110) return '0.02 0.52 0.78';
-    if (dia <= 160) return '0.06 0.65 0.42';
-    if (dia <= 250) return '0.85 0.47 0.02';
-    if (dia <= 350) return '0.86 0.15 0.15';
-    return '0.58 0.20 0.92';
+  const SIZE_RGB = ['0.02 0.52 0.78', '0.06 0.60 0.35', '0.90 0.50 0.02', '0.82 0.10 0.14', '0.45 0.20 0.85', '0.42 0.28 0.14',
+    '0.00 0.55 0.58', '0.52 0.60 0.05', '0.10 0.20 0.55', '0.75 0.35 0.45', '0.35 0.35 0.35', '0.00 0.32 0.18'];
+
+  /** The pipe sizes of a network, thin ones first, each with its colour and line width on the map and its total length. */
+  function pipeSizes(links) {
+    const sizes = new Map();
+    links.forEach((l) => {
+      if (l.type && l.type !== 'pipe') return;
+      const dia = Math.round(Number(l.diameter) || 0), material = String(l.material || '').trim(), key = sizeKey(l);
+      if (!sizes.has(key)) sizes.set(key, { dia, name: `${material} ${dia} mm`.trim(), lengthM: 0 });
+      sizes.get(key).lengthM += Number(l.length) || 0;
+    });
+    const rows = [...sizes].sort((a, b) => a[1].dia - b[1].dia || (a[0] < b[0] ? -1 : 1));
+    rows.forEach(([, s], i) => { s.rgb = SIZE_RGB[i % SIZE_RGB.length]; s.width = 0.8 + Math.min(1.6, (1.6 * i) / Math.max(4, rows.length - 1)); });
+    return new Map(rows);
   }
+
+  const sizeKey = (l) => `${String(l.material || '').trim()}|${Math.round(Number(l.diameter) || 0)}`;
 
   function buildUtmWkt(zone, hemi) {
     const z = Math.max(1, Math.min(60, Math.round(zone || 44)));
@@ -49,7 +61,8 @@
   }
 
   /**
-   * Export Georeferenced Vector PDF (GeoPDF) as Uint8Array
+   * The network as a map on one A3 sheet (Uint8Array). It carries its place on earth (GeoPDF) when that is known; a network
+   * without coordinates is drawn as a plain map that says so.
    */
   function exportGeoPDF(network, results, opts) {
     const o = opts || {};
@@ -58,42 +71,39 @@
     const links = (network && network.links) || [];
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
-    const geo = (network && network.georef && network.georef.enabled)
-      ? network.georef
-      : (Geo ? Geo.createDefaultGeo(network) : null);
+    const geo = Geo.geoOf(network), known = Geo.placeKnown(geo), frame = DxfWriter.planFrame(network || {});
 
     // Determine UTM Zone from network center
     let sumLat = 0, sumLng = 0, gCnt = 0;
     const sampleStep = Math.max(1, Math.floor(nodes.length / 80));
     for (let i = 0; i < nodes.length; i += sampleStep) {
-      const gp = geo && Geo ? Geo.canvasToGeo(nodes[i].x, nodes[i].y, geo) : null;
+      const gp = Geo.canvasToGeo(nodes[i].x, nodes[i].y, geo);
       if (gp) { sumLat += gp.lat; sumLng += gp.lng; gCnt++; }
     }
-    const avgLat = gCnt ? sumLat / gCnt : ((geo && geo.anchorLat) || 25.3176);
-    const avgLng = gCnt ? sumLng / gCnt : ((geo && geo.anchorLng) || 82.9739);
-    const utmZone = (geo && geo.zone) || Math.max(1, Math.min(60, Math.floor((avgLng + 180) / 6) + 1));
-    const utmHemi = (geo && geo.hemi) || (avgLat >= 0 ? 'N' : 'S');
+    const avgLat = gCnt ? sumLat / gCnt : (geo.anchorLat || 0);
+    const avgLng = gCnt ? sumLng / gCnt : (geo.anchorLng || 0);
+    const utmZone = geo.zone || Math.max(1, Math.min(60, Math.floor((avgLng + 180) / 6) + 1));
+    const utmHemi = geo.hemi || (avgLat >= 0 ? 'N' : 'S');
 
     const toUtm = (x, y) => {
-      if (geo && Geo) {
-        const gp = Geo.canvasToGeo(x, y, geo);
-        if (gp) {
-          const u = Geo.latLngToUtm(gp.lat, gp.lng, utmZone);
-          return { e: u.easting, n: u.northing, lat: gp.lat, lng: gp.lng };
-        }
-      }
-      return { e: x, n: -y, lat: avgLat, lng: avgLng };
+      const gp = known ? Geo.canvasToGeo(x, y, geo) : null;
+      if (!gp) return { e: x * frame.k, n: -y * frame.k };
+      const u = Geo.latLngToUtm(gp.lat, gp.lng, utmZone);
+      return { e: u.easting, n: u.northing };
     };
+    const at = (p) => { const u = toUtm(p.x, p.y); return { x: toPdfX(u.e), y: toPdfY(u.n) }; };
 
-    // Compute exact UTM bounding box
+    // Compute exact bounding box in metres, the tube wells and their mains included
     let minE = Infinity, maxE = -Infinity, minN = Infinity, maxN = -Infinity;
+    const reach = (u) => { minE = Math.min(minE, u.e); maxE = Math.max(maxE, u.e); minN = Math.min(minN, u.n); maxN = Math.max(maxN, u.n); };
     const nodeUtm = new Map();
     for (let i = 0; i < nodes.length; i++) {
       const u = toUtm(nodes[i].x, nodes[i].y);
       nodeUtm.set(nodes[i].id, u);
-      if (u.e < minE) minE = u.e; if (u.e > maxE) maxE = u.e;
-      if (u.n < minN) minN = u.n; if (u.n > maxN) maxN = u.n;
+      reach(u);
     }
+    const wells = (network && network.tubewells) || [], mains = ((network && network.risingMains) || []).filter((m) => (m.points || []).length > 1);
+    wells.concat(...mains.map((m) => m.points)).forEach((p) => { if (Number.isFinite(p.x) && Number.isFinite(p.y)) reach(toUtm(p.x, p.y)); });
     if (!Number.isFinite(minE)) { minE = 500000; maxE = 500500; minN = 2800000; maxN = 2800500; }
     const spanE = Math.max(20, maxE - minE);
     const spanN = Math.max(20, maxN - minN);
@@ -105,7 +115,8 @@
     // A3 Landscape PDF page dimensions (pt: 1 pt = 1/72 in = 0.352778 mm)
     const PW = 1190.55;
     const PH = 841.89;
-    const bx0 = 46, by0 = 74, bx1 = PW - 46, by1 = PH - 42;
+    const LEGEND_W = 158; // the legend stands beside the map, so that it hides nothing
+    const bx0 = 46, by0 = 74, bx1 = PW - 46 - LEGEND_W, by1 = PH - 42;
     const bw = bx1 - bx0, bh = by1 - by0;
 
     // Fit UTM extent isotropically inside viewport box [bx0, by0, bx1, by1]
@@ -151,7 +162,7 @@
       s.push(`${bx0.toFixed(2)} ${gy.toFixed(2)} m ${bx1.toFixed(2)} ${gy.toFixed(2)} l S`);
     }
     s.push('0.28 0.35 0.45 rg');
-    for (let g = 0; g <= gridSteps; g++) {
+    for (let g = 0; known && g <= gridSteps; g++) {
       const eVal = Math.round(vMinE + (viewSpanE * g) / gridSteps);
       const nVal = Math.round(vMinN + (viewSpanN * g) / gridSteps);
       const gx = bx0 + (bw * g) / gridSteps;
@@ -165,6 +176,7 @@
 
     // 1. Auto-Generated OZ / DMA Boundaries, Manual Zone Loops & Barriers
     const pdfZones = resolvePdfZones(o.zoning);
+    const zoneNames = [];
     pdfZones.forEach((z) => {
       const rgb = hexToPdfRgb(z.color);
       const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
@@ -195,7 +207,7 @@
       if (z.labelPt) {
         const lu = toUtm(z.labelPt.x, z.labelPt.y);
         const zTxt = z.ohtKl ? `${z.zoneId} (${z.ohtKl} KL)` : z.zoneId;
-        s.push(`${rgb} rg BT /F2 8.5 Tf ${(toPdfX(lu.e) - 18).toFixed(2)} ${(toPdfY(lu.n) + 4).toFixed(2)} Td (${pdfEsc(zTxt)}) Tj ET`);
+        zoneNames.push([{ x: toPdfX(lu.e), y: toPdfY(lu.n) }, 0, 9, 'F2', rgb, zTxt]);
       }
     });
     (network.zonePolys || []).forEach((zp) => {
@@ -219,8 +231,9 @@
       s.push('S');
     });
 
-    // 2. Pipes / Conduits colored by diameter
-    s.push('1 J 1 j');
+    // 2. Pipes, each size in its own colour
+    const sizes = pipeSizes(links), placer = DxfWriter.labelPlacer(24), drawn = [], SIGN = 20; // a name rather lies on a pipe than on a sign or another name
+    s.push('[] 0 d 1 J 1 j');
     let totalLenM = 0;
     for (let i = 0; i < links.length; i++) {
       const l = links[i];
@@ -228,31 +241,64 @@
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
       if (!a || !b) continue;
       const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
-      const lw = l.diameter >= 300 ? 1.9 : l.diameter >= 200 ? 1.4 : 0.95;
-      s.push(`${pipeDiaRgb(l.diameter || 110)} RG ${lw.toFixed(2)} w`);
-      for (let k = 0; k < pts.length; k++) {
-        const u = toUtm(pts[k].x, pts[k].y);
-        s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${k === 0 ? 'm' : 'l'}`);
-      }
+      const size = sizes.get(sizeKey(l)) || { rgb: '0.35 0.35 0.35', width: 1 }, line = pts.map(at);
+      s.push(`${size.rgb} RG ${size.width.toFixed(2)} w`);
+      line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S');
+      line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, l.id));
+      if (size.dia) drawn.push({ id: l.id, size, line });
     }
 
+    // Rising mains and tube wells
+    const RISING = '0.76 0.05 0.55';
+    mains.forEach((m) => {
+      const line = m.points.map(at);
+      s.push(`${RISING} RG 1.5 w [6 2.5] 0 d`);
+      line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
+      s.push('S [] 0 d');
+      line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `rising ${m.id}`));
+      if (Number(m.diameterMm) > 0) drawn.push({ id: `rising ${m.id}`, size: { dia: Math.round(m.diameterMm), rgb: RISING }, line });
+    });
+
+    const placeName = (p, r, size, font, rgb, name) => {
+      const text = pdfEsc(name), w = 0.54 * size * String(name).length, places = [];
+      for (let far = 0; far < 5; far++) {
+        const dx = r + 2 + w / 2 + far * size, dy = r + 1 + size / 2 + far * size;
+        [[dx, 0], [-dx, 0], [0, dy], [0, -dy], [dx, dy], [dx, -dy], [-dx, dy], [-dx, -dy]].forEach(([x, y], i) => places.push({ x: p.x + x, y: p.y + y, extra: far * 2 + i * 0.1 }));
+      }
+      const boxesOf = (q) => [{ x: q.x, y: q.y, w, h: size, rot: 0 }], spot = placer.best(places, boxesOf, null);
+      placer.add(boxesOf(spot)[0], SIGN, `name ${name} ${p.x}`);
+      s.push(`q 1 1 1 RG 1.6 w 1 j ${rgb} rg BT /${font} ${size} Tf 2 Tr ${(spot.x - w / 2).toFixed(2)} ${(spot.y - size * 0.36).toFixed(2)} Td (${text}) Tj 0 Tr 0 0 Td (${text}) Tj ET Q`);
+    };
+
     // 3. Nodes & Sources
-    const dotR = nodes.length > 1500 ? 1.1 : nodes.length > 400 ? 1.8 : 2.6;
+    const dotR = nodes.length > 1500 ? 0.7 : nodes.length > 400 ? 1.1 : 2.2, sources = [];
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const u = nodeUtm.get(n.id);
       if (!u) continue;
       const px = toPdfX(u.e), py = toPdfY(u.n);
-      if (n.type === 'reservoir' || n.type === 'tank' || n.type === 'outfall') {
-        s.push('0.02 0.35 0.72 rg 0.08 0.14 0.25 RG 0.8 w');
-        s.push(`${(px - 4.5).toFixed(2)} ${(py - 4.5).toFixed(2)} 9 9 re B`);
-        s.push(`0.05 0.12 0.24 rg BT /F2 7.5 Tf ${(px + 6).toFixed(2)} ${(py + 3).toFixed(2)} Td (${pdfEsc(n.label || n.id)}) Tj ET`);
-      } else {
+      placer.add({ x: px, y: py, w: n.type === 'junction' ? dotR * 2 : 9, h: n.type === 'junction' ? dotR * 2 : 9, rot: 0 }, n.type === 'junction' ? 1 : SIGN, `node ${n.id}`);
+      if (n.type !== 'junction') sources.push({ n, p: { x: px, y: py } });
+      else {
         s.push('0.08 0.50 0.24 rg');
         s.push(`${(px - dotR).toFixed(2)} ${(py - dotR).toFixed(2)} ${(dotR * 2).toFixed(2)} ${(dotR * 2).toFixed(2)} re f`);
       }
     }
+
+    const circle = (p, r, op) => {
+      const k = r * 0.5523, f = (...v) => v.map((q) => q.toFixed(2)).join(' ');
+      return `${f(p.x + r, p.y)} m ${f(p.x + r, p.y + k, p.x + k, p.y + r, p.x, p.y + r)} c ${f(p.x - k, p.y + r, p.x - r, p.y + k, p.x - r, p.y)} c `
+        + `${f(p.x - r, p.y - k, p.x - k, p.y - r, p.x, p.y - r)} c ${f(p.x + k, p.y - r, p.x + r, p.y - k, p.x + r, p.y)} c ${op}`;
+    };
+    const wellMark = (p, standby) => s.push(`${standby ? '1 1 1' : RISING} rg ${RISING} RG 1.2 w ${circle(p, 3.6, 'B')}`);
+    const wellAt = wells.filter((t) => Number.isFinite(t.x) && Number.isFinite(t.y)).map((t) => ({ t, p: at(t) }));
+    wellAt.forEach(({ t, p }) => { placer.add({ x: p.x, y: p.y, w: 7.2, h: 7.2, rot: 0 }, SIGN, `well ${t.id || t.label}`); wellMark(p, t.role === 'standby'); });
+    const sourceMark = (p) => s.push(`0.02 0.35 0.72 rg 0.08 0.14 0.25 RG 0.8 w ${(p.x - 4.5).toFixed(2)} ${(p.y - 4.5).toFixed(2)} 9 9 re B`);
+    sources.forEach(({ p }) => sourceMark(p));
+    sources.forEach(({ n, p }) => placeName(p, 5, 7.5, 'F2', '0.05 0.12 0.24', n.label || n.id));
+    wellAt.forEach(({ t, p }) => placeName(p, 4, 6, 'F2', RISING, t.label || t.id));
+    zoneNames.forEach((z) => placeName(...z));
 
     // Labels for small/medium networks (< 350 nodes)
     if (nodes.length <= 350) {
@@ -262,9 +308,34 @@
         if (n.type !== 'junction') continue;
         const u = nodeUtm.get(n.id);
         if (!u) continue;
-        s.push(`BT /F1 5.5 Tf ${(toPdfX(u.e) + 3).toFixed(2)} ${(toPdfY(u.n) + 2).toFixed(2)} Td (${pdfEsc(n.label || n.id)}) Tj ET`);
+        const lx = toPdfX(u.e) + 3, ly = toPdfY(u.n) + 2, w = 3 * String(n.label || n.id).length;
+        placer.add({ x: lx + w / 2, y: ly + 2, w, h: 5.5, rot: 0 }, 1, `label ${n.id}`);
+        s.push(`BT /F1 5.5 Tf ${lx.toFixed(2)} ${ly.toFixed(2)} Td (${pdfEsc(n.label || n.id)}) Tj ET`);
       }
     }
+
+    // The size on each pipe that has room for it, the large pipes first
+    const SIZE_H = 5;
+    drawn.sort((a, b) => b.size.dia - a.size.dia).forEach(({ id, size, line }) => {
+      let best = 0, k = 0;
+      line.slice(1).forEach((p, i) => { const L = Math.hypot(p.x - line[i].x, p.y - line[i].y); if (L > best) { best = L; k = i; } });
+      const text = String(size.dia), w = 0.56 * SIZE_H * text.length;
+      if (best < w + 3) return;
+      const a = line[k], b = line[k + 1];
+      let rot = Math.atan2(b.y - a.y, b.x - a.x);
+      if (rot > Math.PI / 2 + 1e-6 || rot <= -Math.PI / 2 + 1e-6) rot += rot > 0 ? -Math.PI : Math.PI;
+      const c = Math.cos(rot), d = Math.sin(rot);
+      for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        for (const side of [1, -1]) {
+          const off = side * (SIZE_H / 2 + 0.8), x = a.x + (b.x - a.x) * f - d * off, y = a.y + (b.y - a.y) * f + c * off, box = { x, y, w, h: SIZE_H * 0.8, rot };
+          if (!placer.isFree(box, id)) continue;
+          placer.add(box, 1, `size ${id}`);
+          const x0 = x - (c * w) / 2 + d * SIZE_H * 0.36, y0 = y - (d * w) / 2 - c * SIZE_H * 0.36;
+          s.push(`${size.rgb} rg BT /F2 ${SIZE_H} Tf ${c.toFixed(4)} ${d.toFixed(4)} ${(-d).toFixed(4)} ${c.toFixed(4)} ${x0.toFixed(2)} ${y0.toFixed(2)} Tm (${text}) Tj ET`);
+          return;
+        }
+      }
+    });
     s.push('Q'); // end viewport clip
 
     // 4. North Arrow (top-right inside frame)
@@ -273,15 +344,50 @@
     s.push(`${nx.toFixed(1)} ${(ny + 22).toFixed(1)} m ${(nx - 6).toFixed(1)} ${(ny + 4).toFixed(1)} l ${nx.toFixed(1)} ${(ny + 9).toFixed(1)} l ${(nx + 6).toFixed(1)} ${(ny + 4).toFixed(1)} l h B`);
     s.push(`BT /F2 9 Tf ${(nx - 3.5).toFixed(1)} ${(ny + 25).toFixed(1)} Td (N) Tj ET`);
 
-    // 5. Title Block & CRS Footer Strip
+    // 5. Legend, beside the map
+    const lx = bx1 + 12, km = (m) => `${(m / 1000).toFixed(2)} km`;
+    let ly = by1 - 12;
+    const say = (text, font, size, x) => s.push(`BT /${font} ${size} Tf ${x.toFixed(2)} ${(ly - size * 0.35).toFixed(2)} Td (${pdfEsc(text)}) Tj ET`);
+    const head = (text) => { s.push('0.06 0.12 0.22 rg'); say(text, 'F2', 8, lx); ly -= 14; };
+    const row = (draw, text, note) => {
+      if (ly < by0 + 10) return;
+      draw({ x: lx + 12, y: ly });
+      s.push('0.15 0.20 0.30 rg');
+      say(text, 'F1', 7.2, lx + 30);
+      if (note) say(note, 'F1', 7.2, PW - 46 - 3.7 * note.length);
+      ly -= 12;
+    };
+    const stroke = (rgb, w, dash) => (p) => s.push(`[${dash || ''}] 0 d ${rgb} RG ${w.toFixed(2)} w ${(p.x - 12).toFixed(2)} ${p.y.toFixed(2)} m ${(p.x + 12).toFixed(2)} ${p.y.toFixed(2)} l S [] 0 d`);
+    head('PIPES (size in mm, length)');
+    sizes.forEach((z) => row(stroke(z.rgb, z.width), z.name, km(z.lengthM)));
+    if (mains.length) {
+      ly -= 5;
+      head('RISING MAINS (tube well to tank)');
+      const bySize = new Map();
+      mains.forEach((m) => { const k = `${m.material || 'DI'} ${Math.round(Number(m.diameterMm) || 0)} mm`; bySize.set(k, (bySize.get(k) || 0) + (Number(m.lengthM) || 0)); });
+      bySize.forEach((len, name) => row(stroke(RISING, 1.5, '6 2.5'), name, km(len)));
+    }
+    ly -= 5;
+    head('SIGNS');
+    if (sources.length) row(sourceMark, 'Overhead tank / source');
+    if (wellAt.some(({ t }) => t.role !== 'standby')) row((p) => wellMark(p, false), 'Tube well (working)');
+    if (wellAt.some(({ t }) => t.role === 'standby')) row((p) => wellMark(p, true), 'Tube well (standby)');
+    row((p) => s.push(`0.08 0.50 0.24 rg ${circle(p, 2, 'f')}`), 'Junction');
+    if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 1.8), 'Zone boundary (a colour each)');
+    if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.95, '4 3'), 'DMA boundary');
+    if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 1.1), 'Zone drawn by hand');
+    if ((network.barriers || []).length) row(stroke('0.86 0.15 0.15', 1.4), 'Drain / railway / barrier');
+
+    // 6. Title Block & CRS Footer Strip
     s.push('0.96 0.98 1.00 rg 0.25 0.32 0.42 RG 0.7 w');
-    s.push(`${bx0.toFixed(2)} 24 ${bw.toFixed(2)} 42 re B`);
+    s.push(`${bx0.toFixed(2)} 24 ${(PW - 92).toFixed(2)} 42 re B`);
     s.push('0.06 0.12 0.22 rg');
-    s.push(`BT /F2 11 Tf ${(bx0 + 10).toFixed(1)} 50 Td (${pdfEsc(title)}  [WATER SUPPLY - GEOREFERENCED GeoPDF]) Tj ET`);
+    s.push(`BT /F2 11 Tf ${(bx0 + 10).toFixed(1)} 50 Td (${pdfEsc(title)}  [WATER SUPPLY - ${known ? 'GEOREFERENCED GeoPDF' : 'NOT GEOREFERENCED: PLACE NOT KNOWN'}]) Tj ET`);
     s.push('0.22 0.30 0.42 rg');
-    const crsInfo = `CRS: WGS 84 / UTM Zone ${utmZone}${utmHemi} | Center: ${avgLat.toFixed(5)}N, ${avgLng.toFixed(5)}E | Scale ~ 1:${scaleDenom} | Nodes: ${nodes.length} | Pipes: ${links.length} (${(totalLenM / 1000).toFixed(2)} km)`;
+    const place = known ? `CRS: WGS 84 / UTM Zone ${utmZone}${utmHemi} | Center: ${avgLat.toFixed(5)}N, ${avgLng.toFixed(5)}E` : 'No coordinates: give the place in WaterLite (Georef) for a map that knows it';
+    const crsInfo = `${place} | ${known || frame.toScale ? `Scale ~ 1:${scaleDenom} on A3` : 'Not to scale'} | Nodes: ${nodes.length} | Pipes: ${links.length} (${(totalLenM / 1000).toFixed(2)} km)`;
     s.push(`BT /F1 8.2 Tf ${(bx0 + 10).toFixed(1)} 33 Td (${pdfEsc(crsInfo)}) Tj ET`);
-    s.push(`BT /F1 7.5 Tf ${(bx1 - 210).toFixed(1)} 33 Td (Generated by WaterLite v3.0 - ISO 32000-1 GeoPDF) Tj ET`);
+    s.push(`BT /F1 7.5 Tf ${(PW - 46 - 190).toFixed(1)} 33 Td (Generated by WaterLite${known ? ' - ISO 32000-1 GeoPDF' : ''}) Tj ET`);
 
     const streamStr = s.join('\n');
     const wkt = buildUtmWkt(utmZone, utmHemi);
@@ -296,7 +402,7 @@
     const objs = [
       '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
       '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW.toFixed(2)} ${PH.toFixed(2)}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R /VP [ << /Type /Viewport /Name (WaterLite Georeferenced Map) /BBox [${bx0.toFixed(2)} ${by0.toFixed(2)} ${bx1.toFixed(2)} ${by1.toFixed(2)}] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] /GCS << /Type /PROJCS /WKT (${pdfEsc(wkt)}) >> /GPTS [${gpts}] /LPTS [0 0 0 1 1 1 1 0] >> >> ] >>\nendobj\n`,
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW.toFixed(2)} ${PH.toFixed(2)}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R${known ? ` /VP [ << /Type /Viewport /Name (WaterLite Georeferenced Map) /BBox [${bx0.toFixed(2)} ${by0.toFixed(2)} ${bx1.toFixed(2)} ${by1.toFixed(2)}] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] /GCS << /Type /PROJCS /WKT (${pdfEsc(wkt)}) >> /GPTS [${gpts}] /LPTS [0 0 0 1 1 1 1 0] >> >> ]` : ''} >>\nendobj\n`,
       `4 0 obj\n<< /Length ${streamStr.length} >>\nstream\n${streamStr}\nendstream\nendobj\n`,
       '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
       '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n'

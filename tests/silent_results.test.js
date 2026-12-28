@@ -364,9 +364,82 @@ tests['new zones go from one side of the town to the other'] = () => {
   assert(h.zones.every((q) => q.glSpread <= 6.31 && q.pop <= 50000) && h.zoneCount >= 3, JSON.stringify(h.zones.map((q) => [q.pop, q.glSpread])));
   assert.strictEqual(run(net, 115000, { oneSide: false }).growWay, '');
 };
+// Maps, sections and files that go out of the app
+const Geo = require(`../src/${APP}/core/geo.js`), Pdf = require(`../src/${APP}/io/pdf_writer.js`), Kml = require(`../src/${APP}/io/kml_io.js`), Dxf = require(`../src/${APP}/io/dxf_writer.js`);
+const pdfText = (net, res, o) => Buffer.from(Pdf.exportGeoPDF(net, res, o)).toString('latin1');
+/** Two streets of a mock town from a tank (water) or to an outfall (sewer). */
+const streets = () => {
+  const net = { name: 'Mock', formula: WATER ? 'HW' : 'MANNING', settings: {}, nodes: [], links: [] };
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++) {
+    net.nodes.push({ id: `n${i}_${j}`, label: `J${i}-${j}`, type: 'junction', x: i * 90, y: j * 90, elevation: 100, demand: 0.5 });
+    const pipe = (from) => net.links.push({ id: `${from}>${i}_${j}`, label: `P${net.links.length + 1}`, type: 'pipe', from, to: `n${i}_${j}`, length: 90, diameter: WATER ? (j ? 110 : 160) : (j ? 200 : 250), material: WATER ? 'HDPE' : 'RCC NP3', roughness: 145, status: 'open' });
+    if (i) pipe(`n${i - 1}_${j}`); if (j) pipe(`n${i}_0`);
+  }
+  net.nodes.push(WATER ? { id: 'T', label: 'OHT-1', type: 'tank', x: -40, y: 0, elevation: 120.5, groundGl: 100, stagingM: 20.5, minLevel: 0.8, initialLevel: 3.5, maxLevel: 5, diameter: 10, ohtCapKl: 400, zone: 'OZ-1', isExisting: false }
+    : { id: 'T', label: 'STP', type: 'outfall', x: -40, y: 0, elevation: 99 });
+  net.links.push({ id: 'main', label: 'M1', type: 'pipe', from: 'T', to: 'n0_0', length: 40, diameter: WATER ? 200 : 300, material: WATER ? 'DI K-9' : 'RCC NP3', roughness: 140, status: 'open' });
+  return State.ensureNetworkArrays(net);
+};
+const PLACE = { enabled: true, mode: 'anchor', zone: 43, hemi: 'N', anchorLat: 20, anchorLng: 75, canvasOriginX: 0, canvasOriginY: 0, metersPerCanvasPx: 1, rotationDeg: 0, shiftEasting: 0, shiftNorthing: 0 };
+
+tests['a network whose place is not known is not given one'] = () => {
+  const net = streets(), easting = (text) => Math.max(...[...text.matchAll(/\n\s*10\r?\n([-\d.]+)/g)].map((m) => Number(m[1])));
+  const check = (known) => {
+    const pdf = pdfText(net, null, { title: 'Mock' }), kml = Kml.exportKML(net, null, null), dxf = Dxf.exportPlanDXF(net, null, { georefUtm: true });
+    assert.strictEqual(pdf.includes('/Subtype /GEO'), known); assert.strictEqual(/UTM Zone 43N/.test(pdf), known);
+    assert.strictEqual(/NOT GEOREFERENCED/.test(pdf), !known); assert.strictEqual(/PLACE NOT KNOWN/.test(kml), !known);
+    assert.strictEqual(easting(dxf) > 100000, known, `greatest X of the plan: ${easting(dxf)}`);
+  };
+  check(false);
+  net.georef = net.geo = Geo.createDefaultGeo(net); check(false); // what the screen or an older version wrote into the project
+  assert(Geo.placeKnown(Object.assign({}, net.geo, { locked: true })) && Geo.placeKnown(Object.assign({}, net.geo, { shiftEasting: 40 })), 'put there by the user');
+  net.georef = net.geo = Object.assign({}, PLACE); check(true);
+  const at = Geo.canvasToGeo(0, 0, Geo.geoOf(net)); assert(Math.abs(at.lat - 20) < 1e-6 && Math.abs(at.lng - 75) < 1e-6);
+};
+tests['the PDF map has its sizes and a legend'] = () => {
+  const net = streets(), pdf = () => pdfText(net, null, { title: 'Mock' }), sizes = WATER ? ['HDPE 110 mm', 'HDPE 160 mm', 'DI K-9 200 mm'] : ['RCC NP3 200 mm', 'RCC NP3 250 mm', 'RCC NP3 300 mm'];
+  sizes.forEach((z) => assert(pdf().includes(`(${z}) Tj`), z));
+  assert(new RegExp(`Tm \\(${WATER ? 160 : 250}\\) Tj`).test(pdf()), 'the size stands at the pipes');
+  assert(pdf().includes(`(${(net.links.filter((l) => l.diameter === (WATER ? 160 : 250)).reduce((q, l) => q + l.length, 0) / 1000).toFixed(2)} km) Tj`), 'length of a size');
+  if (!WATER) return;
+  assert(!/Tube well|RISING MAINS/.test(pdf()));
+  net.tubewells = [{ id: 'w1', label: 'TW-1', x: 200, y: -60, role: 'working' }, { id: 'w2', label: 'TW-2', x: 300, y: 160, role: 'standby' }];
+  net.risingMains = [{ id: 'r1', label: 'RM-1', material: 'DI K-9', diameterMm: 200, lengthM: 260, points: [{ x: 200, y: -60 }, { x: -40, y: 0 }] }];
+  ['TW-1', 'TW-2', 'Tube well \\(working\\)', 'Tube well \\(standby\\)', 'RISING MAINS \\(tube well to tank\\)', 'Overhead tank / source', '0.26 km'].forEach((t) => assert(pdf().includes(`(${t}) Tj`), t));
+};
+tests['a tank stands on its ground, and its staging is that of the design'] = () => {
+  const net = streets(), prof = Dxf.extractTrunkProfile(net, null, {}), t = prof.stations.find((q) => q.id === 'T');
+  assert(t && t.gl === 100 && Math.abs(t.il - 98.9) < 1e-9 && prof.maxZ < 110, JSON.stringify(t));
+  const kml = Kml.exportKML(net, null, null); assert(/400 KL @20\.5m • GL=100\.00m/.test(kml), kml.match(/<description>TANK[^<]*/));
+  const old = net.nodes.find((n) => n.id === 'T'); delete old.groundGl; assert.strictEqual(Dxf.extractTrunkProfile(net, null, {}).stations.find((q) => q.id === 'T').gl, 100);
+  const zone = { zoneId: 'OZ-1', stagingM: 20, ohtKl: 400, labelPt: { x: 200, y: 40 }, demandMld: 0.5 }, dpr = Dpr.computeWaterDpr(net, null, { zones: [zone] }, State.defaultSor(), 'Mock');
+  assert.strictEqual(dpr.zones[0].stagingM, 20.5); assert.strictEqual(zone.stagingM, 20);
+  assert(/400 KL @20\.5m/.test(Dxf.exportPlanDXF(net, null, { zoning: { zones: [zone] } })));
+};
+tests['the EPANET file fills the tanks that the network does not fill'] = () => {
+  const Epanet = require('../src/water/io/epanet_io.js'), net = streets(), pattern = State.defaultDrawOffPattern(), text = Epanet.exportToEPANET(net, pattern, '4-10, 20-22');
+  const row = (id) => text.split('\n').find((x) => x.startsWith(id)).trim().split(/\s+/), lps = Number(row('WLFILL_1V')[5]), day = net.nodes.reduce((q, n) => q + (n.demand || 0), 0) * pattern.reduce((a, b) => a + b, 0) / 24 * 24;
+  assert.strictEqual(row('WLFILL_1V')[4], 'FCV'); assert(Math.abs(lps * 8 / day - 1) < 0.01, `${lps} L/s in 8 hours for ${day} L/s h`);
+  assert.deepStrictEqual([...text.matchAll(/^LINK WLFILL_1V (\S+) AT CLOCKTIME (\d+):00$/gm)].map((m) => [m[1] === 'CLOSED' ? 0 : 1, +m[2]]), [[1, 4], [0, 10], [1, 20], [0, 22]]);
+  assert(/^WLFILL_1V\s+Closed$/m.test(text), 'shut at midnight');
+  const back = Epanet.parseEPANET(text, 'x'); assert(back.ok && !back.warnings.length, back.warnings.join());
+  assert.deepStrictEqual([back.network.nodes.length, back.network.links.length], [net.nodes.length, net.links.length]);
+  assert(/^LINK WLFILL_1V CLOSED AT CLOCKTIME 5:00$/m.test(Epanet.exportToEPANET(net, pattern, '22-5')) && !/^WLFILL_1V\s+Closed$/m.test(Epanet.exportToEPANET(net, pattern, '22-5')), 'open over midnight');
+  net.nodes.push({ id: 'R', label: 'R', type: 'reservoir', x: -80, y: 0, elevation: 130, head: 130 }); net.links.push({ id: 'in', label: 'in', type: 'pipe', from: 'R', to: 'T', length: 40, diameter: 200, roughness: 140, status: 'open' });
+  assert(!/WLFILL/.test(Epanet.exportToEPANET(net, pattern)), 'the network fills this one');
+};
+tests['pumping stations stand on every map'] = () => {
+  const Design = require('../src/sewer/engine/sewer/design.js'), net = streets(), sz = (id, type, node) => ({ zoneId: id, outfallType: type, outfallId: node, outfallNode: node, labelPt: { x: 100, y: 40 } });
+  const zoning = { recommendedId: 'A', options: [{ id: 'A', subzones: [sz('SZ-1', 'Gravity', 'T')], nodeZone: {} }, { id: 'B', subzones: [sz('SZ-1', 'Gravity', 'T'), sz('SZ-2', 'PS to SZ-1', 'n4_1')], nodeZone: {} }] };
+  const maps = (id) => [pdfText(net, null, { zoning, sewerSelectedOpt: id }), Kml.exportKML(net, null, zoning, { sewerSelectedOpt: id }), Dxf.exportPlanDXF(net, null, { zoning, sewerSelectedOpt: id })];
+  const marks = [/PS SZ-2 at J4-1/, /Pumping station SZ-2<\/name>.*At manhole J4-1/, /PUMPING STATION SZ-2 AT J4-1/];
+  maps('B').forEach((m, i) => assert(marks[i].test(m), `map ${i}`)); maps('A').forEach((m, i) => assert(!marks[i].test(m), `map ${i} of an option without one`));
+  [[null, null], [null, zoning], [net, null], [net, {}]].forEach(([n, z]) => assert.deepStrictEqual(Design.stationsOf(n, z), [], 'the app starts without a project'));
+};
 let failed = 0;
 // Of the sewer copy: what is not about tanks, pressure and water zones
-const both = ['the open work comes back after an update, and no saved project is overwritten', 'a ward grows by its character and the whole town adds up to the projection', 'a ward list is found by number and name, and nothing is filled on a number alone'];
+const both = ['the open work comes back after an update, and no saved project is overwritten', 'a ward grows by its character and the whole town adds up to the projection', 'a ward list is found by number and name, and nothing is filled on a number alone',
+  'a network whose place is not known is not given one', 'the PDF map has its sizes and a legend', 'pumping stations stand on every map'];
 assert(both.every((k) => tests[k]));
-(WATER ? Object.keys(tests) : both).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
+(WATER ? Object.keys(tests).filter((k) => k !== 'pumping stations stand on every map') : both).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
 flow().catch((e) => { failed++; console.log(`  [FAIL] project files\n     ${e.stack.split('\n').slice(0, 5).join('\n     ')}`); }).finally(() => process.exit(failed ? 1 : 0));

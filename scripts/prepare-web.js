@@ -33,4 +33,4 @@ if (!fs.existsSync(sidecarDir)) {
   fs.writeFileSync(path.join(sidecarDir, '.placeholder'), 'Run scripts/build-sidecar.ps1 to bundle full offline Python + RapidOCR sidecar.\n');
 }
 
-console.log('Staged WaterLite v3.9.25 (index.html + sewer.html + src/) into web-dist/');
+console.log('Staged WaterLite v3.9.26 (index.html + sewer.html + src/) into web-dist/');

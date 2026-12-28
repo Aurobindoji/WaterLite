@@ -208,12 +208,11 @@
         const res = await ctxApi.runEngine('design_sewer', st.sewerCriteria, cur.pf || st.population.lastForecast, { zoneOption, loadStage: P.loadedStage(pop) });
         if (!res.ok) { root.WL.UI.toast((isHi && res.errorHi) || res.error || 'Sewer design failed', 8000); return; }
         root.WL.State.setDesign(res);
-        st.results = res.results;
         root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
         if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
         st.stepDone.design = true;
         ctxApi.setViewMode('design');
-        ctxApi.renderCanvasAndDrawer();
+        ctxApi.applySolveResult(res.results, st, res);
         ctxApi.renderStepTabs();
         renderTabDesign(host, ctxApi);
         const over = res.undersizedLinks || [];
@@ -330,9 +329,7 @@
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8GeoPdfBtn').addEventListener('click', () => {
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
-      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
-      root.WL.State.registerOutput({ id: 'georef_pdf', kind: 'GeoPDF', title: 'Georeferenced Vector GeoPDF', detail: `${(st.network.links || []).length} links` });
+      root.WL.Modals.downloadMapPdf();
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8LsecBtn').addEventListener('click', () => root.WL.Modals.openLSectionModal());

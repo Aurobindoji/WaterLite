@@ -5,11 +5,12 @@
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../core/spatial.js') : null);
   const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
-  const api = factory(Spatial, Geo);
+  const design = () => (root.WL && root.WL.SewerDesign) || (typeof require === 'function' ? require('../engine/sewer/design.js') : null); // loads after this file
+  const api = factory(Spatial, Geo, design);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.DxfWriter = api;
-})(typeof self !== 'undefined' ? self : this, function (Spatial, Geo) {
+})(typeof self !== 'undefined' ? self : this, function (Spatial, Geo, design) {
   'use strict';
 
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
@@ -146,6 +147,7 @@
         const L = Math.hypot(q.x - p.x, q.y - p.y), n = Math.max(1, Math.ceil(L / cell)), rot = Math.atan2(q.y - p.y, q.x - p.x);
         for (let i = 0; i < n; i++) add({ x: p.x + (q.x - p.x) * (i + 0.5) / n, y: p.y + (q.y - p.y) * (i + 0.5) / n, w: L / n, h: 0, rot }, weight, key);
       },
+      isFree: (box, own) => !weightUnder([box], numbers.has(own) ? numbers.get(own) : -1, 0, Number.MIN_VALUE),
       // The best of the places, sorted by { extra: cost of the place itself }; boxesOf(place): its boxes, one a row;
       // own = key of the pipe the label belongs to
       best(places, boxesOf, own) {
@@ -233,7 +235,7 @@
       ['WL_TUBEWELLS', [6, 'CONTINUOUS']], ['WL_RISING_MAIN', [6, 'DASHED']],
       ['WL_DATA', [8, 'CONTINUOUS', 'frozen']]
     ]);
-    layerMap.set('WL_FLOW', [5, 'CONTINUOUS']);
+    layerMap.set('WL_FLOW', [5, 'CONTINUOUS']).set('WL_PUMP_STATIONS', [30, 'CONTINUOUS']);
     links.forEach((l) => {
       if (l.type === 'pipe') {
         const sl = sizeLayer(l.diameter, l.material);
@@ -242,7 +244,7 @@
     });
 
     const geo = (network && network.georef && network.georef.enabled) ? network.georef : null;
-    const useUtm = Boolean(Geo && geo && (o.georefUtm || geo.locked));
+    const useUtm = Boolean(Geo && geo && (o.georefUtm || geo.locked) && Geo.placeKnown(geo)); // an assumed place gives no coordinates
     const utmZone = useUtm ? (geo.zone || 44) : 44;
     const utmHemi = useUtm ? (geo.hemi || 'N') : 'N';
     const toXY = (x, y) => {
@@ -375,6 +377,15 @@
         const rows = [asciiOnly(`${n.label} (${n.ohtCapKl ? n.ohtCapKl + ' KL' : n.type.toUpperCase()})`)];
         jobs.push({ rank: 0, layer: 'WL_SOURCES', aci: 5, h: 3.2, rows, at: besidePoint(nx, ny, 5.5, rows), from: pOut, ring: 5.5 });
       }
+    });
+
+    // 2B. Pumping stations of the zoning option in use, each at its manhole
+    design().stationsOf(network, o.zoning, o.sewerSelectedOpt).forEach(({ zoneId, node }) => {
+      const p = toXY(node.x, node.y), r = 6, tri = [90, 210, 330, 90].map((a) => ({ x: p.x + r * Math.cos(a * Math.PI / 180), y: p.y + r * Math.sin(a * Math.PI / 180) }));
+      tri.slice(1).forEach((q, i) => write.line('WL_PUMP_STATIONS', tri[i].x, tri[i].y, q.x, q.y, 30));
+      placer.add({ x: p.x, y: p.y, w: 2 * r, h: 2 * r, rot: 0 }, RING, `station ${node.id}`);
+      const rows = [asciiOnly(`PUMPING STATION ${zoneId} AT ${node.label || node.id}`)];
+      jobs.push({ rank: 0, layer: 'WL_PUMP_STATIONS', aci: 30, h: 3.2, rows, at: besidePoint(p.x, p.y, r, rows), from: p, ring: r });
     });
 
     // 3. Auto-Generated OZ / DMA / Sewer Sub-Zone Boundaries, Labels & Closed Boundary Valves
@@ -680,7 +691,7 @@
   }
 
   return {
-    exportPlanDXF,
+    exportPlanDXF, labelPlacer, planFrame,
     extractTrunkProfile,
     buildLSectionSVG,
     exportLSectionDXF

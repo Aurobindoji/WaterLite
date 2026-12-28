@@ -290,6 +290,13 @@
       .filter((s) => s.node);
   }
 
+  /** Those of the zoning option in use; for the maps. */
+  function stationsOf(network, zoning, selectedId) {
+    if (!network || !zoning) return []; // the start page has neither
+    const list = zoning.options || [];
+    return pumpingManholes(network, zoning.subzones ? zoning : list.find((o) => o.id === (selectedId || zoning.recommendedId)) || list[0] || {});
+  }
+
   /**
    * Ground levels of the manholes that a sewer joins. missing: none is given, or 0 among levels far above it (a level that
    * was never typed); a sewer cannot be designed there. assumed: how many carry the one level the import gave to all without one.
@@ -726,7 +733,7 @@
     flushDays,
     tankerTrips,
     groundLevelStop,
-    pumpingManholes,
+    pumpingManholes, stationsOf,
     beddingClass,
     beddingSection,
     outerDiaM,

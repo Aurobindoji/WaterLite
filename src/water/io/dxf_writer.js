@@ -146,6 +146,7 @@
         const L = Math.hypot(q.x - p.x, q.y - p.y), n = Math.max(1, Math.ceil(L / cell)), rot = Math.atan2(q.y - p.y, q.x - p.x);
         for (let i = 0; i < n; i++) add({ x: p.x + (q.x - p.x) * (i + 0.5) / n, y: p.y + (q.y - p.y) * (i + 0.5) / n, w: L / n, h: 0, rot }, weight, key);
       },
+      isFree: (box, own) => !weightUnder([box], numbers.has(own) ? numbers.get(own) : -1, 0, Number.MIN_VALUE),
       // The best of the places, sorted by { extra: cost of the place itself }; boxesOf(place): its boxes, one a row;
       // own = key of the pipe the label belongs to
       best(places, boxesOf, own) {
@@ -230,7 +231,7 @@
     });
 
     const geo = (network && network.georef && network.georef.enabled) ? network.georef : null;
-    const useUtm = Boolean(Geo && geo && (o.georefUtm || geo.locked));
+    const useUtm = Boolean(Geo && geo && (o.georefUtm || geo.locked) && Geo.placeKnown(geo)); // an assumed place gives no coordinates
     const utmZone = useUtm ? (geo.zone || 44) : 44;
     const utmHemi = useUtm ? (geo.hemi || 'N') : 'N';
     const toXY = (x, y) => {
@@ -399,7 +400,7 @@
       });
       if (z.labelPt) {
         const lp = toXY(z.labelPt.x, z.labelPt.y);
-        const zLbl = `${z.zoneId} | ${z.ohtKl || 0} KL @${z.stagingM || 18}m | Pop ${z.pop || 0}`;
+        const zLbl = `${z.zoneId} | ${z.ohtKl || 0} KL @${Spatial.zoneStaging(network, z)}m | Pop ${z.pop || 0}`;
         const rows = [asciiOnly(zLbl)];
         jobs.push({ rank: 1, layer: 'WL_ZONE_LABELS', aci, h: 4.2, rows, at: aroundSpot(lp.x, lp.y, rows) });
       }
@@ -559,7 +560,7 @@
     for (let i = 0; i < pathNodes.length; i++) {
       const n = pathNodes[i];
       const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
-      const gl = num(n.elevation, 100);
+      const gl = Spatial.groundOf(n);
       const il = n.il != null ? num(n.il, gl - 1.2) : gl - 1.1;
       const depth = Math.max(0.5, gl - il);
       const hgl = nr && Number.isFinite(nr.head) ? nr.head : null;
@@ -686,7 +687,7 @@
   }
 
   return {
-    exportPlanDXF,
+    exportPlanDXF, labelPlacer, planFrame,
     extractTrunkProfile,
     buildLSectionSVG,
     exportLSectionDXF

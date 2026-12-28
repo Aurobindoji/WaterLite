@@ -10,14 +10,19 @@
   const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
   // Looked up when used: in the page the solver script loads after this one
   const getSolver = () => root.WaterLiteSolver || (typeof require === 'function' ? require('../engine/water/hydraulics.js') : null);
-  const api = factory(Geo, getSolver);
+  const getSim = () => (root.WL && root.WL.WaterSim) || (typeof require === 'function' ? require('../engine/water/simulate.js') : null);
+  const getZoning = () => (root.WL && root.WL.WaterZoning) || (typeof require === 'function' ? require('../engine/water/zoning.js') : null);
+  const api = factory(Geo, getSolver, getSim, getZoning);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.Epanet = api;
   root.WaterLiteEpanetImport = api;
   root.WaterLiteEpanet = api;
-})(typeof self !== 'undefined' ? self : this, function (Geo, getSolver) {
+})(typeof self !== 'undefined' ? self : this, function (Geo, getSolver, getSim, getZoning) {
   'use strict';
+
+  // Names of what exportToEPANET puts beside a tank to fill it; they are left out again when the file is read
+  const FILL_ID = /^WLFILL_\d+[RABPVQ]$/i;
 
   const GRID_PX = 40;
 
@@ -204,7 +209,7 @@
       }
 
       const tok = tokenize(body);
-      if (tok.length === 0) continue;
+      if (tok.length === 0 || FILL_ID.test(tok[0]) || (section === 'CONTROLS' && FILL_ID.test(tok[1] || ''))) continue;
 
       switch (section) {
         case 'OPTIONS': {
@@ -767,7 +772,22 @@
     };
   }
 
-  function exportToEPANET(network, pattern24) {
+  /**
+   * How the tanks are filled in the file. The rising mains of the tube wells are not part of the network, and without them the
+   * tanks of an EPANET run only empty. So each such tank gets a source beside it with a flow control valve that brings, in the
+   * filling hours, what the tank gives in a day: [{ tank, lps, r, a, b, p, v, q }] (names of nodes and links); valve: is it
+   * open at midnight; changes: [[hour, open]].
+   */
+  function fillings(network, pattern, fillHours) {
+    if (!(network.nodes || []).some((n) => n.type === 'tank')) return { list: [], changes: [] };
+    const hours = getZoning().parseFillingWindows(fillHours || '5-12, 13-22'), count = hours.filter(Boolean).length;
+    const avg = getSolver().solveNetwork(JSON.parse(JSON.stringify(network))), days = getSim().tankFilling(network, pattern, 1, avg.ok ? avg : null);
+    const list = network.nodes.filter((n) => n.type === 'tank' && days.get(n.id).own && days.get(n.id).dailyOutM3 > 0.01)
+      .map((tank, i) => Object.assign({ tank, lps: days.get(tank.id).dailyOutM3 / count / 3.6 }, ...['R', 'A', 'B', 'P', 'V', 'Q'].map((k) => ({ [k.toLowerCase()]: `WLFILL_${i + 1}${k}` }))));
+    return { list, open: hours[0], changes: hours.map((on, h) => [h, on]).filter(([h, on]) => h > 0 && on !== hours[h - 1]) };
+  }
+
+  function exportToEPANET(network, pattern24, fillHours) {
     const nodes = (network && network.nodes) || [];
     const links = (network && network.links) || [];
     const isDW = Boolean(network && (((network.settings && network.settings.formula) || network.formula) === 'DW'));
@@ -797,15 +817,19 @@
     const lossF = getSolver().pipeLossFactor(network);
     const cFactor = isDW ? 1 : Math.pow(lossF, -1 / 1.852), lenFactor = isDW ? lossF : 1;
     const lossNote = lossF > 1 ? [`;WaterLite minor losses +${Number(((lossF - 1) * 100).toFixed(3))} % of the pipe friction, given here by ${isDW ? 'longer pipes' : 'a lower C'}`] : [];
-    const out = ['[TITLE]', String((network && network.name) || 'WaterLite v3.0 Network').replace(/[\r\n\[\]]+/g, ' '), 'Exported from WaterLite v3.0', ''];
+    const pat = Array.isArray(pattern24) && pattern24.length === 24 ? pattern24 : Array(24).fill(1);
+    const fill = fillings(network || {}, pat, fillHours), windows = String(fillHours || '5-12, 13-22').replace(/[^\d,\- ]/g, '');
+    const out = ['[TITLE]', String((network && network.name) || 'WaterLite v3.0 Network').replace(/[\r\n\[\]]+/g, ' '), 'Exported from WaterLite v3.0', fill.list.length ? `Tanks are filled in the hours ${windows} through the valves WLFILL_1V, WLFILL_2V ... beside them` : '', ''];
     out.push('[JUNCTIONS]', ';ID              Elev        Demand      Pattern');
     nodes.filter((n) => n.type === 'junction').forEach((n) => {
       out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.elevation, 2).padEnd(11)} ${fmt(n.demand, 3).padEnd(11)} PAT1 ;`);
     });
+    fill.list.forEach((f) => [f.a, f.b].forEach((id) => out.push(`${id.padEnd(16)} ${fmt(f.tank.elevation, 2).padEnd(11)} 0 ;filling of ${nodeId.get(f.tank.id)}`)));
     out.push('', '[RESERVOIRS]', ';ID              Head        Pattern');
     nodes.filter((n) => n.type === 'reservoir').forEach((n) => {
       out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.head ?? n.elevation ?? 100, 2).padEnd(11)} ;`);
     });
+    fill.list.forEach((f) => out.push(`${f.r.padEnd(16)} ${fmt(Number(f.tank.elevation || 0) + Number(f.tank.maxLevel ?? 5) + 30, 2).padEnd(11)} ;filling of ${nodeId.get(f.tank.id)}: the tube wells`));
     out.push('', '[TANKS]', ';ID              Elevation   InitLevel   MinLevel    MaxLevel    Diameter    MinVol');
     nodes.filter((n) => n.type === 'tank').forEach((n) => {
       out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.elevation, 2).padEnd(11)} ${fmt(n.initialLevel ?? 3.5, 2).padEnd(11)} ${fmt(n.minLevel ?? 0.8, 2).padEnd(11)} ${fmt(n.maxLevel ?? 5.0, 2).padEnd(11)} ${fmt(n.diameter ?? 12, 2).padEnd(11)} 0 ;`);
@@ -816,6 +840,9 @@
       if (!n1 || !n2) return;
       out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt((l.length ?? 100) * lenFactor, 2).padEnd(11)} ${fmt(getSolver().effectivePipeInnerDiaMm(l), 1).padEnd(11)} ${fmt(isDW ? (l.roughnessDW ?? 0.1) : (l.roughness ?? 140) * cFactor, 3).padEnd(11)} ${String(Number(l.minorLoss) > 0 ? Number(l.minorLoss) : 0).padEnd(11)} ${l.status === 'closed' ? 'Closed' : l.checkValve ? 'CV' : 'Open'} ;${pipeNote(l)}`);
     });
+    fill.list.forEach((f) => [[f.p, f.r, f.a], [f.q, f.b, nodeId.get(f.tank.id)]].forEach(([id, n1, n2]) => {
+      out.push(`${id.padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(1, 2).padEnd(11)} ${fmt(600, 1).padEnd(11)} ${fmt(isDW ? 0.1 : 140, 3).padEnd(11)} ${'0'.padEnd(11)} Open ;filling of ${nodeId.get(f.tank.id)}`);
+    }));
     const pumps = links.filter((l) => l.type === 'pump');
     out.push('', '[PUMPS]', ';ID              Node1            Node2            Parameters');
     pumps.forEach((l, i) => {
@@ -827,10 +854,16 @@
       const n1 = nodeId.get(l.from), n2 = nodeId.get(l.to);
       if (n1 && n2) out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(l.diameter ?? 150, 1).padEnd(11)} ${(l.valveType || 'PRV').padEnd(11)} ${fmt(l.setting ?? 25, 2).padEnd(11)} 0 ;`);
     });
-    const shut = links.filter((l) => (l.type === 'pump' || l.type === 'valve') && l.status === 'closed' && linkIds.has(l));
+    fill.list.forEach((f) => out.push(`${f.v.padEnd(16)} ${f.a.padEnd(16)} ${f.b.padEnd(16)} ${fmt(600, 1).padEnd(11)} ${'FCV'.padEnd(11)} ${fmt(f.lps, 2).padEnd(11)} 0 ;filling of ${nodeId.get(f.tank.id)}: L/s in the filling hours`));
+    const shut = links.filter((l) => (l.type === 'pump' || l.type === 'valve') && l.status === 'closed' && linkIds.has(l)).map((l) => linkIds.get(l))
+      .concat(fill.open ? [] : fill.list.map((f) => f.v));
     if (shut.length) {
       out.push('', '[STATUS]', ';ID              Status/Setting');
-      shut.forEach((l) => out.push(`${linkIds.get(l).padEnd(16)} Closed`));
+      shut.forEach((id) => out.push(`${id.padEnd(16)} Closed`));
+    }
+    if (fill.list.length && fill.changes.length) {
+      out.push('', '[CONTROLS]');
+      fill.changes.forEach(([h, on]) => fill.list.forEach((f) => out.push(`LINK ${f.v} ${on ? fmt(f.lps, 2) : 'CLOSED'} AT CLOCKTIME ${h}:00`)));
     }
     out.push('', '[CURVES]', ';ID              X-Value     Y-Value');
     pumps.forEach((l, i) => {
@@ -841,13 +874,13 @@
       out.push(`PC_${i + 1}             ${fmt(qd, 2).padEnd(11)} ${fmt(hd, 2)}`);
       out.push(`PC_${i + 1}             ${fmt(qd * Math.sqrt(h0 / (h0 - hd)), 2).padEnd(11)} 0`);
     });
-    const pat = Array.isArray(pattern24) && pattern24.length === 24 ? pattern24 : Array(24).fill(1);
     out.push('', '[PATTERNS]', ';ID              Multipliers');
     for (let i = 0; i < 24; i += 6) out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fmt(v, 2)).join('  ')}`);
     out.push('', '[TIMES]', 'Duration           24:00', 'Hydraulic Timestep 1:00', 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
     out.push('', '[COORDINATES]', ';Node            X-Coord          Y-Coord');
     nodes.forEach((n) => out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.x, 3).padEnd(16)} ${fmt(-n.y, 3)}`));
+    fill.list.forEach((f) => [[f.r, 30], [f.a, 20], [f.b, 10]].forEach(([id, d]) => out.push(`${id.padEnd(16)} ${fmt(Number(f.tank.x) + d, 3).padEnd(16)} ${fmt(d - Number(f.tank.y), 3)}`)));
     out.push('', '[END]');
     return out.join('\n');
   }

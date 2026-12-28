@@ -205,16 +205,20 @@
     });
   }
 
-  function applySolveResult(res, st) {
+  // design: the whole answer of a design, whose results are those of the peak hour
+  function applySolveResult(res, st, design) {
     st.results = res;
     const pill = document.getElementById('hudStatusPill');
     if (pill) {
-      pill.className = `badge ${res && res.ok ? 'ok' : 'err'}`;
+      const failed = Boolean(design && !design.allPass), peak = design && design.peakFactor;
+      pill.className = `badge ${res && res.ok && !failed ? 'ok' : 'err'}`;
       const minPVal = res && res.summary && Number.isFinite(Number(res.summary.minPressure))
         ? `${Number(res.summary.minPressure).toFixed(1)}m`
         : '—';
       pill.textContent = res && res.ok
-        ? (st.lang === 'hi' ? `औसत मांग पर: न्यूनतम ${minPVal}` : `At average demand: min ${minPVal}`)
+        ? (st.lang === 'hi'
+          ? `${failed ? 'डिज़ाइन फ़ेल • ' : ''}${design ? `पीक (×${peak}) पर` : 'औसत मांग पर'}: न्यूनतम ${minPVal}`
+          : `${failed ? 'Design fails • ' : ''}At ${design ? `the peak (×${peak})` : 'average demand'}: min ${minPVal}`)
         : 'Check Network';
     }
     renderCanvasAndDrawer();
@@ -574,10 +578,9 @@
         return;
       }
       const dpr = root.WL.WaterDpr.computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, st.projectName, root.WL.State.waterDesignState());
-      root.WL.UI.downloadBytes(root.WL.WaterDpr.buildWaterDprXlsx(dpr), `${slug}-water-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      root.WL.UI.downloadBytes(root.WL.WaterDpr.buildWaterDprXlsx(dpr), `${slug}-water-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', dpr.notFinal ? (st.lang === 'hi' ? dpr.notes[0].hi : dpr.notes[0].en) : '');
       root.WL.State.registerOutput({ id: 'water_dpr', kind: 'XLSX', title: 'Water DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
-      if (dpr.notFinal) root.WL.UI.toast(`⚠ ${st.lang === 'hi' ? dpr.notes[0].hi : dpr.notes[0].en}`, 8000);
-      else root.WL.UI.toast(`Water DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
+      if (!dpr.notFinal) root.WL.UI.toast(`Water DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
     }
     st.stepDone.outputs = true;
     renderStepTabs();
@@ -592,7 +595,7 @@
     const res = await runEngine('design_water', st.waterCriteria, st.population.lastForecast, { loadStage });
     if (!res.ok) { root.WL.UI.toast((st.lang === 'hi' && res.errorHi) || res.error || 'Design failed', 8000); return; }
     root.WL.State.setDesign(res);
-    applySolveResult(res.results, st);
+    applySolveResult(res.results, st, res);
     renderStepTabs();
     renderActiveTab();
     root.WL.UI.toast(st.lang === 'hi' ? '✔ तालिका के बदलावों के साथ डिज़ाइन दोबारा चला' : 'Re-ran design with your FlexTable edits!');
@@ -727,7 +730,7 @@
       openMatLib: () => root.WL.Modals.openMaterialLibraryModal(ctxApi),
       exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { zoning: S().zoning }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
       exportKml: () => root.WL.Modals.openKmlExportModal(),
-      exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern), `${root.WL.UI.safeSlug(S().projectName)}.inp`),
+      exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern, S().waterCriteria.ohtFillHours), `${root.WL.UI.safeSlug(S().projectName)}.inp`),
       exportDpr: downloadDpr,
       undo: () => performUndo(),
       redo: () => performRedo(),

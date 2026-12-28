@@ -202,13 +202,15 @@
     });
   }
 
-  function applySolveResult(res, st) {
+  // design: the whole answer of a design, whose sewers may fail its checks
+  function applySolveResult(res, st, design) {
     st.results = res;
     const pill = document.getElementById('hudStatusPill');
     if (pill) {
-      pill.className = `badge ${res && res.ok ? 'ok' : 'err'}`;
+      const failing = design ? Math.max((design.undersizedLinks || []).length, design.checkSummary.failLinks) : 0, flow = `${Number(res && res.summary && res.summary.totalSupplyLps || 0).toFixed(1)} L/s`;
+      pill.className = `badge ${res && res.ok && !failing ? 'ok' : 'err'}`;
       pill.textContent = res && res.ok
-        ? (`Sewer OK (${Number(res.summary && res.summary.totalSupplyLps || 0).toFixed(1)} L/s)`)
+        ? (failing ? (st.lang === 'hi' ? `${failing} सीवर फ़ेल (${flow})` : `${failing} sewer(s) fail (${flow})`) : `Sewer OK (${flow})`)
         : 'Check Network';
     }
     renderCanvasAndDrawer();
@@ -545,10 +547,9 @@
     const slug = root.WL.UI.safeSlug(st.projectName);
     {
       const dpr = sewerCost(st);
-      root.WL.UI.downloadBytes(root.WL.SewerDpr.buildSewerDprXlsx(dpr), `${slug}-sewer-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      root.WL.UI.downloadBytes(root.WL.SewerDpr.buildSewerDprXlsx(dpr), `${slug}-sewer-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', dpr.notFinal ? (st.lang === 'hi' ? dpr.notes[0].hi : dpr.notes[0].en) : '');
       root.WL.State.registerOutput({ id: 'sewer_dpr', kind: 'XLSX', title: 'Sewer DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
       if (!dpr.notFinal) root.WL.UI.toast(`Sewer DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
-      else root.WL.UI.toast(`⚠ ${st.lang === 'hi' ? dpr.notes[0].hi : dpr.notes[0].en}`, 8000);
     }
     st.stepDone.outputs = true;
     renderStepTabs();
@@ -565,7 +566,7 @@
     root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
     if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
     root.WL.State.setDesign(res);
-    applySolveResult(res.results, st);
+    applySolveResult(res.results, st, res);
     renderStepTabs();
     renderActiveTab();
     root.WL.UI.toast(st.lang === 'hi' ? '✔ तालिका के बदलावों के साथ डिज़ाइन दोबारा चला' : 'Re-ran design with your FlexTable edits!');

@@ -300,7 +300,7 @@
         if (!res.ok) { root.WL.UI.toast(res.error || (res.errors && res.errors[0]) || 'Design failed'); return; }
         root.WL.State.setDesign(res);
         st.stepDone.design = true;
-        if (ctxApi.applySolveResult) ctxApi.applySolveResult(res.results, st);
+        if (ctxApi.applySolveResult) ctxApi.applySolveResult(res.results, st, res);
         else { st.results = res.results; ctxApi.renderCanvasAndDrawer(); }
         ctxApi.setViewMode('design');
         ctxApi.renderStepTabs();
@@ -1139,16 +1139,14 @@
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8GeoPdfBtn').addEventListener('click', () => {
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning });
-      root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
-      root.WL.State.registerOutput({ id: 'georef_pdf', kind: 'GeoPDF', title: 'Georeferenced Vector GeoPDF', detail: `${(st.network.links || []).length} links` });
+      root.WL.Modals.downloadMapPdf();
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8LsecBtn').addEventListener('click', () => root.WL.Modals.openLSectionModal());
     host.querySelector('#t8KmlBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
     const inp = host.querySelector('#t8InpBtn');
     if (inp) inp.addEventListener('click', () => {
-      root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(st.network, st.sim.pattern), `${root.WL.UI.safeSlug(st.projectName)}.inp`, 'text/plain');
+      root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(st.network, st.sim.pattern, st.waterCriteria.ohtFillHours), `${root.WL.UI.safeSlug(st.projectName)}.inp`, 'text/plain');
       root.WL.State.registerOutput({ id: 'epanet_inp', kind: 'INP', title: 'EPANET 2.2 Network (.inp)', detail: `${(st.network.nodes || []).length} nodes` });
       renderTabOutputs(host, ctxApi);
     });

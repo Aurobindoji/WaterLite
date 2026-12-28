@@ -134,6 +134,36 @@
   }
 
   /**
+   * What each tank gives in a day, and whether a rising main of its own has to bring it back in the filling hours:
+   * Map id -> { dailyOutM3, own }. Tanks that a reservoir (with or without a pump) or another tank feeds through the pipes get
+   * their water from the network; the rising mains of the others are not part of it. avgRes: the network at the average demand.
+   */
+  function tankFilling(network, pattern, stageScale, avgRes) {
+    const nodes = network.nodes || [], tanks = nodes.filter((n) => n.type === 'tank');
+    const daily = 86.4 * (pattern.reduce((s, v) => s + Math.max(0, num(v, 1)), 0) / 24 || 1);
+    const byZone = new Map();
+    let total = 0;
+    nodes.forEach((n) => {
+      if (n.type !== 'junction') return;
+      const m3 = num(n.demand, 0) * stageScale * daily;
+      total += m3;
+      if (zoneOf(n)) byZone.set(zoneOf(n), (byZone.get(zoneOf(n)) || 0) + m3);
+    });
+    const next = new Map(), queue = nodes.filter((n) => n.type === 'reservoir').map((n) => n.id), fedByPipes = new Set(queue);
+    (network.links || []).forEach((l) => {
+      if (l.status === 'closed') return;
+      [[l.from, l.to], [l.to, l.from]].forEach(([a, b]) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); });
+    });
+    for (let i = 0; i < queue.length; i++) (next.get(queue[i]) || []).forEach((id) => { if (!fedByPipes.has(id)) { fedByPipes.add(id); queue.push(id); } });
+    return new Map(tanks.map((t) => {
+      // Each by the draw-off of its own zone, never the town's divided by the number of tanks unless nothing else is known
+      const nr = avgRes && avgRes.nodeResults ? avgRes.nodeResults[t.id] : null, outLps = nr && nr.connected ? Math.max(0, -num(nr.demand, 0)) : 0;
+      const dailyOutM3 = outLps > 0.05 ? outLps * daily : (byZone.get(zoneOf(t)) > 0 ? byZone.get(zoneOf(t)) : total / tanks.length);
+      return [t.id, { dailyOutM3, own: !fedByPipes.has(t.id) && !(nr && nr.connected && num(nr.demand, 0) > 0.05) }];
+    }));
+  }
+
+  /**
    * Run SSA or Multi-Day EPS (24 / 48 / 72 hours) without mutating design network
    */
   function runSimulation(network, opts) {
@@ -229,29 +259,8 @@
     const totalHours = [24, 48, 72].includes(Number(o.epsHours)) ? Number(o.epsHours) : 24;
     const baseClone = JSON.parse(JSON.stringify(network));
     const avgRes = loadCases[0] && loadCases[0].res && loadCases[0].res.ok ? loadCases[0].res : null;
-    const patMean = pattern.reduce((s, v) => s + Math.max(0, num(v, 1)), 0) / 24;
-    const totalDailyM3 = (baseClone.nodes || []).filter((n) => n.type === 'junction')
-      .reduce((s, n) => s + num(n.demand, 0) * stageScale * 86.4, 0) * (patMean || 1);
-
     const tanks = (baseClone.nodes || []).filter((n) => n.type === 'tank');
-    const zoneDailyMap = new Map();
-    (baseClone.nodes || []).forEach((n) => {
-      if (n.type !== 'junction' || !zoneOf(n)) return;
-      zoneDailyMap.set(zoneOf(n), (zoneDailyMap.get(zoneOf(n)) || 0) + num(n.demand, 0) * stageScale * 86.4 * (patMean || 1));
-    });
-    // Tanks that a reservoir (with or without a pump) feeds through the pipes get their water from the network. Only the others
-    // are filled by a rising main of their own, which is not drawn: their day's draw-off, spread over the filling hours.
-    const fedByPipes = new Set();
-    {
-      const next = new Map();
-      (baseClone.links || []).forEach((l) => {
-        if (l.status === 'closed') return;
-        [[l.from, l.to], [l.to, l.from]].forEach(([a, b]) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); });
-      });
-      const queue = (baseClone.nodes || []).filter((n) => n.type === 'reservoir').map((n) => n.id);
-      queue.forEach((id) => fedByPipes.add(id));
-      for (let i = 0; i < queue.length; i++) (next.get(queue[i]) || []).forEach((id) => { if (!fedByPipes.has(id)) { fedByPipes.add(id); queue.push(id); } });
-    }
+    const filling = tankFilling(baseClone, pattern, stageScale, avgRes);
     const joined = (a, b) => {
       const next = new Map(), seen = new Set([a]), todo = [a];
       (baseClone.links || []).forEach((l) => {
@@ -268,15 +277,7 @@
       const areaM2 = Math.PI * dia * dia * 0.25;
       const capM3 = areaM2 * maxLvl;
       const initLvl = Math.min(maxLvl, Math.max(minLvl, num(t.initialLevel, maxLvl * 0.7)));
-      // Size each OHT's filling pump inflow to its OWN zone's actual daily outflow (never equal city/N split!)
-      const avgNr = avgRes && avgRes.nodeResults ? avgRes.nodeResults[t.id] : null;
-      const avgOutLps = avgNr && avgNr.connected ? Math.max(0, -num(avgNr.demand, 0)) : 0;
-      const dailyOutM3 = avgOutLps > 0.05
-        ? avgOutLps * 86.4 * (patMean || 1)
-        : (zoneDailyMap.get(zoneOf(t)) > 0 ? zoneDailyMap.get(zoneOf(t)) : (tanks.length ? totalDailyM3 / tanks.length : 0));
-      // A tank that another one fills through shared pipes needs no filling of its own either
-      const filledByOthers = fedByPipes.has(t.id) || Boolean(avgNr && avgNr.connected && num(avgNr.demand, 0) > 0.05);
-      const inflowPerFillHrM3 = filledByOthers ? 0 : dailyOutM3 / fillCount;
+      const { dailyOutM3, own } = filling.get(t.id), inflowPerFillHrM3 = own ? dailyOutM3 / fillCount : 0;
       return {
         id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,
         dailyOutM3: Number(dailyOutM3.toFixed(1)),
@@ -446,6 +447,7 @@
 
   return {
     runSimulation,
+    tankFilling,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
     caseHi, verdict,

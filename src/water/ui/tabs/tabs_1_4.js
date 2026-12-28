@@ -1187,7 +1187,7 @@
       <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${safeZCol};margin-right:4px"></span><b>${esc(z.zoneId)}</b></td>
       <td>${z.pop.toLocaleString()}</td>
       <td>${z.demandMld}</td>
-      <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ` <span class="badge ok">${isHi ? 'मौजूदा' : 'Ex'}</span>${z.requiredOhtKl > z.ohtKl ? `<br/><span class="badge warn">${isHi ? 'ज़रूरत' : 'needs'} ${z.requiredOhtKl} KL</span>${z.extraOhtKl ? ` <span class="badge">+ ${isHi ? 'नई' : 'new'} ${z.extraOhtKl} KL</span>` : ''}` : ''}` : ''} @${z.stagingM}m</td>
+      <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ` <span class="badge ok">${isHi ? 'मौजूदा' : 'Ex'}</span>${z.requiredOhtKl > z.ohtKl ? `<br/><span class="badge warn">${isHi ? 'ज़रूरत' : 'needs'} ${z.requiredOhtKl} KL</span>${z.extraOhtKl ? ` <span class="badge">+ ${isHi ? 'नई' : 'new'} ${z.extraOhtKl} KL</span>` : ''}` : ''}` : ''} @${root.WL.Spatial.zoneStaging(st.network, z)}m</td>
       <td>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</td>
       <td>${z.workingTw}+${z.standbyTw}</td>
       <td>${z.dmas.length}</td>
