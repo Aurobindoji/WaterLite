@@ -1330,8 +1330,8 @@
       </div>
       ${plan ? `<div class="card">
         <div id="t4Stale" class="callout warn" style="margin-bottom:6px;font-size:11px${root.WL.State.zoningIsStale() ? '' : ';display:none'}">⚠ ${isHi
-          ? 'आबादी या ऊपर की सेटिंग बदली है; नीचे के ज़ोन पहले वाले मान से बने हैं। "ज़ोनिंग चलाएँ" दोबारा दबाएँ।'
-          : 'The population or a setting above has changed; the zones below were made with the earlier one. Run zoning again.'}</div>
+          ? 'आबादी, पानी निकलने का 24 घंटे का पैटर्न या ऊपर की सेटिंग बदली है; नीचे के ज़ोन पहले वाले मान से बने हैं। "ज़ोनिंग चलाएँ" दोबारा दबाएँ।'
+          : 'The population, the 24-hour draw-off pattern or a setting above has changed; the zones below were made with the earlier one. Run zoning again.'}</div>
         ${popChangedWarn ? `<div class="callout warn" style="margin-bottom:6px;font-size:11px">⚠ ${isHi
           ? `टैब ③ की आबादी बदल गई है (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — अपडेट हेतु "ज़ोनिंग चलाएँ" दबाएँ।`
           : `Population in Tab ③ changed (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — click "Run Zoning" to refresh.`}</div>` : ''}

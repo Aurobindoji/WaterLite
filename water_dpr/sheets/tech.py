@@ -220,7 +220,7 @@ def pipe_table(B):
                 ("Staging (m)", f"={s}!F{rf['head'] - 5}"), ("Hours of operation", 24),
                 ("Lowest ground level (m)", z.get("elev_min")), ("Highest ground level (m)", z.get("elev_max")),
                 ("Minimum residual head (m) / junction", f"{pr['min'][0]:.2f} / {pr['min'][1]}" if pr else "-"),
-                ("Maximum residual head (m) / junction", f"{pr['max'][0]:.2f} / {pr['max'][1]}" if pr else "-"),
+                ("Maximum residual head at night (m) / junction", f"{pr['max'][0]:.2f} / {pr['max'][1]}" if pr else "-"),
                 ("Peak factor", pf), ("Material, Hazen-Williams C", "HDPE PE-100 PN-6 / DI K-7")]
         zones.append({"name": z["name"],
                       "head": [{"lab": lab, "v": v, "fmt": "#,##0.00" if isinstance(v, float) else "#,##0"}

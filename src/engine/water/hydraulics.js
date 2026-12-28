@@ -685,6 +685,7 @@
 
         let sumDeltaQ = 0;
         let sumAbsQ = 0;
+        let maxDeltaQ = 0;
         let maxDeltaH = 0;
         for (let u = 0; u < nu; u++) {
           maxDeltaH = Math.max(maxDeltaH, Math.abs(Hnew[u] - H[u]));
@@ -705,6 +706,7 @@
           const Qnext = Q[k] + alpha * (Qtarget - Q[k]);
 
           sumDeltaQ += Math.abs(Qnext - Q[k]);
+          maxDeltaQ = Math.max(maxDeltaQ, Math.abs(Qnext - Q[k]));
           sumAbsQ += Math.abs(Qnext);
           Q[k] = Qnext;
         }
@@ -714,6 +716,7 @@
           let val = -bCopy;
           rowCopy.forEach((v, c) => { val += v * Hnew[c]; });
           sumDeltaQ += Math.abs(val - Q[k]);
+          maxDeltaQ = Math.max(maxDeltaQ, Math.abs(val - Q[k]));
           sumAbsQ += Math.abs(val);
           Q[k] = val;
         });
@@ -733,7 +736,8 @@
         }
 
         const relFlowErr = sumDeltaQ / Math.max(sumAbsQ, 1e-9);
-        if (relFlowErr < tolFlow && maxDeltaH < tolHead && maxBalanceErr < 1e-6) {
+        // (next to no flow at all has no meaningful relative error: there every pipe has to be steady to 0.0001 L/s)
+        if ((relFlowErr < tolFlow || maxDeltaQ < 1e-7) && maxDeltaH < tolHead && maxBalanceErr < 1e-6) {
           converged = true;
           break;
         }

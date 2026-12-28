@@ -257,6 +257,8 @@
    * or standard CORS fetch in a web browser.
    */
   async function fetchTileBlobSafe(url, signal = null) {
+    const offline = typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.State && globalThis.WL.State.offlineReason ? globalThis.WL.State.offlineReason() : '';
+    if (offline) throw new Error(offline);
     const invoke = (typeof window !== 'undefined' && window.WL && window.WL.UI && window.WL.UI.getTauriInvoke)
       ? window.WL.UI.getTauriInvoke()
       : (typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function'

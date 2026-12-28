@@ -178,6 +178,26 @@ def info(project):
     elif project["state"] == "outdated":
         note("यह अंतिम लागत नहीं है: डिज़ाइन के बाद नेटवर्क या कोई सीमा बदली है।",
              "NOT A FINAL COST: the network or a limit was changed after the design.")
+    if project.get("failed"):
+        hi = "; ".join(f"{c['hi']} ({c['val']})" for c in project["failed"])
+        en = "; ".join(f"{c['en']} ({c['val']})" for c in project["failed"])
+        note(f"यह मसौदा है, अंतिम DPR नहीं: डिज़ाइन की जाँच फ़ेल है: {hi}।", f"DRAFT, NOT A FINAL DPR: the design fails: {en}.")
+    if project.get("noResults"):
+        note("प्रोजेक्ट दोबारा खोलने के बाद डिज़ाइन नहीं चला, इसलिए दबाव और बहाव के खाने खाली हैं। डिज़ाइन चलाकर DPR फिर बनाएँ।",
+             "The design has not been run since the project was opened, so the flows and pressures are blank. Run it and write the DPR again.")
+    for z in project["zones"]:
+        need, have = z.get("requiredKl") or 0, z["existingKl"]
+        if not have and 0 < (z.get("placedKl") or 0) < need - 1e-6:
+            note(f"{z['name']}: नई टंकी में {z['placedKl']:,.0f} KL भरा है, ज़रूरत {need:,.0f} KL है। DPR में ज़रूरत वाली क्षमता की लागत है।",
+                 f"{z['name']}: the new tank is entered as {z['placedKl']:,.0f} KL, the zone needs {need:,.0f} KL. The DPR prices what is needed.")
+        elif have and z["neededKl"] < need - 1e-6:
+            note(f"{z['name']}: टंकी {z['neededKl']:,.0f} KL की है, ज़रूरत {need:,.0f} KL ({need - z['neededKl']:,.0f} KL कम)। 8% तक की कमी पर नई टंकी नहीं जोड़ी जाती।",
+                 f"{z['name']}: the tank holds {z['neededKl']:,.0f} KL, the zone needs {need:,.0f} KL ({need - z['neededKl']:,.0f} KL short). Up to 8 % short no new tank is added.")
+    if project.get("pricedAs"):
+        rows = project["pricedAs"]
+        one = lambda e, as_: f"{e['own']} {as_} {e['size']} ({e['count']}, {e['lengthM']:,} m)"          # noqa: E731
+        note("DPR की दर-सूची में ये पाइप नहीं हैं, इसलिए पास वाले की दर और नाम लगे हैं: " + "; ".join(one(e, "→") for e in rows[:6]) + (" …" if len(rows) > 6 else ""),
+             "These pipes are not in the DPR's rate list and stand in it as the nearest one: " + "; ".join(one(e, "as") for e in rows[:6]) + (" ..." if len(rows) > 6 else ""))
     if not p.get("cityKnown", True):
         note("पूरे शहर की आबादी उपलब्ध नहीं है, इसलिए आग का पानी प्रोजेक्ट को ही पूरा शहर मानकर निकला है। बड़े शहर का हिस्सा हो, तो आबादी tab में शहर की आबादी भरें।",
              "The population of the entire city is not available, so the fire demand takes the project for the whole city. For a part of a larger city enter the city's population in the population tab.")

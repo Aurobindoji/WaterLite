@@ -22,6 +22,18 @@
     return d <= 160 ? `HDPE ${d}` : `DI ${d}${/K-?\s*9/i.test(String(material || '')) ? ' K9' : ''}`;
   }
 
+  /** What the DPR prices as another pipe than the one in the design: 'HDPE 225' for 'DI 250'. '' when they are the same. */
+  function pricedAs(diameter, material, size) {
+    const kind = (/\b(HDPE|DI|GI|CI|MS|PVC|AC|PSC|RCC)\b/i.exec(String(material || '')) || [])[1], d = Math.round(num(diameter, 110)), [asKind, asD] = size.split(' ');
+    return (kind && kind.toUpperCase() !== asKind) || d !== Number(asD) ? `${kind ? `${kind.toUpperCase()} ` : 'Ø'}${d}` : '';
+  }
+
+  const CHECK_NAMES = {
+    connected: ['कुछ जंक्शन किसी टंकी से जुड़े नहीं', 'junctions cut off from every source'], minP: ['पीक पर सबसे कम दबाव', 'least pressure at the peak'],
+    maxP: ['रात का सबसे ज़्यादा दबाव', 'greatest pressure at night'], maxV: ['बहाव की गति', 'velocity'], surge: ['राइज़िंग मेन का झटका', 'surge in the rising main'],
+    headloss: ['पाइप में घर्षण हानि', 'headloss in a pipe'], mainOut: ['एक मेन बंद होने पर दबाव', 'pressure with a main closed'], solved: ['गणना पूरी नहीं हुई', 'the hydraulic solution is not complete']
+  };
+
   /** '5-12, 13-22' -> [[5, 12], [13, 22]] */
   function windowsOf(text) {
     const out = String(text || '').split(/[,;]/).map((s) => /^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*$/.exec(s)).filter(Boolean)
@@ -79,12 +91,15 @@
     const names = new Set(plan.zones.map((z) => z.zoneId)), cut = new Set(plan.boundaryPipes || []);
     const largest = plan.zones.reduce((a, z) => (num(z.pop) > num(a.pop) ? z : a), plan.zones[0]).zoneId;
     let strayM = 0;
+    const other = new Map(); // pipes priced as another size or material
     const pipes = (net.links || []).filter((l) => l.type === 'pipe').map((l) => {
       const r = lr[l.id] || {}, len = Math.max(1, num(l.length, 50));
       let oz = zoneOf(l.from) || zoneOf(l.to) || l.zone || '';
       if (!names.has(oz)) { oz = largest; strayM += len; }
+      const size = sizeOf(l.diameter, l.material), own = pricedAs(l.diameter, l.material, size);
+      if (own) { const k = `${own}|${size}`, e = other.get(k) || { own, size, count: 0, lengthM: 0 }; e.count++; e.lengthM += len; other.set(k, e); }
       return {
-        id: l.id, label: label(l), length: len, size: sizeOf(l.diameter, l.material), oz, dma: dmaOf(l.from) || dmaOf(l.to),
+        id: l.id, label: label(l), length: len, size, oz, dma: dmaOf(l.from) || dmaOf(l.to),
         closed: cut.has(l.id) || l.status === 'closed', flow: num(r.flowLps), v: num(r.velocity), hl: num(r.unitHeadloss)
       };
     });
@@ -94,19 +109,24 @@
     const press = {};
     (net.nodes || []).forEach((n) => {
       const p = n.type === 'junction' && !n.cutOf && nr[n.id] && nr[n.id].connected ? nr[n.id].pressure : null, z = zoneOf(n.id);
+      const night = num((res.nightPressure || {})[n.id], p); // the greatest pressure is that of the night
       if (!Number.isFinite(p) || !z) return;
-      const e = press[z] || (press[z] = { min: [p, label(n)], max: [p, label(n)] });
+      const e = press[z] || (press[z] = { min: [p, label(n)], max: [night, label(n)] });
       if (p < e.min[0]) e.min = [p, label(n)];
-      if (p > e.max[0]) e.max = [p, label(n)];
+      if (night > e.max[0]) e.max = [night, label(n)];
     });
     const groundOf = (t) => num(t.groundGl, t.type === 'tank' ? num(t.elevation) - num(t.stagingM) : num(t.elevation));
     const zones = plan.zones.map((z) => {
       const tanks = (net.nodes || []).filter((n) => n.type !== 'junction' && zoneOf(n.id) === z.zoneId);
       const tank = tanks.find((n) => n.isExisting === true) || tanks[0];
       const out = tank ? tanks.flatMap((t) => touching.get(t.id) || []).filter((l) => l.type === 'pipe').map((l) => byId.get(l.id)) : [];
+      // A new tank as it stands in the design, when it is larger than the zone asks for; a smaller one is told, the need is priced
+      const built = z.isExistingEsr ? num(z.existingOhtKl) : 0, need = z.isExistingEsr ? built + num(z.extraOhtKl) : num(z.requiredOhtKl, num(z.ohtKl));
+      const placedKl = tanks.reduce((s, t) => s + (t.isExisting === false ? Math.max(0, num(t.ohtCapKl)) : 0), 0);
       const mm = (p) => num(/\d+/.exec(p.size)[0]);
       return {
-        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandMld) * 1000, neededKl: z.isExistingEsr ? num(z.existingOhtKl) + num(z.extraOhtKl) : num(z.requiredOhtKl, num(z.ohtKl)),
+        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandKld, num(z.demandMld) * 1000), neededKl: Math.max(need, placedKl ? built + placedKl : 0),
+        requiredKl: num(z.requiredOhtKl), placedKl,
         existingKl: z.isExistingEsr ? num(z.existingOhtKl, num(z.ohtKl)) : 0, cwrKl: num(z.cwrKl), wells: num(z.totalTw), oldWells: num(z.existingTw),
         staging: num(tank && tank.stagingM, num(z.stagingM)), ground: tank ? groundOf(tank) : num(z.siteGl), minGl: num(z.minGl), maxGl: num(z.maxGl),
         outlet: out.length ? out.reduce((a, p) => (mm(p) > mm(a) ? p : a)).size : null, outflow: out.reduce((s, p) => s + Math.abs(p.flow), 0),
@@ -132,7 +152,10 @@
     const base = need('State', '../../core/state.js').defaultSor();
     const unused = ['ohtRatePerKl', 'cwrRatePerKl', 'twUnitRate', 'excavRateM3', 'hscUnitRate', 'roadRestorePerM'].filter((k) => num(sor[k], base[k]) !== base[k]);
     return {
-      name: st.projectName || 'Water supply', state, scaleUnknown: Boolean(net.settings && net.settings.scaleUnknown),
+      name: st.projectName || 'Water supply', state,
+      // Is the design good, not only up to date? And after a project is opened again its flows and pressures are not there yet
+      failed: ((design && design.checks) || []).filter((c) => !c.pass).map((c) => ({ hi: (CHECK_NAMES[c.key] || [c.label])[0], en: (CHECK_NAMES[c.key] || [0, c.label])[1], val: String(c.val) })),
+      noResults: Boolean(design && !design.results), pricedAs: [...other.values()].sort((a, b) => b.lengthM - a.lengthM).map((e) => Object.assign(e, { lengthM: Math.round(e.lengthM) })), scaleUnknown: Boolean(net.settings && net.settings.scaleUnknown),
       criteria: {
         lpcd: pf.lpcd, lossPct: pf.lossPct, floatingPct: pf.floatingPct, peak: num(cr.peakFactor, 2.5), perConnection: num(cr.personsPerConn, 6),
         minPressure: num(cr.minPressureM, 17), maxPressure: num(cr.maxPressureM, 28), roundKl: Math.max(25, num(cr.ohtCapacityRoundKl, 50)),
@@ -145,5 +168,5 @@
     };
   }
 
-  return { build, missing, sizeOf, windowsOf };
+  return { build, missing, sizeOf, pricedAs, windowsOf };
 });

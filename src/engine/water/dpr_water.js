@@ -228,7 +228,9 @@
     const builtKl = ((network && network.nodes) || []).reduce((s, n) => s + (n.isExisting === true && n.type !== 'junction' ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
     const neededKl = Math.ceil((designMld * 330) / 25) * 25;
     const existingOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.ohtKl) : 0), 0) : builtKl;
-    const newOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.extraOhtKl) : num(z.ohtKl)), 0) : Math.max(0, neededKl - builtKl);
+    const placedKl = ((network && network.nodes) || []).reduce((s, n) => s + (n.isExisting === false && n.type !== 'junction' ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
+    // A new tank entered larger than asked for is paid for as entered
+    const newOhtKl = Math.max(placedKl, zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.extraOhtKl) : num(z.ohtKl)), 0) : Math.max(0, neededKl - builtKl));
     const totalOhtKl = existingOhtKl + newOhtKl;
     const totalCwrKl = zones.length ? zones.reduce((s, z) => s + z.cwrKl, 0) : 0;
     const totalTw = zones.length ? zones.reduce((s, z) => s + z.totalTw, 0) : Math.max(2, Math.ceil(designMld / 1.44) + 1);

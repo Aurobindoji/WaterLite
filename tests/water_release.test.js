@@ -253,6 +253,80 @@ tanks=[t for t,vs in rows if any(isinstance(x,str) and re.search('repair|restora
 print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} for t,vs in rows for v in vs)}))`);
     assert(r.cont.includes(50), `contingency ${r.cont}`); assert(r.repair > 0 && r.have, 'the built tank and its repair are in the estimate');
   },
+  'the design finds the height of a new tank itself, and judges headloss, mains and the solution honestly'() {
+    const Design = require('../src/engine/water/design.js'), Solver = require('../src/engine/water/hydraulics.js');
+    const town = (stg, o = {}) => ({ settings: {}, risingMains: [], nodes: [
+      { id: 'T', type: 'tank', label: 'T', elevation: 100 + stg, stagingM: stg, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, isExisting: !!o.built },
+      { id: 'J', type: 'junction', label: 'J', elevation: 100, demand: o.lps || 1 }],
+    links: [{ id: 'P', type: 'pipe', label: 'P', from: 'T', to: 'J', length: o.len || 100, diameter: 110, roughness: 140, material: 'HDPE', status: 'open' }] });
+    const run = (n, c) => Design.runWaterDesign(n, Object.assign(State.defaultWaterCriteria(), c), null), check = (d, k) => d.checks.find((c) => c.key === k);
+    const heights = [12, 18, 25].map((h) => { const n = town(h), d = run(n); assert(d.allPass); return n.nodes[0].stagingM; });
+    assert(new Set(heights).size === 1, `one answer whatever was entered: ${heights}`);
+    const n = town(25), d = run(n); assert.deepStrictEqual(d.stagingChanges, [{ id: 'T', label: 'T', from: 25, to: heights[0] }]);
+    const lower = JSON.parse(JSON.stringify(n)); lower.nodes[0].elevation -= 0.5; lower.nodes[0].initialLevel = 0.8; lower.nodes[1].demand *= 2.5;
+    assert(Solver.solveNetwork(lower).nodeResults.J.pressure < 17, 'half a metre less would not do');
+    assert(run(n).stagingChanges.length === 0, 'and it stays there');
+    const built = town(24, { built: true }); run(built); assert.strictEqual(built.nodes[0].stagingM, 24, 'a built tank keeps its height');
+    assert(d.fullTank.maxPressureM > check(d, 'maxP').val.split(' ')[0], 'the full tank is shown apart');
+    assert(check(d, 'surge').notJudged && check(d, 'surge').val === '-', 'an assumed main is not judged');
+    const steep = town(24, { lps: 4, len: 40 }), tight = run(steep, { maxPipeMm: 110 });
+    assert(!tight.allPass && !check(tight, 'headloss').pass, 'too much headloss does not pass');
+    const free = run(town(24, { lps: 4, len: 40 })); assert(free.allPass && check(free, 'headloss').pass, 'with a larger pipe it does');
+    for (const q of [0.0001, 0.01, 1]) {
+      const g = { settings: {}, nodes: [{ id: 'R', type: 'reservoir', head: 130, elevation: 130 }], links: [] }, k = 10;
+      const pipe = (a, b) => g.links.push({ id: 'p' + g.links.length, type: 'pipe', from: a, to: b, length: 100, diameter: 200, roughness: 140, status: 'open' });
+      for (let i = 0; i < k * k; i++) { g.nodes.push({ id: 'n' + i, type: 'junction', elevation: 100, demand: i === k * k - 1 ? q : 0 }); if (i % k) pipe('n' + (i - 1), 'n' + i); if (i >= k) pipe('n' + (i - k), 'n' + i); }
+      pipe('R', 'n0'); assert(Solver.solveNetwork(g).converged, `solution complete at ${q} L/s`);
+    }
+  },
+  'a changed formula or draw-off pattern makes the results out of date, and the offline choice is kept'() {
+    madeProject(); const st = State.store;
+    assert(State.waterDesignState() === 'current' && !State.zoningIsStale());
+    const f = st.network.formula; st.network.formula = 'DW'; assert.strictEqual(State.waterDesignState(), 'outdated'); st.network.formula = f; assert.strictEqual(State.waterDesignState(), 'current');
+    const pat = st.sim.pattern; st.sim.pattern = pat.map((v, i) => (i < 12 ? 0.5 : 1.5)); assert(State.zoningIsStale()); st.sim.pattern = pat; assert(!State.zoningIsStale());
+    const kept = {}; const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { setItem: (k, v) => { kept[k] = v; }, getItem: (k) => kept[k] || null, removeItem() {} } });
+    try {
+      st.display.offlineOnly = true; State.savePrefs();
+      const p = require.resolve('../src/core/state.js'), old = require.cache[p]; delete require.cache[p];
+      assert.strictEqual(require(p).store.display.offlineOnly, true, 'after a new start'); require.cache[p] = old;
+    } finally { st.display.offlineOnly = false; if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
+  },
+  async 'strict offline shuts every way to the internet'() {
+    const Updater = require('../src/core/updater.js'), Bridge = require('../src/io/universal_bridge.js'), Map_ = require('../src/core/offline_map.js');
+    const called = [], had = { fetch: globalThis.fetch, WL: globalThis.WL, w: globalThis.window };
+    globalThis.fetch = async (u) => { called.push(u); throw new Error('no'); };
+    globalThis.WL = Object.assign({}, had.WL, { State });
+    globalThis.window = Object.assign(Object.create(null), { __TAURI__: { core: { invoke: async (c) => { called.push(c); return { ok: false }; } } } });
+    globalThis.__TAURI__ = globalThis.window.__TAURI__;
+    State.store.display.offlineOnly = true;
+    try {
+      const said = [await Updater.checkForUpdates({ force: true }), await Updater.downloadUpdate({ url: 'https://x' }), await Bridge.downloadVisionPack(null, 'm')];
+      said.forEach((r) => assert(r.ok === false && /ऑफ़लाइन|Offline/.test(r.error), JSON.stringify(r)));
+      if (Map_.fetchTileBlobSafe) await assert.rejects(Map_.fetchTileBlobSafe('https://x'), /ऑफ़लाइन|Offline/);
+      assert.deepStrictEqual(called, []);
+      State.store.display.offlineOnly = false; await Updater.checkForUpdates({ force: true }); assert(called.length > 0, 'and without it the app does look');
+    } finally { State.store.display.offlineOnly = false; globalThis.fetch = had.fetch; globalThis.WL = had.WL; globalThis.window = had.w; delete globalThis.__TAURI__; if (had.w === undefined) delete globalThis.window; }
+  },
+  'the DPR says when it is a draft, takes the tank as designed and names pipes it prices as others'() {
+    madeProject(); const st = State.store, zone = st.zoning.zones[0], t = st.network.nodes.find((n) => n.type !== 'junction' && (st.zoning.nodeZone[n.id] || n.zone || n.zoneId) === zone.zoneId);
+    const old = JSON.parse(JSON.stringify(t)), links = st.network.links.filter((l) => l.type === 'pipe'), was = [links[0], links[1]].map((l) => [l.diameter, l.material]);
+    const checks = st.design.checks;
+    try {
+      t.isExisting = false; t.ohtCapKl = zone.requiredOhtKl + 150;
+      const z2 = Object.assign({}, zone); Object.assign(zone, { isExistingEsr: false, existingOhtKl: 0, extraOhtKl: 0 });
+      Object.assign(links[0], { diameter: 150, material: 'DI K-9' }); Object.assign(links[1], { diameter: 225, material: 'HDPE' });
+      st.design.checks = [{ key: 'maxP', label: 'Max', val: '29.38 m', pass: false }];
+      const job = Full.build(st, 'current');
+      assert.strictEqual(job.zones[0].neededKl, zone.requiredOhtKl + 150);
+      assert.deepStrictEqual(job.pricedAs.map((e) => `${e.own}>${e.size}`).sort(), ['DI 150>HDPE 160', 'HDPE 225>DI 250']);
+      const said = write(job, 'draft').info.notes.map((n) => n.en + n.hi).join('\n');
+      assert(/DRAFT/.test(said) && /मसौदा/.test(said) && /29\.38/.test(said) && /HDPE 225/.test(said), said);
+      t.ohtCapKl = zone.requiredOhtKl - 100; const less = Full.build(st, 'current');
+      assert(less.zones[0].neededKl === zone.requiredOhtKl && /prices what is needed/.test(write(less, 'less').info.notes.map((n) => n.en).join()));
+      Object.assign(zone, z2);
+    } finally { Object.keys(t).forEach((k) => delete t[k]); Object.assign(t, old); links.slice(0, 2).forEach((l, i) => { [l.diameter, l.material] = was[i]; }); st.design.checks = checks; }
+  },
   'names from a drawing never become formulas'() {
     const job = JSON.parse(JSON.stringify(madeProject())), old = job.zones[0].name, bad = "=HYPERLINK(\"http://x\")", zone = "O'Z [1]/A:*?";
     job.name = bad; job.pipes.forEach((p) => { p.label = '=1+1'; if (p.oz === old) p.oz = zone; }); job.zones[0].name = zone; job.mains.forEach((m) => { m.name = '=cmd|x'; if (m.oz === old) m.oz = zone; });

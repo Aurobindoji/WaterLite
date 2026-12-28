@@ -198,6 +198,8 @@
   async function downloadVisionPack(onProgress, modelId = 'qwen3-4b') {
     const invoke = getTauriInvoke();
     if (!invoke) return { ok: false, error: 'Heavy Vision AI Pack requires WaterLite Desktop (Tauri).' };
+    const offline = typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.State && globalThis.WL.State.offlineReason ? globalThis.WL.State.offlineReason() : '';
+    if (offline) return { ok: false, error: offline };
     let unlisten = null;
     const listen = getTauriListen();
     if (listen && typeof onProgress === 'function') {

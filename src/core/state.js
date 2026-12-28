@@ -311,7 +311,7 @@
       bgMap: 'none',
       customMapUrl: '',
       mapOpacity: 0.72,
-      offlineOnly: false,
+      offlineOnly: savedPrefs.offlineOnly === true,
       showArrows: true,
       showLabels: true,
       showContours: false,
@@ -334,12 +334,18 @@
     georefAlign: null
   };
 
+  /** Why the app may not go online now ('' = it may). Asked by everything that reaches the internet: map tiles, updates, AI models. */
+  const offlineReason = () => (!store.display.offlineOnly ? '' : store.lang === 'hi'
+    ? '"पूरी तरह ऑफ़लाइन" चालू है, इसलिए app इंटरनेट से नहीं जुड़ती। बंद करने के लिए नक्शे के ऊपर 📡 दबाएँ।'
+    : 'Strict Offline is on, so the app does not go online. Turn it off with 📡 above the map.');
+
   function savePrefs() {
     safeStorageSet(STORAGE_KEYS.prefs, {
       module: store.module,
       uiMode: store.uiMode,
       theme: store.theme,
-      lang: store.lang
+      lang: store.lang,
+      offlineOnly: store.display.offlineOnly
     });
   }
 
@@ -567,11 +573,12 @@
   // --- Is the design still that of the network on the screen? ---
   // Everything a design depends on or decides. Places, names and colours are left out: changing them changes no result.
   const DESIGN_NODE_KEYS = ['id', 'type', 'elevation', 'head', 'demand', 'il', 'stagingM', 'initialLevel', 'minLevel', 'maxLevel', 'diameter', 'isExisting'];
-  const DESIGN_LINK_KEYS = ['id', 'type', 'from', 'to', 'length', 'diameter', 'roughness', 'material', 'pressureClass', 'manningN', 'slope', 'status', 'fixed',
+  const DESIGN_LINK_KEYS = ['id', 'type', 'from', 'to', 'length', 'diameter', 'roughness', 'material', 'pressureClass', 'manningN', 'slope', 'status', 'fixed', 'minorLoss',
     'valveType', 'setting', 'designHead', 'designFlow', 'shutoffHead', 'checkValve'];
   function designStamp() {
     const net = store.network || {}, pick = (keys) => (x) => keys.map((k) => (x[k] === undefined ? null : x[k]));
     return fingerprint([store.module, store.module === 'sewer' ? store.sewerSelectedOpt : null, (net.settings || {}).minorLossPct || 0,
+      (net.settings || {}).formula || net.formula || 'HW',
       (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), (net.links || []).map(pick(DESIGN_LINK_KEYS))]);
   }
 
@@ -597,10 +604,11 @@
 
   // The settings a design or a zoning is made with: changed later, the result is out of date though the network is the same
   const DESIGN_CRITERIA = ['peakFactor', 'minPressureM', 'maxPressureM', 'pipeLibrary', 'minPipeMm', 'maxPipeMm', 'maxHdpeMm', 'maxHeadlossPerKm',
-    'minorLossPct', 'maxStagingM', 'mainOutMinHeadM', 'designForLoadCases', 'ohtFillHours'];
+    'maxVelocityMs', 'nightFactor', 'minorLossPct', 'maxStagingM', 'mainOutMinHeadM', 'designForLoadCases', 'ohtFillHours'];
   const ZONING_CRITERIA = ['zoningMode', 'maxOzPop', 'ozPopTolPct', 'targetZones', 'maxElevSpreadM', 'personsPerConn', 'ohtFillHours', 'twSpacingM',
     'useCustomStandbyTw', 'standbyTwTable', 'minPressureM', 'maxPressureM', 'maxStagingM', 'ohtCapacityRoundKl', 'lossPct'];
-  const criteriaStamp = (keys) => fingerprint(store.module === 'sewer' ? store.sewerCriteria : keys.map((k) => store.waterCriteria[k] ?? null));
+  const criteriaStamp = (keys) => fingerprint(store.module === 'sewer' ? store.sewerCriteria : keys.map((k) => store.waterCriteria[k] ?? null)
+    .concat(keys === ZONING_CRITERIA ? [store.sim.pattern] : [])); // the hours of drawing off decide the size of the tanks
   function setZoning(plan) {
     store.zoning = plan || null;
     if (store.zoning) store.zoning.criteriaStamp = criteriaStamp(ZONING_CRITERIA);
@@ -1023,6 +1031,7 @@
     defaultSor,
     defaultMaterialLibrary,
     savePrefs,
+    offlineReason,
     bumpNetworkVersion,
     clearSelection,
     resetAnalysisState,

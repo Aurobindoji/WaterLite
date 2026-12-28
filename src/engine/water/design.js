@@ -534,8 +534,9 @@
     const allTanks = (network.nodes || []).filter((n) => n.type === 'tank');
     const usualDepth = (t) => num(t.initialLevel, 3.5);
     const lowestDepth = (t) => Math.min(num(t.minLevel, 0.8), usualDepth(t));
+    const fullDepth = (t) => Math.max(num(t.maxLevel, 5), usualDepth(t));
     const solveAtFactor = (factor, usualLevel = false) => {
-      const levels = allTanks.map((t) => t.initialLevel), depths = allTanks.map(usualLevel ? usualDepth : lowestDepth);
+      const levels = allTanks.map((t) => t.initialLevel), depths = allTanks.map(usualLevel === 'full' ? fullDepth : usualLevel ? usualDepth : lowestDepth);
       for (let i = 0; i < junctions.length; i++) junctions[i].demand = baseDemands[i] * factor;
       allTanks.forEach((t, i) => { t.initialLevel = depths[i]; });
       try {
@@ -558,8 +559,6 @@
       }
     });
 
-    // Pass 1: Peak-hour upsizing (velocity > maxV, headloss > maxHlPerKm, or steepest-headloss pipes ONLY in low-pressure zones!)
-    let res = solveAtFactor(pfMult);
     const nodeObjMap = new Map((network.nodes || []).map((n) => [n.id, n]));
 
     // Separate supplies: groups of nodes joined by open pipes. Each is sized on its own, whatever its zone label says.
@@ -587,6 +586,26 @@
     // A tank that is already built keeps its height, whatever the pressures say
     const isBuilt = isBuiltTank;
     const tankLevel = (t) => num(t.elevation, 100) + lowestDepth(t);
+    // The height of a new tank is a result, not an input: whatever was entered, the design starts from the greatest height that
+    // keeps the lowest ground within maxP with no flow at all, sizes the pipes for it, and lowers the tank to the least that will do.
+    const minStagingM = 10;
+    const enteredStaging = new Map(allTanks.map((t) => [t, { elevation: t.elevation, stagingM: t.stagingM }]));
+    const setStaging = (t, stg) => {
+      const v = Math.max(minStagingM, Math.min(maxStagingM, Number(stg.toFixed(1)))), ground = num(t.elevation, 100) - num(t.stagingM, 18);
+      t.stagingM = v;
+      t.elevation = Number((ground + v).toFixed(2));
+    };
+    const freeSupplies = supplies.filter((s) => s.tanks.length && !s.reservoirs.length && s.juncs.length && !s.tanks.some(isBuilt));
+    // Run again with nothing changed, the design goes on from its own result
+    const heightKey = [pfMult, minP, maxP, maxStagingM, baseDemands.reduce((a, b) => a + b, 0).toFixed(3), pipes.length].join('|');
+    freeSupplies.forEach((s) => {
+      if (s.tanks.every((t) => t.designedHeight === `${heightKey}|${num(t.stagingM, 18)}`)) return;
+      const lowestGl = s.juncs.reduce((a, j) => Math.min(a, num(j.elevation, 0)), Infinity);
+      s.tanks.forEach((t) => setStaging(t, Math.floor((lowestGl + maxP - usualDepth(t) - (num(t.elevation, 100) - num(t.stagingM, 18))) * 2 + 1e-6) / 2));
+    });
+
+    // Pass 1: Peak-hour upsizing (velocity > maxV, headloss > maxHlPerKm, or steepest-headloss pipes ONLY in low-pressure zones!)
+    let res = solveAtFactor(pfMult);
     // Highest water level feeding a supply that can be counted on; no junction can get more head than this without a pump
     const sourceHead = (s, depth = lowestDepth) => Math.max(-Infinity,
       ...s.tanks.map((t) => num(t.elevation, 100) + depth(t)),
@@ -685,7 +704,6 @@
     const tuneStaging = (nightSafe) => {
       if (!res.ok || !res.nodeResults) return;
       const hydroComps = supplies.filter((s) => s.tanks.length && !s.reservoirs.length && s.juncs.length);
-      const minStagingM = 10;
       for (let tPass = 0; tPass < 2 && hydroComps.length; tPass++) {
         const saved = [];
         const moveTank = (t, delta) => {
@@ -786,6 +804,23 @@
     }
     upsized = upsizedAtStart + pipes.filter((p) => p.diameter > sizeAtStart.get(p)).length;
     stagingAdjusted = start.t.filter(([k, v]) => k.elevation !== v.elevation).length;
+
+    // To the least height, in steps of 0.5 m, that gives every junction of the supply minP at the peak: down as far as it goes,
+    // up by 1.5 m at most (the least pressure comes first; a hill that needs more is reported, not paid for by the whole town)
+    const toLeastHeight = (upOnly = false) => {
+      const before = scoreSupplies(), state = keep(), was = res;
+      freeSupplies.forEach((s) => {
+        const least = s.juncs.reduce((a, j) => { const nr = res.nodeResults[j.id]; return nr && nr.connected ? Math.min(a, nr.pressure) : a; }, Infinity);
+        const spare = Number.isFinite(least) ? Math.floor((least - minP + 1e-6) * 2) / 2 : 0;
+        if ((spare >= 0.5 && !upOnly) || (spare < 0 && spare >= -1.5)) s.tanks.forEach((t) => setStaging(t, num(t.stagingM, 18) - spare));
+      });
+      if (!state.t.some(([k, v]) => k.elevation !== v.elevation)) return;
+      res = solveAtFactor(pfMult);
+      const after = res.ok ? scoreSupplies() : null;
+      const worse = before.map((a, i) => !after || after[i].low > a.low || (after[i].low === a.low && after[i].high > a.high));
+      if (worse.some(Boolean)) { putBack(state, (i) => worse[i]); res = worse.every(Boolean) ? was : solveAtFactor(pfMult); }
+    };
+    if (res.ok) toLeastHeight(true); // before the savings, so that they use what the raised tank gives
 
     // Pass 2: Fast Zone-Safe Non-Worsening Batch Economiser —
     // Downsizes oversized >Ø110mm pipes (including Ø140–Ø600mm low-velocity pipes!) even when a single high-GL hilltop
@@ -906,6 +941,16 @@
         stagingAdjusted = start.t.filter(([k, v]) => k.elevation !== v.elevation).length;
       }
     }
+
+    // No pipe is left above the headloss or speed limit while the catalogue still has a larger one
+    if (res.ok) runUpsizePass(12, false);
+
+    if (res.ok) toLeastHeight();
+    freeSupplies.forEach((s) => s.tanks.forEach((t) => { t.designedHeight = `${heightKey}|${num(t.stagingM, 18)}`; }));
+    // What the design made of the heights that were entered
+    const stagingChanges = [...enteredStaging].filter(([t, v]) => Math.abs(num(t.stagingM, 18) - num(v.stagingM, 18)) >= 0.05)
+      .map(([t, v]) => ({ id: t.id, label: t.label, from: num(v.stagingM, 18), to: num(t.stagingM, 18) }));
+    stagingAdjusted = stagingChanges.length;
 
     // Pass 2B: Mains-Only Surge & Water Hammer Design Consideration (ONLY Pump-Connected Mains — never over-design gravity street pipes!)
     let upsizedForSurge = 0;
@@ -1059,6 +1104,23 @@
     const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
     const atNight = solveAtFactor(nightMult, true);
+    // Shown, not judged: a full tank stands above the level it usually has, for a few hours of the night at most
+    const atFull = allTanks.length ? solveAtFactor(nightMult, 'full') : null;
+    const fullTank = atFull && atFull.ok ? {
+      maxPressureM: fx2(atFull.summary.maxPressure),
+      high: junctions.filter((j) => atFull.nodeResults[j.id] && atFull.nodeResults[j.id].pressure > maxP).length
+    } : null;
+    if (res.ok && atNight.ok) {
+      res.nightPressure = {};
+      junctions.forEach((j) => { const nr = atNight.nodeResults[j.id]; if (nr && nr.connected) res.nightPressure[j.id] = fx2(nr.pressure); });
+    }
+    let steepest = null;
+    (network.links || []).forEach((l) => {
+      const lr = l.type === 'pipe' && res.ok ? res.linkResults[l.id] : null;
+      if (!lr || !lr.active) return;
+      const perKm = (Math.abs(lr.headloss) / Math.max(1, num(l.length, 50))) * 1000;
+      if (!steepest || perKm > steepest.perKm) steepest = { label: l.label || l.id, perKm };
+    });
     const tooHigh = atNight.ok ? junctions.filter((j) => atNight.nodeResults[j.id] && atNight.nodeResults[j.id].pressure > maxP).length : 0;
     const evalStage = (key, label, year, ratio) => {
       const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult), top = ratio === 1.0 ? atNight : solveAtFactor(ratio * nightMult, true);
@@ -1099,7 +1161,7 @@
       risingMain.totalPlacedLengthM = Math.round(placedRms.reduce((s, r) => s + num(r.lengthM, 0), 0));
       risingMain.governingLabel = govRm.label || govRm.id;
     } else {
-      risingMain = designRisingMainAndSurge(pumpLpsPerOht, 650, 28);
+      risingMain = Object.assign(designRisingMainAndSurge(pumpLpsPerOht, 650, 28), { assumed: true, lengthM: 650 });
     }
 
     // Mains-Only Surge & Water Hammer Report (Placed Rising Mains + Pump-Connected Transmission Mains ONLY!)
@@ -1120,6 +1182,11 @@
       { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
       { key: 'surge', label: `Rising / Pumped Main Surge (${govSurgeClass})`, val: risingMain.outOfRange ? `${govSurgePeak} • V ${risingMain.velocityMs} m/s > 2` : govSurgePeak, pass: surgeReport.overMopCount === 0 && !risingMain.outOfRange }
     ];
+    // With no main on the map there is nothing to judge: the figures are those of an assumed one
+    if (risingMain.assumed && !surgeReport.evaluatedMains) Object.assign(checks[checks.length - 1], { label: 'Rising / Pumped Main Surge', val: '-', pass: true, notJudged: true });
+    checks.push({ key: 'headloss', label: `Headloss ≤ ${maxHlPerKm} m/km (${pfMult}× Peak)`, val: steepest ? `${steepest.perKm.toFixed(2)} m/km • ${steepest.label}` : '-', pass: res.ok && (!steepest || steepest.perKm <= maxHlPerKm + 0.005) });
+    // An unfinished solution is no proof of anything
+    if (res.converged === false || atNight.converged === false) checks.push({ key: 'solved', label: 'Hydraulic solution complete', val: `${Math.max(res.iterations || 0, atNight.iterations || 0)} iterations`, pass: false });
     if (mainOutReport.enabled) {
       checks.push({
         key: 'mainOut',
@@ -1137,6 +1204,8 @@
       upsized,
       downsized,
       stagingAdjusted,
+      stagingChanges,
+      fullTank,
       stages,
       checks,
       allPass: checks.every((c) => c.pass),

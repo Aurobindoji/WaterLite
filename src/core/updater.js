@@ -182,6 +182,8 @@
       return cachedResult;
     }
 
+    const offline = typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.State && globalThis.WL.State.offlineReason ? globalThis.WL.State.offlineReason() : '';
+    if (offline) return { ok: false, currentVersion: CURRENT_VERSION, latestVersion: null, updateAvailable: false, error: offline };
     const invoke = getTauriInvoke();
     if (invoke) {
       try {
@@ -279,6 +281,8 @@
     const launch = Boolean(opts && opts.launch);
     const onProgress = opts && typeof opts.onProgress === 'function' ? opts.onProgress : null;
     if (!url) return { ok: false, path: null, launched: false, error: 'Missing download URL' };
+    const offline = typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.State && globalThis.WL.State.offlineReason ? globalThis.WL.State.offlineReason() : '';
+    if (offline) return { ok: false, path: null, launched: false, error: offline };
 
     const invoke = getTauriInvoke();
     if (invoke) {

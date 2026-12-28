@@ -34,6 +34,8 @@
       maxP: [`सबसे ज़्यादा दबाव ≤ ${n} m (रात में)`, 'नीचे दिए PRV सुझाव लगाएँ, या नीची ज़मीन को अलग ज़ोन दें।', 'Place the PRVs suggested below, or give the low ground a zone of its own.'],
       maxV: [`सबसे तेज़ बहाव ≤ ${n} m/s (पीक पर)`, 'सबसे बड़े व्यास की सीमा बढ़ाएँ।', 'Raise the largest pipe size allowed.'],
       surge: ['राइज़िंग मेन पर पंप रुकने का झटका सहने लायक', 'नीचे लिखे सुरक्षा उपकरण लगाएँ या मोटी मेन लें।', 'Fit the protection listed below or take a larger main.'],
+      headloss: [`हर पाइप में घर्षण हानि ≤ ${n} m/km (पीक पर)`, 'सबसे बड़े व्यास की सीमा बढ़ाएँ, या "फिक्स" पाइप को खोलें।', 'Raise the largest pipe size allowed, or release the pipe if its size is fixed.'],
+      solved: ['गणना पूरी हुई', 'नेटवर्क में बहुत छोटे या उलझे लूप देखें; नतीजे पर अभी भरोसा न करें।', 'Look for odd loops in the network; do not rely on the result yet.'],
       mainOut: [`एक मेन बंद होने पर भी दबाव ≥ ${n} m`, 'लूप की मेन मोटी करें।', 'Enlarge the mains of the loop.']
     }[c.key];
     return { label: isHi && T ? T[0] : c.label, todo: T ? T[isHi ? 1 : 2] : '' };
@@ -258,7 +260,7 @@
     // Water Design Tab
     const cr = st.waterCriteria;
     const wd = st.design && st.design.checks ? st.design : null;
-    const chkHtml = wd ? wd.checks.map((c) => { const x = checkText(c, isHi); return `<tr${c.pass || stale ? '' : ' style="background:rgba(239,68,68,0.10)"'}><td>${verdict(c.pass, isHi ? '✔ पास' : '✔ PASS', isHi ? '✖ फ़ेल' : '✖ FAIL', 'err')}</td><td>${esc(x.label)}${c.pass || stale || !x.todo ? '' : `<div style="font-size:10.5px;color:var(--text-muted)">👉 ${esc(x.todo)}</div>`}</td><td><b>${esc(c.val)}</b></td></tr>`; }).join('') : '';
+    const chkHtml = wd ? wd.checks.map((c) => { const x = checkText(c, isHi); return `<tr${c.pass || stale ? '' : ' style="background:rgba(239,68,68,0.10)"'}><td>${c.notJudged ? '–' : verdict(c.pass, isHi ? '✔ पास' : '✔ PASS', isHi ? '✖ फ़ेल' : '✖ FAIL', 'err')}</td><td>${esc(x.label)}${c.notJudged ? `<div style="font-size:10.5px;color:var(--text-muted)">${isHi ? 'नक्शे पर राइज़िंग मेन नहीं है, इसलिए जाँचा नहीं गया' : 'No rising main on the map, so not checked'}</div>` : ''}${c.pass || stale || !x.todo ? '' : `<div style="font-size:10.5px;color:var(--text-muted)">👉 ${esc(x.todo)}</div>`}</td><td><b>${esc(c.val)}</b></td></tr>`; }).join('') : '';
     const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.totalMld} MLD</td><td>${g.minPressureM}m</td><td>${g.maxVelocityMs}m/s</td><td>${verdict(g.pass, 'OK', 'WARN', 'warn')}</td></tr>`).join('') : '';
     const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
     const sr = wd && wd.surgeReport ? wd.surgeReport : null;
@@ -313,10 +315,16 @@
         <div class="card">
           <div class="card-head"><span>✅ ${isHi ? 'डिज़ाइन जाँच सूची व राइज़िंग मेन सर्ज' : 'Design Checklist & Rising Main Surge'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><tbody>${chkHtml}</tbody></table></div>
+          ${(wd.stagingChanges || []).map((t) => `<div class="callout">🏛️ ${isHi
+            ? `<b>${esc(t.label)}</b> की स्टेजिंग ${t.from} से <b>${t.to} m</b> की गई: इतने में हर जंक्शन पर पीक के समय कम से कम दबाव मिल जाता है।`
+            : `Staging of <b>${esc(t.label)}</b> set from ${t.from} to <b>${t.to} m</b>: the least that gives every junction its pressure at the peak.`}</div>`).join('')}
+          ${wd.fullTank && wd.fullTank.high ? `<div class="callout">ℹ️ ${isHi
+            ? `टंकी पूरी भरी हो, तो रात में दबाव ${wd.fullTank.maxPressureM} m तक जाता है (${wd.fullTank.high} जंक्शन ${cr.maxPressureM} m से ऊपर)। यह सूचना है, फ़ेल नहीं।`
+            : `With the tank full, the pressure at night goes up to ${wd.fullTank.maxPressureM} m (${wd.fullTank.high} junction(s) above ${cr.maxPressureM} m). For information, not a failure.`}</div>` : ''}
           ${(wd.builtTankLimits || []).map((t) => `<div class="callout warn">🏛️ ${isHi
             ? `मौजूदा टंकी <b>${esc(t.label)}</b> की ऊँचाई ${t.stagingM} m ही रखी गई है।${t.low ? ` ${t.low} जंक्शन पर दबाव ${cr.minPressureM} m से कम है: booster या नई टंकी देखें।` : ''}${t.high ? ` ${t.high} जंक्शन पर ${cr.maxPressureM} m से ज़्यादा है: PRV देखें।` : ''}`
             : `Existing tank <b>${esc(t.label)}</b> keeps its height of ${t.stagingM} m.${t.low ? ` ${t.low} junction(s) are below ${cr.minPressureM} m: consider a booster or a new tank.` : ''}${t.high ? ` ${t.high} junction(s) are above ${cr.maxPressureM} m: consider a PRV.` : ''}`}</div>`).join('')}
-          <div class="callout">${isHi ? 'राइज़िंग मेन (30 साल में सबसे सस्ती)' : 'Rising Main (30-yr Eco)'}: <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • ${isHi ? 'पंप अचानक रुकने पर झटका' : 'surge when the pump trips'} +${wd.risingMain.surgeHeadM} m, ${isHi ? 'कुल' : 'in all'} ${wd.risingMain.maxPressureHeadM} m <span title="${isHi ? 'दबाव की लहर की चाल, और वाल्व इससे धीरे बंद करने का समय' : 'Speed of the pressure wave, and the time a valve should take longer than to close'}">(a ${wd.risingMain.waveSpeedMs} m/s, Tc ${wd.risingMain.critTimeS ?? '—'} s)</span>${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
+          <div class="callout">${isHi ? 'राइज़िंग मेन (30 साल में सबसे सस्ती)' : 'Rising Main (30-yr Eco)'}${wd.risingMain.assumed ? (isHi ? ', 650 m मानकर अनुमान' : ', estimate for an assumed 650 m') : ''}: <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • ${isHi ? 'पंप अचानक रुकने पर झटका' : 'surge when the pump trips'} +${wd.risingMain.surgeHeadM} m, ${isHi ? 'कुल' : 'in all'} ${wd.risingMain.maxPressureHeadM} m <span title="${isHi ? 'दबाव की लहर की चाल, और वाल्व इससे धीरे बंद करने का समय' : 'Speed of the pressure wave, and the time a valve should take longer than to close'}">(a ${wd.risingMain.waveSpeedMs} m/s, Tc ${wd.risingMain.critTimeS ?? '—'} s)</span>${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
         </div>
         ${sr && sr.evaluatedMains > 0 ? `<div class="card">
           <div class="card-head">

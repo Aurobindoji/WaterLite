@@ -68,8 +68,8 @@
   function openOfflineMapModal() {
     const st = S();
     root.WL.UI.openModal(
-      '📡 Offline Map Mode & Canvas Snapshot',
-      `<label class="field-row" style="font-size:12px"><input id="moOffOnly" type="checkbox" ${st.display.offlineOnly ? 'checked' : ''} style="width:auto"/> Strict Offline Mode (never request online map tiles)</label>
+      st.lang === 'hi' ? '📡 ऑफ़लाइन रहना और नक्शे का चित्र' : '📡 Offline Mode & Canvas Snapshot',
+      `<label class="field-row" style="font-size:12px"><input id="moOffOnly" type="checkbox" ${st.display.offlineOnly ? 'checked' : ''} style="width:auto"/> ${st.lang === 'hi' ? 'पूरी तरह ऑफ़लाइन: न ऑनलाइन नक्शा, न अपडेट की जाँच, न AI मॉडल का download। App दोबारा खोलने पर भी चालू रहेगा।' : 'Strict Offline: no online map, no look for updates, no AI model download. Stays on when the app is opened again.'}</label>
        <div class="callout">Export high-resolution PNG snapshot of the current CAD view with all overlays and labels cleanly baked in.</div>`,
       [
         { label: 'Close', cls: 'btn', onClick: root.WL.UI.closeModal },
@@ -89,6 +89,7 @@
           label: 'Save Setting', cls: 'btn-primary',
           onClick: () => {
             st.display.offlineOnly = Boolean(document.getElementById('moOffOnly') && document.getElementById('moOffOnly').checked);
+            root.WL.State.savePrefs();
             root.WL.UI.closeModal();
             root.WL.Canvas.render();
           }
