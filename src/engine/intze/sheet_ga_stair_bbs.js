@@ -184,8 +184,8 @@
       if (Math.abs(x - s.r0) < s.bF / 2 + 0.10) continue;
       VR.dot([x, s.raftBot + 0.12], 0.36);
     }
-    const nFbTopDots = Math.min(5, Math.max(3, f.ringBeam.topBars.nos));
-    const nFbBotDots = Math.min(6, Math.max(4, f.ringBeam.botBars.nos));
+    const nFbTopDots = f.ringBeam.topBars.nos;
+    const nFbBotDots = f.ringBeam.botBars.nos;
     for (let i = 0; i < nFbTopDots; i++) {
       const bx = s.r0 - s.bF / 2 + 0.11 + (i * (s.bF - 0.22)) / Math.max(1, nFbTopDots - 1);
       VR.dot([bx, s.raftBot + s.tRaft - 0.13], 0.42);
@@ -316,8 +316,8 @@
     const bWm = g.braceW / 1000;
     VBX.rect(0, 0, bWm, bDm, 'OUTLINE', CONCRETE);
     sh.stirrup135(VBX.p(0.04, 0.04)[0], VBX.p(0, 0.04)[1], VBX.p(bWm - 0.04, 0)[0], VBX.p(0, bDm - 0.04)[1], 'REBAR2');
-    for (let i = 0; i < Math.min(4, st.brace.bars.nos); i++) {
-      const bx = 0.05 + (i * (bWm - 0.10)) / Math.max(1, Math.min(4, st.brace.bars.nos) - 1);
+    for (let i = 0; i < st.brace.bars.nos; i++) {
+      const bx = 0.05 + (i * (bWm - 0.10)) / Math.max(1, st.brace.bars.nos - 1);
       VBX.dot([bx, 0.05], 0.52);
       VBX.dot([bx, bDm - 0.05], 0.52);
     }

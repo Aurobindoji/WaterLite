@@ -557,19 +557,37 @@
     const coneSlopeRad = Math.atan2(coneDz, coneDx);
     const coneNx = coneDz / coneLen;   // outward unit normal x (+right)
     const coneNz = -coneDx / coneLen;  // outward unit normal z (-down)
-    // Outer face line passes through (xConeInTop + coneNx*tCone, zConeInTop + coneNz*tCone) with slope coneSlopeRad
-    const xConeOutRef = xConeInTop + coneNx * tCone;
-    const zConeOutRef = zConeInTop + coneNz * tCone;
-    const xConeOutAtBalc = Math.min(xBalcOut - 0.15, xConeOutRef - (zConeOutRef - coneTop) / Math.tan(coneSlopeRad));
-    const zConeRoot = zConeOutRef - (xConeOutRef - xo3) * Math.tan(coneSlopeRad), coneRootM = zConeRoot - B3_bot;
-    const zConeOutAtB3 = Math.max(B3_bot + 0.18, zConeRoot);
-    // Outer meridional bar of the cone: 45 mm inside the outer face, on through the whole ring girder, then bent along its
-    // bottom or down its inner face, whichever it comes to first
-    const barAt = (z) => xConeOutRef - coneNx * 0.045 - (zConeOutRef - coneNz * 0.045 - z) / Math.tan(coneSlopeRad);
-    const zBarLow = B3_bot + 0.065, xBarIn = xi3 + 0.095, xBarTop = barAt(B2_top - 0.068);
-    const coneOuterBar = [[xBarTop + 0.28, B2_top - 0.100], [xBarTop + 0.24, B2_top - 0.068], [xBarTop, B2_top - 0.068]];
-    if (barAt(zBarLow) >= xBarIn) coneOuterBar.push([barAt(zBarLow), zBarLow], [xBarIn, zBarLow], [xBarIn, zBarLow + 0.10]);
-    else coneOuterBar.push([xBarIn, zBarLow + (xBarIn - barAt(zBarLow)) * Math.tan(coneSlopeRad)], [xBarIn, zBarLow]);
+    // The cone tapers, thick at the balcony and thinner at the ring girder: outer face from pOutTop to pOutBot
+    const tConeT = g.tConeTop / 1000, tConeB = g.tConeBot / 1000;
+    const pOutTop = [xConeInTop + coneNx * tConeT, zConeInTop + coneNz * tConeT], pOutBot = [xConeInBot + coneNx * tConeB, zConeInBot + coneNz * tConeB];
+    const outTan = (pOutTop[1] - pOutBot[1]) / (pOutTop[0] - pOutBot[0]), outLen = Math.hypot(1, outTan);
+    const outTx = -1 / outLen, outTz = -outTan / outLen;   // along the outer face, down and inward
+    const outNx = outTan / outLen, outNz = -1 / outLen;    // out of the concrete
+    // A line inside the outer face with the given cover: its x at a level, its level at an x
+    const outX = (z, cover = 0) => pOutTop[0] - outNx * cover - (pOutTop[1] - outNz * cover - z) / outTan;
+    const outZ = (x, cover = 0) => pOutTop[1] - outNz * cover - (pOutTop[0] - outNx * cover - x) * outTan;
+    const xConeOutAtBalc = Math.min(xBalcOut - 0.15, outX(coneTop));
+    const coneRootM = outZ(xo3) - B3_bot;
+    const zConeOutAtB3 = Math.max(B3_bot + 0.18, outZ(xo3));
+    // Anchorage (m) as the container is designed, by working stress: 130 MPa in the bar, bond of IS 456 Table 21 with 60 %
+    // more for ribbed bars; a lap in direct tension is 2 Ld or 30 diameters (IS 456 Cl. 26.2.5.1)
+    const mem = des.membrane, bond = 1.6 * ({ 35: 1.1, 40: 1.2 }[inp.fckTank] || 1.0);
+    const ldM = (dia) => (130 * dia) / (4 * bond) / 1000, lapM = (dia) => Math.max(2 * ldM(dia), 0.03 * dia);
+    // Outer meridional bar of the cone: straight along the outer face into the ring girder, Ld from its face and at least
+    // to its middle, short hook. coneRingShortM: how much too shallow the girder is for that bar
+    const hook = (p, nx, nz) => [p, [p[0] + nx * 0.038, p[1] + nz * 0.038]];
+    const xWant = Math.max(xi3 + 0.055, Math.min(r0, xo3 - ldM(mem.cone.meridOuter.dia) / outLen));
+    const coneRingShortM = B3_bot + 0.065 - outZ(xWant, 0.045);
+    const xBarEnd = Math.max(xWant, outX(B3_bot + 0.065, 0.045)), xBarTop = outX(B2_top - 0.068, 0.045);
+    const coneOuterBar = [[xBarTop + 0.28, B2_top - 0.100], [xBarTop + 0.24, B2_top - 0.068], [xBarTop, B2_top - 0.068],
+      ...hook([xBarEnd, outZ(xBarEnd, 0.045)], -0.75, 0.66)];
+    // Feet of the wall's verticals: the outer ones run on along the cone's outer face for a lap with its bars; the inner
+    // ones go straight down through the joint, a lap's length from the balcony's top, the last part along the cone
+    const xWo = xOuterWall - 0.040, pWo = [xWo, Math.min(outZ(xWo, 0.067), B2_top - 0.05)];
+    const lWo = lapM(mem.wallVertOuter.dia), wallOuterFoot = [pWo, ...hook([pWo[0] + outTx * lWo, pWo[1] + outTz * lWo], -outNx, -outNz)];
+    const xWi = xInnerWallBot + 0.038, zWi = Math.max(coneTop - 0.05, outZ(xWi, 0.067));
+    const lWi = Math.max(0.13, lapM(mem.wallVertInnerBot.dia) - (B2_top - zWi));
+    const wallInnerFoot = [[xWi, zWi], ...hook([xWi + outTx * lWi, zWi + outTz * lWi], -outNx, -outNz)];
 
     // Merged single continuous concrete half-section outline (r >= 0) — Standard Intze profile!
     const out = [];
@@ -630,7 +648,7 @@
       rVent, curbW, curbH, rCurbOut, zVentIn, zCurbTop, thVent, thCurbOut, Ru,
       xOuterWall, xInnerWallBot, xB1Out, xBalcOut,
       xo3, xi3, xConeInTop, zConeInTop, xConeInBot, zConeInBot, coneDx, coneDz, coneLen, coneSlopeRad, coneNx, coneNz,
-      xConeOutAtBalc, zConeOutAtB3, coneRootM, coneOuterBar, zBotDomeSoffAtB3,
+      xConeOutAtBalc, zConeOutAtB3, coneRootM, coneRingShortM, ldM, lapM, coneOuterBar, wallOuterFoot, wallInnerFoot, outX, tConeT, tConeB, zBotDomeSoffAtB3,
       raftBot, fBeamTop, B3_bot, LWL, zValley, coneTop, B2_top, wallTop, B1_top, zTopBeamExt, FSL, crownTop,
       Rb1, zc1, th1, Rb2, zc2, th2, zTaper, out, braceZ
     };

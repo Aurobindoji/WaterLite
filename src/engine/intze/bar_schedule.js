@@ -28,9 +28,9 @@
   function stairLayout(g) {
     const R = g.D_in / 2, r0 = g.D0 / 2, w = g.stairWidthMm / 1000, arm = w + 0.1;
     const xBalc = R + g.tWallTop / 1000 + g.balcW, axis = Math.max(xBalc + arm, g.minAxisM || 0);
-    const al = (g.coneAngleDeg * Math.PI) / 180, tCone = (g.tConeTop + g.tConeBot) / 2000;
+    const al = (g.coneAngleDeg * Math.PI) / 180, tConeAt = (z) => (g.tConeTop + (g.tConeBot - g.tConeTop) * Math.min(1, Math.max(0, (g.rlBalconyM - z) / (g.rlBalconyM - g.stagingM)))) / 1000;
     const ringBot = g.stagingM - g.botRingD / 1000, coneTop = g.rlBalconyM - g.balcThickMm / 1000, xRing = r0 + g.botRingW / 2000;
-    const faceAt = (z) => (z >= coneTop ? xBalc : Math.max(xRing, R + (g.tWallTop - g.tWallBot) / 1000 + tCone / Math.sin(al) - (g.rlBalconyM - z) / Math.tan(al)));
+    const faceAt = (z) => (z >= coneTop ? xBalc : Math.max(xRing, R + (g.tWallTop - g.tWallBot) / 1000 + tConeAt(z) / Math.sin(al) - (g.rlBalconyM - z) / Math.tan(al)));
     const flights = [], beams = {};
     [[0, g.rlBalconyM], [g.rlBalconyM, g.rlRoofM]].forEach(([z0, z1], part) => {
       const h = z1 - z0, n = Math.max(1, Math.ceil(h / (MAX_RISERS * MAX_RISER_M) - 1e-6)), risers = Math.max(3, Math.ceil(h / n / MAX_RISER_M - 1e-6));
@@ -76,6 +76,7 @@
   function buildBarSchedule(des) {
     const g = des.geometry, m = des.membrane, c = des.continuity, st = des.staging, f = des.foundation, sc = des.staircase, inp = des.inputs;
     const s = Prim.getLevelsAndShapes(des);
+    const len = (pts) => pts.reduce((a, p, i) => a + (i ? Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0), 0);
     const bbs = [], kg = {}, last = {};
     let comp = 'C1', grade = inp.tankGrade;
     const add = (prefix, element, shape, dia, detail, nos, cutLenM) => {
@@ -126,17 +127,17 @@
       add('W', `Wall Hoops, inner face — ${zone}`, 'hoop', b.hoopDiaMm, `${inner} of ${b.hoopNos}-Ø${b.hoopDiaMm}`, inner, hoop(s.R + 0.068, b.hoopDiaMm));
     });
     const vo = m.wallVertOuter, vb = m.wallVertInnerBot, vt = m.wallVertInnerTop;
-    add('W', 'Wall Verticals, outer face, bent into the top dome', 'L-bend', vo.dia, at(vo), vo.nos, s.B1_top - s.coneTop + s.edgeTop + 0.10);
+    add('W', 'Wall Verticals, outer face, bent into the top dome', 'L-bend', vo.dia, at(vo), vo.nos, s.B1_top - s.wallOuterFoot[0][1] + len(s.wallOuterFoot) + s.edgeTop + 0.10);
     add('W', 'Wall Verticals, inner face, upper part', 'L-bend', vt.dia, at(vt), vt.nos, s.zTopBeamExt - s.zTaper + (s.xB1Out - s.R) + 0.05);
-    add('W', 'Wall Verticals, inner face, lower part, into the cone', 'L-bend', vb.dia, at(vb), vb.nos, (40 * vb.dia) / 1000 + (s.zTaper - s.B2_top) + 0.72 + 0.10);
+    add('W', 'Wall Verticals, inner face, lower part, into the cone', 'L-bend', vb.dia, at(vb), vb.nos, (40 * vb.dia) / 1000 + (s.zTaper - s.wallInnerFoot[0][1]) + len(s.wallInnerFoot) + 0.05);
 
     // C4 Balcony and ring beam B2
     comp = 'C4';
     const b2 = m.balcony.bars, b2Top = Math.ceil(b2.nos / 2), rBalc = (s.xBalcOut + s.xInnerWallBot) / 2, nBalc = Math.ceil((2 * Math.PI * rBalc) / 0.18);
     add('B2', 'Balcony Ring Beam (B2) — Hoops, top', 'hoop', b2.dia, `${b2Top} of ${b2.nos}-Ø${b2.dia}`, b2Top, hoop(rBalc, b2.dia));
     add('B2', 'Balcony Ring Beam (B2) — Hoops, bottom', 'hoop', b2.dia, `${b2.nos - b2Top} of ${b2.nos}-Ø${b2.dia}`, b2.nos - b2Top, hoop(rBalc, b2.dia));
-    add('B2', 'Balcony Slab — Radial, top, into the cone', 'cranked', 12, 'Ø12 @ 180 c/c', nBalc, s.xBalcOut - s.xInnerWallBot + 0.52 + 0.08);
-    add('B2', 'Balcony Slab — Radial, bottom, into the cone', 'cranked', 12, 'Ø12 @ 180 c/c', nBalc, s.xBalcOut - s.xConeOutAtBalc + 0.48 + 0.08);
+    add('B2', 'Balcony Slab — Radial, top, into the cone', 'cranked', 12, 'Ø12 @ 180 c/c', nBalc, s.xBalcOut - s.xInnerWallBot + s.lapM(12) + 0.08);
+    add('B2', 'Balcony Slab — Radial, bottom', 'L-bend', 12, 'Ø12 @ 180 c/c', nBalc, s.xBalcOut - s.xInnerWallBot + 0.08);
 
     // C5 Conical wall
     comp = 'C5';
@@ -144,8 +145,8 @@
     const slope = Math.hypot(1, s.coneDz / s.coneDx);
     add('CN', 'Conical Wall — Hoops, inner face', 'hoop', ch.dia, `${ch.nos - chOut} of ${ch.nos}-Ø${ch.dia}`, ch.nos - chOut, hoop(rCone + s.coneNx * 0.075, ch.dia));
     add('CN', 'Conical Wall — Hoops, outer face', 'hoop', ch.dia, `${chOut} of ${ch.nos}-Ø${ch.dia}`, chOut, hoop(rCone + s.coneNx * (s.tCone - 0.075), ch.dia));
-    add('CN', 'Conical Wall — Meridional, inner face', 'cranked', ci.dia, at(ci), ci.nos, 0.31 + (s.xOuterWall - s.xi3 - 0.113) * slope + Math.max(0.3, s.d3 * 0.5) + 0.05);
-    add('CN', 'Conical Wall — Meridional, outer face', 'cranked', co.dia, at(co), co.nos, s.coneOuterBar.reduce((a, p, i, all) => a + (i ? Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) : 0), 0));
+    add('CN', 'Conical Wall — Meridional, inner face', 'cranked', ci.dia, at(ci), ci.nos, s.ldM(ci.dia) + 0.03 + (s.xOuterWall - s.xi3 - 0.113) * slope + Math.max(0.3, s.d3 * 0.5) + 0.05);
+    add('CN', 'Conical Wall — Meridional, outer face', 'cranked', co.dia, at(co), co.nos, len(s.coneOuterBar));
 
     // C6 Bottom dome, pipe openings
     comp = 'C6';
@@ -230,5 +231,5 @@
     return { bbs, kg };
   }
 
-  return { coneRootM: (des) => Prim.getLevelsAndShapes(des).coneRootM, stairLayout, stirrupsOfSpan, ringGirderTopBars, buildBarSchedule };
+  return { coneRingShortM: (des) => Prim.getLevelsAndShapes(des).coneRingShortM, stairLayout, stirrupsOfSpan, ringGirderTopBars, buildBarSchedule };
 });

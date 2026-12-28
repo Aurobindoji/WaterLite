@@ -314,8 +314,8 @@
       const next = designOnce(Object.assign({}, params, { wallExtraMm: extra }));
       if (next.checks.wallCrackSafe) { next.geometry.wallThickenedMm = extra; des = next; }
     }
-    // A thick cone needs a ring girder deep enough to run into: its outer face at least 250 mm above the girder's bottom
-    const short = 0.25 - Bars.coneRootM(des);
+    // A thick cone needs a ring girder deep enough for the cone's outer bars to end in it with their full anchorage
+    const short = Bars.coneRingShortM(des);
     if (short > 0.0005) {
       const thickened = des.geometry.wallThickenedMm;
       des = designOnce(Object.assign({}, params, { wallExtraMm: thickened || 0, botRingDMm: des.geometry.botRingD + ceilTo(short * 1000, 50) }));

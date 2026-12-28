@@ -39,12 +39,12 @@ const tests = {
     const inside = (p, poly) => poly.reduce((c, a, i) => { const b = poly[(i + 1) % poly.length]; return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0] ? !c : c; }, false);
     const off = (p, poly) => Math.min(...poly.map((a, i) => { const b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }));
     ['III', 'IV', 'V'].forEach((seismicZone) => [100, 300, 500, 750, 1000, 1500, 2000, 2700, 3000, 3500, 4000, 5000].forEach((kl) => {
-      const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: 20, sbcKpa: 100, seismicZone, enforceCpheeoSwd: true, autoRaiseFreeboard: true }), s = getLevelsAndShapes(d), bar = s.coneOuterBar, at = `${kl} KL, zone ${seismicZone}`;
-      for (let i = 1; i < bar.length; i++) for (let k = 0; k <= 40; k++) {
-        const p = [0, 1].map((c) => bar[i - 1][c] + (bar[i][c] - bar[i - 1][c]) * k / 40);
-        assert(inside(p, s.out) && off(p, s.out) >= 0.039, `${at}: bar at ${p.map((v) => v.toFixed(3))}, cover ${off(p, s.out).toFixed(3)}`);
+      const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: 20, sbcKpa: 100, seismicZone, enforceCpheeoSwd: true, autoRaiseFreeboard: true }), s = getLevelsAndShapes(d), bar = s.coneOuterBar, up = (p, z) => [[p[0][0], z], ...p], at = `${kl} KL, zone ${seismicZone}`;
+      for (const line of [bar, up(s.wallOuterFoot, s.B2_top), up(s.wallInnerFoot, s.B2_top)]) for (let i = 1; i < line.length; i++) for (let k = 0; k <= 40; k++) {
+        const p = [0, 1].map((c) => line[i - 1][c] + (line[i][c] - line[i - 1][c]) * k / 40);
+        assert(inside(p, s.out) && off(p, s.out) >= 0.0375, `${at}: bar at ${p.map((v) => v.toFixed(3))}, cover ${off(p, s.out).toFixed(3)}`);
       }
-      assert(s.coneRootM >= 0.2495 && bar[bar.length - 1][0] < s.r0, `${at}: root ${s.coneRootM.toFixed(3)}`);
+      assert(s.coneRingShortM <= 0.001 && Math.hypot(s.xo3 - bar[3][0], bar[3][1] - (bar[2][1] + (s.xo3 - bar[2][0]) * (bar[3][1] - bar[2][1]) / (bar[3][0] - bar[2][0]))) >= s.ldM(d.membrane.cone.meridOuter.dia) - 0.001 && Math.abs(Math.hypot(s.xConeInBot - s.outX(s.zConeInBot), 0) * s.coneNx / s.tConeB - 1) < 0.12 && s.tConeT >= s.tConeB && bar[bar.length - 1][0] < s.r0, `${at}: root ${s.coneRootM.toFixed(3)}`);
       assert(d.bbs.some((b) => /Meridional, outer/.test(b.element) && Math.abs(b.cutLenM - bar.reduce((a, p, i) => a + (i ? Math.hypot(p[0] - bar[i - 1][0], p[1] - bar[i - 1][1]) : 0), 0)) < 0.35), at);
     }));
   },
