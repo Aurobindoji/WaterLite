@@ -737,8 +737,7 @@
           VBR.poly([[bx, -1.10], [bx, zColHook], [bx + dir, zColHook], [bx + dir + Math.sign(dir) * 0.035, zColHook - 0.040]], 'REBAR');
         }
       });
-      for (let k = 1; k <= 7; k++) VBR.line([cx - colR + 0.04, -k * 0.10], [cx + colR - 0.04, -k * 0.10], 'REBAR2');
-      for (let k = 1; k <= 2; k++) VBR.line([cx - colR + 0.04, -0.70 - k * 0.20], [cx + colR - 0.04, -0.70 - k * 0.20], 'REBAR2');
+      for (let z = st.column.ties.endMm / 1000; z < 1.10; z += (z < st.column.ties.l0Mm / 1000 ? st.column.ties.endMm : st.column.ties.midMm) / 1000) VBR.line([cx - colR + 0.04, -z], [cx + colR - 0.04, -z], 'REBAR2');
     });
     sh.dimH(VBR.p(-colR - 0.18, 0)[0], VBR.p(-colR + 0.04, 0)[0], VBR.p(0, zColHook - 0.16)[1], '10D', VBR.p(-colR - 0.18, zColHook)[1], 1.15);
 
@@ -752,7 +751,7 @@
     sh.dimH(VBR.p(-colR, 0)[0], VBR.p(colR, 0)[0], yColBot - 5.2, `${g.colDiaMm}`, yColBot, 1.3, true);
     sh.dimH(VBR.p(colR, 0)[0], VBR.p(spBR - colR, 0)[0], yColBot - 5.2, `${Math.round(clearSpanM * 1000)}`, yColBot, 1.35, true);
     sh.dimH(VBR.p(spBR - colR, 0)[0], VBR.p(spBR + colR, 0)[0], yColBot - 5.2, `${g.colDiaMm}`, yColBot, 1.3, true);
-    sh.dimH(VBR.p(colR, 0)[0], VBR.p(spBR - colR, 0)[0], VBR.p(0, -0.82)[1], `(${bst.text}) - Ø${m.bottomRing.stirrDia} STIRRUPS`, null, 1.3);
+    sh.dimH(VBR.p(colR, 0)[0], VBR.p(spBR - colR, 0)[0], VBR.p(0, -0.82)[1], `(${bst.text}) - ${m.bottomRing.legs}L-Ø${m.bottomRing.stirrDia} STIRRUPS`, null, 1.3);
     sh.leader(VBR.p(-colR * 1.5, s.d3 - 0.06), [550, yBeamTop + 7.5], `${nTopCont}-Ø${m.bottomRing.topBars.dia} HOOPS + ${nTopExtra}-Ø${m.bottomRing.topBars.dia}, ${extraLenMm} LONG`, 1.28, true, 0.22);
     sh.leader(VBR.p(spBR * 0.45, s.d3 - 0.06), [VBR.p(spBR * 0.46, 0)[0], yBeamTop + 11.2], [`${nTopCont}-Ø${m.bottomRing.topBars.dia} HOOPS`, '(OVERLAP NEAR MIDSPAN ONLY)'], 1.25, true, 0.22);
     sh.leader(VBR.p(spBR * 0.35, 0.065), [VBR.p(spBR * 0.38, 0)[0], VBR.p(0, -0.35)[1]], [`${nBotTot}-Ø${m.bottomRing.botBars.dia} HOOPS`, '(OVERLAP NEAR SUPPORT ONLY)'], 1.25, true, 0.22);
@@ -764,12 +763,12 @@
       sh.line([px - 0.5, yColBarL - 0.5], [px + 0.5, yColBarL + 0.5], 'DIM');
     });
     sh.text(`${st.column.bars.nos}-Ø${st.column.bars.dia}`, [VBR.p(-colR - 0.26, 0)[0], yColBarL], 1.28, 'MR', 'TEXT');
-    // Right column confining zone (7-Ø8 @ 100) + lower zone (Ø8 @ 200) with separate zone arrows
+    // Right column confining zone + lower zone with separate zone arrows
     const xRcTick = VBR.p(spBR + colR + 0.14, 0)[0];
     sh.line([VBR.p(spBR - colR + 0.04, 0)[0], VBR.p(0, -0.40)[1]], [xRcTick + 2, VBR.p(0, -0.40)[1]], 'DIM');
-    sh.text('7-Ø8 RINGS @ 100 C/C', [xRcTick + 2.6, VBR.p(0, -0.40)[1]], 1.18, 'ML', 'TEXT');
+    sh.text(`${st.column.ties.nEnd}-Ø${st.column.ties.dia} RINGS @ ${st.column.ties.endMm} C/C`, [xRcTick + 2.6, VBR.p(0, -0.40)[1]], 1.18, 'ML', 'TEXT');
     sh.line([VBR.p(spBR + colR - 0.04, 0)[0], VBR.p(0, -0.85)[1]], [xRcTick + 2, VBR.p(0, -0.85)[1]], 'DIM');
-    sh.text('Ø8 RINGS @ 200 C/C', [xRcTick + 2.6, VBR.p(0, -0.85)[1]], 1.18, 'ML', 'TEXT');
+    sh.text(`Ø${st.column.ties.dia} RINGS @ ${st.column.ties.midMm} C/C`, [xRcTick + 2.6, VBR.p(0, -0.85)[1]], 1.18, 'ML', 'TEXT');
     sh.heading('PART L-SECTION OF BOTTOM RING BEAM', [632, 275], 1.85, `SCALE 1:${scBR}`);
 
     // ---- 9B. DYNAMIC SECTION A-A (Cone & Dome Stubs + 120 Dim + 135° Stirrup + Symmetric Combed Bars!) ----
@@ -785,6 +784,11 @@
     sh.dimAligned(VAA.p(-0.14, s.d3 * 0.65), VAA.p(0, s.d3 * 0.52), -3.2, '120', 1.15, true);
     // Closed stirrup with 135-degree seismic hooks
     VAA.stirrup135(0.055, 0.055, s.b3 - 0.055, s.d3 - 0.055, 'REBAR');
+    if (m.bottomRing.legs === 4) VAA.stirrup135(0.055 + s.b3 / 4, 0.055, s.b3 * 0.75 - 0.055, s.d3 - 0.055, 'REBAR');
+    // Side-face bars, both faces
+    const sideB = m.bottomRing.sideBars;
+    for (let k = 1; k <= sideB.nos; k++) [0.075, s.b3 - 0.075].forEach((bx) => VAA.dot([bx, 0.085 + ((s.d3 - 0.17) * k) / (sideB.nos + 1)], 0.38));
+    sh.text(`+ ${sideB.nos}-Ø${sideB.dia} EACH SIDE FACE`, [VAA.p(s.b3 / 2, 0)[0], VAA.p(0, 0)[1] - 14.2], 1.2, 'MC', 'TEXT');
     // EXACT DYNAMIC TOP DOTS (nTopCont + nTopExtra) & SYMMETRICALLY SPACED COMBED LEADERS!
     const topPtsAA = [];
     for (let i = 0; i < nTopTot; i++) {
@@ -824,7 +828,7 @@
     }
     sh.line([VAA.p(0.08, 0)[0], yBotComb], [VAA.p(s.b3 + 0.18, 0)[0], yBotComb], 'DIM');
     sh.text(`${nBotTot}-Ø${m.bottomRing.botBars.dia} HOOPS`, [VAA.p(s.b3 + 0.20, 0)[0], yBotComb], 1.22, 'ML', 'TEXT');
-    sh.leader(VAA.p(s.b3 - 0.055, s.d3 * 0.48), [VAA.p(s.b3 + 0.20, 0)[0], VAA.p(0, s.d3 * 0.48)[1]], `Ø${m.bottomRing.stirrDia} STR.`, 1.28, true, 0.2);
+    sh.leader(VAA.p(s.b3 - 0.055, s.d3 * 0.48), [VAA.p(s.b3 + 0.20, 0)[0], VAA.p(0, s.d3 * 0.48)[1]], `${m.bottomRing.legs}L-Ø${m.bottomRing.stirrDia} STR.`, 1.28, true, 0.2);
     sh.dimH(VAA.p(0, 0)[0], VAA.p(s.b3, 0)[0], VAA.p(0, 0)[1] - 10.5, `${g.botRingW}`, VAA.p(0, 0)[1], 1.35, true);
     sh.heading('SECTION A - A', [780, 275], 1.85, 'SCALE 1:22');
 

@@ -794,7 +794,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const z15 = Intze.designIntzeTank({ tankName: 'OHT-2500', capacityKl: 2500, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
   const z14 = Intze.designIntzeTank({ tankName: 'OHT-2700', capacityKl: 2700, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
 
-  assert(z4.ok && z4.geometry.actualCapKl >= 895 && z4.geometry.actualCapKl <= 920 && z4.geometry.nCols === 10 && z4.geometry.colDiaMm === 500, `OHT-900 geometry matches standard (cap=${z4.geometry.actualCapKl}, cols=${z4.geometry.nCols}x${z4.geometry.colDiaMm})`);
+  assert(z4.ok && z4.geometry.actualCapKl >= 895 && z4.geometry.actualCapKl <= 920 && z4.geometry.nCols === 10 && z4.geometry.colDiaMm >= 500 && z4.geometry.colDiaMm <= 600, `OHT-900 geometry matches standard (cap=${z4.geometry.actualCapKl}, cols=${z4.geometry.nCols}x${z4.geometry.colDiaMm})`);
   assert(z15.ok && z15.geometry.actualCapKl >= 2490 && z15.geometry.actualCapKl <= 2540 && z15.geometry.nCols === 20 && z15.geometry.colDiaMm === 550, `OHT-2500 geometry matches standard (cap=${z15.geometry.actualCapKl}, cols=${z15.geometry.nCols}x${z15.geometry.colDiaMm})`);
   assert(z14.ok && z14.geometry.actualCapKl >= 2690 && z14.geometry.actualCapKl <= 2750 && z14.geometry.nCols === 20 && z14.geometry.colDiaMm === 600, `OHT-2700 geometry matches standard (cap=${z14.geometry.actualCapKl}, cols=${z14.geometry.nCols}x${z14.geometry.colDiaMm})`);
 

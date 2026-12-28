@@ -53,8 +53,8 @@
    * Stirrups of one clear span: nEnd close ones from 50 mm off each support, nMid between them; more between where they
    * would stand wider than half the depth or 300 mm. atM = their places from the face of the support.
    */
-  function stirrupsOfSpan(clearM, depthMm, nEnd, nMid) {
-    const L = Math.max(0.4, clearM - 0.10), end = Math.min(0.10, L / (2 * nEnd + nMid - 1)), rest = L - 2 * (nEnd - 1) * end;
+  function stirrupsOfSpan(clearM, depthMm, nEnd, nMid, endMaxM = 0.10) {
+    const L = Math.max(0.4, clearM - 0.10), end = Math.min(endMaxM, L / (2 * nEnd + nMid - 1)), rest = L - 2 * (nEnd - 1) * end;
     let n = nMid;
     while (rest / (n + 1) > Math.max(end, Math.min(depthMm / 2000, 0.30)) + 1e-9) n++;
     const mid = rest / (n + 1), atM = [];
@@ -167,13 +167,14 @@
     add('RG', 'Bottom Ring Girder — Top Hoops', 'hoop', br.topBars.dia, `${br.top.cont}-Ø${br.topBars.dia} all round`, br.top.cont, hoop(s.r0, br.topBars.dia));
     add('RG', 'Bottom Ring Girder — Top Extra over the Columns', 'cranked', br.topBars.dia, `${br.top.extra}-Ø${br.topBars.dia} at each column`, br.top.extra * g.nCols, br.top.extraLenMm / 1000);
     add('RG', 'Bottom Ring Girder — Bottom Hoops', 'hoop', br.botBars.dia, `${br.botBars.nos}-Ø${br.botBars.dia} all round`, br.botBars.nos, hoop(s.r0, br.botBars.dia));
-    add('RG', 'Bottom Ring Girder — Stirrups', 'stirrup', br.stirrDia, `2L-Ø${br.stirrDia} (${bs.text}) @ ${bs.endMm} / ${bs.midMm}`, g.nCols * bs.nos, box(g.botRingW - 80, g.botRingD - 80, 0.28));
+    add('RG', 'Bottom Ring Girder — Stirrups', 'stirrup', br.stirrDia, `${br.legs}L-Ø${br.stirrDia} (${bs.text}) @ ${bs.endMm} / ${bs.midMm}`, (g.nCols * bs.nos * br.legs) / 2, box(g.botRingW - 80, g.botRingD - 80, 0.28));
+    add('RG', 'Bottom Ring Girder — Side Face Hoops', 'hoop', br.sideBars.dia, `${br.sideBars.nos}-Ø${br.sideBars.dia} each face`, 2 * br.sideBars.nos, hoop(s.r0, br.sideBars.dia));
 
     // C8 Staging columns
     comp = 'C8';
     const cb = st.column.bars, H = g.colTotalLenM;
     add('CL', `Staging Columns (${g.nCols}) — Main Bars`, 'L-bend', cb.dia, `${cb.nos}-Ø${cb.dia} each`, g.nCols * cb.nos, r2(H + 1.60 + Math.floor(H / 11) * (40 * cb.dia) / 1000));
-    add('CL', `Staging Columns (${g.nCols}) — Ties`, 'ring', 8, 'Ø8 @ 100 (joints) / 200 c/c', g.nCols * (Math.ceil(H / 0.16) + (g.nBraceTiers + 1) * 8), Math.PI * (g.colDiaMm / 1000 - 0.08) + 0.22);
+    add('CL', `Staging Columns (${g.nCols}) — Ties`, 'ring', st.column.ties.dia, `Ø${st.column.ties.dia} @ ${st.column.ties.endMm} (${st.column.ties.l0Mm} mm at joints) / ${st.column.ties.midMm}`, g.nCols * st.column.ties.perColumn, Math.PI * (g.colDiaMm / 1000 - 0.08) + 0.22);
 
     // C9 Braces
     comp = 'C9';
@@ -197,7 +198,8 @@
     const fb = f.ringBeam, fs = fb.stirrups;
     add('FB', 'Foundation Ring Beam — Top Hoops', 'hoop', fb.topBars.dia, `${fb.topBars.nos}-Ø${fb.topBars.dia}`, fb.topBars.nos, hoop(s.r0, fb.topBars.dia, 50));
     add('FB', 'Foundation Ring Beam — Bottom Hoops', 'hoop', fb.botBars.dia, `${fb.botBars.nos}-Ø${fb.botBars.dia}`, fb.botBars.nos, hoop(s.r0, fb.botBars.dia, 50));
-    add('FB', 'Foundation Ring Beam — Stirrups', 'stirrup', 12, `2L-Ø12 (${fs.text}) @ ${fs.endMm} / ${fs.midMm}`, g.nCols * fs.nos, box(g.foundRingW - 140, g.foundRingD - 140, 0.28));
+    add('FB', 'Foundation Ring Beam — Stirrups', 'stirrup', fb.stirrDia, `${fb.legs}L-Ø${fb.stirrDia} (${fs.text}) @ ${fs.endMm} / ${fs.midMm}`, (g.nCols * fs.nos * fb.legs) / 2, box(g.foundRingW - 140, g.foundRingD - 140, 0.28));
+    add('FB', 'Foundation Ring Beam — Side Face Hoops', 'hoop', fb.sideBars.dia, `${fb.sideBars.nos}-Ø${fb.sideBars.dia} each face`, 2 * fb.sideBars.nos, hoop(s.r0, fb.sideBars.dia, 50));
 
     // C12 Staircase
     comp = 'C12';
@@ -224,7 +226,7 @@
     });
     add('ST', 'Landing Beams — Stirrups', 'stirrup', 8, '2L-Ø8 @ 150 c/c', nStir, box(250 - 60, 300 - 60, 0.20));
     const Hs = g.rlRoofM + inp.foundingFromMadeUpM;
-    add('ST', 'Staircase Columns (2) — Main Bars', 'L-bend', 12, '8-Ø12 each', 16, Hs + 0.20 + Math.floor(Hs / 11) * 0.60);
+    add('ST', 'Staircase Columns (2) — Main Bars', 'L-bend', sc.stairColBars.dia, `${sc.stairColBars.nos}-Ø${sc.stairColBars.dia} each`, 2 * sc.stairColBars.nos, Hs + 0.20 + Math.floor(Hs / 11) * 0.60);
     add('ST', 'Staircase Columns (2) — Ties', 'ring', 8, 'Ø8 @ 100 (joints) / 190 c/c', 2 * (Math.ceil(Hs / 0.19) + sc.nFlights * 3), Math.PI * (g.stairColDiaMm / 1000 - 0.08) + 0.16);
     add('ST', 'Staircase Footings (2) — Mesh', 'U-hook', 10, 'Ø10 @ 150 c/c B/W', 4 * Math.ceil(g.stairFootingSizeM / 0.15), g.stairFootingSizeM - 0.12 + 0.24);
 

@@ -34,6 +34,24 @@ const tests = {
       assert(Intze.buildSheetSVG(d, 'container').includes('<svg') && !/NaN|undefined/.test(Intze.buildSheetSVG(d, 'container')), at);
     }));
   },
+  'the tower: columns 1.4 times the braces, joints, rings, punching, stairs and soft soil are all judged'() {
+    const need = ['domeSafe', 'colSafe', 'colShearSafe', 'scwbSafe', 'jointSafe', 'braceSafe', 'ringSafe', 'stabilitySafe', 'punchSafe', 'foundBeamSafe', 'stairSafe', 'bearingSafe'];
+    for (const [kl, zone, soil, h] of [[60, 'V', 'II', 30], [500, 'III', 'III', 20], [900, 'III', 'II', 16], [2500, 'IV', 'II', 24], [3500, 'V', 'II', 12], [5000, 'II', 'I', 30]]) {
+      const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: h, seismicZone: zone, soilType: soil, sbcKpa: 80, autoRaiseFreeboard: true, enforceCpheeoSwd: true });
+      const g = d.geometry, c = d.staging.column, b = d.staging.brace, f = d.foundation, at = `${kl} KL zone ${zone}`;
+      need.forEach((k) => assert.strictEqual(d.checks[k], true, `${at}: ${k}`));
+      assert(b.scwbRatio >= 1.4 && c.tauJoint <= c.tauJointMax && c.cases.every((x) => x.Mu_kNm <= x.Mcap_kNm), at);
+      assert((g.braceW - 100 - b.bars.nos * b.bars.dia) / Math.max(1, b.bars.nos - 1) >= Math.max(25, b.bars.dia), `${at}: ${b.bars.nos}-Ø${b.bars.dia} in ${g.braceW} mm`);
+      // Rings: core area by hand, never wider than D/4, 6 bars or 100 mm
+      const core = g.colDiaMm - 80, area = (Math.PI * c.ties.dia ** 2) / 4;
+      assert(area >= c.ties.endMm * core * (30 / 500) * Math.max(0.024, 0.09 * ((g.colDiaMm / core) ** 2 - 1)) * 0.99, `${at}: confinement`);
+      assert(c.ties.endMm <= Math.min(g.colDiaMm / 4, 6 * c.bars.dia, 100) && c.ties.l0Mm >= Math.max(g.colDiaMm, 450), at);
+      assert(f.qMaxSeis_kPa <= 80 * (soil === 'III' ? 1 : 1.25), `${at}: ${f.qMaxSeis_kPa} kPa on the soil`);
+      const rows = JSON.stringify(d.bbs), svg = Intze.buildSheetSVG(d, 'ga') + Intze.buildSheetSVG(d, 'container');
+      [`Ø${c.ties.dia} @ ${c.ties.endMm}`, 'Side Face Hoops'].forEach((t) => assert(rows.includes(t), `${at}: BBS ${t}`));
+      assert(svg.includes('SIDE FACE') && svg.includes(`Ø${c.ties.dia} @ ${c.ties.endMm}/${c.ties.midMm}`), `${at}: drawing`);
+    }
+  },
   'the tank stands by statics and IS 3370: water shared once, minimum steel on each face, hoop tension within limits'() {
     const I = require('../src/engine/intze/intze.js');
     const area = (b) => (Math.PI * b.dia * b.dia) / 400 * (1000 / b.spacingMm);

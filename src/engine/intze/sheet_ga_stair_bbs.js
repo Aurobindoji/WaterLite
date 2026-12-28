@@ -265,6 +265,7 @@
     // Extra support bars
     VFB.line([-colR * 1.9, hFB - 0.16], [spanFB * 0.30, hFB - 0.16], 'REBAR');
     VFB.line([spanFB * 0.70, hFB - 0.16], [spanFB + colR * 1.9, hFB - 0.16], 'REBAR');
+    for (let k = 1, n = f.ringBeam.sideBars.nos; k <= n; k++) { const zb = 0.08 + ((hFB - 0.24) * k) / (n + 1); VFB.line([-colR * 1.9, zb], [spanFB + colR * 1.9, zb], 'REBAR'); }
     // Stirrups at their own spacing, closer at both ends
     const fst = f.ringBeam.stirrups, bst = st.brace.stirrups;
     fst.atM.forEach((x) => VFB.line([colR + x, 0.08], [colR + x, hFB - 0.08], 'REBAR2'));
@@ -272,11 +273,11 @@
     [0, spanFB].forEach((cx) => {
       VFB.poly([[cx - colR - 0.18, 0.14], [cx - colR + 0.06, 0.14], [cx - colR + 0.06, hFB + 1.55]], 'REBAR');
       VFB.poly([[cx + colR + 0.18, 0.14], [cx + colR - 0.06, 0.14], [cx + colR - 0.06, hFB + 1.55]], 'REBAR');
-      for (let k = 1; k <= 7; k++) VFB.line([cx - colR + 0.05, hFB + k * 0.10], [cx + colR - 0.05, hFB + k * 0.10], 'REBAR2');
+      for (let k = 1, dz = st.column.ties.endMm / 1000; k * dz < 1.5; k++) if (k < st.column.ties.nEnd) VFB.line([cx - colR + 0.05, hFB + k * dz], [cx + colR - 0.05, hFB + k * dz], 'REBAR2');
     });
     // Route Top Bar leader cleanly ABOVE column tops so text never touches the right column!
     sh.leader(VFB.p(spanFB * 0.48, hFB - 0.08), [VFB.p(spanFB * 0.48, 0)[0] + 4, VFB.p(0, hFB + 1.6)[1] + 6], `${f.ringBeam.topBars.nos}-Ø${f.ringBeam.topBars.dia} TOP (OVERLAP NEAR SUPPORT ONLY)`, 1.6, true);
-    sh.leader(VFB.p(spanFB * 0.5, 0.08), [VFB.p(spanFB * 0.5, 0)[0] + 10, VFB.p(0, 0)[1] - 12], `${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia} BOT (OVERLAP NEAR MIDSPAN ONLY) • 2L-Ø12 (${fst.text}) @ ${fst.endMm} ENDS / ${fst.midMm} MID`, 1.6, true);
+    sh.leader(VFB.p(spanFB * 0.5, 0.08), [VFB.p(spanFB * 0.5, 0)[0] + 10, VFB.p(0, 0)[1] - 12], `${f.ringBeam.botBars.nos}-Ø${f.ringBeam.botBars.dia} BOT (OVERLAP NEAR MIDSPAN ONLY) • ${f.ringBeam.legs}L-Ø${f.ringBeam.stirrDia} (${fst.text}) @ ${fst.endMm} ENDS / ${fst.midMm} MID • SIDE FACES ${f.ringBeam.sideBars.nos}-Ø${f.ringBeam.sideBars.dia} EACH`, 1.6, true);
     sh.dimH(VFB.p(0, 0)[0], VFB.p(spanFB, 0)[0], VFB.p(0, 0)[1] - 6, `C/C ${Math.round(spanFB * 1000)}`, VFB.p(0, 0)[1], 1.6, true);
     sh.heading('PART L-SECTION OF FOUNDATION RING BEAM', [442, 146], 2.3, `SCALE 1:${scFB}`);
 
@@ -303,11 +304,11 @@
       VBR.line([cx - colR + 0.05, -0.75], [cx - colR + 0.05, bDm + 0.75], 'REBAR');
       VBR.line([cx + colR - 0.05, -0.75], [cx + colR - 0.05, bDm + 0.75], 'REBAR');
       for (let k = 1; k <= 5; k++) {
-        VBR.line([cx - colR + 0.04, bDm + k * 0.10], [cx + colR - 0.04, bDm + k * 0.10], 'REBAR2');
-        VBR.line([cx - colR + 0.04, -k * 0.10], [cx + colR - 0.04, -k * 0.10], 'REBAR2');
+        VBR.line([cx - colR + 0.04, bDm + k * st.column.ties.endMm / 1000], [cx + colR - 0.04, bDm + k * st.column.ties.endMm / 1000], 'REBAR2');
+        VBR.line([cx - colR + 0.04, -k * st.column.ties.endMm / 1000], [cx + colR - 0.04, -k * st.column.ties.endMm / 1000], 'REBAR2');
       }
     });
-    sh.leader(VBR.p(spanFB * 0.5, bDm - 0.05), [VBR.p(spanFB * 0.5, bDm)[0] + 6, 535], [`${st.brace.bars.nos}-Ø${st.brace.bars.dia} TOP & BOT`, `2L-Ø8 (${bst.text}) @ ${bst.endMm} ENDS / ${bst.midMm} MID`], 1.6, true);
+    sh.leader(VBR.p(spanFB * 0.5, bDm - 0.05), [VBR.p(spanFB * 0.5, bDm)[0] + 6, 535], [`${st.brace.bars.nos}-Ø${st.brace.bars.dia} TOP & BOT`, `2L-Ø${st.brace.stirrDia} (${bst.text}) @ ${bst.endMm} ENDS / ${bst.midMm} MID`], 1.6, true);
     sh.dimV(VBR.p(0, 0)[1], VBR.p(0, bDm)[1], VBR.p(spanFB + colR * 2, 0)[0] + 6, `${g.braceD}`, VBR.p(spanFB + colR * 2, 0)[0], 1.6);
     sh.heading('L-SECTION OF BRACE', [718, 428], 2.2, `SCALE 1:${scBr}`);
 
@@ -333,7 +334,7 @@
       VCX.dot([(colR - 0.055) * Math.cos(a), (colR - 0.055) * Math.sin(a)], 0.55);
     }
     sh.dimH(VCX.p(-colR, 0)[0], VCX.p(colR, 0)[0], VCX.p(0, -colR)[1] - 5, `Ø${g.colDiaMm}`, VCX.p(0, -colR)[1], 1.6, true);
-    sh.leader(VCX.p(colR * 0.7, colR * 0.7), [782, 386], [`${st.column.bars.nos}-Ø${st.column.bars.dia}`, 'Ø8 @ 100/200'], 1.6, true);
+    sh.leader(VCX.p(colR * 0.7, colR * 0.7), [782, 386], [`${st.column.bars.nos}-Ø${st.column.bars.dia}`, `Ø${st.column.ties.dia} @ ${st.column.ties.endMm}/${st.column.ties.midMm}`], 1.6, true);
     sh.heading('SECTION 1–1 (COLUMN)', [764, 322], 2.0, 'SCALE 1:15');
 
     // ---------------------------------------------------------------------
@@ -549,10 +550,10 @@
     };
 
     const bm = sc.beams;
-    if (bm.B1) drawBeamL(260, 326, 'LANDING BEAM B1 (ON STAGING COLUMN)', 'col', `STAGING COL Ø${g.colDiaMm}`, 'STAIR COL Ø300', bm.B1.spanM, bm.B1.armM);
-    if (bm.B5) drawBeamL(525, 316, 'SECTION 14-14 (BEAM B5 AT ROOF)', 'roof', 'TOP RING BEAM / WALL', 'STAIR COL Ø300', bm.B5.spanM, bm.B5.armM);
-    if (bm.B3) drawBeamL(525, 224, 'LANDING BEAM B3 (ON CONE / BALCONY)', 'cone', `CONE ${Math.round(g.coneAngleDeg)}°`, 'STAIR COL Ø300', bm.B3.spanM, bm.B3.armM);
-    if (bm.B4) drawBeamL(740, 224, 'LANDING BEAM B4 (STAIR COL)', 'none', '', 'STAIR COL Ø300', 0, bm.B4.armM);
+    if (bm.B1) drawBeamL(260, 326, 'LANDING BEAM B1 (ON STAGING COLUMN)', 'col', `STAGING COL Ø${g.colDiaMm}`, `STAIR COL Ø${g.stairColDiaMm}`, bm.B1.spanM, bm.B1.armM);
+    if (bm.B5) drawBeamL(525, 316, 'SECTION 14-14 (BEAM B5 AT ROOF)', 'roof', 'TOP RING BEAM / WALL', `STAIR COL Ø${g.stairColDiaMm}`, bm.B5.spanM, bm.B5.armM);
+    if (bm.B3) drawBeamL(525, 224, 'LANDING BEAM B3 (ON CONE / BALCONY)', 'cone', `CONE ${Math.round(g.coneAngleDeg)}°`, `STAIR COL Ø${g.stairColDiaMm}`, bm.B3.spanM, bm.B3.armM);
+    if (bm.B4) drawBeamL(740, 224, 'LANDING BEAM B4 (STAIR COL)', 'none', '', `STAIR COL Ø${g.stairColDiaMm}`, 0, bm.B4.armM);
 
     // 4 Beam Cross-Sections (B1, B3, B4, B5) at Bottom-Right (with true 135° seismic stirrup hooks!)
     ['SEC B1', 'SEC B3', 'SEC B4', 'SEC B5'].forEach((lbl, idx) => {
@@ -592,7 +593,7 @@
     VFS.poly([[0.32, 0.10], [0.10, 0.10], [0.10, ftM + 1.50]], 'REBAR');
     for (let z = ftM + 0.05; z < ftM + 1.5; z += z < ftM + 0.6 ? 0.10 : 0.19) VFS.line([-0.11, z], [0.11, z], 'REBAR2'); // 100 at the joint, then 190
     sh.dimV(VFS.p(0, 0)[1], VFS.p(0, ftM)[1], VFS.p(-fsM / 2, 0)[0] - 5, `${sc.stairFootThickMm}`, null, 1.5);
-    sh.leader(VFS.p(0.15, ftM + 1.1), [445, 168], ['Ø300 STAIR COL', '8-Ø12 + Ø8 @ 100/190'], 1.5, true);
+    sh.leader(VFS.p(0.15, ftM + 1.1), [445, 168], [`Ø${g.stairColDiaMm} STAIR COL`, `${sc.stairColBars.nos}-Ø${sc.stairColBars.dia} + Ø8 @ 100/190`], 1.5, true);
     sh.heading('FOOTING & COLUMN SECTION', [415, 92], 1.85, `SCALE 1:35 • q=${sc.stairFootQ_kPa}kPa`);
 
     return sh;
@@ -686,7 +687,7 @@
       `- Raft Bearing q_stat/q_max: ${des.foundation.qStatic_kPa}/${des.foundation.qMaxSeis_kPa} kPa`,
       `- Raft Empty Uplift q_min: ${des.foundation.qMinEmpty_kPa} kPa (>=0)`,
       `- Raft One-Way Shear: ${des.foundation.tauV_raft}/${des.foundation.tauC_raft} MPa`,
-      `- IS 13920 SCWB Ratio: ${des.checks.scwbRatio} (>=1.20)`
+      `- IS 13920 SCWB Ratio: ${des.checks.scwbRatio} (>=1.4)`
     ], rx + 6, cy, 1.65, 5.2);
 
     return sh;

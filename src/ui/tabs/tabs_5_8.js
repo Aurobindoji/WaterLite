@@ -921,13 +921,21 @@
             ${chkPill(activeDes.checks.wallCrackSafe, `Crack ${activeDes.checks.maxWallCrackMm || 0.14}mm`)}
             ${chkPill(activeDes.checks.hydroSafe !== false, `Hydro ${activeDes.checks.hydroPct || 6}%`)}
             ${chkPill(activeDes.checks.sloshingSafe, `Slosh ${activeDes.loads.sloshingWaveM}m`)}
+            ${chkPill(activeDes.checks.domeSafe !== false, `Domes`)}
             ${chkPill(activeDes.checks.colSafe !== false, `Col Cap`)}
+            ${chkPill(activeDes.checks.colShearSafe !== false, `Col Shear`)}
+            ${chkPill(activeDes.checks.jointSafe !== false, `Joint`)}
+            ${chkPill(activeDes.checks.braceSafe !== false, `Brace`)}
             ${chkPill(activeDes.checks.scwbSafe !== false, `SCWB ${activeDes.checks.scwbRatio || 1.3}`)}
             ${chkPill(activeDes.checks.coneSafe !== false, `Cone`)}
             ${chkPill(activeDes.checks.balconySafe !== false, `Balcony Ring`)}
             ${chkPill(activeDes.checks.ringSafe !== false, `Ring Girder`)}
             ${chkPill(activeDes.checks.bearingSafe, `Raft ${activeDes.loads.actualBearingKpa}/${activeDes.loads.maxBearingCombinedKpa || activeDes.loads.actualBearingKpa}kPa`)}
             ${chkPill(activeDes.checks.raftShearSafe !== false, `Raft Shear`)}
+            ${chkPill(activeDes.checks.punchSafe !== false, `Punching`)}
+            ${chkPill(activeDes.checks.stabilitySafe !== false, `Overturning`)}
+            ${chkPill(activeDes.checks.foundBeamSafe !== false, `Found. Beam`)}
+            ${chkPill(activeDes.checks.stairSafe !== false, `Stairs`)}
           </div>
           <div style="font-size:10px;color:#475569;margin-top:4px">
             <b>Governing:</b> Shear ${activeDes.loads.governingShearKn} kN (${activeDes.loads.governingShearCase || 'Seismic/Wind'}) •
