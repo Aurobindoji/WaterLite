@@ -1242,6 +1242,17 @@
       });
     }
 
+    // A fault inside the app must not look as if a button did nothing
+    let lastFault = 0;
+    const tellFault = (e) => {
+      const err = (e && (e.reason || e.error)) || null, msg = String((err && err.message) || (e && e.message) || '');
+      if (!err || /ResizeObserver|AbortError/i.test(`${err.name || ''} ${msg}`) || Date.now() - lastFault < 3000) return;
+      lastFault = Date.now();
+      root.WL.UI.toast(S().lang === 'hi' ? `⚠ App में गड़बड़ी हुई, यह काम पूरा नहीं हुआ: ${msg}` : `⚠ Something went wrong in the app; this was not finished: ${msg}`, 9000);
+    };
+    window.addEventListener('unhandledrejection', tellFault);
+    window.addEventListener('error', tellFault);
+
     // Silent update check soon after the start, every 2 hours and when the network comes back; never in offline mode
     let toldVersion = null, checkedAt = 0;
     const lookForUpdate = () => {

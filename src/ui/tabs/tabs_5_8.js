@@ -42,6 +42,17 @@
   // =========================================================================
   // TAB 5: NETWORK DESIGN (Water Multi-Constraint Optimizer | Sewer Auto-Designer)
   // =========================================================================
+  /** The forecast and the demands that the population asks for on the junctions now. */
+  function getForecastAndAlloc() {
+    const st = S(), pop = st.population, P = root.WL.Population;
+    if (!P || !pop) return { pf: null, stageMld: 0, alloc: null, loadKey: '' };
+    const pf = P.forecastForState(st);
+    const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
+    // No population entered: keep the demands already in the network (e.g. from an EPANET file) instead of zeroing them
+    const loads = P.loadsFor(st.network, pop, pf, stageMld), alloc = pf.noPopulationData ? null : loads.make(), loadKey = loads.key;
+    return { pf, stageMld, alloc, loadKey };
+  }
+
   function renderTabDesign(host, ctxApi) {
     const st = S();
     const isHi = st.lang === 'hi';
@@ -49,14 +60,6 @@
     const P = root.WL.Population;
     const pop = st.population;
 
-    const getForecastAndAlloc = () => {
-      if (!P || !pop) return { pf: null, stageMld: 0, alloc: null, loadKey: '' };
-      const pf = P.forecastForState(st);
-      const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
-      // No population entered: keep the demands already in the network (e.g. from an EPANET file) instead of zeroing them
-      const loads = P.loadsFor(st.network, pop, pf, stageMld), alloc = pf.noPopulationData ? null : loads.make(), loadKey = loads.key;
-      return { pf, stageMld, alloc, loadKey };
-    };
 
     // A design made before the last change of the network is still shown, but never as passed
     const stale = root.WL.State.designIsStale();

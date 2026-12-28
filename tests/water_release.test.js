@@ -46,6 +46,20 @@ const tests = {
     const made = names(/\bWL\.(\w+)\s*=(?!=)/g);
     assert.deepStrictEqual([...names(/\bWL\.([A-Z]\w+)/g)].filter((n) => !made.has(n)), []);
   },
+  'no part of a screen calls what only another part of it has'() {
+    const dir = path.join(__dirname, '..', 'src', 'ui'), files = [], walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) && files.push(path.join(d, e.name))));
+    walk(dir);
+    const strays = (text) => {
+      const parts = text.split(/\n(?=  (?:async )?function \w+\()/), known = new Set([...text.matchAll(/\n {0,2}(?:async )?(?:function|const|let|var) (\w+)/g)].map((m) => m[1])), out = [];
+      const helpers = parts.map((t) => new Set([...t.matchAll(/\n {4}(?:const|let) (\w+) = (?:async )?(?:\([^\n]*?\)|\w+) =>/g)].map((m) => m[1])));
+      parts.forEach((t, i) => helpers.forEach((names, k) => k !== i && names.forEach((n) => {
+        if (!known.has(n) && !new RegExp(`(?:const|let|var|function) ${n}\\b|[({,]\\s*${n}\\s*(?:[,)}=]|=>)`).test(t) && new RegExp(`(?<![.\\w'"$])${n}\\(`).test(t)) out.push(`${(/function (\w+)/.exec(t) || [])[1]} calls ${n}`);
+      })));
+      return [...new Set(out)];
+    };
+    assert.deepStrictEqual(strays("x\n  function a() {\n    const help = (q) => q;\n    help(1);\n  }\n  function b() {\n    help(2);\n  }"), ['b calls help'], 'the check itself works');
+    files.forEach((f) => assert.deepStrictEqual(strays(fs.readFileSync(f, 'utf8').replace(/\r/g, '')), [], path.basename(f)));
+  },
   'a road has two edges beside its line'() {
     const p = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }], a = Spatial.offsetPolyline(p, 5), b = Spatial.offsetPolyline(p, -5);
     assert(a.length === 3 && b.length === 3);
