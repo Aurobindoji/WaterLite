@@ -923,6 +923,9 @@
             ${chkPill(activeDes.checks.sloshingSafe, `Slosh ${activeDes.loads.sloshingWaveM}m`)}
             ${chkPill(activeDes.checks.colSafe !== false, `Col Cap`)}
             ${chkPill(activeDes.checks.scwbSafe !== false, `SCWB ${activeDes.checks.scwbRatio || 1.3}`)}
+            ${chkPill(activeDes.checks.coneSafe !== false, `Cone`)}
+            ${chkPill(activeDes.checks.balconySafe !== false, `Balcony Ring`)}
+            ${chkPill(activeDes.checks.ringSafe !== false, `Ring Girder`)}
             ${chkPill(activeDes.checks.bearingSafe, `Raft ${activeDes.loads.actualBearingKpa}/${activeDes.loads.maxBearingCombinedKpa || activeDes.loads.actualBearingKpa}kPa`)}
             ${chkPill(activeDes.checks.raftShearSafe !== false, `Raft Shear`)}
           </div>

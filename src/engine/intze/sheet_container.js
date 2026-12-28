@@ -299,11 +299,11 @@
     // Top-face radial bar of the whole dome (the schedule has both faces), lapped with the edge bar, and its hoops
     const thTopIn = Math.min(s.th2, thEdgeBot + 0.55 / s.Rb2), rTopIn = s.Rb2 - 0.056;
     VC.poly(Array.from({ length: 25 }, (_, i) => [rTopIn * Math.sin((thTopIn * i) / 24), s.zc2 + rTopIn * Math.cos((thTopIn * i) / 24)]), 'REBAR');
-    const nTopIn = Math.round((s.Rb2 * thEdgeBot) / 0.20);
+    const nTopIn = Math.round((s.Rb2 * thEdgeBot * 1000) / m.bottomDome.bars.spacingMm);
     for (let i = 1; i < nTopIn; i++) VC.dot([(s.Rb2 - 0.078) * Math.sin((thEdgeBot * i) / nTopIn), s.zc2 + (s.Rb2 - 0.078) * Math.cos((thEdgeBot * i) / nTopIn)], 0.25);
 
     // Dense Round Hoop Dots along Bottom Dome soffit (200 mm c/c) + Edge Top-Face Hoops strictly BEFORE end bend!
-    const nBdBotH = Math.round((s.Rb2 * s.th2) / 0.20);
+    const nBdBotH = Math.round((s.Rb2 * s.th2 * 1000) / m.bottomDome.bars.spacingMm);
     const bdSoffDots = [];
     for (let i = 1; i < nBdBotH; i++) {
       const a = (s.th2 * i) / nBdBotH;
@@ -348,7 +348,7 @@
       const bsIdx = Math.floor(bdSoffDots.length * 0.42);
       const bs1 = VC.p(bdSoffDots[bsIdx][0], bdSoffDots[bsIdx][1]);
       const bs2 = VC.p(bdSoffDots[bsIdx + 1][0], bdSoffDots[bsIdx + 1][1]);
-      sh.forkLeader([bs1, bs2], [bs1[0] - 8, bs1[1] + 9], ['Ø10 RADIALLY @ 200 C/C', 'Ø10 HOOPS @ 200 C/C', '(BOTH FACES)'], 1.38, false, false);
+      sh.forkLeader([bs1, bs2], [bs1[0] - 8, bs1[1] + 9], [`Ø${m.bottomDome.bars.dia} RADIALLY @ ${m.bottomDome.bars.spacingMm} C/C`, `Ø${m.bottomDome.bars.dia} HOOPS @ ${m.bottomDome.bars.spacingMm} C/C`, '(BOTH FACES)'], 1.38, false, false);
     }
     const aBdN = s.th2 * 0.55;
     sh.dimAligned(
@@ -665,7 +665,7 @@
       sh.dimAligned(pTop(r1), pTop(r2), -10.2, `${Math.round(s.xi3 * 250)}`, 1.25, true);
       sh.dimAligned(pTop(r2), pTop(rCrown), -10.2, `${Math.round((s.xi3 * 0.25 - rCrownReal) * 1000)}`, 1.2, true);
       sh.leader([cx - (rIn + rEdge) * 0.5, cy - 8], [cx - rIn + 10, 412], [`${m.bottomDome.edgeHoopNos}-Ø12 HOOPS + ${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia}@${m.bottomDome.edgeRad.spacingMm} (AT TOP)`], 1.3, true, 0.22);
-      sh.leader([cx - (rEdge + r1) * 0.55, cy - 5], [cx - r1 - 12, 420], ['Ø10 HOOPS & RAD @ 200 C/C'], 1.3, true, 0.22);
+      sh.leader([cx - (rEdge + r1) * 0.55, cy - 5], [cx - r1 - 12, 420], [`Ø${m.bottomDome.bars.dia} HOOPS & RAD @ ${m.bottomDome.bars.spacingMm} C/C`], 1.3, true, 0.22);
       sh.heading('PART PLAN OF BOTTOM DOME TOP FACE REINF.', [668, 400], 1.85, `SCALE 1:${scP}`);
     };
     drawBottomDomePartPlan();
@@ -972,7 +972,7 @@
     sh.leader(VJ.p(pConeInMid[0], pConeInMid[1]), [VJ.p(s.xInnerWallBot - 0.75, 0)[0], VJ.p(0, s.B2_top - 0.35)[1]], `${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}@${m.cone.meridInner.spacingMm}`, 1.22, true, 0.2);
     sh.leader(VJ.p(pConeOutMid[0], pConeOutMid[1]), [VJ.p(s.xo3 + 0.65, 0)[0], VJ.p(0, s.B3_bot + 0.35)[1]], `${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}@${m.cone.meridOuter.spacingMm}`, 1.22, false, 0.2);
     sh.leader(VJ.p(pBdTopMid[0], pBdTopMid[1]), [VJ.p(pBdTopMid[0], 0)[0] - 8, VJ.p(0, pBdTopMid[1])[1] + 13], `${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia}@${m.bottomDome.edgeRad.spacingMm}`, 1.22, true, 0.2);
-    sh.leader(VJ.p(pBdBotMid[0], pBdBotMid[1]), [VJ.p(pBdBotMid[0], 0)[0] + 4, VJ.p(0, pBdBotMid[1])[1] - 9], 'Ø10 RAD @ 200 C/C', 1.22, true, 0.2);
+    sh.leader(VJ.p(pBdBotMid[0], pBdBotMid[1]), [VJ.p(pBdBotMid[0], 0)[0] + 4, VJ.p(0, pBdBotMid[1])[1] - 9], `Ø${m.bottomDome.bars.dia} RAD @ ${m.bottomDome.bars.spacingMm} C/C`, 1.22, true, 0.2);
     sh.heading('JUNCTION REBAR BENDING DETAIL', [742, 118], 1.75, `SCALE 1:${scJ} (CONTINUITY HOOKS)`);
 
     // ---------------------------------------------------------------------

@@ -151,8 +151,8 @@
     // C6 Bottom dome, pipe openings
     comp = 'C6';
     const arcBot = (r) => s.Rb2 * Math.asin(Math.min(1, r / s.Rb2)), rCrown = Math.max(0.8, s.xi3 * 0.125), be = m.bottomDome.edgeRad;
-    radials('BD', 'Bottom Dome — Radial, both faces', 10, 200, s.xi3, arcBot, [[0.5, s.xi3 / 2, 'up to R/2'], [0.25, s.xi3 / 4, 'up to R/4'], [0, rCrown * 0.25, 'over the crown']], 0.55, 2);
-    add('BD', 'Bottom Dome — Hoops, both faces', 'hoop', 10, `Ø10 @ 200, R 0.20-${r2(s.xi3)} m (mean)`, 2 * Math.floor(arcBot(s.xi3) / 0.20), hoop(s.xi3 / 2 + 0.10, 10));
+    radials('BD', 'Bottom Dome — Radial, both faces', m.bottomDome.bars.dia, m.bottomDome.bars.spacingMm, s.xi3, arcBot, [[0.5, s.xi3 / 2, 'up to R/2'], [0.25, s.xi3 / 4, 'up to R/4'], [0, rCrown * 0.25, 'over the crown']], 0.55, 2);
+    add('BD', 'Bottom Dome — Hoops, both faces', 'hoop', m.bottomDome.bars.dia, `Ø${m.bottomDome.bars.dia} @ ${m.bottomDome.bars.spacingMm}, R 0.20-${r2(s.xi3)} m (mean)`, 2 * Math.floor(arcBot(s.xi3) * 1000 / m.bottomDome.bars.spacingMm), hoop(s.xi3 / 2 + 0.10, m.bottomDome.bars.dia));
     add('BD', 'Bottom Dome — Bars across the Crown', 'curved', 12, '2-Ø12', 2, 2 * rCrown + 1.0);
     add('BD', 'Bottom Dome — Edge Radial, top face', 'L-bend', be.dia, at(be), be.nos, g.botDomeEdgeBandMm / 1000 + s.b3 + s.d3 * 0.7);
     add('BD', 'Bottom Dome — Edge Hoops, top face', 'hoop', 12, `${m.bottomDome.edgeHoopNos}-Ø12 in ${g.botDomeEdgeBandMm} mm`, m.bottomDome.edgeHoopNos, hoop(s.xi3 - s.edgeBot / 2, 12));

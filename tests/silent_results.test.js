@@ -34,6 +34,25 @@ const tests = {
       assert(Intze.buildSheetSVG(d, 'container').includes('<svg') && !/NaN|undefined/.test(Intze.buildSheetSVG(d, 'container')), at);
     }));
   },
+  'the tank stands by statics and IS 3370: water shared once, minimum steel on each face, hoop tension within limits'() {
+    const I = require('../src/engine/intze/intze.js');
+    const area = (b) => (Math.PI * b.dia * b.dia) / 400 * (1000 / b.spacingMm);
+    [100, 500, 1000, 2500, 3500, 5000].forEach((capacityKl) => ['III', 'IV'].forEach((seismicZone) => {
+      const d = I.designIntzeTank({ capacityKl, stagingM: 20, seismicZone, sbcKpa: 80, autoRaiseFreeboard: true, enforceCpheeoSwd: true });
+      const g = d.geometry, m = d.membrane, at = `${capacityKl} KL, zone ${seismicZone}`;
+      // Water above the cone: the ring between its two inner edges, by thin rings
+      const r1 = g.D0 / 2 + 0.12, r2 = (g.D_cl_bot - g.tWallBot / 1000) / 2, tan = Math.tan((g.coneInAngleDeg * Math.PI) / 180), n = 2000;
+      let w = 0;
+      for (let i = 0; i < n; i++) { const r = r1 + ((r2 - r1) * (i + 0.5)) / n; w += 2 * Math.PI * r * ((r2 - r1) / n) * 10 * (g.swd + (r2 - r) * tan); }
+      assert.ok(Math.abs(m.cone.water_kN / w - 1) < 0.01, `${at}: water on the cone ${m.cone.water_kN}, by rings ${w.toFixed(0)}`);
+      const L = Math.PI * g.D_in, need = (t) => (0.28 + 0.14 * Math.max(0, Math.min(1, (L - 14) / 14))) * Math.min(t / 2, 250) / 10;
+      [['wall outer', m.wallVertOuter, g.tWallBot], ['wall inner', m.wallVertInnerBot, g.tWallBot], ['cone outer', m.cone.meridOuter, g.tConeTop], ['cone inner', m.cone.meridInner, g.tConeTop]]
+        .forEach(([name, b, t]) => assert.ok(area(b) >= need(t) - 0.02, `${at}: ${name} ${area(b).toFixed(2)} of ${need(t).toFixed(2)} cm2/m`));
+      m.wallBands.forEach((b) => assert.ok(b.astProvCm2 >= 2 * need(b.thickMm) * (b.zToMm - b.zFromMm) / 1000 - 0.02, `${at}: hoops of wall band ${b.band}`));
+      assert.ok(m.cone.stressMpa <= 1.5 && m.balcony.stressMpa <= 1.5 && d.checks.ringStressMpa <= 1.5, `${at}: hoop tension`);
+      assert.deepStrictEqual(I.failedChecks(d), [], at);
+    }));
+  },
   'the outer bar of the cone lies in the concrete and ends in the ring girder'() {
     const { getLevelsAndShapes } = require('../src/engine/intze/cad_primitives.js');
     const inside = (p, poly) => poly.reduce((c, a, i) => { const b = poly[(i + 1) % poly.length]; return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0] ? !c : c; }, false);

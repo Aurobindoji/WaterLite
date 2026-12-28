@@ -56,10 +56,11 @@
     return map;
   }
 
-  // IS 3370:2009 / 2021 minimum steel percentage (each face combined) for HYSD Fe 500
-  function minSteelPctIS3370(thickMm) {
-    // 0.35% for t <= 200mm linearly up to 0.60% for t >= 500mm (both faces total)
-    return 0.35 + 0.25 * clamp((thickMm - 200) / 300, 0, 1);
+  // Minimum steel of an elevated tank, cm2/m on EACH face and in each direction (IS 3370-2:2021 Cl. 8.1.1, Table 5,
+  // Fe 415 / Fe 500): 0.28 % of the surface zone up to 14 m of continuous length, 0.42 % from 28 m, linear between.
+  // Surface zone: half the thickness, at most 250 mm. The length is that round the tank, which has no joint
+  function minFaceSteelCm2(thickMm, lengthM) {
+    return ((0.28 + 0.14 * clamp((lengthM - 14) / 14, 0, 1)) / 100) * 100 * (Math.min(thickMm / 2, 250) / 10);
   }
 
   // IS 1893 (Part 1):2016 Spectral Acceleration Sa/g (5% damping, flat beyond T=4.0s per Cl. 6.4.2)
@@ -303,7 +304,7 @@
   /** Every code check of a design that is not met: [] = the tank can be used. */
   function failedChecks(des) {
     const c = (des && des.checks) || {};
-    return ['inputsAsAsked', 'wallCrackSafe', 'swdWithinCpheeo', 'hydroSafe', 'sloshingSafe', 'colSafe', 'scwbSafe', 'bearingSafe', 'raftShearSafe']
+    return ['inputsAsAsked', 'wallCrackSafe', 'swdWithinCpheeo', 'hydroSafe', 'sloshingSafe', 'colSafe', 'scwbSafe', 'coneSafe', 'balconySafe', 'ringSafe', 'bearingSafe', 'raftShearSafe']
       .filter((k) => c[k] === false);
   }
 
@@ -314,11 +315,20 @@
       const next = designOnce(Object.assign({}, params, { wallExtraMm: extra }));
       if (next.checks.wallCrackSafe) { next.geometry.wallThickenedMm = extra; des = next; }
     }
+    // The cone's top edge and the balcony ring: thicker, 20 mm at a time, until the concrete stands their hoop tension
+    const more = { wallExtraMm: des.geometry.wallThickenedMm || 0, coneExtraMm: 0, balcExtraMm: 0 };
+    for (let i = 0; i < 30 && (des.membrane.cone.stressMpa > des.checks.sigmaCtMpa || des.checks.balconySafe === false); i++) {
+      if (des.membrane.cone.stressMpa > des.checks.sigmaCtMpa) more.coneExtraMm += 20;
+      if (des.checks.balconySafe === false) more.balcExtraMm += 20;
+      const thickened = des.geometry.wallThickenedMm;
+      des = designOnce(Object.assign({}, params, more));
+      if (thickened) des.geometry.wallThickenedMm = thickened;
+    }
     // A thick cone needs a ring girder deep enough for the cone's outer bars to end in it with their full anchorage
     const short = Bars.coneRingShortM(des);
     if (short > 0.0005) {
       const thickened = des.geometry.wallThickenedMm;
-      des = designOnce(Object.assign({}, params, { wallExtraMm: thickened || 0, botRingDMm: des.geometry.botRingD + ceilTo(short * 1000, 50) }));
+      des = designOnce(Object.assign({}, params, more, { botRingDMm: des.geometry.botRingD + ceilTo(short * 1000, 50) }));
       if (thickened) des.geometry.wallThickenedMm = thickened;
     }
     return des;
@@ -415,7 +425,8 @@
       const D_cl_bot = D_cl_top - (tWallBot - tWallTop) / 1000;
       const D_in_bot = D_cl_bot - tWallBot / 1000;
 
-      hBotDomeMean = r2(clamp(D0 / 5.25, 0.85, 3.80));
+      // The same proportion at every size: a flatter dome pushes harder on the ring girder than the cone balances
+      hBotDomeMean = r2(Math.max(0.85, D0 / 5.25));
       hTopDomeIn = r2(clamp(D_in / 6.3, 0.90, 3.80));
       const R0 = D0 / 2;
       RmBotDome = r3((R0 * R0 + hBotDomeMean * hBotDomeMean) / (2 * hBotDomeMean));
@@ -494,9 +505,10 @@
     const topDomeLoad = r2(topDomeDL + topDomeLL);
     const T1TopDome_kNm = r2((topDomeLoad * RmTopDome) / (1 + cosThetaTop));
     const topDomeStressMpa = r3(T1TopDome_kNm / tTopDomeEdge);
-    const topDomeNomPct = r2(minSteelPctIS3370(tTopDome));
-    const topDomeNomAst = r2((topDomeNomPct / 100) * 100 * (tTopDome / 10)); // cm2/m
-    const topDomeBars = pickBarsForLength(topDomeNomAst * 0.5, 1, 10, 10, 200); // Ø10 @ 200 c/c B/W
+    // So thin a dome has one layer, with the steel of both surface zones (IS 3370-2:2021 Cl. 8.1.2)
+    const topDomeNomAst = r2(2 * minFaceSteelCm2(tTopDome, D_in)); // cm2/m
+    const topDomeNomPct = r2(topDomeNomAst / (tTopDome / 10));
+    const topDomeBars = pickBarsForLength(topDomeNomAst, 1, 10, 12, 200);
 
     // 2.2 Top Ring Beam (B1)
     const topRingW = 250, topRingD = 200;
@@ -519,7 +531,7 @@
       const hoopKnM = r2(10 * z2 * R_in_top); // hydrostatic kN/m
       const zMid = (z1 + z2) / 2;
       const totalBandKn = r1(10 * zMid * R_in_top * (z2 - z1));
-      const astReqBand = r2((totalBandKn * 10) / sigmaSt); // cm2 (1 kN / 130 MPa = 1/1300 * 1e4 mm2 = 0.07692 cm2 -> *10/130)
+      const astReqBand = r2(Math.max((totalBandKn * 10) / sigmaSt, 2 * minFaceSteelCm2(tBand, Math.PI * D_in) * (z2 - z1))); // cm2, both faces; at least the minimum of IS 3370-2
       const bandMinDia = astReqBand > 20 ? 16 : 12;
       const bandPick = pickBarCount(astReqBand, 6, bandMinDia, 20);
       const astPerM = bandPick.astProvCm2 / Math.max(0.2, z2 - z1);
@@ -552,21 +564,24 @@
     const wtTopDome_kN = r1(2 * Math.PI * RmTopDome * (hTopDomeIn + tTopDome / 2000) * topDomeDL);
     const llTopDome_kN = r1(2 * Math.PI * RmTopDome * (hTopDomeIn + tTopDome / 2000) * topDomeLL);
     const wtTopRing_kN = r1(Math.PI * D_cl_top * (topRingW / 1000) * (topRingD / 1000) * 25);
-    const tWallAvgM = (tWallTop + tWallBot) / 2000;
+    // The wall is straight at the top and tapers inwards below; the water above the taper rests on it
+    const taperM = (tWallBot - tWallTop) / 1000, zTaperM = Hcyl - (zConstM + freeboard);
+    const tWallAvgM = tWallTop / 1000 + (taperM / 2) * (zTaperM / Hcyl);
     const wtCylWall_kN = r1(Math.PI * ((D_cl_top + D_cl_bot) / 2) * Hcyl * tWallAvgM * 25);
-    const wtWaterSlope_kN = r1(Math.PI * ((D_in + D_in_bot) / 2) * ((tWallBot - tWallTop) / 1000) * (swd * 0.6) * 10);
+    const wtWaterSlope_kN = r1(Math.PI * ((D_in + D_in_bot) / 2) * taperM * (swd - zTaperM / 2) * 10);
     const loadWallBase_kN = r1(wtTopDome_kN + llTopDome_kN + wtTopRing_kN + wtCylWall_kN + wtWaterSlope_kN);
 
     // Wall vertical reinforcement (outer full height, inner curtailed at 60% height)
-    const minWallBotAst = r2((minSteelPctIS3370(tWallBot) / 100) * 100 * (tWallBot / 10)); // cm2/m both faces
-    const minWallTopAst = r2((minSteelPctIS3370(tWallTop) / 100) * 100 * (tWallTop / 10));
-    const wallVertOuter = pickBarsForLength(minWallTopAst * 0.52, Math.PI * D_cl_top, 10, 12);
-    const wallVertInnerBot = pickBarsForLength(minWallBotAst * 0.55, Math.PI * D_in_bot, 10, 12);
-    const wallVertInnerTop = pickBarsForLength(minWallTopAst * 0.48, Math.PI * D_in, 10, 10);
+    const roundTank = Math.PI * D_in;
+    const zStraight = zConstM + freeboard, zCurtail = 0.4 * Hcyl;
+    const tCurtail = tWallTop + (tWallBot - tWallTop) * clamp((zCurtail - zStraight) / Math.max(0.5, Hcyl - zStraight), 0, 1);
+    const wallVertOuter = pickBarsForLength(minFaceSteelCm2(tWallBot, roundTank), Math.PI * D_cl_top, 10, 12);
+    const wallVertInnerBot = pickBarsForLength(minFaceSteelCm2(tWallBot, roundTank), Math.PI * D_in_bot, 10, 12);
+    const wallVertInnerTop = pickBarsForLength(minFaceSteelCm2(tCurtail, roundTank), Math.PI * D_in, 10, 12);
 
     // 2.4 Balcony-cum-Ring Beam (B2)
     const balcW = 1.00; // m inspection gallery
-    const balcThickMm = Math.max(250, ceilTo(tWallBot + 10, 10));
+    const balcThickMm = Math.max(250, ceilTo(tWallBot + 10, 10)) + num(p.balcExtraMm, 0);
     const balcDL = (balcThickMm / 1000) * 25;
     const balcLL = 3.0; // kN/m2 (300 kg/m2)
     const wtBalc_kN = r1(Math.PI * (D_cl_top + balcW) * balcW * balcDL);
@@ -585,7 +600,7 @@
     // Preliminary cone top hoop tension to size tConeTop so concrete tension <= sigmaCt
     const T2ConeTopEst = 10 * hWaterConeTop * (D_in_bot / 2) / Math.sin((coneInAngleDeg * Math.PI) / 180) + 12 * (D_cl_bot / 2) / Math.tan(coneRad);
     const tConeTopReq = T2ConeTopEst * (1 / sigmaCt - mMinus1 / sigmaSt);
-    const tConeTop = Math.max(tConeBot, ceilTo(tConeTopReq + 10, 20));
+    const tConeTop = Math.max(tConeBot, ceilTo(tConeTopReq + 10, 20)) + num(p.coneExtraMm, 0);
     const tConeAvgM = (tConeTop + tConeBot) / 2000;
     const T2ConeTop_kNm = r1(10 * hWaterConeTop * (D_in_bot / 2) / Math.sin((coneInAngleDeg * Math.PI) / 180) + (tConeTop / 1000) * 25 * (D_cl_bot / 2) / Math.tan(coneRad));
     const T2ConeBot_kNm = r1(10 * hWaterConeBot * (R0 + 0.12) / Math.sin((coneInAngleDeg * Math.PI) / 180) + (tConeBot / 1000) * 25 * (R0 + 0.30) / Math.tan(coneRad));
@@ -598,7 +613,10 @@
     const coneStressMpa = r3((T2ConeTop_kNm * 1000) / (1000 * tConeTop + mMinus1 * (coneHoopPick.astProvCm2 / Math.max(0.8, coneSlantM)) * 100));
 
     const wtCone_kN = r1(Math.PI * (Math.pow(D_cl_bot / 2, 2) - R0 * R0) * (tConeAvgM * 25) / Math.cos(coneRad));
-    const wtWaterCone_kN = r1(volCone * 10 + Math.PI * (Math.pow(D_in_bot / 2, 2) - R0 * R0) * swd * 10);
+    // Only the water that stands above the cone, outside its inner bottom edge; the rest stands above the bottom dome
+    const rConeIn = R0 + 0.12;
+    const wtWaterCone_kN = r1(10 * (Math.PI * (Math.pow(D_in_bot / 2, 2) - rConeIn * rConeIn) * swd
+      + volCone - Math.PI * rConeIn * rConeIn * (D_in_bot / 2 - rConeIn) * Math.tan((coneInAngleDeg * Math.PI) / 180)));
     const loadBotCone_kN = r1(loadTopCone_kN + wtCone_kN + wtWaterCone_kN);
     const T1ConeBot_kNm = r1(loadBotCone_kN / (Math.PI * (D0 + 0.6) * Math.sin(coneRad)));
     const HOutCone_kNm = r1(loadBotCone_kN / (Math.PI * D0 * Math.tan(coneRad)));
@@ -667,18 +685,13 @@
     // 3.3 Bottom Joint (Cone + Bottom Dome + Bottom Ring Beam)
     const tCone_b = tConeBot / 1000;
     const thetaC = ((90 - coneAngleDeg) * Math.PI) / 180; // angle from vertical (44 deg)
-    const Delta4 = 12 / Math.pow(tCone_b * Math.tan(thetaC), 2);
-    const Delta = Math.pow(Delta4, 0.25);
-    const Lcone = R0 / Math.sin(thetaC);
-    const xi = 2 * Delta * Math.sqrt(Lcone);
-    // Asymptotic Kelvin-function ratios (valid for xi > 8)
-    const k1_c = 1.414 * xi * xi * 0.5 / Math.max(1, 0.28); // exact Geckeler approximation:
-    // Use clean Geckeler cone edge stiffness (equivalent to Kelvin asymptotic to <2%):
-    const lamC = Math.pow(3 * Math.pow(Lcone * Math.tan(thetaC) / tCone_b, 2), 0.25);
-    const RconeNorm = R0 / Math.cos(thetaC);
-    const kmm_C = (tCone_b * RconeNorm) / (2 * Math.pow(lamC, 3)) * Math.sin(thetaC);
-    const kmh_C = (tCone_b) / (2 * lamC * lamC * Math.sin(thetaC));
-    const khh_C = (tCone_b) / (lamC * R0 * Math.sin(thetaC));
+    // Edge stiffness as of the sphere that touches the cone at its edge (Geckeler): radius r2 = R0 / cos(theta), and the
+    // normal there makes 90 deg - theta with the axis
+    const r2C = R0 / Math.cos(thetaC);
+    const lamC = Math.pow(3 * Math.pow(r2C / tCone_b, 2), 0.25);
+    const kmm_C = (tCone_b * r2C) / (2 * Math.pow(lamC, 3));
+    const kmh_C = tCone_b / (2 * lamC * lamC * Math.cos(thetaC));
+    const khh_C = tCone_b / (lamC * r2C * Math.pow(Math.cos(thetaC), 2));
     const d_m_C = (T2ConeBot_kNm * R0) / tCone_b;
     const phi_m_C = ((2 * T2ConeBot_kNm + T1ConeBot_kNm) * Math.tan(thetaC)) / tCone_b;
 
@@ -726,14 +739,17 @@
     // Cone & Bottom Dome meridional edge steel
     const dConeEff = (tConeBot - 35) / 10; // cm
     const eCone = Math.abs(M_coneEdge) / Math.max(1, T1ConeBot_kNm) * 100; // cm
-    const astConeEdge = r2(Math.max((minSteelPctIS3370(tConeBot) / 100) * 100 * (tConeBot / 10) * 0.55,
-      (T1ConeBot_kNm * 10 * Math.max(2, eCone - 2 * kWsm * dConeEff / 3)) / (sigmaSt * jWsm * dConeEff)));
-    const coneMeridInner = pickBarsForLength(astConeEdge, Math.PI * D_in_bot, 12, 16);
-    const coneMeridOuter = pickBarsForLength(astConeEdge * 0.72, Math.PI * D_cl_bot, 10, 16);
+    const astConeEdge = r2((T1ConeBot_kNm * 10 * Math.max(2, eCone - 2 * kWsm * dConeEff / 3)) / (sigmaSt * jWsm * dConeEff));
+    // The edge moment pulls on the water face when it is positive, else on the outer one; each face has the minimum steel of
+    // the thick top edge. The bars are spaced there: they come closer together towards the bottom
+    const astConeMin = r2(minFaceSteelCm2(tConeTop, roundTank));
+    const coneMeridInner = pickBarsForLength(Math.max(astConeMin, M_coneEdge >= 0 ? astConeEdge : 0), Math.PI * D_in_bot, 12, 16);
+    const coneMeridOuter = pickBarsForLength(Math.max(astConeMin, M_coneEdge < 0 ? astConeEdge : 0), Math.PI * D_cl_bot, 10, 16);
 
     const dBotDomeEff = (tBotDomeEdge - 35) / 10; // cm
     const eBD = Math.abs(M_botDomeEdge) / Math.max(1, T1BotDome_kNm) * 100;
-    const astBDEdge = r2(Math.max((minSteelPctIS3370(tBotDome) / 100) * 100 * (tBotDome / 10) * 0.5,
+    const botDomeBars = pickBarsForLength(minFaceSteelCm2(tBotDome, D0), 1, 10, 12); // each face, both directions
+    const astBDEdge = r2(Math.max(minFaceSteelCm2(tBotDomeEdge, D0),
       (T1BotDome_kNm * 10 * Math.max(2, eBD - 2 * kWsm * dBotDomeEff / 3)) / (sigmaSt * jWsm * dBotDomeEff)));
     const botDomeEdgeRad = pickBarsForLength(astBDEdge, Math.PI * D0, 10, 12);
 
@@ -762,6 +778,12 @@
     const ptRing = (ringTopPick.astProvCm2 * 100) / ((botRingW / 10) * dRingEff);
     const tauC_ring = tauC_IS456(ptRing, fckTank);
     const ringStirrDia = capKl >= 1000 ? 12 : 10;
+    // Hoop tension of the cone, the balcony ring and the ring girder: the concrete within sigmaCt; the hoops of the cone's
+    // top edge must do for its bottom edge too; shear of the girder within the most IS 456 Table 24 allows
+    const ringStressMpa = r3((T_botRingHoop * 1000) / (botRingW * botRingD + mMinus1 * (ringTopPick.astProvCm2 + ringBotPick.astProvCm2) * 100));
+    const coneSafe = coneStressMpa <= sigmaCt && T_coneEdge <= T2ConeTop_kNm && (T_coneEdge * 1000) / (1000 * tConeBot) <= sigmaCt;
+    const balconySafe = b2StressMpa <= sigmaCt;
+    const ringSafe = ringStressMpa <= sigmaCt && tauV_ring <= ({ 25: 1.9, 30: 2.2, 35: 2.3, 40: 2.5 }[fckTank] || 1.9);
 
     // =======================================================================
     // SECTION 5.0 — STAGING (TWO-MASS SEISMIC, SLOSHING, HYDRODYNAMIC, WIND, COLUMNS, BRACES)
@@ -893,9 +915,16 @@
     const braceStirrDia = 8;
 
     // IS 13920:2016 Cl. 7.2 Strong-Column Weak-Beam Check (FIXES MISSING CHECK!)
-    const Mc_cap_kNm = r1(Mu_col_kNm * (colBarPick.astProvCm2 / Math.max(1, astColReq)) * 1.25);
     const Mb_cap_kNm = r1(0.87 * fy * (braceBarPick.astProvCm2 * 100) * 0.9 * dBraceEffMm / 1e6);
-    const scwbRatio = r2((2 * Mc_cap_kNm) / Math.max(1, 2 * Mb_cap_kNm * Math.cos(Math.PI / nCols)));
+    let Mc_cap_kNm, scwbRatio;
+    // The column gets a bar more, up to 4 % of its area, while it is not stronger than the braces
+    for (let i = 0; i < 12; i++) {
+      Mc_cap_kNm = r1(Mu_col_kNm * (colBarPick.astProvCm2 / Math.max(1, astColReq)) * 1.25);
+      scwbRatio = r2((2 * Mc_cap_kNm) / Math.max(1, 2 * Mb_cap_kNm * Math.cos(Math.PI / nCols)));
+      const next = (colBarPick.nos + 1) * barAreaCm2(colBarPick.dia);
+      if (scwbRatio >= 1.2 || next > 0.04 * (Math.PI * colDiaMm * colDiaMm) / 400) break;
+      colBarPick.nos += 1; colBarPick.astProvCm2 = r2(next);
+    }
     const scwbSafe = scwbRatio >= 1.20;
 
     // =======================================================================
@@ -1053,7 +1082,7 @@
       { id: 'C3',  name: 'Cylindrical Tank Wall (5-Band)', grade: tankGrade, size: `t=${tWallTop}→${tWallBot}mm, H=${Hcyl}m, Ø${D_in}m`, bar: `5 Bands Ø12/Ø16 + Ø${wallVertInnerBot.dia}@${wallVertInnerBot.spacingMm} vert`, concM3: c_cylWall, steelKg: 0 },
       { id: 'C4',  name: 'Balcony & Ring Beam (B2)',     grade: tankGrade,  size: `W=1.0m, t=${balcThickMm}mm`, bar: `${b2HoopPick.nos}-Ø${b2HoopPick.dia} hoops + Ø12@180 rad`, concM3: c_balc, steelKg: 0 },
       { id: 'C5',  name: `Conical Wall (${coneAngleDeg}°)`, grade: tankGrade, size: `t=${tConeTop}→${tConeBot}mm, H=${Hcone}m`, bar: `${coneHoopPick.nos}-Ø${coneHoopPick.dia} hoops + Ø${coneMeridInner.dia}@${coneMeridInner.spacingMm}`, concM3: c_cone, steelKg: 0 },
-      { id: 'C6',  name: 'Bottom Spherical Dome',        grade: tankGrade,  size: `t=${tBotDome}→${tBotDomeEdge}mm, R=${RmBotDome}m, Rise=${hBotDomeMean}m`, bar: `Ø10@200 B/W + ${botDomeEdgeRad.nos}-Ø${botDomeEdgeRad.dia} edge`, concM3: c_botDome, steelKg: 0 },
+      { id: 'C6',  name: 'Bottom Spherical Dome',        grade: tankGrade,  size: `t=${tBotDome}→${tBotDomeEdge}mm, R=${RmBotDome}m, Rise=${hBotDomeMean}m`, bar: `Ø${botDomeBars.dia}@${botDomeBars.spacingMm} B/W + ${botDomeEdgeRad.nos}-Ø${botDomeEdgeRad.dia} edge`, concM3: c_botDome, steelKg: 0 },
       { id: 'C7',  name: 'Bottom Circular Ring Girder',  grade: tankGrade,  size: `${botRingW}×${botRingD} mm @ Ø${D0}m`, bar: `${ringTopPick.nos}-Ø${ringTopPick.dia}T / ${ringBotPick.nos}-Ø${ringBotPick.dia}B + Ø${ringStirrDia}`, concM3: c_botRing, steelKg: 0 },
       { id: 'C8',  name: `Staging Columns (${nCols} Nos)`, grade: tankGrade, size: `Ø${colDiaMm}mm × ${colTotalLenM}m`, bar: `${colBarPick.nos}-Ø${colBarPick.dia} + Ø8@100/200 rings`, concM3: c_cols, steelKg: 0 },
       { id: 'C9',  name: `Staging Braces (${nBraceTiers} Tiers)`, grade: tankGrade, size: `${braceW}×${braceD} mm (span ${braceClearSpanM}m)`, bar: `${braceBarPick.nos}-Ø${braceBarPick.dia} T&B + Ø8@${braceStirrups.endMm}/${braceStirrups.midMm}`, concM3: c_braces, steelKg: 0 },
@@ -1089,6 +1118,9 @@
     if (!hydroSafe) warnings.push(`हाइड्रोडायनामिक दाब (${hydroPct}%) > 33.3% हाइड्रोस्टैटिक — वॉल सरिया बढ़ाएँ।`);
     if (!colSafe) warnings.push(`कॉलम लीवर्ड क्षमता ${Pu_colCap_kN} kN < मांग ${Pu_leeward_kN} kN — कॉलम व्यास बढ़ाएँ।`);
     if (!scwbSafe) warnings.push(`IS 13920 Strong-Column Weak-Beam अनुपात ${scwbRatio} < 1.20 — कॉलम सेक्शन/सरिया बढ़ाएँ।`);
+    if (!coneSafe) warnings.push(`शंकु दीवार का रिंग तनाव सीमा से अधिक: ऊपर ${coneStressMpa} MPa (सीमा ${sigmaCt}), नीचे ${T_coneEdge} kN/m — staging व्यास बढ़ाएँ (cone hoop tension).`);
+    if (!balconySafe) warnings.push(`बालकनी रिंग का तनाव ${b2StressMpa} MPa > ${sigmaCt} MPa (balcony ring tension).`);
+    if (!ringSafe) warnings.push(`नीचे की रिंग बीम: तनाव ${ringStressMpa} MPa (सीमा ${sigmaCt}), शीयर ${tauV_ring} MPa — staging व्यास बढ़ाएँ (bottom ring girder).`);
     if (!bearingStaticSafe) warnings.push(`राफ्ट स्टैटिक दाब ${qStatic_kPa} kPa > SBC ${sbcKpa} kPa — राफ्ट चौड़ाई बढ़ाएँ।`);
     if (!bearingCombinedSafe) warnings.push(`राफ्ट संयुक्त दाब (EQ/Wind) ${qMaxSeis_kPa} kPa > 1.25×SBC (${r1(sbcKpa * 1.25)} kPa) — राफ्ट चौड़ाई बढ़ाएँ।`);
     if (!upliftSafe) warnings.push(`राफ्ट न्यूनतम दाब ${Math.min(qMinSeis_kPa, qMinEmpty_kPa)} kPa < 0 (टैंक खाली/भूकंप में अपलिफ्ट) — राफ्ट व्यास बढ़ाएँ।`);
@@ -1123,8 +1155,8 @@
         wallBands,
         wallVertOuter, wallVertInnerBot, wallVertInnerTop,
         balcony: { loadTopCone_kN, hoopB2_kN, astB2Req, bars: b2HoopPick, stressMpa: b2StressMpa, cantM_kNm: balcCantM_kNm },
-        cone: { T2Top_kNm: T2ConeTop_kNm, T2Bot_kNm: T2ConeBot_kNm, T1Bot_kNm: T1ConeBot_kNm, HOut_kNm: HOutCone_kNm, hoops: coneHoopPick, meridInner: coneMeridInner, meridOuter: coneMeridOuter, stressMpa: coneStressMpa },
-        bottomDome: { alphaDeg: alphaBDDeg, hCrownWater, T1_kNm: T1BotDome_kNm, HIn_kNm: HInBotDome_kNm, netThrust_kNm: netBottomThrust_kNm, edgeRad: botDomeEdgeRad, edgeHoopNos: botDomeEdgeHoopNos },
+        cone: { wt_kN: wtCone_kN, water_kN: wtWaterCone_kN, minFaceCm2PerM: astConeMin, edgeCm2PerM: astConeEdge, T2Top_kNm: T2ConeTop_kNm, T2Bot_kNm: T2ConeBot_kNm, T1Bot_kNm: T1ConeBot_kNm, HOut_kNm: HOutCone_kNm, hoops: coneHoopPick, meridInner: coneMeridInner, meridOuter: coneMeridOuter, stressMpa: coneStressMpa },
+        bottomDome: { alphaDeg: alphaBDDeg, hCrownWater, T1_kNm: T1BotDome_kNm, HIn_kNm: HInBotDome_kNm, netThrust_kNm: netBottomThrust_kNm, bars: botDomeBars, edgeRad: botDomeEdgeRad, edgeHoopNos: botDomeEdgeHoopNos },
         bottomRing: {
           load_kN: loadBotRing_kN, fAlpha_kNm, coeffs: cRing,
           M_hog_kNm: M_hog_ring, M_sag_kNm: M_sag_ring, T_tor_kNm: T_tor_ring,
@@ -1180,7 +1212,7 @@
         inputsAsAsked: limited.length === 0,
         swdWithinCpheeo, cpheeoMaxSwdM,
         sloshingSafe, hydroSafe, hydroPct,
-        colSafe, scwbSafe, scwbRatio,
+        colSafe, scwbSafe, scwbRatio, coneSafe, balconySafe, ringSafe, ringStressMpa, sigmaCtMpa: sigmaCt,
         bearingSafe, bearingStaticSafe, bearingCombinedSafe, upliftSafe, raftShearSafe
       },
       warnings,
@@ -1257,7 +1289,6 @@
     const wallBaseWt_kN = r1(Math.max(10, m.balcony.loadTopCone_kN - balcWt_kN - balcLive_kN));
     const wallBaseStress = r2((wallBaseWt_kN * 1000) / Math.max(1, Math.PI * g.D_cl_top * 1000 * g.tWallBot));
     const coneWt_kN = r1(Math.PI * ((g.D_cl_top + g.D0) / 2) * g.coneSlantM * ((g.tConeTop + g.tConeBot) / 2000) * 25);
-    const coneWater_kN = r1(g.volCone * 9.81);
     const botDomeWt_kN = r1(2 * Math.PI * g.RmBotDome * g.hBotDome * (g.tBotDome / 1000) * 25);
     const botRingWt_kN = r1(Math.PI * g.D0 * (g.botRingW / 1000) * (g.botRingD / 1000) * 25);
     const colWt_kN = r1(g.nCols * (Math.PI * Math.pow(g.colDiaMm / 2000, 2)) * g.colTotalLenM * 25);
@@ -1414,8 +1445,8 @@
       ${ln('(a) Hoop tension at top edge, T<sub>2,top</sub>', `9.81 × ${f2(g.swd)} × ${f2(rIn)} / sin ${f2(g.coneInAngleDeg)}° + sw/tan α`, `<b>${f1(m.cone.T2Top_kNm)} kN/m</b>`)}
       ${ln('(b) Hoop tension at bottom edge, T<sub>2,bot</sub>', `9.81 × ${f2(g.swd + g.Hcone)} × ${f2(rConeBotIn)} / sin ${f2(g.coneInAngleDeg)}° + sw/tan α`, `<b>${f1(m.cone.T2Bot_kNm)} kN/m</b>`)}
       <div class="txt">Provide <b>${m.cone.hoops.nos}-Ø${m.cone.hoops.dia} hoops</b> (${Math.round(m.cone.hoops.nos / 2)}/face, σ<sub>ct</sub> = ${f2(m.cone.stressMpa)} MPa, <b>OK.</b>).</div>
-      ${ln('(c) Weight of cone + water on cone', `${f1(coneWt_kN)} + ${f1(coneWater_kN)}`, `${f1(coneWt_kN + coneWater_kN)} kN`)}
-      ${ln('Meridional thrust at bottom edge, T<sub>1</sub>', `Total load / (π × ${f2(g.D0)} × sin ${f1(g.coneAngleDeg)}°)`, `<b>${f1(m.cone.T1Bot_kNm)} kN/m</b>`)}
+      ${ln('(c) Load at bottom edge: top of cone + cone + water on cone', `${f1(m.balcony.loadTopCone_kN)} + ${f1(m.cone.wt_kN)} + ${f1(m.cone.water_kN)}`, `${f1(m.balcony.loadTopCone_kN + m.cone.wt_kN + m.cone.water_kN)} kN`)}
+      ${ln('Meridional thrust at bottom edge, T<sub>1</sub>', `Total load / (π × ${f2(g.D0 + 0.6)} × sin ${f1(g.coneAngleDeg)}°)`, `<b>${f1(m.cone.T1Bot_kNm)} kN/m</b>`)}
       ${ln('Horizontal outward thrust on bottom ring', `Total load / (π × ${f2(g.D0)} × tan ${f1(g.coneAngleDeg)}°)`, `<b>${f1(m.cone.HOut_kNm)} kN/m</b>`)}
 
       <div class="sub">2.6 Bottom Spherical Dome (${inp.tankGrade} Concrete, ${g.tBotDome} mm → ${g.tBotDomeEdge} mm at edge)</div>
@@ -1447,7 +1478,7 @@
       <div class="sec">4.0 DESIGN OF TANK FOR CONTINUITY STRESSES &amp; BOTTOM RING GIRDER</div>
       <div class="sub">4.1–4.5 Edge Continuity Detailing (${inp.tankGrade} Concrete)</div>
       <div class="txt">&bull; <b>Top Dome Edge:</b> T<sub>1</sub> = ${f1(m.topDome.T1_kNm)} kN/m, M = ${f2(c.topJoint.M_topDome)} kNm/m, Hoop = ${f1(c.topJoint.T_topDome)} kN/m → <b>${c.topJoint.edgeHoopNos}-Ø10 hoops</b> + Ø10@180 top radial over ${g.topDomeEdgeBandMm} mm.</div>
-      <div class="txt">&bull; <b>Cone Meridional Edge:</b> T<sub>1</sub> = ${f1(m.cone.T1Bot_kNm)} kN/m, M = ${f2(c.bottomJoint.M_cone)} kNm/m → <b>${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}</b> (water face) + <b>${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}</b> (outer face), <b>OK.</b></div>
+      <div class="txt">&bull; <b>Cone Meridional Edge:</b> T<sub>1</sub> = ${f1(m.cone.T1Bot_kNm)} kN/m, M = ${f2(c.bottomJoint.M_cone)} kNm/m → <b>${m.cone.meridInner.nos}-Ø${m.cone.meridInner.dia}</b> (water face) + <b>${m.cone.meridOuter.nos}-Ø${m.cone.meridOuter.dia}</b> (outer face). Edge moment needs ${f2(m.cone.edgeCm2PerM)} cm²/m on the ${c.bottomJoint.M_cone >= 0 ? 'water' : 'outer'} face; minimum ${f2(m.cone.minFaceCm2PerM)} cm²/m on each face (IS 3370-2:2021 Table 5), <b>OK.</b></div>
       <div class="txt">&bull; <b>Bottom Dome Edge:</b> T<sub>1</sub> = ${f1(m.bottomDome.T1_kNm)} kN/m, M = ${f2(c.bottomJoint.M_botDome)} kNm/m → <b>${m.bottomDome.edgeRad.nos}-Ø${m.bottomDome.edgeRad.dia} @ ${m.bottomDome.edgeRad.spacingMm} c/c</b> + ${m.bottomDome.edgeHoopNos}-Ø12 hoops over ${g.botDomeEdgeBandMm} mm, <b>OK.</b></div>
 
       <div class="sub">4.6 Bottom Ring Beam / Girder (B3 — ${g.botRingW} mm × ${g.botRingD} mm on ${g.nCols} Columns of Ø${g.colDiaMm} mm)</div>
@@ -1456,6 +1487,7 @@
       ${ln('Design Moments (Hog / Sag / Torsion)', `M<sub>hog</sub> = <b>${f1(m.bottomRing.M_hog_kNm)} kNm</b> &nbsp;;&nbsp; M<sub>sag</sub> = <b>${f1(m.bottomRing.M_sag_kNm)} kNm</b> &nbsp;;&nbsp; T<sub>tor</sub> = ${f1(m.bottomRing.T_tor_kNm)} kNm`)}
       ${ln('(c) Flexural Steel (Top / Bottom)', `Top: <b>${m.bottomRing.topBars.nos}-Ø${m.bottomRing.topBars.dia}</b> (${f2(m.bottomRing.topBars.astProvCm2)} cm²) &nbsp;;&nbsp; Bot: <b>${m.bottomRing.botBars.nos}-Ø${m.bottomRing.botBars.dia}</b> (${f2(m.bottomRing.botBars.astProvCm2)} cm²), <b>OK.</b>`)}
       ${ln('(d) Equivalent Shear, V<sub>e</sub>', `V + 1.6·T / b = ${f1(m.bottomRing.V_kN)} + 1.6×${f1(m.bottomRing.T_tor_kNm)}/${f2(g.botRingW / 1000)}`, `<b>${f1(m.bottomRing.Ve_kN)} kN</b> (τ<sub>v</sub> = ${f2(m.bottomRing.tauV_Mpa)} MPa)`)}
+      ${ln('(e) Hoop Tension in Ring Girder', `${f1(c.bottomJoint.T_botRing)} kN on concrete + transformed steel`, `${f2(chk.ringStressMpa)} MPa, ${ok(chk.ringSafe)}`)}
       <div class="txt">Provide <b>2L-Ø${m.bottomRing.stirrDia} stirrups</b> @ 100 c/c near column supports &amp; 150 c/c at midspan.</div>
 
       <div class="sec">5.0 STAGING — TWO-MASS SEISMIC (IS 1893 Pt 2), HYDRODYNAMIC &amp; WIND (IS 875 Pt 3)</div>
