@@ -87,7 +87,12 @@ process.on('unhandledRejection', (e) => { console.error(e); process.exit(1); });
   const net = (formula) => ({ name: 'n', formula, nodes: [{ id: 'A', type: 'junction', x: 0, y: 0, elevation: 100 }, { id: 'B', type: 'junction', x: 30, y: 0, elevation: 99 }], links: [{ id: 'L', from: 'A', to: 'B', length: 30, diameter: 200 }] });
   const old = { module: 'sewer', projectName: 'Old', network: net('MANNING') }, asFile = copy(W.recordFile(old));
   assert(asFile.waterliteModule === 'sewer' && !W.openProjectFile(asFile, 'Old') && Sw.openProjectFile(asFile, 'Old'));
-  assert.deepStrictEqual([Sw.store.sor.sewerRates[300], Sw.store.sor.sewerRates[350], Sw.store.sor.spsUnitRate, Sw.store.sor.hscUnitRate], [3333, 3150, 5.5e6, 5100]);
+  assert.deepStrictEqual([Sw.store.sor.sewerRates, Sw.store.sor.spsUnitRate, Sw.store.sor.swHsc], [{ 300: 3333 }, 5.5e6, 5100]);
+  // The rates of the sewer app stay out of the water app
+  Sw.saveCustomSor(Object.assign(copy(Sw.store.sor), { swTimber: 500 }));
+  W.saveCustomSor(Object.assign(copy(W.store.sor), { ohtRatePerKl: 27500 }));
+  assert(json(RATES).swTimber === 500 && !Object.keys(W.store.sor).some((k) => /^sw/.test(k)) && Sw.store.sor.excavRateM3 === undefined);
+  W.saveCustomSor(Object.assign(copy(W.store.sor), { ohtRatePerKl: 27000 }));
   const oldWater = copy(Sw.recordFile({ module: 'water', projectName: 'Old', network: net('HW') }));
   assert(W.openProjectFile(oldWater, 'Old') && W.store.sor.ohtRatePerKl === 27000 && W.store.sor.pipeRates[110] === 901);
   // A network without a kind: Manning means sewers, anything else is told by nothing

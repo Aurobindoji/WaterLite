@@ -3,11 +3,12 @@
  * Clean single source of truth for the Sewer (6-Tab) Workbench
  */
 (function (root, factory) {
-  const api = factory();
+  const Rates = (root.WL && root.WL.SewerRates) || (typeof require === 'function' ? require('../engine/sewer/rates.js') : null);
+  const api = factory(Rates);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.State = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Rates) {
   'use strict';
 
   const APP = 'sewer'; // what this copy of the code is for
@@ -149,7 +150,8 @@
       bendDrop30mm: true,
       maxMhSpacingM: 30,
       bendMhAngleDeg: 20,
-      maxTerrainZones: 8,
+      maxTerrainZones: 4,
+      bedding: 'manual', // 'manual' (by size and cover) | 'granular' | 'concrete' | 'none'
       minVelBaseMs: 0.6,
       minVelDesignMs: 0.8,
       maxFillRatio: 0.8,
@@ -160,14 +162,9 @@
 
   function defaultSor() {
     return {
-      sewerRates: {
-        150: 1150, 200: 1480, 250: 1950, 300: 2550, 350: 3150,
-        400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900
-      },
+      ...Rates.DEFAULTS,
+      sewerRates: {}, // the user's own rates per m, supply and laying together; the other sizes follow the schedule
       spsUnitRate: 4200000,
-      excavRateM3: 285,
-      roadRestorePerM: 640,
-      hscUnitRate: 4800,
       gstPct: 18,
       contingencyPct: 3
     };
@@ -176,7 +173,22 @@
   const savedSor = () => { const saved = safeStorageGet(STORAGE_KEYS.customSor, null); return saved && typeof saved === 'object' ? saved : null; };
 
   // Rates that belong to the other app. They stand beside these in the app's storage and in projects of older versions.
-  const FOREIGN_RATES = ['ohtRatePerKl', 'cwrRatePerKl', 'twUnitRate', 'pipeRates', 'schedule'];
+  const FOREIGN_RATES = ['ohtRatePerKl', 'cwrRatePerKl', 'twUnitRate', 'pipeRates', 'schedule', 'excavRateM3', 'roadRestorePerM', 'hscUnitRate'];
+  // Before 3.9.25 every project carried a full list of lump rates. Of these only what the user changed is still a rate of the project.
+  const OLD_PIPE_RATES = { 150: 1150, 200: 1480, 250: 1950, 300: 2550, 350: 3150, 400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900 };
+  const ownPipeRates = (list) => {
+    const given = Object.entries(list || {}), full = Object.keys(OLD_PIPE_RATES).every((d) => list && list[d] !== undefined);
+    return Object.fromEntries(given.filter(([d, v]) => Number(v) > 0 && !(full && Number(v) === OLD_PIPE_RATES[d])));
+  };
+  function ratesOfProject(given) {
+    const out = Object.assign({}, given), take = (key, was, set) => { const v = Number(out[key]); if (v > 0 && v !== was) set(v); delete out[key]; };
+    take('excavRateM3', 285, (v) => { // it was the rate of the first slice, and the deeper ones followed it
+      for (let i = 1; i <= Rates.SLICES.length; i++) if (out[`swEx${i}`] === undefined) out[`swEx${i}`] = Number((Rates.DEFAULTS[`swEx${i}`] * v / Rates.DEFAULTS.swEx1).toFixed(2));
+    });
+    take('roadRestorePerM', 640, (v) => { if (out.swRoadM === undefined) out.swRoadM = v; });
+    take('hscUnitRate', 4800, (v) => { if (out.swHsc === undefined) out.swHsc = v; });
+    return out;
+  }
   const ownRates = (rates) => Object.fromEntries(Object.entries(rates || {}).filter(([k]) => !FOREIGN_RATES.includes(k)));
   const foreignRates = () => Object.fromEntries(Object.entries(savedSor() || {}).filter(([k]) => FOREIGN_RATES.includes(k)));
 
@@ -211,7 +223,7 @@
     design: null,  // design summary
     population: defaultPopulation(),
     sewerCriteria: defaultSewerCriteria(),
-    sor: Object.assign(defaultSor(), ownRates(savedSor())),
+    sor: Object.assign(defaultSor(), ownRates(savedSor()), { sewerRates: ownPipeRates((savedSor() || {}).sewerRates) }),
     customSorLoaded: Object.keys(ownRates(savedSor())).length > 0,
     materials: loadMaterialLibrary(),
     outputsLog: [], // [{ id, kind, title, detail, timestamp, generator }]
@@ -667,7 +679,7 @@
     if (rec.population) Object.assign(store.population, copy(rec.population), { wardGrowth: rec.population.wardGrowth === 'character' ? 'character' : 'town' });
     resetCriteria();
     if (rec.sewerCriteria) Object.assign(store.sewerCriteria, copy(rec.sewerCriteria));
-    if (rec.sor) takeSor(copy(rec.sor)); // a project saved before it had its own rates takes those of the app
+    if (rec.sor) takeSor(ratesOfProject(copy(rec.sor))); // a project saved before it had its own rates takes those of the app
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
     clearProjectWork();
     if (rec.zoning) {
@@ -762,7 +774,7 @@
       network,
       population: populationOf(p.population),
       sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
-      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.sewerRates) ? { sewerRates: Object.assign(defaultSor().sewerRates, numbersOf(p.sor.sewerRates)) } : {}) : null,
+      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), ratesOfProject(p.sor)), { sewerRates: ownPipeRates(numbersOf(isObj(p.sor.sewerRates) ? p.sor.sewerRates : {})) }) : null,
       zoning,
       sewerSelectedOpt: typeof p.sewerSelectedOpt === 'string' ? p.sewerSelectedOpt : null,
       design: isObj(p.design) && Array.isArray(p.design.stages) ? p.design : null
@@ -773,6 +785,7 @@
   let sorBefore = JSON.stringify(store.sor);
   function takeSor(rates) {
     store.sor = Object.assign(defaultSor(), ownRates(rates));
+    store.sor.sewerRates = ownPipeRates(store.sor.sewerRates);
     sorBefore = JSON.stringify(store.sor);
     store.customSorLoaded = JSON.stringify(Object.assign(defaultSor(), store.sor)) !== JSON.stringify(defaultSor());
   }

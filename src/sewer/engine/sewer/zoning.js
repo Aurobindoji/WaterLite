@@ -305,7 +305,7 @@
   const better = (a, b) => a.failLinks - b.failLinks || a.totalCostLakhs - b.totalCostLakhs;
 
   /**
-   * Gravity only (CURRENT) against 1 to 4 basins with pumping stations (T1 ... T4), each designed and priced in full.
+   * Gravity only (CURRENT) against 1 to maxTerrainZones basins (at most 8) with pumping stations (T1, T2 ...), each designed and priced in full.
    * Recommended is the cheapest of those in which every sewer passes; when none does (noneSound), the one with the fewest failures.
    * given: { popForecast, loadStage, loads }: loads (manhole -> L/s) stand in for the demands on the network, as the design will use them.
    */
@@ -313,7 +313,7 @@
     const cr = criteria || {}, g = given || {};
     const stop = network && Design().groundLevelStop(network);
     if (stop) return Object.assign(stop, { options: [], recommendedId: null });
-    const maxZ = Math.max(1, Math.min(4, Math.round(num(cr.maxTerrainZones, 4))));
+    const maxZ = Math.max(1, Math.min(PALETTE.length, Math.round(num(cr.maxTerrainZones, 4))));
     const run = (opt) => opt && designOption(network, cr, sor, opt, g);
     const options = [run(basinsOf(network, Object.assign({}, cr, { zoningMode: 'fixed' }), 'CURRENT', 'CURRENT (Gravity Only)', 1))];
     if (cr.zoningMode !== 'fixed') {

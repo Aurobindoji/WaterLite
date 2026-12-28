@@ -183,8 +183,8 @@
         if (!q) return true;
         return String(p.kind || '').toLowerCase().includes(q) || String(p.msg || '').toLowerCase().includes(q);
       }).map((p) => {
-        const adv = (root.WL && root.WL.Layout && root.WL.Layout.getProblemAdvice)
-          ? root.WL.Layout.getProblemAdvice(p, (st && st.lang) || 'en')
+        const adv = (root.WL && root.WL.Layout && root.WL.Layout.describeProblemAdvice)
+          ? root.WL.Layout.describeProblemAdvice(p, (st && st.lang) || 'en')
           : null;
         const elem = p.label || p.nodeId || p.linkId || p.id || '';
         return [p.severity || 'warn', p.kind || '', elem, p.msg || '', adv ? adv.fix : ''];

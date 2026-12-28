@@ -11,7 +11,7 @@ let enginesLoaded = false;
 function engines() {
   if (!enginesLoaded) {
     importScripts('../core/spatial.js', '../engine/common/layout.js', '../engine/common/zone_geom.js', '../engine/common/population.js',
-      '../engine/sewer/zoning.js', '../engine/sewer/design.js', '../engine/sewer/dpr_sewer.js');
+      '../engine/sewer/rates.js', '../engine/sewer/zoning.js', '../engine/sewer/design.js', '../engine/sewer/dpr_sewer.js');
     enginesLoaded = true;
   }
   return self.WL;

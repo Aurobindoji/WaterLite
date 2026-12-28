@@ -1028,26 +1028,34 @@
     }).join('') : '';
 
     const oldPlan = cmp && !cmp.options.every((o) => o.designed), cutOff = cmp && cmp.options[0] ? Number(cmp.options[0].undrained) || 0 : 0;
+    // A recommended option with pumping stations rests on their lump sum: told when the gravity option passes too
+    const top = cmp && cmp.options.find((o) => o.id === cmp.recommendedId), free = cmp && cmp.options.find((o) => !o.psCount && !o.failLinks);
+    const byPump = top && top.psCount && !top.failLinks && free ? { lakhs: (free.totalCostLakhs - top.totalCostLakhs).toFixed(0), each: (st.sor.spsUnitRate / 1e5).toFixed(0) } : null;
     const cmpNotes = !cmp ? [] : [
       oldPlan ? (isHi ? 'यह तुलना पुराने version की है, जो गहराई और लागत का अंदाज़ा लगाता था। इसे दोबारा चलाएँ।' : 'This comparison is from an older version, which guessed depth and cost. Run it again.')
         : root.WL.State.zoningIsStale() ? (isHi ? 'तुलना के बाद मानक बदले हैं। इसे दोबारा चलाएँ।' : 'The settings were changed after this comparison. Run it again.') : '',
       cmp.noneSound ? (isHi ? 'किसी भी विकल्प में सभी सीवर पास नहीं हैं। सबसे कम फ़ेल वाला ऊपर है; अधिकतम गहराई, निकास की जगह या पाइप की लंबाई देखें।' : 'In no option do all sewers pass. The one with the fewest failures comes first; look at the depth limit, the outfall and the lengths.') : '',
+      byPump ? (isHi ? `पंप वाला विकल्प बिना पंप वाले से सिर्फ़ ₹${byPump.lakhs} लाख सस्ता है, और हर स्टेशन की ₹${byPump.each} लाख एकमुश्त लागत मानी है। असली लागत इससे ज़्यादा हुई तो बिना पंप वाला सस्ता होगा: चुनने से पहले स्टेशन की असली लागत "आउटपुट" tab में भरें।`
+        : `The option with pumps is cheaper than gravity by only ₹${byPump.lakhs} lakh, with a lump sum of ₹${byPump.each} lakh for a station. If a station really costs more, gravity is the cheaper one: enter the real cost in the Outputs tab before you choose.`) : '',
       cutOff ? (isHi ? `${cutOff} मैनहोल से निकास तक रास्ता नहीं है; वे किसी विकल्प के डिज़ाइन में नहीं हैं।` : `${cutOff} manhole(s) have no way to the outfall; no option designs them.`) : ''
     ].filter(Boolean);
     host.innerHTML = `
       <div class="card">
         <div class="card-head"><span>🚰 ${isHi ? 'सीवर ज़ोनिंग पैरामीटर (CPHEEO 2013)' : 'Sewer Zoning Parameters (CPHEEO 2013)'}</span></div>
         <div class="grid-2">
-          <label class="field"><span>Catalog</span><select id="t4SCat"><option value="UPJN_RCC_NP3_SRC" ${cr.catalog === 'UPJN_RCC_NP3_SRC' ? 'selected' : ''}>UPJN RCC NP3 SRC</option><option value="UPJN_DWC_SN8" ${cr.catalog === 'UPJN_DWC_SN8' ? 'selected' : ''}>UPJN HDPE DWC SN8</option></select></label>
-          <label class="field"><span>Mode</span><select id="t4SMode"><option value="auto" ${cr.zoningMode === 'auto' ? 'selected' : ''}>Auto PS (Depth Trigger)</option><option value="fixed" ${cr.zoningMode === 'fixed' ? 'selected' : ''}>Fixed Outfalls Only</option></select></label>
-          <label class="field"><span>Sewage LPCD</span><input id="t4SLpcd" type="number" value="${cr.sewageLpcd}"/></label>
-          <label class="field"><span>Max Depth (m)</span><input id="t4SMaxD" type="number" step="0.5" value="${cr.maxDepthM}"/></label>
+          <label class="field"><span>${isHi ? 'पाइप' : 'Pipe'}</span><select id="t4SCat"><option value="UPJN_RCC_NP3_SRC" ${cr.catalog === 'UPJN_RCC_NP3_SRC' ? 'selected' : ''}>RCC NP3 (SRC)</option><option value="UPJN_DWC_SN8" ${cr.catalog === 'UPJN_DWC_SN8' ? 'selected' : ''}>HDPE DWC SN8</option></select></label>
+          <label class="field"><span>${isHi ? 'पंपिंग स्टेशन' : 'Pumping stations'}</span><select id="t4SMode"><option value="auto" ${cr.zoningMode === 'auto' ? 'selected' : ''}>${isHi ? 'जहाँ सस्ता या ज़रूरी हो' : 'Where cheaper or needed'}</option><option value="fixed" ${cr.zoningMode === 'fixed' ? 'selected' : ''}>${isHi ? 'नहीं, सिर्फ़ दिए गए निकास' : 'None, given outfalls only'}</option></select></label>
+          <label class="field"><span>${isHi ? 'सीवेज (लीटर/व्यक्ति/दिन)' : 'Sewage (L/person/day)'}</span><input id="t4SLpcd" type="number" value="${cr.sewageLpcd}"/></label>
+          <label class="field"><span>${isHi ? 'अधिकतम गहराई (m)' : 'Greatest depth (m)'}</span><input id="t4SMaxD" type="number" step="0.5" value="${cr.maxDepthM}"/></label>
           <label class="field adv-only"><span>${isHi ? 'शुरू की गहराई (m)' : 'Start Depth (m)'}</span><input id="t4SStartD" type="number" min="1.2" step="0.1" value="${Math.max(1.2, Number(cr.startDepthM) || 0)}"/></label>
           <label class="field"><span>${isHi ? 'Flushing कितने दिन में' : 'Days between flushings'}</span><input id="t4SFlush" type="number" min="1" max="365" step="1" value="${cr.flushIntervalDays}"/></label>
-          <label class="field adv-only"><span>Max Basins</span><input id="t4SMaxZ" type="number" min="1" max="8" value="${cr.maxTerrainZones}"/></label>
+          <label class="field"><span>${isHi ? 'पाइप के नीचे bedding' : 'Bedding under the pipe'}</span><select id="t4SBed">${[
+            ['manual', 'CPHEEO Table 3.23 से', 'By CPHEEO Table 3.23'], ['granular', 'Granular', 'Granular'], ['concrete', 'सीमेंट कंक्रीट', 'Plain concrete'], ['none', 'कोई नहीं', 'None']
+          ].map(([v, hi, en]) => `<option value="${v}" ${cr.bedding === v ? 'selected' : ''}>${isHi ? hi : en}</option>`).join('')}</select></label>
+          <label class="field adv-only"><span>${isHi ? 'ज़्यादा से ज़्यादा हिस्से' : 'Most basins to try'}</span><input id="t4SMaxZ" type="number" min="1" max="8" value="${cr.maxTerrainZones}"/></label>
         </div>
         <div style="font-size:11px;color:var(--text-dim)">${isHi ? 'पाइप के ऊपर मिट्टी: शुरू के मैनहोल पर कम से कम 1.0 m, बाकी हर जगह 0.9 m।' : 'Earth over the pipe: at least 1.0 m at the manhole where a sewer starts, 0.9 m elsewhere.'}</div>
-        <label class="field-row" style="font-size:11px"><input id="t4SDrop" type="checkbox" ${cr.bendDrop30mm ? 'checked' : ''} style="width:auto"/> 30mm bend drop (>10° deflection)</label>
+        <label class="field-row" style="font-size:11px"><input id="t4SDrop" type="checkbox" ${cr.bendDrop30mm ? 'checked' : ''} style="width:auto"/> ${isHi ? '10° से ज़्यादा मोड़ पर 30 mm नीचे' : '30 mm drop at bends over 10°'}</label>
         <div class="field-row">
           <button id="t4RunSewerZone" class="btn-primary">🗺️ ${isHi ? 'सीवर ज़ोनिंग विकल्प निकालें' : 'Compare Sewer Zoning Options'}</button>
           <button id="t4ExpSewerZoneDxf" class="btn-sm">⬇ ${isHi ? 'ज़ोन का नक्शा (DXF)' : 'Zoning DXF'}</button>
@@ -1057,10 +1065,11 @@
         <div class="card-head"><span>📊 ${isHi ? 'लागत व गहराई विकल्प तुलना (चुनने हेतु क्लिक करें)' : 'Zoning Cost & Depth Comparison (Click to Select)'}</span></div>
         ${cmpNotes.length ? `<div class="callout warn">${cmpNotes.map((n) => `⚠ ${esc(n)}`).join('<br/>')}</div>` : ''}
         <div class="tbl-wrap"><table class="wl-tbl"><thead><tr>${(isHi ? ['विकल्प', 'हिस्से', 'पंपिंग स्टेशन', 'गहराई', 'फ़ेल सीवर', 'कुल DPR'] : ['Option', 'Basins', 'Pumping st.', 'Depth', 'Failed sewers', 'Total DPR']).map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${optRows}</tbody></table></div>
-        <div style="font-size:11px;color:var(--text-dim);margin-top:4px">${isHi ? 'हर विकल्प का पूरा डिज़ाइन और DPR (5 साल के O&M सहित) बनाकर तुलना हुई है। पंप की बिजली का खर्च इसमें नहीं है।' : 'Every option was designed and priced in full (with 5 years of O&M). Power for the pumps is not in it.'}</div>
+        <div style="font-size:11px;color:var(--text-dim);margin-top:4px">${isHi ? 'हर विकल्प का पूरा डिज़ाइन और DPR (5 साल के O&M सहित) बनाकर तुलना हुई है। पंपिंग स्टेशन की लागत एकमुश्त मानी है, इसलिए पंप वाले विकल्प असल में ज़्यादा महँगे हो सकते हैं।' : 'Every option was designed and priced in full (with 5 years of O&M). A pumping station is a lump sum here, so options with pumps may really cost more.'}</div>
       </div>` : ''}`;
 
     host.querySelector('#t4SCat').addEventListener('change', (e) => { cr.catalog = e.target.value; });
+    host.querySelector('#t4SBed').addEventListener('change', (e) => { cr.bedding = e.target.value; });
     host.querySelector('#t4SMode').addEventListener('change', (e) => { cr.zoningMode = e.target.value; });
     const bindCr = (sel, key, lim) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, cr[key], lim); if (v !== null) cr[key] = v; }); };
     bindCr('#t4SLpcd', 'sewageLpcd', { min: 20, max: 500 });

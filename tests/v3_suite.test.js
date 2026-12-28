@@ -224,7 +224,7 @@ szCmp = SewerZoning.compareSewerZoningOptions(sNet, State.defaultSewerCriteria()
 assert(szCmp.ok && szCmp.options.length >= 2, `Sewer zoning compared ${szCmp.options.length} options`);
 SewerZoning.applySewerZoneOption(sNet, szCmp.options[0]);
 sDes = SewerDesign.runSewerDesign(sNet, State.defaultSewerCriteria(), pf);
-assert(sDes.ok && sDes.stages.length === 3 && sDes.stages[2].peakLps > 30 && Object.keys(sDes.earthworkBands).length === 5, 'Sewer auto-design, 3 stages (non-zero Peak Q) & 5 trench earthwork bands ok');
+assert(sDes.ok && sDes.stages.length === 3 && sDes.stages[2].peakLps > 30 && Object.keys(sDes.earthworkBands).length === 8, 'Sewer auto-design, 3 stages (non-zero Peak Q) & 8 slices of trench earthwork ok');
 const sDpr = SewerDpr.computeSewerDpr(sNet, sDes, szCmp.options[0], State.defaultSor(), 'Zone-1 Sewer DPR');
 const sXlsx = SewerDpr.buildSewerDprXlsx(sDpr);
 assert.strictEqual(sXlsx[0], 0x50);
@@ -4388,7 +4388,50 @@ if (SEWER) {
     }
     console.log('  [PASS] Test 94: Tank loads, girder shear at d and moment, covers, brace levels and pipes worked out again; the report adds up');
   }
-  console.log('\nAll 94 WaterLite v3.9.24 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 95: the sewer estimate worked out by hand: slices, bedding, manholes, own rates, power; stages; projects with the old rates
+  if (APP === 'sewer') {
+    const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: ${a} / ${b}`), R95 = require('../src/sewer/engine/sewer/rates.js');
+    const line = (depth, dia, material) => ({ name: 't95', settings: {}, nodes: [{ id: 'a', type: 'junction', x: 0, y: 0, elevation: 100, il: 100 - depth }, { id: 'b', type: 'junction', x: 30, y: 0, elevation: 100, il: 100 - depth }], links: [{ id: 'l', from: 'a', to: 'b', length: 30, diameter: dia, material }] });
+    const price = (net, extra, d) => SewerDpr.computeSewerDpr(net, d || null, null, Object.assign(State.defaultSor(), extra), 'x');
+    // 200 mm at 3.2 m: outer 260 mm, 100 mm granular under it: cut 3.33 m = 1.5 + 1.5 + 0.33, widths 1.8 / 1.3 / 0.8 m
+    let p = price(line(3.2, 200, 'RCC NP3'));
+    near(p.excavRows[0].vol, 1.8 * 1.5 * 30, 0.06, 'slice 1'); near(p.excavRows[1].vol, 1.3 * 1.5 * 30, 0.06, 'slice 2'); near(p.excavRows[2].vol, 0.8 * 0.33 * 30, 0.06, 'slice 3');
+    near(p.costs.excavCost, 81 * 307.02 + 58.5 * 387.46 + 7.9 * 487.56 + 90 * 418.1, 30, 'excavation and timbering');
+    near(p.costs.bedCost, (0.8 * 0.23 - Math.PI * 0.13 ** 2 / 2) * 30 * 3039.74, 160, 'granular bedding'); assert(p.bedRows.length === 1 && p.bedRows[0].cls === 'B');
+    near(p.costs.pipeCost, 30 * (650 + 643.9), 1, 'supply and laying'); near(p.costs.mhCost, 2 * 186180 + 2 * (3.2 - 4.95) * 35510, 2, 'two manholes of 3.2 m');
+    near(p.costs.roadCost, 1.8 * 30 * 2575.5, 1, 'road');
+    // CPHEEO Table 3.23, and the cradle of a 600 mm sewer: 0.77 + 0.20 m wide (more than 1.25 x 0.77), 150 mm under the barrel, a quarter of it up the sides
+    const cls = (d, c, m) => SewerDesign.beddingClass('manual', d, c, m || 'RCC NP3');
+    assert.deepStrictEqual([cls(300, 5), cls(400, 1), cls(450, 5.5), cls(500, 5.5), cls(600, 2.5), cls(600, 2.6), cls(1200, 6), cls(2400, 5.5), cls(600, 7), cls(600, 4, 'HDPE DWC SN8')], ['B', 'Ab', 'Ac', 'Ab', 'B', 'Ab', 'Ab', 'Ac', 'Ac', 'B']);
+    let seg = 0; for (let i = 0; i < 20000; i++) { const y = (i + 0.5) / 20000 * 0.1925; seg += 2 * Math.sqrt(0.385 ** 2 - (0.385 - y) ** 2) * 0.1925 / 20000; }
+    near(SewerDesign.beddingSection('Ab', 600, 0.77, 1.2).area, 0.97 * 0.3425 - seg, 1e-5, 'cradle');
+    // Every rate of the project moves the cost, and an own pipe rate holds at every depth
+    const base = price(line(3.2, 200)).costs.subTotal;
+    for (const k of ['swEx1', 'swEx3', 'swMh3', 'swTimber', 'swRoadM2', 'swHsc']) assert(price(line(3.2, 200), { [k]: R95.DEFAULTS[k] * 2 }).costs.subTotal > base, k);
+    assert(price(line(3.2, 200), { sewerRates: { 200: 2000 } }).costs.pipeCost === 60000 && price(line(3.2, 200), { swRoadM: 640, swRoadPct: 70 }).costs.roadCost === 13440);
+    const grid = (nx, ny, gl) => { const nodes = [], links = []; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { nodes.push({ id: `n${i}_${j}`, label: `M${i}-${j}`, type: 'junction', x: i * 30, y: j * 30, elevation: gl(i, j), demand: 0.12 }); if (i) links.push({ id: `h${i}_${j}`, label: `h${i}_${j}`, type: 'pipe', from: `n${i - 1}_${j}`, to: `n${i}_${j}`, length: 30, diameter: 200 }); if (j) links.push({ id: `v${i}_${j}`, label: `v${i}_${j}`, type: 'pipe', from: `n${i}_${j - 1}`, to: `n${i}_${j}`, length: 30, diameter: 200 }); } nodes.push({ id: 'o', label: 'STP', type: 'outfall', x: nx * 30, y: 0, elevation: gl(nx, 0) }); links.push({ id: 'x', label: 'X', type: 'pipe', from: `n${nx - 1}_0`, to: 'o', length: 30, diameter: 200 }); return { name: 'g', settings: {}, nodes, links }; };
+    // Power of the first year, and more than four basins when asked for
+    const cr = State.defaultSewerCriteria(), sor = State.defaultSor(), z = SewerZoning.compareSewerZoningOptions(grid(22, 12, () => 100), Object.assign({}, cr, { maxTerrainZones: 6 }), sor), o = z.options.find((x) => x.psCount >= 2);
+    assert(z.options.some((x) => x.id === 'T6') && SewerZoning.compareSewerZoningOptions(grid(22, 12, () => 100), cr, sor).options.every((x) => !/T[5-8]/.test(x.id)));
+    const net = grid(22, 12, () => 100), d = SewerDesign.runSewerDesign(net, cr, null, { zoneOption: o }), q = SewerDpr.computeSewerDpr(net, d, o, sor, 'x');
+    near(q.pumpKwh, d.pumpingStations.reduce((s, x) => s + x.avgLps * d.stages[0].ratio * 9.81 * (x.depthM + 7.8) / 650 * 8760, 0), 2, 'kWh'); assert(q.pumpKwh > 0);
+    const dear = SewerDpr.computeSewerDpr(net, d, o, Object.assign({}, sor, { swPower: 108.3 }), 'x');
+    near(dear.formJ.yr1OmBaseL - q.formJ.yr1OmBaseL, q.pumpKwh / 1000, 0.011, 'power in the O&M');
+    assert(q.scope.some((n) => /rising main is NOT INCLUDED/.test(n.en)) && /'OM_5yr'!C14/.test(Buffer.from(SewerDpr.buildSewerDprXlsx(q)).toString('utf8').replace(/&apos;|&#39;/g, "'")));
+    // Quiet head sewers that the design flushes do not fail a stage; a full pipe does
+    assert(d.stages.every((s) => s.flushedCount > 0 && s.fillOk && s.pass === (s.slowCount === 0)), JSON.stringify(d.stages)); assert(d.stages[2].pass);
+    const full = grid(6, 3, () => 100); full.nodes[0].demand = 9000; assert(!SewerDesign.runSewerDesign(full, cr, null).stages[2].pass);
+    // A project of 3.9.24: lump rates it never changed give way to the schedule, those it changed stay
+    const file = { waterliteModule: 'sewer', formula: 'MANNING', ...grid(3, 2, () => 100), waterliteProject: { module: 'sewer', projectName: 'Old', sor: { sewerRates: { 150: 1150, 200: 1480, 250: 1950, 300: 2700, 350: 3150, 400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900 }, excavRateM3: 570, roadRestorePerM: 640, hscUnitRate: 5000, spsUnitRate: 4200000, gstPct: 12 } } };
+    const st = State.store, keep = [st.network, st.projectName, st.sor], PROJECT = Object.keys(State.recordFile({ module: 'sewer', projectName: 'x', network: grid(2, 2, () => 1) })).find((k) => /project/i.test(k));
+    if (PROJECT !== 'waterliteProject') { file[PROJECT] = file.waterliteProject; delete file.waterliteProject; }
+    assert(State.openProjectFile(file, 'Old'));
+    assert.deepStrictEqual([st.sor.sewerRates, st.sor.swEx1, st.sor.swRoadM, st.sor.swHsc, st.sor.gstPct, st.sor.excavRateM3], [{ 300: 2700 }, 570, 0, 5000, 12, undefined]);
+    near(st.sor.swEx2, 387.46 * 570 / 307.02, 0.01, 'and the next follows');
+    [st.network, st.projectName, st.sor] = keep;
+    console.log('  [PASS] Test 95: Sewer estimate by slices, bedding by CPHEEO Table 3.23, manholes by depth, own rates, pump power, stages and old projects');
+  }
+  console.log('\nAll 95 WaterLite v3.9.24 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -15,11 +15,12 @@
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
   const SewerSolver = root.WaterLiteSewerSolver || (typeof require === 'function' ? require('./hydraulics.js') : null);
   const Population = (root.WL && root.WL.Population) || (typeof require === 'function' ? require('../common/population.js') : null);
-  const api = factory(Spatial, SewerSolver, Population);
+  const Rates = (root.WL && root.WL.SewerRates) || (typeof require === 'function' ? require('./rates.js') : null);
+  const api = factory(Spatial, SewerSolver, Population, Rates);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.SewerDesign = api;
-})(typeof self !== 'undefined' ? self : this, function (Spatial, SewerSolver, Population) {
+})(typeof self !== 'undefined' ? self : this, function (Spatial, SewerSolver, Population, Rates) {
   'use strict';
 
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
@@ -79,6 +80,70 @@
   const FLUSH_DAYS = 15; // days between two flushings of a manhole when the project does not say
   const flushDays = (v) => (num(v, 0) > 0 ? Math.min(365, num(v, FLUSH_DAYS)) : FLUSH_DAYS);
   const tankerTrips = (litres) => (litres > 0 ? Math.ceil(litres / 6000) : 0);
+
+  // --- Trench, bedding and manholes of every sewer, as built: from the levels on the network ---
+  // Wall of RCC NP3 pipes (mm) by inner diameter; a corrugated pipe is about 0.15 D wider than its bore
+  const WALL_MM = [[150, 25], [250, 30], [300, 40], [500, 75], [700, 85], [800, 95], [900, 100], [1100, 115], [1200, 120]];
+  const isDwc = (material) => /DWC|HDPE/i.test(String(material || ''));
+  function outerDiaM(diaMm, material) {
+    if (isDwc(material)) return diaMm * 1.15 / 1000;
+    const row = WALL_MM.find((r) => diaMm <= r[0]);
+    return (diaMm + 2 * (row ? row[1] : diaMm * 0.1)) / 1000;
+  }
+
+  // CPHEEO Table 3.23: bedding of rigid pipes by cover (up to 2.5, 3.5, 5, 6 m). B granular, Ab / Ac plain / reinforced concrete cradle
+  const TABLE_3_23 = [[400, ['Ab', 'Ab', 'Ab', 'Ac']], [500, ['Ab', 'Ab', 'Ab', 'Ab']], [600, ['B', 'Ab', 'Ab', 'Ab']], [2200, ['B', 'Ab', 'Ab', 'Ac']]];
+  function beddingClass(rule, diaMm, coverM, material) {
+    if (rule === 'none') return '';
+    if (rule === 'granular') return 'B';
+    if (rule === 'concrete') return 'Ab';
+    // The table begins at 400 mm and is for rigid pipes: granular for the smaller ones and for corrugated pipes
+    if (diaMm < 400 || isDwc(material)) return 'B';
+    if (coverM > 6) return 'Ac'; // beyond the table: its heaviest cradle
+    const row = TABLE_3_23.filter((r) => r[0] <= diaMm).pop()[1];
+    return row[coverM <= 2.5 ? 0 : coverM <= 3.5 ? 1 : coverM <= 5 ? 2 : 3];
+  }
+
+  // Section of the bedding per CPHEEO Fig. 3.46: { under: m below the barrel, area: m2 } for a trench of this width at the bottom
+  function beddingSection(cls, diaMm, outerM, widthM) {
+    if (!cls) return { under: 0, area: 0 };
+    const r = outerM / 2;
+    if (cls === 'B') { // over the width of the trench, up to half of the pipe
+      const under = Math.max(0.10, 0.25 * outerM);
+      return { under, area: widthM * (under + r) - Math.PI * r * r / 2 };
+    }
+    const under = Math.max(0.10, 0.25 * diaMm / 1000), h = 0.25 * outerM;
+    return { under, area: Math.max(1.25 * outerM, outerM + 0.20) * (under + h) - (r * r * Math.acos(1 - h / r) - (r - h) * Math.sqrt(2 * r * h - h * h)) };
+  }
+
+  const GUESSED_DEPTH_M = 1.5; // where no design has given levels yet
+
+  /**
+   * What has to be dug, laid and built. The trench is D + 0.6 m wide at the bottom and 0.5 m wider with every slice of 1.5 m
+   * above it; its depth is the mean of both ends, down to the underside of the bedding.
+   */
+  function sewerWorks(network, beddingRule, maxMhSpacingM) {
+    const nodes = (network && network.nodes) || [], byId = new Map(nodes.map((n) => [n.id, n])), sewers = [], manholes = [];
+    const level = (v) => v !== null && v !== '' && Number.isFinite(Number(v));
+    const depthAt = (n) => (n && level(n.elevation) && level(n.il) ? Math.max(0, Number(n.elevation) - Number(n.il)) : null);
+    ((network && network.links) || []).forEach((l) => {
+      if (l.status === 'closed') return;
+      const dia = Math.round(num(l.diameter, 200)), len = Math.max(1, num(l.length, 30)), D = dia / 1000;
+      const a = depthAt(byId.get(l.from)), b = depthAt(byId.get(l.to));
+      const depth = a === null || b === null ? GUESSED_DEPTH_M : Math.max(0, (a + b - num(l.dropM, 0)) / 2);
+      const outer = outerDiaM(dia, l.material), bottomW = D + 0.6, bed = beddingClass(beddingRule || 'manual', dia, depth - D, l.material), sec = beddingSection(bed, dia, outer, bottomW);
+      const cut = depth + (outer - D) / 2 + sec.under, n = Math.max(1, Math.ceil(cut / Rates.SLICE_M - 1e-9)), volumes = Rates.SLICES.map(() => 0);
+      for (let i = 0; i < n; i++) volumes[Math.min(i, volumes.length - 1)] += (bottomW + 0.5 * (n - 1 - i)) * Math.min(Rates.SLICE_M, cut - Rates.SLICE_M * i) * len;
+      const between = l.isTrunk ? 0 : Math.max(0, Math.ceil((len - 0.5) / num(maxMhSpacingM, 30)) - 1);
+      for (let i = 0; i < between; i++) manholes.push(depth);
+      sewers.push({
+        id: l.id, dia, len, dwc: isDwc(l.material), material: l.material || 'RCC NP3', depth, cut, slice: Rates.sliceOf(depth), volumes, between,
+        bed, bedM3: sec.area * len, topW: bottomW + 0.5 * (n - 1), timberM2: cut > 1.5 ? Math.min(cut, 3) * len : 0
+      });
+    });
+    nodes.forEach((n) => { if (n.type === 'junction') { const d = depthAt(n); manholes.push(d === null ? GUESSED_DEPTH_M : d); } });
+    return { sewers, manholes };
+  }
 
   // Turn deflection angle (degrees) at node B between incoming A->B and outgoing B->C
   function turnAngleDeg(a, b, c) {
@@ -524,7 +589,10 @@
       cl.nodes.forEach((n) => { if (n.type === 'junction') n.demand = num(n.demand, 0) * ratio; });
       const sr = SewerSolver.solveSewerNetwork(cl);
       const lrVals = sr.ok ? Object.values(sr.linkResults || {}) : [];
-      const minV = lrVals.length ? Math.min(...lrVals.map((r) => num(r.velocity, 0))) : 0;
+      // A sewer too slow to clean itself is in order where the design flushes it. The others need flushing while the flow is that small.
+      const flushed = new Set(slowSewers.map((f) => f.linkId)), flows = sr.ok ? Object.entries(sr.linkResults || {}).filter(([, r]) => Math.abs(num(r.flowLps, 0)) > 0.02) : [];
+      const unflushed = flows.filter(([id]) => !flushed.has(id)).map(([, r]) => num(r.velocity, 0)), slowNow = unflushed.filter((v) => v < minVReq - 0.01).length;
+      const minV = unflushed.length ? Math.min(...unflushed) : flows.length ? Math.min(...flows.map(([, r]) => num(r.velocity, 0))) : 0;
       const maxDd = lrVals.length ? Math.max(...lrVals.map((r) => num(r.depthRatio, 0))) : 0;
       return {
         key, label, year: yr, ratio: r2(ratio), designed: key === loadStage,
@@ -532,7 +600,8 @@
         avgMld: r2((sr.ok ? sr.summary.totalDemandLps : 0) * 0.0864),
         minVelMs: r2(minV),
         maxFillRatio: r2(maxDd),
-        pass: sr.ok && maxDd <= maxFill && minV >= minVReq * 0.75,
+        flushedCount: flows.length - unflushed.length, slowCount: slowNow, minVelReq: minVReq, fillOk: sr.ok && maxDd <= maxFill + 0.005,
+        pass: sr.ok && maxDd <= maxFill + 0.005 && slowNow === 0,
         _res: sr
       };
     };
@@ -545,7 +614,7 @@
     const linkChecks = {};
     let betweenManholes = 0; // manholes needed along sewers longer than the greatest spacing
     let passLinks = 0, failLinks = 0, deepOver6mCount = 0, overProjectDepthCount = 0;
-    const earthworkBands = { '0-1.5m': 0, '1.5-3.0m': 0, '3.0-4.5m': 0, '4.5-6.0m': 0, '>6.0m': 0 };
+    const bedding = cr.bedding || 'manual', earthworkBands = Object.fromEntries(Rates.SLICES.map((s) => [s, 0]));
     let maxDepthM = 0;
 
     links.forEach((l) => {
@@ -556,15 +625,7 @@
       const d1 = num(a.elevation, 100) - num(a.il, 99);
       const d2 = num(b.elevation, 100) - num(b.il, 99) - num(l.dropM, 0);
       const maxEndD = Math.max(d1, d2);
-      const avgD = Math.max(0, (d1 + d2) * 0.5);
       if (maxEndD > maxDepthM) maxDepthM = maxEndD;
-      const trenchW = Math.max(0.8, dMm / 1000 + 0.6);
-      const vol = len * trenchW * avgD;
-      if (avgD <= 1.5) earthworkBands['0-1.5m'] += vol;
-      else if (avgD <= 3.0) earthworkBands['1.5-3.0m'] += vol;
-      else if (avgD <= 4.5) earthworkBands['3.0-4.5m'] += vol;
-      else if (avgD <= 6.0) earthworkBands['4.5-6.0m'] += vol;
-      else earthworkBands['>6.0m'] += vol;
 
       const lr = res.ok ? res.linkResults[l.id] : null;
       const lrBase = stBase._res && stBase._res.ok ? stBase._res.linkResults[l.id] : null;
@@ -607,6 +668,7 @@
       if (s.labels.length < 6) s.labels.push(l.label || l.id);
     }));
 
+    sewerWorks(network, bedding, maxMhSpacingM).sewers.forEach((w) => { if (linkChecks[w.id]) w.volumes.forEach((v, i) => { earthworkBands[Rates.SLICES[i]] += v; }); });
     Object.keys(earthworkBands).forEach((k) => { earthworkBands[k] = Number(earthworkBands[k].toFixed(1)); });
     const stages = [stBase, stInter, stUlt].map(({ _res, ...rest }) => rest);
 
@@ -635,6 +697,7 @@
       loopCuts,
       undrained: undrained.map((n) => n.label || n.id),
       earthworkBands,
+      bedding,
       stages,
       linkChecks,
       issueSummary: Array.from(issueSummary.values()).sort((a, b) => b.hard - a.hard || b.count - a.count),
@@ -664,6 +727,10 @@
     tankerTrips,
     groundLevelStop,
     pumpingManholes,
+    beddingClass,
+    beddingSection,
+    outerDiaM,
+    sewerWorks,
     runSewerDesign
   };
 });

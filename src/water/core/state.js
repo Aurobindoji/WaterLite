@@ -226,7 +226,7 @@
   }
 
   // Rates that belong to the other app. They stand beside these in the app's storage and in projects of older versions.
-  const FOREIGN_RATES = ['sewerRates', 'spsUnitRate'];
+  const FOREIGN_RATES = { includes: (k) => k === 'sewerRates' || k === 'spsUnitRate' || /^sw[A-Z]/.test(k) };
   const ownRates = (rates) => Object.fromEntries(Object.entries(rates || {}).filter(([k]) => !FOREIGN_RATES.includes(k)));
   const foreignRates = () => Object.fromEntries(Object.entries(savedSor() || {}).filter(([k]) => FOREIGN_RATES.includes(k)));
 

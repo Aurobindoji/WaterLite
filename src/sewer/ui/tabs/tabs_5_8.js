@@ -114,7 +114,10 @@
     const sd = st.design && st.design.earthworkBands ? st.design : null;
     const zoneOption = root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt);
     const optId = zoneOption ? zoneOption.id : 'CURRENT';
-    const stageRows = sd ? sd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.peakLps} L/s</td><td>${g.minVelMs} m/s</td><td>${g.maxFillRatio}</td><td>${verdict(g.pass, 'PASS', 'CHECK', 'warn')}</td></tr>`).join('') : '';
+    // Slow sewers outside the flushed runs are no fault of the design: they need flushing while the flow is that small
+    const stageVerdict = (g) => (stale || g.pass || g.fillOk === undefined || !g.fillOk ? verdict(g.pass, isHi ? 'पास' : 'PASS', isHi ? 'देखें' : 'CHECK', 'warn')
+      : `<span class="badge info">${isHi ? `${g.slowCount} और सीवर flush करें` : `flush ${g.slowCount} more`}</span>`);
+    const stageRows = sd ? sd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.peakLps} L/s</td><td>${g.minVelMs} m/s</td><td>${g.maxFillRatio}</td><td>${stageVerdict(g)}</td></tr>`).join('') : '';
     const ends = sd ? (sd.outfalls || []).filter((o) => o.avgLps > 0).map((o) => ({ ...o, kind: isHi ? 'निकास' : 'Outfall' }))
       .concat((sd.pumpingStations || []).map((o) => ({ ...o, kind: isHi ? 'पंपिंग स्टेशन' : 'Pumping station' }))) : [];
     // What the checks of every sewer found, in words
@@ -128,7 +131,7 @@
     };
     const issueRows = ((sd && sd.issueSummary) || []).map((x) => `<tr><td><span class="badge ${x.hard ? 'err' : 'warn'}">${x.count}</span></td><td>${esc((ISSUE[x.code] || [x.code, x.code])[isHi ? 0 : 1])}</td><td style="color:var(--text-dim)">${esc(x.labels.join(', '))}${x.count > x.labels.length ? ' …' : ''}</td></tr>`).join('');
     const endRows = ends.map((o) => `<tr><td>${o.kind}${o.zoneId ? ` (${esc(o.zoneId)})` : ''}</td><td><b>${esc(o.label)}</b></td><td>${o.peakLps} L/s</td><td>${o.depthM} m</td></tr>`).join('');
-    const ewRows = sd ? Object.entries(sd.earthworkBands).map(([k, v]) => `<tr><td>${k}</td><td><b>${v} m³</b></td></tr>`).join('') : '';
+    const ewRows = sd ? Object.entries(sd.earthworkBands).filter(([, v]) => v > 0).map(([k, v]) => `<tr><td>${k}</td><td><b>${v} m³</b></td></tr>`).join('') : '';
 
     host.innerHTML = `
       ${loadAllocHtml}
@@ -178,11 +181,12 @@
         </div>` : ''}
         <div class="card">
           <div class="card-head"><span>📊 ${isHi ? 'चरण-वार हाइड्रॉलिक जाँच (Base / +15 / +30)' : 'Stage-Wise Verification (Base / +15 / +30)'}</span></div>
-          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Stage</th><th>Yr</th><th>Peak Q</th><th>Min V</th><th>Max d/D</th><th>Check</th></tr></thead><tbody>${stageRows}</tbody></table></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr>${(isHi ? ['चरण', 'वर्ष', 'पीक बहाव', 'कम से कम वेग*', 'भराव d/D', 'जाँच'] : ['Stage', 'Year', 'Peak flow', 'Least velocity*', 'Max d/D', 'Check']).map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${stageRows}</tbody></table></div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:4px">${isHi ? '* उन सीवरों का, जिनकी flushing डिज़ाइन में नहीं है। धीमे सीवर flushing मैनहोल से साफ़ होते हैं।' : '* Of the sewers the design does not flush. Slow sewers are cleaned from the flushing manholes.'}</div>
         </div>
         <div class="card">
           <div class="card-head"><span>⛏️ ${isHi ? 'गहराई अनुसार खुदाई मात्रा (Trench Earthwork)' : 'Trench Earthwork by Depth Band'}</span></div>
-          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Depth Band</th><th>Volume</th></tr></thead><tbody>${ewRows}</tbody></table></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr>${isHi ? '<th>ज़मीन से नीचे</th><th>मात्रा</th>' : '<th>Below ground</th><th>Volume</th>'}</tr></thead><tbody>${ewRows}</tbody></table></div>
         </div>` : ''}`;
 
     wireLoadAlloc();
@@ -245,6 +249,15 @@
 
     const tr = (hi, en) => (isHi ? hi : en), desktop = Boolean(root.WL.Universal && root.WL.Universal.isTauri());
     const made = st.outputsLog;
+    const Rates = root.WL.SewerRates, dwc = st.sewerCriteria.catalog === 'UPJN_DWC_SN8', supply = dwc ? Rates.SUPPLY.DWC : Rates.SUPPLY.RCC;
+    const field = (key, label, max) => `<label class="field"><span>${label}</span><input data-rate="${key}" type="number" min="0" ${max ? `max="${max}"` : ''} step="any" value="${Number(sor[key])}"/></label>`;
+    const dias = Array.from(new Set([150, 200, 250, 300, 350, 400, 450, 500, 600, 700, 750, 800, 900, 1000, 1200].concat(previewDpr.usedDias, Object.keys(sor.sewerRates).map(Number)))).sort((a, b) => a - b);
+    const listed = (table, d) => { const k = Object.keys(table).map(Number).sort((a, b) => a - b).find((x) => x >= d); return k ? table[k] : null; };
+    const pipeRateRows = dias.map((d) => {
+      const s = listed(supply, d), l = listed(Rates.LAYING, d);
+      return `<tr><td>${previewDpr.usedDias.includes(d) ? `<b>${d}</b>` : d}</td><td>${s && l ? `${Math.round(s + l[0])} – ${Math.round(s + l[l.length - 1])}` : tr('अनुमानित', 'estimated')}</td><td><input data-pipe-rate="${d}" type="number" min="0" step="any" style="width:90px" value="${sor.sewerRates[d] || ''}"/></td></tr>`;
+    }).join('');
+    const openRates = Array.from(host.querySelectorAll('details[data-rates][open]')).map((x) => x.dataset.rates);
 
     host.innerHTML = `
       <div class="kpi-grid">
@@ -253,6 +266,7 @@
       </div>
 
       ${(previewDpr.notes || []).length ? `<div class="callout warn">${previewDpr.notes.map((n) => `⚠ ${esc(isHi ? n.hi : n.en)}`).join('<br/>')}</div>` : ''}
+      ${(previewDpr.scope || []).length ? `<div class="callout">${previewDpr.scope.map((n) => `ℹ ${esc(isHi ? n.hi : n.en)}`).join('<br/>')}</div>` : ''}
 
       <div class="card">
         <div class="card-head"><span>📦 ${isHi ? 'सभी DPR, CAD व GIS आउटपुट (1 क्लिक)' : 'Unified Outputs Hub (1-Click Export)'}</span></div>
@@ -275,16 +289,31 @@
         </div>
         <div class="grid-3">
           
-          <label class="field"><span>${tr('खुदाई ₹/m³', 'Excavation ₹/m³')}</span><input id="sExc" type="number" value="${sor.excavRateM3}"/></label>
-          <label class="field"><span>${tr('घरेलू कनेक्शन ₹/नग', 'House connection ₹/No')}</span><input id="sHsc" type="number" value="${sor.hscUnitRate}"/></label>
-          <label class="field"><span>GST %</span><input id="sGst" type="number" value="${sor.gstPct}"/></label>
-          <label class="field"><span>${tr('सड़क मरम्मत ₹/m', 'Road repair ₹/m')}</span><input id="sRd" type="number" value="${sor.roadRestorePerM}"/></label>
+          ${field('spsUnitRate', tr('पंपिंग स्टेशन ₹/नग', 'Pumping station ₹/No'))}
+          ${field('swHsc', tr('घरेलू कनेक्शन ₹/नग', 'House connection ₹/No'))}
+          ${field('swTimber', tr('टिम्बरिंग ₹/m²', 'Timbering ₹/m²'))}
+          ${field('swRoadM2', tr('सड़क काटना व बनाना ₹/m²', 'Road cut and repair ₹/m²'))}
+          ${field('swRoadPct', tr('सड़क के नीचे सीवर %', 'Sewers under a road %'), 100)}
+          ${field('swRoadM', tr('या सड़क ₹/m (0 = चौड़ाई से)', 'or road ₹/m (0 = by width)'))}
+          ${field('swPower', tr('बिजली ₹/यूनिट', 'Power ₹/kWh'))}
+          ${field('contingencyPct', tr('आकस्मिक खर्च %', 'Contingency %'), 100)}
+          ${field('gstPct', 'GST %', 100)}
           
         </div>
         <div class="field-row">
           
           <button id="t8ResetSor" class="btn-sm">↻ ${tr('मूल दरें', 'Default rates')}</button>
         </div>
+        <details class="wl-details" data-rates="pipe"><summary>${tr('पाइप की दरें', 'Pipe rates')}</summary>
+          <div style="font-size:11px;color:var(--text-dim);margin:4px 0">${tr('सूची की दर = पाइप + बिछाना, गहराई के हिसाब से। अपनी दर भरें तो वह हर गहराई पर लगेगी; खाली या 0 = सूची की दर।', 'Schedule = supply + laying, by depth. Your own rate holds at every depth; empty or 0 = the schedule.')}</div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Ø mm</th><th>${tr('सूची ₹/m', 'Schedule ₹/m')}</th><th>${tr('अपनी दर ₹/m', 'Own rate ₹/m')}</th></tr></thead><tbody>${pipeRateRows}</tbody></table></div>
+        </details>
+        <details class="wl-details" data-rates="dig"><summary>${tr('खुदाई की दरें (हर 1.5 m की अलग)', 'Excavation rates (each 1.5 m on its own)')}</summary>
+          <div class="grid-3">${Rates.SLICES.map((s, i) => field(`swEx${i + 1}`, `${s} ₹/m³`)).join('')}</div>
+        </details>
+        <details class="wl-details" data-rates="mh"><summary>${tr('मैनहोल की दरें (गहराई से)', 'Manhole rates (by depth)')}</summary>
+          <div class="grid-3">${Rates.MANHOLES.map((m) => field(m.key, `Ø${m.diaMm}, ${m.unitDepthM} m ₹/${tr('नग', 'No')}`)).join('')}</div>
+        </details>
         
       </div>
 
@@ -309,18 +338,21 @@
     host.querySelector('#t8LsecBtn').addEventListener('click', () => root.WL.Modals.openLSectionModal());
     host.querySelector('#t8KmlBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
 
-    const bindSor = (id, key) => {
-      const el = host.querySelector(id);
-      if (el) el.addEventListener('change', () => {
-        const v = root.WL.UI.readNumber(el, sor[key], { min: 0 });
-        if (v === null) return;
-        sor[key] = v;
-        root.WL.State.saveCustomSor(sor);
-        renderTabOutputs(host, ctxApi);
-      });
-    };
-    bindSor('#sExc', 'excavRateM3');
-    bindSor('#sHsc', 'hscUnitRate'); bindSor('#sGst', 'gstPct'); bindSor('#sRd', 'roadRestorePerM');
+    host.querySelectorAll('details[data-rates]').forEach((x) => { x.open = openRates.includes(x.dataset.rates); });
+    const keepRates = () => { root.WL.State.saveCustomSor(sor); renderTabOutputs(host, ctxApi); };
+    host.querySelectorAll('[data-rate]').forEach((el) => el.addEventListener('change', () => {
+      const key = el.dataset.rate, v = root.WL.UI.readNumber(el, sor[key], el.max ? { min: 0, max: Number(el.max) } : { min: 0 });
+      if (v === null) return;
+      sor[key] = v;
+      keepRates();
+    }));
+    host.querySelectorAll('[data-pipe-rate]').forEach((el) => el.addEventListener('change', () => {
+      const d = el.dataset.pipeRate, v = el.value.trim() === '' ? 0 : root.WL.UI.readNumber(el, sor.sewerRates[d] || 0, { min: 0 });
+      if (v === null) return;
+      sor.sewerRates = Object.assign({}, sor.sewerRates);
+      if (v > 0) sor.sewerRates[d] = v; else delete sor.sewerRates[d];
+      keepRates();
+    }));
 
     host.querySelector('#t8ResetSor').addEventListener('click', async () => {
       const go = await root.WL.UI.ask(isHi ? '⚠️ मूल दरें वापस लाएँ?' : '⚠️ Restore the default rates?',
