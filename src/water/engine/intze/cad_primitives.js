@@ -575,17 +575,19 @@
     const ldM = (dia) => (130 * dia) / (4 * bond) / 1000, lapM = (dia) => Math.max(2 * ldM(dia), 0.03 * dia);
     // Outer meridional bar of the cone: straight along the outer face into the ring girder, Ld from its face and at least
     // to its middle, short hook. coneRingShortM: how much too shallow the girder is for that bar
+    // Every bar next to a face lies with its middle at the cover plus half its diameter
+    const off = (dia, coverMm = 45) => (coverMm + dia / 2) / 1000, cOut = off(mem.cone.meridOuter.dia);
     const hook = (p, nx, nz) => [p, [p[0] + nx * 0.038, p[1] + nz * 0.038]];
     const xWant = Math.max(xi3 + 0.055, Math.min(r0, xo3 - ldM(mem.cone.meridOuter.dia) / outLen));
-    const coneRingShortM = B3_bot + 0.065 - outZ(xWant, 0.045);
-    const xBarEnd = Math.max(xWant, outX(B3_bot + 0.065, 0.045)), xBarTop = outX(B2_top - 0.068, 0.045);
+    const coneRingShortM = B3_bot + 0.065 - outZ(xWant, cOut);
+    const xBarEnd = Math.max(xWant, outX(B3_bot + 0.065, cOut)), xBarTop = outX(B2_top - 0.068, cOut);
     const coneOuterBar = [[xBarTop + 0.28, B2_top - 0.100], [xBarTop + 0.24, B2_top - 0.068], [xBarTop, B2_top - 0.068],
-      ...hook([xBarEnd, outZ(xBarEnd, 0.045)], -0.75, 0.66)];
+      ...hook([xBarEnd, outZ(xBarEnd, cOut)], -0.75, 0.66)];
     // Feet of the wall's verticals: the outer ones run on along the cone's outer face for a lap with its bars; the inner
     // ones go straight down through the joint, a lap's length from the balcony's top, the last part along the cone
-    const xWo = xOuterWall - 0.040, pWo = [xWo, Math.min(outZ(xWo, 0.067), B2_top - 0.05)];
+    const xWo = xOuterWall - off(mem.wallVertOuter.dia), pWo = [xWo, Math.min(outZ(xWo, cOut + 0.022), B2_top - 0.05)];
     const lWo = lapM(mem.wallVertOuter.dia), wallOuterFoot = [pWo, ...hook([pWo[0] + outTx * lWo, pWo[1] + outTz * lWo], -outNx, -outNz)];
-    const xWi = xInnerWallBot + 0.038, zWi = Math.max(coneTop - 0.05, outZ(xWi, 0.067));
+    const xWi = xInnerWallBot + off(mem.wallVertInnerBot.dia), zWi = Math.max(coneTop - 0.05, outZ(xWi, cOut + 0.022));
     const lWi = Math.max(0.13, lapM(mem.wallVertInnerBot.dia) - (B2_top - zWi));
     const wallInnerFoot = [[xWi, zWi], ...hook([xWi + outTx * lWi, zWi + outTz * lWi], -outNx, -outNz)];
 
@@ -635,11 +637,10 @@
     }
     out.push([rVent, zVentIn]);
 
-    // Brace tier levels (c/c)
-    const braceZ = [];
-    const spanStag = B3_bot - fBeamTop;
+    // Brace levels (c/c): the same clear height between all of them, as the columns are designed for
+    const braceZ = [], hBrace = g.braceD / 1000, clearH = (B3_bot - fBeamTop - g.nBraceTiers * hBrace) / (g.nBraceTiers + 1);
     for (let i = 1; i <= g.nBraceTiers; i++) {
-      braceZ.push(fBeamTop + (spanStag * i) / (g.nBraceTiers + 1));
+      braceZ.push(fBeamTop + clearH * i + hBrace * (i - 0.5));
     }
 
     return {
@@ -648,7 +649,7 @@
       rVent, curbW, curbH, rCurbOut, zVentIn, zCurbTop, thVent, thCurbOut, Ru,
       xOuterWall, xInnerWallBot, xB1Out, xBalcOut,
       xo3, xi3, xConeInTop, zConeInTop, xConeInBot, zConeInBot, coneDx, coneDz, coneLen, coneSlopeRad, coneNx, coneNz,
-      xConeOutAtBalc, zConeOutAtB3, coneRootM, coneRingShortM, ldM, lapM, coneOuterBar, wallOuterFoot, wallInnerFoot, outX, tConeT, tConeB, zBotDomeSoffAtB3,
+      xConeOutAtBalc, zConeOutAtB3, coneRootM, coneRingShortM, ldM, lapM, coneOuterBar, wallOuterFoot, wallInnerFoot, outX, off, cOut, xWo, xWi, tConeT, tConeB, zBotDomeSoffAtB3,
       raftBot, fBeamTop, B3_bot, LWL, zValley, coneTop, B2_top, wallTop, B1_top, zTopBeamExt, FSL, crownTop,
       Rb1, zc1, th1, Rb2, zc2, th2, zTaper, out, braceZ
     };

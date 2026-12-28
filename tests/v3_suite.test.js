@@ -4348,7 +4348,39 @@ if (SEWER) {
     console.log('  [PASS] Test 93: Cover 0.9 / 1.0 m, missing ground levels named, flushing by interval, zoning options designed and priced, faults told with the cost');
   }
   }
-  console.log('\nAll 93 WaterLite v3.9.23 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+
+  // Test 94: the tank's loads, girder shear and moment, covers and levels, worked out here again; the report adds up as printed
+  if (APP === 'water') {
+    const C94 = require('../src/water/engine/intze/cad_primitives.js'), near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: ${a} / ${b}`);
+    for (const [kl, h, zone] of [[100, 12, 'III'], [500, 18, 'IV'], [2400, 22, 'III'], [5000, 24, 'V']]) {
+      const d = Intze.designIntzeTank({ capacityKl: kl, stagingM: h, sbcKpa: 120, seismicZone: zone, freeboardM: 0.9, foundingDepthM: 2.7 }), g = d.geometry, m = d.membrane, r = m.bottomRing, w = m.weights;
+      const tag = `${kl} kL ${h} m`, s = C94.getLevelsAndShapes(d);
+      near(m.topDome.loadKnM2, g.tTopDome * 0.025 + 0.25 + 0.75, 0.006, `${tag} roof load with its finish`);
+      // Curved girder on N columns, uniform load: moment at midspan, shear at d (cover 45, stirrup 12, half a bar) from the face
+      const n = g.nCols, W = w.wallBase - w.waterOnTaper + w.balcony + w.balconyLive + w.botDome + m.cone.wt_kN + w.botRing + d.loads.waterWtKn, half = Math.PI / n;
+      near(r.load_kN, W, 1, `${tag} load of the girder`);
+      const sag = ((W * g.D0) / 4 / Math.PI) * (half / Math.sin(half) - 1);
+      assert(r.M_sag_kNm >= sag * 0.985, `${tag} sagging moment ${r.M_sag_kNm} / ${sag}`);
+      near(r.V_kN, W / (2 * n) - (W / (Math.PI * g.D0)) * (g.colDiaMm / 2000 + (g.botRingD - 70) / 1000), 0.6, `${tag} shear at d`);
+      assert(r.shear.provMm2PerM >= r.shear.needMm2PerM && d.foundation.ringBeam.shear.provMm2PerM >= d.foundation.ringBeam.shear.needMm2PerM, `${tag} stirrups`);
+      // Drawing: equal clear heights between the braces as designed; 45 mm clear over the outermost bars
+      const edges = [s.fBeamTop, ...s.braceZ.flatMap((z) => [z - g.braceD / 2000, z + g.braceD / 2000]), s.B3_bot];
+      for (let i = 0; i < edges.length; i += 2) { const drawn = edges[i + 1] - edges[i]; assert(drawn <= g.clearPanelH + 0.012 && drawn > g.clearPanelH - 0.05, `${tag} clear height of the columns ${drawn} / ${g.clearPanelH}`); } // a raft thicker than its beam shortens them
+      near((s.xOuterWall - s.xWo) * 1000 - m.wallVertOuter.dia / 2, 45, 0.01, `${tag} cover outside`);
+      near((s.xWi - s.xInnerWallBot) * 1000 - m.wallVertInnerBot.dia / 2, 45, 0.01, `${tag} cover, water face`);
+      // Pipes: 1 m/s at most in and out
+      const v = (q, mm) => (4 * q) / (Math.PI * (mm / 1000) ** 2);
+      assert(v(kl / 50400, d.pipes.inletMm) <= 1 && v((kl * 2.5) / 57600, d.pipes.outletMm) <= 1, `${tag} pipes`);
+      // Every "a + b + c = total" of the report with plain numbers is true
+      const text = Intze.buildCalcReportHtml(d).replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/&nbsp;/g, ' ').replace(/<\/(tr|div|p|li)>/g, '\n').replace(/<[^>]+>/g, '');
+      assert(!/undefined|NaN/.test(text) && /DRG-01 to DRG-04/.test(text), `${tag} report`);
+      let sums = 0;
+      for (const [, parts, total] of text.matchAll(/(?<![\w./×÷·−*] ?)((?:\d+(?:\.\d+)? \+ )+\d+(?:\.\d+)?)\s+=\s+(\d+(?:\.\d+)?) (?:kN|m|t)\b(?!\/)/g)) { near(parts.split(' + ').reduce((a, b) => a + Number(b), 0), Number(total), 0.35, `${tag} printed sum ${parts}`); sums++; }
+      assert(sums >= 5, `${tag}: ${sums} sums found`);
+    }
+    console.log('  [PASS] Test 94: Tank loads, girder shear at d and moment, covers, brace levels and pipes worked out again; the report adds up');
+  }
+  console.log('\nAll 94 WaterLite v3.9.23 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

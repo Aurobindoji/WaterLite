@@ -352,7 +352,7 @@
       `   WATER CONTAINER, STAGING & BRACES : ${inp.tankGrade}`,
       `   FOUNDATION RAFT & STAIRCASE : ${inp.foundGrade} (PCC M15 100mm)`,
       `3. REINFORCEMENT: ${inp.steelGrade} CONFORMING TO IS 1786:2008.`,
-      '4. CLEAR COVERS: TANK WALL/DOMES 45mm | COL/BRACES 40mm |',
+      '4. CLEAR COVERS: CONTAINER 45mm (TOP DOME 50/20) | COL/BRACES 40mm |',
       '   RAFT 50mm | FOUND. RING BEAM 70mm | STAIRCASE 30mm.',
       '5. LAPS (STAGGERED <=5%): CONTAINER/STAGING 40Ø | OTHERS 50Ø.',
       `6. DESIGN DATA: NET SBC ${inp.sbcKpa} kN/m2 @ ${inp.foundingDepthM}m |`,

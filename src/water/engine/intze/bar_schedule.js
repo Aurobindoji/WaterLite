@@ -147,7 +147,7 @@
     const slope = Math.hypot(1, s.coneDz / s.coneDx);
     add('CN', 'Conical Wall — Hoops, inner face', 'hoop', ch.dia, `${ch.nos - chOut} of ${ch.nos}-Ø${ch.dia}`, ch.nos - chOut, hoop(rCone + s.coneNx * 0.075, ch.dia));
     add('CN', 'Conical Wall — Hoops, outer face', 'hoop', ch.dia, `${chOut} of ${ch.nos}-Ø${ch.dia}`, chOut, hoop(rCone + s.coneNx * (s.tCone - 0.075), ch.dia));
-    add('CN', 'Conical Wall — Meridional, inner face', 'cranked', ci.dia, at(ci), ci.nos, s.ldM(ci.dia) + 0.03 + (s.xOuterWall - s.xi3 - 0.113) * slope + Math.max(0.3, s.d3 * 0.5) + 0.05);
+    add('CN', 'Conical Wall — Meridional, inner face', 'cranked', ci.dia, at(ci), ci.nos, s.ldM(ci.dia) + 0.03 + (s.xWo - s.xi3 - 0.073) * slope + Math.max(0.3, s.d3 * 0.5) + 0.05);
     add('CN', 'Conical Wall — Meridional, outer face', 'cranked', co.dia, at(co), co.nos, len(s.coneOuterBar));
 
     // C6 Bottom dome, pipe openings
