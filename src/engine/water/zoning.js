@@ -772,8 +772,10 @@
     });
 
     // 2. Real Population & Consistent Nodal Demand Weights (NEVER inflated by dummy DXF 0.25 L/s defaults!)
+    // loads: { junction: L/s } given out from the population for the zoning alone; without them the demands on the junctions count
+    const loads = o.loads || null, loadOf = (j) => Math.max(0, num(loads ? loads[j.id] : j.demand, 0));
     let rawTotalLps = 0;
-    for (let i = 0; i < junctions.length; i++) rawTotalLps += Math.max(0, num(junctions[i].demand, 0));
+    for (let i = 0; i < junctions.length; i++) rawTotalLps += loadOf(junctions[i]);
     const rawTotalMld = rawTotalLps / MLD_TO_LPS;
     const explicitPop = Number.isFinite(Number(o.totalPop)) && Number(o.totalPop) > 0 ? Math.round(Number(o.totalPop)) : 0;
     const totalPop = explicitPop || Math.max(1, Math.round((rawTotalMld * 1e6) / lpcd));
@@ -798,7 +800,7 @@
     const nodeMld = new Map();
     for (let i = 0; i < junctions.length; i++) {
       const j = junctions[i];
-      const w = useRawWeights ? Math.max(0, num(j.demand, 0)) : 1;
+      const w = useRawWeights ? loadOf(j) : 1;
       const share = totalWeight > 0 ? (w / totalWeight) : (1 / junctions.length);
       nodePop.set(j.id, totalPop * share);
       nodeMld.set(j.id, effTotalMld * share);
@@ -2739,6 +2741,7 @@
       dmaCount: zones.reduce((s, z) => s + z.dmas.length, 0),
       totalPop,
       cityPop,
+      loads,
       totalDemandMld: Number(effTotalMld.toFixed(2)),
       storageSharePct: Math.round(storageShare * 100),
       zones,
@@ -3135,6 +3138,7 @@
       manualEditZones: Array.from(touched),
       totalPop: (opts && opts.totalPop) || prevPlan.totalPop,
       cityPop: (opts && opts.cityPop) || prevPlan.cityPop,
+      loads: (opts && opts.loads) || prevPlan.loads,
       totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
     }));
     if (res.ok) res.editedZoneId = destZone;
@@ -3160,6 +3164,7 @@
       manualEditZones: [targetZoneId],
       totalPop: (opts && opts.totalPop) || prevPlan.totalPop,
       cityPop: (opts && opts.cityPop) || prevPlan.cityPop,
+      loads: (opts && opts.loads) || prevPlan.loads,
       totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
     }));
   }

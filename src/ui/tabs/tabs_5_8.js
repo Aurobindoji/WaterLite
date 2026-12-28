@@ -598,6 +598,10 @@
         root.WL.State.bumpNetworkVersion();
         if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
       }
+      const due = getForecastAndAlloc(), dueLps = due.alloc ? due.stageMld / 0.0864 : 0, nowLps = (st.network.nodes || []).reduce((q, n) => q + (n.type === 'junction' ? Number(n.demand) || 0 : 0), 0);
+      if (dueLps > 0 && !root.WL.State.ownLoads() && Math.abs(nowLps - dueLps) > 0.02 * dueLps) {
+        root.WL.UI.toast(isHi ? `⚠ जंक्शनों पर ${nowLps.toFixed(1)} L/s मांग लगी है, आबादी से ${dueLps.toFixed(1)} L/s निकलती है। डिज़ाइन tab में "लोड लागू करें" दबाएँ या डिज़ाइन चलाएँ।` : `⚠ The junctions carry ${nowLps.toFixed(1)} L/s, the population asks for ${dueLps.toFixed(1)} L/s. Press "Apply Loads" in the Design tab or run the design.`, 9000);
+      }
       // An overhead tank entered as a reservoir would give water without end: its level is worked out only as a tank
       const endless = sim.mode === 'eps' ? (st.network.nodes || []).filter((n) => n.type === 'reservoir' && Number(n.ohtCapKl) > 0 && !n.endless) : [];
       if (endless.length) {

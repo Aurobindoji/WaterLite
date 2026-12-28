@@ -137,16 +137,17 @@
   /** Before demands are given out from the population: may the user's own be replaced? 'apply', 'keep', or null = stop. */
   async function askLoads(isHi, mld) {
     const WL = globalThis.WL; // set after this file is loaded
-    const own = WL.State.ownLoads();
+    const own = WL.State.ownLoads(mld);
     if (!own) return 'apply';
     if (own.kept) return 'keep';
     const got = await ask(isHi ? '💧 मांग किसकी रखें?' : '💧 Which demands?',
-      isHi ? `जंक्शनों पर अभी आपकी भरी या import की हुई मांग है: <b>${own.lps.toFixed(1)} L/s</b>।<br/>आबादी के हिसाब से नई बँटे तो कुल <b>${(mld / 0.0864).toFixed(1)} L/s</b> होगी और हर जंक्शन का पुराना अंक बदलेगा (Ctrl+Z से लौटेगा)।`
-        : `The junctions carry demands typed or imported by you: <b>${own.lps.toFixed(1)} L/s</b>.<br/>Given out anew from the population they come to <b>${(mld / 0.0864).toFixed(1)} L/s</b> and every junction's figure changes (Ctrl+Z brings yours back).`,
+      isHi ? `${own.count} जंक्शनों पर आपकी भरी या EPANET से आई मांग है (कुल मांग <b>${own.lps.toFixed(1)} L/s</b>)।<br/>आबादी के हिसाब से नई बँटे तो कुल <b>${(mld / 0.0864).toFixed(1)} L/s</b> होगी और हर जंक्शन का पुराना अंक बदलेगा (Ctrl+Z से लौटेगा)।`
+        : `${own.count} junction(s) carry demands typed by you or from an EPANET file (all together <b>${own.lps.toFixed(1)} L/s</b>).<br/>Given out anew from the population they come to <b>${(mld / 0.0864).toFixed(1)} L/s</b> and every junction's figure changes (Ctrl+Z brings yours back).`,
       [{ label: isHi ? 'आबादी से नई बाँटें' : 'From the population', value: 'apply', cls: 'btn-primary' },
         { label: isHi ? 'मेरी मांग रखें' : 'Keep mine', value: 'keep' },
         { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
-    if (got === 'keep') WL.State.keepOwnLoads();
+    if (got === 'keep') WL.State.keepOwnLoads(mld);
+    if (got === 'apply') WL.State.store.population._lastAppliedKey = '';
     return got;
   }
 

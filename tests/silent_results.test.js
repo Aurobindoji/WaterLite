@@ -43,13 +43,22 @@ const tests = {
   'own demands are known from those of the population, through undo too'() {
     const st = State.store;
     st.module = 'water'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); State.resetPopulation('sample');
-    assert(State.ownLoads() && !State.ownLoads().kept, 'loads that came with the network');
-    State.keepOwnLoads(); assert(State.ownLoads().kept);
+    assert.strictEqual(State.ownLoads(8), null, 'demands of a drawing or a sample are not typed ones');
+    const js = () => st.network.nodes.filter((n) => n.type === 'junction'), Pop = require('../src/engine/common/population.js');
+    Object.assign(js()[0], { demand: 4, demandOwn: true });
+    assert(State.ownLoads(8).count === 1 && !State.ownLoads(8).kept, 'one typed by hand');
+    State.keepOwnLoads(8); assert(State.ownLoads(8).kept && !State.ownLoads(9).kept, 'asked again when the population asks for something else');
+    st.network.nodes.push({ id: 'NEW', type: 'junction', x: 1, y: 1, demand: 0.25 }); assert(State.ownLoads(8).kept, 'a junction added on the map changes nothing');
     State.snapshotNetwork();
-    st.network.nodes.forEach((n) => { if (n.type === 'junction') n.demand = 3; }); st.population.loadStage = 'ult'; State.markLoads();
-    assert.strictEqual(State.ownLoads(), null);
-    st.network.nodes.find((n) => n.type === 'junction').demand = 4; assert(State.ownLoads(), 'one changed by hand');
-    State.undo(); assert(State.ownLoads(), 'after undo they are the own ones again');
+    Pop.applyNodalDemands(st.network, { demands: Object.fromEntries(js().map((n) => [n.id, 3])) }); State.markLoads();
+    assert.strictEqual(State.ownLoads(8), null);
+    State.undo(); assert(State.ownLoads(8), 'after undo the typed one is back');
+    // Zoning shares out the people by itself and leaves the demands of the junctions alone
+    const before = JSON.stringify(js().map((n) => n.demand)), loads = Object.fromEntries(js().map((n, i) => [n.id, i < 2 ? 50 : 1]));
+    const z = Zoning.runWaterZoning(st.network, Object.assign(State.defaultWaterCriteria(), { totalPop: 60000, totalDemandMld: 9, loads }));
+    assert(z.ok && Math.abs(z.zones.reduce((q, k) => q + k.demandMld, 0) - 9) < 0.1 && JSON.stringify(js().map((n) => n.demand)) === before);
+    const people = z.zones.filter((k) => js().slice(0, 2).some((n) => z.nodeZone[n.id] === k.zoneId)).reduce((q, k) => q + k.pop, 0);
+    assert(people > 60000 * 0.9, `the two heavy junctions have nearly everybody: ${people}`);
   },
   'a changed limit makes design and zoning out of date'() {
     const st = State.store;

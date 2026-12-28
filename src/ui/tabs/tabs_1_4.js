@@ -535,7 +535,7 @@
       if (nd) {
         wireSel('#selNLabel', (v) => { nd.label = v; });
         wireNum('#selNGl', () => nd.elevation, (v) => { nd.elevation = v; });
-        wireNum('#selNVal', () => (isSewer ? nd.il : nd.demand), (v) => { if (isSewer) nd.il = v; else nd.demand = v; });
+        wireNum('#selNVal', () => (isSewer ? nd.il : nd.demand), (v) => { if (isSewer) nd.il = v; else { nd.demand = v; nd.demandOwn = true; } });
         const syncOhtElev = () => {
           const g = Number.isFinite(Number(nd.groundGl)) ? Number(nd.groundGl) : 100;
           const s = Number.isFinite(Number(nd.stagingM)) ? Number(nd.stagingM) : 18;
@@ -1468,10 +1468,7 @@
 
     host.querySelector('#t4RunWaterZone').addEventListener('click', async () => {
       const pf0 = ensurePopForecast();
-      let loads = 'apply';
       if (pf0 && !pf0.noPopulationData) {
-        loads = await root.WL.UI.askLoads(isHi, pop.stageUse === 'base' ? pf0.baseMld : pop.stageUse === 'inter' ? pf0.interMld : pf0.ultMld);
-        if (!loads) return;
         // A tank with a capacity but not said to be standing or planned: its capacity counts only when it stands
         for (const t of (st.network.nodes || []).filter((n) => (n.type === 'tank' || n.type === 'reservoir') && Number(n.ohtCapKl) > 0 && n.isExisting === undefined && !n.isSuggested)) {
           const built = await root.WL.UI.ask(isHi ? '🏗️ यह टंकी मौजूदा है?' : '🏗️ Is this tank standing?',
@@ -1491,26 +1488,18 @@
         const totalPop = pf
           ? (pop.stageUse === 'base' ? pf.designPopBase : pop.stageUse === 'inter' ? pf.designPopInter : pf.designPopUlt)
           : undefined;
-        const own = loads === 'keep' ? root.WL.State.ownLoads() : null;
-        const totalDemandMld = own ? own.lps * 0.0864 : pf
+        const totalDemandMld = pf
           ? (pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld)
           : undefined;
-        // Silently ensure nodal demand weights match Tab 3 population & Load Alloc method before Zoning
         root.WL.State.snapshotNetwork({ kind: 'zoning', labelHi: 'ज़ोनिंग', labelEn: 'Zoning' });
-        if (!own && P && pf && totalDemandMld > 0 && st.network && (st.network.nodes || []).length > 0) {
-          const given = P.loadsFor(st.network, pop, pf, totalDemandMld), loadKey = given.key;
-          if (pop._lastAppliedKey !== loadKey) {
-            P.applyNodalDemands(st.network, given.make());
-            pop._lastAppliedKey = loadKey;
-            pop.loadStage = pop.stageUse;
-            root.WL.State.markLoads();
-          }
-        }
+        // The zones share out the people of Tab 3 by themselves. The demands on the junctions are the design's business and stay as they are.
+        const given = P && pf && totalDemandMld > 0 ? P.loadsFor(st.network, pop, pf, totalDemandMld).make() : null;
         const zoned = st.network;
         const res = await ctxApi.runEngine('zone_water', Object.assign({}, cr, {
           totalPop,
           cityPop: pf ? pf.cityPop[pop.stageUse === 'base' || pop.stageUse === 'inter' ? pop.stageUse : 'ult'] : undefined,
           totalDemandMld,
+          loads: given ? given.demands : undefined,
           lpcd: pop.lpcd || cr.lpcd,
           pattern24: st.sim.pattern,
           sor: st.sor

@@ -715,6 +715,7 @@
     (network.nodes || []).forEach((n) => {
       if (n.type === 'junction' && alloc.demands[n.id] != null) {
         n.demand = alloc.demands[n.id];
+        delete n.demandOwn;
         count++;
       }
     });

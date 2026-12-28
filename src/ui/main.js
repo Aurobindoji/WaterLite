@@ -350,7 +350,8 @@
     root.WL.State.resetAnalysisState();
     root.WL.State.clearProjectWork();
     st.population.lastForecast = null;
-    st.population.loadStage = ''; // the loads of the new network are its own
+    st.population.loadStage = ''; // nothing has been given out to the new network yet
+    st.population._lastAppliedKey = '';
     st.display.showContours = false;
     const chkCt = document.getElementById('chkContours');
     if (chkCt) chkCt.checked = false;

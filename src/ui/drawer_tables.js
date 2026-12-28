@@ -81,7 +81,7 @@
         const f = inp.getAttribute('data-nf');
         const nd = net.nodes.find((x) => x.id === id);
         const v = nd ? root.WL.UI.readNumber(inp, nd[f]) : null;
-        if (v !== null) { nd[f] = v; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshResultState(); }
+        if (v !== null) { nd[f] = v; if (f === 'demand') nd.demandOwn = true; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshResultState(); }
       }));
       body.querySelectorAll('tr[data-nid]').forEach((tr) => tr.addEventListener('click', (e) => {
         if (e.target.tagName === 'INPUT') return;

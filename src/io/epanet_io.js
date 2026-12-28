@@ -535,6 +535,7 @@
         elevation: +(j.elev * lenToM).toFixed(3),
         demand: +(baseDemRaw * options.demandMult * flowToLps).toFixed(5)
       }, pos);
+      if (node.demand > 0) node.demandOwn = true; // a demand of the file, not one given out from the population
       nodes.push(node);
       nodeIdMap.set(j.id, node.id);
     });
