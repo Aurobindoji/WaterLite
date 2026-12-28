@@ -1798,6 +1798,17 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const csvNodes = Drawer.buildCsvRows(csvMockSt, 'nodes');
   const csvLinks = Drawer.buildCsvRows(csvMockSt, 'links');
   const csvAlerts = Drawer.buildCsvRows(csvMockSt, 'alerts');
+  // As in the browser, with the layout engine beside it: every problem found comes with its suggestion, in both languages
+  {
+    const page = { console }; page.self = page; const vm39 = require('vm'); vm39.createContext(page);
+    for (const f of ['core/spatial.js', 'engine/common/layout.js', 'ui/drawer_tables.js']) vm39.runInContext(fs.readFileSync(path.join(__dirname, '../src', APP, f), 'utf8'), page, { filename: f });
+    for (const lang of ['hi', 'en']) for (const kind of ['near_gap', 'missing_gl', 'isolated_node', 'zero_len', 'broken_link', 'anything else']) {
+      const problem = { kind, label: 'J-1', id: 'j1', msg: 'm', distM: 1.3 };
+      const row = page.WL.Drawer.buildCsvRows(Object.assign({}, csvMockSt, { module: APP, lang, problems: [problem] }), 'alerts')[1];
+      assert(row[4] && row[4].length > 10 && row[4] === page.WL.Layout.describeProblemAdvice(problem, lang).fixText, `${kind} ${lang}: suggestion "${row[4]}"`);
+      assert(/[\u0900-\u097F]/.test(row[4]) === (lang === 'hi'), `${kind} ${lang}: language of the suggestion`);
+    }
+  }
   if (WATER) {
   assert.deepStrictEqual(csvNodes[0], ['Label', 'Type', 'Zone', 'DMA', 'X', 'Y', 'GL_m', 'Demand_Lps', 'Head_m', 'Pressure_m', 'Status'], 'Nodes CSV header has full hydraulic columns');
   assert.strictEqual(csvNodes.length, 3, 'Nodes CSV exports all nodes');

@@ -187,7 +187,7 @@
           ? root.WL.Layout.describeProblemAdvice(p, (st && st.lang) || 'en')
           : null;
         const elem = p.label || p.nodeId || p.linkId || p.id || '';
-        return [p.severity || 'warn', p.kind || '', elem, p.msg || '', adv ? adv.fix : ''];
+        return [p.severity || 'warn', p.kind || '', elem, p.msg || '', adv ? adv.fixText : ''];
       });
       return [header].concat(rows);
     }
