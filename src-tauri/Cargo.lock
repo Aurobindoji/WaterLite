@@ -3973,7 +3973,7 @@ dependencies = [
 
 [[package]]
 name = "waterlite"
-version = "3.9.23"
+version = "3.9.24"
 dependencies = [
  "reqwest 0.12.28",
  "rfd",
