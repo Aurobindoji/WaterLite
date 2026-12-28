@@ -89,18 +89,18 @@
     return r;
   }
 
-  /** Read a project. Returns { ok, error, apply }; apply() puts it in place of the open one. */
+  /** Read a project. Returns { ok, error, module (which app it belongs to, '' = not told), apply }; apply() puts it in place of the open one. */
   async function read(name) {
     if (!isDesktop()) {
       const there = Boolean((State().listSavedProjects()[name] || {}).network);
-      return { ok: there, apply: () => { State().loadSavedProject(name); S().projectKey = name; } };
+      return { ok: there, module: there ? State().kindOf(State().listSavedProjects()[name]) : '', apply: () => { State().loadSavedProject(name); S().projectKey = name; } };
     }
     const r = await call('read_project', { name });
     if (!r.ok) return r;
     let file = null;
     try { file = JSON.parse(r.text); } catch (_) { /* told below */ }
     if (!isNetwork(file)) return { ok: false, error: 'not a WaterLite project' };
-    return { ok: true, apply: () => {
+    return { ok: true, module: State().kindOf(file), apply: () => {
       if (!State().openProjectFile(file, r.name)) State().openProjectFile(Object.assign({}, file, { waterliteProject: { module: file.waterliteModule } }), r.name);
       S().projectName = S().projectKey = r.name; // the file may have been renamed or copied outside
     } };

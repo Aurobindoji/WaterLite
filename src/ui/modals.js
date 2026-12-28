@@ -101,7 +101,7 @@
   function openLSectionModal() {
     const st = S();
     const isSewer = st.module === 'sewer';
-    const prof = root.WL.DxfWriter.extractTrunkProfile(st.network, st.results, { isSewer, vExag: 10 });
+    const prof = root.WL.DxfWriter.extractTrunkProfile(st.network, st.results, { vExag: 10 });
     if (!prof.ok) { root.WL.UI.toast(prof.error); return; }
 
     root.WL.UI.openModal(

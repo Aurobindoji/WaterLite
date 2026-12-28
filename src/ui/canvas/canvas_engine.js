@@ -315,7 +315,7 @@
 
     if (!Number.isFinite(px) || !Number.isFinite(py)) return;
     const adv = root.WL.Layout && root.WL.Layout.describeProblemAdvice
-      ? root.WL.Layout.describeProblemAdvice(problem, st.lang, st.module === 'sewer')
+      ? root.WL.Layout.describeProblemAdvice(problem, st.lang)
       : { severity: problem.severity || 'warn', badge: problem.kind || 'issue', title: problem.msg || 'Issue', problemText: problem.msg || '', fixText: '' };
 
     const shortLabel = problem.kind === 'near_gap' && problem.label && problem.label2
@@ -448,7 +448,7 @@
 
     if (pin.kind === 'issue') {
       const adv = (root.WL.Layout && root.WL.Layout.describeProblemAdvice && pin.rawProblem)
-        ? root.WL.Layout.describeProblemAdvice(pin.rawProblem, st.lang, isSewer)
+        ? root.WL.Layout.describeProblemAdvice(pin.rawProblem, st.lang)
         : { severity: pin.severity || 'warn', badge: pin.issueKind || 'issue', title: pin.title || 'Issue', problemText: '', fixText: '' };
       const sevCls = adv.severity === 'error' ? 'err' : 'warn';
       return `
@@ -621,7 +621,7 @@
     const isHi = st.lang !== 'en';
     const isSewer = st.module === 'sewer';
     searchMatches = (root.WL.Layout && root.WL.Layout.searchNetworkFeatures)
-      ? root.WL.Layout.searchNetworkFeatures(st.network, q, { limit: 12, results: st.results, isSewer })
+      ? root.WL.Layout.searchNetworkFeatures(st.network, q, { limit: 12, results: st.results })
       : [];
     if (!searchMatches.length) {
       searchActiveIdx = -1;
@@ -2137,7 +2137,7 @@
     } else if (st.tool === 'split') {
       if (hitL) {
         root.WL.State.snapshotNetwork();
-        const cut = root.WL.Layout.splitPipe(net, hitL.id, isSewer, { x: wx, y: wy });
+        const cut = root.WL.Layout.splitPipe(net, hitL.id, { x: wx, y: wy });
         root.WL.UI.toast(st.lang === 'hi' ? `✂️ ${hitL.label} यहाँ से दो हिस्सों में बँटा${cut ? `; नया बिंदु ${cut.label}` : ''}` : `✂️ ${hitL.label} split here${cut ? `; new node ${cut.label}` : ''}`);
         root.WL.State.bus.emit('network:changed', { reason: 'split' });
       }
@@ -2389,12 +2389,12 @@
     });
     if (gaExpDxfBtn) gaExpDxfBtn.addEventListener('click', () => {
       const st = S();
-      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: st.module === 'sewer', georefUtm: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
+      const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { georefUtm: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
       root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-utm-georef.dxf`, 'application/dxf');
     });
     if (gaExpPdfBtn) gaExpPdfBtn.addEventListener('click', () => {
       const st = S();
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer: st.module === 'sewer', title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
+      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
       root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
     });
     if (gaSettingsBtn) gaSettingsBtn.addEventListener('click', () => root.WL.Modals.openGeorefModal());

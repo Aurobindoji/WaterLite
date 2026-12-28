@@ -27,6 +27,36 @@
   ];
 
   const S = () => root.WL.State.store;
+
+  // --- The other app: water and sewer are two pages with their own code. Work of the other kind is handed to its page ---
+  const PAGES = { water: 'index.html', sewer: 'sewer.html' };
+  const HANDOVER_KEY = 'wl3_handover';
+  let leaving = false; // the page is left on purpose: no question of the browser
+
+  /** Go to the other app. what: { tab } or { project: name } or { json, name } or { kept: true }; nothing = its sample. */
+  function goToApp(mod, what) {
+    const isHi = S().lang === 'hi';
+    try {
+      sessionStorage.setItem(HANDOVER_KEY, JSON.stringify(Object.assign({ to: mod }, what)));
+    } catch (_) {
+      if (what && what.json) { root.WL.UI.toast(isHi ? `⚠ यह file बड़ी है। ऊपर "${mod === 'sewer' ? 'सीवर' : 'पेयजल'}" दबाएँ और file वहाँ खोलें।` : `⚠ This file is large. Press "${mod === 'sewer' ? 'Sewer' : 'Water'}" above and open the file there.`, 9000); return; }
+    }
+    root.WL.State.savePrefs();
+    const go = () => { leaving = true; location.href = PAGES[mod]; };
+    // Saved or given up on purpose: no copy of this work to offer later
+    root.WL.Projects.keep(null).then(go, go);
+  }
+
+  /** What the other app left for this one; read once. */
+  function takeHandover() {
+    try {
+      const note = JSON.parse(sessionStorage.getItem(HANDOVER_KEY));
+      sessionStorage.removeItem(HANDOVER_KEY);
+      return note && note.to === root.WL.State.APP ? note : null;
+    } catch (_) { return null; }
+  }
+
+  const isOtherKind = (kind) => Boolean(kind) && kind !== root.WL.State.APP;
   const LARGE_NET_THRESHOLD = 1000;
   const NON_HYDRAULIC_REASONS = new Set(['add_spot', 'edit_spot', 'draw', 'draw_overlay', 'move', 'shift']);
 
@@ -259,7 +289,7 @@
 
   /** After a change of the network: the ticks and the tabs that show design or simulation figures must not go on as if they still held. */
   function refreshResultState() {
-    if (!S().design && !S().sim.lastRun) return;
+    if (!S().design && !(S().sim && S().sim.lastRun)) return;
     renderStepTabs();
     if (['design', 'simulation', 'outputs'].includes(S().activeTab)) renderActiveTab();
   }
@@ -445,8 +475,8 @@
     );
   }
 
-  function loadSample(sampleKey, mod, after) {
-    guardUnsaved(() => { loadSampleNow(sampleKey, mod); if (after) after(); });
+  function loadSample(sampleKey, mod) {
+    guardUnsaved(() => (isOtherKind(mod) ? goToApp(mod, { sample: sampleKey }) : loadSampleNow(sampleKey)));
   }
 
   function newEmptyProject() { guardUnsaved(newEmptyProjectNow); }
@@ -455,6 +485,7 @@
     guardUnsaved(async () => {
       const got = await root.WL.Projects.read(name);
       if (!got.ok) { root.WL.UI.toast(S().lang === 'hi' ? `⚠ "${name}" नहीं खुला: ${got.error || 'फ़ाइल पढ़ी नहीं जा सकी'}` : `⚠ "${name}" did not open: ${got.error || 'the file cannot be read'}`, 8000); return; }
+      if (isOtherKind(got.module)) { goToApp(got.module, { project: name }); return; }
       got.apply();
       solveSeq++;
       fullRefresh(true);
@@ -464,9 +495,8 @@
     });
   }
 
-  function loadSampleNow(sampleKey, mod) {
+  function loadSampleNow(sampleKey) {
     const st = S();
-    st.module = mod || st.module;
     st.network = root.WL.State.ensureNetworkArrays(root.WL.Samples.getSample(sampleKey));
     st.projectName = st.network.name;
     root.WL.State.resetPopulation('sample');
@@ -477,6 +507,16 @@
     fullRefresh(true);
     root.WL.State.markWorkClean();
     root.WL.UI.toast(st.lang === 'hi' ? `नमूना खुला: ${st.network.name}` : `Loaded sample: ${st.network.name}`);
+  }
+
+  function openJson(net, name) {
+    if (root.WL.State.openProjectFile(net, name)) solveSeq++; // a solve of the last project may still be under way
+    else takeNetwork(net, name);
+    updateHeader();
+    renderStepTabs();
+    fullRefresh(true);
+    root.WL.State.markWorkClean();
+    root.WL.UI.toast(`Opened JSON: ${S().projectName}`);
   }
 
   function newEmptyProjectNow() {
@@ -695,7 +735,7 @@
       importKml: () => document.getElementById('fileKmlOpen').click(),
       compareTable: () => document.getElementById('fileTableOpen').click(),
       openMatLib: () => root.WL.Modals.openMaterialLibraryModal(ctxApi),
-      exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { isSewer: S().module === 'sewer', zoning: S().zoning, sewerSelectedOpt: S().sewerSelectedOpt }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
+      exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { zoning: S().zoning, sewerSelectedOpt: S().sewerSelectedOpt }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
       exportKml: () => root.WL.Modals.openKmlExportModal(),
       exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern), `${root.WL.UI.safeSlug(S().projectName)}.inp`),
       exportDpr: downloadDpr,
@@ -703,7 +743,7 @@
       redo: () => performRedo(),
       autoJoin: () => { root.WL.State.snapshotNetwork(); const r = root.WL.Layout.autoJoinPipes(S().network, { maxDistM: 50 }); root.WL.UI.toast(`Auto-Join (50m): +${r.joins.length} pipes`); fullRefresh(false); },
       autoRepair: () => { root.WL.State.snapshotNetwork(); const r = root.WL.Layout.autoRepair(S().network, 5); root.WL.UI.toast(`Auto-Repair fixed ${r.fixed} issues`); fullRefresh(false); },
-      renumber: () => { root.WL.State.snapshotNetwork(); root.WL.Layout.autoRenumberFromSources(S().network, S().module === 'sewer'); fullRefresh(false); },
+      renumber: () => { root.WL.State.snapshotNetwork(); root.WL.Layout.autoRenumberFromSources(S().network); fullRefresh(false); },
       viewLayout: () => setViewMode('layout'),
       viewZones: () => setViewMode('zones'),
       viewDesign: () => setViewMode('design'),
@@ -759,7 +799,6 @@
         const res = root.WaterLiteEpanet.parseEPANET(String(r.result || ''), f.name);
         if (!res.ok) { root.WL.UI.toast(res.error); return; }
         guardUnsaved(() => {
-          S().module = 'water';
           takeNetwork(res.network, f.name.replace(/\.inp$/i, ''));
           if (res.pattern) S().sim.pattern = res.pattern.slice();
           updateHeader();
@@ -781,6 +820,7 @@
       ev.target.value = '';
     });
 
+    if (root.WL.State.APP === 'sewer') document.getElementById('fileTableOpen').accept = '.xlsx,.csv,.tsv,.txt,.xls';
     document.getElementById('fileTableOpen').addEventListener('change', (ev) => {
       const f = ev.target.files && ev.target.files[0];
       ev.target.value = '';
@@ -863,16 +903,8 @@
           root.WL.UI.toast(S().lang === 'hi' ? '⚠ यह WaterLite नेटवर्क की JSON फ़ाइल नहीं है' : '⚠ Not a WaterLite network JSON file');
           return;
         }
-        guardUnsaved(() => {
-          const name = String(net.name || f.name.replace(/\.json$/i, ''));
-          if (root.WL.State.openProjectFile(net, name)) solveSeq++; // a solve of the last project may still be under way
-          else takeNetwork(net, name);
-          updateHeader();
-          renderStepTabs();
-          fullRefresh(true);
-          root.WL.State.markWorkClean();
-          root.WL.UI.toast(`Opened JSON: ${S().projectName}`);
-        });
+        const name = String(net.name || f.name.replace(/\.json$/i, '')), kind = root.WL.State.kindOf(net);
+        guardUnsaved(() => (isOtherKind(kind) ? goToApp(kind, { json: net, name }) : openJson(net, name)));
       };
       r.readAsText(f);
       ev.target.value = '';
@@ -926,13 +958,13 @@
   }
 
   /** Work left by an update is opened again by itself; that of a window that ended unexpectedly is offered. */
-  async function resumeKeptWork() {
+  async function resumeKeptWork(handedOver) {
     const isHi = S().lang === 'hi', esc = root.WL.Spatial.escHtml;
     try {
       const kept = await root.WL.Projects.findKept();
       if (!kept) return;
-      const { copy } = kept, name = String(copy.name || '');
-      if (!copy.from) {
+      const { copy } = kept, name = String(copy.name || ''), kind = root.WL.State.kindOf(copy.record || {});
+      if (!copy.from && !handedOver) {
         const at = Date.parse(copy.at), when = at ? new Date(at).toLocaleString(isHi ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
         const what = await root.WL.UI.ask(isHi ? '🛟 बिना सेव किया काम मिला' : '🛟 Unsaved work found',
           isHi ? `पिछली बार WaterLite बिना सेव किए बंद हो गई थी। <b>${esc(name)}</b> की ${esc(when)} तक की copy रखी है। उसे खोलें?`
@@ -941,6 +973,7 @@
         if (what === 'drop') await kept.forget();
         if (what !== 'open') return;
       }
+      if (isOtherKind(kind)) { goToApp(kind, { kept: true }); return; } // its copy stays until that app has opened it
       showKept(copy);
       // The new copy of this window first, then the old one goes
       if (await root.WL.Projects.autosave()) await kept.forget();
@@ -951,6 +984,15 @@
       console.error('Kept work could not be opened', e);
       root.WL.UI.toast(isHi ? '⚠ रखा हुआ काम नहीं खुल सका। वह हटाया नहीं गया है।' : '⚠ The kept work could not be opened. It was not removed.', 8000);
     }
+  }
+
+  function showTank() {
+    S().activeTab = 'tank';
+    updateHeader();
+    renderStepTabs();
+    renderActiveTab();
+    const capEl = document.getElementById('t7CustCap');
+    if (capEl) { capEl.focus(); capEl.select(); }
   }
 
   function bootstrap() {
@@ -1025,16 +1067,8 @@
     });
     if (tSp) tSp.addEventListener('click', () => {
       document.getElementById('homeSplash').classList.add('hidden');
-      const showTank = () => {
-        S().activeTab = 'tank';
-        updateHeader();
-        renderStepTabs();
-        renderActiveTab();
-        const capEl = document.getElementById('t7CustCap');
-        if (capEl) { capEl.focus(); capEl.select(); }
-      };
       if (S().module === 'water') showTank();
-      else loadSample('water_gravity', 'water', showTank);
+      else guardUnsaved(() => goToApp('water', { tab: 'tank' }));
     });
 
     // Compatibility Bridge for Full 2-Step v2.2 Smart DXF Studio (src/ui/modals/dxf_studio.js)
@@ -1185,19 +1219,25 @@
       }
     });
 
-    // Preload default water sample behind splash
-    loadSample('water_gravity', 'water');
+    // The sample behind the splash, or what the other app handed over
+    const note = takeHandover();
+    loadSampleNow((note && note.sample) || (root.WL.State.APP === 'sewer' ? 'sewer_trunk' : 'water_gravity'));
+    if (note) {
+      document.getElementById('homeSplash').classList.add('hidden');
+      if (note.project) openSavedProject(note.project);
+      else if (note.json) openJson(note.json, note.name);
+      else if (note.tab === 'tank') showTank();
+    }
     showDesktopWindow();
-    resumeKeptWork().finally(() => setInterval(autosaveTick, AUTOSAVE_MS));
+    (note && !note.kept ? Promise.resolve() : resumeKeptWork(Boolean(note))).finally(() => setInterval(autosaveTick, AUTOSAVE_MS));
 
     // Safe Exit Confirmation (Tauri v2 Window CloseRequested + Browser beforeunload)
-    let exitConfirmed = false;
     function requestAppClose() {
       const st = S();
       const isHi = st.lang === 'hi';
       const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
       const doExit = () => {
-        exitConfirmed = true;
+        leaving = true;
         root.WL.UI.closeModal();
         // Saved or given up on purpose: no copy to offer at the next start
         const leave = () => { if (invoke) invoke('force_close_app').catch(() => window.close()); else window.close(); };
@@ -1237,7 +1277,7 @@
     // In standard web browser runtime (non-Tauri), show native leave-page confirmation guard
     if (!(root.WL.UI && root.WL.UI.getTauriInvoke && root.WL.UI.getTauriInvoke())) {
       window.addEventListener('beforeunload', (e) => {
-        if (exitConfirmed) return;
+        if (leaving) return;
         e.preventDefault();
         e.returnValue = '';
       });

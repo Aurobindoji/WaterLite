@@ -20,7 +20,7 @@
         <button data-act="saveProj"><span data-i18n="miSaveProj">💾 प्रोजेक्ट सेव करें</span> <span class="kbd">Ctrl+S</span></button>
         <hr />
         <button data-act="importDxf"><span data-i18n="miImportDxf">📐 AutoCAD DXF / PDF स्टूडियो…</span></button>
-        <button data-act="importInp"><span data-i18n="miImportInp">💧 EPANET .INP इम्पोर्ट…</span></button>
+        <button data-act="importInp" data-for="water"><span data-i18n="miImportInp">💧 EPANET .INP इम्पोर्ट…</span></button>
         <button data-act="importKml"><span data-i18n="miImportKml">🌍 Google Earth KML/KMZ…</span></button>
         <button data-act="compareTable"><span data-i18n="miCompareTable">📋 पाइप-सारणी से मिलान (Excel/CSV/.INP)…</span></button>
         <hr />
@@ -28,7 +28,7 @@
         <hr />
         <button data-act="exportDxf"><span data-i18n="miExportDxf">⬇ एक्सपोर्ट Plan DXF</span></button>
         <button data-act="exportKml"><span data-i18n="miExportKml">⬇ एक्सपोर्ट KML / KMZ…</span></button>
-        <button data-act="exportInp"><span data-i18n="miExportInp">⬇ एक्सपोर्ट EPANET .INP</span></button>
+        <button data-act="exportInp" data-for="water"><span data-i18n="miExportInp">⬇ एक्सपोर्ट EPANET .INP</span></button>
         <button data-act="exportDpr"><span data-i18n="miExportDpr">📑 एक्सपोर्ट DPR Excel (.xlsx)</span></button>
       </div>
     </div>
@@ -77,8 +77,8 @@
         <button data-act="goTab_zoning"><span data-i18n="miGoZoning">④ ज़ोनिंग (OZ / DMA / PS)</span></button>
         <button data-act="solveNow"><span data-i18n="hudSolve">▶ सॉल्व</span></button>
         <button data-act="goTab_design"><span data-i18n="miGoDesign">⑤ CPHEEO डिज़ाइन चलाएँ</span></button>
-        <button data-act="goTab_simulation"><span data-i18n="miGoSim">⑥ सिमुलेशन (SSA / 24-72h EPS)</span></button>
-        <button data-act="goTab_tank"><span data-i18n="miGoTank">⑦ टैंक का स्वतंत्र डिज़ाइन (Intze OHT)</span></button>
+        <button data-act="goTab_simulation" data-for="water"><span data-i18n="miGoSim">⑥ सिमुलेशन (SSA / 24-72h EPS)</span></button>
+        <button data-act="goTab_tank" data-for="water"><span data-i18n="miGoTank">⑦ टैंक का स्वतंत्र डिज़ाइन (Intze OHT)</span></button>
       </div>
     </div>
     <div class="win-menu-item">
@@ -557,8 +557,8 @@
             <button id="dxfOpenQaBtn" class="btn-ghost hidden" title="Interactive HTML5 Visual QA Overlay">🔍 Visual QA</button>
             <button id="dxfExportNodesBtn" class="btn-ghost" data-i18n="dxfExportNodes">Nodes CSV</button>
             <button id="dxfExportNetBtn" class="btn-ghost" data-i18n="dxfExportNetwork">Network CSV</button>
-            <button id="dxfExportEpanetBtn" class="btn-ghost" title="Export EPANET 2.2 .inp">EPANET .inp</button>
-            <button id="dxfExportSwmmBtn" class="btn-ghost" title="Export EPA SWMM 5 .inp">SWMM .inp</button>
+            <button id="dxfExportEpanetBtn" data-for="water" class="btn-ghost" title="Export EPANET 2.2 .inp">EPANET .inp</button>
+            <button id="dxfExportSwmmBtn" data-for="sewer" class="btn-ghost" title="Export EPA SWMM 5 .inp">SWMM .inp</button>
             <button id="dxfExportCleanDxfBtn" class="btn-ghost hidden" title="Export Clean Layered DXF">Clean DXF</button>
             <button id="dxfExportJsonBtn" class="btn-ghost" data-i18n="dxfExportJson">JSON सेव</button>
             <button id="dxfLoadBtn" class="btn-primary" data-i18n="dxfFinalizeLoad">फ़ाइनल करें व WaterLite में लोड करें</button>
@@ -632,10 +632,6 @@
   <script src="src/water/engine/intze/intze_drawings.js"></script>
   <script src="src/water/engine/intze/intze.js"></script>
 
-  <script src="src/water/engine/sewer/hydraulics.js"></script>
-  <script src="src/water/engine/sewer/zoning.js"></script>
-  <script src="src/water/engine/sewer/design.js"></script>
-  <script src="src/water/engine/sewer/dpr_sewer.js"></script>
 
   <script src="src/ui/utils.js"></script>
   <script src="src/ui/canvas/viewport.js"></script>

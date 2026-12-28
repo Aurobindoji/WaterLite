@@ -195,7 +195,7 @@
    * one, from the sewage per person. Kept in network.settings.sewerPeak, so that design and solving agree.
    */
   function sewerPeakBasis(criteria, popForecast) {
-    const f = popForecast && popForecast.isSewer && popForecast.designPopUlt > 0 && popForecast.ultAvgLps > 0 ? popForecast : null;
+    const f = popForecast && popForecast.designPopUlt > 0 && popForecast.ultAvgLps > 0 ? popForecast : null;
     if (f) return { peoplePerLps: f.designPopUlt / f.ultAvgLps, infilShare: Number(f.infilShare) || 0 };
     return { peoplePerLps: 86400 / Math.max(1, Number(criteria && criteria.sewageLpcd) || 108), infilShare: 0 };
   }
@@ -219,7 +219,7 @@
     const settings = (network && network.settings) || {};
 
     if (nodes.length === 0) {
-      return { ok: false, isSewer: true, errors: ['Network has no manholes/nodes.'], warnings: [] };
+      return { ok: false, errors: ['Network has no manholes/nodes.'], warnings: [] };
     }
 
     const peakBasis = settings.sewerPeak && settings.sewerPeak.peoplePerLps > 0 ? settings.sewerPeak : null;
@@ -463,7 +463,6 @@
 
       linkResults[l.id] = {
         active: true,
-        isSewer: true,
         flowLps: signedFlowLps,
         velocity: man.velocity,
         headloss: headDrop,
@@ -517,7 +516,6 @@
 
       nodeResults[n.id] = {
         connected: true,
-        isSewer: true,
         isOutfall,
         head: maxWaterH,               // Water surface elevation (m)
         pressure: maxWaterH - il,      // Flow depth above invert (m)
@@ -554,7 +552,6 @@
     return {
       ok: true,
       converged: true,
-      isSewer: true,
       iterations: 1,
       formula: 'MANNING',
       demandMultiplier: peakFactor,

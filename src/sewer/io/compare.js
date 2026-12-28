@@ -3,7 +3,7 @@
  *  1) a revised drawing of the same town: which junctions and pipes are the same, what is new, gone or changed, and the
  *     project carried over to the new drawing (tanks, design, demands and closed valves stay);
  *  2) the next sheet of a network that is drawn on several: where the sheets meet, and both as one network;
- *  3) a pipe table (Excel, CSV or EPANET .inp): which pipes differ in length, diameter, material or ends.
+ *  3) a pipe table (Excel or CSV): which pipes differ in length, diameter, material or ends.
  */
 (function (root, factory) {
   const api = factory(root);
@@ -507,15 +507,6 @@
 
   /** The pipes of a file: { ok, rows, has } or { ok: false, error: 'xls' | 'password' | 'header' }. */
   async function readPipeTable(name, bytes) {
-    if (/\.inp$/i.test(name)) {
-      const res = need('Epanet', './epanet_io.js').parseEPANET(new TextDecoder('utf-8').decode(bytes), name);
-      if (!res.ok) return { ok: false, error: 'header' };
-      const label = new Map(res.network.nodes.map((n) => [n.id, n.label || n.id]));
-      return {
-        ok: true, has: ['label', 'from', 'to', 'length', 'diameter', 'roughness'],
-        rows: res.network.links.filter((l) => !l.type || l.type === 'pipe').map((l, i) => ({ label: l.label || l.id, from: label.get(l.from), to: label.get(l.to), length: l.length, diameter: l.diameter, material: '', roughness: l.roughness, line: i + 1 }))
-      };
-    }
     let sheets;
     try { sheets = await readSheets(bytes); } catch (e) { return { ok: false, error: e.message === 'password' ? 'password' : 'xls' }; }
     const found = sheets.map(pipesOfSheet).filter(Boolean).sort((a, b) => b.rows.length - a.rows.length)[0];

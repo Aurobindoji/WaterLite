@@ -256,7 +256,7 @@
       });
       host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
       host.querySelector('#t5SwPlanDxf').addEventListener('click', () => {
-        root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-sewer-plan.dxf`, 'application/dxf');
+        root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-sewer-plan.dxf`, 'application/dxf');
       });
       host.querySelector('#t5SwLsec').addEventListener('click', () => root.WL.Modals.openLSectionModal());
       host.querySelector('#t5SwDpr').addEventListener('click', () => ctxApi.downloadDpr());
@@ -1190,7 +1190,7 @@
       [tr('5 साल का रखरखाव', '5 years of upkeep (O&M)'), c.om5YrCrores * 1e7]
     ];
     // A tank that is no longer designed has no drawing to list
-    const tanks = new Set(Object.keys(st.intze.designedTanks || {}).map((id) => `intze_${id}`));
+    const tanks = new Set(Object.keys((st.intze && st.intze.designedTanks) || {}).map((id) => `intze_${id}`));
     const made = st.outputsLog.filter((o) => o.kind !== 'INTZE' || tanks.has(o.id));
 
     // Rate of every pipe size, those of this project first
@@ -1233,8 +1233,8 @@
           <span class="badge ${st.customSorLoaded ? 'warn' : 'ok'}">${isSewer ? (st.customSorLoaded ? tr('बदली हुई', 'Changed') : 'UPJN 2025-26') : ownRates_ ? tr(`${ownRates_} दरें बदली हुई`, `${ownRates_} rates changed`) : 'UPJN 2025-26'}</span>
         </div>
         <div class="grid-3">
-          <label class="field"><span>${tr('ऊँची टंकी ₹/KL', 'OHT ₹/KL')}</span><input id="sOht" type="number" value="${sor.ohtRatePerKl}"/></label>
-          <label class="field"><span>${tr('भूमिगत जलाशय ₹/KL', 'CWR ₹/KL')}</span><input id="sCwr" type="number" value="${sor.cwrRatePerKl}"/></label>
+          ${isSewer ? '' : `<label class="field"><span>${tr('ऊँची टंकी ₹/KL', 'OHT ₹/KL')}</span><input id="sOht" type="number" value="${sor.ohtRatePerKl}"/></label>
+          <label class="field"><span>${tr('भूमिगत जलाशय ₹/KL', 'CWR ₹/KL')}</span><input id="sCwr" type="number" value="${sor.cwrRatePerKl}"/></label>`}
           <label class="field"><span>${tr('खुदाई ₹/m³', 'Excavation ₹/m³')}</span><input id="sExc" type="number" value="${sor.excavRateM3}"/></label>
           <label class="field"><span>${tr('घरेलू कनेक्शन ₹/नग', 'House connection ₹/No')}</span><input id="sHsc" type="number" value="${sor.hscUnitRate}"/></label>
           <label class="field"><span>GST %</span><input id="sGst" type="number" value="${sor.gstPct}"/></label>
@@ -1262,12 +1262,12 @@
     }));
     host.querySelector('#t8DprXlsx').addEventListener('click', () => ctxApi.downloadDpr());
     host.querySelector('#t8PlanDxf').addEventListener('click', () => {
-      root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-design.dxf`, 'application/dxf');
+      root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }), `${root.WL.UI.safeSlug(st.projectName)}-design.dxf`, 'application/dxf');
       root.WL.State.registerOutput({ id: 'design_dxf', kind: 'DXF', title: 'Network Design DXF', detail: `${(st.network.links || []).length} links` });
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8GeoPdfBtn').addEventListener('click', () => {
-      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { isSewer, title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
+      const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
       root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-georef.pdf`, 'application/pdf');
       root.WL.State.registerOutput({ id: 'georef_pdf', kind: 'GeoPDF', title: 'Georeferenced Vector GeoPDF', detail: `${(st.network.links || []).length} links` });
       renderTabOutputs(host, ctxApi);

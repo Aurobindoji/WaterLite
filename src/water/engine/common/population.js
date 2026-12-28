@@ -1,7 +1,6 @@
 /**
  * WaterLite v3.0 — CPHEEO Ch. 2 Population Forecasting (6 Methods), Ward-Wise Model (Annex 2.7),
  * Annexure 2.8 Warnings, 6-Curve Multi-Color SVG Chart & 3-Method Nodal Load Allocator
- * Works identically for BOTH Water Supply & Gravity Sewer (fixes PravaahForge's no-ward sewer bug!).
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
@@ -13,7 +12,6 @@
   'use strict';
 
   const MLD_TO_LPS = 1000 / 86.4;
-  const SEWER_INFILTRATION = 0.05; // groundwater entering the sewers, as a share of the sewage
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
 
   const WARD_CHARACTERS = {
@@ -195,7 +193,6 @@
     const lossPct = Math.max(0, Math.min(35, num(p.lossPct, 10)));
     const peakFactor = Math.max(1, num(p.peakFactor, 2.5));
     const floatingPct = Math.max(0, Math.min(30, num(p.floatingPct, 10)));
-    const isSewer = Boolean(p.isSewer);
     const projSeed = Math.max(0, num(p.projectCurrentPop, 0));
 
     const dx = [], rList = [];
@@ -379,7 +376,7 @@
     const cityPop = own.map((v, i) => Math.max(v, cityGiven > 0 ? Math.round(cityGiven * (designPopUlt > 0 ? v / designPopUlt : 1))
       : fromCensus ? [chosen.base, chosen.intermediate, chosen.ultimate][i] : 0));
     const cityKnown = cityGiven >= designPopUlt && cityGiven > 0 ? 'given' : fromCensus ? 'census' : '';
-    if (!isSewer && !noPopulationData) {
+    if (!noPopulationData) {
       const n = cityPop[2].toLocaleString();
       if (!cityKnown) warnings.push({
         code: 'city_unknown',
@@ -399,11 +396,6 @@
     }
     const toMld = (pop, city) => {
       const floatPop = pop * (floatingPct / 100);
-      if (isSewer) {
-        const sewageLpcd = num(p.sewageLpcd, Math.round(lpcd * 0.8));
-        const net = (pop * sewageLpcd + floatPop * 36) / 1e6;
-        return net * (1 + SEWER_INFILTRATION);
-      }
       const net = (pop * lpcd + floatPop * 45) / 1e6;
       // CPHEEO March 2024 Table 2.7 S.No. 13 (p. 80-81): >=50k -> 100*sqrt(P_k); <50k -> compute for 50k & scale down!
       const fire = pop <= 0 ? 0 : fireKld(city) * (pop / city) / 1000;
@@ -423,7 +415,7 @@
 
     return {
       series, baseYear, interYear, ultYear, areaHa, maxDensityPpha, saturationPop,
-      lpcd, lossPct, peakFactor, floatingPct, isSewer,
+      lpcd, lossPct, peakFactor, floatingPct,
       xBar, yBar, rGeomPct: rGeom * 100, sAvgChangePct: Number(sAvgChangePct.toFixed(2)),
       wardYear, wardGrowth: wards ? 'character' : 'town', townPeople: town, ownPeople, growth,
       warnings, recommendedKey, selectedKey, chosen, methods, noPopulationData, censusRowCount,
@@ -431,7 +423,6 @@
       cityPop: { base: cityPop[0], inter: cityPop[1], ult: cityPop[2] }, cityKnown,
       baseMld, interMld, ultMld,
       ultAvgLps: ultMld * MLD_TO_LPS,
-      infilShare: isSewer ? SEWER_INFILTRATION / (1 + SEWER_INFILTRATION) : 0, // part of the average flow without a peak
       ultPeakLps: ultMld * MLD_TO_LPS * peakFactor,
       saturationTriggered: chosen.projectUlt > saturationPop
     };
@@ -460,14 +451,12 @@
 
   /** Forecast for the open project (cached on the population state, same inputs as Tab 3). */
   function forecastForState(st) {
-    const pop = st.population, isSewer = st.module === 'sewer';
-    if (pop.lastForecast && pop.lastForecast.isSewer === isSewer) return pop.lastForecast;
-    return projectForecast(st);
+    return st.population.lastForecast || projectForecast(st);
   }
 
   /** Population tab, zoning, design and DPR all take their people from here. result.wards: the ward model with the factors that were used. */
   function projectForecast(st) {
-    const pop = st.population, isSewer = st.module === 'sewer', list = Array.isArray(pop.wards) ? pop.wards : [];
+    const pop = st.population, list = Array.isArray(pop.wards) ? pop.wards : [];
     const now = computeWardModel(list);
     const Town = (typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.TownWards) || null;
     const pf = computeForecast({
@@ -482,11 +471,9 @@
       areaHa: now.wardCount > 0 ? now.totalAreaHa : pop.areaHa,
       maxDensityPpha: pop.satDensity,
       lpcd: pop.lpcd,
-      sewageLpcd: st.sewerCriteria.sewageLpcd,
       floatingPct: pop.floatingPct,
       lossPct: st.waterCriteria.lossPct,
-      peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
-      isSewer
+      peakFactor: st.waterCriteria.peakFactor
     });
     pf.wards = computeWardModel(list, { saturationDensity: pop.satDensity, growth: pf.chosen.factors });
     pop.lastForecast = pf;

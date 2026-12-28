@@ -41,17 +41,16 @@
    */
   function buildLayoutFromRoads(network, opts) {
     const o = opts || {};
-    const isSewer = Boolean(o.isSewer);
     const roads = (network && network.roads) || [];
     if (!roads.length) return { ok: false, error: 'Draw at least 1 road centreline first (or import DXF/KML).' };
 
     const spots = (network && network.spots) || [];
     const glMode = o.glMode || 'tin'; // 'tin' | 'flat' | 'none'
     const flatGl = num(o.flatGl, 100);
-    const spacingM = Math.max(0, num(o.spacingM, isSewer ? 30 : 0));
+    const spacingM = Math.max(0, num(o.spacingM, 30));
     const joinEndsM = Math.max(0.5, num(o.joinEndsM, 5));
-    const jPrefix = o.nodePrefix || (isSewer ? 'MH-' : 'J-');
-    const pPrefix = o.linkPrefix || (isSewer ? 'CO-' : 'P-');
+    const jPrefix = o.nodePrefix || 'MH-';
+    const pPrefix = o.linkPrefix || 'CO-';
     const pxPerM = (network.georef && network.georef.metersPerPixel) ? (1 / network.georef.metersPerPixel) : 1;
     const snapPx = joinEndsM * pxPerM;
 
@@ -94,7 +93,7 @@
         x: Number(x.toFixed(2)),
         y: Number(y.toFixed(2)),
         elevation: gl,
-        il: isSewer ? Number((gl - 1.0).toFixed(2)) : undefined,
+        il: Number((gl - 1.0).toFixed(2)),
         demand: 0
       };
       nodes.push(n);
@@ -134,10 +133,10 @@
             from: prevNode.id,
             to: curNode.id,
             length: lenM,
-            diameter: isSewer ? 200 : 110,
+            diameter: 200,
             roughness: 145,
             manningN: 0.013,
-            material: isSewer ? 'RCC NP3' : 'HDPE',
+            material: 'RCC NP3',
             status: 'open'
           });
           prevNode = curNode;
@@ -162,13 +161,13 @@
           id: `L${linkSeq}`,
           type: 'pipe',
           label: `${pPrefix}${linkSeq}`,
-          from: isSewer ? nearest.id : sCopy.id,
-          to: isSewer ? sCopy.id : nearest.id,
+          from: nearest.id,
+          to: sCopy.id,
           length: Math.max(10, Number((bestD / pxPerM).toFixed(1))),
-          diameter: isSewer ? 300 : 250,
+          diameter: 300,
           roughness: 140,
           manningN: 0.013,
-          material: isSewer ? 'RCC NP3' : 'DI K-9',
+          material: 'RCC NP3',
           status: 'open'
         });
       }
@@ -625,7 +624,7 @@
   /**
    * Auto-Renumber Junctions/Manholes & Pipes via BFS starting from Sources (OHT / STP)
    */
-  function autoRenumberFromSources(network, isSewer) {
+  function autoRenumberFromSources(network) {
     const nodes = network.nodes || [];
     const links = network.links || [];
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
@@ -663,8 +662,8 @@
     seeds.forEach((s) => { if (!visited.has(s)) bfs(s); });
     nodes.forEach((n) => { if (!visited.has(n.id)) bfs(n.id); });
 
-    const jPref = isSewer ? 'MH-' : 'J-';
-    const pPref = isSewer ? 'CO-' : 'P-';
+    const jPref = 'MH-';
+    const pPref = 'CO-';
     order.forEach((n, i) => { n.label = `${jPref}${i + 1}`; });
     links.forEach((l, i) => { if (l.type === 'pipe') l.label = `${pPref}${i + 1}`; });
     return { renumberedNodes: order.length, renumberedLinks: links.length };
@@ -695,7 +694,7 @@
   }
 
   // Split a pipe at the point of it nearest to `at`, or in the middle (bends stay). Not closer than 2 % of its length to an end.
-  function splitPipe(network, linkId, isSewer, at) {
+  function splitPipe(network, linkId, at) {
     const idx = network.links.findIndex((l) => l.id === linkId);
     if (idx < 0) return null;
     const l = network.links[idx];
@@ -736,11 +735,11 @@
     const midNode = {
       id: midId,
       type: 'junction',
-      label: `${isSewer ? 'MH-' : 'J-'}${network.nodes.length + 1}`,
+      label: `MH-${network.nodes.length + 1}`,
       x: Number(midX.toFixed(2)),
       y: Number(midY.toFixed(2)),
       elevation: Number((groundOf(a) * (1 - share) + groundOf(b) * share).toFixed(2)),
-      il: isSewer ? Number(((a.il ?? (a.elevation - 1)) * (1 - share) + (b.il ?? (b.elevation - 1)) * share).toFixed(2)) : undefined,
+      il: Number(((a.il ?? (a.elevation - 1)) * (1 - share) + (b.il ?? (b.elevation - 1)) * share).toFixed(2)),
       demand: 0
     };
     network.nodes.push(midNode);
@@ -1099,16 +1098,16 @@
    * Bilingual (HI/EN) human-readable problem diagnosis + actionable engineering fix suggestion
    * Used by animated canvas pinpoint hover tooltips across Tab 2 QA, FlexTables Alerts & Weak Spots.
    */
-  function describeProblemAdvice(problem, lang = 'hi', isSewer = false) {
+  function describeProblemAdvice(problem, lang = 'hi') {
     const isHi = lang !== 'en';
     const p = problem || {};
     const kind = p.kind || 'issue';
     const lbl = p.label || p.id || '';
     const lbl2 = p.label2 || '';
-    const nodeWordHi = isSewer ? 'मैनहोल' : 'जंक्शन';
-    const nodeWordEn = isSewer ? 'Manhole' : 'Junction';
-    const linkWordHi = isSewer ? 'सीवर लाइन' : 'पाइप';
-    const linkWordEn = isSewer ? 'Conduit' : 'Pipe';
+    const nodeWordHi = 'मैनहोल';
+    const nodeWordEn = 'Manhole';
+    const linkWordHi = 'सीवर लाइन';
+    const linkWordEn = 'Conduit';
 
     if (kind === 'near_gap') {
       const dist = Number.isFinite(Number(p.distM)) ? Number(p.distM) : null;
@@ -1122,7 +1121,7 @@
         badge: 'near_gap',
         title: isHi ? `टूटा हुआ नेटवर्क गैप (${pairTxt})` : `Disconnected Gap (${pairTxt})`,
         problemText: isHi
-          ? `नेटवर्क के दो अलग हिस्से ${distTxt} की दूरी पर टूटे हुए हैं (${pairTxt})। जब तक ये जुड़ेंगे नहीं, इस हिस्से में ${isSewer ? 'सीवेज बहाव' : 'पानी/प्रेशर'} नहीं पहुँचेगा।`
+          ? `नेटवर्क के दो अलग हिस्से ${distTxt} की दूरी पर टूटे हुए हैं (${pairTxt})। जब तक ये जुड़ेंगे नहीं, इस हिस्से में सीवेज बहाव नहीं पहुँचेगा।`
           : `Two separate network sub-parts have a ${distTxt} gap between ${pairTxt}. Flow cannot pass across this break.`,
         fixText: isHi
           ? `${autoRepPartHi}🔗 Auto-Join दूरी ≥ ${sugDist} m रखकर चलाएँ, या ╱ ${linkWordHi} टूल से ${lbl} और ${lbl2} को सीधे जोड़ दें (यदि बीच में नाला/रेलवे है तो 🚧 Barrier खींचें)।`
@@ -1150,8 +1149,8 @@
         badge: 'missing_gl',
         title: isHi ? `मिसिंग ग्राउंड लेवल — GL (${lbl})` : `Missing Ground Level — GL (${lbl})`,
         problemText: isHi
-          ? `${nodeWordHi} ${lbl} का ग्राउंड लेवल (GL / Elevation) खाली या अमान्य है। बिना GL के ${isSewer ? 'ढलान व गहराई' : 'सही प्रेशर'} नहीं निकल सकता।`
-          : `${nodeWordEn} ${lbl} has no valid Ground Level (GL). Accurate ${isSewer ? 'slopes and invert depths' : 'nodal pressures'} cannot be computed.`,
+          ? `${nodeWordHi} ${lbl} का ग्राउंड लेवल (GL / Elevation) खाली या अमान्य है। बिना GL के ढलान व गहराई नहीं निकल सकता।`
+          : `${nodeWordEn} ${lbl} has no valid Ground Level (GL). Accurate slopes and invert depths cannot be computed.`,
         fixText: isHi
           ? `🔧 Auto-Repair चलाएँ (आसपास के नोड्स/स्पॉट से GL ऑटो भर जाएगा), या इस नोड पर क्लिक कर बाएँ Inspector में GL (m) दर्ज करें / 📍 GL CSV इम्पोर्ट करें।`
           : `Run 🔧 Auto-Repair to auto-interpolate GL from neighbors/spots, enter GL (m) in the left Inspector, or import 📍 GL CSV.`
@@ -1186,52 +1185,6 @@
       };
     }
 
-    if (kind === 'high_surge' || kind === 'vacuum_risk') {
-      const sH = Number.isFinite(Number(p.surgeHeadM)) ? `+${Number(p.surgeHeadM).toFixed(1)} m` : '';
-      const pkH = Number.isFinite(Number(p.maxTotalHeadM)) ? `${Number(p.maxTotalHeadM).toFixed(1)} m` : '';
-      const mnH = Number.isFinite(Number(p.minTransientHeadM)) ? `${Number(p.minTransientHeadM).toFixed(1)} m` : '';
-      const mop = Number.isFinite(Number(p.allowableMopM)) ? `${Number(p.allowableMopM).toFixed(1)} m` : '';
-      const cls = p.pipeClass || '';
-      const isVac = kind === 'vacuum_risk';
-      return {
-        severity: p.overMop || isVac ? 'error' : 'warn',
-        badge: isVac ? 'vacuum_risk' : 'water_hammer',
-        title: isHi
-          ? (isVac ? `वैक्यूम / नेगेटिव सर्ज जोखिम (${lbl}: ${mnH})` : `वाटर हैमर / सर्ज प्रेशर (${lbl}: ${pkH})`)
-          : (isVac ? `Vacuum / Downsurge Risk (${lbl}: ${mnH})` : `Water Hammer / Surge (${lbl}: ${pkH})`),
-        problemText: isHi
-          ? (isVac
-              ? `पाइप ${lbl} (${cls}) में अचानक पंप बंद होने / तेज़ वाल्व क्लोज़र से नेगेटिव सर्ज ${mnH} तक गिर सकता है (< -5 m), जिससे वैक्यूम व कॉलम सेपरेशन का खतरा है (सर्ज ${sH})।`
-              : `पाइप ${lbl} (${cls}) पर संचालन दाब + वाटर हैमर (${sH}) मिलाकर अधिकतम सर्ज हेड ${pkH} पहुँच रहा है (क्लास सीमा MOP: ${mop})।`)
-          : (isVac
-              ? `Pipe ${lbl} (${cls}) experiences a negative downsurge to ${mnH} (< -5 m) on pump trip / rapid closure, risking vacuum & column separation (hammer ${sH}).`
-              : `Pipe ${lbl} (${cls}) reaches ${pkH} peak transient head (operating + ${sH} water hammer vs class MOP ${mop}).`),
-        fixText: isHi
-          ? (isVac
-              ? `इस पाइप का व्यास बढ़ाकर वेग कम करें, उच्च बिंदु पर Double-Acting Air-Vacuum Valve लगाएँ, और पंप पर Air Vessel / Slow-Closing NRV उपयोग करें।`
-              : `पाइप का व्यास बढ़ाकर वेग (v) घटाएँ, उच्च प्रेशर क्लास (${cls.includes('HDPE') ? 'HDPE PN10/PN12.5' : 'DI K-9'}) चुनें, या वाल्व क्लोज़र समय बढ़ाएँ / Surge Anticipation Valve (SAV) लगाएँ।`)
-          : (isVac
-              ? `Upsize the pipe to reduce flow velocity, install Double-Acting Air-Vacuum Valves at high points, and use an Air Vessel / Slow-Closing NRV at pumps.`
-              : `Upsize the pipe to cut velocity (ΔH = a·v/g), upgrade pressure class (${cls.includes('HDPE') ? 'HDPE PN10/PN12.5' : 'DI K-9'}), slow valve closure time, or add a Surge Anticipation Valve (SAV).`)
-      };
-    }
-
-    if (kind === 'low_pressure') {
-      const pVal = Number.isFinite(Number(p.pressure)) ? `${Number(p.pressure).toFixed(2)} m` : '';
-      const minP = Number.isFinite(Number(p.minPressureM)) ? `${Number(p.minPressureM)} m` : '17 m';
-      return {
-        severity: 'error',
-        badge: 'low_pressure',
-        title: isHi ? `कम प्रेशर (${lbl}: ${pVal})` : `Low Pressure (${lbl}: ${pVal})`,
-        problemText: isHi
-          ? `जंक्शन ${lbl} पर रेज़िडुअल प्रेशर ${pVal} है, जो न्यूनतम लक्ष्य (${minP}) से कम है${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}।`
-          : `Residual pressure at ${lbl} is ${pVal}, below the minimum target (${minP})${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}.`,
-        fixText: isHi
-          ? `टैब ⑤ में CPHEEO डिज़ाइन चलाएँ, इस हिस्से के फ़ीडर पाइप का व्यास बढ़ाएँ, या OHT की स्टेजिंग ऊँचाई / ज़ोन विभाजन जाँचें।`
-          : `Run CPHEEO Auto-Design in Tab ⑤, upsize the upstream feeder pipe, or increase OHT staging / check zone split.`
-      };
-    }
-
     return {
       severity: p.severity || 'warn',
       badge: kind,
@@ -1254,7 +1207,6 @@
     const o = opts || {};
     const limit = Math.max(1, Math.min(40, o.limit || 14));
     const results = o.results || null;
-    const isSewer = Boolean(o.isSewer);
     const isNumQ = /^\d+$/.test(q);
     const hits = [];
 
@@ -1292,8 +1244,7 @@
           subType: n.type || 'junction',
           zone: n.zone || '',
           gl: Number.isFinite(Number(n.elevation)) ? Number(n.elevation) : null,
-          pressure: (!isSewer && nr && Number.isFinite(nr.pressure)) ? nr.pressure : null,
-          il: (isSewer && Number.isFinite(Number(n.il))) ? Number(n.il) : null,
+          il: Number.isFinite(Number(n.il)) ? Number(n.il) : null,
           x: n.x,
           y: n.y,
           score: sc + (n.type !== 'junction' ? 2 : 0)

@@ -1,7 +1,6 @@
 /**
  * WaterLite v3.0 — CPHEEO Ch. 2 Population Forecasting (6 Methods), Ward-Wise Model (Annex 2.7),
  * Annexure 2.8 Warnings, 6-Curve Multi-Color SVG Chart & 3-Method Nodal Load Allocator
- * Works identically for BOTH Water Supply & Gravity Sewer (fixes PravaahForge's no-ward sewer bug!).
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
@@ -192,10 +191,8 @@
     const maxDensityPpha = Math.max(10, num(p.maxDensityPpha, 1880));
     const saturationPop = Math.round(areaHa * maxDensityPpha);
     const lpcd = Math.max(40, num(p.lpcd, 135));
-    const lossPct = Math.max(0, Math.min(35, num(p.lossPct, 10)));
     const peakFactor = Math.max(1, num(p.peakFactor, 2.5));
     const floatingPct = Math.max(0, Math.min(30, num(p.floatingPct, 10)));
-    const isSewer = Boolean(p.isSewer);
     const projSeed = Math.max(0, num(p.projectCurrentPop, 0));
 
     const dx = [], rList = [];
@@ -372,42 +369,11 @@
     const designPopInter = isDirectPop ? Math.round(directUlt * (rawInter / Math.max(1, rawUlt))) : (noPopulationData ? 0 : rawInter);
     const designPopBase = isDirectPop ? Math.round(directUlt * (rawBase / Math.max(1, rawUlt))) : (noPopulationData ? 0 : rawBase);
 
-    // The fire demand belongs to the entire city and is shared out by population. Known: the city's population as entered, or
-    // from its census; otherwise the project is taken for the whole city (cityKnown false).
-    const cityGiven = Math.max(0, Math.round(num(p.cityUltPop, 0))), fromCensus = censusRowCount >= 2 && !noPopulationData;
-    const own = [designPopBase, designPopInter, designPopUlt];
-    const cityPop = own.map((v, i) => Math.max(v, cityGiven > 0 ? Math.round(cityGiven * (designPopUlt > 0 ? v / designPopUlt : 1))
-      : fromCensus ? [chosen.base, chosen.intermediate, chosen.ultimate][i] : 0));
-    const cityKnown = cityGiven >= designPopUlt && cityGiven > 0 ? 'given' : fromCensus ? 'census' : '';
-    if (!isSewer && !noPopulationData) {
-      const n = cityPop[2].toLocaleString();
-      if (!cityKnown) warnings.push({
-        code: 'city_unknown',
-        en: `The population of the entire city is not available: the fire demand is worked out as if these ${n} people were the whole city. For a part of a larger city it comes out too high, and so do the demand and the tank. Enter the city's census or its population of ${ultYear}.`,
-        hi: `पूरे शहर की आबादी उपलब्ध नहीं है: आग का पानी इन ${n} लोगों को ही पूरा शहर मानकर निकला है। यह बड़े शहर का हिस्सा हो, तो आग का पानी, मांग और टंकी ज़रूरत से बड़ी आएँगी। शहर की जनगणना या ${ultYear} की आबादी भरें।`
-      });
-      if (lossPct > 10) warnings.push({
-        code: 'high_loss',
-        en: `Losses of ${lossPct}% in the distribution network: at most 10% are allowed there. The 15% often quoted are all losses from the river to the consumer.`,
-        hi: `वितरण नेटवर्क में ${lossPct}% हानि भरी है, जबकि वहाँ सीमा 10% है। 15% नदी से घर तक की कुल हानि है।`
-      });
-      if (cityPop[2] >= 1000000 && lpcd < 150) warnings.push({
-        code: 'big_city_lpcd',
-        en: `The city has ${n} people in ${ultYear}: cities of 10 lakh or more are designed for 150 LPCD, here it is ${lpcd}.`,
-        hi: `शहर की ${ultYear} की आबादी ${n} है: 10 लाख या उससे बड़े शहर के लिए 150 LPCD रखा जाता है, यहाँ ${lpcd} है।`
-      });
-    }
-    const toMld = (pop, city) => {
+    const toMld = (pop) => {
       const floatPop = pop * (floatingPct / 100);
-      if (isSewer) {
-        const sewageLpcd = num(p.sewageLpcd, Math.round(lpcd * 0.8));
-        const net = (pop * sewageLpcd + floatPop * 36) / 1e6;
-        return net * (1 + SEWER_INFILTRATION);
-      }
-      const net = (pop * lpcd + floatPop * 45) / 1e6;
-      // CPHEEO March 2024 Table 2.7 S.No. 13 (p. 80-81): >=50k -> 100*sqrt(P_k); <50k -> compute for 50k & scale down!
-      const fire = pop <= 0 ? 0 : fireKld(city) * (pop / city) / 1000;
-      return net * (1 + lossPct / 100) + fire; // the losses are added to the water used
+      const sewageLpcd = num(p.sewageLpcd, Math.round(lpcd * 0.8));
+      const net = (pop * sewageLpcd + floatPop * 36) / 1e6;
+      return net * (1 + SEWER_INFILTRATION);
     };
 
     if (!isDirectPop && !noPopulationData && cap && chosen.projectUlt > saturationPop) {
@@ -417,21 +383,20 @@
         hi: `आबादी ${saturationPop.toLocaleString()} पर रोकी गई है (${areaHa} ha × ${maxDensityPpha}/ha), जबकि अनुमान ${chosen.projectUlt.toLocaleString()} है — वार्ड का क्षेत्रफल जाँचें या सीधी अंतिम आबादी डालें।`
       });
     }
-    const baseMld = toMld(designPopBase, cityPop[0]);
-    const interMld = toMld(designPopInter, cityPop[1]);
-    const ultMld = toMld(designPopUlt, cityPop[2]);
+    const baseMld = toMld(designPopBase);
+    const interMld = toMld(designPopInter);
+    const ultMld = toMld(designPopUlt);
 
     return {
       series, baseYear, interYear, ultYear, areaHa, maxDensityPpha, saturationPop,
-      lpcd, lossPct, peakFactor, floatingPct, isSewer,
+      lpcd, peakFactor, floatingPct,
       xBar, yBar, rGeomPct: rGeom * 100, sAvgChangePct: Number(sAvgChangePct.toFixed(2)),
       wardYear, wardGrowth: wards ? 'character' : 'town', townPeople: town, ownPeople, growth,
       warnings, recommendedKey, selectedKey, chosen, methods, noPopulationData, censusRowCount,
       designPopBase, designPopInter, designPopUlt, isDirectPop, enteredPop, floatingIn,
-      cityPop: { base: cityPop[0], inter: cityPop[1], ult: cityPop[2] }, cityKnown,
       baseMld, interMld, ultMld,
       ultAvgLps: ultMld * MLD_TO_LPS,
-      infilShare: isSewer ? SEWER_INFILTRATION / (1 + SEWER_INFILTRATION) : 0, // part of the average flow without a peak
+      infilShare: SEWER_INFILTRATION / (1 + SEWER_INFILTRATION), // part of the average flow without a peak
       ultPeakLps: ultMld * MLD_TO_LPS * peakFactor,
       saturationTriggered: chosen.projectUlt > saturationPop
     };
@@ -460,14 +425,12 @@
 
   /** Forecast for the open project (cached on the population state, same inputs as Tab 3). */
   function forecastForState(st) {
-    const pop = st.population, isSewer = st.module === 'sewer';
-    if (pop.lastForecast && pop.lastForecast.isSewer === isSewer) return pop.lastForecast;
-    return projectForecast(st);
+    return st.population.lastForecast || projectForecast(st);
   }
 
   /** Population tab, zoning, design and DPR all take their people from here. result.wards: the ward model with the factors that were used. */
   function projectForecast(st) {
-    const pop = st.population, isSewer = st.module === 'sewer', list = Array.isArray(pop.wards) ? pop.wards : [];
+    const pop = st.population, list = Array.isArray(pop.wards) ? pop.wards : [];
     const now = computeWardModel(list);
     const Town = (typeof globalThis !== 'undefined' && globalThis.WL && globalThis.WL.TownWards) || null;
     const pf = computeForecast({
@@ -476,7 +439,6 @@
       wards: list, wardGrowth: pop.wardGrowth, wardYear: pop.wardYear, growth: pop.growth,
       townPeople: pop.town && Town ? Town.peopleByCharacter(pop.town, pop.dens).people : null,
       directUltPop: Number(pop.directUltPop) || 0, floatingIn: pop.floatingIn === true,
-      cityUltPop: Number(pop.cityUltPop) || 0,
       selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
       baseYear: pop.baseYear,
       areaHa: now.wardCount > 0 ? now.totalAreaHa : pop.areaHa,
@@ -484,9 +446,7 @@
       lpcd: pop.lpcd,
       sewageLpcd: st.sewerCriteria.sewageLpcd,
       floatingPct: pop.floatingPct,
-      lossPct: st.waterCriteria.lossPct,
-      peakFactor: isSewer ? st.sewerCriteria.peakFactor : st.waterCriteria.peakFactor,
-      isSewer
+      peakFactor: st.sewerCriteria.peakFactor
     });
     pf.wards = computeWardModel(list, { saturationDensity: pop.satDensity, growth: pf.chosen.factors });
     pop.lastForecast = pf;
@@ -730,7 +690,6 @@
   }
 
   return {
-    fireKld,
     WARD_CHARACTERS,
     autoClassifyWardsByDensity,
     computeWardModel,

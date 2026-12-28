@@ -3,6 +3,7 @@
  */
 // The copy of the code under test: WL_APP = water (default) or sewer. tests/run_all.js runs both.
 const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water', PAGE = APP === 'sewer' ? 'sewer.html' : 'index.html';
+const WATER = APP === 'water', SEWER = !WATER;
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -10,31 +11,36 @@ const path = require('path');
 const Spatial = require(`../src/${APP}/core/spatial.js`);
 const Geo = require(`../src/${APP}/core/geo.js`);
 const State = require(`../src/${APP}/core/state.js`);
-const Samples = require(`../src/${APP}/core/samples.js`);
+const ownSamples = require(`../src/${APP}/core/samples.js`);
+// The water networks also serve the tests of the common code (drawing files, maps, layout) of the sewer copy, as plain data
+const Samples = WATER ? ownSamples : { getSample: (key) => (key === 'sewer_trunk' ? ownSamples.getSample() : JSON.parse(waterNetworks[key] || waterNetworks.water_gravity)) };
+const waterNetworks = WATER ? {} : JSON.parse(require('child_process').execFileSync(process.execPath, ['-e',
+  "const s=require('./src/water/core/samples.js');console.log(JSON.stringify(Object.fromEntries(['water_gravity','water_pumped'].map((k)=>[k,JSON.stringify(s.getSample(k))]))))"],
+{ cwd: path.join(__dirname, '..'), encoding: 'utf8' }));
 const I18n = require(`../src/${APP}/core/i18n.js`);
 
 const Xlsx = require(`../src/${APP}/io/xlsx_builder.js`);
 const Kml = require(`../src/${APP}/io/kml_io.js`);
 const DxfParser = require(`../src/${APP}/io/dxf_parser.js`);
 const DxfWriter = require(`../src/${APP}/io/dxf_writer.js`);
-const Epanet = require(`../src/${APP}/io/epanet_io.js`);
+const Epanet = WATER ? require('../src/water/io/epanet_io.js') : null;
 
 const Layout = require(`../src/${APP}/engine/common/layout.js`);
 const Contours = require(`../src/${APP}/engine/common/contours.js`);
 const Population = require(`../src/${APP}/engine/common/population.js`);
 
-const WaterSolver = require(`../src/${APP}/engine/water/hydraulics.js`);
-const WaterZoning = require(`../src/${APP}/engine/water/zoning.js`);
-const WaterDesign = require(`../src/${APP}/engine/water/design.js`);
-const WaterSim = require(`../src/${APP}/engine/water/simulate.js`);
-const WaterDpr = require(`../src/${APP}/engine/water/dpr_water.js`);
-const RateList = require(`../src/${APP}/engine/water/rate_list.js`);
-const Intze = require(`../src/${APP}/engine/intze/intze.js`);
+const WaterSolver = WATER ? require('../src/water/engine/water/hydraulics.js') : null;
+const WaterZoning = WATER ? require('../src/water/engine/water/zoning.js') : null;
+const WaterDesign = WATER ? require('../src/water/engine/water/design.js') : null;
+const WaterSim = WATER ? require('../src/water/engine/water/simulate.js') : null;
+const WaterDpr = WATER ? require('../src/water/engine/water/dpr_water.js') : null;
+const RateList = WATER ? require('../src/water/engine/water/rate_list.js') : null;
+const Intze = WATER ? require('../src/water/engine/intze/intze.js') : null;
 
-const SewerSolver = require(`../src/${APP}/engine/sewer/hydraulics.js`);
-const SewerZoning = require(`../src/${APP}/engine/sewer/zoning.js`);
-const SewerDesign = require(`../src/${APP}/engine/sewer/design.js`);
-const SewerDpr = require(`../src/${APP}/engine/sewer/dpr_sewer.js`);
+const SewerSolver = SEWER ? require('../src/sewer/engine/sewer/hydraulics.js') : null;
+const SewerZoning = SEWER ? require('../src/sewer/engine/sewer/zoning.js') : null;
+const SewerDesign = SEWER ? require('../src/sewer/engine/sewer/design.js') : null;
+const SewerDpr = SEWER ? require('../src/sewer/engine/sewer/dpr_sewer.js') : null;
 
 console.log('Running WaterLite v3.0 Full Modular Test Suite...\n');
 
@@ -56,13 +62,13 @@ const roadNet = {
   nodes: [{ id: 'OHT1', type: 'tank', label: 'Prop-OHT-1', x: 0, y: 100, elevation: 100, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 12 }],
   links: [], barriers: [], crossings: []
 };
-const built = Layout.buildLayoutFromRoads(roadNet, { isSewer: false, glMode: 'tin', spacingM: 50, joinEndsM: 3 });
+const built = Layout.buildLayoutFromRoads(roadNet, { glMode: 'tin', spacingM: 50, joinEndsM: 3 });
 assert(built.ok && built.nodeCount >= 6 && built.linkCount >= 5, `Roads->Layout built ${built.nodeCount} nodes, ${built.linkCount} pipes`);
 roadNet.nodes = built.nodes;
 roadNet.links = built.links;
-const splitNode = Layout.splitPipe(roadNet, roadNet.links[0].id, false);
+const splitNode = Layout.splitPipe(roadNet, roadNet.links[0].id);
 assert(splitNode && splitNode.id, 'Split pipe inserts intermediate node');
-const renum = Layout.autoRenumberFromSources(roadNet, false);
+const renum = Layout.autoRenumberFromSources(roadNet);
 assert(renum.renumberedNodes >= 5, 'BFS Auto-Renumber from OHT works');
 // Regression: Bent polyline T-snap MUST project onto l.vertices (not straight chord!) & split l.vertices cleanly
 const bentNet = {
@@ -106,16 +112,21 @@ assert(Math.abs(allocPipe.totalLps - allocThies.totalLps) < 0.05, 'Pipe-Length &
 Population.applyNodalDemands(wNet, allocPipe);
 console.log(`  [PASS] Test 3: 6-Method Pop + Wards Annex 2.7 + S=+${pf.sAvgChangePct}% Warning + 6-Curve SVG + Load Alloc`);
 
+let wz; // for the tests below
+if (WATER) {
 // Test 4: Water OZ/DMA Zoning + OHT Mass-Balance + UPJN >3 TW CWR Rule + Suggested OHT Placement
-const wz = WaterZoning.runWaterZoning(wNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: pf.designPopUlt, targetZones: 2 }));
+wz = WaterZoning.runWaterZoning(wNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: pf.designPopUlt, targetZones: 2 }));
 assert(wz.ok && wz.zoneCount === 2 && wz.dmaCount >= 2, `Water zoning produced ${wz.zoneCount} OZ, ${wz.dmaCount} DMAs`);
 assert(wz.zones.every((z) => z.ohtKl >= 50 && z.workingTw >= 1), 'OHT KL & Tubewell counts valid');
 WaterZoning.applyZoningToNetwork(wNet, wz, true);
 console.log(`  [PASS] Test 4: Water OZ/DMA Zoning (${wz.zoneCount} OZ, ${wz.dmaCount} DMAs, Mass-Bal ${wz.storageSharePct}%, ${wz.suggestedOhts.length} suggested OHT)`);
+}
 
+let wd; // for the tests below
+if (WATER) {
 // Test 5: Water Multi-Constraint Optimizer (with Peak Factor!) + Batch Economiser + PRV Auto-Suggester + Rising Main Surge + Multi-Stage
 const baseDemBeforeDes = wNet.nodes.filter((n) => n.type === 'junction').reduce((s, n) => s + n.demand, 0);
-const wd = WaterDesign.runWaterDesign(wNet, State.defaultWaterCriteria(), pf);
+wd = WaterDesign.runWaterDesign(wNet, State.defaultWaterCriteria(), pf);
 const baseDemAfterDes = wNet.nodes.filter((n) => n.type === 'junction').reduce((s, n) => s + n.demand, 0);
 assert(Math.abs(baseDemAfterDes - baseDemBeforeDes) < 1e-6, 'WaterDesign MUST NOT permanently mutate base nodal demands');
 assert(wd.ok && wd.stages.length === 3 && wd.peakFactor === 2.5, 'Water design (2.5× Peak) + 3 stage checks completed');
@@ -135,7 +146,9 @@ assert.strictEqual(minTailDia, 110, `Tail pipe must economise down to Ø110mm HD
 const prvList = WaterDesign.suggestBridgePRVs(Samples.getSample('water_gravity'), WaterSolver.solveNetwork(Samples.getSample('water_gravity')), { maxPressureM: 31, minPressureM: 17 });
 assert(Array.isArray(prvList) && prvList.length >= 1, `Greedy Bridge PRV suggester detected ${prvList.length} over-pressure bridge(s)`);
 console.log(`  [PASS] Test 5: Water Optimizer (${wd.peakFactor}× Peak, +${wd.upsized}/-${wd.downsized}, Batch Eco -${ecoWd.downsized} -> Ø${minTailDia}mm), ${prvList.length} PRV suggestion(s), Surge Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}`);
+}
 
+if (WATER) {
 // Test 6: Dedicated Simulation Suite (SSA + 48h EPS + Extra Loads + Fire + Live SVG)
 const pumpedNet = Samples.getSample('water_pumped');
 const sim48 = WaterSim.runSimulation(pumpedNet, {
@@ -163,7 +176,9 @@ assert(simUnq.tankSummary[0].dailyOutM3 > simUnq.tankSummary[1].dailyOutM3 * 4, 
 assert(simUnq.tankSummary[0].shortageHrs === 0 && simUnq.tankSummary[1].overflowHrs <= 2, `No false shortage/overflow on zone-matched OHTs (short=${simUnq.tankSummary[0].shortageHrs}h, over=${simUnq.tankSummary[1].overflowHrs}h)`);
 assert(WaterSim.buildSimChartSVG(sim48).includes('<svg'), 'Sim SVG chart valid');
 console.log(`  [PASS] Test 6: Simulation Suite (48h EPS, ${sim48.loadCases.length} Load Cases, ${sim48.tankSummary.length} OHTs tracked)`);
+}
 
+if (WATER) {
 // Test 7: Intze OHT Structural Design + RCC Staircase + Bar-by-Bar BBS + 4 Live SVG Sheets + 4-Sheet DXF + A4 Calc + BBS XLSX
 const iz = Intze.designIntzeTank({ tankName: 'Prop-OHT-1', capacityKl: 750, stagingM: 18, seismicZone: 'III', sbcKpa: 120, soilType: 'II', windSpeedMs: 47 });
 assert(iz.ok && iz.components.length === 12 && iz.bbs.length >= 24, 'All 12 Intze elements (incl. RCC Staircase) & detailed Bar-by-Bar BBS designed');
@@ -176,7 +191,9 @@ const izBbsXlsx = Intze.buildIntzeBbsXlsx(iz);
 assert.strictEqual(izBbsXlsx[0], 0x50);
 assert.strictEqual(izBbsXlsx[1], 0x4b);
 console.log(`  [PASS] Test 7: Intze OHT 4-Sheet Suite (750 KL @ 18m: Ø${iz.geometry.D}m, ${iz.totals.totalConcM3} m³ RCC, ${iz.totals.totalSteelMT} MT Steel)`);
+}
 
+if (WATER) {
 // Test 8: Authentic UPJN / AMRUT 2.0 Water DPR 9-Sheet Live-Formula XLSX + SOR Rate XLSX
 const wDpr = WaterDpr.computeWaterDpr(wNet, pf, wz, State.defaultSor(), 'Zone-3 Water DPR');
 const wXlsx = WaterDpr.buildWaterDprXlsx(wDpr);
@@ -197,41 +214,48 @@ assert(
 const sorXlsx = RateList.buildShort(State.defaultSor(), wDpr.usedDias);
 assert.strictEqual(sorXlsx[0], 0x50);
 console.log(`  [PASS] Test 8: UPJN Water DPR 9-Sheet Live-Formula .xlsx (Cap ₹${wDpr.costs.capitalCrores} + O&M ₹${wDpr.costs.om5YrCrores} = ₹${wDpr.costs.grandTotalCrores} Cr, ${wXlsx.length} bytes) + SOR Manager`);
+}
 
+let sNet, sDes, szCmp; // for the tests below
+if (SEWER) {
 // Test 9: Gravity Sewer Multi-Option Zoning + Full CPHEEO Sewer Auto-Designer + Earthwork Bands + Sewer DPR XLSX
-const sNet = Samples.getSample('sewer_trunk');
-const szCmp = SewerZoning.compareSewerZoningOptions(sNet, State.defaultSewerCriteria(), State.defaultSor());
+sNet = Samples.getSample('sewer_trunk');
+szCmp = SewerZoning.compareSewerZoningOptions(sNet, State.defaultSewerCriteria(), State.defaultSor());
 assert(szCmp.ok && szCmp.options.length >= 2, `Sewer zoning compared ${szCmp.options.length} options`);
 SewerZoning.applySewerZoneOption(sNet, szCmp.options[0]);
-const sDes = SewerDesign.runSewerDesign(sNet, State.defaultSewerCriteria(), pf);
+sDes = SewerDesign.runSewerDesign(sNet, State.defaultSewerCriteria(), pf);
 assert(sDes.ok && sDes.stages.length === 3 && sDes.stages[2].peakLps > 30 && Object.keys(sDes.earthworkBands).length === 5, 'Sewer auto-design, 3 stages (non-zero Peak Q) & 5 trench earthwork bands ok');
 const sDpr = SewerDpr.computeSewerDpr(sNet, sDes, szCmp.options[0], State.defaultSor(), 'Zone-1 Sewer DPR');
 const sXlsx = SewerDpr.buildSewerDprXlsx(sDpr);
 assert.strictEqual(sXlsx[0], 0x50);
 assert.strictEqual(sXlsx[1], 0x4b);
 console.log(`  [PASS] Test 9: Sewer Multi-Option Zoning (${szCmp.options.length} opts) + Auto-Design (MaxD ${sDes.maxDepthM}m) + Sewer DPR (₹${sDpr.costs.grandTotalCrores} Cr)`);
+}
 
 // Test 10: KML/KMZ 11-Folder Export -> Parse Round-Trip + Plan DXF + L-Section DXF + EPANET .INP Round-Trip
-const kmz = Kml.exportKMZ(wNet, wd.results, wz);
+const wRes = WATER ? wd.results : SewerSolver.solveSewerNetwork(wNet);
+const kmz = Kml.exportKMZ(wNet, wRes, wz);
 assert.strictEqual(kmz[0], 0x50);
 const parsedKml = Kml.parseKML(kmz);
 assert(parsedKml.ok && parsedKml.count >= 5, `KMZ round-trip parsed ${parsedKml.count} placemarks`);
-const planDxf = DxfWriter.exportPlanDXF(wNet, wd.results, { isSewer: false });
-assert(planDxf.includes('W_PIPE_') && planDxf.includes('EOF'), 'Size-layered Water Plan DXF valid');
+const planDxf = DxfWriter.exportPlanDXF(wNet, wRes), PIPES = WATER ? 'W_PIPE_' : 'S_CONDUIT_';
+assert(planDxf.includes(PIPES) && planDxf.includes('EOF'), 'Size-layered Water Plan DXF valid');
 const parsedDxf = DxfParser.parseDXF(planDxf, 'test_plan.dxf');
 assert(parsedDxf && parsedDxf.layers.length >= 2, 'WaterLiteDXF.parseDXF parses exported DXF cleanly');
 const extractedDxf = DxfParser.buildNetworkFromDXF(parsedDxf, {
-  pipeLayers: parsedDxf.layers.filter((l) => l.name.startsWith('W_PIPE_')).map((l) => l.name),
+  pipeLayers: parsedDxf.layers.filter((l) => l.name.startsWith(PIPES)).map((l) => l.name),
   snapTol: 1.0
 });
 assert(extractedDxf.ok && extractedDxf.nodes.length >= 4 && extractedDxf.links.length >= 4, 'WaterLiteDXF.buildNetworkFromDXF extracts full network');
 const convDxf = DxfParser.toWaterLiteNetwork(extractedDxf, { name: 'Roundtrip DXF' });
 assert(convDxf.network && convDxf.network.nodes.length >= 4, 'WaterLiteDXF.toWaterLiteNetwork converts cleanly');
-const lsec = DxfWriter.extractTrunkProfile(sNet, sDes.results, { isSewer: true, vExag: 10 });
+const lsec = WATER ? DxfWriter.extractTrunkProfile(wNet, wRes, { vExag: 10 }) : DxfWriter.extractTrunkProfile(sNet, sDes.results, { vExag: 10 });
 assert(lsec.ok && DxfWriter.exportLSectionDXF(lsec).includes('LSEC_PIPE'), 'Sewer L-Section DXF valid');
+if (WATER) {
 const inpTxt = Epanet.exportToEPANET(wNet, State.defaultDrawOffPattern());
 const inpBack = Epanet.parseEPANET(inpTxt, 'test.inp');
 assert(inpBack.ok && inpBack.network.nodes.length >= 8, `EPANET .INP round-trip intact (${inpBack.network.nodes.length} nodes)`);
+}
 console.log(`  [PASS] Test 10: KMZ Round-Trip, Size-Layered Plan DXF, L-Section DXF & EPANET .INP Round-Trip`);
 
 // Test 11: 100% Bilingual HI/EN i18n Completeness & index.html Script Integrity
@@ -328,18 +352,21 @@ const defGeo = Geo.createDefaultGeo(wNet);
 const gPt = Geo.canvasToGeo(250, 180, defGeo);
 const cBack = Geo.geoToCanvas(gPt.lat, gPt.lng, defGeo);
 assert(cBack && Math.abs(cBack.x - 250) < 0.5 && Math.abs(cBack.y - 180) < 0.5, `Geo.geoToCanvas exact round-trip: (${cBack.x.toFixed(2)}, ${cBack.y.toFixed(2)})`);
+if (WATER) {
 assert(wz.zones.every((z) => Array.isArray(z.hull) && z.hull.length >= 3 && z.why && z.why.hi && z.why.en), 'Every Water OZ has padded boundary hull + HI/EN why rationale');
 assert(wz.zones.every((z) => z.dmas.every((d) => Array.isArray(d.hull) && d.hull.length >= 3 && d.whyHi && d.whyEn)), 'Every DMA has boundary hull + HI/EN rationale');
+}
+if (SEWER) {
 assert(szCmp.options[0].subzones.every((sz) => Array.isArray(sz.hull) && sz.hull.length >= 3 && sz.why && sz.why.hi), 'Every Sewer sub-zone has boundary hull + HI/EN rationale');
+}
 global.WL = { State, Spatial };
 global.WaterLiteGeo = Geo;
 const Viewport = require('../src/ui/canvas/viewport.js');
 const ZoneOverlay = require('../src/ui/canvas/zone_overlay.js');
 assert(Viewport.MIN_ZOOM <= 0.005 && Viewport.MAX_ZOOM >= 50, `High-range zoom verified: ${Viewport.MIN_ZOOM}..${Viewport.MAX_ZOOM}`);
-State.store.module = 'water';
 State.store.viewMode = 'zones';
-State.store.zoning = wz;
-const z0 = wz.zones[0];
+State.store.zoning = WATER ? wz : szCmp;
+const z0 = WATER ? wz.zones[0] : szCmp.options.find((o) => o.id === szCmp.recommendedId).subzones[0];
 const zHit = ZoneOverlay.hitTestZoneHover(z0.labelPt.x, z0.labelPt.y, 1.0, State.store);
 assert(zHit && zHit.zoneId === z0.zoneId, 'ZoneOverlay hitTestZoneHover detects OZ/DMA boundary polygon in zones view');
 State.store.viewMode = 'design';
@@ -352,6 +379,7 @@ const tipEn = ZoneOverlay.buildTooltipHtml(zHit, 'en');
 assert(tipHi.includes('यह ज़ोन क्यों बना') && tipEn.includes('Why this zone:'), 'Bilingual PravaahForge-style Zone rationale tooltips generated');
 console.log(`  [PASS] Test 13: Basemap geoToCanvas Round-Trip, Zoom (${Viewport.MIN_ZOOM}..${Viewport.MAX_ZOOM}x), OZ/DMA Hulls & Bilingual Hover Tooltips`);
 
+if (WATER) {
 // Test 14: PravaahForge Zero-Overlap Planar OZ & DMA Partition on 16,490-Node / 12-OZ Municipal Network
 const tZ16 = Date.now();
 const wz16k = WaterZoning.runWaterZoning(stressNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 280000, targetZones: 12 }));
@@ -384,11 +412,14 @@ assert(coveredPts > 800, `Expected wide coverage across city, got ${coveredPts}/
 assert.strictEqual(ozOverlaps, 0, `OZ boundaries MUST NOT overlap (found ${ozOverlaps} overlapping sample points)`);
 assert.strictEqual(dmaOverlaps, 0, `DMA boundaries MUST NOT overlap (found ${dmaOverlaps} overlapping sample points)`);
 console.log(`  [PASS] Test 14: 16,490-Node / 12-OZ (${wz16k.dmaCount} Tree DMAs) PravaahForge Non-Overlapping Partition in ${z16Ms}ms — 0 OZ overlaps, 0 DMA overlaps (${coveredPts} pts verified)`);
+}
 
+let dummyDxfNet; // for the tests below
+if (WATER) {
 // Test 15: Strict CPHEEO <=50k Pop / <=10k HSC Auto-Zoning (>12 OZs, Immune to Dummy DXF 0.25 L/s) + Strict Barrier Line Isolation (Nodes & Polygons!)
 assert.strictEqual(State.defaultWaterCriteria().maxElevSpreadM, 5, 'CPHEEO Table 2.7 S.No. 18 default ΔGL warning is 5m');
 // 15a: High-population auto-zoning (720,000 pop -> must exceed old 12-OZ cap and keep EVERY OZ <=50,000 pop & <=10,000 HSC!)
-const dummyDxfNet = {
+dummyDxfNet = {
   nodes: stressNet.nodes.map((n) => Object.assign({}, n, { demand: n.type === 'junction' ? 0.25 : 0 })),
   links: stressNet.links,
   spots: [], barriers: [], crossings: []
@@ -454,6 +485,7 @@ barNet.crossings = [{ id: 'CR1', name: 'Bridge Crossing', points: [{ x: 450, y: 
 const wzCross = WaterZoning.runWaterZoning(barNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 32000, targetZones: 0 }));
 assert(wzCross.barrierBlocked.length < wzBar.barrierBlocked.length, `Crossing Gate must unblock crossing pipe (${wzCross.barrierBlocked.length} < ${wzBar.barrierBlocked.length})`);
 console.log(`  [PASS] Test 15: Strict CPHEEO <=50k Auto-Split (${wzAuto.zoneCount} OZs, max ${maxAutoPop.toLocaleString()} pop / ${maxAutoHsc.toLocaleString()} HSC) & Strict Barrier Isolation (0 mixed nodes, 0 polygon crossings, Crossing Gate verified)`);
+}
 
 // Test 16: Live Marching-Squares Contours (<100ms on 16.5k nodes) + GL Contour-Band Auto-Zoning (High/Mid/Low Pressure Zones!)
 const tCt0 = Date.now();
@@ -473,6 +505,7 @@ for (let gy = 0; gy < 16; gy++) {
 const slopedNet = { nodes: slopedNodes, links: slopedLinks, spots: [], barriers: [], crossings: [] };
 const bands = Contours.analyzeElevationBands(slopedNet, 5);
 assert(bands.ok && bands.undulating && bands.bands.length >= 3, `Expected >=3 elevation bands on 18m slope, got ${bands.bands.length}`);
+if (WATER) {
 const wzElev = WaterZoning.runWaterZoning(slopedNet, Object.assign({}, State.defaultWaterCriteria(), {
   totalPop: 36000, targetZones: 0, zoningMode: 'elevation', glBandM: 5
 }));
@@ -480,8 +513,10 @@ assert(wzElev.ok && wzElev.zoneCount >= 3, `Elevation-band zoning must split 18m
 const maxBandSpread = Math.max(...wzElev.zones.map((z) => z.glSpread));
 assert(maxBandSpread <= 8.5, `Each contour-band OZ must have tightly controlled ΔGL (max was ${maxBandSpread}m vs 18m city)`);
 assert(wzElev.zones.some((z) => z.why.tags.includes('Contour GL Band')), 'Contour GL Band rationale tag emitted');
-console.log(`  [PASS] Test 16: 16.5k-Node Contours (${ct16k.lines.length} polylines in ${ct16Ms}ms) & GL Contour-Band Zoning (${wzElev.zoneCount} pressure OZs, max ΔGL ${maxBandSpread}m vs ${bands.spreadM}m city)`);
+}
+console.log(`  [PASS] Test 16: 16.5k-Node Contours (${ct16k.lines.length} polylines in ${ct16Ms}ms) & GL Contour-Band Zoning (${bands.bands.length} bands of ${bands.spreadM}m)`);
 
+if (WATER) {
 // Test 17: Messy CAD-Disconnected DXF (20 separate 40-node street islands, 0 barriers) must NOT explode OZ count in Standard OR Contour mode!
 const messyNodes = [], messyLinks = [];
 for (let isl = 0; isl < 20; isl++) {
@@ -509,7 +544,9 @@ const wzMessyElev = WaterZoning.runWaterZoning(messyNet, Object.assign({}, State
 }));
 assert(wzMessyElev.zoneCount >= 3 && wzMessyElev.zoneCount <= 6, `Contour zoning on 20-island 18m-slope CAD DXF must produce 3–6 clean band OZs, not 20+ fragments (got ${wzMessyElev.zoneCount})`);
 console.log(`  [PASS] Test 17: Messy 20-Island CAD DXF Zoning (Standard Target=5 -> ${wzMessyStd.zoneCount} OZs; Contour GL-Band -> ${wzMessyElev.zoneCount} clean band OZs)`);
+}
 
+if (WATER) {
 // Test 18: PRV-Free Contour-Band Zoning + Twin-Outlet OHTs + Cross-OZ Valve Isolation + Per-OHT Staging Design (19–28m, <=3 m/s, 0 PRVs!)
 const prvFreeNodes = [], prvFreeLinks = [];
 for (let gy = 0; gy < 12; gy++) {
@@ -546,6 +583,7 @@ WaterZoning.applyZoningToNetwork(prvFreeNet, wzRe1, false);
 assert.strictEqual(prvFreeNet.nodes.filter((n) => n.isSuggested).length, 0, 'Re-zoning MUST clear all stale Proposed OHTs from previous run');
 assert.strictEqual(prvFreeNet.links.filter((l) => l._autoOzValve).length, 0, 'Re-zoning MUST reopen all previous auto-closed OZ boundary valves');
 console.log(`  [PASS] Test 18: PRV-Free 18m-Slope Design (${wzPf.zoneCount} Contour OZs, ${closedOzCount} isolated OZ valves, MinP=${dPf.results.summary.minPressure.toFixed(2)}m, MaxP=${dPf.results.summary.maxPressure.toFixed(2)}m, MaxV=${dPf.results.summary.maxVelocity.toFixed(2)}m/s, 0 PRVs — ALL PASS & Re-Zoning Cleanup verified!)`);
+}
 
 // Test 19: Phase 1 Messy DXF Hardening (Outlier 3D-Z/Spike Rejection, ELSR Layer Source, D-110 & P-1634(2), Topology-Safe Bridging, IL-Only Detection, Layer-0 RL Recovery)
 function makeMiniDxf(entitiesStr) {
@@ -723,9 +761,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(builtPdf.links.some((l) => l.diameter === 200) && builtPdf.links.some((l) => l.diameter === 110), 'PIPE200 -> 200mm and PIPE99 -> 110mm HDPE OD mapped cleanly');
   assert(builtPdf.audit.found.sources >= 1, 'ELSR source marker auto-detected from 3 Tr text');
   const convPdf = DxfParser.toWaterLiteNetwork(builtPdf, { name: 'Synthetic PDF', autoAssignSource: true });
+  if (WATER) {
   const solPdf = WaterSolver.solveNetwork(convPdf.network);
   assert(solPdf.converged, 'Hydraulics solver converged cleanly on PDF-imported network');
-  console.log(`  [PASS] Test 21: Vector PDF Engine (${builtPdf.nodes.length}N/${builtPdf.links.length}P, Multi-VP=1.0, OCG PIPE99->110mm, ToUnicode+3Tr ELSR, GGA solved in ${solPdf.iterations} iters)`);
+  }
+  console.log(`  [PASS] Test 21: Vector PDF Engine (${builtPdf.nodes.length}N/${builtPdf.links.length}P, Multi-VP=1.0, OCG PIPE99->110mm, ToUnicode+3Tr ELSR)`);
 
   // Test 22: Scanned / Image-Only PDF Detection + Underlay JPEG Extraction + Encrypted PDF Guard
   const fakeJpg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0xFF, 0xD9]);
@@ -791,6 +831,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(builtLL.nodes.every((n) => n.gl >= 78 && n.gl <= 80), 'Stray G.L=100.00 legend excluded, all GLs in 78..80m');
   console.log(`  [PASS] Test 23: Layerless Vector PDF Virtual Layers (${autoPipeLL.join(' + ')} auto-voted over 40 cyan hatches, ${cnt110}×Ø110 + ${cnt200}×Ø200 DI, legend GL=100 rejected)`);
 
+  if (WATER) {
   // Test 24: IS-Code / UPJN Intze OHT 7-Section Structural Engine Benchmark (900 KL, 2500 KL, 2700 KL) + 4-Sheet DRG-01..04 Drawings & DXF
   const z4  = Intze.designIntzeTank({ tankName: 'OHT-900',  capacityKl: 900,  stagingM: 22, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
   const z15 = Intze.designIntzeTank({ tankName: 'OHT-2500', capacityKl: 2500, stagingM: 24, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 });
@@ -825,7 +866,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const bbsXlsx = Intze.buildIntzeBbsXlsx(z15);
   assert(bbsXlsx instanceof Uint8Array && bbsXlsx.length > 3000 && bbsXlsx[0] === 0x50 && bbsXlsx[1] === 0x4b, '2-Sheet Live-Formula BBS Excel ZIP valid');
   console.log(`  [PASS] Test 24: IS-Code/UPJN Intze Benchmark (900/2500/2700 KL, 5-Band Wall, Continuity, Two-Mass Ti=${z15.staging.twoMass.Ti_full}s, 4-Sheet DRG-01..04 SVG/DXF, ${z15.bbs.length}-Mark BBS)`);
+  }
 
+  if (WATER) {
   // Test 25: Ported CPHEEO / UPJN Field Engineering Rules (W-OHT-1, W-CWR-1, W-INT-2, W-FIRE-2, W-BRK-1, W-DES-1, W-NET-2/4, IS 8329 DI K-7->K-9)
   // 25A. W-OHT-1 (50 KL rounding + city fire share) & W-CWR-1 (>3 NEW working TWs only, existing TWs excluded, CWR = 25% of ESR)
   const cwrNet = Samples.getSample('water_town');
@@ -908,7 +951,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const rmSurge = WaterDesign.designRisingMainAndSurge(35, 800, 45);
   assert(rmSurge.material === 'DI' && rmSurge.recommendedClass === 'DI K-9' && rmSurge.maxPressureHeadM > 127.5, `IS 8329 surge upgraded DI rising main to ${rmSurge.recommendedClass} (${rmSurge.maxPressureHeadM}m > 127.5m MOP)`);
   console.log(`  [PASS] Test 25: CPHEEO/UPJN Field Rules (W-OHT-1 50KL, W-CWR-1 >3 New TW, W-INT-2 FB=${z15AutoFb.geometry.freeboard}m, W-FIRE-2, W-BRK-1 N-1, W-DES-1, W-NET-2/4, IS 8329 DI K-9)`);
+  }
 
+  if (SEWER) {
   // Test 26: Phase 4 CPHEEO 2013 Gravity Sewer Rules & 6-Sheet Live-Formula UPJN Sewer DPR Verification
   // 26A. Exact CPHEEO Table 3.13 minimum slopes (150:1/170, 200:1/250, 250:1/360, 300:1/450, 375:1/670, 450:1/830, >=525:1/1000)
   assert.strictEqual(SewerDesign.minSlopeTable313(150).inv, 170, 'Table 3.13 Ø150 = 1/170');
@@ -953,6 +998,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const swStr = Buffer.from(swXlsx).toString('utf8');
   assert(swStr.includes('Form_J_Sewer') && swStr.includes('R_SOR_Rates') && swStr.includes('MIN(E8,2500)') && swStr.includes('CPHEEO Table 3.16'), '6-sheet UPJN Form-J live-formula Sewer DPR valid');
   console.log(`  [PASS] Test 26: Phase 4 CPHEEO Gravity Sewer (Table 3.13/3.2/3.16, Non-Decreasing ${dSeq.join('->')}mm, Flush ${swDes.flushingRoundLitres}L/round, 6-Sheet Form-J DPR ₹${swDpr.costs.grandTotalLakhs}L)`);
+  }
 
   // =========================================================================
   // Test 27: Clean Modular Architecture Hygiene & Zero-Legacy Guard
@@ -1072,9 +1118,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(gNet.nodes.every((n) => Number.isFinite(n.lat) && n.lat > 26.5 && n.lat < 27.2 && n.worldX > 450000 && n.worldY > 2900000), 'All nodes carry real WGS84 Lat/Lng & UTM Easting/Northing');
   const geoKml = Kml.exportKML(gNet, null, null, {});
   assert(geoKml.includes('80.94') && geoKml.includes('26.84'), 'Georeferenced KML contains aligned WGS84 coordinates');
-  const utmDxf = DxfWriter.exportPlanDXF(gNet, null, { isSewer: false });
+  const utmDxf = DxfWriter.exportPlanDXF(gNet, null);
   assert(utmDxf.includes('$INSUNITS\n70\n6') && utmDxf.includes('CRS: WGS84 / UTM ZONE 44N'), 'Georeferenced Plan DXF emits $INSUNITS=6 (meters) & UTM 44N CRS');
-  const geoPdfBytes = PdfWriter.exportGeoPDF(gNet, null, { isSewer: false, title: 'Georef Test Town' });
+  const geoPdfBytes = PdfWriter.exportGeoPDF(gNet, null, { title: 'Georef Test Town' });
   const geoPdfText = Buffer.from(geoPdfBytes).toString('latin1');
   assert(geoPdfText.startsWith('%PDF-1.7') && geoPdfText.includes('/Subtype /GEO') && geoPdfText.includes('WGS 84 / UTM zone 44N') && geoPdfText.includes('/GPTS [') && geoPdfText.includes('%%EOF'), 'ISO 32000-1 Geospatial Vector GeoPDF valid');
   const pdfCheck = await PdfParser.inspectPdf(geoPdfBytes);
@@ -1193,6 +1239,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   cLinks.push({ id: 'CLB_0', type: 'pipe', label: 'PB0', from: 'CL_8', to: 'CB_1', length: 50, diameter: 150, roughness: 145, status: 'open' });
   for (let i = 1; i < 8; i++) cLinks.push({ id: `CLB_${i}`, type: 'pipe', label: `PB${i}`, from: `CB_${i}`, to: `CB_${i + 1}`, length: 50, diameter: 150, roughness: 145, status: 'open' });
   const cNet = { name: 'C-Shape Town', nodes: cNodes, links: cLinks, spots: [], barriers: [], crossings: [] };
+  if (WATER) {
   const wzC = WaterZoning.runWaterZoning(cNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 24000, targetZones: 1 }));
   assert(wzC.ok && wzC.suggestedOhts.length === 1, 'C-Shape town creates 1 proposed OHT');
   const ohtC = wzC.suggestedOhts[0];
@@ -1213,7 +1260,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs(wzMerged.zones[0].pop - wzC.totalPop) <= 5, 'Population conserved after merge');
 
   // 31C: Full Auto-Zone (OZ + DMA + Boundary Valves) Export in DXF, KML/KMZ & GeoPDF!
-  const wzExpDxf = DxfWriter.exportPlanDXF(wNet, wd.results, { isSewer: false, zoning: wz });
+  const wzExpDxf = DxfWriter.exportPlanDXF(wNet, wd.results, { zoning: wz });
   assert(wzExpDxf.includes('WL_OZ_BOUNDARY') && wzExpDxf.includes('WL_DMA_BOUNDARY') && wzExpDxf.includes('WL_ZONE_LABELS') && wzExpDxf.includes('DASHED'), 'Zoning DXF emits OZ/DMA closed polylines, labels & DASHED linetype');
   assert(!/[^\x09\x0A\x0D\x20-\x7E]/.test(wzExpDxf), 'Zoning DXF is 100% pure 7-bit ASCII');
   const parsedZoneDxf = DxfParser.parseDXF(wzExpDxf, 'zoning_export.dxf');
@@ -1223,11 +1270,13 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(wzExpKml.includes('<Folder><name>Operational Zones (OZ)</name>') && wzExpKml.includes('<Folder><name>DMA Sub-Zones</name>'), 'KML emits both Operational Zones (OZ) and DMA Sub-Zones folders');
   assert(wzExpKml.includes('<Style id="oz_st_0">') && wzExpKml.includes('<Polygon>'), 'KML emits per-zone styled Polygon geometries');
 
-  const wzExpPdf = PdfWriter.exportGeoPDF(wNet, wd.results, { isSewer: false, title: 'Zoning GeoPDF', zoning: wz });
+  const wzExpPdf = PdfWriter.exportGeoPDF(wNet, wd.results, { title: 'Zoning GeoPDF', zoning: wz });
   const wzExpPdfStr = Buffer.from(wzExpPdf).toString('latin1');
   assert(wzExpPdfStr.includes('/Subtype /GEO') && wzExpPdfStr.includes('OZ-1') && wzExpPdfStr.includes('[4 3] 0 d'), 'GeoPDF emits OZ labels & dashed DMA boundaries');
 
+  }
   // 31D: True Slope-Aware & Barrier-Respecting Sewer Watershed Zoning + Sewer Zoning DXF!
+  if (SEWER) {
   const swNodes = [], swLinks = [];
   // Two valleys separated by a high ridge + canal barrier at x=250: West drains to (0,0 GL=70), East drains to (500,0 GL=71)
   for (let gx = 0; gx <= 10; gx++) {
@@ -1241,8 +1290,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const optT2 = swCmp.options.find((o) => o.id === 'T2');
   assert(optT2 && optT2.subZones === 2, 'Sewer T2 creates 2 watershed basins');
   assert(optT2.nodeZone.SM_1.zoneId !== optT2.nodeZone.SM_9.zoneId, 'West & East valleys assigned to distinct watershed basins across ridge/barrier');
-  const swDxf = DxfWriter.exportPlanDXF(swRidgeNet, null, { isSewer: true, zoning: swCmp, sewerSelectedOpt: 'T2' });
+  const swDxf = DxfWriter.exportPlanDXF(swRidgeNet, null, { zoning: swCmp, sewerSelectedOpt: 'T2' });
   assert(swDxf.includes('WL_OZ_BOUNDARY') && swDxf.includes('SZ-1'), 'Sewer Zoning DXF emits watershed sub-zone polygons & labels');
+  }
 
   // 31E: Real Google-Earth DEFLATE (Method 8) + Data Descriptor (bit-3, local compSz=0) KMZ + MultiGeometry Import!
   const kmzZlib = require('zlib');
@@ -1287,13 +1337,15 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const lPoly = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 100 }, { x: 0, y: 100 }];
   const lVis = Spatial.polygonVisualCenter(lPoly);
   assert(Spatial.pointInPolygon(lVis.x, lVis.y, lPoly) && lVis.radius >= 8, `Concave L-polygon visual center (${lVis.x},${lVis.y}) must lie strictly INSIDE with clearance >=8m (got r=${lVis.radius}m)`);
-  console.log(`  [PASS] Test 31: Upgraded Zoning (C-Shape OHT Snap ${minDistToRealJ.toFixed(1)}m, Reassign/Split/Merge 0%-Overlap, DXF/KML/GeoPDF Auto-Zone Export, Slope-Aware Sewer Watershed & DEFLATE+Bit3 KMZ Import)`);
+  console.log(`  [PASS] Test 31: Upgraded Zoning (C-Shape OHT Snap, Reassign/Split/Merge 0%-Overlap, DXF/KML/GeoPDF Auto-Zone Export, Slope-Aware Sewer Watershed & DEFLATE+Bit3 KMZ Import)`);
 
   // Test 32: CPHEEO March 2024 Verified Rules — <50k Fire Scaling, Ward-Polygon Load Allocation, Actual HDPE ID, Hilly/GW Checks, Intze SWD Cap & 2-Tab CPHEEO Modal!
   // 32A: <50,000 town fire demand scales proportionately from 50,000 (707.11 * 25000/50000 = 353.55 m3/d)
+  if (WATER) {
   const wzSmall = WaterZoning.runWaterZoning(cNet, Object.assign({}, State.defaultWaterCriteria(), { totalPop: 25000, targetZones: 1, sourceType: 'groundwater', lossPct: 15 }));
   assert(Math.abs(wzSmall.zones[0].fireKld - 353.6) < 0.5, `CPHEEO 2024 <50k fire must be ~353.6 m3/d (not 500 m3/d!), got ${wzSmall.zones[0].fireKld}`);
   assert(wzSmall.zones[0].warnings.some((w) => w.includes('11%')), 'Groundwater scheme with 15% loss triggers CPHEEO Table 2.7 S.No. 6 11% warning');
+  }
 
   // 32B: Ward-Polygon Population-Weighted Load Allocation (Core Ward 40k vs Fringe Ward 10k -> exact 4:1 ratio + 100% conservation!)
   const wardTestNet = {
@@ -1320,7 +1372,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((coreSum + fringeSum) - wAlloc.totalLps) < 0.05, 'Total MLD/Lps 100% conserved in Ward allocation');
 
   // 32C: CPHEEO Sec. 6.6(iv) Actual HDPE Internal Diameter (IS 4984 PE100 PN6: 110mm OD -> 99.4mm ID!)
-  const WaterHyd = require(`../src/${APP}/engine/water/hydraulics.js`);
+  if (WATER) {
+  const WaterHyd = WATER ? require('../src/water/engine/water/hydraulics.js') : null;
   const hdpeTestNet = {
     nodes: [
       { id: 'R1', type: 'reservoir', x: 0, y: 0, elevation: 100, head: 125, demand: 0 },
@@ -1339,10 +1392,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const intzeSwd = Intze.designIntzeTank({ capacityKl: 500, stagingM: 16, enforceCpheeoSwd: true });
   assert(intzeSwd.ok && intzeSwd.geometry.swd <= 4.0 && intzeSwd.checks.swdWithinCpheeo, `500 KL ESR SWD enforced <=4.0m (got ${intzeSwd.geometry.swd}m)`);
 
+  }
   // 32E: 2-Tab Detailed CPHEEO Reference Modal verification
   const modalsSrc = fs.readFileSync(path.join(__dirname, '..', 'src/ui/modals.js'), 'utf8');
   assert(modalsSrc.includes('cpTabWater') && modalsSrc.includes('cpTabSewer') && modalsSrc.includes('Table 2.7') && modalsSrc.includes('Table 3.13') && modalsSrc.includes('Table 11.4'), '2-Tab CPHEEO Reference Modal (Water 2024 + Sewer 2013) verified');
-  console.log(`  [PASS] Test 32: CPHEEO 2024 Verified Rules (<50k Fire=${wzSmall.zones[0].fireKld}m3/d, Ward 4:1 Alloc, HDPE ID 99.4mm, Hilly <=30k OZ, ESR SWD <=4.0m & 2-Tab CPHEEO Modal)`);
+  console.log(`  [PASS] Test 32: CPHEEO 2024 Verified Rules (<50k Fire, Ward 4:1 Alloc, HDPE ID 99.4mm, Hilly <=30k OZ, ESR SWD <=4.0m & 2-Tab CPHEEO Modal)`);
 
   // Test 33: Animated Issue Pinpoint Diagnosis + Canvas Junction/Pipe Search & Ctrl+F Wiring
   const pinTestNet = {
@@ -1376,8 +1430,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   ['near_gap', 'isolated_node', 'missing_gl', 'zero_len', 'broken_link', 'low_pressure'].forEach((k) => {
     const sampleP = k === 'low_pressure' ? { kind: 'low_pressure', label: 'J-13', pressure: 12.4, gl: 98.5, minPressureM: 19 }
       : (qaPin.problems.find((p) => p.kind === k) || { kind: k, label: 'J-13' });
-    const advHi = Layout.describeProblemAdvice(sampleP, 'hi', false);
-    const advEn = Layout.describeProblemAdvice(sampleP, 'en', false);
+    const advHi = Layout.describeProblemAdvice(sampleP, 'hi');
+    const advEn = Layout.describeProblemAdvice(sampleP, 'en');
     assert(advHi.title && advHi.problemText && advHi.fixText, `Hindi advice complete for ${k}`);
     assert(advEn.title && advEn.problemText && advEn.fixText, `English advice complete for ${k}`);
   });
@@ -1427,6 +1481,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(readmeTxt33.includes('3.9.23') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.23 with zero UPJN/CPHEEO/AMRUT terms');
   console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.23 README verified`);
 
+  if (WATER) {
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
   const spHdpe6 = WaterDesign.getPipeSurgeSpec(110, 'HDPE', 'HDPE PN6');
   const spDi7 = WaterDesign.getPipeSurgeSpec(200, 'DI K-7', 'DI K-7');
@@ -1468,12 +1523,16 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(surgeDes.checks.some((c) => c.key === 'surge'), 'Checklist includes Rising / Pumped Main Surge check');
 
   // Verify bilingual HI/EN diagnosis advice for high_surge & vacuum_risk
-  const advSurgeHi = Layout.describeProblemAdvice({ kind: 'high_surge', label: 'RM-OZ1-TW2', pipeClass: 'DI K-9', surgeHeadM: 140, maxTotalHeadM: 178, allowableMopM: 204 }, 'hi', false);
-  const advVacEn = Layout.describeProblemAdvice({ kind: 'vacuum_risk', label: 'RM-OZ1-TW2', pipeClass: 'DI K-9', surgeHeadM: 140, minTransientHeadM: -8.2 }, 'en', false);
+  if (WATER) {
+  const advSurgeHi = Layout.describeProblemAdvice({ kind: 'high_surge', label: 'RM-OZ1-TW2', pipeClass: 'DI K-9', surgeHeadM: 140, maxTotalHeadM: 178, allowableMopM: 204 }, 'hi');
+  const advVacEn = Layout.describeProblemAdvice({ kind: 'vacuum_risk', label: 'RM-OZ1-TW2', pipeClass: 'DI K-9', surgeHeadM: 140, minTransientHeadM: -8.2 }, 'en');
   assert(advSurgeHi.title && advSurgeHi.problemText && advSurgeHi.fixText, 'Hindi high_surge advice verified');
   assert(advVacEn.title && advVacEn.problemText && advVacEn.fixText, 'English vacuum_risk advice verified');
+  }
   console.log(`  [PASS] Test 34: Mains-Only Surge & Water Hammer Design (Rising Main -> ${surgeNet.risingMains[0].material}, Pumped Main -> ${surgeNet.links[1].pressureClass}, Street HDPE untouched, Peak=${surgeDes.surgeReport.maxTotalHeadM}m)`);
+  }
 
+  if (WATER) {
   // Test 35: Existing ESR Capacity-Bounded Command Cap + Auto-Tubewells (1 Campus + 200m Default) & Road-Routed Rising Mains
   const capTwNet = { nodes: [], links: [], tubewells: [], risingMains: [] };
   // 5x6 street grid (spacing 100m -> 400m x 500m) with 1 Existing 500 KL OHT at (0,0)
@@ -1518,11 +1577,12 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   remoteTw.x += 120;
   const updRm = WaterZoning.updateTubewellRisingMain(capTwNet, remoteTw);
   assert(updRm && updRm.lengthM > 0 && updRm.diameterMm >= 100 && updRm.surgeHeadM > 0, 'Relocating TW updates Rising Main length & Surge live');
-  const dxfTw = DxfWriter.exportPlanDXF(capTwNet, null, { isSewer: false, zoning: capPlan });
+  const dxfTw = DxfWriter.exportPlanDXF(capTwNet, null, { zoning: capPlan });
   assert(dxfTw.includes('WL_TUBEWELLS') && dxfTw.includes('WL_RISING_MAIN'), 'Plan DXF emits WL_TUBEWELLS & WL_RISING_MAIN layers');
   const kmlTw = Kml.exportKML(capTwNet, null, capPlan);
   assert(kmlTw.includes('ESR Campus') && kmlTw.includes('Rising Main'), 'KML export includes Tubewell & Rising Main placemarks');
   console.log(`  [PASS] Test 35: Existing 500 KL ESR Command Cap (${capPlan.zoneCount} OZ, Ex=${exOz.demandMld} MLD) + Auto-TWs (${twPlace.campusTw} Campus + ${twPlace.remoteTw} @~200m, RM=${twPlace.totalRmLengthM}m) + DXF/KML verified`);
+  }
 
   // Test 36: KML/KMZ Folder Layer Parsing, MultiGeometry Grouping, Feature Tagging & Collapsible Layer Checklist UI
   const sampleMultiKml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -1629,6 +1689,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(ceSrc37.includes('hasUnsavedGeorefChanges') && ceSrc37.includes('ensureNetworkVisibleInViewport') && ceSrc37.includes('Apply & Close'), 'Georef close guard prompts Apply/Discard/Stay & auto-fits off-screen network');
   console.log(`  [PASS] Test 37: Pasted-as-Block (A$C...) Macro Sub-Drawing Auto-Exploder (1 block, 28/28 PIPE+Dia, Error_* ignored, T-1 Tank) & Rotated-Gizmo 1-Pin + Georef Close Guard verified`);
 
+  if (WATER) {
   // Test 38: Population-Balanced Weighted Multi-Source Dijkstra (124k < 3×50k -> EXACTLY 3 OZs, ZERO wasted OHT!) & Finite-Tip Barrier Isolation
   const balNodes = [], balLinks = [];
   for (let gy = 0; gy < 10; gy++) {
@@ -1704,6 +1765,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(simNoSrc.error && simNoSrc.error.includes('OHT'), 'Zero-source simulation returns clear OHT/source guidance');
   assert(t58Src38.includes('autoPlacedOhts') && t58Src38.includes('hasSrcBeforeSim') && t58Src38.includes('hasSrcBeforeDes'), 'Tab 5/6 auto-place zoned OHTs when user clicks Design/Sim directly');
   console.log(`  [PASS] Test 38: Balanced Weighted Dijkstra + Boundary Polish (default 50k+0%; +5%: 52k->1, 102k->2, 153k->3; custom 60k: 118k->2), Finite-Tip Barrier Isolation, Barrier Drag Handles & Zero-Source Sim Guard verified`);
+  }
 
   // Test 39: Full Hydraulic FlexTables CSV Export (Nodes with Head/Pressure/Status, Links with Flow/Vel/HL/HL-per-km/Status & Alerts with Advice!)
   const Drawer = require('../src/ui/drawer_tables.js');
@@ -1765,9 +1827,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
       { id: 'LB1', type: 'pipe', label: 'PB-1', zone: 'OZ-2', from: 'EB', to: 'JB1', length: 100, diameter: 110, material: 'HDPE', roughness: 145, status: 'open' }
     ]
   };
+  if (WATER) {
   const ecoDes39 = WaterDesign.runWaterDesign(ecoNet39, Object.assign({}, State.defaultWaterCriteria(), { maxStagingM: 18 }));
   assert(ecoDes39.ok && ecoDes39.downsized >= 2, `Non-worsening economiser MUST downsize oversized Ø300mm pipes in healthy OZ-1 even when OZ-2 has a hilltop <19m (downsized=${ecoDes39.downsized})`);
   assert(ecoNet39.links[0].diameter <= 140 && ecoNet39.links[1].diameter <= 110, `OZ-1 oversized Ø300mm pipes shrunk to Ø${ecoNet39.links[0].diameter}/Ø${ecoNet39.links[1].diameter}mm`);
+  }
   // Verify File-menu Material Library (14 default water/sewer materials, custom add/save/find/reset & UI wiring)
   const defMats = State.defaultMaterialLibrary();
   assert(defMats.length >= 14 && State.findMaterial('HDPE').hazenC === 145 && State.findMaterial('RCC NP-3').manningN === 0.013, 'Default Material Library contains Water & Sewer materials');
@@ -1777,7 +1841,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const idx39 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
   const mod39 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'modals.js'), 'utf8');
   assert(idx39.includes('data-act="openMatLib"') && mod39.includes('openMaterialLibraryModal'), 'File menu Material Library item & modal verified');
-  console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export, Zone-Safe Batch Economiser (Ø300->Ø${ecoNet39.links[1].diameter}mm, -${ecoDes39.downsized}) & File-Menu Material Library (${defMats.length} materials) verified`);
+  console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export, Zone-Safe Batch Economiser & File-Menu Material Library (${defMats.length} materials) verified`);
 
   // Test 40: Dense CAD-Exported KML Ocean-Outlier Rejection, Median Cluster Centering, Smart Clutter/Symbol/Node Stripping & Outlier-Proof fitPoints
   let denseLinesXml = '';
@@ -2144,10 +2208,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     certification: { grade: 'CERTIFIED A+', overallScore: 99.8, gates: [{ id: 'G1', name: 'Topology Purity', passed: true, score: 100, detail: '1 tree' }] }
   });
   assert(sampleU4._adj instanceof Map && sampleU4._adj.get('N1').length === 1, 'Universal bridge hydrates _adj adjacency Map cleanly');
-  const swmmTxt44 = UniversalBridge44.exportSwmmInpJS(sampleU4, 0);
-  const epanetTxt44 = UniversalBridge44.exportEpanetInpJS(sampleU4, 0);
-  assert(swmmTxt44.includes('[CONDUITS]') && swmmTxt44.includes('[OUTFALLS]') && swmmTxt44.includes('0.2500'), 'SWMM 5 .inp exporter outputs conduits, outfalls & meter xsection');
-  assert(epanetTxt44.includes('[PIPES]') && epanetTxt44.includes('[COORDINATES]'), 'EPANET 2.2 .inp exporter outputs valid pipes & coordinates');
+  const inpTxt44 = WATER ? UniversalBridge44.exportEpanetInpJS(sampleU4, 0) : UniversalBridge44.exportSwmmInpJS(sampleU4, 0);
+  assert(WATER || inpTxt44.includes('[CONDUITS]') && inpTxt44.includes('[OUTFALLS]') && inpTxt44.includes('0.2500'), 'SWMM 5 .inp exporter outputs conduits, outfalls & meter xsection');
+  assert(SEWER || inpTxt44.includes('[PIPES]') && inpTxt44.includes('[COORDINATES]'), 'EPANET 2.2 .inp exporter outputs valid pipes & coordinates');
   const certHtml44 = UniversalBridge44.renderCertificationBanner(sampleU4, true);
   assert(certHtml44.includes('CERTIFIED A+') && certHtml44.includes('G1 Topology Purity'), '5-Gate certification banner renders cleanly');
   assert(typeof UniversalBridge44.renderPdfTile === 'function', 'Universal bridge exports renderPdfTile for on-demand deep-zoom PiP tiles');
@@ -2211,9 +2274,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(!xssBanner45.includes('<script>alert') && !xssBanner45.includes('<img src=x') && !xssBanner45.includes('<svg onload'), 'renderCertificationBanner escapes VLM title, scale, colorFamilies & diagnosis');
 
   // 2. Intze HTML Report XSS escaping + CSP meta
+  if (WATER) {
   const intze45 = Intze.designIntzeTank({ capacityKl: 500, stagingM: 15, tankName: '<script>evil()</script>OHT-1' });
   const intzeHtml45 = Intze.buildCalcReportHtml(intze45);
   assert(intzeHtml45.includes('Content-Security-Policy') && !intzeHtml45.includes('<script>evil()</script>'), 'Intze calculation HTML escapes tankName & sets CSP');
+  }
 
   // 3. L-Section SVG XML escaping
   const lsecSvg45 = DxfWriter.buildLSectionSVG({
@@ -2261,9 +2326,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     nodes: [{ id: 'R1', label: 'R1', type: 'reservoir', x: 0, y: 0, elevation: 100, head: 120 }, { id: 'J1', label: 'J1', type: 'junction', x: 100, y: 0, elevation: 95, demand: 2 }],
     links: [{ id: 'P1', label: 'P1', type: 'pipe', from: 'R1', to: 'J1', length: 100, diameter: 150, roughness: 0.1 }]
   };
-  const EpanetIO45 = require(`../src/${APP}/io/epanet_io.js`);
+  if (WATER) {
+  const EpanetIO45 = require('../src/water/io/epanet_io.js');
   const dwInp45 = EpanetIO45.exportToEPANET(dwNet45);
   assert(dwInp45.includes('Headloss') && dwInp45.includes('D-W'), 'EPANET export preserves Darcy-Weisbach from network.settings.formula');
+  }
   State.store.network = dwNet45;
   State.snapshotNetwork();
   assert(State.store.history.length >= 1, 'History snapshot captured');
@@ -2304,6 +2371,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const mainSrc46 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'main.js'), 'utf8');
   assert(mainSrc46.includes('st.zoneMergeFrom') && mainSrc46.includes('cancelZoneMerge'), 'main.js Esc & view-switch cleanly cancel active merge thread');
 
+  if (WATER) {
   // 2. Manual Zone Loop (OZ-Loop-1) + Multi-Zone Auto-Split + Coalescing: ZERO numbering gaps & exact zoneCount === zones.length!
   const z46Nodes = [], z46Links = [];
   for (let gy = 0; gy < 8; gy++) {
@@ -2383,7 +2451,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(State.store.zoning && State.store.zoning.zones.length === preCnt46 - 1, `Ctrl+Y re-applies merged zone count (${preCnt46 - 1})`);
   State.resetAnalysisState({ clearHistory: true, clearUnderlay: true });
   State.store.network = null;
-  console.log(`  [PASS] Test 46: Zoning Sync Fix (esc in updateLegend), Gap-Free Loop+Auto Renumbering (${preCnt46}->${preCnt46 - 1} OZ), Threaded Animated Merge Line (${qCurveCalls46} arcs, ${strokeCalls46} strokes) & Ctrl+Z Undo/Redo verified`);
+  }
+  console.log(`  [PASS] Test 46: Zoning Sync Fix (esc in updateLegend), Gap-Free Loop+Auto Renumbering, Threaded Animated Merge Line & Ctrl+Z Undo/Redo verified`);
 
   // =========================================================================
   // Test 47: Multi-Click Ctrl+Z Point-by-Point Undo (In-Progress) + Warning Modal Confirmation (Completed Multi-Click)!
@@ -2543,6 +2612,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   ]) assert(rustSrc44.includes(`expected_sha256: "${sha}"`), `Vision model SHA-256 ${sha.slice(0, 12)}… matches the published file`);
   console.log('  [PASS] Test 48: Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B Recommended, Qwen3-VL-8B Pro, Qwen2.5-VL-3B Fast), Anti-Hallucination Evidence Guards, CLI activeModel Status & Rust SHA-256 Manifest verified');
 
+if (WATER) {
 {
   // Test 49: 210,000 people fenced by a closed barrier loop @ 50,000/OZ -> EXACTLY 5 OZs, even when CAD gaps
   // break the pipes inside into disconnected blocks and the loop is concave (used to give 6-7 OZs)
@@ -2582,6 +2652,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   }));
   console.log('  [PASS] Test 49: Closed-Barrier Enclosure of 210,000 people @ 50,000/OZ -> EXACTLY 5 OZs across CAD gaps & concave loops (8 layouts)');
 }
+}
 {
   // Test 50: Census thousands separators, no invented population, and complete save / reload without leaks
   assert.deepStrictEqual(Population.parseCensus('2001: 47,200\n2011: 60,500\n2021: 2,10,000').map((r) => r.pop), [47200, 60500, 210000], 'Thousands separators are part of the number');
@@ -2603,8 +2674,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   } });
   const keep = JSON.stringify({ n: State.store.network, m: State.store.module, z: State.store.zoning, name: State.store.projectName });
   try {
-    const st = State.store;
-    st.module = 'water';
+    const st = State.store, CR50 = WATER ? 'waterCriteria' : 'sewerCriteria', KEY50 = WATER ? 'maxOzPop' : 'sewageLpcd';
     st.network = State.ensureNetworkArrays({ name: 'T50', nodes: [{ id: 'a', type: 'junction' }], links: [] });
     st.zoning = { ok: true, zones: [{ zoneId: 'OZ-1' }], nodeZone: { a: 'OZ-1' } };
     st.population.directUltPop = 450000;
@@ -2613,11 +2683,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     st.network.nodes.push({ id: 'b', type: 'junction' });
     assert(State.hasUnsavedWork(), 'An edit after saving is unsaved work');
     st.population.directUltPop = 0; st.zoning = null; State.saveCurrentProject('T50B');
-    st.population.directUltPop = 999999; st.waterCriteria.maxOzPop = 12345;
+    st.population.directUltPop = 999999; st[CR50][KEY50] = 12345;
     State.loadSavedProject('T50A');
     assert.strictEqual(st.population.directUltPop, 450000, 'Direct population survives reload');
     assert(st.zoning && st.zoning.nodeZone.a === 'OZ-1', 'Zoning survives reload');
-    assert.strictEqual(st.waterCriteria.maxOzPop, State.defaultWaterCriteria().maxOzPop, 'Criteria come from the opened project');
+    assert.strictEqual(st[CR50][KEY50], (WATER ? State.defaultWaterCriteria() : State.defaultSewerCriteria())[KEY50], 'Criteria come from the opened project');
     st.population.directUltPop = 999999;
     const all = JSON.parse(mem.get(State.STORAGE_KEYS.projects)); delete all.T50B.population.directUltPop; mem.set(State.STORAGE_KEYS.projects, JSON.stringify(all));
     State.loadSavedProject('T50B');
@@ -2639,6 +2709,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const T = (o) => Object.assign({ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 120, initialLevel: 4, minLevel: 1, maxLevel: 5, diameter: 12, demand: 0, stagingM: 20 }, o);
   const P = (id, a, b, o) => Object.assign({ id, type: 'pipe', label: id, from: a, to: b, length: 200, diameter: 200, roughness: 140, material: 'DI K-7', status: 'open' }, o);
   const N = (nodes, links) => ({ nodes, links, spots: [], barriers: [], crossings: [], roads: [], risingMains: [] });
+  if (WATER) {
   const cr = () => State.defaultWaterCriteria();
 
   const cut = WaterDesign.runWaterDesign(N([T(), J('A', 2), J('B', 2)], [P('p', 'T', 'A')]), cr(), pf);
@@ -2664,14 +2735,18 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   const cv = (a, b) => WaterSolver.solveNetwork(N([T(), T({ id: 'T2', x: 400, elevation: 100 }), J('A', 5)], [P('p', 'T', 'A'), P('cv', a, b, { checkValve: true })])).linkResults.cv;
   assert(cv('A', 'T2').flowLps > 1 && cv('T2', 'A').flowLps === 0, 'A check valve passes water one way only');
+  }
 
+  if (SEWER) {
   const sewer = N([J('M1', 3000, 100), { id: 'O', type: 'outfall', label: 'O', x: 60, y: 0, elevation: 99.8, il: 96, demand: 0 }], [P('s1', 'M1', 'O', { length: 60, material: 'RCC NP3' })]);
   const sw = SewerDesign.runSewerDesign(sewer, State.defaultSewerCriteria(), pf);
   assert(sw.undersizedLinks.length === 1 && sewer.links[0].diameter >= 900, 'Too much flow -> the LARGEST sewer, and it is reported');
   const mn = (material) => SewerSolver.getManningN({ material });
   assert.deepStrictEqual(['RCC NP3', 'DWC HDPE', 'uPVC PN6', 'Stoneware', 'PVC'].map(mn), [0.013, 0.011, 0.010, 0.015, 0.010], 'Manning n follows the full material name');
+  }
   console.log('  [PASS] Test 51: Cut-off junctions, empty OHT, peak-hour fire, kept material, large rising mains, check valves & oversize sewers');
 }
+if (WATER) {
 {
   // Test 52: EPANET round trip and DPR rates / demand
   const J = (id, d, z, x) => ({ id, type: 'junction', label: id, x, y: 0, elevation: z, demand: d });
@@ -2705,7 +2780,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(!/undefined|NaN/.test(x) && x.includes('SUP-800'), 'The workbook has a rate row for Ø800');
   console.log('  [PASS] Test 52: EPANET round trip (IDs, status, curves, zero levels, units) & DPR class / size / demand');
 }
+}
 
+if (WATER) {
 {
   // Test 53: networks not joined by pipes are not served by each other's tank
   const mk = (tag, ox, withTank) => {
@@ -2730,7 +2807,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.deepStrictEqual(zonesOf(net(mk('A', 0, false), mk('B', 470, false))), [1, 1], 'A short CAD gap does not add a zone');
   console.log('  [PASS] Test 53: Separate pipe networks get their own zone and OHT; short CAD gaps do not');
 }
+}
 
+if (WATER) {
 {
   // Test 54: automatic pipe sizing from all-Ø110 on a 1,600-junction town, and the fast solver against the general one
   const N = 40, nodes = [], links = [];
@@ -2758,7 +2837,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(plain.converged && withPrv.converged && nodes.every((n) => Math.abs(plain.nodeResults[n.id].head - withPrv.nodeResults[n.id].head) < 1e-5), 'Fast and general solver agree');
   console.log('  [PASS] Test 54: Path-based pipe sizing (all Ø110 -> required pressure everywhere, repeatable) & fast sparse solver');
 }
+}
 
+if (WATER) {
 {
   // Test 55: pipe size library (India only by default, Global on request) and the Ø110 default for pipes with no size
   const cr = State.defaultWaterCriteria();
@@ -2783,7 +2864,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   ['LPS', 'GPM'].forEach((u) => assert.strictEqual(Epanet.parseEPANET(inp(u, 0), 'd').network.links[0].diameter, 110, 'Missing diameter becomes 110 mm in ' + u));
   console.log('  [PASS] Test 55: India-only / Global pipe size library & Ø110 default');
 }
+}
 
+if (WATER) {
 {
   // Test 56: HDPE is named by outside diameter; friction, design and EPANET files must use the inside diameter
   const bore = WaterSolver.effectivePipeInnerDiaMm;
@@ -2819,7 +2902,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.strictEqual(bore(w3.network.links[0]), 99.4, 'A pipe with no diameter in the file is an ordinary 110 mm HDPE pipe');
   console.log('  [PASS] Test 56: HDPE inside diameter in solver, design & EPANET files');
 }
+}
 
+if (WATER) {
 // Test 57: Fixed-tank zoning - zones grow from the tanks, inside barriers, to the people limit; dGL is a target, not a wall
 {
   const NX = 30, NY = 20;
@@ -2901,6 +2986,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(/id="t4ModeTank"/.test(tab) && /pickMode\('tank'\)/.test(tab));
   console.log('  [PASS] Test 57: Fixed-tank zoning (tanks, barriers, people limit, flexible dGL, tank capacity)');
 }
+}
 
 // Test 58: Import review list, two-point scale, and simulation runs that cannot be solved
 {
@@ -2973,17 +3059,20 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const T = { id: 'T', type: 'tank', label: 'OHT', x: 0, y: 0, elevation: 100, initialLevel: 3, minLevel: 0.5, maxLevel: 5, diameter: 20, demand: 0 };
   const J = { id: 'A', type: 'junction', label: 'A', x: 100, y: 0, elevation: 80, demand: 5 };
   const pipe = { id: 'p', type: 'pipe', label: 'P', from: 'T', to: 'A', length: 100, diameter: 200, roughness: 140, status: 'open' };
+  if (WATER) {
   const run = (nodes, mode) => WaterSim.runSimulation({ nodes, links: [{ ...pipe }] }, { mode, epsHours: 24, pattern: State.defaultDrawOffPattern() });
   ['ssa', 'eps'].forEach((mode) => {
     const ok = run([{ ...T }, { ...J }], mode), bad = run([{ ...J, id: 'T', demand: 0 }, { ...J }], mode);
     assert(ok.ok && ok.steps.length === (mode === 'eps' ? 24 : 1), `${mode} runs`);
     assert(bad.ok === false && typeof bad.error === 'string' && bad.error.length > 5, `${mode} without a source: ${JSON.stringify(bad).slice(0, 120)}`);
   });
+  }
   const tabKey = src('src', 'ui', 'tabs', 'tabs_5_8.js').match(/curSt\.activeTab !== '(\w+)'/)[1];
   assert(src('src', 'ui', 'main.js').includes(`{ id: '${tabKey}',`), `Playback runs on a real tab, not "${tabKey}"`);
   console.log('  [PASS] Test 58: Import review list, two-point scale, embedded reader files & simulation that cannot be solved');
 }
 
+if (WATER) {
 // Test 59: a tank that is already built keeps its height in the design; only new tanks are raised or lowered
 {
   const J = (id, x, gl, d = 2) => ({ id, type: 'junction', label: id, x, y: 0, elevation: gl, demand: d });
@@ -3046,7 +3135,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(sug.nodes[0].isSuggested && !zoneAgain(sug), 'Back to a suggestion, zoning replaces it');
   console.log('  [PASS] Test 59: Built tanks keep their height, new ones adapt, and the design names a built tank that does not fit');
 }
+}
 
+if (WATER) {
 // Test 60: an existing tank's zone comes first: as far as its fixed height gives the pressure, within its capacity (CPHEEO 12.11)
 {
   const NX = 24, NY = 14;
@@ -3108,7 +3199,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(!run(town(9, [[4, 18, 0]]), 40000).z.zones.some((q) => q.warnings.some((w) => /existing tank/.test(w))));
   console.log('  [PASS] Test 60: Existing tank first: zone by pressure and capacity, new tanks for the rest, booster notes');
 }
+}
 
+if (WATER) {
 // Test 61: the least pressure is designed for the lowest water in the tank (LSL, CPHEEO 12.3.1 / 12.11.3), the upper limit for the usual one
 {
   const J = (id, x, gl, d = 2) => ({ id, type: 'junction', label: id, x, y: 0, elevation: gl, demand: d });
@@ -3154,7 +3247,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.deepStrictEqual([F.initialLevel, F.minLevel, F.maxLevel], [3.5, 0.8, 5]);
   console.log('  [PASS] Test 61: Least pressure at the lowest supply level of the tank, upper limit at the usual level');
 }
+}
 
+if (WATER) {
 // Test 62: losses at bends and valves (+10 % of the pipe friction, CPHEEO 6.6) in design, solving and EPANET files
 {
   const J = (id, x, gl, d) => ({ id, type: 'junction', label: id, x, y: 0, elevation: gl, demand: d });
@@ -3189,10 +3284,12 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(/pipe losses \+10%/.test(ten.d.checks.find((c) => c.key === 'minP').label) && !/pipe losses/.test(none.d.checks.find((c) => c.key === 'minP').label));
   console.log('  [PASS] Test 62: Losses at bends and valves (+10 %) in design, solving and EPANET files');
 }
+}
 
+if (SEWER) {
 // Test 63: every sewer is designed for its own peak flow: average x factor by the people it collects from (Table 3.2)
 {
-  const cr = State.defaultSewerCriteria(), pfS = Population.computeForecast({ censusSeries: [], directUltPop: 60000, areaHa: 1e5, sewageLpcd: 108, floatingPct: 5, isSewer: true });
+  const cr = State.defaultSewerCriteria(), pfS = Population.computeForecast({ censusSeries: [], directUltPop: 60000, areaHa: 1e5, sewageLpcd: 108, floatingPct: 5 });
   pfS.designPopBase = 30000; // half the people in the base year
   const basis = SewerSolver.sewerPeakBasis(cr, pfS), lps = (pop) => pop / basis.peoplePerLps;
   assert(Math.abs(basis.peoplePerLps * pfS.ultAvgLps - 60000) < 1e-6 && Math.abs(basis.infilShare - 0.05 / 1.05) < 1e-12);
@@ -3209,14 +3306,16 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs(d.stages[0].peakLps - want[2]) < 0.011, `Base year, 30,000 people at their own factor: ${d.stages[0].peakLps} instead of ${want[2]}`);
   assert(d.checkSummary.failLinks === 0 && d.results.summary.maxFillRatio <= 0.8, JSON.stringify(d.checkSummary));
   // Without a population the people come from the sewage per person; a flow given to the solver alone is used as it is
-  assert.deepStrictEqual(SewerSolver.sewerPeakBasis(cr, Population.computeForecast({ censusSeries: [], directUltPop: 60000, isSewer: false })), { peoplePerLps: 800, infilShare: 0 });
+  assert.deepStrictEqual(SewerSolver.sewerPeakBasis(cr, null), { peoplePerLps: 800, infilShare: 0 });
   assert(Math.abs(SewerSolver.solveSewerNetwork(Object.assign(row(), { settings: {} })).summary.totalSupplyLps - 6 * lps(10000)) < 1e-6);
   // Small manholes keep their real flow
   const small = row(); small.nodes.forEach((n) => { if (n.type === 'junction') n.demand = 0.01; });
   assert(Math.abs(SewerDesign.runSewerDesign(small, cr, null).results.linkResults.S5.flowLps - 0.18) < 1e-9);
   console.log('  [PASS] Test 63: Sewers designed for the peak flow of the people each one collects from');
 }
+}
 
+if (SEWER) {
 // Test 64: a sewer network with loops: cheapest way to the outfall, loops cut at new head manholes, nothing uphill
 {
   const cr = State.defaultSewerCriteria(), NX = 9, NY = 7;
@@ -3258,7 +3357,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert.deepStrictEqual([ap.undrained, ap.loopCuts.length], [['X', 'Y'], 0]);
   console.log(`  [PASS] Test 64: Sewer loops (${loops}) cut at head manholes, cheapest way to the outfall, no sewer uphill`);
 }
+}
 
+if (SEWER) {
 // Test 65: a sewer follows falling ground only to keep its cover; one that is already deep gets its depth back there
 {
   const cr = Object.assign(State.defaultSewerCriteria(), { bendDrop30mm: false }), S = 60;
@@ -3281,27 +3382,31 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   }
   console.log('  [PASS] Test 65: A deep sewer does not follow falling ground, a shallow one keeps its cover');
 }
+}
 
   // Test 66: one flushing manhole per slow run, house connections by people, L-section down to the outfall, plan labels, tank detailing
   {
-    const D66 = require(`../src/${APP}/engine/sewer/design.js`), Dpr66 = require(`../src/${APP}/engine/sewer/dpr_sewer.js`), P66 = require(`../src/${APP}/engine/common/population.js`);
-    const St66 = require(`../src/${APP}/core/state.js`), Dx66 = require(`../src/${APP}/io/dxf_writer.js`), Iz66 = require(`../src/${APP}/engine/intze/intze.js`);
+    const D66 = SewerDesign, Dpr66 = SewerDpr, P66 = require(`../src/${APP}/engine/common/population.js`);
+    const St66 = require(`../src/${APP}/core/state.js`), Dx66 = require(`../src/${APP}/io/dxf_writer.js`), Iz66 = Intze;
+    if (SEWER) {
     // Two branches fall to the outfall O; the shorter one starts higher
     const at = [['A1', 0, 104], ['A2', 60, 103.6], ['A3', 120, 103.2], ['A4', 180, 102.8], ['O', 240, 102], ['B2', 300, 105], ['B1', 360, 108]];
     const net = St66.ensureNetworkArrays({ name: 't66', nodes: at.map(([id, x, e]) => ({ id, label: id, type: 'junction', x, y: 0, elevation: e, demand: 0.05 })),
       links: at.slice(1).map((p, i) => ({ id: `S${i}`, label: `S${i}`, type: 'pipe', from: i < 4 ? at[i][0] : p[0], to: i < 4 ? p[0] : at[i][0], length: 60, diameter: 200, status: 'open' })) });
-    const pf = P66.computeForecast({ censusSeries: [], directUltPop: 600, areaHa: 5, sewageLpcd: 108, isSewer: true });
+    const pf = P66.computeForecast({ censusSeries: [], directUltPop: 600, areaHa: 5, sewageLpcd: 108 });
     P66.applyNodalDemands(net, P66.allocateNodalDemands(net, { method: 'pipeLength', totalDemandMld: pf.ultMld }));
     const d = D66.runSewerDesign(net, Object.assign(St66.defaultSewerCriteria(), { stpNodeId: 'O' }), pf);
     assert(d.checkSummary.slowSewerCount > d.flushingDetails.length && d.flushingDetails.length >= 1 && d.flushingDetails.length <= 2, `flushing ${d.flushingDetails.length} of ${d.checkSummary.slowSewerCount} slow sewers`);
     const dpr = Dpr66.computeSewerDpr(net, d, null, St66.defaultSor(), 't66');
     assert(Math.abs(d.population - 600) < 30 && dpr.houseConnQty === Math.ceil(d.population / 6), `connections ${dpr.houseConnQty} for ${d.population} people`);
-    const prof = Dx66.extractTrunkProfile(net, d.results, { isSewer: true });
+    const prof = Dx66.extractTrunkProfile(net, d.results);
     assert.deepStrictEqual(prof.stations.map((x) => x.id), ['A1', 'A2', 'A3', 'A4', 'O'], 'the profile ends at the outfall');
     assert(!/d\/D=\d\.\d{3}/.test(Dx66.exportLSectionDXF(prof)), 'd/D is rounded');
-    const dxf = Dx66.exportPlanDXF(net, d.results, { isSewer: true });
+    const dxf = Dx66.exportPlanDXF(net, d.results);
     assert(/D\d+ 1:\d+/.test(dxf) && dxf.includes('WL_FLOW'), 'sewer labels carry the slope, sewers an arrow');
+    }
 
+    if (WATER) {
     for (const [kl, h] of [[900, 22], [2700, 24], [100, 12]]) {
       const z = Iz66.designIntzeTank({ tankName: 'T', capacityKl: kl, stagingM: h, seismicZone: 'III', soilType: 'II', sbcKpa: 80, windSpeedMs: 47, foundingDepthM: 2.5 }), fl = z.staircase.flights;
       assert(fl.every((f, i) => f.from === (i ? fl[i - 1].to : 0) && f.riserMm <= 190 && Math.abs(f.risers * f.riserMm / 1000 - (f.to - f.from)) < 0.003), `${kl} KL: risers fill every flight`);
@@ -3312,9 +3417,11 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
       const zDxf = Iz66.exportIntze4SheetDXF(z);
       assert(zDxf.split('\nHATCH\n').length > 300 && !/NaN|undefined/.test(zDxf), `${kl} KL: cut concrete is hatched`);
     }
+    }
     console.log('  [PASS] Test 66: Flushing per slow run, connections by people, L-section to the outfall, plan labels, tank flights / stirrups / hatch / bar marks');
   }
 
+  if (WATER) {
   // Test 67: a tank that already stands is not paid for in the DPR, and every zone gets the length of its own pipes
   {
     const net = { name: 't67', nodes: [], links: [], barriers: [], crossings: [] }, sor = State.defaultSor();
@@ -3349,10 +3456,12 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(Math.abs(td.zones.reduce((s, z) => s + z.pipeLenM, 0) + td.unzonedPipeM - td.totalPipeM) <= 3, 'zones add up');
     console.log('  [PASS] Test 67: Existing tanks are not priced as new, zone table with the real pipe lengths');
   }
+  }
 
+  if (SEWER) {
   // Test 68: every outfall and every pumping station of the chosen zoning option gets its own sewers, and the DPR pays for the stations
   {
-    const SZ = require(`../src/${APP}/engine/sewer/zoning.js`), cr = State.defaultSewerCriteria(), sor = State.defaultSor(), NX = 16;
+    const SZ = require('../src/sewer/engine/sewer/zoning.js'), cr = State.defaultSewerCriteria(), sor = State.defaultSor(), NX = 16;
     const grid = (gl, outs) => {
       const nodes = [], links = [];
       for (let j = 0; j < NX; j++) for (let i = 0; i < NX; i++) {
@@ -3395,7 +3504,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     states.forEach((x, i) => assert.strictEqual(/NOT A FINAL COST/.test(Buffer.from(SewerDpr.buildSewerDprXlsx(x)).toString('utf8')), i < 2));
     console.log(`  [PASS] Test 68: Sewers to every outfall, ${opt.psCount} pumping stations designed and priced (${plain.d.maxDepthM} -> ${ps.d.maxDepthM} m deep)`);
   }
+  }
 
+  if (SEWER) {
   // Test 69: a design is saved with its project, and is known to be out of date as soon as the network is another one
   {
     const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), mem = new Map(), st = State.store; let quota = Infinity;
@@ -3434,19 +3545,24 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     }
     console.log('  [PASS] Test 69: The design is saved with its project and recognised when it is out of date');
   }
+  }
 
   // Test 70: the stage table shows the true stages, whichever stage the loads on the junctions belong to
   {
     const pf70 = { designPopUlt: 30000, designPopBase: 15000, designPopInter: 24000, baseYear: 2026 };
     const town = (f) => ({ settings: {}, nodes: [{ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 100, stagingM: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14, demand: 0 }].concat([1, 2, 3, 4].map((k) => ({ id: `J${k}`, type: 'junction', label: `J${k}`, x: k * 200, y: 0, elevation: 80, demand: 6 * f }))),
       links: [1, 2, 3, 4].map((k) => ({ id: `P${k}`, type: 'pipe', label: `P${k}`, from: k > 1 ? `J${k - 1}` : 'T', to: `J${k}`, length: 200, diameter: 110, roughness: 145, material: 'HDPE PN6', status: 'open' })) });
-    const cr = State.defaultWaterCriteria(), ult = WaterDesign.runWaterDesign(town(1), cr, pf70), base = WaterDesign.runWaterDesign(town(0.5), cr, pf70, { loadStage: 'base' });
+    const cr = WATER && State.defaultWaterCriteria(), ult = WATER && WaterDesign.runWaterDesign(town(1), cr, pf70), base = WATER && WaterDesign.runWaterDesign(town(0.5), cr, pf70, { loadStage: 'base' });
+    if (WATER) {
     assert.deepStrictEqual(base.stages.map((s) => s.totalMld), ult.stages.map((s) => s.totalMld), 'the same demand in every stage');
     assert.deepStrictEqual([base, ult].map((d) => d.stages.map((s) => s.designed)), [[true, false, false], [false, false, true]]);
     assert(ult.stages.every((s) => s.pass) && base.stages[0].pass && !base.stages[2].pass, 'pipes for the base year do not pass for +30 years');
+    }
     const row = (f) => ({ nodes: [...Array(5).keys()].map((i) => ({ id: `M${i}`, type: 'junction', label: `M${i}`, x: i * 60, y: 0, elevation: 100 - i * 0.3, demand: 4 * f })).concat({ id: 'O', type: 'outfall', label: 'O', x: 300, y: 0, elevation: 98, demand: 0 }), links: [...Array(5).keys()].map((i) => ({ id: `S${i}`, type: 'pipe', label: `S${i}`, from: `M${i}`, to: i < 4 ? `M${i + 1}` : 'O', length: 60, diameter: 200, status: 'open' })) });
+    if (SEWER) {
     const sU = SewerDesign.runSewerDesign(row(1), State.defaultSewerCriteria(), pf70), sB = SewerDesign.runSewerDesign(row(0.5), State.defaultSewerCriteria(), pf70, { loadStage: 'base' });
     assert.deepStrictEqual(sB.stages.map((s) => s.avgMld), sU.stages.map((s) => s.avgMld), 'sewers likewise');
+    }
     assert.deepStrictEqual(Population.stageRatios(pf70, 'inter', {}), { base: 0.625, inter: 1, ult: 1.25 });
     assert.deepStrictEqual(Population.stageRatios(null, 'ult', { base: 0.65, inter: 0.82 }), { base: 0.65, inter: 0.82, ult: 1 });
     assert.deepStrictEqual([{}, { loadStage: 'base' }, { loadStage: 'base', lastForecast: { noPopulationData: true } }].map(Population.loadedStage), ['ult', 'base', 'ult'], 'loads that came with the network count as ultimate');
@@ -3473,8 +3589,10 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     }
     // Project files written while a 0 could still get in: the design uses the standard value
     const net = { nodes: [{ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 100, stagingM: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 14 }, { id: 'J', type: 'junction', label: 'J', x: 100, y: 0, elevation: 80, demand: 5 }], links: [{ id: 'P', type: 'pipe', label: 'P', from: 'T', to: 'J', length: 100, diameter: 110, roughness: 145, material: 'HDPE PN6', status: 'open' }] };
+    if (WATER) {
     const d = WaterDesign.runWaterDesign(net, Object.assign(State.defaultWaterCriteria(), { peakFactor: 0, minPressureM: 0, maxPressureM: 0, maxHeadlossPerKm: 0, maxStagingM: 0 }), null);
     assert(d.peakFactor === 2.5 && d.allPass && /≥ 17 m/.test(d.checks.find((c) => c.key === 'minP').label) && /≤ 28 m/.test(d.checks.find((c) => c.key === 'maxP').label));
+    }
     // An unknown area does not shrink the town, and a limit by density is told
     const f = (areaHa) => Population.computeForecast({ censusSeries: State.defaultCensus(), projectCurrentPop: 0, baseYear: 2026, areaHa, lpcd: 135 });
     assert(f(0).designPopUlt === f(450).designPopUlt && f('').designPopUlt === f(450).designPopUlt && f(0).designPopUlt > 100000);
@@ -3483,6 +3601,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 71: Emptied fields keep the old value, unknown areas do not shrink the population');
   }
 
+  if (WATER) {
   // Test 72: an opened project brings nothing along from the one before, and an old simulation is known to be old
   {
     const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage'), mem = new Map(), st = State.store;
@@ -3516,6 +3635,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     }
     console.log('  [PASS] Test 72: Nothing left over from the project before, an old simulation is recognised');
   }
+  }
 
   // Test 73: a crowded town plan (streets of 15 drawing units, as in a 6,000 node map) is written without a long wait
   {
@@ -3524,13 +3644,13 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
       nodes.push({ id: `D${i}_${j}`, type: 'junction', label: `J-${j * NX + i + 1}`, x: i * 15 + (j % 3), y: j * 15 + (i % 4), elevation: 80, demand: 0.1 });
       if (i) links.push({ id: `e${i}_${j}`, type: 'pipe', label: `P-${j * NX + i}`, from: `D${i - 1}_${j}`, to: `D${i}_${j}`, length: 33, diameter: 110, material: 'HDPE PN6', status: 'open' });
     }
-    const t = Date.now(), dxf = DxfWriter.exportPlanDXF({ nodes, links }, null, { isSewer: false }), ms = Date.now() - t;
+    const t = Date.now(), dxf = DxfWriter.exportPlanDXF({ nodes, links }, null), ms = Date.now() - t;
     assert(ms < 5000, `${nodes.length} nodes took ${ms} ms`);
     // Every label is there, and none was given up because of the crowd
     const rows = dxf.split('\nTEXT\n8\nWL_LABELS\n').length - 1;
-    assert.strictEqual(rows, nodes.length * 2 + links.length * 2 + 1); // and one line that tells the scale
+    assert.strictEqual(rows, nodes.length * (WATER ? 2 : 3) + links.length * 2 + 1); // a manhole has its invert level too; and one line that tells the scale
     // Where there is room no label lies on another one
-    const wide = DxfWriter.exportPlanDXF({ nodes: nodes.map((n) => ({ ...n, x: n.x * 6, y: n.y * 6 })), links }, null, { isSewer: false });
+    const wide = DxfWriter.exportPlanDXF({ nodes: nodes.map((n) => ({ ...n, x: n.x * 6, y: n.y * 6 })), links }, null);
     const at = wide.split('\nTEXT\n8\nWL_LABELS\n').slice(1).map((e) => {
       const l = e.split('\n'), code = (c) => l.findIndex((x, i) => i % 2 === 0 && x === String(c)), g = (c) => (code(c) < 0 ? 0 : Number(l[code(c) + 1]));
       const h = g(40), w = 0.8 * h * l[code(1) + 1].length; // a level text carries no angle; the line about the scale starts at its corner
@@ -3543,6 +3663,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log(`  [PASS] Test 73: Crowded plan of ${nodes.length} nodes with all labels, none on another where there is room`);
   }
 
+  if (WATER) {
   // Test 74: one list of water pipe rates in the whole app, also for those who saved the old one with their own rates
   {
     const cost = (sor, d = 110) => WaterDpr.computeWaterDpr({ nodes: [], links: [{ type: 'pipe', from: 'a', to: 'b', diameter: d, length: 1000, material: d > 160 ? 'DI K-7' : 'HDPE PN6' }] }, null, null, sor, 'x');
@@ -3566,7 +3687,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(start(null).customSorLoaded === false && start(null).sor.gstPct === 18);
     console.log('  [PASS] Test 74: One list of water pipe rates (110 mm: 375 per metre), the old second list is dropped from saved rates');
   }
+  }
 
+  if (WATER) {
   // Test 75: the highest pressures are those of the night, the simulation has the peak of the design, tanks fed through pipes fill
   {
     const cr = State.defaultWaterCriteria(), tank = (o) => Object.assign({ id: 'T', type: 'tank', label: 'T', x: 0, y: 0, elevation: 102, stagingM: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 12, demand: 0 }, o);
@@ -3588,7 +3711,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(r.steps[0].res.nodeResults.T.demand > 1 && r.tankSummary[0].shortageHrs === 0 && r.tankSummary[0].maxObs > 3.6, JSON.stringify(r.tankSummary));
     console.log('  [PASS] Test 75: Upper pressure limit at night, one peak factor in design and simulation, tanks filled through the pipes');
   }
+  }
 
+  if (SEWER) {
   // Test 76: sewers with drop manholes, long sewers and what the checks found
   {
     // A deep trunk with a shallow branch that ends high above it
@@ -3610,7 +3735,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(worst.hard && worst.code === 'max_depth_project' && worst.count > 0 && worst.labels.length <= 6 && deep.checkSummary.failLinks > 0 && deep.limits.maxDepthM === 1.5, JSON.stringify(deep.issueSummary));
     console.log('  [PASS] Test 76: Own slope of a sewer at a drop manhole, manholes along long sewers, summary of the checks');
   }
+  }
 
+  if (WATER) {
   // Test 77: EPANET files with everything the solver has to know, UTM coordinates, and KML files that are cut off
   {
     const inp = (o) => `[JUNCTIONS]\nJ1 90 10 ${o.pat || ''}\nJ2 88 5\n[RESERVOIRS]\nR1 120\n[PIPES]\nP1 R1 J1 500 200 ${o.r || 130} ${o.k || 0} Open ;DI\nP2 J1 J2 400 150 ${o.r || 130} 0 Open ;DI\n[PATTERNS]\n1 1 1\nA 2 1 0.5 0.5\n${o.more || ''}\n[OPTIONS]\nUnits LPS\nHeadloss ${o.h || 'H-W'}\n${o.opt || ''}\n[COORDINATES]\nJ1 700100 2800200\nJ2 700600 2800900\nR1 700000 2800000\n[END]`;
@@ -3641,7 +3768,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     }
     console.log('  [PASS] Test 77: EPANET multiplier, minor losses, Chezy-Manning, pattern steps, UTM plan; damaged KML read at once');
   }
+  }
 
+  if (WATER) {
   // Test 78: the whole project in one file, loads that go back with Undo, limits that stay with their project
   {
     const st = State.store, keep = [st.network, st.module, st.zoning, st.projectName, st.design], simKeep = JSON.stringify(st.sim);
@@ -3676,7 +3805,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     }
     console.log('  [PASS] Test 78: Whole project in one JSON file (also a hostile one), loads go back with Undo, limits stay with their project');
   }
+  }
 
+  if (WATER) {
   // Test 79: zones by ground level hold together, and a zone in parts is told
   {
     // Three ridges with valleys between: ground of one level lies in strips that only the other level joins
@@ -3696,6 +3827,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(cut.zones.find((x) => x.zoneId === 'SIDES').warnings.some((w) => /^\d+ junction\(s\) .*only through another zone/.test(w)), JSON.stringify(cut.zones.map((x) => [x.zoneId, x.warnings])));
     console.log(`  [PASS] Test 79: Zones by ground level in one piece each (${r.zones.length} on three ridges), a zone cut in two is told`);
   }
+  }
 
   // Test 80: what a drawing says about its tanks, footings clear of the raft, labels on a crowded plan
   {
@@ -3704,12 +3836,13 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     const said = made({ tankCapacityKl: 750, tankHeightM: 20, tankExisting: true }), silent = made({});
     assert.deepStrictEqual([said.ohtCapKl, said.stagingM, said.elevation, said.isExisting], [750, 20, 100, true]);
     assert.deepStrictEqual([silent.ohtCapKl, silent.stagingM, silent.elevation, silent.isExisting], [undefined, 15, 95, undefined]);
-    const same = { type: 'tank' }; WaterZoning.setTankCapacity(same, 750); assert.strictEqual(said.diameter, same.diameter, 'the size the app gives a tank of that capacity');
+    if (WATER) { const same = { type: 'tank' }; WaterZoning.setTankCapacity(same, 750); assert.strictEqual(said.diameter, same.diameter, 'the size the app gives a tank of that capacity'); }
     assert(/--hidden-import universal_extractor\.tanks /.test(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1'), 'utf8')), 'the module goes into the reader of the installed app');
     const groups = require(`../src/${APP}/io/universal_bridge.js`).reviewGroups({ certification: { anomalies: [{ kind: 'tank_from_text', label: 'T-1', capacityKl: 750, heightM: 20, existing: true, x: 1, y: 2 }, { kind: 'zone_without_tank', label: 'ZONE-9', x: 1, y: 2 }] } }, true);
     assert.deepStrictEqual(groups.map((g) => g.items[0].text), ['ZONE-9', 'T-1: 750 KL, 20 m ऊँची, मौजूदा']);
 
     let moved = 0;
+    if (WATER) {
     for (const [kl, h, sbc] of [[50, 25, 120], [100, 25, 80], [500, 20, 120], [1500, 25, 80], [2700, 25, 80], [3000, 20, 80]]) {
       const d = Intze.designIntzeTank({ tankName: 'T', capacityKl: kl, stagingM: h, sbcKpa: sbc }), g = d.geometry, sc = d.staircase, f = g.stairFootingSizeM / 2;
       const gap = Math.hypot(sc.axisM - f, Math.max(0, (g.D0 / 2) * Math.sin(Math.PI / g.nCols) - f)) - g.raftOuterD / 2;
@@ -3717,6 +3850,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
       if (sc.stairOutM > 0) { moved++; assert(/stand clear of the raft/.test(Intze.buildCalcReportHtml(d)) && d.bbs.some((b) => /between Balcony and Staircase/.test(JSON.stringify(b))), `${kl} KL: told`); }
     }
     assert(moved >= 4, `${moved} of them had to move`);
+    }
 
     // Streets of 15 units as in test 73: leaders are the last resort now, and the rings do not take the room of the labels
     const N = 26, nodes = [], links = [];
@@ -3733,17 +3867,23 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     box.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), box, { filename: f }));
     vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(dir, 'compute.worker.js'), 'utf8'), box);
     const ask = (action, payload) => { box.onmessage({ data: { id: 7, action, payload: JSON.parse(JSON.stringify(payload)) } }); const m = sent.pop(); assert(m.id === 7); return JSON.parse(JSON.stringify(m)); };
-    const plain = (x) => JSON.parse(JSON.stringify(x)), cr = State.defaultWaterCriteria(), scr = State.defaultSewerCriteria();
+    const plain = (x) => JSON.parse(JSON.stringify(x)), cr = WATER && State.defaultWaterCriteria(), scr = SEWER && State.defaultSewerCriteria();
+    if (WATER) {
     const w = Samples.getSample('water_gravity'), wd = WaterDesign.runWaterDesign(w, cr, null, { loadStage: 'ult' }), bw = ask('design_water', { network: Samples.getSample('water_gravity'), args: [cr, null, { loadStage: 'ult' }] });
     assert(bw.ok, bw.error); assert.deepStrictEqual(bw.result.value, plain(wd)); assert.deepStrictEqual(bw.result.network.links, plain(w.links));
-    const s = Samples.getSample('sewer_trunk'), sd = SewerDesign.runSewerDesign(s, scr, null, {}), bs = ask('design_sewer', { network: Samples.getSample('sewer_trunk'), args: [scr, null, {}] });
-    assert(bs.ok, bs.error); assert.deepStrictEqual(bs.result.value.stages, plain(sd.stages)); assert.deepStrictEqual(bs.result.network.nodes, plain(s.nodes));
     const o = { mode: 'eps', epsHours: 24, pattern: State.defaultDrawOffPattern(), peakFactor: 2.5 };
     assert.deepStrictEqual(ask('simulate_water', { network: w, args: [o] }).result.value.tankSummary, plain(WaterSim.runSimulation(w, o).tankSummary));
+      assert(ask('design_sewer', {}).ok === false, 'the other app\'s work is not here');
+    } else {
+    const s = Samples.getSample('sewer_trunk'), sd = SewerDesign.runSewerDesign(s, scr, null, {}), bs = ask('design_sewer', { network: Samples.getSample('sewer_trunk'), args: [scr, null, {}] });
+    assert(bs.ok, bs.error); assert.deepStrictEqual(bs.result.value.stages, plain(sd.stages)); assert.deepStrictEqual(bs.result.network.nodes, plain(s.nodes));
+      assert(ask('design_water', {}).ok === false, 'the other app\'s work is not here');
+    }
     assert(ask('constructor', {}).ok === false && ask('rm', {}).ok === false);
     console.log('  [PASS] Test 81: Design and simulation in the background worker give the same results');
   }
 
+  if (WATER) {
   // Test 82: an hour in which a tank is empty is shown as "no water", not in the colours of the pipe sizes
   {
     const R = CanvasRenderer, st = State.store, theme = st.theme, col = st.display.customPipeColor;
@@ -3763,7 +3903,9 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     } finally { st.display.customPipeColor = col; st.theme = theme; }
     console.log(`  [PASS] Test 82: Pipes and junctions behind an empty tank are shown without water (${r.tankSummary[1].shortageHrs} hours)`);
   }
+  }
 
+  if (WATER) {
   // Test 83: the place of a new tank is compared by real designs, and junctions no tank can serve are told
   {
     const NX = 16, NY = 9, build = () => {
@@ -3781,7 +3923,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
       net.nodes.forEach((n) => { n.demand = mld * 1e6 / 86400 / net.nodes.length; });
       const r = WaterZoning.runWaterZoning(net, Object.assign({}, cr, { totalPop: pop, totalDemandMld: mld, lpcd: 135, siteByCost, sor: State.defaultSor() }));
       WaterZoning.applyZoningToNetwork(net, r, true);
-      const d = WaterDesign.runWaterDesign(net, cr, null), pipes = require(`../src/${APP}/engine/water/dpr_water.js`).computeWaterDpr(net, null, r, {}, 'x').costs.pipeCost;
+      const d = WaterDesign.runWaterDesign(net, cr, null), pipes = require('../src/water/engine/water/dpr_water.js').computeWaterDpr(net, null, r, {}, 'x').costs.pipeCost;
       return { r, d, pipes, tank: net.nodes.find((n) => n.isSuggested) };
     };
     const mid = run(false), best = run(true), site = best.r.suggestedOhts[0].site;
@@ -3805,6 +3947,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(cut.zones.length > 1 || /not joined to the rest/.test(cut.zones.flatMap((z) => z.warnings).join(' ')), 'pieces without a pipe between them are told');
     console.log(`  [PASS] Test 83: Place of a new tank chosen from ${site.compared} by ${site.designed} real designs (${site.central ? 'the middle' : `Rs ${(site.savingInr / 1e5).toFixed(1)} lakh less`}), hills and loose pieces told`);
   }
+  }
 
   // Test 84: the UTM zone of the user's area is remembered, and a surveyed DXF keeps its coordinates in the plan
   {
@@ -3819,7 +3962,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
       const dxf = DxfWriter.exportPlanDXF(net, null, {});
       assert(dxf.includes('UTM ZONE 43N') && /\n50000[0-9.]*\n20\n28500[0-9.]*\n/.test(dxf), 'the plan is written at the coordinates of the survey');
       const inp = '[JUNCTIONS]\nA 80 1\nB 80 1\n[RESERVOIRS]\nR 100\n[PIPES]\nP1 R A 500 200 140 0 Open\nP2 A B 500 200 140 0 Open\n[COORDINATES]\nR 500000 2850000\nA 500300 2850400\nB 500600 2850800\n[END]\n';
-      assert.strictEqual(Epanet.parseEPANET(inp, 'z').network.georef.zone, 43);
+      if (WATER) assert.strictEqual(Epanet.parseEPANET(inp, 'z').network.georef.zone, 43);
       assert.deepStrictEqual([G.setHomeZone(99, 'x'), G.setHomeZone('', null)], [{ zone: 44, hemi: 'N' }, { zone: 44, hemi: 'N' }]);
       assert.strictEqual(made().georef.zone, 44);
     } finally { G.setHomeZone(44, 'N'); }
@@ -3925,8 +4068,10 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     const metres = await Cmp.readPipeTable('t.csv', enc('ID\tLength (km)\tDiameter (m)\nP-2\t0.08\t0.11\n'));
     assert.deepStrictEqual([metres.rows[0].length, metres.rows[0].diameter], [80, 110], 'kilometres and metres');
     assert.deepStrictEqual(await Promise.all([Cmp.readPipeTable('t.csv', enc('a,b\n1,2\n')), Cmp.readPipeTable('t.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0]))]), [{ ok: false, error: 'header' }, { ok: false, error: 'xls' }]);
+    if (WATER) {
     const g = Samples.getSample('water_gravity'), inp = await Cmp.readPipeTable('t.inp', enc(Epanet.exportToEPANET(g, null))), again = Cmp.compareTable(g, inp.rows);
     assert(inp.ok && again.pairs.length === g.links.filter((l) => l.type === 'pipe').length && again.pairs.every((p) => !p.diff.length && !p.diff.diameter && !p.diff.ends), `the network's own .inp agrees with it: ${again.pairs.length}`);
+    }
     // Broken files of a few MB must not hold the app
     const t0 = Date.now();
     Cmp.pipesOfSheet([['Pipe', 'Length']].concat(Array.from({ length: 50000 }, (_, i) => [`P${i}`, `${'1,'.repeat(20)}`])));
@@ -4058,14 +4203,20 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 90: a drawing without a scale stays marked until it gets one, and takes that of a drawing that has one
   {
-    const Cmp = require(`../src/${APP}/io/compare.js`), Dpr = require(`../src/${APP}/engine/water/dpr_water.js`), SDpr = require(`../src/${APP}/engine/sewer/dpr_sewer.js`);
+    const Cmp = require(`../src/${APP}/io/compare.js`), Dpr = WaterDpr, SDpr = SewerDpr;
     const net = (k, unknown) => { const nodes = [], links = []; for (let i = 0; i < 24; i++) { nodes.push({ id: `N${i}`, type: 'junction', label: `J-${i + 1}`, labelSource: 'text', x: 100 + (i % 6) * 60, y: 100 + Math.floor(i / 6) * 60, worldX: k * (i % 6) * 100, worldY: -k * Math.floor(i / 6) * 100, elevation: 80, demand: 0.2 }); if (i % 6) links.push({ id: `P${i}`, type: 'pipe', label: `P-${i}`, labelSource: 'text', from: `N${i - 1}`, to: `N${i}`, length: 100 * k, geomLength: 100 * k, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); if (i >= 6) links.push({ id: `Q${i}`, type: 'pipe', label: `Q-${i}`, labelSource: 'text', from: `N${i - 6}`, to: `N${i}`, length: 100 * k, geomLength: 100 * k, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); } return State.ensureNetworkArrays({ nodes, links, settings: unknown ? { scaleUnknown: true, gridMeters: 10 } : { gridMeters: 25 } }); };
     const paper = net(0.35, true), dxf = DxfWriter.exportPlanDXF(paper, null, {}), dpr = (n) => Dpr.computeWaterDpr(n, null, null, State.defaultSor(), 'x');
     assert(dxf.includes('SCALE NOT KNOWN') && !dxf.includes('$INSUNITS'), 'the plan says so');
+    if (WATER) {
     assert(dpr(paper).scaleUnknown && /स्केल/.test(dpr(paper).notes[0].hi) && !dpr(net(1)).scaleUnknown, 'and the estimate');
+    }
+    if (SEWER) {
     assert(SDpr.computeSewerDpr(paper, null, null, null, State.defaultSor(), 'x').notes[0].en.includes('no scale'));
+    }
+    if (WATER) {
     const zipText = Buffer.from(Dpr.buildWaterDprXlsx(dpr(paper))).toString('latin1');
     assert(/NOT A FINAL COST: the drawing had no scale/.test(zipText), 'also in the Excel file');
+    }
     // One pipe of known length gives the scale
     assert(Geo.scaleNetwork(paper, 100 / 35) && paper.links.every((l) => Math.abs(l.length - 100) < 0.02) && !paper.settings.scaleUnknown);
     assert(Math.abs(Geo.drawingFrame(paper.nodes).k - Geo.drawingFrame(net(1).nodes).k) < 1e-3 && DxfWriter.exportPlanDXF(paper, null, {}).includes('1 UNIT = 1 M'));
@@ -4078,6 +4229,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 90: Unknown scale told in plan, estimate and Excel, set by one pipe or by another drawing');
   }
 
+  if (WATER) {
   // Test 91: the place of a new tank with the tube wells of the user, and zoning in the background worker
   {
     const vm = require('vm'), dir = path.join(__dirname, '..', 'src', APP, 'workers'), sent = [];
@@ -4095,6 +4247,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert.deepStrictEqual(JSON.parse(JSON.stringify(back.result.value)), JSON.parse(JSON.stringify(left)), 'the worker zones as the app does');
     console.log(`  [PASS] Test 91: Tank drawn towards the user's tube well (x ${left.suggestedOhts[0].x} and ${right.suggestedOhts[0].x}), zoning in the background worker`);
   }
+  }
 
   // Test 92: the installer carries only what is used, and the app does not keep the installers of its updates
   {
@@ -4109,6 +4262,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 92: No unused library parts in the installer, used installers removed at start');
   }
 
+  if (SEWER) {
   // Test 93: earth over every sewer, ground levels that are missing, and flushing once in so many days
   {
     const grid = (nx, ny, gl) => {
@@ -4193,7 +4347,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert.deepStrictEqual(JSON.parse(JSON.stringify(back.result.value)), JSON.parse(JSON.stringify(one)));
     console.log('  [PASS] Test 93: Cover 0.9 / 1.0 m, missing ground levels named, flushing by interval, zoning options designed and priced, faults told with the cost');
   }
-
+  }
   console.log('\nAll 93 WaterLite v3.9.23 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);

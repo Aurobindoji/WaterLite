@@ -679,3 +679,6 @@ body[data-theme="dark"] .splash-update-btn.has-update {
   white-space: pre-wrap;
   color: var(--text-muted);
 }
+
+/* Water and sewer share this page; what belongs to one app only is hidden in the other */
+[data-app="sewer"] [data-for="water"], [data-app="water"] [data-for="sewer"] { display: none !important; }

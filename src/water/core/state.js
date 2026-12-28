@@ -1,6 +1,6 @@
 /**
  * WaterLite v3.0 — Central Reactive Application State & Event Bus
- * Clean single source of truth for Water (8-Tab) & Sewer (6-Tab) Workbench
+ * Clean single source of truth for the Water (8-Tab) Workbench
  */
 (function (root, factory) {
   const api = factory();
@@ -9,6 +9,8 @@
   root.WL.State = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+
+  const APP = 'water'; // what this copy of the code is for
 
   const STORAGE_KEYS = {
     projects: 'wl3_projects_v1',
@@ -174,28 +176,6 @@
     };
   }
 
-  function defaultSewerCriteria() {
-    return {
-      catalog: 'UPJN_RCC_NP3_SRC',
-      joint: 'collar',
-      sewageLpcd: 108,
-      startDepthM: 1.2, // invert of a Ø200 sewer with 1.0 m of earth over it
-      flushIntervalDays: 15,
-      stpNodeId: '',
-      zoningMode: 'auto', // 'auto' (add PS if deep) | 'fixed' (only given outfalls)
-      maxDepthM: 7.5,
-      bendDrop30mm: true,
-      maxMhSpacingM: 30,
-      bendMhAngleDeg: 20,
-      maxTerrainZones: 8,
-      minVelBaseMs: 0.6,
-      minVelDesignMs: 0.8,
-      maxFillRatio: 0.8,
-      manningN: 0.013,
-      peakFactor: 2.5
-    };
-  }
-
   function defaultDrawOffPattern() {
     return [
       0.45, 0.35, 0.35, 0.40, 0.65, 1.15,
@@ -223,14 +203,9 @@
   // user's own (size -> supply + laying, per metre) goes before it.
   function defaultSor() {
     return {
-      sewerRates: {
-        150: 1150, 200: 1480, 250: 1950, 300: 2550, 350: 3150,
-        400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900
-      },
       ohtRatePerKl: 24500,
       cwrRatePerKl: 16800,
       twUnitRate: 2850000,
-      spsUnitRate: 4200000,
       excavRateM3: 285,
       roadRestorePerM: 640,
       hscUnitRate: 4800,
@@ -250,6 +225,11 @@
     return saved;
   }
 
+  // Rates that belong to the other app. They stand beside these in the app's storage and in projects of older versions.
+  const FOREIGN_RATES = ['sewerRates', 'spsUnitRate'];
+  const ownRates = (rates) => Object.fromEntries(Object.entries(rates || {}).filter(([k]) => !FOREIGN_RATES.includes(k)));
+  const foreignRates = () => Object.fromEntries(Object.entries(savedSor() || {}).filter(([k]) => FOREIGN_RATES.includes(k)));
+
   const savedPrefs = safeStorageGet(STORAGE_KEYS.prefs, {});
   const bus = createEventBus();
   let zoningHistory = [];
@@ -258,7 +238,7 @@
   let futureMeta = [];
 
   const store = {
-    module: savedPrefs.module || 'water', // 'water' | 'sewer'
+    module: APP,
     uiMode: savedPrefs.uiMode || 'advanced', // 'simple' | 'advanced'
     theme: savedPrefs.theme || 'light', // 'light' | 'dark'
     lang: savedPrefs.lang || 'hi', // 'hi' | 'en'
@@ -275,10 +255,9 @@
 
     projectName: 'sample_town_water',
     network: null, // { name, formula, gridMeters, nodes[], links[], roads[], boundaries[], wardsPoly[], spots[], barriers[], crossings[], zonePolys[], georef, settings }
-    results: null, // latest steady or active EPS hour hydraulic/sewer results
-    zoning: null,  // Water OZ/DMA plan OR Sewer multi-option zoning list
-    sewerSelectedOpt: null,
-    design: null,  // Water multi-stage design summary OR Sewer auto-design summary
+    results: null, // latest steady or active EPS hour hydraulic results
+    zoning: null,  // OZ/DMA plan
+    design: null,  // multi-stage design summary
     sim: {
       mode: 'eps', // 'ssa' | 'eps'
       stage: 'ult', // 'base' | 'inter' | 'ult'
@@ -295,10 +274,9 @@
     },
     population: defaultPopulation(),
     waterCriteria: defaultWaterCriteria(),
-    sewerCriteria: defaultSewerCriteria(),
     intze: Object.assign(defaultIntzeInputs(), { designedTanks: {} }), // tankId -> IntzeDesignResult
-    sor: Object.assign(defaultSor(), savedSor()),
-    customSorLoaded: Boolean(savedSor()),
+    sor: Object.assign(defaultSor(), ownRates(savedSor())),
+    customSorLoaded: Object.keys(ownRates(savedSor())).length > 0,
     materials: loadMaterialLibrary(),
     outputsLog: [], // [{ id, kind, title, detail, timestamp, generator }]
 
@@ -429,7 +407,6 @@
   function resetAnalysisState(opts = {}) {
     store.results = null;
     store.zoning = null;
-    store.sewerSelectedOpt = null;
     store.design = null;
     if (store.sim) {
       store.sim.playing = false;
@@ -439,7 +416,7 @@
     store.problems = [];
     store.activePin = null;
     store.georefAlign = null;
-    // Prevent cross-project / Water<->Sewer Undo & Underlay state leaks!
+    // Prevent cross-project / Undo & Underlay state leaks!
     if (opts.clearHistory !== false) {
       store.history = [];
       store.future = [];
@@ -580,7 +557,7 @@
     'valveType', 'setting', 'designHead', 'designFlow', 'shutoffHead', 'checkValve'];
   function designStamp() {
     const net = store.network || {}, pick = (keys) => (x) => keys.map((k) => (x[k] === undefined ? null : x[k]));
-    return fingerprint([store.module, store.module === 'sewer' ? store.sewerSelectedOpt : null, (net.settings || {}).minorLossPct || 0,
+    return fingerprint([APP, null, (net.settings || {}).minorLossPct || 0,
       (net.settings || {}).formula || net.formula || 'HW',
       (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), (net.links || []).map(pick(DESIGN_LINK_KEYS))]);
   }
@@ -610,7 +587,7 @@
     'maxVelocityMs', 'nightFactor', 'minorLossPct', 'maxStagingM', 'mainOutMinHeadM', 'designForLoadCases', 'ohtFillHours'];
   const ZONING_CRITERIA = ['zoningMode', 'maxOzPop', 'ozPopTolPct', 'targetZones', 'maxElevSpreadM', 'personsPerConn', 'ohtFillHours', 'twSpacingM',
     'useCustomStandbyTw', 'standbyTwTable', 'minPressureM', 'maxPressureM', 'maxStagingM', 'ohtCapacityRoundKl', 'lossPct'];
-  const criteriaStamp = (keys) => fingerprint(store.module === 'sewer' ? store.sewerCriteria : keys.map((k) => store.waterCriteria[k] ?? null)
+  const criteriaStamp = (keys) => fingerprint(keys.map((k) => store.waterCriteria[k] ?? null)
     .concat(keys === ZONING_CRITERIA ? [store.sim.pattern] : [])); // the hours of drawing off decide the size of the tanks
   function setZoning(plan) {
     store.zoning = plan || null;
@@ -619,7 +596,7 @@
   // The zones were made for another demand than the population asks for now
   const zoningDemandChanged = () => {
     const b = store.zoning && store.zoning.basis, pf = store.population.lastForecast;
-    if (!b || !(b.mld > 0) || !pf || pf.isSewer) return false;
+    if (!b || !(b.mld > 0) || !pf) return false;
     const now = { base: pf.baseMld, inter: pf.interMld }[store.population.stageUse] || pf.ultMld;
     return Math.abs(now - b.mld) > 0.001 * b.mld;
   };
@@ -644,7 +621,7 @@
     if (run) run.stamp = simulationStamp(designStamp());
   }
 
-  /** Which results no longer belong to what is on the screen: the network, the sewer zoning option or the simulation settings changed. */
+  /** Which results no longer belong to what is on the screen: the network or the simulation settings changed. */
   function staleResults() {
     const run = store.sim.lastRun;
     if (!store.design && !run) return { design: false, simulation: false };
@@ -666,7 +643,7 @@
   // --- Unsaved-work tracking: fingerprint of everything the user can edit in a project ---
   let cleanMark = null;
   function workFingerprint() {
-    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria, store.sim.pattern, intzeInputs(),
+    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sim.pattern, intzeInputs(),
       store.sor, store.sim.extraLoads, store.sim.fireNodes, tankInputs()]);
   }
   const intzeInputs = () => Object.assign({}, store.intze, { designedTanks: undefined });
@@ -691,7 +668,6 @@
   /** The design limits, the draw-off pattern, the inputs of the tank design and the rates as the app gives them: for the next project. */
   function resetCriteria() {
     Object.assign(store.waterCriteria, defaultWaterCriteria());
-    Object.assign(store.sewerCriteria, defaultSewerCriteria());
     Object.assign(store.intze, defaultIntzeInputs());
     store.sim.pattern = defaultDrawOffPattern();
     takeSor(savedSor());
@@ -704,7 +680,6 @@
       projectName: store.projectName,
       population: populationInputs(),
       waterCriteria: store.waterCriteria,
-      sewerCriteria: store.sewerCriteria,
       pattern: store.sim.pattern,
       extraLoads: store.sim.extraLoads,
       fireNodes: store.sim.fireNodes,
@@ -712,7 +687,6 @@
       intze: intzeInputs(),
       tanks: tankInputs(),
       zoning: store.zoning || null,
-      sewerSelectedOpt: store.sewerSelectedOpt || null,
       // Without the results of every pipe, which are solved again on opening; the cost estimate needs the rest
       design: store.design ? Object.assign({}, store.design, { results: null, linkChecks: null }) : null
     };
@@ -750,8 +724,7 @@
     const all = listSavedProjects();
     const rec = Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null;
     if (!rec || !rec.network) return false;
-    openRecord(rec, name);
-    return true;
+    return openRecord(rec, name);
   }
 
   /** For the browser, where projects stay in the app's storage. */
@@ -792,14 +765,15 @@
   function openKept(copy) {
     const kept = copy || keptInStorage();
     if (!kept || typeof kept !== 'object') return null;
-    if (kept.record && kept.record.network) { openRecord(kept.record, kept.name); store.projectKey = kept.key || null; }
+    if (kept.record && kept.record.network) { if (!openRecord(kept.record, kept.name)) return null; store.projectKey = kept.key || null; }
     else if (!loadSavedProject(kept.name)) { dropKept(); return null; }
     return kept;
   }
 
+  /** Put a project in place of the open one. False for a project of the other app: that one is not touched. */
   function openRecord(rec, name) {
+    if (rec.module && rec.module !== APP) return false;
     store.projectName = rec.projectName || name;
-    store.module = rec.module || store.module;
     store.network = ensureNetworkArrays(JSON.parse(JSON.stringify(rec.network)));
     // Start from defaults so nothing from the previously open project leaks in
     const copy = (v) => JSON.parse(JSON.stringify(v));
@@ -807,7 +781,6 @@
     if (rec.population) Object.assign(store.population, copy(rec.population), { wardGrowth: rec.population.wardGrowth === 'character' ? 'character' : 'town' });
     resetCriteria();
     if (rec.waterCriteria) Object.assign(store.waterCriteria, copy(rec.waterCriteria));
-    if (rec.sewerCriteria) Object.assign(store.sewerCriteria, copy(rec.sewerCriteria));
     if (rec.intze) Object.assign(store.intze, copy(rec.intze));
     if (Array.isArray(rec.pattern) && rec.pattern.length === 24) store.sim.pattern = copy(rec.pattern);
     if (rec.sor) takeSor(copy(rec.sor)); // a project saved before it had its own rates takes those of the app
@@ -815,15 +788,13 @@
     clearProjectWork();
     const here = new Set(store.network.nodes.map((n) => n.id));
     ['extraLoads', 'fireNodes'].forEach((k) => { if (Array.isArray(rec[k])) store.sim[k] = copy(rec[k]).filter((x) => x && here.has(x.nodeId)); });
-    if (rec.zoning) {
-      store.zoning = copy(rec.zoning);
-      store.sewerSelectedOpt = rec.sewerSelectedOpt || null;
-    }
+    if (rec.zoning) store.zoning = copy(rec.zoning);
     store.design = rec.design ? copy(rec.design) : null; // with its own stamp: a design saved out of date stays out of date
     // The ticks of this project, not those of the one that was open before
     Object.assign(store.stepDone, { network: store.network.nodes.length > 0, population: Boolean(store.population.loadStage), zoning: Boolean(store.zoning), design: Boolean(store.design) });
     designTanksAgain(rec.tanks && copy(rec.tanks));
     bus.emit('project:loaded', rec);
+    return true;
   }
 
   // --- The whole project in one JSON file ---
@@ -838,7 +809,7 @@
     delete inputs.network;
     const network = Object.assign({}, rec.network);
     delete network[MODULE_KEY];
-    return Object.assign({ [MODULE_KEY]: rec.module === 'sewer' ? 'sewer' : 'water' }, network, { [PROJECT_KEY]: inputs });
+    return Object.assign({ [MODULE_KEY]: kindOf(rec) || APP }, network, { [PROJECT_KEY]: inputs });
   }
 
   const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -890,23 +861,28 @@
     return out;
   }
 
-  /** Open the project of a JSON file. False when the file holds a network only. */
+  /** Whose is the project of this file: 'water', 'sewer', or '' where it does not say. */
+  function kindOf(file) {
+    const kind = file && ((isObj(file[PROJECT_KEY]) && file[PROJECT_KEY].module) || file[MODULE_KEY] || file.module);
+    return kind === 'water' || kind === 'sewer' ? kind : '';
+  }
+
+  /** Open the project of a JSON file. False when the file holds a network only, or a project of the other app (kindOf). */
   function openProjectFile(file, name) {
     const given = file && file[PROJECT_KEY];
-    if (!isObj(given)) return false;
+    if (!isObj(given) || (kindOf(file) || APP) !== APP) return false;
     const network = Object.assign({}, file);
     delete network[PROJECT_KEY];
     delete network[MODULE_KEY];
     const names = new Set(network.nodes.concat(network.links || []).map((x) => x.id));
     const p = plainText(given, names);
-    const zoning = isObj(p.zoning) && ['zones', 'subzones', 'options'].some((k) => Array.isArray(p.zoning[k])) ? p.zoning : null;
-    openRecord({
+    const zoning = isObj(p.zoning) && Array.isArray(p.zoning.zones) ? p.zoning : null;
+    return openRecord({
       projectName: String(p.projectName || name),
-      module: p.module === 'sewer' ? 'sewer' : 'water',
+      module: APP,
       network,
       population: populationOf(p.population),
       waterCriteria: fitting(defaultWaterCriteria(), p.waterCriteria),
-      sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
       intze: fitting(defaultIntzeInputs(), p.intze),
       sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.pipeRates) ? { pipeRates: numbersOf(p.sor.pipeRates) } : {}, scheduleOf(p.sor.schedule)) : null,
       extraLoads: loadsOf(p.extraLoads),
@@ -914,16 +890,14 @@
       tanks: isObj(p.tanks) ? p.tanks : null,
       pattern: Array.isArray(p.pattern) && p.pattern.every((v) => Number.isFinite(v) && v >= 0) ? p.pattern : null,
       zoning,
-      sewerSelectedOpt: typeof p.sewerSelectedOpt === 'string' ? p.sewerSelectedOpt : null,
       design: isObj(p.design) && Array.isArray(p.design.stages) ? p.design : null
     }, name);
-    return true;
   }
 
   // --- Rates: every project has its own; those kept in the app's storage are for the next new project ---
   let sorBefore = JSON.stringify(store.sor);
   function takeSor(rates) {
-    store.sor = Object.assign(defaultSor(), rates || {});
+    store.sor = Object.assign(defaultSor(), ownRates(rates));
     sorBefore = JSON.stringify(store.sor);
     store.customSorLoaded = JSON.stringify(Object.assign(defaultSor(), store.sor)) !== JSON.stringify(defaultSor());
   }
@@ -937,13 +911,15 @@
     const sizes = changed(store.sor.pipeRates, was.pipeRates);
     if (JSON.stringify(store.sor.schedule) !== JSON.stringify(was.schedule)) { if (store.sor.schedule) next.schedule = store.sor.schedule; else delete next.schedule; }
     if (Object.keys(sizes).length) next.pipeRates = Object.assign({}, next.pipeRates, sizes);
-    safeStorageSet(STORAGE_KEYS.customSor, whole ? store.sor : next); // whole: an imported list, every rate of it
+    safeStorageSet(STORAGE_KEYS.customSor, whole ? Object.assign(foreignRates(), store.sor) : next); // whole: an imported list, every rate of it
     bus.emit('sor:changed', store.sor);
   }
 
   function resetSorDefaults() {
     takeSor(null);
-    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.customSor); } catch (_) {}
+    const others = foreignRates();
+    if (Object.keys(others).length) safeStorageSet(STORAGE_KEYS.customSor, others);
+    else try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.customSor); } catch (_) {}
     bus.emit('sor:changed', store.sor);
   }
 
@@ -992,6 +968,8 @@
   }
 
   return {
+    APP,
+    kindOf,
     store,
     bus,
     STORAGE_KEYS,
@@ -1029,7 +1007,6 @@
     simulationIsStale,
     designForCost,
     defaultWaterCriteria,
-    defaultSewerCriteria,
     defaultDrawOffPattern,
     defaultSor,
     defaultMaterialLibrary,

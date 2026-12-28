@@ -1,10 +1,11 @@
 /* Results that used to be wrong without a word: weak soil, failed tanks, PRV beside its pipe, own demands, simulation, DPR. */
 // The copy of the code under test: WL_APP = water (default) or sewer. tests/run_all.js runs both.
-const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water';
+const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water', WATER = APP === 'water';
 const assert = require('assert');
 const State = require(`../src/${APP}/core/state.js`), Samples = require(`../src/${APP}/core/samples.js`), Layout = require(`../src/${APP}/engine/common/layout.js`);
-const Intze = require(`../src/${APP}/engine/intze/intze.js`), Zoning = require(`../src/${APP}/engine/water/zoning.js`), Sim = require(`../src/${APP}/engine/water/simulate.js`);
-const Solver = require(`../src/${APP}/engine/water/hydraulics.js`), Dpr = require(`../src/${APP}/engine/water/dpr_water.js`), Design = require(`../src/${APP}/engine/water/design.js`);
+const Intze = WATER ? require('../src/water/engine/intze/intze.js') : null, Zoning = WATER ? require('../src/water/engine/water/zoning.js') : null, Sim = WATER ? require('../src/water/engine/water/simulate.js') : null;
+const Solver = WATER ? require('../src/water/engine/water/hydraulics.js') : null, Dpr = WATER ? require('../src/water/engine/water/dpr_water.js') : null, Design = WATER ? require('../src/water/engine/water/design.js') : null;
+const SAMPLE = WATER ? 'water_gravity' : 'sewer_trunk';
 const tests = {
   'weak soil is designed with its own SBC'() {
     const at = (sbc) => Intze.designIntzeTank({ capacityKl: 1000, stagingM: 20, sbcKpa: sbc, enforceCpheeoSwd: true });
@@ -114,7 +115,7 @@ const tests = {
     assert(Math.abs(w.VzStag - 47 * 1.07 * 1.07) < 0.02, `wind at 20 m: ${w.VzStag}`);
   },
   'the tank stands by statics and IS 3370: water shared once, minimum steel on each face, hoop tension within limits'() {
-    const I = require(`../src/${APP}/engine/intze/intze.js`);
+    const I = WATER ? require('../src/water/engine/intze/intze.js') : null;
     const area = (b) => (Math.PI * b.dia * b.dia) / 400 * (1000 / b.spacingMm);
     [100, 500, 1000, 2500, 3500, 5000].forEach((capacityKl) => ['III', 'IV'].forEach((seismicZone) => {
       const d = I.designIntzeTank({ capacityKl, stagingM: 20, seismicZone, sbcKpa: 80, autoRaiseFreeboard: true, enforceCpheeoSwd: true });
@@ -133,7 +134,7 @@ const tests = {
     }));
   },
   'the outer bar of the cone lies in the concrete and ends in the ring girder'() {
-    const { getLevelsAndShapes } = require(`../src/${APP}/engine/intze/cad_primitives.js`);
+    const { getLevelsAndShapes } = WATER ? require('../src/water/engine/intze/cad_primitives.js') : null;
     const inside = (p, poly) => poly.reduce((c, a, i) => { const b = poly[(i + 1) % poly.length]; return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0] ? !c : c; }, false);
     const off = (p, poly) => Math.min(...poly.map((a, i) => { const b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }));
     ['III', 'IV', 'V'].forEach((seismicZone) => [100, 300, 500, 750, 1000, 1500, 2000, 2700, 3000, 3500, 4000, 5000].forEach((kl) => {
@@ -222,7 +223,7 @@ tests['the open work comes back after an update, and no saved project is overwri
   global.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), removeItem: (k) => mem.delete(k),
     setItem: (k, v) => { if (String(v).length > room) { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e; } mem.set(k, String(v)); } };
   const st = State.store;
-  st.module = 'water'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); st.projectName = 'Town'; State.resetPopulation('sample');
+  st.module = APP; st.network = State.ensureNetworkArrays(Samples.getSample(SAMPLE)); st.projectName = 'Town'; State.resetPopulation('sample');
   assert.strictEqual(State.openKept(), null);
   State.saveCurrentProject('Town'); State.markWorkClean();
   const was = st.network.links[0].length; st.network.links[0].length = was + 50; st.activeTab = 'design';
@@ -240,7 +241,7 @@ const flow = async () => {
   const root = globalThis, mem = new Map(), files = new Map(); let copy = null, dead = null;
   root.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
   const cmds = {
-    list_projects: () => ({ folder: 'D:/p', projects: [...files].map(([name, f]) => ({ name, module: 'water', saved_at_ms: f.at || 1 })), error: null }),
+    list_projects: () => ({ folder: 'D:/p', projects: [...files].map(([name, f]) => ({ name, module: APP, saved_at_ms: f.at || 1 })), error: null }),
     save_project: ({ name, text, overwrite, savedAtMs }) => { if (files.has(name) && !overwrite) return { ok: false, exists: true, name }; files.set(name, { text, at: savedAtMs }); return { ok: true, name }; },
     read_project: ({ name }) => (files.has(name) ? { ok: true, name, text: files.get(name).text } : { ok: false, error: 'none' }),
     rename_project: ({ name, to }) => { if (files.has(to)) return { ok: false, exists: true, name: to }; files.set(to, files.get(name)); files.delete(name); return { ok: true, name: to }; },
@@ -251,27 +252,27 @@ const flow = async () => {
   const wl = root.WL = root.WL || {}, uiWas = wl.UI;
   wl.State = State; wl.Intze = Intze; wl.UI = { getTauriInvoke: () => async (c, a) => cmds[c](a || {}) };
   const P = require(`../src/${APP}/core/projects.js`), st = State.store;
-  const start = (name) => { st.module = 'water'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); st.projectName = name; State.resetPopulation('sample'); State.resetCriteria(); State.resetAnalysisState(); State.clearProjectWork(); State.markWorkClean(); };
+  const start = (name) => { st.module = APP; st.network = State.ensureNetworkArrays(Samples.getSample(SAMPLE)); st.projectName = name; State.resetPopulation('sample'); State.resetCriteria(); State.resetAnalysisState(); State.clearProjectWork(); State.markWorkClean(); };
   try {
     // Old projects, saved inside the app without rates, become files once, with their date and the rates of the day
     start('Old'); State.saveCurrentProject('Old');
     const stored = JSON.parse(mem.get(State.STORAGE_KEYS.projects)); delete stored.Old.sor; stored.Old.savedAt = '2026-12-01T00:00:00.000Z'; mem.set(State.STORAGE_KEYS.projects, JSON.stringify(stored));
     assert.strictEqual((await P.list()).projects[0].savedAt, Date.parse('2026-12-01T00:00:00.000Z'));
-    assert(files.get('Old').text.startsWith('{"waterliteModule":"water"') && mem.has(State.STORAGE_KEYS.projects), 'the old store is left alone');
+    assert(files.get('Old').text.startsWith(`{"waterliteModule":"${APP}"`) && mem.has(State.STORAGE_KEYS.projects), 'the old store is left alone');
     files.delete('Old'); await P.list(); assert(!files.has('Old'), 'only once'); files.set('Old', { text: JSON.stringify(State.recordFile(stored.Old)) });
-    const rate = State.defaultSor().ohtRatePerKl;
+    const LIST = WATER ? 'pipeRates' : 'sewerRates', first = (State.defaultSor()[LIST] || {})[200], RATE = WATER ? 'ohtRatePerKl' : 'spsUnitRate', rate = State.defaultSor()[RATE]; assert(rate > 0);
     // Rates, loads and tanks belong to the project
-    start('New'); const sor = JSON.parse(JSON.stringify(st.sor)); sor.ohtRatePerKl = rate + 1000; sor.pipeRates = { 200: 999 }; State.saveCustomSor(sor);
-    const j = st.network.nodes.find((n) => n.type === 'junction'); st.sim.fireNodes.push({ nodeId: j.id, label: j.label, lps: 15 });
-    const inputs = { capacityKl: 1000, stagingM: 20, sbcKpa: 120 }; st.intze.designedTanks.T = Object.assign(Intze.designIntzeTank(inputs), { madeFrom: JSON.stringify(inputs) });
+    start('New'); const sor = JSON.parse(JSON.stringify(st.sor)); sor[RATE] = rate + 1000; sor[LIST] = { 200: 999 }; State.saveCustomSor(sor);
+    const j = st.network.nodes.find((n) => n.type === 'junction'); if (WATER) st.sim.fireNodes.push({ nodeId: j.id, label: j.label, lps: 15 }); else j.demand += 1;
+    const inputs = { capacityKl: 1000, stagingM: 20, sbcKpa: 120 }; if (WATER) st.intze.designedTanks.T = Object.assign(Intze.designIntzeTank(inputs), { madeFrom: JSON.stringify(inputs) });
     assert(State.hasUnsavedWork() && (await P.save('New')).ok && !State.hasUnsavedWork());
     (await P.read('Old')).apply(); State.markWorkClean();
-    assert(st.sor.ohtRatePerKl === rate && !st.sor.pipeRates && !st.sim.fireNodes.length && !Object.keys(st.intze.designedTanks).length && st.projectKey === 'Old', 'nothing leaks in');
+    assert(st.sor[RATE] === rate && (st.sor[LIST] || {})[200] === first && (!WATER || !st.sim.fireNodes.length && !Object.keys(st.intze.designedTanks).length) && st.projectKey === 'Old', 'nothing leaks in');
     st.sor.gstPct = 12; State.saveCustomSor(st.sor);
-    start('Third'); assert.deepStrictEqual([st.sor.ohtRatePerKl, st.sor.gstPct, st.sor.pipeRates], [rate + 1000, 12, { 200: 999 }], 'a new project takes what was changed last, not the old project\'s other rates');
+    start('Third'); assert.deepStrictEqual([st.sor[RATE], st.sor.gstPct, st.sor[LIST]], [rate + 1000, 12, { 200: 999 }], 'a new project takes what was changed last, not the old project\'s other rates');
     (await P.read('New')).apply(); State.markWorkClean();
-    assert(st.sor.ohtRatePerKl === rate + 1000 && st.sor.gstPct === 18 && st.sor.pipeRates[200] === 999 && st.sim.fireNodes[0].lps === 15);
-    assert(st.intze.designedTanks.T.totals.totalConcM3 > 0 && st.intze.designedTanks.T.madeFrom === JSON.stringify(inputs), 'the tank is designed again');
+    assert(st.sor[RATE] === rate + 1000 && st.sor.gstPct === 18 && st.sor[LIST][200] === 999); if (WATER) assert(st.sim.fireNodes[0].lps === 15);
+    if (WATER) assert(st.intze.designedTanks.T.totals.totalConcM3 > 0 && st.intze.designedTanks.T.madeFrom === JSON.stringify(inputs), 'the tank is designed again');
     // Another project's name is not taken without asking; the own name is
     assert((await P.save('Old')).exists && st.projectName === 'New' && (await P.save('new')).ok && (await P.save('Old', true)).ok && st.projectKey === 'Old');
     assert((await P.rename('Old', 'New')).exists && (await P.rename('Old', 'Town')).ok && st.projectName === 'Town');
@@ -306,7 +307,7 @@ tests['a ward grows by its character and the whole town adds up to the projectio
   const fit = P.growthOf(P.fitGrowth(people, [1.03, 1.2, 1.4])), b = P.farOpenBalance(people, fit, [1.03, 1.2, 1.4]); assert(!b.below && !b.slow);
   const rows = [['1', 'Old Bazar', 60000, 60], ['2', 'Hill Side', 40000, 100], ['3', 'Lake View', 40000, 160], ['21A', 'New Fields', 60000, 900]].map(([no, name, pop, areaHa]) => ({ no, name, pop, households: 10, areaHa, census: null, character: '' }));
   const town = T.clean({ name: 'Sampleton', year: 2021, rows });
-  const st = { module: 'water', waterCriteria: State.defaultWaterCriteria(), sewerCriteria: State.defaultSewerCriteria(), population: Object.assign(State.defaultPopulation(), { selectedMethod: 'geometrical', town, wardYear: 2021, census: [{ year: 2001, pop: 100000 }, { year: 2011, pop: 140000 }, { year: 2021, pop: 200000 }] }) };
+  const st = { module: APP, [WATER ? 'waterCriteria' : 'sewerCriteria']: WATER ? State.defaultWaterCriteria() : State.defaultSewerCriteria(), population: Object.assign(State.defaultPopulation(), { selectedMethod: 'geometrical', town, wardYear: 2021, census: [{ year: 2001, pop: 100000 }, { year: 2011, pop: 140000 }, { year: 2021, pop: 200000 }] }) };
   const forecast = (names, more) => { Object.assign(st.population, { wards: town.rows.filter((w) => names.includes(w.name)).map((w) => T.fill({ no: '', name: '', pctCovered: 100 }, w)) }, more); return P.projectForecast(st); };
   const all = forecast(rows.map((r) => r.name)), one = all.chosen.projectUlt; near(one, all.chosen.ultimate, 10);
   // A ward has the same people in every project of the town
@@ -359,5 +360,8 @@ tests['new zones go from one side of the town to the other'] = () => {
   assert.strictEqual(run(net, 115000, { oneSide: false }).growWay, '');
 };
 let failed = 0;
-Object.keys(tests).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
+// Of the sewer copy: what is not about tanks, pressure and water zones
+const both = ['the open work comes back after an update, and no saved project is overwritten', 'a ward grows by its character and the whole town adds up to the projection', 'a ward list is found by number and name, and nothing is filled on a number alone'];
+assert(both.every((k) => tests[k]));
+(WATER ? Object.keys(tests) : both).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
 flow().catch((e) => { failed++; console.log(`  [FAIL] project files\n     ${e.stack.split('\n').slice(0, 5).join('\n     ')}`); }).finally(() => process.exit(failed ? 1 : 0));

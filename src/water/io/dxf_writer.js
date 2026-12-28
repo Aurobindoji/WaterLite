@@ -162,26 +162,9 @@
     };
   }
 
-  // Which way a sewer flows: +1 from -> to, -1 back, 0 not known
-  function sewerFlowDir(l, a, b, results) {
-    const lr = results && results.linkResults ? results.linkResults[l.id] : null, q = num(lr && lr.flowLps, 0);
-    if (q) return Math.sign(q);
-    return a.il != null && b.il != null ? Math.sign(num(a.il, 0) - num(b.il, 0)) : 0;
-  }
-
-  function resolveZoningList(zoning, sewerSelectedOpt) {
-    if (!zoning) return { zones: [], valves: [], isSewerZones: false };
-    if (Array.isArray(zoning.zones)) {
-      return { zones: zoning.zones, valves: zoning.boundaryValves || [], isSewerZones: false };
-    }
-    if (Array.isArray(zoning.subzones)) {
-      return { zones: zoning.subzones, valves: [], isSewerZones: true };
-    }
-    if (Array.isArray(zoning.options) && zoning.options.length) {
-      const opt = zoning.options.find((x) => x.id === (sewerSelectedOpt || zoning.recommendedId)) || zoning.options[0];
-      return { zones: (opt && opt.subzones) || [], valves: [], isSewerZones: true };
-    }
-    return { zones: [], valves: [], isSewerZones: false };
+  /** Zones of a zoning plan with their closed boundary valves. */
+  function resolveZoningList(zoning) {
+    return zoning && Array.isArray(zoning.zones) ? { zones: zoning.zones, valves: zoning.boundaryValves || [] } : { zones: [], valves: [] };
   }
 
   function dxfEnd(out) {
@@ -189,9 +172,9 @@
     return out.join('\n');
   }
 
-  function sizeLayer(dia, mat, isSewer) {
-    const m = String(mat || (isSewer ? 'RCC' : (dia <= 160 ? 'HDPE' : 'DI'))).replace(/[^A-Z0-9]+/gi, '_').toUpperCase();
-    const pref = isSewer ? 'S_CONDUIT' : 'W_PIPE';
+  function sizeLayer(dia, mat) {
+    const m = String(mat || (dia <= 160 ? 'HDPE' : 'DI')).replace(/[^A-Z0-9]+/gi, '_').toUpperCase();
+    const pref = 'W_PIPE';
     const aci = dia <= 110 ? 4 : dia <= 160 ? 3 : dia <= 250 ? 2 : dia <= 350 ? 1 : 6;
     return { name: `${pref}_${m}_${Math.round(dia || 110)}`, aci };
   }
@@ -219,15 +202,14 @@
   }
 
   /**
-   * Production Plan / Zoning / Design DXF (Water or Sewer) with:
+   * Production Plan / Zoning / Design DXF with:
    * - Size-colored pipe layers
    * - OZ/DMA polygons & Barriers
-   * - Labels along the pipes (number, size and slope above, length and velocity below) that keep off each other; leader lines
+   * - Labels along the pipes (number and size above, length and velocity below) that keep off each other; leader lines
    *   where there is no room at the pipe; arrows the way the sewage flows
    */
   function exportPlanDXF(network, results, opts) {
     const o = opts || {};
-    const isSewer = Boolean(o.isSewer);
     const nodes = network.nodes || [];
     const links = network.links || [];
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
@@ -240,10 +222,9 @@
       ['WL_TUBEWELLS', [6, 'CONTINUOUS']], ['WL_RISING_MAIN', [6, 'DASHED']],
       ['WL_DATA', [8, 'CONTINUOUS', 'frozen']]
     ]);
-    if (isSewer) layerMap.set('WL_FLOW', [5, 'CONTINUOUS']);
     links.forEach((l) => {
       if (l.type === 'pipe') {
-        const sl = sizeLayer(l.diameter, l.material, isSewer);
+        const sl = sizeLayer(l.diameter, l.material);
         layerMap.set(sl.name, [sl.aci, 'CONTINUOUS']);
       }
     });
@@ -307,14 +288,11 @@
       return places;
     };
 
-    // Pipes / conduits: [number, size, slope] above, [length, velocity] below
+    // Pipes: [number, size] above, [length, velocity] below
     const pipeRows = (l) => {
       const lr = results && results.linkResults ? results.linkResults[l.id] : null;
       if (l.type !== 'pipe') return [asciiOnly(`${l.label} (${l.valveType || l.type})`)];
-      // The slope as designed; from the levels where they have been changed since
-      const set = /^1:(\d+)$/.exec(String(l.slope || '')), real = lr && lr.slope > 1e-6 ? 1 / lr.slope : 0;
-      const slope = !isSewer || !(set || real) ? '' : ` 1:${set && (!real || Math.abs(Number(set[1]) / real - 1) < 0.03) ? set[1] : Math.round(real)}`;
-      return [asciiOnly(`${l.label} D${l.diameter}${slope}`), `L${Math.round(l.length || 0)}${lr && lr.velocity != null ? ` V${fmt(lr.velocity, 1)}` : ''}`];
+      return [asciiOnly(`${l.label} D${l.diameter}`), `L${Math.round(l.length || 0)}${lr && lr.velocity != null ? ` V${fmt(lr.velocity, 1)}` : ''}`];
     };
     const drawn = [];
     links.forEach((l) => {
@@ -341,18 +319,10 @@
 
     // 1. Pipes / Conduits
     drawn.forEach(({ l, a, b, pts, rows, len }) => {
-      const sl = l.type === 'pipe' ? sizeLayer(l.diameter, l.material, isSewer) : { name: 'WL_VALVES', aci: 6 };
+      const sl = l.type === 'pipe' ? sizeLayer(l.diameter, l.material) : { name: 'WL_VALVES', aci: 6 };
       for (let i = 0; i < pts.length - 1; i++) {
         write.line(sl.name, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y, sl.aci);
         placer.addLine(pts[i], pts[i + 1], PIPE, l.id);
-      }
-      const dir = isSewer && l.type === 'pipe' ? sewerFlowDir(l, a, b, results) : 0;
-      if (dir) { // arrow head in the middle of the sewer
-        const { x, y, ux, uy } = middleOf(pts, len), half = Math.min(textH, len * 0.3) * 0.7 * dir;
-        const tip = [x + ux * half, y + uy * half], back = [x - ux * half, y - uy * half], e = Math.abs(half) * 0.55;
-        const c1 = [back[0] - uy * e, back[1] + ux * e], c2 = [back[0] + uy * e, back[1] - ux * e];
-        out.push('0', 'SOLID', '8', 'WL_FLOW', '62', '5');
-        [tip, c1, c2, c2].forEach((q, n) => out.push(`1${n}`, X(q[0]).toFixed(3), `2${n}`, Y(q[1]).toFixed(3), `3${n}`, '0.0'));
       }
       const half = middleOf(pts, len);
       write.text('WL_DATA', half.x, half.y, 0.05, `WLP|${l.label || l.id}`, 0, 8);
@@ -372,9 +342,7 @@
         // For reading the plan back: in a crowded place nobody can tell whose a label is, so the name stands here once more
         write.text('WL_DATA', nx, ny, 0.05, `WLN|${n.label || n.id}`, 0, 8);
         placer.add({ x: nx, y: ny, w: 2 * ringR, h: 2 * ringR, rot: 0 }, RING, `ring ${n.id}`);
-        const info = isSewer
-          ? [n.label, `GL:${fmt(n.elevation, 2)}`, `IL:${fmt(n.il ?? (n.elevation - 1.2), 2)}`]
-          : [n.label, `GL:${fmt(n.elevation, 1)}`].concat(nr && nr.pressure != null ? [`P:${fmt(nr.pressure, 1)}m`] : []);
+        const info = [n.label, `GL:${fmt(n.elevation, 1)}`].concat(nr && nr.pressure != null ? [`P:${fmt(nr.pressure, 1)}m`] : []);
         const rows = info.map(asciiOnly);
         jobs.push({ rank: 3, layer: 'WL_LABELS', aci: 7, h: textH, rows, at: besidePoint(nx, ny, ringR, rows), from: pOut, ring: ringR });
       } else {
@@ -409,7 +377,7 @@
     });
 
     // 3. Auto-Generated OZ / DMA / Sewer Sub-Zone Boundaries, Labels & Closed Boundary Valves
-    const zInfo = resolveZoningList(o.zoning, o.sewerSelectedOpt);
+    const zInfo = resolveZoningList(o.zoning);
     const zAciPalette = [4, 3, 30, 6, 5, 1, 2, 140];
     // The name of a zone: somewhere near the middle of the zone, on open ground if there is any
     const aroundSpot = (x, y, rows) => (h) => {
@@ -431,9 +399,7 @@
       });
       if (z.labelPt) {
         const lp = toXY(z.labelPt.x, z.labelPt.y);
-        const zLbl = zInfo.isSewerZones
-          ? `${z.zoneId} | ${z.outfallType || 'Basin'} | MaxD ${z.maxDepthM || 0}m`
-          : `${z.zoneId} | ${z.ohtKl || 0} KL @${z.stagingM || 18}m | Pop ${z.pop || 0}`;
+        const zLbl = `${z.zoneId} | ${z.ohtKl || 0} KL @${z.stagingM || 18}m | Pop ${z.pop || 0}`;
         const rows = [asciiOnly(zLbl)];
         jobs.push({ rank: 1, layer: 'WL_ZONE_LABELS', aci, h: 4.2, rows, at: aroundSpot(lp.x, lp.y, rows) });
       }
@@ -523,7 +489,6 @@
    */
   function extractTrunkProfile(network, results, opts) {
     const o = opts || {};
-    const isSewer = Boolean(o.isSewer);
     const vExag = Math.max(1, num(o.vExag, 10));
     const nodes = network.nodes || [];
     const links = (network.links || []).filter((l) => l.status !== 'closed');
@@ -541,38 +506,13 @@
     // Pick start node
     let startId = o.startNodeId;
     if (!startId || !nodeMap.has(startId)) {
-      if (isSewer) {
-        const sorted = nodes.filter((n) => n.type === 'junction').sort((a, b) => num(b.elevation, 0) - num(a.elevation, 0));
-        startId = sorted[0] ? sorted[0].id : nodes[0].id;
-      } else {
-        const src = nodes.find((n) => n.type !== 'junction');
-        startId = src ? src.id : nodes[0].id;
-      }
+      const src = nodes.find((n) => n.type !== 'junction');
+      startId = src ? src.id : nodes[0].id;
     }
 
     // BFS longest path (or shortest to chosen endId)
     let pathNodes = [];
     let pathLinks = [];
-    if (isSewer && !(o.endNodeId && nodeMap.has(o.endNodeId))) {
-      // Down the sewers, the way the sewage flows: from the head with the longest way to its outfall (or the given manhole)
-      const down = new Map();
-      links.forEach((l) => {
-        const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
-        if (!a || !b || a === b) return;
-        const lr = results && results.linkResults ? results.linkResults[l.id] : null, q = num(lr && lr.flowLps, 0);
-        const back = sewerFlowDir(l, a, b, results) < 0, from = back ? b.id : a.id, had = down.get(from);
-        if (!had || Math.abs(q) > had.q) down.set(from, { to: back ? a.id : b.id, link: l, q: Math.abs(q) });
-      });
-      const wayFrom = (id) => {
-        const way = { ids: [id], links: [], len: 0 }, seen = new Set([id]);
-        for (let d = down.get(id); d && !seen.has(d.to); d = down.get(d.to)) { seen.add(d.to); way.ids.push(d.to); way.links.push(d.link); way.len += Math.max(1, num(d.link.length, 50)); }
-        return way;
-      };
-      const fed = new Set(Array.from(down.values(), (d) => d.to));
-      let best = o.startNodeId && nodeMap.has(o.startNodeId) ? wayFrom(o.startNodeId) : null;
-      if (!best) nodes.forEach((n) => { if (down.has(n.id) && !fed.has(n.id)) { const w = wayFrom(n.id); if (!best || w.len > best.len) best = w; } });
-      if (best) { pathNodes = best.ids.map((id) => nodeMap.get(id)); pathLinks = best.links; }
-    }
     if (o.endNodeId && nodeMap.has(o.endNodeId) && Spatial && Spatial.dijkstraPath) {
       const dp = Spatial.dijkstraPath(nodes, links, startId, o.endNodeId);
       if (dp) {
@@ -620,26 +560,22 @@
       const n = pathNodes[i];
       const nr = results && results.nodeResults ? results.nodeResults[n.id] : null;
       const gl = num(n.elevation, 100);
-      const il = n.il != null ? num(n.il, gl - 1.2) : (gl - (isSewer ? 1.2 + i * 0.25 : 1.1));
+      const il = n.il != null ? num(n.il, gl - 1.2) : gl - 1.1;
       const depth = Math.max(0.5, gl - il);
-      const hgl = !isSewer && nr && Number.isFinite(nr.head) ? nr.head : null;
-      const pressure = !isSewer && nr && Number.isFinite(nr.pressure) ? nr.pressure : null;
+      const hgl = nr && Number.isFinite(nr.head) ? nr.head : null;
+      const pressure = nr && Number.isFinite(nr.pressure) ? nr.pressure : null;
       if (i > 0) {
         const l = pathLinks[i - 1];
         const len = Math.max(1, num(l.length, 50));
         ch += len;
         const lr = results && results.linkResults ? results.linkResults[l.id] : null;
         const prevSt = stations[i - 1];
-        // The sewer may come in above the invert of the manhole (drop): then its own slope counts, not the fall between inverts
-        const own = isSewer ? /^1:(\d+)$/.exec(String(l.slope || '')) : null, arriveIl = own ? prevSt.il - len / Number(own[1]) : null;
-        const drops = arriveIl != null && arriveIl > il + 0.02;
-        const slope = arriveIl != null && arriveIl > il - 0.02 ? 1 / Number(own[1]) : Math.abs(prevSt.il - il) / len;
+        const slope = Math.abs(prevSt.il - il) / len;
         const slopeRatio = slope > 1e-5 ? `1:${Math.round(1 / slope)}` : 'Flat';
         segments.push({
           id: l.id, label: l.label, length: len, diameter: l.diameter || 200,
-          material: l.material || (isSewer ? 'RCC NP3' : 'DI'),
+          material: l.material || 'DI',
           slopeRatio,
-          endIl: drops ? Number(arriveIl.toFixed(3)) : il,
           velocity: lr && Number.isFinite(lr.velocity) ? lr.velocity : null,
           depthRatio: lr && Number.isFinite(lr.depthRatio) ? lr.depthRatio : null
         });
@@ -655,7 +591,6 @@
 
     return {
       ok: true,
-      isSewer,
       vExag,
       datum,
       minZ,
@@ -715,7 +650,7 @@
     const yOf = (z) => (z - prof.datum) * vScale;
 
     // 7-Row PHE Datum Table below y=0
-    const rowLabels = ['STATION / MH', 'CHAINAGE (m)', 'GROUND LEVEL GL', 'INVERT LEVEL IL', 'CUTTING DEPTH', 'PIPE DIA & MAT', prof.isSewer ? 'SLOPE / d/D RATIO' : 'HGL / PRESSURE'];
+    const rowLabels = ['STATION / MH', 'CHAINAGE (m)', 'GROUND LEVEL GL', 'INVERT LEVEL IL', 'CUTTING DEPTH', 'PIPE DIA & MAT', 'HGL / PRESSURE'];
     const rowH = 12;
     const tableW = Math.max(120, xOf(prof.totalLengthM));
     for (let r = 0; r <= rowLabels.length; r++) {
@@ -737,16 +672,14 @@
         const p = prof.stations[i - 1];
         const seg = prof.segments[i - 1];
         dxfLine(out, 'LSEC_GL', xOf(p.chainage), yOf(p.gl), x, yOf(s.gl), 3);
-        const endIl = seg.endIl != null ? seg.endIl : s.il;
-        dxfLine(out, 'LSEC_PIPE', xOf(p.chainage), yOf(p.il), x, yOf(endIl), 1);
-        if (endIl > s.il) dxfLine(out, 'LSEC_PIPE', x, yOf(endIl), x, yOf(s.il), 1); // drop manhole
+        dxfLine(out, 'LSEC_PIPE', xOf(p.chainage), yOf(p.il), x, yOf(s.il), 1);
         if (p.hgl != null && s.hgl != null) {
           dxfLine(out, 'LSEC_HGL', xOf(p.chainage), yOf(p.hgl), x, yOf(s.hgl), 5);
         }
         const mx = (xOf(p.chainage) + x) * 0.5;
         const between = (y, txt, aci) => dxfLabel(out, 'LSEC_TEXT', mx, y, Math.min(2.4, 0.95 * (x - xOf(p.chainage)) / (CHAR_W * txt.length)), txt, 0, aci);
         between(-66.8, asciiOnly(`D${seg.diameter} ${seg.material}`), 7);
-        between(-78.8, prof.isSewer ? `${seg.slopeRatio} d/D=${seg.depthRatio != null ? fmt(seg.depthRatio, 2) : '-'}` : `P=${s.pressure != null ? s.pressure.toFixed(1) : '-'}m`, 5);
+        between(-78.8, `P=${s.pressure != null ? s.pressure.toFixed(1) : '-'}m`, 5);
       }
     }
     return dxfEnd(out);

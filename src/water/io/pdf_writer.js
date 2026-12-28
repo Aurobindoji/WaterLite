@@ -29,16 +29,7 @@
     return `${r} ${g} ${b}`;
   }
 
-  function resolvePdfZones(zoning, sewerSelectedOpt) {
-    if (!zoning) return [];
-    if (Array.isArray(zoning.zones)) return zoning.zones;
-    if (Array.isArray(zoning.subzones)) return zoning.subzones;
-    if (Array.isArray(zoning.options) && zoning.options.length) {
-      const opt = zoning.options.find((x) => x.id === (sewerSelectedOpt || zoning.recommendedId)) || zoning.options[0];
-      return (opt && opt.subzones) || [];
-    }
-    return [];
-  }
+  const resolvePdfZones = (zoning) => (zoning && Array.isArray(zoning.zones) ? zoning.zones : []);
 
   function pipeDiaRgb(dia) {
     if (dia <= 110) return '0.02 0.52 0.78';
@@ -62,7 +53,6 @@
    */
   function exportGeoPDF(network, results, opts) {
     const o = opts || {};
-    const isSewer = Boolean(o.isSewer);
     const title = String(o.title || (network && network.name) || 'WaterLite Georeferenced Network');
     const nodes = (network && network.nodes) || [];
     const links = (network && network.links) || [];
@@ -173,8 +163,8 @@
     // Clip to map viewport box before drawing network vectors
     s.push(`q ${bx0.toFixed(2)} ${by0.toFixed(2)} ${bw.toFixed(2)} ${bh.toFixed(2)} re W n`);
 
-    // 1. Auto-Generated OZ / DMA / Sewer Sub-Zone Boundaries, Manual Zone Loops & Barriers
-    const pdfZones = resolvePdfZones(o.zoning, o.sewerSelectedOpt);
+    // 1. Auto-Generated OZ / DMA Boundaries, Manual Zone Loops & Barriers
+    const pdfZones = resolvePdfZones(o.zoning);
     pdfZones.forEach((z) => {
       const rgb = hexToPdfRgb(z.color);
       const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
@@ -287,7 +277,7 @@
     s.push('0.96 0.98 1.00 rg 0.25 0.32 0.42 RG 0.7 w');
     s.push(`${bx0.toFixed(2)} 24 ${bw.toFixed(2)} 42 re B`);
     s.push('0.06 0.12 0.22 rg');
-    s.push(`BT /F2 11 Tf ${(bx0 + 10).toFixed(1)} 50 Td (${pdfEsc(title)}  [${isSewer ? 'GRAVITY SEWER' : 'WATER SUPPLY'} - GEOREFERENCED GeoPDF]) Tj ET`);
+    s.push(`BT /F2 11 Tf ${(bx0 + 10).toFixed(1)} 50 Td (${pdfEsc(title)}  [WATER SUPPLY - GEOREFERENCED GeoPDF]) Tj ET`);
     s.push('0.22 0.30 0.42 rg');
     const crsInfo = `CRS: WGS 84 / UTM Zone ${utmZone}${utmHemi} | Center: ${avgLat.toFixed(5)}N, ${avgLng.toFixed(5)}E | Scale ~ 1:${scaleDenom} | Nodes: ${nodes.length} | Pipes: ${links.length} (${(totalLenM / 1000).toFixed(2)} km)`;
     s.push(`BT /F1 8.2 Tf ${(bx0 + 10).toFixed(1)} 33 Td (${pdfEsc(crsInfo)}) Tj ET`);

@@ -17,11 +17,20 @@ Object.entries(PAGES).forEach(([app, page]) => {
     assert(!text.includes(`src/${other}/`), `${f} names the other copy`);
   });
   const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
-  assert(scripts.length > 50 && scripts.every((s) => s.startsWith(`src/${app}/`) || s.startsWith('src/ui/')), `${page} loads only its own copy and the screens`);
+  assert(scripts.length > 40 && scripts.every((s) => s.startsWith(`src/${app}/`) || s.startsWith('src/ui/')), `${page} loads only its own copy and the screens`);
   assert(html.includes(`data-app="${app}"`), `${page} tells the screens whose worker to start`);
 });
 files('src/ui').forEach((f) => assert(!/src\/(water|sewer)\/|\.\.\/(core|engine|io|workers)\//.test(read(f)), `${f} is shared and may not name a copy`));
 // The page itself is part of the shared screens
-assert.strictEqual(read('sewer.html').replace(/src\/sewer\//g, 'src/water/').replace('data-app="sewer"', 'data-app="water"'), read('index.html'), 'the two pages differ only in the copy they load');
+const same = (page) => read(page).replace(/^.*<script src="src\/(water|sewer)\/.*\n/gm, '').replace(/data-app="(water|sewer)"/, '');
+assert.strictEqual(same('sewer.html'), same('index.html'), 'the two pages differ only in the code they load');
+// Neither copy holds the work of the other app
+const gone = { water: [/^engine\/sewer\//], sewer: [/^engine\/(water|intze)\//, /^io\/epanet_io/] };
+const alien = { water: /Sewer(Zoning|Design|Dpr|Solver)|sewerCriteria|isSewer/, sewer: /Water(Zoning|Design|Sim|Dpr|Solver)|Intze|waterCriteria|isSewer/ };
+Object.keys(PAGES).forEach((app) => files(`src/${app}`).forEach((f) => {
+  assert(!gone[app].some((re) => re.test(f.slice(`src/${app}/`.length))), `${f} belongs to the other app`);
+  const m = !f.endsWith('i18n.js') && read(f).match(alien[app]); // the words of the shared screens stay whole
+  assert(!m, `${f} still holds ${m && m[0]} of the other app`);
+}));
 assert(/'index\.html', 'sewer\.html'/.test(read('scripts/prepare-web.js')), 'both pages go into the app');
 console.log('  [PASS] Water and sewer code are separate copies, the screens are shared');

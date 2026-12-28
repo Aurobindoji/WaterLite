@@ -1,6 +1,6 @@
 /**
  * WaterLite v3.0 — Central Reactive Application State & Event Bus
- * Clean single source of truth for Water (8-Tab) & Sewer (6-Tab) Workbench
+ * Clean single source of truth for the Sewer (6-Tab) Workbench
  */
 (function (root, factory) {
   const api = factory();
@@ -9,6 +9,8 @@
   root.WL.State = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+
+  const APP = 'sewer'; // what this copy of the code is for
 
   const STORAGE_KEYS = {
     projects: 'wl3_projects_v1',
@@ -94,7 +96,6 @@
       loadStage: '', // stage whose loads now stand on the junctions; '' = the loads came with the network
       directUltPop: 0,
       floatingIn: false, // true: directUltPop already holds the floating population
-      cityUltPop: 0, // the entire city in the last year, for its fire demand; 0 = from the census
       wardGrowth: 'character', // 'character': every ward by its character; 'town': all alike, as projects before 3.9.15 were made
       wardYear: 0, // year of the wards' people; 0 = the last census
       growth: {}, // factors of the characters the user changed
@@ -135,45 +136,6 @@
     });
   }
 
-  function defaultWaterCriteria() {
-    return {
-      lpcd: 135,
-      lossPct: 10, // of the distribution network, added to the water used; what lies before the tank has its own (dpr)
-      floatingPct: 10,
-      peakFactor: 2.5,
-      personsPerConn: 6,
-      ohtFillHours: '5-12, 13-22',
-      useCustomStandbyTw: false,
-      standbyTwTable: [
-        { maxWorking: 2, standby: 1 },
-        { maxWorking: 5, standby: 2 },
-        { maxWorking: 10, standby: 3 }
-      ],
-      gapWarnM: 50,
-      targetZones: 0,
-      maxOzPop: 50000,
-      ozPopTolPct: 0,
-      zoningMode: 'standard', // 'standard' | 'tank' (grown from the fixed tanks) | 'elevation' (GL Contour Bands)
-      maxElevSpreadM: 5,
-      minPressureM: 17, // at the tank's lowest supply level; CPHEEO 2024 Table 2.7 S.No. 10 (p. 77): 17-21 m, Class I and II cities
-      maxPressureM: 28,
-      pipeLibrary: 'india', // 'india' | 'global' — pipe sizes automatic design may choose
-      minPipeMm: 110,
-      maxPipeMm: 600,
-      maxHdpeMm: 160,
-      maxHeadlossPerKm: 10,
-      minorLossPct: 10, // bends, tees and valves, % of the friction loss; CPHEEO 2024 Sec. 6.6 (p. 292)
-      maxStagingM: 25,
-      ohtCapacityRoundKl: 50,
-      ohtMarginPct: 10,
-      twSpacingM: 200,
-      mainOutMinHeadM: 0,
-      autoRaiseFreeboard: true,
-      enablePrvSuggest: true,
-      designForLoadCases: true
-    };
-  }
-
   function defaultSewerCriteria() {
     return {
       catalog: 'UPJN_RCC_NP3_SRC',
@@ -196,40 +158,12 @@
     };
   }
 
-  function defaultDrawOffPattern() {
-    return [
-      0.45, 0.35, 0.35, 0.40, 0.65, 1.15,
-      1.65, 1.85, 1.55, 1.25, 1.05, 0.95,
-      0.90, 0.85, 0.80, 0.85, 1.00, 1.35,
-      1.65, 1.55, 1.20, 0.90, 0.70, 0.55
-    ];
-  }
-
-  function defaultIntzeInputs() {
-    return {
-      seismicZone: 'III',
-      sbcKpa: 120,
-      soilType: 'II',
-      windSpeedMs: 47,
-      foundingDepthM: 2.7,
-      tankGrade: 'M30',
-      foundGrade: 'M25',
-      steelGrade: 'Fe500',
-      tankSbcOverrides: ''
-    };
-  }
-
-  // Water pipe rates are not listed here: the schedule (supply and laying apart) is in dpr_water.js. A pipeRates list of the
-  // user's own (size -> supply + laying, per metre) goes before it.
   function defaultSor() {
     return {
       sewerRates: {
         150: 1150, 200: 1480, 250: 1950, 300: 2550, 350: 3150,
         400: 3900, 450: 4650, 500: 5500, 600: 7100, 750: 9800, 900: 12900
       },
-      ohtRatePerKl: 24500,
-      cwrRatePerKl: 16800,
-      twUnitRate: 2850000,
       spsUnitRate: 4200000,
       excavRateM3: 285,
       roadRestorePerM: 640,
@@ -239,16 +173,12 @@
     };
   }
 
-  // Up to 3.9.6 a second list of pipe rates stood in defaultSor, with about twice the HDPE rates of the schedule. It was saved
-  // along with any other rate the user changed, so it is taken out again; a list that differs from it is the user's own.
-  const OLD_PIPE_RATES = { 90: 620, 110: 780, 140: 1080, 160: 1320, 200: 2450, 250: 3250, 300: 4100, 350: 5150, 400: 6300, 450: 7600, 500: 9100, 600: 11800 };
-  function savedSor() {
-    const saved = safeStorageGet(STORAGE_KEYS.customSor, null);
-    if (!saved || typeof saved !== 'object') return null;
-    const sizes = Object.keys(saved.pipeRates || {});
-    if (sizes.length === Object.keys(OLD_PIPE_RATES).length && sizes.every((d) => Number(saved.pipeRates[d]) === OLD_PIPE_RATES[d])) delete saved.pipeRates;
-    return saved;
-  }
+  const savedSor = () => { const saved = safeStorageGet(STORAGE_KEYS.customSor, null); return saved && typeof saved === 'object' ? saved : null; };
+
+  // Rates that belong to the other app. They stand beside these in the app's storage and in projects of older versions.
+  const FOREIGN_RATES = ['ohtRatePerKl', 'cwrRatePerKl', 'twUnitRate', 'pipeRates', 'schedule'];
+  const ownRates = (rates) => Object.fromEntries(Object.entries(rates || {}).filter(([k]) => !FOREIGN_RATES.includes(k)));
+  const foreignRates = () => Object.fromEntries(Object.entries(savedSor() || {}).filter(([k]) => FOREIGN_RATES.includes(k)));
 
   const savedPrefs = safeStorageGet(STORAGE_KEYS.prefs, {});
   const bus = createEventBus();
@@ -258,7 +188,7 @@
   let futureMeta = [];
 
   const store = {
-    module: savedPrefs.module || 'water', // 'water' | 'sewer'
+    module: APP,
     uiMode: savedPrefs.uiMode || 'advanced', // 'simple' | 'advanced'
     theme: savedPrefs.theme || 'light', // 'light' | 'dark'
     lang: savedPrefs.lang || 'hi', // 'hi' | 'en'
@@ -273,32 +203,16 @@
     hoveredZone: null,
     zoneMergeFrom: null,
 
-    projectName: 'sample_town_water',
+    projectName: 'sample_sewer',
     network: null, // { name, formula, gridMeters, nodes[], links[], roads[], boundaries[], wardsPoly[], spots[], barriers[], crossings[], zonePolys[], georef, settings }
-    results: null, // latest steady or active EPS hour hydraulic/sewer results
-    zoning: null,  // Water OZ/DMA plan OR Sewer multi-option zoning list
+    results: null, // latest sewer results
+    zoning: null,  // the zoning options
     sewerSelectedOpt: null,
-    design: null,  // Water multi-stage design summary OR Sewer auto-design summary
-    sim: {
-      mode: 'eps', // 'ssa' | 'eps'
-      stage: 'ult', // 'base' | 'inter' | 'ult'
-      ssaLoad: 'peak', // 'avg' | 'peak' | 'night' | 'hour' | 'custom'
-      ssaHour: 7,
-      ssaFactor: 1.5,
-      epsHours: 24,
-      playing: false,
-      currentHour: 0,
-      pattern: defaultDrawOffPattern(),
-      extraLoads: [], // [{ nodeId, lps }]
-      fireNodes: [],  // [{ nodeId, lps }]
-      lastRun: null
-    },
+    design: null,  // design summary
     population: defaultPopulation(),
-    waterCriteria: defaultWaterCriteria(),
     sewerCriteria: defaultSewerCriteria(),
-    intze: Object.assign(defaultIntzeInputs(), { designedTanks: {} }), // tankId -> IntzeDesignResult
-    sor: Object.assign(defaultSor(), savedSor()),
-    customSorLoaded: Boolean(savedSor()),
+    sor: Object.assign(defaultSor(), ownRates(savedSor())),
+    customSorLoaded: Object.keys(ownRates(savedSor())).length > 0,
     materials: loadMaterialLibrary(),
     outputsLog: [], // [{ id, kind, title, detail, timestamp, generator }]
 
@@ -326,7 +240,7 @@
     networkVersion: 0,
     stepDone: {
       project: false, network: false, population: false,
-      zoning: false, design: false, simulation: false, tank: false, outputs: false
+      zoning: false, design: false, outputs: false
     },
     problems: [],
     activePin: null,
@@ -431,15 +345,10 @@
     store.zoning = null;
     store.sewerSelectedOpt = null;
     store.design = null;
-    if (store.sim) {
-      store.sim.playing = false;
-      store.sim.currentHour = 0;
-      store.sim.lastRun = null;
-    }
     store.problems = [];
     store.activePin = null;
     store.georefAlign = null;
-    // Prevent cross-project / Water<->Sewer Undo & Underlay state leaks!
+    // Prevent cross-project / Undo & Underlay state leaks!
     if (opts.clearHistory !== false) {
       store.history = [];
       store.future = [];
@@ -458,12 +367,9 @@
 
   /** Work that belongs to one project but is not kept in its file: it must not turn up in the next project. */
   function clearProjectWork() {
-    store.sim.extraLoads = [];
-    store.sim.fireNodes = [];
-    store.intze.designedTanks = {};
     store.outputsLog = [];
     store.projectKey = null; // the saved project that is open; none yet
-    store.stepDone = { project: true, network: false, population: false, zoning: false, design: false, simulation: false, tank: false, outputs: false };
+    store.stepDone = { project: true, network: false, population: false, zoning: false, design: false, outputs: false };
   }
 
   function undo() {
@@ -580,7 +486,7 @@
     'valveType', 'setting', 'designHead', 'designFlow', 'shutoffHead', 'checkValve'];
   function designStamp() {
     const net = store.network || {}, pick = (keys) => (x) => keys.map((k) => (x[k] === undefined ? null : x[k]));
-    return fingerprint([store.module, store.module === 'sewer' ? store.sewerSelectedOpt : null, (net.settings || {}).minorLossPct || 0,
+    return fingerprint([APP, store.sewerSelectedOpt, (net.settings || {}).minorLossPct || 0,
       (net.settings || {}).formula || net.formula || 'HW',
       (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), (net.links || []).map(pick(DESIGN_LINK_KEYS))]);
   }
@@ -606,57 +512,26 @@
   function keepOwnLoads(mld) { store.population.keptMark = `${demandMark()}|${Number(mld || 0).toFixed(3)}`; store.population.loadStage = ''; store.population._lastAppliedKey = ''; }
 
   // The settings a design or a zoning is made with: changed later, the result is out of date though the network is the same
-  const DESIGN_CRITERIA = ['peakFactor', 'minPressureM', 'maxPressureM', 'pipeLibrary', 'minPipeMm', 'maxPipeMm', 'maxHdpeMm', 'maxHeadlossPerKm',
-    'maxVelocityMs', 'nightFactor', 'minorLossPct', 'maxStagingM', 'mainOutMinHeadM', 'designForLoadCases', 'ohtFillHours'];
-  const ZONING_CRITERIA = ['zoningMode', 'maxOzPop', 'ozPopTolPct', 'targetZones', 'maxElevSpreadM', 'personsPerConn', 'ohtFillHours', 'twSpacingM',
-    'useCustomStandbyTw', 'standbyTwTable', 'minPressureM', 'maxPressureM', 'maxStagingM', 'ohtCapacityRoundKl', 'lossPct'];
-  const criteriaStamp = (keys) => fingerprint(store.module === 'sewer' ? store.sewerCriteria : keys.map((k) => store.waterCriteria[k] ?? null)
-    .concat(keys === ZONING_CRITERIA ? [store.sim.pattern] : [])); // the hours of drawing off decide the size of the tanks
+  const criteriaStamp = () => fingerprint(store.sewerCriteria);
   function setZoning(plan) {
     store.zoning = plan || null;
-    if (store.zoning) store.zoning.criteriaStamp = criteriaStamp(ZONING_CRITERIA);
+    if (store.zoning) store.zoning.criteriaStamp = criteriaStamp();
   }
-  // The zones were made for another demand than the population asks for now
-  const zoningDemandChanged = () => {
-    const b = store.zoning && store.zoning.basis, pf = store.population.lastForecast;
-    if (!b || !(b.mld > 0) || !pf || pf.isSewer) return false;
-    const now = { base: pf.baseMld, inter: pf.interMld }[store.population.stageUse] || pf.ultMld;
-    return Math.abs(now - b.mld) > 0.001 * b.mld;
-  };
-  const zoningIsStale = () => Boolean(store.zoning) && ((Boolean(store.zoning.criteriaStamp) && store.zoning.criteriaStamp !== criteriaStamp(ZONING_CRITERIA)) || zoningDemandChanged());
+  const zoningIsStale = () => Boolean(store.zoning && store.zoning.criteriaStamp) && store.zoning.criteriaStamp !== criteriaStamp();
 
   /** Keep a design together with the state of the network and the settings it belongs to. */
   function setDesign(design) {
     store.design = design || null;
-    if (store.design) Object.assign(store.design, { stamp: designStamp(), criteriaStamp: criteriaStamp(DESIGN_CRITERIA) });
+    if (store.design) Object.assign(store.design, { stamp: designStamp(), criteriaStamp: criteriaStamp() });
   }
 
-  // A simulation depends on the network and on what is set in its own tab
-  function simulationStamp(networkStamp) {
-    const s = store.sim;
-    return fingerprint([networkStamp, s.mode, s.mode === 'ssa' ? [s.ssaLoad, s.ssaFactor] : s.epsHours, s.stage, s.pattern, s.extraLoads, s.fireNodes,
-      store.waterCriteria.ohtFillHours, store.waterCriteria.peakFactor, store.population.loadStage || '']);
-  }
-
-  /** Keep a simulation together with the network and the settings it was run for. */
-  function setSimulation(run) {
-    store.sim.lastRun = run || null;
-    if (run) run.stamp = simulationStamp(designStamp());
-  }
-
-  /** Which results no longer belong to what is on the screen: the network, the sewer zoning option or the simulation settings changed. */
+  /** Which results no longer belong to what is on the screen: the network, the zoning option or the limits changed. */
   function staleResults() {
-    const run = store.sim.lastRun;
-    if (!store.design && !run) return { design: false, simulation: false };
-    const now = designStamp();
-    const limits = Boolean(store.design && store.design.criteriaStamp) && store.design.criteriaStamp !== criteriaStamp(DESIGN_CRITERIA);
-    return { design: Boolean(store.design) && (store.design.stamp !== now || limits), simulation: Boolean(run) && run.stamp !== simulationStamp(now) };
+    if (!store.design) return { design: false };
+    const limits = Boolean(store.design.criteriaStamp) && store.design.criteriaStamp !== criteriaStamp();
+    return { design: store.design.stamp !== designStamp() || limits };
   }
   const designIsStale = () => staleResults().design;
-  const simulationIsStale = () => staleResults().simulation;
-
-  /** Of the water design, for the cost estimate: 'missing', 'outdated' or 'current'. */
-  const waterDesignState = () => (!store.design ? 'missing' : designIsStale() ? 'outdated' : 'current');
 
   /** The design for the cost estimate, marked when it no longer belongs to the network. */
   function designForCost() {
@@ -666,34 +541,11 @@
   // --- Unsaved-work tracking: fingerprint of everything the user can edit in a project ---
   let cleanMark = null;
   function workFingerprint() {
-    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sewerCriteria, store.sim.pattern, intzeInputs(),
-      store.sor, store.sim.extraLoads, store.sim.fireNodes, tankInputs()]);
+    return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.sewerCriteria, store.sor]);
   }
-  const intzeInputs = () => Object.assign({}, store.intze, { designedTanks: undefined });
-
-  // Of every designed tank what it was designed from. The design itself is made again on opening, by the rules of the day.
-  function tankInputs() {
-    const out = {};
-    Object.keys(store.intze.designedTanks).forEach((id) => { const from = store.intze.designedTanks[id].madeFrom; if (from) out[id] = JSON.parse(from); });
-    return out;
-  }
-  function designTanksAgain(tanks) {
-    const Intze = globalThis.WL && globalThis.WL.Intze;
-    if (!Intze || !isObj(tanks)) return;
-    Object.keys(tanks).forEach((id) => {
-      if (!isObj(tanks[id])) return;
-      try { store.intze.designedTanks[id] = Object.assign(Intze.designIntzeTank(tanks[id]), { madeFrom: JSON.stringify(tanks[id]) }); }
-      catch (e) { console.warn('Tank not designed again', id, e.message); }
-    });
-    store.stepDone.tank = Object.keys(store.intze.designedTanks).length > 0;
-  }
-
-  /** The design limits, the draw-off pattern, the inputs of the tank design and the rates as the app gives them: for the next project. */
+  /** The design limits and the rates as the app gives them: for the next project. */
   function resetCriteria() {
-    Object.assign(store.waterCriteria, defaultWaterCriteria());
     Object.assign(store.sewerCriteria, defaultSewerCriteria());
-    Object.assign(store.intze, defaultIntzeInputs());
-    store.sim.pattern = defaultDrawOffPattern();
     takeSor(savedSor());
   }
 
@@ -703,14 +555,8 @@
       module: store.module,
       projectName: store.projectName,
       population: populationInputs(),
-      waterCriteria: store.waterCriteria,
       sewerCriteria: store.sewerCriteria,
-      pattern: store.sim.pattern,
-      extraLoads: store.sim.extraLoads,
-      fireNodes: store.sim.fireNodes,
       sor: store.sor,
-      intze: intzeInputs(),
-      tanks: tankInputs(),
       zoning: store.zoning || null,
       sewerSelectedOpt: store.sewerSelectedOpt || null,
       // Without the results of every pipe, which are solved again on opening; the cost estimate needs the rest
@@ -750,8 +596,7 @@
     const all = listSavedProjects();
     const rec = Object.prototype.hasOwnProperty.call(all, name) ? all[name] : null;
     if (!rec || !rec.network) return false;
-    openRecord(rec, name);
-    return true;
+    return openRecord(rec, name);
   }
 
   /** For the browser, where projects stay in the app's storage. */
@@ -792,29 +637,25 @@
   function openKept(copy) {
     const kept = copy || keptInStorage();
     if (!kept || typeof kept !== 'object') return null;
-    if (kept.record && kept.record.network) { openRecord(kept.record, kept.name); store.projectKey = kept.key || null; }
+    if (kept.record && kept.record.network) { if (!openRecord(kept.record, kept.name)) return null; store.projectKey = kept.key || null; }
     else if (!loadSavedProject(kept.name)) { dropKept(); return null; }
     return kept;
   }
 
+  /** Put a project in place of the open one. False for a project of the other app: that one is not touched. */
   function openRecord(rec, name) {
+    if (rec.module && rec.module !== APP) return false;
     store.projectName = rec.projectName || name;
-    store.module = rec.module || store.module;
     store.network = ensureNetworkArrays(JSON.parse(JSON.stringify(rec.network)));
     // Start from defaults so nothing from the previously open project leaks in
     const copy = (v) => JSON.parse(JSON.stringify(v));
     resetPopulation('sample');
     if (rec.population) Object.assign(store.population, copy(rec.population), { wardGrowth: rec.population.wardGrowth === 'character' ? 'character' : 'town' });
     resetCriteria();
-    if (rec.waterCriteria) Object.assign(store.waterCriteria, copy(rec.waterCriteria));
     if (rec.sewerCriteria) Object.assign(store.sewerCriteria, copy(rec.sewerCriteria));
-    if (rec.intze) Object.assign(store.intze, copy(rec.intze));
-    if (Array.isArray(rec.pattern) && rec.pattern.length === 24) store.sim.pattern = copy(rec.pattern);
     if (rec.sor) takeSor(copy(rec.sor)); // a project saved before it had its own rates takes those of the app
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
     clearProjectWork();
-    const here = new Set(store.network.nodes.map((n) => n.id));
-    ['extraLoads', 'fireNodes'].forEach((k) => { if (Array.isArray(rec[k])) store.sim[k] = copy(rec[k]).filter((x) => x && here.has(x.nodeId)); });
     if (rec.zoning) {
       store.zoning = copy(rec.zoning);
       store.sewerSelectedOpt = rec.sewerSelectedOpt || null;
@@ -822,8 +663,8 @@
     store.design = rec.design ? copy(rec.design) : null; // with its own stamp: a design saved out of date stays out of date
     // The ticks of this project, not those of the one that was open before
     Object.assign(store.stepDone, { network: store.network.nodes.length > 0, population: Boolean(store.population.loadStage), zoning: Boolean(store.zoning), design: Boolean(store.design) });
-    designTanksAgain(rec.tanks && copy(rec.tanks));
     bus.emit('project:loaded', rec);
+    return true;
   }
 
   // --- The whole project in one JSON file ---
@@ -838,17 +679,12 @@
     delete inputs.network;
     const network = Object.assign({}, rec.network);
     delete network[MODULE_KEY];
-    return Object.assign({ [MODULE_KEY]: rec.module === 'sewer' ? 'sewer' : 'water' }, network, { [PROJECT_KEY]: inputs });
+    return Object.assign({ [MODULE_KEY]: kindOf(rec) || APP }, network, { [PROJECT_KEY]: inputs });
   }
 
   const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
   // The values of `given` that fit `model`: same names, same kinds. A file comes from outside and may hold anything.
-  function scheduleOf(given) {
-    const own = ((typeof self !== 'undefined' && self.WL && self.WL.RateList) || require('../engine/water/rate_list.js')).cleanSchedule(given);
-    return own ? { schedule: own } : {};
-  }
-
   function fitting(model, given) {
     const out = {};
     if (!isObj(given)) return out;
@@ -875,9 +711,8 @@
     return out;
   }
 
-  // { size: rate } and [{ nodeId, label, lps }] of a file, without what is no number
+  // { size: rate } of a file, without what is no number
   const numbersOf = (o) => Object.fromEntries(Object.entries(o).filter(([d, v]) => Number(d) > 0 && v !== null && v !== '' && Number.isFinite(Number(v))).map(([d, v]) => [d, Number(v)]));
-  const loadsOf = (list) => (Array.isArray(list) ? list.filter((x) => isObj(x) && Number.isFinite(x.lps)).map((x) => ({ nodeId: x.nodeId, label: String(x.label || ''), lps: x.lps })) : []);
 
   function populationOf(given) {
     const out = Object.assign({ wards: [], census: [] }, fitting(defaultPopulation(), given)), g = isObj(given) ? given : {};
@@ -890,40 +725,39 @@
     return out;
   }
 
-  /** Open the project of a JSON file. False when the file holds a network only. */
+  /** Whose is the project of this file: 'water', 'sewer', or '' where it does not say. */
+  function kindOf(file) {
+    const kind = file && ((isObj(file[PROJECT_KEY]) && file[PROJECT_KEY].module) || file[MODULE_KEY] || file.module);
+    return kind === 'water' || kind === 'sewer' ? kind : '';
+  }
+
+  /** Open the project of a JSON file. False when the file holds a network only, or a project of the other app (kindOf). */
   function openProjectFile(file, name) {
     const given = file && file[PROJECT_KEY];
-    if (!isObj(given)) return false;
+    if (!isObj(given) || (kindOf(file) || APP) !== APP) return false;
     const network = Object.assign({}, file);
     delete network[PROJECT_KEY];
     delete network[MODULE_KEY];
     const names = new Set(network.nodes.concat(network.links || []).map((x) => x.id));
     const p = plainText(given, names);
-    const zoning = isObj(p.zoning) && ['zones', 'subzones', 'options'].some((k) => Array.isArray(p.zoning[k])) ? p.zoning : null;
-    openRecord({
+    const zoning = isObj(p.zoning) && ['subzones', 'options'].some((k) => Array.isArray(p.zoning[k])) ? p.zoning : null;
+    return openRecord({
       projectName: String(p.projectName || name),
-      module: p.module === 'sewer' ? 'sewer' : 'water',
+      module: APP,
       network,
       population: populationOf(p.population),
-      waterCriteria: fitting(defaultWaterCriteria(), p.waterCriteria),
       sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
-      intze: fitting(defaultIntzeInputs(), p.intze),
-      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.pipeRates) ? { pipeRates: numbersOf(p.sor.pipeRates) } : {}, scheduleOf(p.sor.schedule)) : null,
-      extraLoads: loadsOf(p.extraLoads),
-      fireNodes: loadsOf(p.fireNodes),
-      tanks: isObj(p.tanks) ? p.tanks : null,
-      pattern: Array.isArray(p.pattern) && p.pattern.every((v) => Number.isFinite(v) && v >= 0) ? p.pattern : null,
+      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.sewerRates) ? { sewerRates: Object.assign(defaultSor().sewerRates, numbersOf(p.sor.sewerRates)) } : {}) : null,
       zoning,
       sewerSelectedOpt: typeof p.sewerSelectedOpt === 'string' ? p.sewerSelectedOpt : null,
       design: isObj(p.design) && Array.isArray(p.design.stages) ? p.design : null
     }, name);
-    return true;
   }
 
   // --- Rates: every project has its own; those kept in the app's storage are for the next new project ---
   let sorBefore = JSON.stringify(store.sor);
   function takeSor(rates) {
-    store.sor = Object.assign(defaultSor(), rates || {});
+    store.sor = Object.assign(defaultSor(), ownRates(rates));
     sorBefore = JSON.stringify(store.sor);
     store.customSorLoaded = JSON.stringify(Object.assign(defaultSor(), store.sor)) !== JSON.stringify(defaultSor());
   }
@@ -931,19 +765,18 @@
   /** Rates the user changed: for the open project, and only the changed ones also for new projects. An old project may have old rates in all the others. */
   function saveCustomSor(sorObj, whole) {
     const was = JSON.parse(sorBefore), next = savedSor() || {};
-    const changed = (now, old) => Object.fromEntries(Object.entries(now || {}).filter(([k, v]) => k !== 'pipeRates' && k !== 'schedule' && v !== (old || {})[k]));
+    const changed = (now, old) => Object.fromEntries(Object.entries(now || {}).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify((old || {})[k])));
     takeSor(sorObj);
     Object.assign(next, changed(store.sor, was));
-    const sizes = changed(store.sor.pipeRates, was.pipeRates);
-    if (JSON.stringify(store.sor.schedule) !== JSON.stringify(was.schedule)) { if (store.sor.schedule) next.schedule = store.sor.schedule; else delete next.schedule; }
-    if (Object.keys(sizes).length) next.pipeRates = Object.assign({}, next.pipeRates, sizes);
-    safeStorageSet(STORAGE_KEYS.customSor, whole ? store.sor : next); // whole: an imported list, every rate of it
+    safeStorageSet(STORAGE_KEYS.customSor, whole ? Object.assign(foreignRates(), store.sor) : next); // whole: an imported list, every rate of it
     bus.emit('sor:changed', store.sor);
   }
 
   function resetSorDefaults() {
     takeSor(null);
-    try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.customSor); } catch (_) {}
+    const others = foreignRates();
+    if (Object.keys(others).length) safeStorageSet(STORAGE_KEYS.customSor, others);
+    else try { if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.customSor); } catch (_) {}
     bus.emit('sor:changed', store.sor);
   }
 
@@ -992,6 +825,8 @@
   }
 
   return {
+    APP,
+    kindOf,
     store,
     bus,
     STORAGE_KEYS,
@@ -1014,10 +849,8 @@
     projectFile,
     openProjectFile,
     setDesign,
-    setSimulation,
     staleResults,
     designIsStale,
-    waterDesignState,
     keepForUpdate,
     openKept,
     dropKept,
@@ -1026,11 +859,8 @@
     markLoads,
     ownLoads,
     keepOwnLoads,
-    simulationIsStale,
     designForCost,
-    defaultWaterCriteria,
     defaultSewerCriteria,
-    defaultDrawOffPattern,
     defaultSor,
     defaultMaterialLibrary,
     savePrefs,

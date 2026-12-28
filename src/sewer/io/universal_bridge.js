@@ -5,13 +5,12 @@
  */
 (function (root, factory) {
   // Looked up when used: in the page the solver script loads after this one
-  const getSolver = () => root.WaterLiteSolver || (typeof require === 'function' ? require('../engine/water/hydraulics.js') : null);
-  const api = factory(getSolver);
+  const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.Universal = api;
   root.WaterLiteUniversal = api;
-})(typeof self !== 'undefined' ? self : this, function (getSolver) {
+})(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
   let _cachedStatus = null;
@@ -156,20 +155,6 @@
   }
 
   /** The full water DPR, or with rates its rate list, written by the desktop app: { ok, path, notes } or { ok: false, error }. */
-  async function writeWorkbook(job, filename, opts = {}) {
-    const invoke = getTauriInvoke();
-    if (!invoke) return { ok: false, error: 'desktop' };
-    try {
-      const r = await invoke('write_water_dpr', { job: JSON.stringify(job), filename, rates: Boolean(opts.rates), previous: opts.previous || null });
-      if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'unknown' };
-      let info = {};
-      try { info = JSON.parse(r.info) || {}; } catch (_) { /* the file is there; only its notes are missing */ }
-      return { ok: true, path: r.path, notes: info.notes || [] };
-    } catch (e) {
-      return { ok: false, error: String((e && e.message) || e) };
-    }
-  }
-
   async function openWritten(path) {
     const invoke = getTauriInvoke();
     if (!invoke || !path) return { ok: false, error: 'desktop' };
@@ -373,47 +358,6 @@
       used.add(cand);
       return cand;
     });
-  }
-
-  function exportEpanetInpJS(extracted, compIndex = 0) {
-    const nodes = compIndex > 0 ? extracted.nodes.filter((n) => n.component === compIndex) : extracted.nodes;
-    const links = compIndex > 0 ? extracted.links.filter((l) => l.component === compIndex) : extracted.links;
-    const defGl = (extracted.finalizeChoices && extracted.finalizeChoices.defaultGlValue) || 100;
-    const nIds = _uniqueIds(nodes, 'J');
-    const lIds = _uniqueIds(links, 'P');
-    const idMap = new Map();
-    nodes.forEach((n, i) => idMap.set(n.id, nIds[i]));
-
-    const out = ['[TITLE]', 'WaterLite Universal v4 Network', '', '[JUNCTIONS]', ';ID Elev Demand Pattern'];
-    const tanks = [], resv = [];
-    nodes.forEach((n, i) => {
-      const gl = n.gl !== null && n.gl !== undefined ? n.gl : defGl;
-      if (n.type === 'tank') tanks.push([nIds[i], gl]);
-      else if (n.type === 'reservoir') resv.push([nIds[i], gl + 20]);
-      else out.push(`${nIds[i]} ${Number(gl).toFixed(3)} ${Number(n.demand || 0).toFixed(3)} ;`);
-    });
-    out.push('', '[RESERVOIRS]', ';ID Head Pattern');
-    resv.forEach(([id, h]) => out.push(`${id} ${Number(h).toFixed(3)} ;`));
-    out.push('', '[TANKS]', ';ID Elev InitLvl MinLvl MaxLvl Dia MinVol');
-    tanks.forEach(([id, gl]) => out.push(`${id} ${(Number(gl) + 15).toFixed(3)} 4.0 0.5 6.0 12.0 0 ;`));
-    out.push('', '[PIPES]', ';ID Node1 Node2 Length Diameter Roughness MinorLoss Status');
-    links.forEach((l, i) => {
-      const u = idMap.get(l.from), v = idMap.get(l.to);
-      if (!u || !v) return;
-      out.push(`${lIds[i]} ${u} ${v} ${Math.max(Number(l.length || 1), 0.5).toFixed(2)} ${getSolver().effectivePipeInnerDiaMm(l).toFixed(1)} ${Number(l.roughness || 140)} 0 Open ;`);
-    });
-    out.push('', '[OPTIONS]', ' Units LPS', ' Headloss H-W', '', '[COORDINATES]', ';Node X Y');
-    nodes.forEach((n, i) => out.push(`${nIds[i]} ${Number(n.x).toFixed(3)} ${Number(n.y).toFixed(3)}`));
-    out.push('', '[VERTICES]', ';Link X Y');
-    links.forEach((l, i) => {
-      if (Array.isArray(l.pts) && l.pts.length > 2) {
-        for (let k = 1; k < l.pts.length - 1; k++) {
-          out.push(`${lIds[i]} ${Number(l.pts[k].x).toFixed(3)} ${Number(l.pts[k].y).toFixed(3)}`);
-        }
-      }
-    });
-    out.push('', '[END]', '');
-    return out.join('\n');
   }
 
   function exportSwmmInpJS(extracted, compIndex = 0) {
@@ -762,7 +706,6 @@
     cancelExtract,
     openQaOverlay,
     saveSessionArtifact,
-    writeWorkbook,
     openWritten,
     renderPdfTile,
     checkVisionPack,
@@ -775,7 +718,6 @@
     removeVisionPack,
     recoverMissingElements,
     cancelRecoverMissing,
-    exportEpanetInpJS,
     exportSwmmInpJS,
     reviewGroups,
     needsScale,

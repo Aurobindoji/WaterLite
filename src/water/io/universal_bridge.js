@@ -416,51 +416,6 @@
     return out.join('\n');
   }
 
-  function exportSwmmInpJS(extracted, compIndex = 0) {
-    const nodes = compIndex > 0 ? extracted.nodes.filter((n) => n.component === compIndex) : extracted.nodes;
-    const links = compIndex > 0 ? extracted.links.filter((l) => l.component === compIndex) : extracted.links;
-    const defGl = (extracted.finalizeChoices && extracted.finalizeChoices.defaultGlValue) || 80;
-    const nIds = _uniqueIds(nodes, 'MH');
-    const lIds = _uniqueIds(links, 'CO');
-    const idMap = new Map();
-    nodes.forEach((n, i) => idMap.set(n.id, nIds[i]));
-
-    const out = ['[TITLE]', 'WaterLite Universal v4 Sewer Network', '', '[OPTIONS]', 'FLOW_UNITS LPS', 'FLOW_ROUTING DYNWAVE', '', '[JUNCTIONS]', ';;Name Elev MaxDepth InitDepth SurDepth Aponded'];
-    const outfalls = [];
-    nodes.forEach((n, i) => {
-      const gl = n.gl !== null && n.gl !== undefined ? Number(n.gl) : defGl;
-      const il = n.il !== null && n.il !== undefined ? Number(n.il) : gl - (n.depth !== null && n.depth !== undefined ? Number(n.depth) : 1.5);
-      const dep = Math.max(0.5, n.depth !== null && n.depth !== undefined ? Number(n.depth) : gl - il);
-      if (n.domainType === 'outfall' || n.type === 'reservoir') outfalls.push([nIds[i], il]);
-      else out.push(`${nIds[i]} ${il.toFixed(3)} ${dep.toFixed(3)} 0 0 0`);
-    });
-    out.push('', '[OUTFALLS]', ';;Name Elev Type Stage Gated RouteTo');
-    outfalls.forEach(([id, il]) => out.push(`${id} ${il.toFixed(3)} FREE NO`));
-    out.push('', '[CONDUITS]', ';;Name From To Length Roughness InOff OutOff InitFlow MaxFlow');
-    links.forEach((l, i) => {
-      const u = idMap.get(l.from), v = idMap.get(l.to);
-      if (!u || !v) return;
-      out.push(`${lIds[i]} ${u} ${v} ${Math.max(Number(l.length || 1), 0.5).toFixed(2)} 0.013 0 0 0 0`);
-    });
-    out.push('', '[XSECTIONS]', ';;Link Shape Geom1 Geom2 Geom3 Geom4 Barrels');
-    links.forEach((l, i) => {
-      if (!idMap.has(l.from) || !idMap.has(l.to)) return;
-      out.push(`${lIds[i]} CIRCULAR ${(Number(l.diameter || 200) / 1000).toFixed(4)} 0 0 0 1`);
-    });
-    out.push('', '[COORDINATES]', ';;Node X Y');
-    nodes.forEach((n, i) => out.push(`${nIds[i]} ${Number(n.x).toFixed(3)} ${Number(n.y).toFixed(3)}`));
-    out.push('', '[VERTICES]', ';;Link X Y');
-    links.forEach((l, i) => {
-      if (Array.isArray(l.pts) && l.pts.length > 2) {
-        for (let k = 1; k < l.pts.length - 1; k++) {
-          out.push(`${lIds[i]} ${Number(l.pts[k].x).toFixed(3)} ${Number(l.pts[k].y).toFixed(3)}`);
-        }
-      }
-    });
-    out.push('');
-    return out.join('\n');
-  }
-
   function escHtml(v) {
     return String(v == null ? '' : v)
       .replace(/&/g, '&amp;')
@@ -776,7 +731,6 @@
     recoverMissingElements,
     cancelRecoverMissing,
     exportEpanetInpJS,
-    exportSwmmInpJS,
     reviewGroups,
     needsScale,
     setScaleFromTwoPoints,

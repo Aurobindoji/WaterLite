@@ -136,7 +136,7 @@
         <button id="t1U4Btn" class="btn-primary" style="width:100%;margin-bottom:6px;font-weight:700">📐 ${isHi ? 'नक्शे से नेटवर्क निकालें (PDF / DXF)…' : 'Read the network from a drawing (PDF / DXF)…'}</button>
         <div id="t1U4Status" style="font-size:11px;padding:4px 8px;border-radius:5px;margin-bottom:8px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:var(--text-muted)">⚡ ${isHi ? 'नक्शा पढ़ने वाला हिस्सा जाँचा जा रहा है…' : 'Checking the drawing reader…'}</div>
         <div class="tool-grid">
-          <button id="t1InpBtn" class="btn">💧 ${isHi ? 'EPANET file (.inp) खोलें…' : 'Open an EPANET file (.inp)…'}</button>
+          ${st.module === 'sewer' ? '' : `<button id="t1InpBtn" class="btn">💧 ${isHi ? 'EPANET file (.inp) खोलें…' : 'Open an EPANET file (.inp)…'}</button>`}
           <button id="t1KmlInBtn" class="btn">🌍 ${isHi ? 'KML / KMZ खोलें…' : 'Open KML / KMZ…'}</button>
           <button id="t1KmlOutBtn" class="btn">🗺️ ${isHi ? 'Google Earth file बनाएँ (KML / KMZ)…' : 'Make a Google Earth file (KML / KMZ)…'}</button>
         </div>
@@ -154,7 +154,7 @@
     host.querySelector('#t1SampWater2').addEventListener('click', () => ctxApi.loadSample('water_pumped', 'water'));
     host.querySelector('#t1SampSewer').addEventListener('click', () => ctxApi.loadSample('sewer_trunk', 'sewer'));
     host.querySelector('#t1U4Btn').addEventListener('click', () => root.WL.Modals.openDxfStudio(ctxApi));
-    host.querySelector('#t1InpBtn').addEventListener('click', () => document.getElementById('fileInpOpen').click());
+    if (host.querySelector('#t1InpBtn')) host.querySelector('#t1InpBtn').addEventListener('click', () => document.getElementById('fileInpOpen').click());
     host.querySelector('#t1KmlInBtn').addEventListener('click', () => document.getElementById('fileKmlOpen').click());
     host.querySelector('#t1KmlOutBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
 
@@ -750,7 +750,7 @@
 
     host.querySelector('#t2RenumBtn').addEventListener('click', () => {
       root.WL.State.snapshotNetwork();
-      const r = root.WL.Layout.autoRenumberFromSources(net, isSewer);
+      const r = root.WL.Layout.autoRenumberFromSources(net);
       root.WL.UI.toast(`Renumbered ${r.renumberedNodes} nodes & ${r.renumberedLinks} pipes from sources`);
       ctxApi.fullRefresh(false, skipLayoutSolve());
     });
@@ -866,7 +866,7 @@
 
     const farOpen = pf.warnings.find((w) => /^far_open/.test(w.code)), cityWarns = pf.warnings.filter((w) => ['city_unknown', 'big_city_lpcd', 'high_loss'].includes(w.code)),
       warns = [...pf.warnings.filter((w) => w !== farOpen && !cityWarns.includes(w)), ...wm.advisories];
-    const fireShare = P.fireKld(pf.cityPop.ult) * pf.designPopUlt / Math.max(1, pf.cityPop.ult);
+    const fireShare = isSewer ? 0 : P.fireKld(pf.cityPop.ult) * pf.designPopUlt / Math.max(1, pf.cityPop.ult);
 
     const settled = pf.designPopUlt, floating = pf.floatingIn ? pf.enteredPop - settled : Math.round(settled * pf.floatingPct / 100), fmt = (v) => v.toLocaleString();
     const floatNote = pf.floatingIn
@@ -1236,7 +1236,7 @@
           : (isHi ? `✔ ${res.options.length} विकल्प देखे। सबसे सस्ता: ${best.id}, ₹${(best.totalCostLakhs / 100).toFixed(2)} Cr` : `✔ ${res.options.length} options compared. Cheapest: ${best.id}, ₹${(best.totalCostLakhs / 100).toFixed(2)} Cr`), 6000);
       });
       host.querySelector('#t4ExpSewerZoneDxf').addEventListener('click', () => {
-        const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
+        const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });
         root.WL.UI.downloadText(dxf, `${root.WL.UI.safeSlug(st.projectName)}-sewer-zoning.dxf`, 'application/dxf');
         root.WL.State.registerOutput({ id: 'sewer_zoning_dxf', kind: 'DXF', title: 'Sewer Zoning DXF', detail: `${st.sewerSelectedOpt || 'Basins'}` });
       });
