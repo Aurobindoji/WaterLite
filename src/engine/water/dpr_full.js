@@ -103,10 +103,10 @@
     const zones = plan.zones.map((z) => {
       const tanks = (net.nodes || []).filter((n) => n.type !== 'junction' && zoneOf(n.id) === z.zoneId);
       const tank = tanks.find((n) => n.isExisting === true) || tanks[0];
-      const out = tank ? (touching.get(tank.id) || []).filter((l) => l.type === 'pipe').map((l) => byId.get(l.id)) : [];
+      const out = tank ? tanks.flatMap((t) => touching.get(t.id) || []).filter((l) => l.type === 'pipe').map((l) => byId.get(l.id)) : [];
       const mm = (p) => num(/\d+/.exec(p.size)[0]);
       return {
-        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandMld) * 1000, neededKl: num(z.requiredOhtKl, num(z.ohtKl)),
+        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandMld) * 1000, neededKl: z.isExistingEsr ? num(z.existingOhtKl) + num(z.extraOhtKl) : num(z.requiredOhtKl, num(z.ohtKl)),
         existingKl: z.isExistingEsr ? num(z.existingOhtKl, num(z.ohtKl)) : 0, cwrKl: num(z.cwrKl), wells: num(z.totalTw), oldWells: num(z.existingTw),
         staging: num(tank && tank.stagingM, num(z.stagingM)), ground: tank ? groundOf(tank) : num(z.siteGl), minGl: num(z.minGl), maxGl: num(z.maxGl),
         outlet: out.length ? out.reduce((a, p) => (mm(p) > mm(a) ? p : a)).size : null, outflow: out.reduce((s, p) => s + Math.abs(p.flow), 0),

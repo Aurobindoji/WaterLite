@@ -305,14 +305,14 @@
        ],
        [
         "B",
-        "=\"Floating demand (@ \"&{PR[floating_lpcd]}&\" LPCD)\"",
+        "=\"Floating demand (@ \"&TEXT({PR[floating_lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD with losses)\"",
         {
          "border": "box"
         }
        ],
        [
         "C",
-        "=C{row[y]+2}*{PR[floating_lpcd]}/1000",
+        "=C{row[y]+2}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
         {
          "border": "box",
          "fmt": "#,##0.00"
@@ -320,7 +320,7 @@
        ],
        [
         "D",
-        "=D{row[y]+2}*{PR[floating_lpcd]}/1000",
+        "=D{row[y]+2}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
         {
          "border": "box",
          "fmt": "#,##0.00"
@@ -328,7 +328,7 @@
        ],
        [
         "E",
-        "=E{row[y]+2}*{PR[floating_lpcd]}/1000",
+        "=E{row[y]+2}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
         {
          "border": "box",
          "fmt": "#,##0.00"

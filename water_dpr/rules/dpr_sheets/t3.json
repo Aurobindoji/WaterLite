@@ -928,7 +928,7 @@
   ],
   [
    "F33",
-   "=IF(F32>=MAX(F31,{z[required_kl]}),0,CEILING(MAX(F31,{z[required_kl]})-F32,{PR[round_kl]}))",
+   "=IF(AND(F32>0,F32>={z[required_kl]}),0,CEILING(MAX(F31,{z[required_kl]})-F32,{PR[round_kl]}))",
    {
     "border": "box",
     "fmt": "#,##0.0",

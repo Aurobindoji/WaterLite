@@ -97,8 +97,27 @@ def _table_cols(ws):
         setattr(ws, PRINT_COLS, last)
 
 
+def _last_row(ws):
+    """The last row with anything to print: a value, a line, a colour or a picture (empty rows after it make blank pages)."""
+    last = 1
+    for o in list(ws._images) + list(ws._charts):
+        a = o.anchor
+        if hasattr(a, "to"):
+            last = max(last, a.to.row + 1)
+        elif hasattr(a, "_from"):
+            last = max(last, a._from.row + 1 + math.ceil(o.height / 20))
+        else:
+            return ws.max_row
+    for r in range(ws.max_row, last, -1):
+        for c in ws[r]:
+            b, f = c.border, c.fill
+            if c.value is not None or f.fill_type or any(x is not None and x.style for x in (b.left, b.right, b.top, b.bottom)):
+                return max([r] + [m.max_row for m in ws.merged_cells.ranges if m.min_row <= r <= m.max_row])
+    return last
+
+
 def _page(ws, head):
-    last_col, last_row = getattr(ws, PRINT_COLS, None) or ws.max_column, ws.max_row
+    last_col, last_row = getattr(ws, PRINT_COLS, None) or ws.max_column, _last_row(ws)
     width = sum((ws.column_dimensions[get_column_letter(c)].width or 8.43)
                 for c in range(1, last_col + 1) if not ws.column_dimensions[get_column_letter(c)].hidden)
     ps = ws.page_setup

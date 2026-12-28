@@ -33,7 +33,7 @@
     3
    ],
    [
-    "=\"Floating Demand (in KLD) (@\"&{PR[floating_lpcd]}&\" LPCD)\"",
+    "=\"Floating Demand (in KLD) (@\"&TEXT({PR[floating_lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD)\"",
     3
    ],
    [

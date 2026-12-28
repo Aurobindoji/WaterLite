@@ -37,7 +37,7 @@
     3
    ],
    [
-    "=\"Floating Demand (in KLD) (@\"&{PR[floating_lpcd]}&\" LPCD)\"",
+    "=\"Floating Demand (in KLD) (@\"&TEXT({PR[floating_lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD)\"",
     3
    ],
    [
@@ -222,7 +222,7 @@
          ],
          [
           "P",
-          "=G{r}*{PR[floating_lpcd]}/1000",
+          "=G{r}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
           {
            "border": "box",
            "fmt": "#,##0.00"
@@ -270,7 +270,7 @@
          ],
          [
           "Q",
-          "=H{r}*{PR[floating_lpcd]}/1000",
+          "=H{r}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
           {
            "border": "box",
            "fmt": "#,##0.00"
@@ -318,7 +318,7 @@
          ],
          [
           "R",
-          "=I{r}*{PR[floating_lpcd]}/1000",
+          "=I{r}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
           {
            "border": "box",
            "fmt": "#,##0.00"
@@ -459,7 +459,7 @@
        ],
        [
         "P",
-        "=G{r}*{PR[floating_lpcd]}/1000",
+        "=G{r}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
         {
          "border": "box",
          "fmt": "#,##0.00"
@@ -507,7 +507,7 @@
        ],
        [
         "Q",
-        "=H{r}*{PR[floating_lpcd]}/1000",
+        "=H{r}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
         {
          "border": "box",
          "fmt": "#,##0.00"
@@ -555,7 +555,7 @@
        ],
        [
         "R",
-        "=I{r}*{PR[floating_lpcd]}/1000",
+        "=I{r}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
         {
          "border": "box",
          "fmt": "#,##0.00"

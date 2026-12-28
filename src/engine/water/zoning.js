@@ -2444,6 +2444,21 @@
           stagingM
         });
       }
+      // A built tank that is too small keeps its place; a second one beside it, at the same water level, holds the rest
+      let extraOhtKl = 0;
+      const old = explicitExistSrcs.find((t) => num(t.stagingM, 0) > 0);
+      // (a zone that was cut to its tank already has the people the tank can serve)
+      const short = useTankMode && builtWaterLevel(zoneSources) !== null ? balKl > existingOhtKl * 1.08 : requiredOhtKl > existingOhtKl * 1.08;
+      if (old && !srcNotJoined && short) {
+        extraOhtKl = Math.max(50, Math.ceil((requiredOhtKl - existingOhtKl) / ohtRoundKl) * ohtRoundKl);
+        const floor = old.type === 'tank' ? num(old.elevation, 100) : num(old.head, num(old.elevation, 100)) - DEPTH.usual;
+        suggestedOhts.push({
+          id: `PROP_OHT_${zIdx}`, label: `Proposed OHT-${zIdx}`, zoneId: zId, beside: old.id,
+          x: Number((num(old.x) + 8).toFixed(1)), y: Number((num(old.y) - 8).toFixed(1)),
+          elevation: Number((floor - num(old.stagingM)).toFixed(1)), stagingM: num(old.stagingM),
+          demandLps: Number((zLps * extraOhtKl / (existingOhtKl + extraOhtKl)).toFixed(2)), ohtCapKl: extraOhtKl
+        });
+      }
 
       // Build rich PravaahForge-style Bilingual "Why This Zone" Rationale (100% CPHEEO Table 2.7 authentic!)
       const whyHiParts = [];
@@ -2575,7 +2590,7 @@
         demandMld: Number(zMld.toFixed(2)), demandLps: Number(zLps.toFixed(2)),
         minGl: Number(minGl.toFixed(2)), maxGl: Number(maxGl.toFixed(2)), glSpread: zSpread,
         siteGl, cmdLsl, stagingM: finalStagingM, requiredStagingM: stagingM,
-        ohtKl: finalOhtKl, requiredOhtKl, isExistingEsr, existingOhtKl, existingStagingM,
+        ohtKl: finalOhtKl, requiredOhtKl, isExistingEsr, existingOhtKl, extraOhtKl, existingStagingM,
         cwrKl, fireKld: Number(fireKld.toFixed(1)),
         existingTw, newWorkingTw, workingTw, standbyTw, totalTw: newWorkingTw + standbyTw,
         dmas, hasExistingSrc, warnings,
@@ -2646,6 +2661,7 @@
       return { low: dry + d.shortfallReasons.length, high: d.outside ? d.outside.high : 0, staging: tank.stagingM, pipes: Dpr.computeWaterDpr(part, null, null, o.sor || {}, '').costs.pipeCost };
     };
     suggestedOhts.forEach((so) => {
+      if (so.beside) return;
       const z = zoneById.get(so.zoneId);
       const jList = byZone.get(so.zoneId) || [];
       if (!z || !z.labelPt || !jList.length) return;
@@ -2738,10 +2754,13 @@
     };
   }
 
-  /** Capacity entered for a tank: the diameter that holds it in 4.5 m of water, with the levels of the app's own tanks. */
+  /** Diameter whose water between the lowest and the full level is the tank's capacity. */
+  const tankDiameter = (kl) => Number(Math.sqrt((kl / (DEPTH.full - DEPTH.lowest)) * 4 / Math.PI).toFixed(2));
+
+  /** Capacity entered for a tank: its diameter, with the levels of the app's own tanks. */
   function setTankCapacity(tank, kl) {
     tank.ohtCapKl = kl;
-    tank.diameter = Number(Math.sqrt((kl / 4.5) * 4 / Math.PI).toFixed(2));
+    tank.diameter = tankDiameter(kl);
     if (tank.type === 'tank') Object.assign(tank, { initialLevel: DEPTH.usual, minLevel: DEPTH.lowest, maxLevel: DEPTH.full });
   }
 
@@ -2815,7 +2834,7 @@
           elevation: Number((so.elevation + so.stagingM).toFixed(1)),
           groundGl: Number(so.elevation.toFixed(1)),
           initialLevel: DEPTH.usual, minLevel: DEPTH.lowest, maxLevel: DEPTH.full,
-          diameter: Number(Math.sqrt((so.ohtCapKl / 4.5) * 4 / Math.PI).toFixed(2)),
+          diameter: tankDiameter(so.ohtCapKl),
           demand: 0, zone: so.zoneId, zoneColor: zColor.get(so.zoneId),
           ohtCapKl: so.ohtCapKl, stagingM: so.stagingM, isSuggested: true
         };
@@ -3397,6 +3416,7 @@
     runWaterZoning,
     reassignNodesToZone,
     mergeZones,
+    tankDiameter,
     setTankCapacity,
     setTankStatus,
     applyZoningToNetwork,

@@ -179,6 +179,9 @@ def info(project):
     elif project["state"] == "outdated":
         note("यह अंतिम लागत नहीं है: डिज़ाइन के बाद नेटवर्क या कोई सीमा बदली है।",
              "NOT A FINAL COST: the network or a limit was changed after the design.")
+    if ult and abs(total - ult) > 0.01 * ult:
+        note(f"ज़ोन के लोगों का जोड़ {total:,.0f} है, पर आबादी का अनुमान {ult:,.0f}। आबादी tab से मांग बाँटें और ज़ोनिंग दोबारा चलाएँ।",
+             f"The zones have {total:,.0f} people in all, the population forecast {ult:,.0f}. Give out the demands from the population tab and run the zoning again.")
     wells = {z["name"]: 0 for z in project["zones"]}
     for m in project["mains"]:
         wells[m["oz"]] += 1

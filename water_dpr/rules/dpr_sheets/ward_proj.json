@@ -500,7 +500,7 @@
        "Description",
        "Year",
        "=\"Demand (in KLD) (@\"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD including \"&TEXT({PR[losses]},\"0%\")&\" for losses)\"",
-       "=\"Floating Demand (@\"&{PR[floating_lpcd]}&\" LPCD) (in KLD)\"",
+       "=\"Floating Demand (@\"&TEXT({PR[floating_lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD) (in KLD)\"",
        "Fire Demand (KLD)",
        "Total Demand (in KLD)"
       ],
@@ -540,7 +540,7 @@
        ],
        [
         "E",
-        "=E{row[tps_first]+i}*{PR[floating_lpcd]}/1000",
+        "=E{row[tps_first]+i}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
         {
          "border": "box",
          "fmt": "#,##0.00"
@@ -591,7 +591,7 @@
      "Description",
      "Year",
      "=\"Demand (in KLD) (@\"&TEXT({PR[lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD including \"&TEXT({PR[losses]},\"0%\")&\" for losses)\"",
-     "=\"Floating Demand (@\"&{PR[floating_lpcd]}&\" LPCD) (in KLD)\"",
+     "=\"Floating Demand (@\"&TEXT({PR[floating_lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD) (in KLD)\"",
      "Fire Demand (KLD)",
      "Total Demand (in KLD)"
     ],
@@ -631,7 +631,7 @@
      ],
      [
       "E",
-      "=E{row[pp_first]+i}*{PR[floating_lpcd]}/1000",
+      "=E{row[pp_first]+i}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
       {
        "border": "box",
        "fmt": "#,##0.00"

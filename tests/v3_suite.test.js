@@ -3021,7 +3021,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Capacity entered in the panel: 750 KL fit into the water depth that the levels say, not into the 6 m guessed at import
   const imported = T('T', 0, { initialLevel: 6, minLevel: 1, maxLevel: 10 });
   WaterZoning.setTankCapacity(imported, 750);
-  assert(Math.abs(Math.PI / 4 * imported.diameter ** 2 * 4.5 - 750) < 1 && imported.initialLevel <= 4.5 && imported.maxLevel === 5 && imported.ohtCapKl === 750);
+  assert(Math.abs(Math.PI / 4 * imported.diameter ** 2 * 4.2 - 750) < 1 && imported.initialLevel <= 4.5 && imported.maxLevel === 5 && imported.ohtCapKl === 750);
 
   // Status switched in the panel: a drawn tank stays through the next zoning, a tank suggested by zoning is replaced by it
   const street = () => N([T('T', 0, { label: 'T-1' }), ...[1, 2, 3, 4].map((k) => J(`A${k}`, k * 200, 80))],

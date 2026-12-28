@@ -250,6 +250,15 @@
       queue.forEach((id) => fedByPipes.add(id));
       for (let i = 0; i < queue.length; i++) (next.get(queue[i]) || []).forEach((id) => { if (!fedByPipes.has(id)) { fedByPipes.add(id); queue.push(id); } });
     }
+    const joined = (a, b) => {
+      const next = new Map(), seen = new Set([a]), todo = [a];
+      (baseClone.links || []).forEach((l) => {
+        if (l.status === 'closed' || l.type !== 'pipe') return;
+        [[l.from, l.to], [l.to, l.from]].forEach(([x, y]) => { if (!next.has(x)) next.set(x, []); next.get(x).push(y); });
+      });
+      while (todo.length) (next.get(todo.pop()) || []).forEach((id) => { if (!seen.has(id)) { seen.add(id); todo.push(id); } });
+      return seen.has(b);
+    };
     const tankState = tanks.map((t) => {
       const maxLvl = Math.max(2, num(t.maxLevel, 5.0));
       const minLvl = Math.max(0.3, num(t.minLevel, 0.8));
@@ -273,6 +282,21 @@
         level: initLvl, minObs: initLvl, maxObs: initLvl,
         overflowHrs: 0, shortageHrs: 0, historyPct: []
       };
+    });
+
+    // Tanks side by side on the same pipes and at the same height keep one water level: what flows from one to the other within
+    // the hour evens them out. Taken alone, hour by hour, their levels would swing to and fro.
+    const groups = [];
+    tankState.forEach((ts, i) => {
+      const t = tanks[i], floor = num(t.elevation, 100);
+      const g = groups.find((q) => Math.abs(q.floor - floor) < 0.1 && Math.hypot(num(q.t.x) - num(t.x), num(q.t.y) - num(t.y)) <= 50 && joined(q.t.id, t.id)
+        && Math.abs(q.of[0].maxLvl - ts.maxLvl) < 0.1 && Math.abs(q.of[0].minLvl - ts.minLvl) < 0.1);
+      if (g) g.of.push(ts); else groups.push({ t, floor, of: [ts] });
+    });
+    const groupOf = new Map(groups.flatMap((g) => g.of.map((ts) => [ts.id, g.of])));
+    groups.filter((g) => g.of.length > 1).forEach(({ of }) => {
+      const level = of.reduce((q, ts) => q + ts.level * ts.areaM2, 0) / of.reduce((q, ts) => q + ts.areaM2, 0);
+      of.forEach((ts) => { ts.level = ts.minObs = ts.maxObs = level; });
     });
 
     // Fire is tested in the worst (highest-demand) hour of day 1 unless a start hour is given
@@ -306,17 +330,19 @@
       for (let pass = 0; pass < tankState.length && res.ok; pass++) {
         const emptied = tankState.filter((ts) => {
           if (dry.has(ts.id)) return false;
-          const availM3 = Math.max(0, (ts.level - ts.minLvl) * ts.areaM2) + inflowM3(ts);
-          return outflowM3(res, ts) > availM3 * 1.01 + 0.01;
+          const of = groupOf.get(ts.id), sum = (f) => of.reduce((q, x) => q + f(x), 0);
+          const availM3 = sum((x) => Math.max(0, (x.level - x.minLvl) * x.areaM2) + inflowM3(x) + (of.length > 1 ? returnM3(res, x) : 0));
+          return sum((x) => outflowM3(res, x)) > availM3 * 1.01 + 0.01;
         });
         if (!emptied.length) break;
         emptied.forEach((ts) => dry.add(ts.id));
         res = solveStep(dry);
       }
 
+      const rise = new Map(groups.map((g) => [g.of, g.of.reduce((q, ts) => q + inflowM3(ts) + returnM3(res, ts) - outflowM3(res, ts), 0) / Math.max(1, g.of.reduce((q, ts) => q + ts.areaM2, 0))]));
       const snapTanks = tankState.map((ts) => {
         const isDry = dry.has(ts.id);
-        let nextLvl = isDry ? ts.minLvl : ts.level + (inflowM3(ts) + returnM3(res, ts) - outflowM3(res, ts)) / Math.max(1, ts.areaM2);
+        let nextLvl = isDry ? ts.minLvl : ts.level + rise.get(groupOf.get(ts.id));
         if (isDry) ts.shortageHrs++;
         if (nextLvl > ts.maxLvl) { ts.overflowHrs++; nextLvl = ts.maxLvl; }
         if (nextLvl < ts.minLvl) nextLvl = ts.minLvl;

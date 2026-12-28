@@ -177,15 +177,15 @@ def projection_charts(B, ws):
 
 # ------------------------------------------------------------------------------------------------------------ T1
 def t1(B):
-    """OZ-wise population and demand (Elmwood 'T1'), demand as the design (demand.py): domestic x (1 + losses) +
-    floating; fire 100 sqrt(P) shared by population (CPHEEO Table 2.7 S.No.13). The bulk consumers of each OZ (user
+    """OZ-wise population and demand (Elmwood 'T1'), demand as the design (demand.py): (domestic + floating) x
+    (1 + losses); fire 100 sqrt(P) shared by population (CPHEEO Table 2.7 S.No.13). The bulk consumers of each OZ (user
     30-Oct-2026): a yellow column of their own at the end (KLD, the same every year), in the demand without losses and,
     with the losses, in the distribution's - so in the pumping main, the tube wells and the OHT too; their list below."""
     PR, zs = B.PR, B.info["zones"]
     heads = ["Sl. No.", "Operation Zone (OHT)", "DMAs", "Population base year", "Population middle year",
              "Population design year", "Floating base", "Floating middle", "Floating design",
              "Demand without losses base (KLD)", "middle (KLD)", "design (KLD)",
-             "Distribution network (with losses on domestic) base (KLD)", "middle (KLD)", "design (KLD)"]
+             "Distribution network (with losses) base (KLD)", "middle (KLD)", "design (KLD)"]
     fac = list(B.S["demand_factors"].items())
     for lab, _ in fac:
         heads += [f"{lab} base", "middle", "design"]

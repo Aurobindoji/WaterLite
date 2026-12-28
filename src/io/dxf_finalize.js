@@ -453,7 +453,7 @@
         base.diameter = 20.5;
         if (Number(n.tankCapacityKl) > 0) {
           base.ohtCapKl = Number(n.tankCapacityKl);
-          base.diameter = Number(Math.sqrt((base.ohtCapKl / 4.5) * 4 / Math.PI).toFixed(2)); // 4.5 m of water, as setTankCapacity in zoning.js
+          base.diameter = Number(Math.sqrt((base.ohtCapKl / (base.maxLevel - base.minLevel)) * 4 / Math.PI).toFixed(2)); // as tankDiameter in zoning.js
         }
         if (n.tankExisting === true) base.isExisting = true;
       } else {

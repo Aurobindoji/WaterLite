@@ -63,6 +63,54 @@ const tests = {
     assert(Math.abs(parts[0].length - len * 0.25) < 0.02 && Math.abs(parts[0].length + parts[1].length - len) < 0.011, parts.map((x) => x.length).join());
     assert(Math.abs(n.elevation - (a.elevation * 0.75 + b.elevation * 0.25)) < 0.011);
   },
+  'a new tank holds its capacity between its lowest and full level'() {
+    madeProject();
+    const Z = require('../src/engine/water/zoning.js'), net = State.store.network, tanks = net.nodes.filter((n) => n.isSuggested);
+    assert(tanks.length);
+    tanks.forEach((t) => { const kl = Math.PI / 4 * t.diameter ** 2 * (t.maxLevel - t.minLevel); assert(Math.abs(kl - t.ohtCapKl) < t.ohtCapKl * 0.002, `${t.label}: ${kl} of ${t.ohtCapKl}`); });
+    const t = { type: 'tank' }; Z.setTankCapacity(t, 650); assert(Math.abs(Math.PI / 4 * t.diameter ** 2 * 4.2 - 650) < 1);
+  },
+  'a built tank that is too small gets a second one beside it, at the same water level'() {
+    const job = require('../scripts/sample-dpr-job.js').sampleJob({ builtKl: 650 }), st = State.store, z = st.zoning.zones.find((q) => q.isExistingEsr);
+    assert(z.extraOhtKl > 0 && z.existingOhtKl + z.extraOhtKl >= z.requiredOhtKl, JSON.stringify([z.existingOhtKl, z.extraOhtKl, z.requiredOhtKl]));
+    const two = st.network.nodes.filter((n) => n.type === 'tank' && n.zone === z.zoneId), old = two.find((n) => n.isExisting), add = two.find((n) => n.isSuggested);
+    assert(two.length === 2 && add.ohtCapKl === z.extraOhtKl && Math.abs(add.elevation - old.elevation) < 0.06, JSON.stringify(two));
+    const d = st.design.results.linkResults, given = (t) => st.network.links.filter((l) => l.from === t.id || l.to === t.id).reduce((s, l) => s + (l.from === t.id ? 1 : -1) * d[l.id].flowLps, 0);
+    assert(given(old) > 0 && given(add) > 0, `both give water: ${given(old)}, ${given(add)}`);
+    // Side by side they keep one level in the simulation, which rises and falls with the day and does not swing every hour
+    const sim = require('../src/engine/water/simulate.js').runSimulation(st.network, { mode: 'eps', epsHours: 48, pattern: State.defaultDrawOffPattern(), fillHours: '5-12, 13-22' });
+    const lv = sim.steps.map((s) => [old, add].map((t) => s.tanks.find((x) => x.id === t.id).level));
+    assert(lv.every(([a, b]) => Math.abs(a - b) < 0.02), JSON.stringify(lv.slice(0, 5)));
+    const turns = lv.map((x, i) => (i > 1 ? Math.sign(x[0] - lv[i - 1][0]) * Math.sign(lv[i - 1][0] - lv[i - 2][0]) < 0 : false)).filter(Boolean).length;
+    assert(turns <= 16, `${turns} turns in 48 h`);
+    const dpr = require('../src/engine/water/dpr_water.js').computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, 'x', 'current');
+    assert.strictEqual(dpr.newOhtKl, st.zoning.zones.reduce((s, q) => s + (q.isExistingEsr ? q.extraOhtKl : q.ohtKl), 0));
+    // The full DPR buys the tanks the map has: the second one here, none where the zoning asks for none
+    const mine = job.zones.find((q) => q.name === z.zoneId); assert(mine.existingKl === 650 && mine.neededKl === 650 + z.extraOhtKl);
+    const fine = JSON.parse(JSON.stringify(job)); fine.zones.find((q) => q.name === z.zoneId).neededKl = 650;
+    const repairs = (j, name) => cells(write(j, name).out, `print(json.dumps([str(wb[n]['F33'].value) for n in wb.sheetnames if n.startswith('T14-01')]+[len(wb.sheetnames)]))`);
+    const [f1, n1] = repairs(job, 'second'), [f0, n0] = repairs(fine, 'enough');
+    assert(f1.includes(`F32>=${650 + z.extraOhtKl}`) && f0.includes('F32>=650') && n0 < n1, JSON.stringify([f1, n1, f0, n0]));
+    const again = require('../src/engine/water/zoning.js').runWaterZoning(st.network, Object.assign({}, st.waterCriteria, { totalPop: st.zoning.totalPop }));
+    assert.strictEqual(again.suggestedOhts.filter((o) => o.beside).length, 1);
+    project = null;
+  },
+  'demand and people of the DPR are those of the design, and no page is empty'() {
+    const job = madeProject(), { out, info } = write(job, 'same');
+    assert(!info.notes.some((n) => /people in all/.test(n.en)), JSON.stringify(info.notes));
+    const other = JSON.parse(JSON.stringify(job)); other.zones.forEach((z) => { z.people *= 0.4; });
+    assert(write(other, 'other').info.notes.some((n) => /people in all/.test(n.en)));
+    const r = cells(out, `
+import re
+tail={}
+for s in wb:
+    m=re.search(r'\\$?([A-Z]+)\\$?(\\d+)$',str(s.print_area or ''))
+    if not m: continue
+    end=int(m[2]); used=max([c.row for row in s.iter_rows() for c in row if c.value is not None or c.fill.fill_type or any(x is not None and x.style for x in (c.border.left,c.border.right,c.border.top,c.border.bottom))]+[g.max_row for g in s.merged_cells.ranges]+[1])
+    if end-used>25: tail[s.title]=[used,end]
+print(json.dumps({'tail':tail,'f':[c.value for row in wb['T5 DMA Demand'].iter_rows() for c in row if isinstance(c.value,str) and '/1000' in c.value and 'I' in c.value][:2]}))`);
+    assert.deepStrictEqual(r.tail, {});
+  },
   'the full DPR is written from a project'() {
     const job = madeProject(), { out, info } = write(job, 'dpr');
     assert(info.zones === job.zones.length && info.zones > 0);

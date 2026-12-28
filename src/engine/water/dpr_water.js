@@ -228,7 +228,7 @@
     const builtKl = ((network && network.nodes) || []).reduce((s, n) => s + (n.isExisting === true && n.type !== 'junction' ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
     const neededKl = Math.ceil((designMld * 330) / 25) * 25;
     const existingOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.ohtKl) : 0), 0) : builtKl;
-    const newOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? 0 : num(z.ohtKl)), 0) : Math.max(0, neededKl - builtKl);
+    const newOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.extraOhtKl) : num(z.ohtKl)), 0) : Math.max(0, neededKl - builtKl);
     const totalOhtKl = existingOhtKl + newOhtKl;
     const totalCwrKl = zones.length ? zones.reduce((s, z) => s + z.cwrKl, 0) : 0;
     const totalTw = zones.length ? zones.reduce((s, z) => s + z.totalTw, 0) : Math.max(2, Math.ceil(designMld / 1.44) + 1);
@@ -672,7 +672,7 @@
       { style: 3, cells: ['A', 'CIVIL HEADWORKS & STORAGE STRUCTURES', '', '', '', ''] }
     ];
     const s1OhtRow = s1Rows.length + 1;
-    s1Rows.push(['1.1', `New RCC Intze Overhead Tanks (${dpr.zones.length ? dpr.zones.filter((z) => !z.isExistingEsr).length : 1} Zone(s))${dpr.existingOhtKl ? `; existing ${dpr.existingOhtKl} KL not priced` : ''}`, dpr.newOhtKl, 'KL', { f: sorRef('SOR-OHT'), v: s.ohtRatePerKl }, { f: `ROUND(C${s1OhtRow}*E${s1OhtRow},0)`, v: c.ohtCost }]);
+    s1Rows.push(['1.1', `New RCC Intze Overhead Tanks (${dpr.zones.length ? dpr.zones.filter((z) => !z.isExistingEsr || z.extraOhtKl).length : 1} Zone(s))${dpr.existingOhtKl ? `; existing ${dpr.existingOhtKl} KL not priced` : ''}`, dpr.newOhtKl, 'KL', { f: sorRef('SOR-OHT'), v: s.ohtRatePerKl }, { f: `ROUND(C${s1OhtRow}*E${s1OhtRow},0)`, v: c.ohtCost }]);
     const s1CwrRow = s1Rows.length + 1;
     s1Rows.push(['1.2', 'RCC Clear Water Reservoir (CWR / Sump)', dpr.totalCwrKl, 'KL', { f: sorRef('SOR-CWR'), v: s.cwrRatePerKl }, { f: `ROUND(C${s1CwrRow}*E${s1CwrRow},0)`, v: c.cwrCost }]);
     const s1TwRow = s1Rows.length + 1;
@@ -841,7 +841,7 @@
       { style: 2, cells: ['Zone', 'Junctions', 'Population', 'FHTC', 'Demand (MLD)', 'Pipe Len (m)', 'OHT (KL)', 'Staging (m)', 'CWR (KL)', 'TW (W+S)', 'OHT Status'] }
     ];
     dpr.zones.forEach((z) => {
-      t2Rows.push([z.zoneId, z.junctions, z.pop, z.hsc, z.demandMld, z.pipeLenM, z.ohtKl, z.stagingM, z.cwrKl, `${z.workingTw}+${z.standbyTw}`, z.isExistingEsr ? 'Existing' : 'New']);
+      t2Rows.push([z.zoneId, z.junctions, z.pop, z.hsc, z.demandMld, z.pipeLenM, num(z.ohtKl) + num(z.extraOhtKl), z.stagingM, z.cwrKl, `${z.workingTw}+${z.standbyTw}`, z.isExistingEsr ? (z.extraOhtKl ? `Existing ${z.ohtKl} + new ${z.extraOhtKl} KL` : 'Existing') : 'New']);
     });
     if (dpr.zones.length) {
       const zEnd = 2 + dpr.zones.length;

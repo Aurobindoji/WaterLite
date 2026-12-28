@@ -1016,7 +1016,7 @@
      ],
      [
       "F",
-      "={PR[floating_lpcd]}&\" lpcd\"",
+      "={PR[floating_lpcd]}&\" lpcd + \"&TEXT({PR[losses]},\"0%\")&\" for unaccounted for water\"",
       {
        "font": "t12",
        "align": "left",
@@ -1088,7 +1088,7 @@
      ],
      [
       "G",
-      "=\"Floating Demand (in KLD) (@\"&{PR[floating_lpcd]}&\" LPCD)\"",
+      "=\"Floating Demand (in KLD) (@\"&TEXT({PR[floating_lpcd]}*(1+{PR[losses]}),\"0.0\")&\" LPCD)\"",
       {
        "font": "t12b",
        "align": "c",
@@ -1240,7 +1240,7 @@
      ],
      [
       "G",
-      "=T1!G{item[row]}*{PR[floating_lpcd]}/1000",
+      "=T1!G{item[row]}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
       {
        "font": "t11",
        "align": "c",
@@ -1270,7 +1270,7 @@
      ],
      [
       "H",
-      "=T1!H{item[row]}*{PR[floating_lpcd]}/1000",
+      "=T1!H{item[row]}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
       {
        "font": "t11",
        "align": "c",
@@ -1300,7 +1300,7 @@
      ],
      [
       "I",
-      "=T1!I{item[row]}*{PR[floating_lpcd]}/1000",
+      "=T1!I{item[row]}*{PR[floating_lpcd]}*(1+{PR[losses]})/1000",
       {
        "font": "t11",
        "align": "c",

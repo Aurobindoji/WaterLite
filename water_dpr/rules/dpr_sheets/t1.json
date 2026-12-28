@@ -134,7 +134,7 @@
      ],
      [
       "M",
-      "=(D{r}*{PR[lpcd]}*(1+{PR[losses]})+G{r}*{PR[floating_lpcd]})/1000+${cb}{r}*(1+{PR[losses]})",
+      "=(D{r}*{PR[lpcd]}*(1+{PR[losses]})+G{r}*{PR[floating_lpcd]}*(1+{PR[losses]}))/1000+${cb}{r}*(1+{PR[losses]})",
       {
        "border": "box",
        "fmt": "#,##0.0"
@@ -158,7 +158,7 @@
      ],
      [
       "N",
-      "=(E{r}*{PR[lpcd]}*(1+{PR[losses]})+H{r}*{PR[floating_lpcd]})/1000+${cb}{r}*(1+{PR[losses]})",
+      "=(E{r}*{PR[lpcd]}*(1+{PR[losses]})+H{r}*{PR[floating_lpcd]}*(1+{PR[losses]}))/1000+${cb}{r}*(1+{PR[losses]})",
       {
        "border": "box",
        "fmt": "#,##0.0"
@@ -182,7 +182,7 @@
      ],
      [
       "O",
-      "=(F{r}*{PR[lpcd]}*(1+{PR[losses]})+I{r}*{PR[floating_lpcd]})/1000+${cb}{r}*(1+{PR[losses]})",
+      "=(F{r}*{PR[lpcd]}*(1+{PR[losses]})+I{r}*{PR[floating_lpcd]}*(1+{PR[losses]}))/1000+${cb}{r}*(1+{PR[losses]})",
       {
        "border": "box",
        "fmt": "#,##0.0"
