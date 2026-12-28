@@ -185,7 +185,7 @@
     activeTileLoads++;
 
     const invoke = root.WL && root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
-    if (invoke && S().display.bgMap !== 'custom') {
+    if (invoke) { // in the desktop app the page itself cannot go online; the app fetches every tile
       invoke('fetch_tile_bytes', { url }).then((resp) => {
         if (resp && resp.ok && resp.bytes && resp.bytes.length > 0) {
           const blob = new Blob([new Uint8Array(resp.bytes)], { type: resp.mime || 'image/png' });

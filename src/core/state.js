@@ -312,6 +312,7 @@
       customMapUrl: '',
       mapOpacity: 0.72,
       offlineOnly: savedPrefs.offlineOnly === true,
+      autoUpdateCheck: savedPrefs.autoUpdateCheck !== false,
       showArrows: true,
       showLabels: true,
       showContours: false,
@@ -345,7 +346,8 @@
       uiMode: store.uiMode,
       theme: store.theme,
       lang: store.lang,
-      offlineOnly: store.display.offlineOnly
+      offlineOnly: store.display.offlineOnly,
+      autoUpdateCheck: store.display.autoUpdateCheck !== false
     });
   }
 

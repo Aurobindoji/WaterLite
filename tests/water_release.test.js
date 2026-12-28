@@ -266,6 +266,13 @@ print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} 
     const lower = JSON.parse(JSON.stringify(n)); lower.nodes[0].elevation -= 0.5; lower.nodes[0].initialLevel = 0.8; lower.nodes[1].demand *= 2.5;
     assert(Solver.solveNetwork(lower).nodeResults.J.pressure < 17, 'half a metre less would not do');
     assert(run(n).stagingChanges.length === 0, 'and it stays there');
+    // Ground too uneven for both limits: the least pressure decides the height, and the pressure at night is reported
+    const hills = [12, 18, 25].map((h) => {
+      const g = town(h); g.nodes.push({ id: 'H', type: 'junction', label: 'H', elevation: 112, demand: 1 }, { id: 'L', type: 'junction', label: 'L', elevation: 90, demand: 1 });
+      ['H', 'L'].forEach((to) => g.links.push({ id: 'P' + to, type: 'pipe', label: 'P' + to, from: 'J', to, length: 100, diameter: 110, roughness: 140, material: 'HDPE', status: 'open' }));
+      const r = run(g, { maxStagingM: 40 }); assert(check(r, 'minP').pass && !check(r, 'maxP').pass, JSON.stringify(r.checks)); return g.nodes[0].stagingM;
+    });
+    assert(new Set(hills).size === 1, `one height on hills: ${hills}`);
     const built = town(24, { built: true }); run(built); assert.strictEqual(built.nodes[0].stagingM, 24, 'a built tank keeps its height');
     assert(d.fullTank.maxPressureM > check(d, 'maxP').val.split(' ')[0], 'the full tank is shown apart');
     assert(check(d, 'surge').notJudged && check(d, 'surge').val === '-', 'an assumed main is not judged');
@@ -291,6 +298,14 @@ print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} 
       const p = require.resolve('../src/core/state.js'), old = require.cache[p]; delete require.cache[p];
       assert.strictEqual(require(p).store.display.offlineOnly, true, 'after a new start'); require.cache[p] = old;
     } finally { st.display.offlineOnly = false; if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
+  },
+  'looking for updates by itself can be switched off, and the page itself never goes online'() {
+    const src = fs.readFileSync(at('src/ui/main.js'), 'utf8');
+    assert(/autoUpdateCheck === false\)\) \|\|/.test(src));
+    const d = State.store.display; assert.strictEqual(d.autoUpdateCheck, true, 'on until switched off');
+    const args = JSON.parse(fs.readFileSync(at('src-tauri/tauri.conf.json'), 'utf8')).app.windows[0].additionalBrowserArgs;
+    ['--disable-component-update', '--disable-background-networking', 'MAP * ~NOTFOUND', 'EXCLUDE *.localhost', 'msSmartScreenProtection'].forEach((a) => assert(args.includes(a), a));
+    ['index.html', 'src/core/i18n.js', 'README.md'].forEach((f) => assert(!/(splashFooter|spTagline|^#).*100% ?(ऑफ़लाइन|offline)/im.test(fs.readFileSync(at(f), 'utf8')), f));
   },
   async 'strict offline shuts every way to the internet'() {
     const Updater = require('../src/core/updater.js'), Bridge = require('../src/io/universal_bridge.js'), Map_ = require('../src/core/offline_map.js');

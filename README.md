@@ -1,8 +1,8 @@
-# WaterLite v3.9.21 — 100% Free, Open-Source & 100% Offline Hydraulic Engineering Desktop Studio
+# WaterLite v3.9.22 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
 
-**WaterLite** is a **100% free**, **100% offline**, standalone **Windows Desktop** engineering workbench (built on **Tauri v2** + a self-contained **Universal v4.6** Python/OCR sidecar) for municipal **Water Supply**, **Gravity Sewer**, and **Overhead Tank (Intze)** network extraction, zoning, hydraulic design, simulation, and CAD/GIS/DPR delivery — with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
+**WaterLite** is a **100% free**, standalone **Windows Desktop** engineering workbench (built on **Tauri v2** + a self-contained **Universal v4.6** Python/OCR sidecar) for municipal **Water Supply**, **Gravity Sewer**, and **Overhead Tank (Intze)** network extraction, zoning, hydraulic design, simulation, and CAD/GIS/DPR delivery — with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
-> **100% Free & Local Forever:** No subscriptions, no license keys, no sign-in, no cloud uploads, no telemetry, and no external Python installation required. All drawings, hydraulic models, and optional local Vision AI inference run strictly on your own Windows PC.
+> **100% Free & Local Forever:** No subscriptions, no license keys, no sign-in, no cloud uploads, no telemetry, and no external Python installation required. All drawings, hydraulic models, and optional local Vision AI inference run strictly on your own Windows PC. The internet is used only to look for updates (can be switched off), for the online background map and for downloading the optional AI models; **Strict Offline** shuts all three.
 
 ---
 
@@ -12,14 +12,14 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 
 | Package | File Name | Best For |
 |---|---|---|
-| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.21.exe` | Standard per-user installation with Start Menu / Desktop shortcut and 1-click in-app updates |
-| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.21.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` directly |
+| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.22.exe` | Standard per-user installation with Start Menu / Desktop shortcut and 1-click in-app updates |
+| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.22.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` directly |
 | **Integrity Manifest** | `SHA256SUMS.txt` | Cryptographic SHA-256 hashes verified automatically by WaterLite's built-in updater |
 
 ### What Is Bundled Inside the App (Zero Extra Downloads Required)
 - Native **Tauri v2 (Rust + WebView2)** Windows desktop runtime
 - Isolated frozen **Python 3.12** sidecar with **PyMuPDF**, **NumPy**, **SciPy**, **ezdxf**, **Pillow**, and **RapidOCR (`PP-OCRv4 ONNX`)** models built straight into `sidecar/universal_extractor/`
-- **Optional Heavy Vision AI Pack (3 Selectable SHA-256-Verified Local Models, 1-click download, then 100% offline forever):**
+- **Optional Heavy Vision AI Pack (3 Selectable SHA-256-Verified Local Models, 1-click download, then used offline):**
   - Choose directly inside **Help → 🧠 Manage Heavy Vision AI Pack…** (all models share `PP-OCRv4 Server ONNX` + portable `llama.cpp` runtime in `%LOCALAPPDATA%\WaterLite\vision_pack\` and persist across app updates):
     - ⭐ **`Qwen3-VL-4B-Instruct` (`Q4_K_M` + `F16 mmproj`, ~3.32 GB fresh / +3.10 GB upgrade) — Recommended Default:** **+15–25% higher OCR & crop accuracy** over `Qwen2.5-VL-3B` (OCRBench ~850–873 vs ~736–785, DeepStack + F16 vision projector; ~9–11 s/crop on CPU, 8 GB+ RAM).
     - 🏆 **`Qwen3-VL-8B-Instruct` (`Q4_K_M` + `Q8_0 mmproj`, ~5.62 GB fresh / +5.38 GB upgrade) — Pro / Max Accuracy:** Peak accuracy (OCRBench >880+, +25–35% better) for very faint photocopies and ultra-dense sewer PDFs (~18–25 s/crop on CPU, 12–16 GB+ RAM).

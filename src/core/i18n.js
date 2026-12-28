@@ -79,7 +79,7 @@
       miCheckUpdate: '🔄 अपडेट जाँचें…',
 
       // Splash screen
-      spTagline: '100% ऑफ़लाइन • 50,000-नोड स्पार्स इंजन • TAURI v2 (3 MB)',
+      spTagline: 'गणना इसी PC पर • 50,000-नोड स्पार्स इंजन • TAURI v2 (3 MB)',
       spTitle: 'WaterLite v3.1 स्टूडियो',
       spSub: 'संपूर्ण CPHEEO / UPJN पेयजल व ग्रैविटी सीवर इंजीनियरिंग वर्कबेंच',
       spWaterTitle: '💧 पेयजल आपूर्ति (8-चरण वर्कबेंच)',
@@ -148,7 +148,7 @@
       splashTankTitle: "टैंक का स्वतंत्र डिज़ाइन",
       splashTankDesc: "बिना नेटवर्क बनाए केवल क्षमता (KL) व स्टेजिंग (m) डालकर IS 3370/1893 डिज़ाइन, 4-शीट A1 CAD/DXF, BBS व रिपोर्ट बनाएँ",
       splashOpenTank: "टैंक डिज़ाइन खोलें →",
-      splashFooter: "100% ऑफ़लाइन • 50,000 नोड्स तक समर्थित • होम स्क्रीन पर लौटने के लिए कभी भी WaterLite लोगो पर क्लिक करें",
+      splashFooter: "गणना इसी PC पर; इंटरनेट सिर्फ़ अपडेट, ऑनलाइन नक्शे और AI मॉडल के download के लिए • 50,000 नोड्स तक समर्थित • होम स्क्रीन पर लौटने के लिए कभी भी WaterLite लोगो पर क्लिक करें",
       dxfModalTitle: "स्मार्ट DXF / PDF नेटवर्क स्टूडियो",
       dxfChooseFile: "DXF / PDF चुनें",
       dxfDropPrompt: "कोई भी AutoCAD .DXF या .PDF फ़ाइल चुनें (Vector व Scanned दोनों समर्थित)",
@@ -280,7 +280,7 @@
       miCheckUpdate: '🔄 Check for Updates…',
 
       // Splash screen
-      spTagline: '100% OFFLINE • 50,000-NODE SPARSE ENGINE • TAURI v2 (3 MB)',
+      spTagline: 'WORKS ON THIS PC • 50,000-NODE SPARSE ENGINE • TAURI v2 (3 MB)',
       spTitle: 'WaterLite v3.1 Studio',
       spSub: 'Complete CPHEEO / UPJN Water Supply & Gravity Sewer Engineering Workbench',
       spWaterTitle: '💧 Water Supply (8-Step Workbench)',
@@ -347,7 +347,7 @@
       splashTankTitle: "Standalone Intze Tank",
       splashTankDesc: "Design any OHT directly from Capacity (KL) & Staging (m) — IS 3370/1893, 4-Sheet A1 CAD/DXF, BBS Excel & Calc Report",
       splashOpenTank: "Open Tank Designer →",
-      splashFooter: "100% Offline • Up to 50,000 Nodes • Click the WaterLite logo anytime to return to Home Screen",
+      splashFooter: "Works on this PC; internet only for updates, the online map and AI model downloads • Up to 50,000 Nodes • Click the WaterLite logo anytime to return to Home Screen",
       dxfModalTitle: "Smart DXF / PDF Network Studio",
       dxfChooseFile: "Choose DXF / PDF",
       dxfDropPrompt: "Select any AutoCAD .DXF or .PDF drawing (Vector & Scanned supported)",

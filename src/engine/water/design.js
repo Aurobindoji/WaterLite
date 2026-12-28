@@ -806,13 +806,13 @@
     stagingAdjusted = start.t.filter(([k, v]) => k.elevation !== v.elevation).length;
 
     // To the least height, in steps of 0.5 m, that gives every junction of the supply minP at the peak: down as far as it goes,
-    // up by 1.5 m at most (the least pressure comes first; a hill that needs more is reported, not paid for by the whole town)
+    // up as far as it must: the least pressure comes first; pressures that are then too great at night are reported
     const toLeastHeight = (upOnly = false) => {
       const before = scoreSupplies(), state = keep(), was = res;
       freeSupplies.forEach((s) => {
         const least = s.juncs.reduce((a, j) => { const nr = res.nodeResults[j.id]; return nr && nr.connected ? Math.min(a, nr.pressure) : a; }, Infinity);
         const spare = Number.isFinite(least) ? Math.floor((least - minP + 1e-6) * 2) / 2 : 0;
-        if ((spare >= 0.5 && !upOnly) || (spare < 0 && spare >= -1.5)) s.tanks.forEach((t) => setStaging(t, num(t.stagingM, 18) - spare));
+        if ((spare >= 0.5 && !upOnly) || spare < 0) s.tanks.forEach((t) => setStaging(t, num(t.stagingM, 18) - spare));
       });
       if (!state.t.some(([k, v]) => k.elevation !== v.elevation)) return;
       res = solveAtFactor(pfMult);

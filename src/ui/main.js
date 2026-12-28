@@ -1253,11 +1253,11 @@
     window.addEventListener('unhandledrejection', tellFault);
     window.addEventListener('error', tellFault);
 
-    // Silent update check soon after the start, every 2 hours and when the network comes back; never in offline mode
+    // Silent update check soon after the start, every 2 hours and when the network comes back; never in offline mode or when switched off in the update window
     let toldVersion = null, checkedAt = 0;
     const lookForUpdate = () => {
       const st = S(), U = root.WL.Updater;
-      if ((st && st.display && st.display.offlineOnly) || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+      if ((st && st.display && (st.display.offlineOnly || st.display.autoUpdateCheck === false)) || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
       if (!U || Date.now() - checkedAt < 60000) return;
       checkedAt = Date.now();
       U.checkForUpdates().then((res) => {

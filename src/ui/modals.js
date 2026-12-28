@@ -742,7 +742,7 @@
     const st = S();
     const isHi = st.lang === 'hi';
     const Updater = root.WL && root.WL.Updater;
-    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.21';
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.22';
     const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
     const closeLabel = isHi ? 'बंद करें' : 'Close';
     const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';
@@ -760,6 +760,14 @@
       [{ label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal }]
     );
     if (!bodyEl || !Updater) return;
+    // The switch for looking by itself; the button above always looks
+    const autoRow = () => `<label class="field-row" style="font-size:12px;margin-top:8px"><input id="updAuto" type="checkbox" ${st.display.autoUpdateCheck === false ? '' : 'checked'} style="width:auto"/> ${isHi
+      ? 'नया version अपने-आप देखें (app खुलने पर और हर 2 घंटे में GitHub से)' : 'Look for a new version by itself (on GitHub, at the start and every 2 hours)'}</label>`;
+    bodyEl.onchange = (e) => {
+      if (!e.target || e.target.id !== 'updAuto') return;
+      st.display.autoUpdateCheck = e.target.checked;
+      root.WL.State.savePrefs();
+    };
 
     const setFooterButtons = (defs) => {
       const fEl = document.getElementById('wlModalFoot');
@@ -796,7 +804,7 @@
             </div>
             <div class="callout">${isHi
               ? 'सुझाव: इंटरनेट कनेक्शन जाँचें या नीचे "🌐 GitHub रिलीज़" बटन से ब्राउज़र में नवीनतम रिलीज़ देखें।'
-              : 'Tip: Check your internet connection or open "🌐 GitHub Releases" below to inspect releases manually.'}</div>`;
+              : 'Tip: Check your internet connection or open "🌐 GitHub Releases" below to inspect releases manually.'}</div>${autoRow()}`;
           setFooterButtons([
             { label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal },
             { label: ghLabel, cls: 'btn', onClick: () => Updater.openReleasePage(Updater.RELEASES_PAGE_URL) },
@@ -827,7 +835,7 @@
               <div class="kpi"><div class="kpi-l">${isHi ? 'GitHub नवीनतम' : 'GitHub Latest'}</div><div class="kpi-v">v${esc(info.latestVersion || info.currentVersion)}</div></div>
               <div class="kpi"><div class="kpi-l">${isHi ? 'रिलीज़ तिथि / मोड' : 'Date / Mode'}</div><div class="kpi-v" style="font-size:12px">${esc(pubDate)} • ${esc(modeLabel)}</div></div>
             </div>
-            ${notesHtml}`;
+            ${notesHtml}${autoRow()}`;
           setFooterButtons([
             { label: closeLabel, cls: 'btn', onClick: root.WL.UI.closeModal },
             { label: ghLabel, cls: 'btn', onClick: () => Updater.openReleasePage(info.releaseUrl) },
@@ -855,7 +863,7 @@
             <div class="kpi hi"><div class="kpi-l">${isHi ? 'रनटाइम मोड' : 'Detected Mode'}</div><div class="kpi-v" style="font-size:12px">${esc(modeLabel)}</div></div>
             <div class="kpi"><div class="kpi-l">${isHi ? 'फ़ाइल आकार / तिथि' : 'Size / Date'}</div><div class="kpi-v" style="font-size:12px">${esc(assetSize)} • ${esc(pubDate)}</div></div>
           </div>
-          ${notesHtml}
+          ${notesHtml}${autoRow()}
           <div id="updActionStatus" class="callout hidden"></div>`;
 
         const triggerDownload = async (launchNow) => {
