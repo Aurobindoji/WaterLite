@@ -61,3 +61,37 @@ assert(/waterlite-sewer\.exe" "\$portRoot\/WaterLite-Sewer\.exe"/.test(read('.gi
   }
   console.log('  [PASS] Changing the app starts the other program first and closes this one after');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// Both programs open at once, over one storage as version 3.9.23 left it
+{
+  const kept = new Map(), json = (k) => JSON.parse(kept.get(k));
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) } });
+  const PREFS = 'wl3_prefs_v1', RATES = 'wl3_custom_sor_v1', MAT = 'wl3_material_lib_v1', copy = (x) => JSON.parse(JSON.stringify(x));
+  kept.set(PREFS, JSON.stringify({ module: 'sewer', uiMode: 'simple', theme: 'dark', lang: 'en', offlineOnly: true, autoUpdateCheck: false }));
+  kept.set(RATES, JSON.stringify({ sewerRates: { 300: 3333 }, spsUnitRate: 5e6, ohtRatePerKl: 26000, hscUnitRate: 5100, pipeRates: { 110: 901 } }));
+  const W = require('../src/water/core/state.js'), Sw = require('../src/sewer/core/state.js');
+  for (const A of [W, Sw]) assert.deepStrictEqual([A.store.uiMode, A.store.theme, A.store.lang, A.store.display.offlineOnly, A.store.display.autoUpdateCheck], ['simple', 'dark', 'en', true, false]);
+  // A setting changed in one app is not put back by the other, and going offline holds in both at once
+  W.store.display.offlineOnly = false; W.savePrefs();
+  Sw.store.theme = 'light'; Sw.savePrefs();
+  assert.deepStrictEqual([json(PREFS).offlineOnly, json(PREFS).theme], [false, 'light']);
+  Sw.takeShared(PREFS); assert(Sw.store.display.offlineOnly === false);
+  Sw.store.display.offlineOnly = true; Sw.savePrefs(); W.takeShared(PREFS);
+  assert(W.offlineReason() && json(PREFS).offlineOnly === true);
+  // Materials and rates of either app reach the other or are left alone
+  W.saveMaterialLibrary(W.store.materials.concat([{ id: 'MYPIPE', name: 'My Pipe', category: 'both', hazenC: 133 }])); Sw.takeShared(MAT);
+  assert(Sw.store.materials.some((m) => m.id === 'MYPIPE'));
+  W.saveCustomSor(Object.assign(copy(W.store.sor), { ohtRatePerKl: 27000 })); Sw.saveCustomSor(Object.assign(copy(Sw.store.sor), { spsUnitRate: 5.5e6 }));
+  const r = json(RATES);
+  assert.deepStrictEqual([r.ohtRatePerKl, r.spsUnitRate, r.sewerRates[300], r.pipeRates[110], r.hscUnitRate], [27000, 5.5e6, 3333, 901, 5100]);
+  // A project of 3.9.14 and before has no rates: whichever app makes it a file, its own app opens it with the rates the user changed
+  const net = (formula) => ({ name: 'n', formula, nodes: [{ id: 'A', type: 'junction', x: 0, y: 0, elevation: 100 }, { id: 'B', type: 'junction', x: 30, y: 0, elevation: 99 }], links: [{ id: 'L', from: 'A', to: 'B', length: 30, diameter: 200 }] });
+  const old = { module: 'sewer', projectName: 'Old', network: net('MANNING') }, asFile = copy(W.recordFile(old));
+  assert(asFile.waterliteModule === 'sewer' && !W.openProjectFile(asFile, 'Old') && Sw.openProjectFile(asFile, 'Old'));
+  assert.deepStrictEqual([Sw.store.sor.sewerRates[300], Sw.store.sor.sewerRates[350], Sw.store.sor.spsUnitRate, Sw.store.sor.hscUnitRate], [3333, 3150, 5.5e6, 5100]);
+  const oldWater = copy(Sw.recordFile({ module: 'water', projectName: 'Old', network: net('HW') }));
+  assert(W.openProjectFile(oldWater, 'Old') && W.store.sor.ohtRatePerKl === 27000 && W.store.sor.pipeRates[110] === 901);
+  // A network without a kind: Manning means sewers, anything else is told by nothing
+  assert.deepStrictEqual([W.kindOf(net('MANNING')), W.kindOf(net('HW')), W.kindOf({}), W.kindOf(null) || ''], ['sewer', '', '', '']);
+  console.log('  [PASS] Settings, materials, rates and old projects reach both programs');
+}

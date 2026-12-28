@@ -990,7 +990,7 @@
     try {
       const kept = await root.WL.Projects.findKept();
       if (!kept) return;
-      const { copy } = kept, name = String(copy.name || ''), kind = root.WL.State.kindOf(copy.record || {});
+      const { copy } = kept, name = String(copy.name || ''), kind = root.WL.State.kindOf(copy.record || root.WL.State.listSavedProjects()[name] || {});
       if (!copy.from && !handedOver) {
         const at = Date.parse(copy.at), when = at ? new Date(at).toLocaleString(isHi ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
         const what = await root.WL.UI.ask(isHi ? '🛟 बिना सेव किया काम मिला' : '🛟 Unsaved work found',
@@ -1297,6 +1297,9 @@
         { warnGlow: true }
       );
     }
+    // The other app may be open too, with the same settings and materials
+    window.addEventListener('storage', (e) => { if (root.WL.State.takeShared(e.key)) { root.WL.Canvas.render(); renderActiveTab(); } });
+
     window.__wlRequestClose = () => {
       // Tell the desktop shell the screen is alive; without this answer a second click on X closes the app
       const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;

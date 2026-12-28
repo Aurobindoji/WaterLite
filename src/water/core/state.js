@@ -319,15 +319,29 @@
     ? '"पूरी तरह ऑफ़लाइन" चालू है, इसलिए app इंटरनेट से नहीं जुड़ती। बंद करने के लिए नक्शे के ऊपर 📡 दबाएँ।'
     : 'Strict Offline is on, so the app does not go online. Turn it off with 📡 above the map.');
 
+  // The settings are shared with the other app, which may be open too: only what was changed here is written over them
+  const prefsNow = () => ({ module: store.module, uiMode: store.uiMode, theme: store.theme, lang: store.lang,
+    offlineOnly: store.display.offlineOnly, autoUpdateCheck: store.display.autoUpdateCheck !== false });
+  let prefsBefore = Object.assign(prefsNow(), { module: '' });
   function savePrefs() {
-    safeStorageSet(STORAGE_KEYS.prefs, {
-      module: store.module,
-      uiMode: store.uiMode,
-      theme: store.theme,
-      lang: store.lang,
-      offlineOnly: store.display.offlineOnly,
-      autoUpdateCheck: store.display.autoUpdateCheck !== false
-    });
+    const now = prefsNow(), next = Object.assign({}, now, safeStorageGet(STORAGE_KEYS.prefs, null));
+    Object.keys(now).forEach((k) => { if (now[k] !== prefsBefore[k]) next[k] = now[k]; });
+    safeStorageSet(STORAGE_KEYS.prefs, next);
+    prefsBefore = now;
+  }
+
+  /** The other app stored something: what must hold in both at once is taken over. True when the screen shows it. */
+  function takeShared(key) {
+    if (key === STORAGE_KEYS.materialLib) {
+      store.materials = loadMaterialLibrary();
+      bus.emit('materials:changed', store.materials);
+      return true;
+    }
+    if (key !== STORAGE_KEYS.prefs) return false;
+    const saved = safeStorageGet(STORAGE_KEYS.prefs, {}) || {}, was = store.display.offlineOnly;
+    store.display.offlineOnly = prefsBefore.offlineOnly = saved.offlineOnly === true;
+    store.display.autoUpdateCheck = prefsBefore.autoUpdateCheck = saved.autoUpdateCheck !== false;
+    return was !== store.display.offlineOnly;
   }
 
   function bumpNetworkVersion() {
@@ -805,11 +819,12 @@
   function projectFile() { return recordFile(Object.assign({ network: store.network }, projectInputs())); }
   /** The file of a record as the app's storage holds it. */
   function recordFile(rec) {
-    const inputs = Object.assign({ sor: store.sor }, rec);
+    // A project of the other app without rates of its own gets those the user changed; the rest it takes from that app
+    const kind = kindOf(rec) || APP, inputs = Object.assign({ sor: kind === APP ? store.sor : savedSor() }, rec);
     delete inputs.network;
     const network = Object.assign({}, rec.network);
     delete network[MODULE_KEY];
-    return Object.assign({ [MODULE_KEY]: kindOf(rec) || APP }, network, { [PROJECT_KEY]: inputs });
+    return Object.assign({ [MODULE_KEY]: kind }, network, { [PROJECT_KEY]: inputs });
   }
 
   const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -863,7 +878,7 @@
 
   /** Whose is the project of this file: 'water', 'sewer', or '' where it does not say. */
   function kindOf(file) {
-    const kind = file && ((isObj(file[PROJECT_KEY]) && file[PROJECT_KEY].module) || file[MODULE_KEY] || file.module);
+    const kind = file && ((isObj(file[PROJECT_KEY]) && file[PROJECT_KEY].module) || file[MODULE_KEY] || file.module || ((file.network || file).formula === 'MANNING' && 'sewer'));
     return kind === 'water' || kind === 'sewer' ? kind : '';
   }
 
@@ -1011,6 +1026,7 @@
     defaultSor,
     defaultMaterialLibrary,
     savePrefs,
+    takeShared,
     offlineReason,
     bumpNetworkVersion,
     clearSelection,
