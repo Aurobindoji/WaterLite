@@ -94,6 +94,7 @@
       keptMark: '', // the user's own demands that were to stay
       loadStage: '', // stage whose loads now stand on the junctions; '' = the loads came with the network
       directUltPop: 0,
+      cityUltPop: 0, // the entire city in the last year, for its fire demand; 0 = from the census
       wardGrowth: 'character', // 'character': every ward by its character; 'town': all alike, as projects before 3.9.15 were made
       wardYear: 0, // year of the wards' people; 0 = the last census
       growth: {}, // factors of the characters the user changed
@@ -531,7 +532,7 @@
     return {
       baseYear: p.baseYear, areaHa: p.areaHa, satDensity: p.satDensity, lpcd: p.lpcd,
       floatingPct: p.floatingPct, selectedMethod: p.selectedMethod, allocMethod: p.allocMethod,
-      stageUse: p.stageUse, loadStage: p.loadStage || '', loadMark: p.loadMark || '', keptMark: p.keptMark || '', directUltPop: Number(p.directUltPop) || 0,
+      stageUse: p.stageUse, loadStage: p.loadStage || '', loadMark: p.loadMark || '', keptMark: p.keptMark || '', directUltPop: Number(p.directUltPop) || 0, cityUltPop: Number(p.cityUltPop) || 0,
       wardGrowth: p.wardGrowth, wardYear: p.wardYear, growth: p.growth, dens: p.dens, town: p.town, wards: p.wards, census: p.census
     };
   }

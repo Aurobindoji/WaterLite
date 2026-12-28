@@ -54,7 +54,7 @@
     return {
       direct: Boolean(pf.isDirectPop), method: pf.selectedKey, baseYear: pf.baseYear, wardYear: pf.wardYear,
       census: (pf.series || []).map((c) => [c.year, c.pop]),
-      design: [pf.designPopBase, pf.designPopInter, pf.designPopUlt],
+      design: [pf.designPopBase, pf.designPopInter, pf.designPopUlt], city: pf.cityPop.ult, cityKnown: pf.cityKnown,
       wards: wards.map((w, i) => ({
         no: String(w.no), name: w.name, pop: w.pop, cov: num(w.pctCovered, 100) / 100, hh: num(own[i] && own[i].households) || null,
         area: num(own[i] && own[i].areaHa) || null, census: num(own[i] && own[i].census) || null, char: growing ? CHARS[w.character] : '', onMap: Boolean(w.poly)

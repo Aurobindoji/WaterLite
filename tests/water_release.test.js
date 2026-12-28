@@ -122,6 +122,29 @@ const tests = {
     assert(plan.nodeZone[Z.nearestJunction(net, a).node.id] === zb.zoneId ? b.ohtCapKl === Math.ceil(zb.requiredOhtKl / 2 / 50) * 50 : b.ohtCapKl === zb.requiredOhtKl, `${b.ohtCapKl} for ${zb.requiredOhtKl}`);
     project = null;
   },
+  'the fire demand is that of the entire city, shared by population, and an unknown city is told'() {
+    const P = require('../src/engine/common/population.js'), Z = require('../src/engine/water/zoning.js');
+    assert(Math.abs(P.fireKld(5449977) - 7382.4) < 0.5 && Math.abs(P.fireKld(50000) - 707.1) < 0.1 && Math.abs(P.fireKld(25000) - 353.6) < 0.1);
+    const base = { directUltPop: 43964, lpcd: 150, floatingPct: 0, lossPct: 15, censusSeries: [] }, codes = (f) => f.warnings.map((w) => w.code);
+    const alone = P.computeForecast(base), city = P.computeForecast(Object.assign({}, base, { cityUltPop: 5449977 }));
+    assert(codes(alone).includes('city_unknown') && !codes(city).includes('city_unknown'));
+    assert(Math.abs((alone.ultMld - city.ultMld) * 1000 - (621.7 - 59.6)) < 1, `${alone.ultMld} ${city.ultMld}`);
+    assert(codes(P.computeForecast(Object.assign({}, base, { cityUltPop: 5449977, lpcd: 135 }))).includes('big_city_lpcd') && !codes(city).includes('big_city_lpcd'));
+    // A census of the city is enough: nothing else to enter
+    const census = [{ year: 1991, pop: 900000 }, { year: 2001, pop: 1200000 }, { year: 2011, pop: 1600000 }];
+    const counted = P.computeForecast(Object.assign({}, base, { censusSeries: census }));
+    assert(counted.cityKnown === 'census' && counted.cityPop.ult === counted.chosen.ultimate && counted.cityPop.ult > 1600000 && !codes(counted).includes('city_unknown'));
+    assert(P.computeForecast(Object.assign({}, base, { cityUltPop: 1000 })).cityPop.ult === 43964, 'never fewer than the project');
+    // Zoning and the workbook use the same city
+    madeProject(); const st = State.store, o = Object.assign({}, st.waterCriteria, { totalPop: st.zoning.totalPop });
+    const near = Z.runWaterZoning(st.network, o), big = Z.runWaterZoning(st.network, Object.assign({}, o, { cityPop: 5449977 }));
+    const fire = (z) => z.zones.reduce((q, k) => q + k.fireKld, 0);
+    assert(Math.abs(fire(near) - P.fireKld(o.totalPop)) < 1 && Math.abs(fire(big) - P.fireKld(5449977) * o.totalPop / 5449977) < 1);
+    const job = JSON.parse(JSON.stringify(madeProject())); job.people.city = 5449977; job.people.cityKnown = '';
+    const w = write(job, 'city'); assert(w.info.notes.some((n) => /entire city/.test(n.en)));
+    assert(cells(w.out, `print(json.dumps([c.value for row in wb['T2 Zone Demand' if 'T2 Zone Demand' in wb.sheetnames else 'T1'].iter_rows() for c in row if 'SQRT' in str(c.value)][:1] if any(n in wb.sheetnames for n in ('T2 Zone Demand','T1')) else [c.value for s in wb for row in s.iter_rows() for c in row if 'MAX(5449977' in str(c.value)][:1]))`)[0].includes('MAX(5449977'));
+    project = null;
+  },
   'demand and people of the DPR are those of the design, and no page is empty'() {
     const job = madeProject(), { out, info } = write(job, 'same');
     assert(!info.notes.some((n) => /people in all/.test(n.en)), JSON.stringify(info.notes));

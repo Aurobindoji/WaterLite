@@ -165,6 +165,12 @@
     return Array.from(byYr.entries()).map(([year, pop]) => ({ year, pop })).sort((a, b) => a.year - b.year);
   }
 
+  /** Fire demand of an entire city in KLD: 100 sqrt(P in thousands); below 50,000 people that of 50,000, reduced in proportion. */
+  function fireKld(cityPop) {
+    const p = Math.max(0, Number(cityPop) || 0);
+    return p >= 50000 ? 100 * Math.sqrt(p / 1000) : 100 * Math.sqrt(50) * (p / 50000);
+  }
+
   function computeForecast(params) {
     const p = params || {};
     let series = parseCensus(p.censusSeries || p.censusText);
@@ -364,7 +370,27 @@
     const designPopInter = isDirectPop ? Math.round(directUlt * (rawInter / Math.max(1, rawUlt))) : (noPopulationData ? 0 : rawInter);
     const designPopBase = isDirectPop ? Math.round(directUlt * (rawBase / Math.max(1, rawUlt))) : (noPopulationData ? 0 : rawBase);
 
-    const toMld = (pop) => {
+    // The fire demand belongs to the entire city and is shared out by population. Known: the city's population as entered, or
+    // from its census; otherwise the project is taken for the whole city (cityKnown false).
+    const cityGiven = Math.max(0, Math.round(num(p.cityUltPop, 0))), fromCensus = censusRowCount >= 2 && !noPopulationData;
+    const own = [designPopBase, designPopInter, designPopUlt];
+    const cityPop = own.map((v, i) => Math.max(v, cityGiven > 0 ? Math.round(cityGiven * (designPopUlt > 0 ? v / designPopUlt : 1))
+      : fromCensus ? [chosen.base, chosen.intermediate, chosen.ultimate][i] : 0));
+    const cityKnown = cityGiven >= designPopUlt && cityGiven > 0 ? 'given' : fromCensus ? 'census' : '';
+    if (!isSewer && !noPopulationData) {
+      const n = cityPop[2].toLocaleString();
+      if (!cityKnown) warnings.push({
+        code: 'city_unknown',
+        en: `The population of the entire city is not available: the fire demand is worked out as if these ${n} people were the whole city. For a part of a larger city it comes out too high, and so do the demand and the tank. Enter the city's census or its population of ${ultYear}.`,
+        hi: `पूरे शहर की आबादी उपलब्ध नहीं है: आग का पानी इन ${n} लोगों को ही पूरा शहर मानकर निकला है। यह बड़े शहर का हिस्सा हो, तो आग का पानी, मांग और टंकी ज़रूरत से बड़ी आएँगी। शहर की जनगणना या ${ultYear} की आबादी भरें।`
+      });
+      if (cityPop[2] >= 1000000 && lpcd < 150) warnings.push({
+        code: 'big_city_lpcd',
+        en: `The city has ${n} people in ${ultYear}: cities of 10 lakh or more are designed for 150 LPCD, here it is ${lpcd}.`,
+        hi: `शहर की ${ultYear} की आबादी ${n} है: 10 लाख या उससे बड़े शहर के लिए 150 LPCD रखा जाता है, यहाँ ${lpcd} है।`
+      });
+    }
+    const toMld = (pop, city) => {
       const floatPop = pop * (floatingPct / 100);
       if (isSewer) {
         const sewageLpcd = num(p.sewageLpcd, Math.round(lpcd * 0.8));
@@ -373,10 +399,7 @@
       }
       const net = (pop * lpcd + floatPop * 45) / 1e6;
       // CPHEEO March 2024 Table 2.7 S.No. 13 (p. 80-81): >=50k -> 100*sqrt(P_k); <50k -> compute for 50k & scale down!
-      const fire = pop <= 0 ? 0
-        : pop >= 50000
-          ? (100 * Math.sqrt(pop / 1000)) / 1000
-          : ((100 * Math.sqrt(50)) * (pop / 50000)) / 1000;
+      const fire = pop <= 0 ? 0 : fireKld(city) * (pop / city) / 1000;
       return net / Math.max(0.5, 1 - lossPct / 100) + fire;
     };
 
@@ -387,9 +410,9 @@
         hi: `आबादी ${saturationPop.toLocaleString()} पर रोकी गई है (${areaHa} ha × ${maxDensityPpha}/ha), जबकि अनुमान ${chosen.projectUlt.toLocaleString()} है — वार्ड का क्षेत्रफल जाँचें या सीधी अंतिम आबादी डालें।`
       });
     }
-    const baseMld = toMld(designPopBase);
-    const interMld = toMld(designPopInter);
-    const ultMld = toMld(designPopUlt);
+    const baseMld = toMld(designPopBase, cityPop[0]);
+    const interMld = toMld(designPopInter, cityPop[1]);
+    const ultMld = toMld(designPopUlt, cityPop[2]);
 
     return {
       series, baseYear, interYear, ultYear, areaHa, maxDensityPpha, saturationPop,
@@ -398,6 +421,7 @@
       wardYear, wardGrowth: wards ? 'character' : 'town', townPeople: town, ownPeople, growth,
       warnings, recommendedKey, selectedKey, chosen, methods, noPopulationData, censusRowCount,
       designPopBase, designPopInter, designPopUlt, isDirectPop,
+      cityPop: { base: cityPop[0], inter: cityPop[1], ult: cityPop[2] }, cityKnown,
       baseMld, interMld, ultMld,
       ultAvgLps: ultMld * MLD_TO_LPS,
       infilShare: isSewer ? SEWER_INFILTRATION / (1 + SEWER_INFILTRATION) : 0, // part of the average flow without a peak
@@ -445,6 +469,7 @@
       wards: list, wardGrowth: pop.wardGrowth, wardYear: pop.wardYear, growth: pop.growth,
       townPeople: pop.town && Town ? Town.peopleByCharacter(pop.town, pop.dens).people : null,
       directUltPop: Number(pop.directUltPop) || 0,
+      cityUltPop: Number(pop.cityUltPop) || 0,
       selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
       baseYear: pop.baseYear,
       areaHa: now.wardCount > 0 ? now.totalAreaHa : pop.areaHa,
@@ -697,6 +722,7 @@
   }
 
   return {
+    fireKld,
     WARD_CHARACTERS,
     autoClassifyWardsByDensity,
     computeWardModel,

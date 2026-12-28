@@ -864,7 +864,9 @@
       </tr>`;
     }).join('');
 
-    const farOpen = pf.warnings.find((w) => /^far_open/.test(w.code)), warns = [...pf.warnings.filter((w) => w !== farOpen), ...wm.advisories];
+    const farOpen = pf.warnings.find((w) => /^far_open/.test(w.code)), cityWarns = pf.warnings.filter((w) => w.code === 'city_unknown' || w.code === 'big_city_lpcd'),
+      warns = [...pf.warnings.filter((w) => w !== farOpen && !cityWarns.includes(w)), ...wm.advisories];
+    const fireShare = P.fireKld(pf.cityPop.ult) * pf.designPopUlt / Math.max(1, pf.cityPop.ult);
 
     host.innerHTML = `
       <div class="kpi-grid">
@@ -919,6 +921,12 @@
             <span>🎯 ${isHi ? 'सीधी अंतिम आबादी (Direct Ult Pop — वैकल्पिक, 0 = ऑटो प्रक्षेपण)' : 'Direct Ultimate Pop (Optional — 0 = Auto Forecast)'}</span>
             <input id="t3DirectPop" type="number" min="0" step="100" value="${Number(pop.directUltPop) > 0 ? Math.round(Number(pop.directUltPop)) : ''}" placeholder="${isHi ? 'जैसे 479189 (खाली = 6 विधियों से ऑटो)' : 'e.g. 479189 (blank = auto 6-method)'}"/>
           </label>
+          ${isSewer ? '' : `<label class="field" style="grid-column:1 / -1">
+            <span>🏙️ ${say(`पूरे शहर की ${pf.ultYear} की आबादी (आग के पानी के लिए)`, `Population of the entire city in ${pf.ultYear} (for the fire demand)`)}</span>
+            <input id="t3CityPop" type="number" min="0" step="1000" value="${Number(pop.cityUltPop) > 0 ? Math.round(Number(pop.cityUltPop)) : ''}" placeholder="${pf.cityKnown === 'census' ? say(`जनगणना से: ${pf.cityPop.ult.toLocaleString()}`, `from the census: ${pf.cityPop.ult.toLocaleString()}`) : say('उपलब्ध नहीं — भरें', 'not available — enter it')}"/>
+          </label>
+          ${pf.noPopulationData ? '' : `<div style="grid-column:1 / -1;font-size:11px;color:var(--text-dim)">🔥 ${say(`आग का पानी: शहर के ${pf.cityPop.ult.toLocaleString()} लोगों का ${Math.round(P.fireKld(pf.cityPop.ult)).toLocaleString()} KL/दिन; इस प्रोजेक्ट का हिस्सा ${Math.round(fireShare).toLocaleString()} KL/दिन`, `Fire demand: ${Math.round(P.fireKld(pf.cityPop.ult)).toLocaleString()} KLD for the city's ${pf.cityPop.ult.toLocaleString()} people; this project's share ${Math.round(fireShare).toLocaleString()} KLD`)}</div>`}
+          ${cityWarns.length ? `<div id="t3CityWarn" class="callout warn" style="grid-column:1 / -1">${cityWarns.map((w) => `⚠ ${esc(isHi ? w.hi : w.en)}`).join('<br/>')}</div>` : ''}`}
           <label class="field"><span>${say('आधार वर्ष', 'Base year')}</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
           <label class="field"><span>${say('पानी, लीटर/व्यक्ति/दिन', 'LPCD')}</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
           <label class="field"><span>${say('बाहर से आने वाले %', 'Floating %')}</span><input id="t3Float" type="number" value="${pop.floatingPct}"/></label>
@@ -977,6 +985,7 @@
     });
     const bindNum = (sel, key, lim) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, pop[key], lim); if (v !== null) { pop[key] = v; renderTabPopulation(host, ctxApi); } }); };
     bindNum('#t3DirectPop', 'directUltPop', { min: 0, empty: 0 }); // empty = forecast from the census
+    if (!isSewer) bindNum('#t3CityPop', 'cityUltPop', { min: 0, empty: 0 }); // empty = from the census
     bindNum('#t3BaseYr', 'baseYear', { min: 1900, max: 2200 }); bindNum('#t3Lpcd', 'lpcd', { min: 40, max: 500 });
     bindNum('#t3Float', 'floatingPct', { min: 0, max: 30 }); bindNum('#t3Sat', 'satDensity', { min: 50 });
     bindNum('#t3WardYr', 'wardYear', { min: 1900, max: pf.baseYear, empty: 0 });
@@ -1251,6 +1260,7 @@
     const maxOzPopVal = Number.isFinite(Number(cr.maxOzPop)) && Number(cr.maxOzPop) > 0 ? Math.round(Number(cr.maxOzPop)) : 50000;
     const ozTolPctVal = Number.isFinite(Number(cr.ozPopTolPct)) ? Math.max(0, Math.min(50, Number(cr.ozPopTolPct))) : 0;
     const effOzCapVal = Math.round(maxOzPopVal * (1 + ozTolPctVal / 100));
+    const pfZone = root.WL.Population.forecastForState(st);
     const popChangedWarn = Boolean(plan && activePop > 0 && Math.abs((plan.totalPop || 0) - activePop) > Math.max(100, activePop * 0.01));
     const mergeModeOn = st.tool === 'mergeZone' || Boolean(st.zoneMergeFrom);
 
@@ -1301,6 +1311,7 @@
           ${crsCnt ? `<button id="t4ClearCrossings" class="btn-tiny btn-danger">× ${isHi ? 'सारी क्रॉसिंग हटाएँ' : 'Remove all crossings'}</button>` : ''}
           ${zpCnt ? `<button id="t4ClearZoneLoops" class="btn-tiny btn-danger">× ${isHi ? 'सारे घेरे हटाएँ' : 'Remove all loops'}</button>` : ''}
         </div>
+        ${pfZone && pfZone.warnings.some((w) => w.code === 'city_unknown') ? `<div id="t4CityWarn" class="callout warn">⚠ ${esc(pfZone.warnings.find((w) => w.code === 'city_unknown')[isHi ? 'hi' : 'en'])}</div>` : ''}
         <div class="field-row" style="margin-top:4px">
           <button id="t4RunWaterZone" class="btn-primary">🗺️ ${isElevMode ? (isHi ? 'कंटूर / GL ज़ोनिंग चलाएँ' : 'Run Contour / GL Zoning') : isTankMode ? (isHi ? 'तय टंकी से ज़ोनिंग चलाएँ' : 'Run Fixed-Tank Zoning') : (isHi ? 'ज़ोनिंग चलाएँ (OZ / DMA)' : 'Run Zoning (OZ / DMA)')}</button>
           <button id="t4ExpZoneDxf" class="btn-sm">⬇ ${isHi ? 'ज़ोन का नक्शा (DXF)' : 'Zoning DXF'}</button>
@@ -1498,6 +1509,7 @@
         const zoned = st.network;
         const res = await ctxApi.runEngine('zone_water', Object.assign({}, cr, {
           totalPop,
+          cityPop: pf ? pf.cityPop[pop.stageUse === 'base' || pop.stageUse === 'inter' ? pop.stageUse : 'ult'] : undefined,
           totalDemandMld,
           lpcd: pop.lpcd || cr.lpcd,
           pattern24: st.sim.pattern,

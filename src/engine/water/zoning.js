@@ -777,6 +777,7 @@
     const rawTotalMld = rawTotalLps / MLD_TO_LPS;
     const explicitPop = Number.isFinite(Number(o.totalPop)) && Number(o.totalPop) > 0 ? Math.round(Number(o.totalPop)) : 0;
     const totalPop = explicitPop || Math.max(1, Math.round((rawTotalMld * 1e6) / lpcd));
+    const cityPop = Math.max(totalPop, num(o.cityPop, 0)); // the entire city: its fire demand is shared out by population
 
     let effTotalMld;
     if (Number.isFinite(Number(o.totalDemandMld)) && Number(o.totalDemandMld) > 0) {
@@ -2268,11 +2269,7 @@
       // W-OHT-1 (CPHEEO March 2024 Table 2.7 S.No. 12–13, p. 79-81):
       // Cities >50k: 100*sqrt(P_k) m3/d; Towns <50k: compute for 50k (707.1 m3/d) & scale proportionately!
       // 1/3 fire reserve added to max(33%, massBalance) balancing storage, rounded UP to 50 KL!
-      const cityFireKld = totalPop <= 0 ? 0
-        : totalPop >= 50000
-          ? 100 * Math.sqrt(totalPop / 1000)
-          : (100 * Math.sqrt(50)) * (totalPop / 50000);
-      const fireKld = cityFireKld * (zPop / Math.max(1, totalPop));
+      const fireKld = getPart('Population', '../common/population.js').fireKld(cityPop) * (zPop / Math.max(1, cityPop));
       const balKl = zMld * 1000 * storageShare;
       const ohtRoundKl = Math.max(25, num(o.ohtCapacityRoundKl, 50));
       const ohtKl = Math.max(50, Math.ceil((balKl + fireKld / 3) / ohtRoundKl) * ohtRoundKl);
@@ -2741,6 +2738,7 @@
       zoneCount: zones.length,
       dmaCount: zones.reduce((s, z) => s + z.dmas.length, 0),
       totalPop,
+      cityPop,
       totalDemandMld: Number(effTotalMld.toFixed(2)),
       storageSharePct: Math.round(storageShare * 100),
       zones,
@@ -2817,7 +2815,7 @@
    * Capacity of the user's own new tanks (capAuto) from the demand. With a zoning plan: what the tank's zone needs beyond the
    * other tanks in it (built ones and those with an entered capacity), shared equally by the new ones. Without one: the same for
    * the whole network, shared by the demand of the junctions nearest to each. capSpare: the other tanks already hold enough.
-   * o: { totalPop, fillHours, pattern24, roundKl, scale (demand of the design year / demand on the junctions) }. Returns their number.
+   * o: { totalPop, cityPop, fillHours, pattern24, roundKl, scale (demand of the design year / demand on the junctions) }. Returns their number.
    */
   function sizeAutoTanks(network, plan, o) {
     const all = ((network && network.nodes) || []).filter((n) => n.type === 'tank' || n.type === 'reservoir');
@@ -2851,7 +2849,8 @@
         lps.set(t, lps.get(t) + q); total += q;
       });
       if (!total) return 0;
-      const pop = Math.max(0, num(opt.totalPop)), fireKld = pop >= 50000 ? 100 * Math.sqrt(pop / 1000) : 100 * Math.sqrt(50) * (pop / 50000);
+      const pop = Math.max(0, num(opt.totalPop)), city = Math.max(1, pop, num(opt.cityPop));
+      const fireKld = getPart('Population', '../common/population.js').fireKld(city) * (pop / city);
       const need = total * 86.4 * computeMassBalanceShare(opt.fillHours, opt.pattern24) + fireKld / 3 - held(all);
       rest.forEach((t) => set(t, need, lps.get(t) / total));
     }
@@ -3135,6 +3134,7 @@
       customNodeZone: nextMap,
       manualEditZones: Array.from(touched),
       totalPop: (opts && opts.totalPop) || prevPlan.totalPop,
+      cityPop: (opts && opts.cityPop) || prevPlan.cityPop,
       totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
     }));
     if (res.ok) res.editedZoneId = destZone;
@@ -3159,6 +3159,7 @@
       customNodeZone: nextMap,
       manualEditZones: [targetZoneId],
       totalPop: (opts && opts.totalPop) || prevPlan.totalPop,
+      cityPop: (opts && opts.cityPop) || prevPlan.cityPop,
       totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
     }));
   }

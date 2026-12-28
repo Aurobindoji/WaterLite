@@ -160,7 +160,7 @@ def info(project):
     f = _projection(p)
     out = {"title": project["name"], "zones": zones, "length": length, "valves": valves, "sizes": sizes, "crit": crit,
            "stages": {"base_year": p["baseYear"], "pop_initial": round(total * share["init"]), "pop_mid": round(total * share["mid"])},
-           "pop": total, "bulk": [], "rising": _mains(project, crit, S), "projection": f, "tech": tech,
+           "pop": total, "city_pop": p.get("city") or 0, "bulk": [], "rising": _mains(project, crit, S), "projection": f, "tech": tech,
            "prvs": [{"name": v["name"], "size": v["size"], "pipe": v["pipe"], "setting_m": v["setting"]} for v in project["prvs"]]}
     if p["wards"] and not p["direct"]:
         out["ward_table"] = {"year": p["wardYear"], "sat": p["saturation"], "dens": dict(helpers.WARD_DENS),
@@ -179,6 +179,9 @@ def info(project):
     elif project["state"] == "outdated":
         note("यह अंतिम लागत नहीं है: डिज़ाइन के बाद नेटवर्क या कोई सीमा बदली है।",
              "NOT A FINAL COST: the network or a limit was changed after the design.")
+    if not p.get("cityKnown", True):
+        note("पूरे शहर की आबादी उपलब्ध नहीं है, इसलिए आग का पानी प्रोजेक्ट को ही पूरा शहर मानकर निकला है। बड़े शहर का हिस्सा हो, तो आबादी tab में शहर की आबादी भरें।",
+             "The population of the entire city is not available, so the fire demand takes the project for the whole city. For a part of a larger city enter the city's population in the population tab.")
     if ult and abs(total - ult) > 0.01 * ult:
         note(f"ज़ोन के लोगों का जोड़ {total:,.0f} है, पर आबादी का अनुमान {ult:,.0f}। आबादी tab से मांग बाँटें और ज़ोनिंग दोबारा चलाएँ।",
              f"The zones have {total:,.0f} people in all, the population forecast {ult:,.0f}. Give out the demands from the population tab and run the zoning again.")

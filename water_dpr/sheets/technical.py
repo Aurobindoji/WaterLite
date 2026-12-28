@@ -204,7 +204,7 @@ def t1(B):
     ctx = {"PR": PR, "head": heads, "widths": {B.col(i + 1): w for i, w in enumerate([6, 22, 7] + [12] * (len(heads) - 3))},
            "zones": zones, "cb": B.col(cb), "cf": B.col(cf), "cs": B.col(cf + 1),
            "facs": [{"col": B.col(16 + 3 * k + j), "src": B.col(10 + j), "f": f} for k, (_, f) in enumerate(fac) for j in range(3)],
-           "city": f"SUM($F${first}:$F${last})", "sumcols": [B.col(c) for c in range(3, len(heads) + 1)],
+           "city": f"MAX({round(B.info.get('city_pop') or 0)},SUM($F${first}:$F${last}))", "sumcols": [B.col(c) for c in range(3, len(heads) + 1)],
            "bulk": [[i, b["name"], b.get("oz") or "-", b["node"], b["kld"], b["kl"], b["peak"], b["dist_m"]]
                     for i, b in enumerate(B.info.get("bulk") or [], 1)]}
     spec.write(B, spec.load("T1"), ctx)

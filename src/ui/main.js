@@ -657,7 +657,7 @@
     const P = root.WL.Population, pf = P.forecastForState(st), cr = st.waterCriteria;
     const scale = pf.noPopulationData ? 1 : P.stageRatios(pf, P.loadedStage(st.population), { base: 1, inter: 1 }).ult;
     return root.WL.WaterZoning.sizeAutoTanks(st.network, st.zoning, {
-      totalPop: pf.noPopulationData ? 0 : pf.designPopUlt, fillHours: cr.ohtFillHours, pattern24: st.sim.pattern, roundKl: cr.ohtCapacityRoundKl, scale
+      totalPop: pf.noPopulationData ? 0 : pf.designPopUlt, cityPop: pf.cityPop.ult, fillHours: cr.ohtFillHours, pattern24: st.sim.pattern, roundKl: cr.ohtCapacityRoundKl, scale
     });
   }
 
