@@ -5,7 +5,7 @@
   "author": "WaterLite",
   "license": "MIT",
   "scripts": {
-    "test": "node tests/v3_suite.test.js && node tests/silent_results.test.js && node tests/water_release.test.js",
+    "test": "node tests/run_all.js",
     "prepare:web": "node scripts/prepare-web.js",
     "build:tauri": "tauri build"
   },

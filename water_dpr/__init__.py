@@ -1,9 +1,9 @@
 """The water DPR of WaterLite's desktop app: the whole Excel workbook in the format of the department's estimates, with live
-formulas (the browser has the smaller nine-sheet one of src/engine/water/dpr_water.js).
+formulas (the browser has the smaller nine-sheet one of src/water/engine/water/dpr_water.js).
 
     sheets/   the workbook, sheet by sheet (from PravaahForge's water program, same author)
     rules/    its settings, rates, schedule of rates, sheet layouts and design norms
-    adapt.py  a WaterLite project (the JSON of src/engine/water/dpr_full.js) -> what the workbook needs
+    adapt.py  a WaterLite project (the JSON of src/water/engine/water/dpr_full.js) -> what the workbook needs
     catalog.py  pipe sizes WaterLite has and the rate tables do not
 """
 import os

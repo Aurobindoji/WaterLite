@@ -1,4 +1,4 @@
-"""A WaterLite project (src/engine/water/dpr_full.js) -> the info that the sheets are written from."""
+"""A WaterLite project (src/water/engine/water/dpr_full.js) -> the info that the sheets are written from."""
 import copy
 import math
 import re

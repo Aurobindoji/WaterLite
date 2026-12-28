@@ -61,7 +61,7 @@ def _unique_ids(items, prefix):
 
 
 # IS 4984 PE100 PN6: outside diameter -> inside diameter (mm). EPANET needs the inside diameter.
-# Same table as src/engine/water/hydraulics.js
+# Same table as src/water/engine/water/hydraulics.js
 _HDPE_PN6_BORE = {63: 56.6, 75: 67.6, 90: 81.4, 110: 99.4, 125: 113.0, 140: 126.6, 160: 144.6}
 
 

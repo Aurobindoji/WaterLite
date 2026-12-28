@@ -40,7 +40,7 @@
     if (workerUnavailable || typeof Worker === 'undefined') return null;
     if (computeWorker) return computeWorker;
     try {
-      const w = new Worker('src/workers/compute.worker.js');
+      const w = new Worker(`src/${document.body.dataset.app}/workers/compute.worker.js`);
       w.onmessage = (ev) => {
         const msg = ev.data || {};
         const entry = workerPending.get(msg.id);

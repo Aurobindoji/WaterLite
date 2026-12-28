@@ -1,5 +1,5 @@
 """The rate list as an Excel file: the app's short list, the whole schedule and the rates by size. WaterLite's page reads it back
-(src/engine/water/rate_list.js); there only the Rate columns count."""
+(src/water/engine/water/rate_list.js); there only the Rate columns count."""
 import os
 import re
 import tempfile

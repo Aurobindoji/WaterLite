@@ -1,8 +1,10 @@
 /* Tooltips on every button, roads with two edges, a pipe cut where it is clicked, the full DPR and its rate list. */
+// The copy of the code under test: WL_APP = water (default) or sewer. tests/run_all.js runs both.
+const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water', PAGE = APP === 'sewer' ? 'sewer.html' : 'index.html';
 const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
 const ROOT = path.join(__dirname, '..'), at = (p) => path.join(ROOT, p);
-const State = require('../src/core/state.js'), Samples = require('../src/core/samples.js'), Spatial = require('../src/core/spatial.js'), Layout = require('../src/engine/common/layout.js');
-const Full = require('../src/engine/water/dpr_full.js'), RateList = require('../src/engine/water/rate_list.js'), Tips = require('../src/ui/tips.js');
+const State = require(`../src/${APP}/core/state.js`), Samples = require(`../src/${APP}/core/samples.js`), Spatial = require(`../src/${APP}/core/spatial.js`), Layout = require(`../src/${APP}/engine/common/layout.js`);
+const Full = require(`../src/${APP}/engine/water/dpr_full.js`), RateList = require(`../src/${APP}/engine/water/rate_list.js`), Tips = require('../src/ui/tips.js');
 const PY = process.env.PYTHON || 'python';
 const python = (args) => cp.spawnSync(PY, args, { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 26 });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-dpr-'));
@@ -23,7 +25,7 @@ const cells = (file, code) => {
 };
 const tests = {
   'every button says what it does'() {
-    const files = ['index.html', 'src/ui/modals.js', 'src/ui/drawer_tables.js', 'src/ui/canvas/canvas_engine.js', 'src/ui/utils.js']
+    const files = [PAGE, 'src/ui/modals.js', 'src/ui/drawer_tables.js', 'src/ui/canvas/canvas_engine.js', 'src/ui/utils.js']
       .concat(['tabs', 'modals'].flatMap((d) => fs.readdirSync(at(`src/ui/${d}`)).filter((f) => f.endsWith('.js')).map((f) => `src/ui/${d}/${f}`)));
     const bare = [];
     let seen = 0;
@@ -41,7 +43,7 @@ const tests = {
   },
   'every part of the app that is asked for exists'() {
     const all = [], walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) && all.push(fs.readFileSync(path.join(d, e.name), 'utf8'))));
-    walk(path.join(__dirname, '..', 'src'));
+    ['ui', APP].forEach((d) => walk(path.join(__dirname, '..', 'src', d)));
     const text = all.join('\n'), names = (re) => new Set([...text.matchAll(re)].map((m) => m[1]));
     const made = names(/\bWL\.(\w+)\s*=(?!=)/g);
     assert.deepStrictEqual([...names(/\bWL\.([A-Z]\w+)/g)].filter((n) => !made.has(n)), []);
@@ -79,7 +81,7 @@ const tests = {
   },
   'a new tank holds its capacity between its lowest and full level'() {
     madeProject();
-    const Z = require('../src/engine/water/zoning.js'), net = State.store.network, tanks = net.nodes.filter((n) => n.isSuggested);
+    const Z = require(`../src/${APP}/engine/water/zoning.js`), net = State.store.network, tanks = net.nodes.filter((n) => n.isSuggested);
     assert(tanks.length);
     tanks.forEach((t) => { const kl = Math.PI / 4 * t.diameter ** 2 * (t.maxLevel - t.minLevel); assert(Math.abs(kl - t.ohtCapKl) < t.ohtCapKl * 0.002, `${t.label}: ${kl} of ${t.ohtCapKl}`); });
     const t = { type: 'tank' }; Z.setTankCapacity(t, 650); assert(Math.abs(Math.PI / 4 * t.diameter ** 2 * 4.2 - 650) < 1);
@@ -92,12 +94,12 @@ const tests = {
     const d = st.design.results.linkResults, given = (t) => st.network.links.filter((l) => l.from === t.id || l.to === t.id).reduce((s, l) => s + (l.from === t.id ? 1 : -1) * d[l.id].flowLps, 0);
     assert(given(old) > 0 && given(add) > 0, `both give water: ${given(old)}, ${given(add)}`);
     // Side by side they keep one level in the simulation, which rises and falls with the day and does not swing every hour
-    const sim = require('../src/engine/water/simulate.js').runSimulation(st.network, { mode: 'eps', epsHours: 48, pattern: State.defaultDrawOffPattern(), fillHours: '5-12, 13-22' });
+    const sim = require(`../src/${APP}/engine/water/simulate.js`).runSimulation(st.network, { mode: 'eps', epsHours: 48, pattern: State.defaultDrawOffPattern(), fillHours: '5-12, 13-22' });
     const lv = sim.steps.map((s) => [old, add].map((t) => s.tanks.find((x) => x.id === t.id).level));
     assert(lv.every(([a, b]) => Math.abs(a - b) < 0.02), JSON.stringify(lv.slice(0, 5)));
     const turns = lv.map((x, i) => (i > 1 ? Math.sign(x[0] - lv[i - 1][0]) * Math.sign(lv[i - 1][0] - lv[i - 2][0]) < 0 : false)).filter(Boolean).length;
     assert(turns <= 16, `${turns} turns in 48 h`);
-    const dpr = require('../src/engine/water/dpr_water.js').computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, 'x', 'current');
+    const dpr = require(`../src/${APP}/engine/water/dpr_water.js`).computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, 'x', 'current');
     assert.strictEqual(dpr.newOhtKl, st.zoning.zones.reduce((s, q) => s + (q.isExistingEsr ? q.extraOhtKl : q.ohtKl), 0));
     // The full DPR buys the tanks the map has: the second one here, none where the zoning asks for none
     const mine = job.zones.find((q) => q.name === z.zoneId); assert(mine.existingKl === 650 && mine.neededKl === 650 + z.extraOhtKl);
@@ -105,13 +107,13 @@ const tests = {
     const repairs = (j, name) => cells(write(j, name).out, `print(json.dumps([str(wb[n]['F33'].value) for n in wb.sheetnames if n.startswith('T14-01')]+[len(wb.sheetnames)]))`);
     const [f1, n1] = repairs(job, 'second'), [f0, n0] = repairs(fine, 'enough');
     assert(f1.includes(`F32>=${650 + z.extraOhtKl}`) && f0.includes('F32>=650') && n0 < n1, JSON.stringify([f1, n1, f0, n0]));
-    const again = require('../src/engine/water/zoning.js').runWaterZoning(st.network, Object.assign({}, st.waterCriteria, { totalPop: st.zoning.totalPop }));
+    const again = require(`../src/${APP}/engine/water/zoning.js`).runWaterZoning(st.network, Object.assign({}, st.waterCriteria, { totalPop: st.zoning.totalPop }));
     assert.strictEqual(again.suggestedOhts.filter((o) => o.beside).length, 1);
     project = null;
   },
   'a new tank gets its capacity from the demand, and an unjoined one is found and joined'() {
     project = null; madeProject();
-    const Z = require('../src/engine/water/zoning.js'), st = State.store, net = JSON.parse(JSON.stringify(st.network));
+    const Z = require(`../src/${APP}/engine/water/zoning.js`), st = State.store, net = JSON.parse(JSON.stringify(st.network));
     const gone = new Set(net.nodes.filter((n) => n.type !== 'junction').map((n) => n.id));
     net.nodes = net.nodes.filter((n) => !gone.has(n.id)); net.links = net.links.filter((l) => !gone.has(l.from) && !gone.has(l.to));
     const js = net.nodes, xs = js.map((n) => n.x), o = { totalPop: st.zoning.totalPop, fillHours: '5-12, 13-22', pattern24: st.sim.pattern, roundKl: 50, scale: 1 };
@@ -137,7 +139,7 @@ const tests = {
     project = null;
   },
   'the fire demand is that of the entire city, shared by population, and an unknown city is told'() {
-    const P = require('../src/engine/common/population.js'), Z = require('../src/engine/water/zoning.js');
+    const P = require(`../src/${APP}/engine/common/population.js`), Z = require(`../src/${APP}/engine/water/zoning.js`);
     assert(Math.abs(P.fireKld(5449977) - 7382.4) < 0.5 && Math.abs(P.fireKld(50000) - 707.1) < 0.1 && Math.abs(P.fireKld(25000) - 353.6) < 0.1);
     const base = { directUltPop: 43964, lpcd: 150, floatingPct: 0, lossPct: 15, censusSeries: [] }, codes = (f) => f.warnings.map((w) => w.code);
     const alone = P.computeForecast(base), city = P.computeForecast(Object.assign({}, base, { cityUltPop: 5449977 }));
@@ -160,7 +162,7 @@ const tests = {
     project = null;
   },
   'the capacity of a tank is shown step by step and comes out as the zoning has it'() {
-    const Z = require('../src/engine/water/zoning.js'), P = require('../src/engine/common/population.js');
+    const Z = require(`../src/${APP}/engine/water/zoning.js`), P = require(`../src/${APP}/engine/common/population.js`);
     for (const builtKl of [0, 650]) {
       require('../scripts/sample-dpr-job.js').sampleJob({ builtKl });
       const st = State.store, pf = P.forecastForState(st), basis = { lpcd: pf.lpcd, floatingPct: pf.floatingPct, lossPct: pf.lossPct, year: pf.ultYear };
@@ -183,7 +185,7 @@ const tests = {
     project = null;
   },
   'people entered directly hold the floating ones, or get them added'() {
-    const P = require('../src/engine/common/population.js'), f = (o) => P.computeForecast(Object.assign({ censusSeries: [], directUltPop: 44000, cityUltPop: 5000000, lpcd: 150, floatingPct: 10, lossPct: 10 }, o));
+    const P = require(`../src/${APP}/engine/common/population.js`), f = (o) => P.computeForecast(Object.assign({ censusSeries: [], directUltPop: 44000, cityUltPop: 5000000, lpcd: 150, floatingPct: 10, lossPct: 10 }, o));
     const added = f({}), held = f({ floatingIn: true }), fire = (p) => P.fireKld(5000000) * p / 5000000 / 1000;
     assert(added.designPopUlt === 44000 && !added.floatingIn && held.designPopUlt === 40000 && held.enteredPop === 44000);
     assert(Math.abs(added.ultMld - (44000 * 154.5 * 1.1 / 1e6 + fire(44000))) < 1e-9 && Math.abs(held.ultMld - (40000 * 154.5 * 1.1 / 1e6 + fire(40000))) < 1e-9);
@@ -202,7 +204,7 @@ const tests = {
     project = null;
   },
   'losses are added part by part from the consumer back to the source'() {
-    const P = require('../src/engine/common/population.js'), codes = (f) => f.warnings.map((w) => w.code);
+    const P = require(`../src/${APP}/engine/common/population.js`), codes = (f) => f.warnings.map((w) => w.code);
     const zone = { directUltPop: 29675, cityUltPop: 6014405, lpcd: 150, censusSeries: [] }, f = P.computeForecast(zone);
     const fire = P.fireKld(6014405) * 29675 / 6014405, net = 29675 * (150 + 0.1 * 45) / 1000;
     assert(f.lossPct === 10 && f.floatingPct === 10 && Math.abs(f.ultMld * 1000 - net * 1.1 - fire) < 0.01, `${f.ultMld}`);
@@ -254,7 +256,7 @@ print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} 
     assert(r.cont.includes(50), `contingency ${r.cont}`); assert(r.repair > 0 && r.have, 'the built tank and its repair are in the estimate');
   },
   'the design finds the height of a new tank itself, and judges headloss, mains and the solution honestly'() {
-    const Design = require('../src/engine/water/design.js'), Solver = require('../src/engine/water/hydraulics.js');
+    const Design = require(`../src/${APP}/engine/water/design.js`), Solver = require(`../src/${APP}/engine/water/hydraulics.js`);
     const town = (stg, o = {}) => ({ settings: {}, risingMains: [], nodes: [
       { id: 'T', type: 'tank', label: 'T', elevation: 100 + stg, stagingM: stg, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, isExisting: !!o.built },
       { id: 'J', type: 'junction', label: 'J', elevation: 100, demand: o.lps || 1 }],
@@ -295,7 +297,7 @@ print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} 
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { setItem: (k, v) => { kept[k] = v; }, getItem: (k) => kept[k] || null, removeItem() {} } });
     try {
       st.display.offlineOnly = true; State.savePrefs();
-      const p = require.resolve('../src/core/state.js'), old = require.cache[p]; delete require.cache[p];
+      const p = require.resolve(`../src/${APP}/core/state.js`), old = require.cache[p]; delete require.cache[p];
       assert.strictEqual(require(p).store.display.offlineOnly, true, 'after a new start'); require.cache[p] = old;
     } finally { st.display.offlineOnly = false; if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
   },
@@ -305,10 +307,10 @@ print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} 
     const d = State.store.display; assert.strictEqual(d.autoUpdateCheck, true, 'on until switched off');
     const args = JSON.parse(fs.readFileSync(at('src-tauri/tauri.conf.json'), 'utf8')).app.windows[0].additionalBrowserArgs;
     ['--disable-component-update', '--disable-background-networking', 'MAP * ~NOTFOUND', 'EXCLUDE *.localhost', 'msSmartScreenProtection'].forEach((a) => assert(args.includes(a), a));
-    ['index.html', 'src/core/i18n.js', 'README.md'].forEach((f) => assert(!/(splashFooter|spTagline|^#).*100% ?(ऑफ़लाइन|offline)/im.test(fs.readFileSync(at(f), 'utf8')), f));
+    [PAGE, `src/${APP}/core/i18n.js`, 'README.md'].forEach((f) => assert(!/(splashFooter|spTagline|^#).*100% ?(ऑफ़लाइन|offline)/im.test(fs.readFileSync(at(f), 'utf8')), f));
   },
   async 'strict offline shuts every way to the internet'() {
-    const Updater = require('../src/core/updater.js'), Bridge = require('../src/io/universal_bridge.js'), Map_ = require('../src/core/offline_map.js');
+    const Updater = require(`../src/${APP}/core/updater.js`), Bridge = require(`../src/${APP}/io/universal_bridge.js`), Map_ = require(`../src/${APP}/core/offline_map.js`);
     const called = [], had = { fetch: globalThis.fetch, WL: globalThis.WL, w: globalThis.window };
     globalThis.fetch = async (u) => { called.push(u); throw new Error('no'); };
     globalThis.WL = Object.assign({}, had.WL, { State });

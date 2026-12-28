@@ -23,7 +23,7 @@ function copyRecursive(src, dest) {
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
-fs.copyFileSync(path.join(root, 'index.html'), path.join(outDir, 'index.html'));
+['index.html', 'sewer.html'].forEach((page) => fs.copyFileSync(path.join(root, page), path.join(outDir, page)));
 copyRecursive(path.join(root, 'styles'), path.join(outDir, 'styles'));
 copyRecursive(path.join(root, 'src'), path.join(outDir, 'src'));
 

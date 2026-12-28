@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="styles/layout.css" />
   <link rel="stylesheet" href="styles/dxf_splash.css" />
 </head>
-<body data-theme="light">
-  <script src="src/core/first_paint.js"></script>
+<body data-theme="light" data-app="water">
+  <script src="src/water/core/first_paint.js"></script>
   <!-- Standard Windows Menu Bar -->
   <nav id="winMenuBar" class="win-menubar" aria-label="Main Menu">
     <div class="win-menu-item">
@@ -588,54 +588,54 @@
   <input id="fileSpotCsvOpen" type="file" accept=".csv,.txt" hidden />
 
   <!-- Modular WaterLite v3.0 Scripts (Zero-Build Dual Runtime: Offline file:// + Tauri v2) -->
-  <script src="src/core/spatial.js"></script>
-  <script src="src/core/geo.js"></script>
-  <script src="src/core/georef_align.js"></script>
-  <script src="src/core/offline_map.js"></script>
-  <script src="src/core/state.js"></script>
-  <script src="src/core/projects.js"></script>
-  <script src="src/core/samples.js"></script>
-  <script src="src/core/i18n.js"></script>
-  <script src="src/core/updater.js"></script>
+  <script src="src/water/core/spatial.js"></script>
+  <script src="src/water/core/geo.js"></script>
+  <script src="src/water/core/georef_align.js"></script>
+  <script src="src/water/core/offline_map.js"></script>
+  <script src="src/water/core/state.js"></script>
+  <script src="src/water/core/projects.js"></script>
+  <script src="src/water/core/samples.js"></script>
+  <script src="src/water/core/i18n.js"></script>
+  <script src="src/water/core/updater.js"></script>
 
-  <script src="src/io/xlsx_builder.js"></script>
-  <script src="src/io/kml_io.js"></script>
-  <script src="src/io/dxf_reader.js"></script>
-  <script src="src/io/dxf_finalize.js"></script>
-  <script src="src/io/dxf_parser.js"></script>
-  <script src="src/io/pdf_core.js"></script>
-  <script src="src/io/pdf_parser.js"></script>
-  <script src="src/io/universal_bridge.js"></script>
-  <script src="src/io/dxf_writer.js"></script>
-  <script src="src/io/pdf_writer.js"></script>
-  <script src="src/io/epanet_io.js"></script>
-<script src="src/io/xls_reader.js"></script>
-<script src="src/io/compare.js"></script>
+  <script src="src/water/io/xlsx_builder.js"></script>
+  <script src="src/water/io/kml_io.js"></script>
+  <script src="src/water/io/dxf_reader.js"></script>
+  <script src="src/water/io/dxf_finalize.js"></script>
+  <script src="src/water/io/dxf_parser.js"></script>
+  <script src="src/water/io/pdf_core.js"></script>
+  <script src="src/water/io/pdf_parser.js"></script>
+  <script src="src/water/io/universal_bridge.js"></script>
+  <script src="src/water/io/dxf_writer.js"></script>
+  <script src="src/water/io/pdf_writer.js"></script>
+  <script src="src/water/io/epanet_io.js"></script>
+<script src="src/water/io/xls_reader.js"></script>
+<script src="src/water/io/compare.js"></script>
 
-  <script src="src/engine/common/layout.js"></script>
-  <script src="src/engine/common/zone_geom.js"></script>
-  <script src="src/engine/common/contours.js"></script>
-  <script src="src/engine/common/population.js"></script>
-  <script src="src/engine/common/town_wards.js"></script>
+  <script src="src/water/engine/common/layout.js"></script>
+  <script src="src/water/engine/common/zone_geom.js"></script>
+  <script src="src/water/engine/common/contours.js"></script>
+  <script src="src/water/engine/common/population.js"></script>
+  <script src="src/water/engine/common/town_wards.js"></script>
 
-  <script src="src/engine/water/hydraulics.js"></script>
-  <script src="src/engine/water/zoning.js"></script>
-  <script src="src/engine/water/design.js"></script>
-  <script src="src/engine/water/simulate.js"></script>
-  <script src="src/engine/water/dpr_water.js"></script>
-  <script src="src/engine/water/dpr_full.js"></script>
-  <script src="src/engine/water/rate_list.js"></script>
-  <script src="src/engine/intze/cad_primitives.js"></script>
-  <script src="src/engine/intze/bar_schedule.js"></script>
-  <script src="src/engine/intze/sheet_ga_stair_bbs.js"></script>
-  <script src="src/engine/intze/sheet_container.js"></script>
-  <script src="src/engine/intze/intze_drawings.js"></script>
-  <script src="src/engine/intze/intze.js"></script>
+  <script src="src/water/engine/water/hydraulics.js"></script>
+  <script src="src/water/engine/water/zoning.js"></script>
+  <script src="src/water/engine/water/design.js"></script>
+  <script src="src/water/engine/water/simulate.js"></script>
+  <script src="src/water/engine/water/dpr_water.js"></script>
+  <script src="src/water/engine/water/dpr_full.js"></script>
+  <script src="src/water/engine/water/rate_list.js"></script>
+  <script src="src/water/engine/intze/cad_primitives.js"></script>
+  <script src="src/water/engine/intze/bar_schedule.js"></script>
+  <script src="src/water/engine/intze/sheet_ga_stair_bbs.js"></script>
+  <script src="src/water/engine/intze/sheet_container.js"></script>
+  <script src="src/water/engine/intze/intze_drawings.js"></script>
+  <script src="src/water/engine/intze/intze.js"></script>
 
-  <script src="src/engine/sewer/hydraulics.js"></script>
-  <script src="src/engine/sewer/zoning.js"></script>
-  <script src="src/engine/sewer/design.js"></script>
-  <script src="src/engine/sewer/dpr_sewer.js"></script>
+  <script src="src/water/engine/sewer/hydraulics.js"></script>
+  <script src="src/water/engine/sewer/zoning.js"></script>
+  <script src="src/water/engine/sewer/design.js"></script>
+  <script src="src/water/engine/sewer/dpr_sewer.js"></script>
 
   <script src="src/ui/utils.js"></script>
   <script src="src/ui/canvas/viewport.js"></script>

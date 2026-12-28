@@ -1,0 +1,452 @@
+/**
+ * WaterLite v3.0 — Dedicated Hydraulic Simulation Suite (Tab 6)
+ * Supports: SSA (Average / Peak / Night / Hour / Custom), EPS (24 / 48 / 72 h) with OHT Filling Windows,
+ * Extra Nodal Loads, Targeted Fire Flow, Design Load Cases, Weak Spots & Live SVG Charts.
+ */
+(function (root, factory) {
+  const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
+  const Solver = root.WaterLiteSolver || (typeof require === 'function' ? require('./hydraulics.js') : null);
+  const Zoning = (root.WL && root.WL.WaterZoning) || (typeof require === 'function' ? require('./zoning.js') : null);
+  const api = factory(Spatial, Solver, Zoning);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.WL = root.WL || {};
+  root.WL.WaterSim = api;
+})(typeof self !== 'undefined' ? self : this, function (Spatial, Solver, Zoning) {
+  'use strict';
+
+  const num = Spatial.num;
+  const zoneOf = (n) => n.zone || n.zoneId; // zoning writes .zone; .zoneId comes from older files
+
+  function applyExtraAndFire(clone, mult, extraLoads, fireNodes) {
+    (clone.nodes || []).forEach((n) => {
+      if (n.type === 'junction') n.demand = num(n.demand, 0) * mult;
+    });
+    const map = new Map(clone.nodes.map((n) => [n.id, n]));
+    (extraLoads || []).forEach((el) => {
+      const nd = map.get(el.nodeId);
+      if (nd && nd.type === 'junction') nd.demand += Math.max(0, num(el.lps, 0));
+    });
+    (fireNodes || []).forEach((fn) => {
+      const nd = map.get(fn.nodeId);
+      if (nd && nd.type === 'junction') nd.demand += Math.max(0, num(fn.lps, 0));
+    });
+  }
+
+  const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
+
+  // The solver's own reason, so a run that cannot be solved is never shown as finished with 0 m everywhere
+  const solveError = (res) => (res && Array.isArray(res.errors) && res.errors[0])
+    || 'The network could not be solved. Check closed pipes, valves and the link to the OHT.';
+
+  function extractWeakSpots(network, res, opts) {
+    const cutAsZero = Boolean(opts && opts.cutAsZero); // hour with an empty OHT: nodes it fed have 0 m, not "no data"
+    if (!res || !res.ok) return { lowestHead: [], highestHead: [], fastestPipes: [] };
+    const jList = (network.nodes || []).filter((n) => n.type === 'junction').map((n) => {
+      const nr = res.nodeResults[n.id];
+      return { id: n.id, label: n.label, pressure: nr && nr.connected ? nr.pressure : (cutAsZero ? 0 : null), gl: n.elevation };
+    }).filter((x) => x.pressure !== null);
+
+    const lowestHead = jList.slice().sort((a, b) => a.pressure - b.pressure).slice(0, 5);
+    const highestHead = jList.slice().sort((a, b) => b.pressure - a.pressure).slice(0, 5);
+    const fastestPipes = (network.links || []).filter((l) => l.type === 'pipe').map((l) => {
+      const lr = res.linkResults[l.id];
+      return { id: l.id, label: l.label, dia: l.diameter, velocity: lr && lr.active ? lr.velocity : 0, flow: lr ? Math.abs(lr.flowLps) : 0 };
+    }).sort((a, b) => b.velocity - a.velocity).slice(0, 5);
+
+    return { lowestHead, highestHead, fastestPipes };
+  }
+
+  /**
+   * W-FIRE-2: All-Junction Fire Screening per OZ
+   * Screens EVERY junction in each OZ to identify the true weakest-in-fire junction
+   * (not just weakest-at-peak!), then solves top candidates in full with fireLps applied.
+   */
+  function screenFireWeakestPerOZ(network, fireLps, opts) {
+    if (!network || !Solver) return { ok: false, zones: [], worstOverall: null };
+    const qFire = Math.max(1, num(fireLps, 15));
+    const o = opts || {};
+    const baseMult = num(o.baseMult, 1.0);
+    const baseClone = JSON.parse(JSON.stringify(network));
+    applyExtraAndFire(baseClone, baseMult, o.extraLoads || [], []);
+    const baseRes = Solver.solveNetwork(baseClone);
+    if (!baseRes.ok) return { ok: false, zones: [], worstOverall: null };
+
+    // Estimate local hydraulic resistance at each junction (1 / sum of connected pipe conductances)
+    const condMap = new Map();
+    (network.links || []).forEach((l) => {
+      if (l.type !== 'pipe' || l.status === 'closed') return;
+      const D = Math.max(0.05, Solver.effectivePipeInnerDiaMm(l) / 1000);
+      const L = Math.max(1, num(l.length, 50));
+      const C = num(l.roughness, 140);
+      const gLoc = (Math.pow(C, 1.852) * Math.pow(D, 4.87)) / (10.67 * L);
+      condMap.set(l.from, (condMap.get(l.from) || 0) + gLoc);
+      condMap.set(l.to, (condMap.get(l.to) || 0) + gLoc);
+    });
+
+    const byOz = new Map();
+    (network.nodes || []).forEach((n) => {
+      if (n.type !== 'junction') return;
+      const nr = baseRes.nodeResults[n.id];
+      if (!nr || !nr.connected) return;
+      const oz = zoneOf(n) || 'Z1';
+      if (!byOz.has(oz)) byOz.set(oz, []);
+      const gSum = Math.max(1e-9, condMap.get(n.id) || 1e-9);
+      const estDrop = Math.pow(qFire / 1000, 1.852) / gSum;
+      byOz.get(oz).push({ node: n, baseP: nr.pressure, estFireP: nr.pressure - estDrop });
+    });
+
+    const zones = [];
+    let worstOverall = null;
+    byOz.forEach((list, zoneId) => {
+      // Full-solve all junctions for small OZ (<= 14 nodes) or top 5 screened candidates for large OZ
+      list.sort((a, b) => a.estFireP - b.estFireP);
+      const cands = list.length <= 14 ? list : list.slice(0, 5);
+      let bestWeak = null;
+      for (let i = 0; i < cands.length; i++) {
+        const cn = cands[i].node;
+        const cl = JSON.parse(JSON.stringify(network));
+        applyExtraAndFire(cl, baseMult, o.extraLoads || [], [{ nodeId: cn.id, lps: qFire }]);
+        const fr = Solver.solveNetwork(cl);
+        if (!fr.ok || !fr.nodeResults[cn.id]) continue;
+        const fireNodeP = Number(fr.nodeResults[cn.id].pressure.toFixed(2));
+        const ozMinP = Number(fr.summary.minPressure.toFixed(2));
+        if (!bestWeak || fireNodeP < bestWeak.fireNodePressureM) {
+          bestWeak = {
+            zoneId,
+            nodeId: cn.id,
+            label: cn.label,
+            fireLps: qFire,
+            basePressureM: Number(cands[i].baseP.toFixed(2)),
+            fireNodePressureM: fireNodeP,
+            minNetworkPressureM: ozMinP,
+            screenedCount: list.length,
+            solvedCandidates: cands.length
+          };
+        }
+      }
+      if (bestWeak) {
+        zones.push(bestWeak);
+        if (!worstOverall || bestWeak.fireNodePressureM < worstOverall.fireNodePressureM) worstOverall = bestWeak;
+      }
+    });
+
+    return { ok: true, fireLps: qFire, zones, worstOverall };
+  }
+
+  /**
+   * Run SSA or Multi-Day EPS (24 / 48 / 72 hours) without mutating design network
+   */
+  function runSimulation(network, opts) {
+    if (!network || !Solver) return { ok: false, error: 'Network or solver missing.' };
+    const hasSrc = (network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
+    if (!hasSrc) {
+      return {
+        ok: false,
+        error: 'नेटवर्क में कोई OHT / स्रोत नहीं है — पहले Tab ④ (ज़ोनिंग) में "प्रस्तावित OHT लगाएँ" या Tab ② में स्रोत जोड़ें। (No OHT/Source in network.)'
+      };
+    }
+    const o = opts || {};
+    const mode = o.mode || 'eps'; // 'ssa' | 'eps'
+    const stageScale = num(o.stageScale, 1.0);
+    const pattern = Array.isArray(o.pattern) && o.pattern.length === 24 ? o.pattern : Array(24).fill(1.0);
+    const fillHrs = Zoning ? Zoning.parseFillingWindows(o.fillHours || '5-12, 13-22') : Array(24).fill(true);
+    const fillCount = Math.max(1, fillHrs.filter(Boolean).length);
+    const extraLoads = o.extraLoads || [];
+    const fireNodes = o.fireNodes || [];
+
+    // The peak of the design, unless the pattern goes higher
+    const peakMult = Math.max(...pattern, num(o.peakFactor, 0) >= 1 ? num(o.peakFactor) : 1.8);
+
+    // Always run 3 standard Design Load Cases (Average, Peak, Night, Fire)
+    const runCase = (name, mult, addFire) => {
+      const cl = JSON.parse(JSON.stringify(network));
+      applyExtraAndFire(cl, mult * stageScale, extraLoads, addFire ? fireNodes : []);
+      const r = Solver.solveNetwork(cl);
+      return {
+        name,
+        mult: Number(mult.toFixed(2)),
+        ok: r.ok,
+        totalLps: r.ok ? Number((r.summary.totalDemandLps ?? r.summary.totalDemand ?? 0).toFixed(2)) : 0,
+        minP: r.ok ? fx2(r.summary.minPressure) : 0,
+        maxP: r.ok ? fx2(r.summary.maxPressure) : 0,
+        maxV: r.ok ? Number(r.summary.maxVelocity.toFixed(2)) : 0,
+        res: r
+      };
+    };
+
+    const loadCases = [
+      runCase('Average (×1.0)', 1.0, false),
+      runCase(`Peak (Design, ×${Number(peakMult.toFixed(2))})`, peakMult, false),
+      runCase('Night (Min Hr)', Math.min(...pattern, 0.35), false)
+    ];
+    let fireScreening = null;
+    if (fireNodes.length) {
+      loadCases.push(runCase('Targeted Fire', 1.0, true));
+    } else if (num(o.autoFireScreenLps, 0) > 0) {
+      fireScreening = screenFireWeakestPerOZ(network, num(o.autoFireScreenLps, 15), { baseMult: stageScale, extraLoads });
+      if (fireScreening.ok && fireScreening.worstOverall) {
+        const cl = JSON.parse(JSON.stringify(network));
+        applyExtraAndFire(cl, stageScale, extraLoads, [{ nodeId: fireScreening.worstOverall.nodeId, lps: fireScreening.fireLps }]);
+        const r = Solver.solveNetwork(cl);
+        loadCases.push({
+          name: `Fire Weakest (${fireScreening.worstOverall.label})`,
+          mult: 1.0,
+          ok: r.ok,
+          totalLps: r.ok ? Number((r.summary.totalDemandLps ?? r.summary.totalDemand ?? 0).toFixed(2)) : 0,
+          minP: (r.ok && Number.isFinite(Number(r.summary.minPressure))) ? Number(Number(r.summary.minPressure).toFixed(2)) : 0,
+          maxP: (r.ok && Number.isFinite(Number(r.summary.maxPressure))) ? Number(Number(r.summary.maxPressure).toFixed(2)) : 0,
+          maxV: (r.ok && Number.isFinite(Number(r.summary.maxVelocity))) ? Number(Number(r.summary.maxVelocity).toFixed(2)) : 0,
+          res: r
+        });
+      }
+    }
+
+    if (mode === 'ssa') {
+      let mult = 1.0;
+      if (o.ssaLoad === 'peak') mult = peakMult;
+      else if (o.ssaLoad === 'night') mult = Math.min(...pattern, 0.35);
+      else if (o.ssaLoad === 'hour') mult = pattern[Math.max(0, Math.min(23, Math.round(num(o.ssaHour, 7))))] || 1.0;
+      else if (o.ssaLoad === 'custom') mult = Math.max(0.1, num(o.ssaFactor, 1.5));
+
+      const cl = JSON.parse(JSON.stringify(network));
+      applyExtraAndFire(cl, mult * stageScale, extraLoads, fireNodes);
+      const res = Solver.solveNetwork(cl);
+      if (!res.ok) return { ok: false, error: solveError(res) };
+      return {
+        ok: true,
+        mode: 'ssa',
+        mult,
+        steps: [{ hour: 0, mult, res, tanks: [] }],
+        loadCases,
+        weakSpots: extractWeakSpots(network, res),
+        tankSummary: []
+      };
+    }
+
+    // EPS: 24, 48, or 72 hours with OHT cylindrical continuity + zone-matched filling window inflows
+    const totalHours = [24, 48, 72].includes(Number(o.epsHours)) ? Number(o.epsHours) : 24;
+    const baseClone = JSON.parse(JSON.stringify(network));
+    const avgRes = loadCases[0] && loadCases[0].res && loadCases[0].res.ok ? loadCases[0].res : null;
+    const patMean = pattern.reduce((s, v) => s + Math.max(0, num(v, 1)), 0) / 24;
+    const totalDailyM3 = (baseClone.nodes || []).filter((n) => n.type === 'junction')
+      .reduce((s, n) => s + num(n.demand, 0) * stageScale * 86.4, 0) * (patMean || 1);
+
+    const tanks = (baseClone.nodes || []).filter((n) => n.type === 'tank');
+    const zoneDailyMap = new Map();
+    (baseClone.nodes || []).forEach((n) => {
+      if (n.type !== 'junction' || !zoneOf(n)) return;
+      zoneDailyMap.set(zoneOf(n), (zoneDailyMap.get(zoneOf(n)) || 0) + num(n.demand, 0) * stageScale * 86.4 * (patMean || 1));
+    });
+    // Tanks that a reservoir (with or without a pump) feeds through the pipes get their water from the network. Only the others
+    // are filled by a rising main of their own, which is not drawn: their day's draw-off, spread over the filling hours.
+    const fedByPipes = new Set();
+    {
+      const next = new Map();
+      (baseClone.links || []).forEach((l) => {
+        if (l.status === 'closed') return;
+        [[l.from, l.to], [l.to, l.from]].forEach(([a, b]) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); });
+      });
+      const queue = (baseClone.nodes || []).filter((n) => n.type === 'reservoir').map((n) => n.id);
+      queue.forEach((id) => fedByPipes.add(id));
+      for (let i = 0; i < queue.length; i++) (next.get(queue[i]) || []).forEach((id) => { if (!fedByPipes.has(id)) { fedByPipes.add(id); queue.push(id); } });
+    }
+    const joined = (a, b) => {
+      const next = new Map(), seen = new Set([a]), todo = [a];
+      (baseClone.links || []).forEach((l) => {
+        if (l.status === 'closed' || l.type !== 'pipe') return;
+        [[l.from, l.to], [l.to, l.from]].forEach(([x, y]) => { if (!next.has(x)) next.set(x, []); next.get(x).push(y); });
+      });
+      while (todo.length) (next.get(todo.pop()) || []).forEach((id) => { if (!seen.has(id)) { seen.add(id); todo.push(id); } });
+      return seen.has(b);
+    };
+    const tankState = tanks.map((t) => {
+      const maxLvl = Math.max(2, num(t.maxLevel, 5.0));
+      const minLvl = Math.max(0.3, num(t.minLevel, 0.8));
+      const dia = Math.max(4, num(t.diameter, 12));
+      const areaM2 = Math.PI * dia * dia * 0.25;
+      const capM3 = areaM2 * maxLvl;
+      const initLvl = Math.min(maxLvl, Math.max(minLvl, num(t.initialLevel, maxLvl * 0.7)));
+      // Size each OHT's filling pump inflow to its OWN zone's actual daily outflow (never equal city/N split!)
+      const avgNr = avgRes && avgRes.nodeResults ? avgRes.nodeResults[t.id] : null;
+      const avgOutLps = avgNr && avgNr.connected ? Math.max(0, -num(avgNr.demand, 0)) : 0;
+      const dailyOutM3 = avgOutLps > 0.05
+        ? avgOutLps * 86.4 * (patMean || 1)
+        : (zoneDailyMap.get(zoneOf(t)) > 0 ? zoneDailyMap.get(zoneOf(t)) : (tanks.length ? totalDailyM3 / tanks.length : 0));
+      // A tank that another one fills through shared pipes needs no filling of its own either
+      const filledByOthers = fedByPipes.has(t.id) || Boolean(avgNr && avgNr.connected && num(avgNr.demand, 0) > 0.05);
+      const inflowPerFillHrM3 = filledByOthers ? 0 : dailyOutM3 / fillCount;
+      return {
+        id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,
+        dailyOutM3: Number(dailyOutM3.toFixed(1)),
+        inflowPerFillHrM3,
+        level: initLvl, minObs: initLvl, maxObs: initLvl,
+        overflowHrs: 0, shortageHrs: 0, historyPct: []
+      };
+    });
+
+    // Tanks side by side on the same pipes and at the same height keep one water level: what flows from one to the other within
+    // the hour evens them out. Taken alone, hour by hour, their levels would swing to and fro.
+    const groups = [];
+    tankState.forEach((ts, i) => {
+      const t = tanks[i], floor = num(t.elevation, 100);
+      const g = groups.find((q) => Math.abs(q.floor - floor) < 0.1 && Math.hypot(num(q.t.x) - num(t.x), num(q.t.y) - num(t.y)) <= 50 && joined(q.t.id, t.id)
+        && Math.abs(q.of[0].maxLvl - ts.maxLvl) < 0.1 && Math.abs(q.of[0].minLvl - ts.minLvl) < 0.1);
+      if (g) g.of.push(ts); else groups.push({ t, floor, of: [ts] });
+    });
+    const groupOf = new Map(groups.flatMap((g) => g.of.map((ts) => [ts.id, g.of])));
+    groups.filter((g) => g.of.length > 1).forEach(({ of }) => {
+      const level = of.reduce((q, ts) => q + ts.level * ts.areaM2, 0) / of.reduce((q, ts) => q + ts.areaM2, 0);
+      of.forEach((ts) => { ts.level = ts.minObs = ts.maxObs = level; });
+    });
+
+    // Fire is tested in the worst (highest-demand) hour of day 1 unless a start hour is given
+    const peakHour = pattern.reduce((b, v, i) => (num(v, 0) > num(pattern[b], 0) ? i : b), 0);
+    const fireHour = Number.isFinite(o.fireStartHour) ? Math.max(0, Math.min(totalHours - 1, Math.round(o.fireStartHour))) : peakHour;
+
+    const steps = [];
+    for (let h = 0; h < totalHours; h++) {
+      const h24 = h % 24;
+      const mult = pattern[h24] ?? 1.0;
+      // An OHT that runs down to its minimum level stops supplying, as in EPANET
+      const solveStep = (dryIds) => {
+        const stepNet = JSON.parse(JSON.stringify(network));
+        tankState.forEach((ts) => {
+          const tn = stepNet.nodes.find((n) => n.id === ts.id);
+          if (tn) tn.initialLevel = Number(ts.level.toFixed(2));
+        });
+        if (dryIds.size) stepNet.links.forEach((l) => { if (dryIds.has(l.from) || dryIds.has(l.to)) l.status = 'closed'; });
+        applyExtraAndFire(stepNet, mult * stageScale, extraLoads, h === fireHour ? fireNodes : []);
+        return Solver.solveNetwork(stepNet);
+      };
+      const inflowM3 = (ts) => (fillHrs[h24] ? ts.inflowPerFillHrM3 : 0);
+      const outflowM3 = (r, ts) => {
+        const nr = r.ok && r.nodeResults[ts.id];
+        return (nr ? Math.max(0, -nr.demand) : (ts.dailyOutM3 / 86.4) * mult) * 3.6;
+      };
+      // Water that comes back into the tank through the pipes
+      const returnM3 = (r, ts) => { const nr = r.ok && r.nodeResults[ts.id]; return nr ? Math.max(0, nr.demand) * 3.6 : 0; };
+      const dry = new Set();
+      let res = solveStep(dry);
+      for (let pass = 0; pass < tankState.length && res.ok; pass++) {
+        const emptied = tankState.filter((ts) => {
+          if (dry.has(ts.id)) return false;
+          const of = groupOf.get(ts.id), sum = (f) => of.reduce((q, x) => q + f(x), 0);
+          const availM3 = sum((x) => Math.max(0, (x.level - x.minLvl) * x.areaM2) + inflowM3(x) + (of.length > 1 ? returnM3(res, x) : 0));
+          return sum((x) => outflowM3(res, x)) > availM3 * 1.01 + 0.01;
+        });
+        if (!emptied.length) break;
+        emptied.forEach((ts) => dry.add(ts.id));
+        res = solveStep(dry);
+      }
+
+      const rise = new Map(groups.map((g) => [g.of, g.of.reduce((q, ts) => q + inflowM3(ts) + returnM3(res, ts) - outflowM3(res, ts), 0) / Math.max(1, g.of.reduce((q, ts) => q + ts.areaM2, 0))]));
+      const snapTanks = tankState.map((ts) => {
+        const isDry = dry.has(ts.id);
+        let nextLvl = isDry ? ts.minLvl : ts.level + rise.get(groupOf.get(ts.id));
+        if (isDry) ts.shortageHrs++;
+        if (nextLvl > ts.maxLvl) { ts.overflowHrs++; nextLvl = ts.maxLvl; }
+        if (nextLvl < ts.minLvl) nextLvl = ts.minLvl;
+        ts.level = nextLvl;
+        if (nextLvl < ts.minObs) ts.minObs = nextLvl;
+        if (nextLvl > ts.maxObs) ts.maxObs = nextLvl;
+        const pct = Math.round((nextLvl / ts.maxLvl) * 100);
+        ts.historyPct.push(pct);
+        return { id: ts.id, label: ts.label, level: Number(nextLvl.toFixed(2)), pct, filling: fillHrs[h24], dry: isDry };
+      });
+
+      // Lowest pressure of the hour; 0 when an empty OHT leaves junctions without water
+      const cutOff = dry.size > 0 && res.ok && Object.keys(res.nodeResults).some((id) => !res.nodeResults[id].connected);
+      const minPressureM = res.ok && !cutOff ? fx2(res.summary.minPressure) : 0;
+      steps.push({ hour: h, hour24: h24, mult, res, tanks: snapTanks, cutOff, minPressureM });
+    }
+
+    const failedHours = steps.filter((s) => !s.res.ok).length;
+    if (failedHours === steps.length) return { ok: false, error: solveError(steps[0].res) };
+
+    const worstStep = steps.reduce((w, s) => {
+      const p = s.res.ok ? s.minPressureM : 999;
+      return p < w.p ? { p, step: s } : w;
+    }, { p: Infinity, step: steps[0] }).step;
+
+    return {
+      ok: true,
+      mode: 'eps',
+      totalHours,
+      steps,
+      loadCases,
+      fireScreening,
+      weakSpots: extractWeakSpots(network, worstStep.res, { cutAsZero: worstStep.cutOff }),
+      fireHour: fireNodes.length ? fireHour : null,
+      dryHours: steps.filter((s) => s.tanks.some((t) => t.dry)).length,
+      failedHours,
+      tankSummary: tankState
+    };
+  }
+
+  /** Is the network good enough in this run? { pass, reasons: [{ hi, en }] } - limits: { minP, maxP } in m. */
+  /** 'Peak (Design, ×2.5)' -> 'पीक (×2.5)' */
+  function caseHi(name) {
+    const n = String(name), x = (/[×x]\s?([\d.]+)/.exec(n) || [])[1];
+    const hi = /fire/i.test(n) ? 'आग के समय' : /^average/i.test(n) ? 'औसत मांग' : /^peak/i.test(n) ? 'पीक' : /^night/i.test(n) ? 'रात' : '';
+    return hi ? `${hi}${x ? ` (×${x})` : ''}` : n;
+  }
+
+  function verdict(run, limits) {
+    const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), reasons = [];
+    (run.loadCases || []).forEach((c) => {
+      const fire = /fire/i.test(c.name);
+      if (!c.ok) reasons.push({ hi: `${caseHi(c.name)}: गणना नहीं हो सकी`, en: `${c.name}: could not be solved` });
+      else {
+        const low = fire ? 0 : minP;
+        const n = Object.values((c.res && c.res.nodeResults) || {}).filter((r) => r.tankLevel == null && (r.connected === false ? num(r.demand, 0) > 0 : num(r.pressure, 0) < low - 0.05)).length;
+        if (c.minP < 0) reasons.push({ hi: `${caseHi(c.name)}: दबाव ${c.minP} m — ${n || 'कुछ'} जंक्शन पर पानी नहीं पहुँचेगा या सीमा से कम है`, en: `${c.name}: pressure ${c.minP} m, water does not reach or is short at ${n || 'some'} junction(s)` });
+        else if (c.minP < low - 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे कम दबाव ${c.minP} m, चाहिए ${low} m${n ? ` (${n} जंक्शन)` : ''}`, en: `${c.name}: lowest pressure ${c.minP} m, ${low} m needed${n ? ` (${n} junctions)` : ''}` });
+        if (!fire && c.maxP > maxP + 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
+      }
+    });
+    if (run.dryHours) reasons.push({ hi: `टंकी ${run.dryHours} घंटे खाली रही`, en: `a tank is empty for ${run.dryHours} h` });
+    if (run.failedHours) reasons.push({ hi: `${run.failedHours} घंटों की गणना नहीं हो सकी`, en: `${run.failedHours} hour(s) could not be solved` });
+    return { pass: !reasons.length, reasons };
+  }
+
+  function buildSimChartSVG(simData, minPressureM) {
+    const limitP = num(minPressureM, 17);
+    if (!simData || !Array.isArray(simData.steps) || simData.steps.length < 2) return '';
+    const W = 440, H = 155, pL = 40, pR = 16, pT = 16, pB = 24;
+    const plotW = W - pL - pR, plotH = H - pT - pB;
+    const n = simData.steps.length;
+    const sx = (i) => pL + (i / Math.max(1, n - 1)) * plotW;
+
+    const minPs = simData.steps.map((s) => num(s.minPressureM, s.res.ok ? num(s.res.summary.minPressure, 0) : 0));
+    const maxP = Math.max(30, limitP, ...minPs) * 1.1, lowP = Math.min(0, ...minPs) * 1.05; // pressures below zero are drawn below zero
+    const syP = (v) => pT + plotH - ((v - lowP) / (maxP - lowP)) * plotH;
+    const pPts = minPs.map((p, i) => `${sx(i).toFixed(1)},${syP(p).toFixed(1)}`).join(' ');
+
+    const colors = ['#38bdf8', '#22c55e', '#f97316', '#c084fc'];
+    const tankLines = (simData.tankSummary || []).slice(0, 4).map((ts, ti) => {
+      const pts = ts.historyPct.map((pct, i) => `${sx(i).toFixed(1)},${(pT + plotH - (pct / 100) * plotH).toFixed(1)}`).join(' ');
+      return `<polyline points="${pts}" fill="none" stroke="${colors[ti % colors.length]}" stroke-width="2"/>`;
+    }).join('');
+
+    const cpheeoY = syP(limitP).toFixed(1);
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="background:var(--canvas-bg, #ffffff);border:1px solid var(--border, #cbd5e1);border-radius:7px">
+      <line x1="${pL}" y1="${pT + plotH}" x2="${W - pR}" y2="${pT + plotH}" stroke="var(--text-dim, #334155)"/>
+      <line x1="${pL}" y1="${cpheeoY}" x2="${W - pR}" y2="${cpheeoY}" stroke="var(--err, #ef4444)" stroke-dasharray="4,3" stroke-width="1"/>
+      <text x="${W - pR - 2}" y="${Number(cpheeoY) - 3}" text-anchor="end" font-size="8" fill="var(--err, #dc2626)">${limitP} m Min</text>
+      ${lowP < 0 ? `<line x1="${pL}" y1="${syP(0).toFixed(1)}" x2="${W - pR}" y2="${syP(0).toFixed(1)}" stroke="var(--text-dim, #334155)" stroke-width="0.8"/><text x="${pL - 4}" y="${(syP(0) + 3).toFixed(1)}" text-anchor="end" font-size="8" fill="var(--text-dim, #475569)">0 m</text><text x="${pL - 4}" y="${pT + plotH}" text-anchor="end" font-size="8" fill="var(--err, #dc2626)">${lowP.toFixed(0)}</text>` : ''}
+      <polyline points="${pPts}" fill="none" stroke="var(--text, #0f172a)" stroke-width="2.2" stroke-dasharray="3,2"/>
+      ${tankLines}
+      <text x="${pL}" y="${H - 6}" font-size="8.5" fill="var(--text-dim, #475569)">0h</text>
+      <text x="${W - pR}" y="${H - 6}" text-anchor="end" font-size="8.5" fill="var(--text-dim, #475569)">${n}h</text>
+      <text x="${pL + 4}" y="12" font-size="8.5" font-weight="700" fill="var(--text, #0f172a)">Min Pressure (Dashed) • OHT Level % (Solid)</text>
+    </svg>`;
+  }
+
+  return {
+    runSimulation,
+    screenFireWeakestPerOZ,
+    buildSimChartSVG,
+    caseHi, verdict,
+    extractWeakSpots
+  };
+});

@@ -83,18 +83,16 @@ WaterLite is designed around a **100% local, zero-cloud security model**:
 
 ```text
 WaterLite/
-├── index.html                        # Main Tauri desktop UI shell
+├── index.html, sewer.html            # Page of the water app and of the sewer app: the same screens, each with its own code
 ├── styles/                           # Light/Dark themes, layout & Studio CSS
 ├── src/
-│   ├── core/                         # state, i18n (HI/EN), spatial, geo, georef_align, updater, samples
-│   ├── engine/
-│   │   ├── common/                   # population, layout, contours, zone_geom
-│   │   ├── water/                    # sparse GGA hydraulics, zoning, design, simulate, dpr_water
-│   │   ├── sewer/                    # Manning hydraulics, zoning, design, dpr_sewer
-│   │   └── intze/                    # IS-code Intze solver + 4-sheet A1 SVG/DXF CAD emitters
-│   ├── io/                           # universal_bridge, epanet_io, dxf/pdf/kml/xlsx/geopdf I/O
-│   ├── ui/                           # main, modals, drawer_tables, utils, canvas/, tabs/, modals/dxf_studio
-│   └── workers/                      # compute.worker.js (async solver worker)
+│   ├── ui/                           # SHARED screens: main, modals, drawer_tables, utils, canvas/, tabs/, modals/dxf_studio
+│   ├── water/                        # Full copy of the code for water; nothing in it is used by the sewer app
+│   │   ├── core/                     # state, i18n (HI/EN), spatial, geo, georef_align, updater, samples
+│   │   ├── engine/                   # common, water, sewer, intze (hydraulics, zoning, design, DPR, tanks)
+│   │   ├── io/                       # universal_bridge, epanet_io, dxf/pdf/kml/xlsx/geopdf I/O
+│   │   └── workers/                  # compute.worker.js (async solver worker)
+│   └── sewer/                        # Full copy of the code for sewers, the same folders
 ├── universal_extractor/              # Sovereign Python 3.12 Universal v4.6 + Vision AI sidecar
 │   ├── cli.py, entry_sidecar.py      # CLI commands: status, extract, render-tile, extract-zip, recover-missing
 │   ├── pdf_extractor.py              # Multi-encoding Vector PDF extractor
@@ -106,7 +104,7 @@ WaterLite/
 │   └── schema.py, certifier.py, exporters.py, geometry.py
 ├── src-tauri/                        # Tauri v2 Rust desktop backend (21 hardened IPC commands + unit tests)
 ├── scripts/                          # build-sidecar.ps1 (PyInstaller offline bundle), prepare-web.js
-├── tests/                            # JS modular suite (v3_suite.test.js) & Python adversarial/security suite
+├── tests/                            # run_all.js: the JS suites for both copies (WL_APP=water|sewer for one) & Python adversarial/security suite
 └── .github/workflows/build-release.yml  # Locked Windows CI: Setup + Portable ZIP + SHA256SUMS.txt
 ```
 

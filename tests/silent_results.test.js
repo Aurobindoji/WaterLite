@@ -1,8 +1,10 @@
 /* Results that used to be wrong without a word: weak soil, failed tanks, PRV beside its pipe, own demands, simulation, DPR. */
+// The copy of the code under test: WL_APP = water (default) or sewer. tests/run_all.js runs both.
+const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water';
 const assert = require('assert');
-const State = require('../src/core/state.js'), Samples = require('../src/core/samples.js'), Layout = require('../src/engine/common/layout.js');
-const Intze = require('../src/engine/intze/intze.js'), Zoning = require('../src/engine/water/zoning.js'), Sim = require('../src/engine/water/simulate.js');
-const Solver = require('../src/engine/water/hydraulics.js'), Dpr = require('../src/engine/water/dpr_water.js'), Design = require('../src/engine/water/design.js');
+const State = require(`../src/${APP}/core/state.js`), Samples = require(`../src/${APP}/core/samples.js`), Layout = require(`../src/${APP}/engine/common/layout.js`);
+const Intze = require(`../src/${APP}/engine/intze/intze.js`), Zoning = require(`../src/${APP}/engine/water/zoning.js`), Sim = require(`../src/${APP}/engine/water/simulate.js`);
+const Solver = require(`../src/${APP}/engine/water/hydraulics.js`), Dpr = require(`../src/${APP}/engine/water/dpr_water.js`), Design = require(`../src/${APP}/engine/water/design.js`);
 const tests = {
   'weak soil is designed with its own SBC'() {
     const at = (sbc) => Intze.designIntzeTank({ capacityKl: 1000, stagingM: 20, sbcKpa: sbc, enforceCpheeoSwd: true });
@@ -112,7 +114,7 @@ const tests = {
     assert(Math.abs(w.VzStag - 47 * 1.07 * 1.07) < 0.02, `wind at 20 m: ${w.VzStag}`);
   },
   'the tank stands by statics and IS 3370: water shared once, minimum steel on each face, hoop tension within limits'() {
-    const I = require('../src/engine/intze/intze.js');
+    const I = require(`../src/${APP}/engine/intze/intze.js`);
     const area = (b) => (Math.PI * b.dia * b.dia) / 400 * (1000 / b.spacingMm);
     [100, 500, 1000, 2500, 3500, 5000].forEach((capacityKl) => ['III', 'IV'].forEach((seismicZone) => {
       const d = I.designIntzeTank({ capacityKl, stagingM: 20, seismicZone, sbcKpa: 80, autoRaiseFreeboard: true, enforceCpheeoSwd: true });
@@ -131,7 +133,7 @@ const tests = {
     }));
   },
   'the outer bar of the cone lies in the concrete and ends in the ring girder'() {
-    const { getLevelsAndShapes } = require('../src/engine/intze/cad_primitives.js');
+    const { getLevelsAndShapes } = require(`../src/${APP}/engine/intze/cad_primitives.js`);
     const inside = (p, poly) => poly.reduce((c, a, i) => { const b = poly[(i + 1) % poly.length]; return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0] ? !c : c; }, false);
     const off = (p, poly) => Math.min(...poly.map((a, i) => { const b = poly[(i + 1) % poly.length], dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }));
     ['III', 'IV', 'V'].forEach((seismicZone) => [100, 300, 500, 750, 1000, 1500, 2000, 2700, 3000, 3500, 4000, 5000].forEach((kl) => {
@@ -170,7 +172,7 @@ const tests = {
     const st = State.store;
     st.module = 'water'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); State.resetPopulation('sample');
     assert.strictEqual(State.ownLoads(8), null, 'demands of a drawing or a sample are not typed ones');
-    const js = () => st.network.nodes.filter((n) => n.type === 'junction'), Pop = require('../src/engine/common/population.js');
+    const js = () => st.network.nodes.filter((n) => n.type === 'junction'), Pop = require(`../src/${APP}/engine/common/population.js`);
     Object.assign(js()[0], { demand: 4, demandOwn: true });
     assert(State.ownLoads(8).count === 1 && !State.ownLoads(8).kept, 'one typed by hand');
     State.keepOwnLoads(8); assert(State.ownLoads(8).kept && !State.ownLoads(9).kept, 'asked again when the population asks for something else');
@@ -248,7 +250,7 @@ const flow = async () => {
   };
   const wl = root.WL = root.WL || {}, uiWas = wl.UI;
   wl.State = State; wl.Intze = Intze; wl.UI = { getTauriInvoke: () => async (c, a) => cmds[c](a || {}) };
-  const P = require('../src/core/projects.js'), st = State.store;
+  const P = require(`../src/${APP}/core/projects.js`), st = State.store;
   const start = (name) => { st.module = 'water'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); st.projectName = name; State.resetPopulation('sample'); State.resetCriteria(); State.resetAnalysisState(); State.clearProjectWork(); State.markWorkClean(); };
   try {
     // Old projects, saved inside the app without rates, become files once, with their date and the rates of the day
@@ -284,7 +286,7 @@ const flow = async () => {
     // Edited while it is being written: still unsaved
     const slow = P.save(); await Promise.resolve(); st.network.links[0].length = 1; await slow; assert(State.hasUnsavedWork());
     // The town's list and the factors go with the project; one from before grows as it did
-    st.population.town = require('../src/engine/common/town_wards.js').clean({ name: 'Sampleton', year: 2021, rows: [{ no: '21A', name: 'New', pop: 5 }] });
+    st.population.town = require(`../src/${APP}/engine/common/town_wards.js`).clean({ name: 'Sampleton', year: 2021, rows: [{ no: '21A', name: 'New', pop: 5 }] });
     Object.assign(st.population, { growth: { core: [1, 1.1, 1.2] }, wardYear: 2021 }); st.population.wards[0].no = '21A';
     await P.save(); const old = JSON.parse(files.get('Town').text); delete old.waterliteProject.population.wardGrowth; files.set('Before', { text: JSON.stringify(old) });
     State.resetPopulation('blank'); (await P.read('Town')).apply();
@@ -296,7 +298,7 @@ const flow = async () => {
 };
 // Wards by character, balanced over the whole town (the figures of the same case worked out by hand)
 tests['a ward grows by its character and the whole town adds up to the projection'] = () => {
-  const P = require('../src/engine/common/population.js'), T = require('../src/engine/common/town_wards.js'), near = (a, b, e) => assert(Math.abs(a - b) <= (e || 1e-9), `${a} is not ${b}`);
+  const P = require(`../src/${APP}/engine/common/population.js`), T = require(`../src/${APP}/engine/common/town_wards.js`), near = (a, b, e) => assert(Math.abs(a - b) <= (e || 1e-9), `${a} is not ${b}`);
   const people = { core: 100000, high: 100000, medium: 100000, low: 100000 }, g = P.growthOf(null);
   assert.deepStrictEqual([g.core, g.high, g.medium], [[1.02, 1.25, 1.5], [1.04, 1.4, 1.85], [1.06, 1.63, 2.45]]);
   P.farOpenBalance(people, g, [1.1, 1.6, 2.4]).factors.forEach((x, i) => near(x, [1.28, 2.12, 3.8][i])); // 2.4 x 4 - 1.5 - 1.85 - 2.45
@@ -318,7 +320,7 @@ tests['a ward grows by its character and the whole town adds up to the projectio
   near(d.B / d.A, again.wards.rows[1].ultPop / again.wards.rows[0].ultPop, 0.01); assert(pf.designPopUlt === again.designPopUlt);
 };
 tests['a ward list is found by number and name, and nothing is filled on a number alone'] = () => {
-  const T = require('../src/engine/common/town_wards.js');
+  const T = require(`../src/${APP}/engine/common/town_wards.js`);
   const list = T.parseRows([['WARDWISE POPULATION AND AREA'], ['Sl. No', 'Name of ULB', 'No of ward', 'name of ward', 'population in Year 2025', '', 'Eq.area (IN HECTARE)', 'Census Population 2011', 'Density', 'Character'], ['', '', '', '', 'Total', 'house hold'],
     ['1', 'Sampleton', '1.0', 'Old Bazar', '37,040', '7000', '50', '30000', '', 'Proximal Developed'], ['2', '', '2', 'Lake View', 'many', '', '10', '', '', 'odd'], ['3', '', '2', 'Lake View', '5', '', '', '', '', ''], ['', '', '', 'Total', '37045']], 'x.xlsx');
   assert.deepStrictEqual([list.name, list.year, list.rows.length, list.rows[0].no, list.rows[0].pop, list.rows[0].households, list.rows[0].character, list.rows[1].pop, list.notes.length], ['Sampleton', 2025, 2, '1', 37040, 7000, 'core', null, 4]);

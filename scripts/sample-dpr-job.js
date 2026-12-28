@@ -1,6 +1,7 @@
 /* The project of the built-in sample as the DPR writer takes it, on stdout; for check-sidecar.py and the tests. */
-const State = require('../src/core/state.js'), Samples = require('../src/core/samples.js'), Zoning = require('../src/engine/water/zoning.js'), Design = require('../src/engine/water/design.js');
-const Pop = require('../src/engine/common/population.js'), Full = require('../src/engine/water/dpr_full.js'), RateList = require('../src/engine/water/rate_list.js');
+const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water';
+const State = require(`../src/${APP}/core/state.js`), Samples = require(`../src/${APP}/core/samples.js`), Zoning = require(`../src/${APP}/engine/water/zoning.js`), Design = require(`../src/${APP}/engine/water/design.js`);
+const Pop = require(`../src/${APP}/engine/common/population.js`), Full = require(`../src/${APP}/engine/water/dpr_full.js`), RateList = require(`../src/${APP}/engine/water/rate_list.js`);
 
 /** builtKl: the sample's tank is a built one of that size. */
 function sampleJob({ builtKl = 0 } = {}) {

@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WaterLite v3.9.23 — Water Supply &amp; Gravity Sewer Engineering Studio</title>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/layout.css" />
+  <link rel="stylesheet" href="styles/dxf_splash.css" />
+</head>
+<body data-theme="light" data-app="sewer">
+  <script src="src/sewer/core/first_paint.js"></script>
+  <!-- Standard Windows Menu Bar -->
+  <nav id="winMenuBar" class="win-menubar" aria-label="Main Menu">
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="file" data-i18n="mFile">फ़ाइल</button>
+      <div class="win-menu-drop">
+        <button data-act="home"><span data-i18n="miHome">🏠 होम स्क्रीन (पेयजल / सीवर)</span></button>
+        <button data-act="newProj"><span data-i18n="miNewProj">📄 नया प्रोजेक्ट</span> <span class="kbd">Ctrl+N</span></button>
+        <button data-act="saveProj"><span data-i18n="miSaveProj">💾 प्रोजेक्ट सेव करें</span> <span class="kbd">Ctrl+S</span></button>
+        <hr />
+        <button data-act="importDxf"><span data-i18n="miImportDxf">📐 AutoCAD DXF / PDF स्टूडियो…</span></button>
+        <button data-act="importInp"><span data-i18n="miImportInp">💧 EPANET .INP इम्पोर्ट…</span></button>
+        <button data-act="importKml"><span data-i18n="miImportKml">🌍 Google Earth KML/KMZ…</span></button>
+        <button data-act="compareTable"><span data-i18n="miCompareTable">📋 पाइप-सारणी से मिलान (Excel/CSV/.INP)…</span></button>
+        <hr />
+        <button data-act="openMatLib"><span data-i18n="miMatLib">📚 मटेरियल लाइब्रेरी (Material Library)…</span></button>
+        <hr />
+        <button data-act="exportDxf"><span data-i18n="miExportDxf">⬇ एक्सपोर्ट Plan DXF</span></button>
+        <button data-act="exportKml"><span data-i18n="miExportKml">⬇ एक्सपोर्ट KML / KMZ…</span></button>
+        <button data-act="exportInp"><span data-i18n="miExportInp">⬇ एक्सपोर्ट EPANET .INP</span></button>
+        <button data-act="exportDpr"><span data-i18n="miExportDpr">📑 एक्सपोर्ट DPR Excel (.xlsx)</span></button>
+      </div>
+    </div>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="edit" data-i18n="mEdit">एडिट</button>
+      <div class="win-menu-drop">
+        <button data-act="undo"><span data-i18n="miUndo">↶ पूर्ववत (Undo)</span> <span class="kbd">Ctrl+Z</span></button>
+        <button data-act="redo"><span data-i18n="miRedo">↷ पुनः करें (Redo)</span> <span class="kbd">Ctrl+Y</span></button>
+        <hr />
+        <button data-act="autoJoin"><span data-i18n="miAutoJoin">🔗 निकटतम पाइप जोड़ें (50m)</span></button>
+        <button data-act="autoRepair"><span data-i18n="miAutoRepair">🔧 ऑटो-रिपेयर व समस्या जाँच</span></button>
+        <button data-act="renumber"><span data-i18n="miRenumber">🔢 स्रोत से क्रमांकित करें (BFS)</span></button>
+      </div>
+    </div>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="view" data-i18n="mView">व्यू</button>
+      <div class="win-menu-drop">
+        <button data-act="viewLayout"><span data-i18n="miViewLayout">📐 लेआउट व्यू</span> <span class="kbd">1</span></button>
+        <button data-act="viewZones"><span data-i18n="miViewZones">🗺️ ज़ोनिंग व्यू</span> <span class="kbd">2</span></button>
+        <button data-act="viewDesign"><span data-i18n="miViewDesign">⚙️ डिज़ाइन व्यू</span> <span class="kbd">3</span></button>
+        <hr />
+        <button data-act="fitView"><span data-i18n="miFitView">⤢ स्क्रीन में फ़िट करें</span> <span class="kbd">F</span></button>
+        <button data-act="toggleDrawer"><span data-i18n="miToggleDrawer">☷ डेटा तालिका (FlexTable)</span></button>
+        <button data-act="openGeoref"><span data-i18n="miGeoref">🌐 Georef / कस्टम मैप URL…</span></button>
+        <button data-act="openOffline"><span data-i18n="miOffline">📡 ऑफ़लाइन मैप डाउनलोड…</span></button>
+      </div>
+    </div>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="draw" data-i18n="mDraw">ड्रॉ व ज़ोनिंग</button>
+      <div class="win-menu-drop">
+        <button data-act="toolRoad"><span data-i18n="miToolRoad">🛣️ सड़क (Road Centreline)</span></button>
+        <button data-act="toolSpot"><span data-i18n="miToolSpot">📍 स्पॉट लेवल (GL)</span></button>
+        <button data-act="toolWard"><span data-i18n="miToolWard">🏘️ वार्ड घेरा (Ward Poly)</span></button>
+        <button data-act="toolSource"><span data-i18n="miToolSource">🏗️ OHT / STP स्रोत</span></button>
+        <hr />
+        <button data-act="toolBarrier"><span data-i18n="miToolBarrier">🚧 बैरियर लाइन</span></button>
+        <button data-act="toolCrossing"><span data-i18n="miToolCrossing">🌉 क्रॉसिंग गेट</span></button>
+        <button data-act="toolZonePoly"><span data-i18n="miToolZonePoly">📐 ज़ोन लूप</span></button>
+        <button data-act="toolLasso"><span data-i18n="miToolLasso">✂️ लैसो सिलेक्ट व डिलीट</span></button>
+      </div>
+    </div>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="design" data-i18n="mDesign">डिज़ाइन</button>
+      <div class="win-menu-drop">
+        <button data-act="goTab_population"><span data-i18n="miGoPop">③ आबादी व प्रक्षेपण</span></button>
+        <button data-act="goTab_zoning"><span data-i18n="miGoZoning">④ ज़ोनिंग (OZ / DMA / PS)</span></button>
+        <button data-act="solveNow"><span data-i18n="hudSolve">▶ सॉल्व</span></button>
+        <button data-act="goTab_design"><span data-i18n="miGoDesign">⑤ CPHEEO डिज़ाइन चलाएँ</span></button>
+        <button data-act="goTab_simulation"><span data-i18n="miGoSim">⑥ सिमुलेशन (SSA / 24-72h EPS)</span></button>
+        <button data-act="goTab_tank"><span data-i18n="miGoTank">⑦ टैंक का स्वतंत्र डिज़ाइन (Intze OHT)</span></button>
+      </div>
+    </div>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="outputs" data-i18n="mOutputs">आउटपुट</button>
+      <div class="win-menu-drop">
+        <button data-act="goTab_outputs"><span data-i18n="miGoOutputs">📦 सभी आउटपुट व SOR दरें</span></button>
+        <button data-act="openLsec"><span data-i18n="miOpenLsec">📈 L-Section प्रोफ़ाइल व DXF</span></button>
+      </div>
+    </div>
+    <div class="win-menu-item">
+      <button class="win-menu-btn" data-menu="help" data-i18n="mHelp">सहायता</button>
+      <div class="win-menu-drop">
+        <button data-act="openHelp"><span data-i18n="miOpenHelp">❓ वर्तमान चरण की मदद</span></button>
+        <button data-act="openCpheeo"><span data-i18n="miOpenCpheeo">📘 CPHEEO मानक संदर्भ</span></button>
+        <button data-act="openTour"><span data-i18n="miOpenTour">▶ इंटरैक्टिव टूर</span></button>
+        <button data-act="toggleLang"><span data-i18n="miToggleLang">🌐 भाषा बदलें (हिन्दी ↔ English)</span></button>
+        <hr />
+        <button data-act="openVisionPack"><span data-i18n="miVisionPack">🧠 Heavy Vision AI Pack प्रबंधन…</span></button>
+        <button data-act="openUpdate"><span data-i18n="miCheckUpdate">🔄 अपडेट जाँचें…</span></button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Compact Workbench Topbar -->
+  <header class="wb-header">
+    <div id="brandHomeBtn" class="wb-brand" title="Return to Home Screen">
+      <div class="wb-logo">WL</div>
+      <div>
+        <div class="wb-title">WaterLite v3.9.23</div>
+        <div id="wbProjectBadge" class="wb-sub">पेयजल व सीवर इंजीनियरिंग स्टूडियो</div>
+      </div>
+    </div>
+
+    <div class="wb-controls">
+      <div class="seg-pill" title="Switch Module">
+        <button id="modWaterBtn" class="active" data-i18n="modWater">पेयजल (Water)</button>
+        <button id="modSewerBtn" data-i18n="modSewer">सीवर (Sewer)</button>
+      </div>
+      <div class="seg-pill" title="Simple vs Advanced Mode">
+        <button id="modeSimpleBtn" data-i18n="modeSimple">सरल</button>
+        <button id="modeAdvBtn" class="active" data-i18n="modeAdv">विस्तृत</button>
+      </div>
+      <button id="btnHelpTop" class="btn-sm">❓ <span data-i18n="btnHelp">मदद</span></button>
+      <button id="btnCpheeoTop" class="btn-sm">📘 <span data-i18n="btnCpheeo">CPHEEO</span></button>
+      <button id="btnTourTop" class="btn-sm">▶ <span data-i18n="btnTour">टूर</span></button>
+      <button id="btnUpdateTop" class="btn-sm" title="अपडेट जाँचें / Check for Updates">🔄 <span data-i18n="btnUpdate">अपडेट</span></button>
+      <button id="btnThemeTop" class="btn-sm" title="Light / Dark Theme">🌙</button>
+      <button id="btnLangTop" class="btn-sm" data-i18n="btnLang">English</button>
+    </div>
+  </header>
+
+  <!-- Main Split Workbench -->
+  <main class="wb-main">
+    <!-- Left Resizable Guided Step Sidebar -->
+    <aside id="wbSidebar" class="wb-sidebar">
+      <div id="stepTabsBar" class="step-tabs"></div>
+      <div id="tabHost" class="tab-host"></div>
+    </aside>
+    <div id="wbSplitter" class="wb-splitter" title="Drag to resize sidebar"></div>
+
+    <!-- Right Interactive CAD Canvas + Bottom Editable Drawer -->
+    <section class="wb-right">
+      <div class="canvas-hud">
+        <div class="canvas-hud-group">
+          <div class="seg-pill">
+            <button id="viewLayoutBtn" data-i18n="viewLayout">लेआउट</button>
+            <button id="viewZonesBtn" data-i18n="viewZones">ज़ोन</button>
+            <button id="viewDesignBtn" class="active" data-i18n="viewDesign">डिज़ाइन</button>
+          </div>
+          <select id="bgMapSelect" style="width:150px" title="Basemap Layer">
+            <option value="none">Off (CAD Grid)</option>
+            <option value="osm">OpenStreetMap (OSM)</option>
+            <option value="carto">CartoDB Light</option>
+            <option value="opentopo">OpenTopoMap (Terrain)</option>
+            <option value="esri_sat">Esri Satellite</option>
+            <option value="gmap_road">Google Maps (Road)</option>
+            <option value="gmap_sat">Google Satellite</option>
+            <option value="gmap_hybrid">Google Hybrid (Sat+Lbl)</option>
+            <option value="custom">Custom XYZ URL</option>
+          </select>
+          <button id="hudGeorefBtn" class="btn-tiny" title="Canvas पर Move / Rotate / Stretch करके Georef करें">🌐 Georef</button>
+          <button id="hudOfflineBtn" class="btn-tiny adv-only">📡 Offline</button>
+          <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkArrows" type="checkbox" checked /> <span data-i18n="hudArrows">तीर</span></label>
+          <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="chkLabels" type="checkbox" checked /> <span data-i18n="hudLabels">लेबल</span></label>
+          <label style="display:flex;align-items:center;gap:3px;font-size:11px" title="Elevation Contours & GL Bands"><input id="chkContours" type="checkbox" /> <span data-i18n="hudContours">⛰️ कंटूर</span></label>
+        </div>
+        <div class="canvas-hud-group">
+          <span id="hudStatusPill" class="badge info">Ready</span>
+          <button id="hudZoomIn" class="btn-tiny">+</button>
+          <button id="hudZoomOut" class="btn-tiny">−</button>
+          <button id="hudFitBtn" class="btn-tiny" data-i18n="hudFit">⤢ फ़िट</button>
+        </div>
+      </div>
+
+      <div id="canvasStage" class="canvas-stage">
+        <canvas id="networkCanvas"></canvas>
+        <!-- Top-Left Compact Canvas Search (Junction / Pipe • Ctrl+F) + Active Pinpoint Chip -->
+        <div id="canvasSearchBox" class="canvas-search-box" aria-label="Search Junction or Pipe">
+          <div class="cs-input-wrap">
+            <span class="cs-icon" aria-hidden="true">🔍</span>
+            <input id="canvasSearchInput" type="text" autocomplete="off" spellcheck="false" placeholder="जंक्शन / पाइप खोजें (Ctrl+F)…" />
+            <span id="canvasSearchKbd" class="cs-kbd">Ctrl+F</span>
+            <button type="button" id="canvasSearchClearBtn" class="cs-clear hidden" title="Clear">✕</button>
+          </div>
+          <div id="canvasSearchDrop" class="canvas-search-drop hidden" role="listbox"></div>
+          <div id="activePinChip" class="active-pin-chip hidden"></div>
+        </div>
+        <div id="selectionActionBar" class="selection-bar hidden"></div>
+        <!-- Compact Interactive Georef Align HUD (Move / Rotate / Stretch + Multi-Pin Helmert/Affine/TPS -> Lock Georef -> KML / DXF / GeoPDF) -->
+        <div id="georefAlignBar" class="georef-align-bar hidden">
+          <span class="ga-title">🌐 Georef</span>
+          <input id="gaLatLngInput" type="text" class="ga-input" placeholder="Lat, Lng (26.8467, 80.9462)" title="Google Maps से Lat, Lng पेस्ट करें" />
+          <button type="button" id="gaJumpBtn" class="btn-tiny" title="इस स्थान पर जाएँ">📍</button>
+          <button type="button" id="gaPinBtn" class="btn-tiny" title="पिन से चौराहा मिलाएँ: 1st क्लिक नेटवर्क पर → 2nd क्लिक मैप के चौराहे पर (पिन को ड्रैग करके खिसकाएँ या राइट-क्लिक से हटाएँ)">📌 पिन (0)</button>
+          <button type="button" id="gaUndoPinBtn" class="btn-tiny hidden" title="आख़िरी पिन Undo करें (Ctrl+Z)">↩ Undo पिन</button>
+          <button type="button" id="gaRedoPinBtn" class="btn-tiny hidden" title="हटाया पिन वापस लाएँ (Ctrl+Y)">↪ Redo</button>
+          <label class="ga-chk" title="Rigid 1:1 स्केल लॉक (बिना खिंचाव केवल Move + Rotate)"><input id="gaLockScaleChk" type="checkbox" /> 1:1 स्केल</label>
+          <label class="ga-chk" title="हाइड्रोलिक्स व DPR के लिए मूल CAD पाइप लंबाई सुरक्षित रखें"><input id="gaKeepLenChk" type="checkbox" checked /> मूल लंबाई</label>
+          <span id="gaStatusTxt" class="ga-status">Rot: 0.0° • Sx: 1.00× • Sy: 1.00×</span>
+          <button type="button" id="gaResetBtn" class="btn-tiny" title="रीसेट करें">↺</button>
+          <button type="button" id="gaApplyBtn" class="btn-primary ga-apply">✅ Georef लागू करें</button>
+          <span class="ga-sep"></span>
+          <button type="button" id="gaExpKmlBtn" class="btn-tiny" title="Georeferenced KML एक्सपोर्ट">🌍 KML</button>
+          <button type="button" id="gaExpDxfBtn" class="btn-tiny" title="Georeferenced UTM DXF एक्सपोर्ट">📐 DXF</button>
+          <button type="button" id="gaExpPdfBtn" class="btn-tiny" title="Georeferenced Vector GeoPDF एक्सपोर्ट">🗺️ GeoPDF</button>
+          <button type="button" id="gaSettingsBtn" class="btn-tiny" title="Custom XYZ URL / Manual Georef">⚙️</button>
+          <button type="button" id="gaCloseBtn" class="btn-tiny" title="Georef मोड बंद करें">✕</button>
+        </div>
+        <!-- Top-Right Live Original PDF / DXF Reference PiP Window (MaapLekh-Style High-DPI Sync) -->
+        <div id="refPipWindow" class="ref-pip hidden" aria-label="Original PDF/DXF Live Reference">
+          <div class="ref-pip-head">
+            <span class="ref-pip-title" id="refPipTitle">🔍 मूल PDF/DXF</span>
+            <span class="ref-pip-mode" id="refPipMode">LIVE</span>
+            <button type="button" id="refPipZoomOutBtn" class="ref-pip-btn" title="Zoom Out (−)">−</button>
+            <button type="button" id="refPipZoomBtn" class="ref-pip-btn" title="Reset / Cycle Zoom">1×</button>
+            <button type="button" id="refPipZoomInBtn" class="ref-pip-btn" title="Zoom In (+)">+</button>
+            <button type="button" id="refPipSizeBtn" class="ref-pip-btn" title="Window Size (Compact / Medium / Large)">⤢</button>
+            <button type="button" id="refPipCloseBtn" class="ref-pip-btn" title="Minimize">✕</button>
+          </div>
+          <canvas id="refPipCanvas"></canvas>
+          <div class="ref-pip-foot" id="refPipFoot"></div>
+        </div>
+        <button type="button" id="refPipRestoreBtn" class="ref-pip-restore hidden" title="Show Original PDF/DXF Live Window">🔍 मूल PDF/DXF</button>
+        <!-- Compact Collapsible KML / KMZ Layers Panel (visible only when KML/KMZ layers are loaded) -->
+        <div id="kmlLayerPanel" class="kml-layer-panel hidden" aria-label="KML/KMZ Layers">
+          <div class="kl-head">
+            <span class="kl-title" id="kmlLayerTitle">🌍 KML लेयर्स</span>
+            <button type="button" id="kmlShowAllBtn" class="ref-pip-btn" title="सभी दिखाएँ">सभी</button>
+            <button type="button" id="kmlHideAllBtn" class="ref-pip-btn" title="सभी छिपाएँ">कोई नहीं</button>
+            <button type="button" id="kmlPanelMinBtn" class="ref-pip-btn" title="छिपाएँ">✕</button>
+          </div>
+          <div id="kmlLayerBody" class="kl-body"></div>
+        </div>
+        <button type="button" id="kmlLayerRestoreBtn" class="kml-layer-restore hidden" title="KML लेयर्स दिखाएँ">🌍 KML लेयर्स</button>
+        <div id="canvasLegend" class="canvas-legend"></div>
+        <div id="canvasCoords" class="canvas-coords">X: 0.0, Y: 0.0 • 100%</div>
+      </div>
+      <div id="zoneHoverTooltip" class="zone-tooltip hidden" role="tooltip"></div>
+      <div id="pinHoverTooltip" class="pin-tooltip hidden" role="tooltip"></div>
+
+      <!-- Collapsible Bottom Editable FlexTable Drawer -->
+      <div id="flexDrawer" class="drawer collapsed">
+        <div class="drawer-head">
+          <div class="field-row">
+            <button id="drawerToggleBtn" class="btn-tiny">▲ FlexTables</button>
+            <button id="drTabNodes" class="btn-tiny active" data-i18n="drNodes">नोड्स</button>
+            <button id="drTabLinks" class="btn-tiny" data-i18n="drLinks">पाइप</button>
+            <button id="drTabAlerts" class="btn-tiny"><span data-i18n="drProblems">समस्याएँ</span> <span id="drAlertCnt" class="badge warn">0</span></button>
+            <label style="display:flex;align-items:center;gap:3px;font-size:11px"><input id="drOnlyFail" type="checkbox" /> <span data-i18n="onlyFailing">Only Failing</span></label>
+            <input id="drSearch" type="text" placeholder="Search…" style="width:120px;padding:2px 6px" />
+          </div>
+          <div class="field-row">
+            <button id="drRerunBtn" class="btn-primary" style="padding:2px 8px;font-size:10.5px" data-i18n="rerunWithEdits">Re-run Design with Edits</button>
+            <button id="drCsvBtn" class="btn-tiny" data-i18n="exportCsv">CSV</button>
+          </div>
+        </div>
+        <div id="drawerBody" class="drawer-body"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Reusable Generic Modal Host (DXF Studio, Georef, Offline, L-Section, KML Export, Help, CPHEEO, Tour) -->
+  <div id="wlModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="wlModalTitle">Dialog</span>
+        <button id="wlModalClose" class="btn-tiny">✕</button>
+      </div>
+      <div id="wlModalBody" class="modal-body"></div>
+      <div id="wlModalFoot" class="modal-foot"></div>
+    </div>
+  </div>
+
+
+<!-- Home / Splash Screen (3s Seamless Animated Intro -> Language -> Water / Sewer) -->
+  <div id="homeSplash" class="splash-overlay splash-ready" role="dialog" aria-modal="true" aria-label="WaterLite Home">
+    <div class="splash-ripple r1"></div>
+    <div class="splash-ripple r2"></div>
+    <div class="splash-card">
+      <div class="splash-top-actions">
+        <button type="button" id="splashUpdateBtn" class="splash-update-btn" title="अपडेट जाँचें / Check for Updates">🔄 <span data-i18n="btnUpdate">अपडेट</span></button>
+        <button type="button" id="splashThemeBtn" class="splash-theme-btn" title="Light / Dark Theme">🌙 Dark</button>
+      </div>
+      <div class="splash-brand">
+        <div class="splash-logo-wrap">
+          <svg class="splash-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 2.4C12 2.4 5 10.2 5 14.7a7 7 0 0 0 14 0C19 10.2 12 2.4 12 2.4z" fill="#e0f2fe" stroke="#0284c7"/>
+            <path d="M9.3 15.4a2.7 2.7 0 0 0 2.7 2.4" stroke="#0284c7" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="splash-title">WaterLite <span class="splash-ver">v3.9.23</span></h1>
+          <p class="splash-subtitle splash-fade-text" data-i18n="splashSubtitle">हाइड्रोलिक एवं ग्रैविटी सीवर नेटवर्क स्टूडियो</p>
+        </div>
+      </div>
+
+      <div class="splash-reveal-body">
+        <!-- Step 1: Smooth Sliding Language Choice -->
+        <div class="splash-step-block splash-stagger-1">
+          <div class="splash-step-label splash-fade-text" data-i18n="splashStepLang">1. भाषा चुनें / Choose Language</div>
+          <div class="splash-lang-track" id="splashLangTrack">
+            <div class="splash-lang-slider" id="splashLangSlider"></div>
+            <button type="button" id="splashLangHi" class="splash-lang-btn active">हिन्दी (Hindi)</button>
+            <button type="button" id="splashLangEn" class="splash-lang-btn">English</button>
+          </div>
+        </div>
+
+        <!-- Step 2: Water Supply vs Gravity Sewer Choice -->
+        <div class="splash-step-block splash-stagger-2">
+          <div class="splash-step-label splash-fade-text" data-i18n="splashStepApp">2. मॉड्यूल चुनें (खोलने के लिए क्लिक करें)</div>
+          <div class="splash-mode-grid">
+            <button type="button" id="splashWaterBtn" class="splash-mode-card water">
+              <div class="splash-mode-icon water">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 2.7C12 2.7 5.5 10.2 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10.2 12 2.7 12 2.7z" fill="#bae6fd"/>
+                  <path d="M9.5 15.2a2.5 2.5 0 0 0 2.5 2.3" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="splash-mode-title splash-fade-text" data-i18n="splashWaterTitle">जल आपूर्ति (Water Supply)</div>
+              <div class="splash-mode-desc splash-fade-text" data-i18n="splashWaterDesc">प्रेशराइज़्ड पाइप नेटवर्क, Hazen-Williams / Darcy-Weisbach, 24h EPS, पंप, PRV/FCV, ऑटो-व्यास, DXF व EPANET .INP</div>
+              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenWater">Water ऐप खोलें →</div>
+            </button>
+
+            <button type="button" id="splashSewerBtn" class="splash-mode-card sewer">
+              <div class="splash-mode-icon sewer">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="6" cy="7" r="3" fill="#dcfce7"/>
+                  <circle cx="18" cy="17" r="3" fill="#dcfce7"/>
+                  <path d="M8.5 8.8L15.5 15.2" stroke-width="2.4" stroke-linecap="round"/>
+                  <path d="M4 19h16" stroke-dasharray="3 2" opacity="0.6"/>
+                </svg>
+              </div>
+              <div class="splash-mode-title splash-fade-text" data-i18n="splashSewerTitle">ग्रैविटी सीवर (Gravity Sewer)</div>
+              <div class="splash-mode-desc splash-fade-text" data-i18n="splashSewerDesc">Manning's समीकरण, मैनहोल GL/IL/Depth/Slope, भराव अनुपात (d/D), सेल्फ़-क्लींजिंग वेग व म्यूनिसिपल सीवर DXF</div>
+              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenSewer">Sewer ऐप खोलें →</div>
+            </button>
+
+            <button type="button" id="splashTankBtn" class="splash-mode-card tank">
+              <div class="splash-mode-icon tank">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9">
+                  <path d="M6 7 Q12 3.5 18 7 L18 11 L15.5 13.5 L8.5 13.5 L6 11 Z" fill="#fef3c7"/>
+                  <line x1="9" y1="13.5" x2="8" y2="21"/>
+                  <line x1="15" y1="13.5" x2="16" y2="21"/>
+                  <line x1="8.5" y1="17.5" x2="15.5" y2="17.5"/>
+                  <line x1="5.5" y1="21" x2="18.5" y2="21" stroke-width="2.2"/>
+                </svg>
+              </div>
+              <div class="splash-mode-title splash-fade-text" data-i18n="splashTankTitle">टैंक का स्वतंत्र डिज़ाइन</div>
+              <div class="splash-mode-desc splash-fade-text" data-i18n="splashTankDesc">बिना नेटवर्क बनाए केवल क्षमता (KL) व स्टेजिंग (m) डालकर IS 3370/1893 डिज़ाइन, 4-शीट A1 CAD/DXF, BBS व रिपोर्ट बनाएँ</div>
+              <div class="splash-mode-cta splash-fade-text" data-i18n="splashOpenTank">टैंक डिज़ाइन खोलें →</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="splash-footer splash-stagger-3 splash-fade-text" data-i18n="splashFooter">गणना इसी PC पर; इंटरनेट सिर्फ़ अपडेट, ऑनलाइन नक्शे और AI मॉडल के download के लिए • 50,000 नोड्स तक समर्थित • होम स्क्रीन पर लौटने के लिए कभी भी WaterLite लोगो पर क्लिक करें</div>
+      </div>
+    </div>
+  </div>
+
+
+  <div id="dxfModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="dxfModalCard" class="modal-card dxf-modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="dxfModalTitle">⚡ Universal v4 DXF / PDF नेटवर्क स्टूडियो</h3>
+        <div class="modal-header-actions">
+          <button id="maxDxfModalBtn" class="btn-icon" title="Maximize / Restore">⛶</button>
+          <button id="closeDxfModalBtn" class="btn-icon" title="Close">✕</button>
+        </div>
+      </div>
+
+      <!-- File Picker Strip -->
+      <div class="dxf-file-bar">
+        <input id="dxfFileInput" type="file" accept=".dxf,.pdf" hidden />
+        <button id="dxfChooseFileBtn" class="btn-primary" data-i18n="dxfChooseFile">DXF / PDF चुनें</button>
+        <label id="dxfUniversalWrap" title="Universal v4 Python AI/Geometry Engine (Water & Gravity Sewer, Layerless PDF + DXF)" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:4px 9px;border-radius:6px;background:#ecfdf5;border:1px solid #16a34a;color:#14532d;cursor:pointer">
+          <input type="checkbox" id="dxfUseUniversalChk" checked />
+          <span id="dxfUniversalLbl">⚡ Universal v4 इंजन</span>
+        </label>
+        <div id="dxfPdfPageWrap" class="dxf-pdf-page-wrap hidden">
+          <label><span>पेज:</span><select id="dxfPdfPageSelect"></select></label>
+        </div>
+        <div id="dxfFileMeta" class="dxf-file-meta" data-i18n="dxfDropPrompt">कोई भी AutoCAD .DXF या .PDF फ़ाइल चुनें (Vector व Scanned दोनों समर्थित)</div>
+      </div>
+
+      <!-- Scanned / Image-Only PDF Smart Fallback Banner (hidden for Vector PDF / DXF) -->
+      <div id="dxfScannedBanner" class="dxf-scanned-banner hidden">
+        <div id="dxfScannedMsg"></div>
+        <button type="button" id="dxfLoadUnderlayBtn" class="btn-primary">🖼️ कैनवास Underlay में लोड करें (ट्रेसिंग हेतु)</button>
+      </div>
+
+      <!-- Step 1: Layer & Topology Rules -->
+      <div id="dxfStep1" class="dxf-step hidden">
+        <div class="dxf-section-head">
+          <strong data-i18n="dxfStepLayers">1. लेयर्स व सेटिंग्स</strong>
+          <input id="dxfLayerSearch" type="text" class="dxf-search" placeholder="Filter layers..." />
+        </div>
+
+        <div id="dxfStep1Split" class="dxf-step1-split">
+          <div class="dxf-layer-table-wrap">
+            <table class="flex-table dxf-layer-table">
+              <thead>
+                <tr>
+                  <th>Layer</th>
+                  <th>Pipe</th>
+                  <th>Node</th>
+                  <th>Level</th>
+                  <th>Lines</th>
+                  <th>Blk/Pt</th>
+                  <th>Texts</th>
+                  <th>3D Z</th>
+                  <th>Sample Text / Blocks</th>
+                </tr>
+              </thead>
+              <tbody id="dxfLayerTbody"></tbody>
+            </table>
+          </div>
+
+          <div class="dxf-map-box" id="dxfLayerMapBox">
+            <canvas id="dxfLayerPreviewCanvas" width="340" height="225"></canvas>
+            <div class="dxf-map-badge" id="dxfLayerPreviewMeta" data-i18n="dxfLivePreview">लाइव लेयर प्रीव्यू (स्क्रॉल=ज़ूम, ड्रैग=पैन)</div>
+            <div class="dxf-map-toolbar">
+              <button type="button" id="dxfLCalibBtn" title="2-Point Scale Calibration (2 बिंदुओं से स्केल सेट करें)">📏</button>
+              <button type="button" id="dxfLZoomOut" title="Zoom Out">−</button>
+              <span id="dxfLZoomVal">100%</span>
+              <button type="button" id="dxfLZoomIn" title="Zoom In">+</button>
+              <button type="button" id="dxfLFit" data-i18n="fit">फ़िट</button>
+              <button type="button" id="dxfLExpand" title="Expand / Restore">⛶</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ACI Color Filter (for single-layer drawings like ZONE-4) -->
+        <div id="dxfColorBar" class="dxf-color-bar"></div>
+
+        <!-- 1-Click Standard vs Messy DXF Rescue Bar -->
+        <div class="dxf-rescue-bar">
+          <span class="dxf-rescue-lbl" data-i18n="dxfHealPreset">मरम्मत मोड:</span>
+          <button type="button" id="dxfPresetStdBtn" class="dxf-preset-btn active" data-i18n="dxfPresetStd">मानक CAD</button>
+          <button type="button" id="dxfPresetRescueBtn" class="dxf-preset-btn rescue" data-i18n="dxfPresetRescue">🚑 खराब / टूटा DXF रेस्क्यू (Auto-Heal)</button>
+          <span id="dxfRescueHint" class="dxf-rescue-hint"></span>
+        </div>
+
+        <!-- Essential 3 Controls Only (Minimal UI Principle) -->
+        <div class="dxf-options-grid dxf-options-core">
+          <label><span data-i18n="dxfScale">स्केल</span>
+            <select id="dxfScaleSelect">
+              <option value="1">1.0 (Meters)</option>
+              <option value="0.001">0.001 (mm → m)</option>
+              <option value="0.01">0.01 (cm → m)</option>
+              <option value="0.3048">0.3048 (ft → m)</option>
+              <option value="0.0254">0.0254 (in → m)</option>
+            </select>
+          </label>
+          <label><span data-i18n="dxfIslandBridge">द्वीप / गैप जोड़ें (m)</span>
+            <input id="dxfIslandBridgeInput" type="number" step="1" min="0" max="50" value="0" />
+          </label>
+          <label><span data-i18n="dxfDefaultDia">डिफ़ॉल्ट व्यास (mm)</span>
+            <input id="dxfDefDiaInput" type="number" step="10" min="25" value="110" />
+          </label>
+        </div>
+
+        <!-- Collapsible Expert CAD Settings (Auto-configured by Standard / Rescue Presets) -->
+        <details id="dxfAdvDetails" class="dxf-adv-details">
+          <summary data-i18n="dxfAdvSettings">⚙️ उन्नत CAD सेटिंग्स (वैकल्पिक)</summary>
+          <div class="dxf-options-grid dxf-options-adv">
+            <label><span data-i18n="dxfSnapTol">स्नैप दूरी (m)</span>
+              <input id="dxfSnapInput" type="number" step="0.1" min="0.05" max="15" value="0.5" />
+            </label>
+            <label><span data-i18n="dxfGapBridge">गैप जोड़ें (m)</span>
+              <input id="dxfGapBridgeInput" type="number" step="0.5" min="0" max="25" value="0" />
+            </label>
+            <label><span data-i18n="dxfLenMode">लंबाई स्रोत</span>
+              <select id="dxfLenModeSelect">
+                <option value="auto">Auto (Text/Geom)</option>
+                <option value="geom">Geometry Only</option>
+                <option value="text">Prefer Text</option>
+              </select>
+            </label>
+            <label><span data-i18n="dxfDefaultDem">डिफ़ॉल्ट माँग (L/s)</span>
+              <input id="dxfDefDemInput" type="number" step="0.05" min="0" value="0.25" />
+            </label>
+          </div>
+          <div class="dxf-checks-row">
+            <label class="check-pill"><input id="dxfSplitTChk" type="checkbox" checked /><span data-i18n="dxfSplitT">T-जंक्शन ऑटो-स्प्लिट</span></label>
+            <label class="check-pill"><input id="dxfSplitXChk" type="checkbox" /><span data-i18n="dxfSplitX">X-क्रॉसिंग स्प्लिट</span></label>
+            <label class="check-pill"><input id="dxfClipOutChk" type="checkbox" checked /><span data-i18n="dxfClipOut">दूर लीजेंड हटाएं</span></label>
+            <label class="check-pill"><input id="dxfTrimDangleChk" type="checkbox" /><span data-i18n="dxfTrimDangle">छोटे डैंगल हटाएं</span></label>
+            <label class="check-pill"><input id="dxfExplodeBlocksChk" type="checkbox" /><span data-i18n="dxfExplodeBlocks">ब्लॉक एक्सप्लोड</span></label>
+            <label class="check-pill"><input id="dxfFilterBoxesChk" type="checkbox" /><span data-i18n="dxfFilterBoxes">बॉक्स/बिल्डिंग हटाएं</span></label>
+            <label class="check-pill"><input id="dxfMergeFragChk" type="checkbox" checked /><span data-i18n="dxfMergeFrag">टूटे टुकड़े जोड़ें</span></label>
+            <label class="check-pill"><input id="dxfScanAllTextChk" type="checkbox" checked /><span data-i18n="dxfScanAllText">सभी टेक्स्ट लेयर स्कैन</span></label>
+          </div>
+        </details>
+
+        <div class="modal-footer">
+          <button id="dxfCancelBtn1" class="btn-ghost" data-i18n="close">बंद करें</button>
+          <button id="dxfBuildBtn" class="btn-primary" data-i18n="dxfBuildBtn">नेटवर्क बनाएं व प्रीव्यू देखें →</button>
+        </div>
+      </div>
+
+      <!-- Step 2: QA Preview & Export -->
+      <div id="dxfStep2" class="dxf-step hidden">
+        <div id="dxfKpiStrip" class="dxf-kpi-strip"></div>
+
+        <div id="dxfStep2Split" class="dxf-preview-split">
+          <div class="dxf-mini-canvas-wrap">
+            <div class="dxf-map-box" id="dxfNetMapBox">
+              <canvas id="dxfPreviewCanvas" width="380" height="250"></canvas>
+              <div class="dxf-map-toolbar">
+                <button type="button" id="dxfPSimilarBtn" title="एक जैसे गुच्छे (भवन/मंदिर/हैंडपंप/तालाब) चुनें व एक साथ हटाएँ (नाला/क्रॉसिंग सुरक्षित)">🎯 एक जैसे</button>
+                <button type="button" id="dxfPScaleBtn" class="hidden" title="दो बिंदुओं की असली दूरी से स्केल तय करें">📏 स्केल</button>
+                <button type="button" id="dxfPZoomOut" title="Zoom Out">−</button>
+                <span id="dxfPZoomVal">100%</span>
+                <button type="button" id="dxfPZoomIn" title="Zoom In">+</button>
+                <button type="button" id="dxfPFit" data-i18n="fit">फ़िट</button>
+                <button type="button" id="dxfPExpand" title="Expand / Restore">⛶</button>
+              </div>
+            </div>
+            <div id="dxfScaleBar" class="dxf-similar-bar dxf-scale-bar hidden">
+              <span id="dxfScaleMsg"></span>
+              <div class="dxf-similar-actions">
+                <input type="number" id="dxfScaleMeters" class="hidden" min="0" step="any" placeholder="m" />
+                <button type="button" id="dxfScaleApplyBtn" class="btn-primary hidden">लागू करें</button>
+                <button type="button" id="dxfScaleCancelBtn" class="btn-ghost">✕</button>
+              </div>
+            </div>
+            <div id="dxfSimilarBar" class="dxf-similar-bar hidden">
+              <span id="dxfSimilarMsg">🎯 किसी एक अनचाहे चिह्न (हैंडपंप / भवन / मंदिर / तालाब) पर क्लिक करें</span>
+              <div class="dxf-similar-actions">
+                <button type="button" id="dxfSimilarDelBtn" class="btn-danger hidden">🗑 सभी हटाएँ</button>
+                <button type="button" id="dxfSimilarUndoBtn" class="btn-ghost hidden">↩ पूर्ववत</button>
+                <button type="button" id="dxfSimilarCancelBtn" class="btn-ghost">✕</button>
+              </div>
+            </div>
+            <div class="dxf-comp-row">
+              <label class="inline-control">
+                <span data-i18n="dxfCompSelect">सब-नेटवर्क चुनें</span>
+                <select id="dxfCompSelect"></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="dxf-preview-right">
+            <div class="dxf-preview-tabs">
+              <button class="dxf-ptab active" data-ptab="qa" data-i18n="dxfTabQa">समीक्षा व अंतिम चुनाव</button>
+              <button class="dxf-ptab" data-ptab="links" data-i18n="dxfTabLinks">Network डेटा (From → To)</button>
+              <button class="dxf-ptab" data-ptab="points" data-i18n="dxfTabPoints">Point डेटा (Nodes)</button>
+            </div>
+            <div id="dxfPreviewTableBody" class="dxf-preview-table-wrap"></div>
+          </div>
+        </div>
+
+        <div class="modal-footer dxf-footer-between">
+          <button id="dxfBackBtn" class="btn-ghost" data-i18n="dxfBackBtn">← लेयर्स बदलें</button>
+          <div class="dxf-export-group">
+            <button id="dxfOpenQaBtn" class="btn-ghost hidden" title="Interactive HTML5 Visual QA Overlay">🔍 Visual QA</button>
+            <button id="dxfExportNodesBtn" class="btn-ghost" data-i18n="dxfExportNodes">Nodes CSV</button>
+            <button id="dxfExportNetBtn" class="btn-ghost" data-i18n="dxfExportNetwork">Network CSV</button>
+            <button id="dxfExportEpanetBtn" class="btn-ghost" title="Export EPANET 2.2 .inp">EPANET .inp</button>
+            <button id="dxfExportSwmmBtn" class="btn-ghost" title="Export EPA SWMM 5 .inp">SWMM .inp</button>
+            <button id="dxfExportCleanDxfBtn" class="btn-ghost hidden" title="Export Clean Layered DXF">Clean DXF</button>
+            <button id="dxfExportJsonBtn" class="btn-ghost" data-i18n="dxfExportJson">JSON सेव</button>
+            <button id="dxfLoadBtn" class="btn-primary" data-i18n="dxfFinalizeLoad">फ़ाइनल करें व WaterLite में लोड करें</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Cursor-Following Tool Hint, Toast & Centered Blurred Processing Overlay -->
+  <div id="cursorHint" class="cursor-hint hidden"></div>
+  <div id="toastBar" class="toast-bar hidden"></div>
+  <div id="busyOverlay" class="busy-overlay hidden" role="status" aria-live="polite">
+    <div class="busy-card">
+      <div class="busy-spinner"></div>
+      <div id="busyText" class="busy-text">प्रोसेस हो रहा है…</div>
+      <div id="busySub" class="busy-sub">कृपया प्रतीक्षा करें</div>
+    </div>
+  </div>
+
+  <!-- Hidden File Inputs -->
+  <input id="fileInpOpen" type="file" accept=".inp" hidden />
+<input id="fileTableOpen" type="file" accept=".xlsx,.csv,.tsv,.txt,.inp,.xls" hidden />
+  <input id="fileKmlOpen" type="file" accept=".kml,.kmz" hidden />
+  <input id="fileJsonOpen" type="file" accept=".json" hidden />
+  <input id="fileSpotCsvOpen" type="file" accept=".csv,.txt" hidden />
+
+  <!-- Modular WaterLite v3.0 Scripts (Zero-Build Dual Runtime: Offline file:// + Tauri v2) -->
+  <script src="src/sewer/core/spatial.js"></script>
+  <script src="src/sewer/core/geo.js"></script>
+  <script src="src/sewer/core/georef_align.js"></script>
+  <script src="src/sewer/core/offline_map.js"></script>
+  <script src="src/sewer/core/state.js"></script>
+  <script src="src/sewer/core/projects.js"></script>
+  <script src="src/sewer/core/samples.js"></script>
+  <script src="src/sewer/core/i18n.js"></script>
+  <script src="src/sewer/core/updater.js"></script>
+
+  <script src="src/sewer/io/xlsx_builder.js"></script>
+  <script src="src/sewer/io/kml_io.js"></script>
+  <script src="src/sewer/io/dxf_reader.js"></script>
+  <script src="src/sewer/io/dxf_finalize.js"></script>
+  <script src="src/sewer/io/dxf_parser.js"></script>
+  <script src="src/sewer/io/pdf_core.js"></script>
+  <script src="src/sewer/io/pdf_parser.js"></script>
+  <script src="src/sewer/io/universal_bridge.js"></script>
+  <script src="src/sewer/io/dxf_writer.js"></script>
+  <script src="src/sewer/io/pdf_writer.js"></script>
+  <script src="src/sewer/io/epanet_io.js"></script>
+<script src="src/sewer/io/xls_reader.js"></script>
+<script src="src/sewer/io/compare.js"></script>
+
+  <script src="src/sewer/engine/common/layout.js"></script>
+  <script src="src/sewer/engine/common/zone_geom.js"></script>
+  <script src="src/sewer/engine/common/contours.js"></script>
+  <script src="src/sewer/engine/common/population.js"></script>
+  <script src="src/sewer/engine/common/town_wards.js"></script>
+
+  <script src="src/sewer/engine/water/hydraulics.js"></script>
+  <script src="src/sewer/engine/water/zoning.js"></script>
+  <script src="src/sewer/engine/water/design.js"></script>
+  <script src="src/sewer/engine/water/simulate.js"></script>
+  <script src="src/sewer/engine/water/dpr_water.js"></script>
+  <script src="src/sewer/engine/water/dpr_full.js"></script>
+  <script src="src/sewer/engine/water/rate_list.js"></script>
+  <script src="src/sewer/engine/intze/cad_primitives.js"></script>
+  <script src="src/sewer/engine/intze/bar_schedule.js"></script>
+  <script src="src/sewer/engine/intze/sheet_ga_stair_bbs.js"></script>
+  <script src="src/sewer/engine/intze/sheet_container.js"></script>
+  <script src="src/sewer/engine/intze/intze_drawings.js"></script>
+  <script src="src/sewer/engine/intze/intze.js"></script>
+
+  <script src="src/sewer/engine/sewer/hydraulics.js"></script>
+  <script src="src/sewer/engine/sewer/zoning.js"></script>
+  <script src="src/sewer/engine/sewer/design.js"></script>
+  <script src="src/sewer/engine/sewer/dpr_sewer.js"></script>
+
+  <script src="src/ui/utils.js"></script>
+  <script src="src/ui/canvas/viewport.js"></script>
+  <script src="src/ui/canvas/zone_overlay.js"></script>
+  <script src="src/ui/canvas/renderer.js"></script>
+  <script src="src/ui/canvas/ref_pip.js"></script>
+  <script src="src/ui/canvas/canvas_engine.js"></script>
+  <script src="src/ui/tabs/tabs_1_4.js"></script>
+  <script src="src/ui/tabs/tabs_5_8.js"></script>
+  <script src="src/ui/drawer_tables.js"></script>
+  <script src="src/ui/modals/compare_modal.js"></script>
+<script src="src/ui/modals/dxf_studio.js"></script>
+  <script src="src/ui/modals.js"></script>
+  <script src="src/ui/tips.js"></script>
+  <script src="src/ui/main.js"></script>
+</body>
+</html>

@@ -1,38 +1,40 @@
 /**
  * WaterLite v3.0 — Comprehensive Modular Verification Suite (15 End-to-End Engine & UI Tests)
  */
+// The copy of the code under test: WL_APP = water (default) or sewer. tests/run_all.js runs both.
+const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water', PAGE = APP === 'sewer' ? 'sewer.html' : 'index.html';
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-const Spatial = require('../src/core/spatial.js');
-const Geo = require('../src/core/geo.js');
-const State = require('../src/core/state.js');
-const Samples = require('../src/core/samples.js');
-const I18n = require('../src/core/i18n.js');
+const Spatial = require(`../src/${APP}/core/spatial.js`);
+const Geo = require(`../src/${APP}/core/geo.js`);
+const State = require(`../src/${APP}/core/state.js`);
+const Samples = require(`../src/${APP}/core/samples.js`);
+const I18n = require(`../src/${APP}/core/i18n.js`);
 
-const Xlsx = require('../src/io/xlsx_builder.js');
-const Kml = require('../src/io/kml_io.js');
-const DxfParser = require('../src/io/dxf_parser.js');
-const DxfWriter = require('../src/io/dxf_writer.js');
-const Epanet = require('../src/io/epanet_io.js');
+const Xlsx = require(`../src/${APP}/io/xlsx_builder.js`);
+const Kml = require(`../src/${APP}/io/kml_io.js`);
+const DxfParser = require(`../src/${APP}/io/dxf_parser.js`);
+const DxfWriter = require(`../src/${APP}/io/dxf_writer.js`);
+const Epanet = require(`../src/${APP}/io/epanet_io.js`);
 
-const Layout = require('../src/engine/common/layout.js');
-const Contours = require('../src/engine/common/contours.js');
-const Population = require('../src/engine/common/population.js');
+const Layout = require(`../src/${APP}/engine/common/layout.js`);
+const Contours = require(`../src/${APP}/engine/common/contours.js`);
+const Population = require(`../src/${APP}/engine/common/population.js`);
 
-const WaterSolver = require('../src/engine/water/hydraulics.js');
-const WaterZoning = require('../src/engine/water/zoning.js');
-const WaterDesign = require('../src/engine/water/design.js');
-const WaterSim = require('../src/engine/water/simulate.js');
-const WaterDpr = require('../src/engine/water/dpr_water.js');
-const RateList = require('../src/engine/water/rate_list.js');
-const Intze = require('../src/engine/intze/intze.js');
+const WaterSolver = require(`../src/${APP}/engine/water/hydraulics.js`);
+const WaterZoning = require(`../src/${APP}/engine/water/zoning.js`);
+const WaterDesign = require(`../src/${APP}/engine/water/design.js`);
+const WaterSim = require(`../src/${APP}/engine/water/simulate.js`);
+const WaterDpr = require(`../src/${APP}/engine/water/dpr_water.js`);
+const RateList = require(`../src/${APP}/engine/water/rate_list.js`);
+const Intze = require(`../src/${APP}/engine/intze/intze.js`);
 
-const SewerSolver = require('../src/engine/sewer/hydraulics.js');
-const SewerZoning = require('../src/engine/sewer/zoning.js');
-const SewerDesign = require('../src/engine/sewer/design.js');
-const SewerDpr = require('../src/engine/sewer/dpr_sewer.js');
+const SewerSolver = require(`../src/${APP}/engine/sewer/hydraulics.js`);
+const SewerZoning = require(`../src/${APP}/engine/sewer/zoning.js`);
+const SewerDesign = require(`../src/${APP}/engine/sewer/design.js`);
+const SewerDpr = require(`../src/${APP}/engine/sewer/dpr_sewer.js`);
 
 console.log('Running WaterLite v3.0 Full Modular Test Suite...\n');
 
@@ -233,7 +235,7 @@ assert(inpBack.ok && inpBack.network.nodes.length >= 8, `EPANET .INP round-trip 
 console.log(`  [PASS] Test 10: KMZ Round-Trip, Size-Layered Plan DXF, L-Section DXF & EPANET .INP Round-Trip`);
 
 // Test 11: 100% Bilingual HI/EN i18n Completeness & index.html Script Integrity
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
 const i18nKeys = Array.from(html.matchAll(/data-i18n="([^"]+)"/g)).map((m) => m[1]);
 i18nKeys.forEach((k) => {
   assert(I18n.DICT.hi[k], `Missing HI i18n key: ${k}`);
@@ -255,7 +257,7 @@ assert(dxfCss.includes('#dxfModal .aci-chip'), 'DXF Studio Dark Mode ACI chip ov
 ['refPipWindow', 'refPipCanvas', 'refPipTitle', 'refPipMode', 'refPipFoot', 'refPipZoomBtn', 'refPipSizeBtn', 'refPipCloseBtn', 'refPipRestoreBtn'].forEach((pid) => {
   assert(html.includes(`id="${pid}"`), `Missing Live Ref PiP DOM ID in index.html: ${pid}`);
 });
-const PdfParserRef = require('../src/io/pdf_parser.js');
+const PdfParserRef = require(`../src/${APP}/io/pdf_parser.js`);
 const dxfVu = PdfParserRef.buildVectorUnderlayData(parsedDxf, { unitScale: 1.0, coordTransform: convDxf.coordTransform });
 assert(dxfVu && dxfVu.kind === 'vector' && dxfVu.lines.length >= 4 && dxfVu.lineGrid instanceof Map && dxfVu.gridCell > 0, 'Live Vector Reference (DXF) builds spatial grid & lines cleanly');
 global.WL = Object.assign(global.WL || {}, { State, Viewport: require('../src/ui/canvas/viewport.js') });
@@ -647,7 +649,7 @@ assert(Math.abs(autoSrc19b.head - (autoSrc19b.groundGl + 22)) < 0.05, 'Auto-sour
 console.log(`  [PASS] Test 20: Spot-Level CSV GL Import (${csvRes.importedSpots} spots -> ${csvRes.updatedNodes} nodes aligned via ${csvRes.coordMode}, GL ${csvRes.minGl}–${csvRes.maxGl} m)`);
 
 // Tests 21 & 22: Zero-Dependency Unified PDF Engine (Vector AutoCAD PDF + Multi-VP Scale + OCG + ToUnicode + Scanned PDF Underlay + Encrypted Guard)
-const PdfParser = require('../src/io/pdf_parser.js');
+const PdfParser = require(`../src/${APP}/io/pdf_parser.js`);
 const zlib = require('zlib');
 
 function buildSyntheticPdf(objDefs, trailerExtra = '') {
@@ -975,7 +977,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     }
   })(path.join(rootDir, 'src'));
   const scriptSet = new Set(scripts);
-  const orphanSrc = allSrcJs.filter((f) => !scriptSet.has(f) && f !== 'src/workers/compute.worker.js');
+  const orphanSrc = allSrcJs.filter((f) => !f.startsWith(`src/${APP === 'water' ? 'sewer' : 'water'}/`) && !scriptSet.has(f) && f !== `src/${APP}/workers/compute.worker.js`);
   assert.strictEqual(orphanSrc.length, 0, `Orphan JS files in src/ not loaded by index.html: ${orphanSrc.join(', ')}`);
   assert(typeof State.clearSelection === 'function' && typeof State.resetAnalysisState === 'function', 'State exposes clean selection/analysis resetters');
   console.log(`  [PASS] Test 27: Clean Architecture Verified (0 legacy files, 0 Electron deps, 0 orphan JS across ${allSrcJs.length} src modules)`);
@@ -1053,8 +1055,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // =========================================================================
   // Test 29: Canvas Interactive Georef Align (Move/Rotate/Stretch) -> KML / UTM DXF / ISO GeoPDF
   // =========================================================================
-  const GeorefAlign = require('../src/core/georef_align.js');
-  const PdfWriter = require('../src/io/pdf_writer.js');
+  const GeorefAlign = require(`../src/${APP}/core/georef_align.js`);
+  const PdfWriter = require(`../src/${APP}/io/pdf_writer.js`);
   const gNet = State.ensureNetworkArrays(Samples.getSample('water_gravity'));
   const al = GeorefAlign.initAlign(gNet);
   GeorefAlign.jumpToLatLng(gNet, al, 26.8467, 80.9462);
@@ -1318,7 +1320,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((coreSum + fringeSum) - wAlloc.totalLps) < 0.05, 'Total MLD/Lps 100% conserved in Ward allocation');
 
   // 32C: CPHEEO Sec. 6.6(iv) Actual HDPE Internal Diameter (IS 4984 PE100 PN6: 110mm OD -> 99.4mm ID!)
-  const WaterHyd = require('../src/engine/water/hydraulics.js');
+  const WaterHyd = require(`../src/${APP}/engine/water/hydraulics.js`);
   const hdpeTestNet = {
     nodes: [
       { id: 'R1', type: 'reservoir', x: 0, y: 0, elevation: 100, head: 125, demand: 0 },
@@ -1389,7 +1391,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(srchDi.some((h) => h.kind === 'link' && h.id === 'L2'), 'Material search "DI" finds DI K-9 pipe');
 
   // Verify index.html, canvas_engine.js, renderer.js & main.js Ctrl+F + Pinpoint wiring
-  const idxHtml33 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const idxHtml33 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
   const ceSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/canvas/canvas_engine.js'), 'utf8');
   const rnSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/canvas/renderer.js'), 'utf8');
   const mainSrc33 = fs.readFileSync(path.join(__dirname, '..', 'src/ui/main.js'), 'utf8');
@@ -1569,7 +1571,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(parsedKml36.roads.length === 1 && parsedKml36.roads[0].kmlLayerId === parsedKml36.kmlLayers[1].id, 'Road polyline tagged with Roads layer ID');
   assert(parsedKml36.sources.length === 1 && parsedKml36.sources[0].kmlLayerId === parsedKml36.kmlLayers[2].id, 'OHT point tagged with OHT Sites layer ID');
 
-  const idxHtml36 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const idxHtml36 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
   const ceSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'canvas_engine.js'), 'utf8');
   const renSrc36 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'canvas', 'renderer.js'), 'utf8');
   assert(idxHtml36.includes('id="kmlLayerPanel"') && idxHtml36.includes('id="kmlLayerRestoreBtn"'), 'index.html includes collapsible #kmlLayerPanel & restore pill');
@@ -1772,7 +1774,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   State.saveMaterialLibrary(defMats.concat([{ id: 'GRP', name: 'GRP Pipe', category: 'water', hazenC: 155, manningN: 0.009, darcyMm: 0.005, modulusGpa: 25, mopM: 160, std: 'IS 12709' }]));
   assert.strictEqual(State.findMaterial('GRP').hazenC, 155, 'Custom Material Library entry saved & matched');
   State.resetMaterialLibrary();
-  const idx39 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const idx39 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
   const mod39 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'modals.js'), 'utf8');
   assert(idx39.includes('data-act="openMatLib"') && mod39.includes('openMaterialLibraryModal'), 'File menu Material Library item & modal verified');
   console.log(`  [PASS] Test 39: Full Hydraulic FlexTables CSV Export, Zone-Safe Batch Economiser (Ø300->Ø${ecoNet39.links[1].diameter}mm, -${ecoDes39.downsized}) & File-Menu Material Library (${defMats.length} materials) verified`);
@@ -1826,7 +1828,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   console.log(`  [PASS] Test 40: Dense KML Ocean-Outlier Rejection (-${p40.stats.droppedOutliers}), Smart Clutter/Symbol/Node Stripping (-${p40.stats.droppedTotal}), KML-Only Georef Align & Outlier-Proof fitPoints verified`);
 
   // Test 41: Parser Accuracy Hardening (Array-Form CMap, 1-to-1 Junction Labels, Whole-Chain Split Pipe Labels, Collision-Free Auto Labels + labelSource/cadLabel, Whole-Chain detectedScale, Strict PIPE<n> suggestedRole & Adaptive textSearchRadius)
-  const PdfCore41 = require('../src/io/pdf_core.js');
+  const PdfCore41 = require(`../src/${APP}/io/pdf_core.js`);
   // 41A: Array-form bfrange in ToUnicode CMap must NOT corrupt codepoints via rngRe
   const cmap41 = 'begincodespacerange\n<0000> <FFFF>\nendcodespacerange\nbeginbfrange\n<0001> <000A> [<0030> <0031> <0032> <0033> <0034> <0035> <0036> <0037> <0038> <0039>]\n<0010> <0012> <0041>\nendbfrange';
   const cm41 = PdfCore41.parseToUnicodeCMap(cmap41);
@@ -1933,7 +1935,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // =========================================================================
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
-  const Updater42 = require('../src/core/updater.js');
+  const Updater42 = require(`../src/${APP}/core/updater.js`);
   assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.23', 'Updater CURRENT_VERSION matches v3.9.23');
   assert.strictEqual(Updater42.compareVersions('v3.9.23', '3.9.0'), 1, 'v3.9.23 > 3.9.0');
   assert.deepStrictEqual([Updater42.compareVersions('v3.9.10', '3.9.9'), Updater42.compareVersions('3.9.9', '3.9.10')], [1, -1], 'ten comes after nine');
@@ -1966,8 +1968,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   });
   assert(normRust42.ok && !normRust42.updateAvailable && normRust42.isPortable === true && normRust42.setup.size === 1707557, 'Rust check_app_update payload normalized accurately');
 
-  const html42 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  assert(html42.includes('id="btnUpdateTop"') && html42.includes('id="splashUpdateBtn"') && html42.includes('data-act="openUpdate"') && html42.includes('src/core/updater.js'), 'index.html wires topbar, splash, menu update triggers & updater script');
+  const html42 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
+  assert(html42.includes('id="btnUpdateTop"') && html42.includes('id="splashUpdateBtn"') && html42.includes('data-act="openUpdate"') && html42.includes(`src/${APP}/core/updater.js`), 'index.html wires topbar, splash, menu update triggers & updater script');
   const rustLib42 = fs.readFileSync(path.join(__dirname, '..', 'src-tauri', 'src', 'lib.rs'), 'utf8');
   ['check_app_update', 'download_and_install_update', 'open_external_url', 'is_allowed_update_download_url', 'starts_with(b"MZ")'].forEach((tok) => {
     assert(rustLib42.includes(tok), `src-tauri/src/lib.rs must implement & guard ${tok}`);
@@ -2126,7 +2128,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // =========================================================================
   // Test 44: Universal v4 Extractor Bridge, 5-Gate Certification Banner, EPANET/SWMM JS Exporters & Rust Sidecar Security
   // =========================================================================
-  const UniversalBridge44 = require('../src/io/universal_bridge.js');
+  const UniversalBridge44 = require(`../src/${APP}/io/universal_bridge.js`);
   const sampleU4 = UniversalBridge44.hydrateExtracted({
     ok: true, domain: 'sewer', sourceKind: 'pdf', elapsedSec: 1.2,
     nodes: [
@@ -2185,7 +2187,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(rustSrc44.includes('check_universal_extractor') && rustSrc44.includes('EMBEDDED_U4_FILES') && rustSrc44.includes('planar_graph.py') && rustSrc44.includes('scanned_extractor.py') && rustSrc44.includes('vision_ai.py') && rustSrc44.includes('bundled-offline') && rustSrc44.includes('512 * 1024 * 1024') && rustSrc44.includes('update-download-progress') && rustSrc44.includes('cancel_update_download') && rustSrc44.includes('run_qwen_recover_missing') && rustSrc44.includes('cancel_qwen_recover') && rustSrc44.includes('qwen-recover-progress') && rustSrc44.includes('is_vision_asset_installed') && rustSrc44.includes('llama-server-impl.dll') && rustSrc44.includes('run_universal_extract') && rustSrc44.includes('render_u4_pdf_tile') && rustSrc44.includes('check_vision_pack_status') && rustSrc44.includes('download_vision_pack') && rustSrc44.includes('cancel_vision_pack_download') && rustSrc44.includes('remove_vision_pack') && rustSrc44.includes('is_allowed_vision_url') && rustSrc44.includes('Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf') && rustSrc44.includes('ch_PP-OCRv4_det_server_infer.onnx') && rustSrc44.includes('llama-b13435-bin-win-cpu-x64.zip') && rustSrc44.includes('target.starts_with(&root)'), 'Rust sidecar supports bundled-offline frozen runtime, Qwen2.5-VL missing-element streaming recovery, llama-server stub+DLL detection, live streaming updater progress & strict security guards');
   const sidecarPs44 = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1'), 'utf8');
   assert(sidecarPs44.includes('scipy.ndimage') && sidecarPs44.includes('universal_extractor.scanned_extractor') && sidecarPs44.includes('universal_extractor.vision_ai'), 'PyInstaller build script packages scipy.ndimage, scanned_extractor & vision_ai into offline sidecar');
-  const htmlSrc44 = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const htmlSrc44 = fs.readFileSync(path.join(__dirname, '..', PAGE), 'utf8');
   assert(htmlSrc44.includes('refPipZoomOutBtn') && htmlSrc44.includes('refPipZoomInBtn') && htmlSrc44.includes('refPipSizeBtn') && htmlSrc44.includes('data-act="openVisionPack"'), 'Top-right Live PDF/DXF PiP controls & Help menu Vision Pack entry verified');
   const tabs14Src44 = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'tabs', 'tabs_1_4.js'), 'utf8');
   assert(tabs14Src44.includes('t1U4Btn') && tabs14Src44.includes('t1U4Status') && tabs14Src44.includes('bundled-offline'), 'Project Tab 1 prominently displays Universal v4.6 engine button & bundled-offline live status');
@@ -2224,7 +2226,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(!lsecSvg45.includes('<script>x</script>') && lsecSvg45.includes('&lt;script&gt;'), 'buildLSectionSVG XML-escapes station labels');
 
   // 4. XLSX plain-string formula injection neutralized (explicit `{ f: ... }` still works!)
-  const XlsxBuilder45 = require('../src/io/xlsx_builder.js');
+  const XlsxBuilder45 = require(`../src/${APP}/io/xlsx_builder.js`);
   const wb45 = XlsxBuilder45.buildWorkbook([{
     name: 'SecCheck',
     rows: [
@@ -2259,7 +2261,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     nodes: [{ id: 'R1', label: 'R1', type: 'reservoir', x: 0, y: 0, elevation: 100, head: 120 }, { id: 'J1', label: 'J1', type: 'junction', x: 100, y: 0, elevation: 95, demand: 2 }],
     links: [{ id: 'P1', label: 'P1', type: 'pipe', from: 'R1', to: 'J1', length: 100, diameter: 150, roughness: 0.1 }]
   };
-  const EpanetIO45 = require('../src/io/epanet_io.js');
+  const EpanetIO45 = require(`../src/${APP}/io/epanet_io.js`);
   const dwInp45 = EpanetIO45.exportToEPANET(dwNet45);
   assert(dwInp45.includes('Headloss') && dwInp45.includes('D-W'), 'EPANET export preserves Darcy-Weisbach from network.settings.formula');
   State.store.network = dwNet45;
@@ -2902,7 +2904,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
 // Test 58: Import review list, two-point scale, and simulation runs that cannot be solved
 {
-  const U = require('../src/io/universal_bridge.js');
+  const U = require(`../src/${APP}/io/universal_bridge.js`);
   const dir = path.join(__dirname, '..');
   const src = (...p) => fs.readFileSync(path.join(dir, ...p), 'utf8');
   const node = (id, x, y, gl) => ({ id, label: `J-${id}`, x, y, gl, _rawGl: gl });
@@ -2940,7 +2942,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(/J-1.*J-2/.test(groups[1].items[0].text) && !/undefined/.test(groups[1].items[1].text), 'Doubtful junction numbers');
   const html = U.renderCertificationBanner(ext, true);
   assert(html.includes('dxfSetScaleBtn') && html.includes('data-review="1"') && html.includes('(400)') && !html.includes('<img src=x>'));
-  const bridge = src('src', 'io', 'universal_bridge.js');
+  const bridge = src('src', APP, 'io', 'universal_bridge.js');
   const kinds = Array.from(src('universal_extractor', 'certifier.py').matchAll(/"kind": "(\w+)"/g), (k) => k[1])
     .concat(['junction', 'pipe', 'tank'].map((k) => `unused_${k}_label`));
   assert(kinds.length >= 12);
@@ -3147,7 +3149,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   const z = WaterZoning.runWaterZoning(town, Object.assign({}, cr, { totalPop: 9000, totalDemandMld: 1.4 })), so = z.suggestedOhts[0];
   assert(so.elevation + so.stagingM + 0.8 >= 82 + 17, `Suggested tank: floor ${so.elevation + so.stagingM} m`);
   // A drawing gives no water levels: the same depths as in the app's own tanks
-  const F = require('../src/io/dxf_finalize.js').toWaterLiteNetwork({ nodes: [{ id: '1', type: 'tank', label: 'T-1', x: 0, y: 0, gl: 80, degree: 1, component: 1 }, { id: '2', type: 'junction', label: 'J-1', x: 100, y: 0, gl: 80, degree: 1, component: 1 }],
+  const F = require(`../src/${APP}/io/dxf_finalize.js`).toWaterLiteNetwork({ nodes: [{ id: '1', type: 'tank', label: 'T-1', x: 0, y: 0, gl: 80, degree: 1, component: 1 }, { id: '2', type: 'junction', label: 'J-1', x: 100, y: 0, gl: 80, degree: 1, component: 1 }],
     links: [{ id: 'a', label: 'P-1', from: '1', to: '2', component: 1, length: 100, geomLength: 100, textLength: null, diameter: 110, pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }] }], components: [{ index: 1, nodeCount: 2, linkCount: 1 }], finalizeChoices: {}, stats: {} }, { name: 'x' }).network.nodes.find((n) => n.type === 'tank');
   assert.deepStrictEqual([F.initialLevel, F.minLevel, F.maxLevel], [3.5, 0.8, 5]);
   console.log('  [PASS] Test 61: Least pressure at the lowest supply level of the tank, upper limit at the usual level');
@@ -3282,8 +3284,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 66: one flushing manhole per slow run, house connections by people, L-section down to the outfall, plan labels, tank detailing
   {
-    const D66 = require('../src/engine/sewer/design.js'), Dpr66 = require('../src/engine/sewer/dpr_sewer.js'), P66 = require('../src/engine/common/population.js');
-    const St66 = require('../src/core/state.js'), Dx66 = require('../src/io/dxf_writer.js'), Iz66 = require('../src/engine/intze/intze.js');
+    const D66 = require(`../src/${APP}/engine/sewer/design.js`), Dpr66 = require(`../src/${APP}/engine/sewer/dpr_sewer.js`), P66 = require(`../src/${APP}/engine/common/population.js`);
+    const St66 = require(`../src/${APP}/core/state.js`), Dx66 = require(`../src/${APP}/io/dxf_writer.js`), Iz66 = require(`../src/${APP}/engine/intze/intze.js`);
     // Two branches fall to the outfall O; the shorter one starts higher
     const at = [['A1', 0, 104], ['A2', 60, 103.6], ['A3', 120, 103.2], ['A4', 180, 102.8], ['O', 240, 102], ['B2', 300, 105], ['B1', 360, 108]];
     const net = St66.ensureNetworkArrays({ name: 't66', nodes: at.map(([id, x, e]) => ({ id, label: id, type: 'junction', x, y: 0, elevation: e, demand: 0.05 })),
@@ -3350,7 +3352,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 68: every outfall and every pumping station of the chosen zoning option gets its own sewers, and the DPR pays for the stations
   {
-    const SZ = require('../src/engine/sewer/zoning.js'), cr = State.defaultSewerCriteria(), sor = State.defaultSor(), NX = 16;
+    const SZ = require(`../src/${APP}/engine/sewer/zoning.js`), cr = State.defaultSewerCriteria(), sor = State.defaultSor(), NX = 16;
     const grid = (gl, outs) => {
       const nodes = [], links = [];
       for (let j = 0; j < NX; j++) for (let i = 0; i < NX; i++) {
@@ -3555,7 +3557,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     const vm = require('vm'), old = { 90: 620, 110: 780, 140: 1080, 160: 1320, 200: 2450, 250: 3250, 300: 4100, 350: 5150, 400: 6300, 450: 7600, 500: 9100, 600: 11800 };
     const start = (saved) => {
       const box = { console, localStorage: { getItem: (k) => (saved && k === State.STORAGE_KEYS.customSor ? JSON.stringify(saved) : null), setItem() {}, removeItem() {} } }; box.self = box;
-      vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'core', 'state.js'), 'utf8'), box); return box.WL.State.store;
+      vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', APP, 'core', 'state.js'), 'utf8'), box); return box.WL.State.store;
     };
     const was = start({ pipeRates: old, ohtRatePerKl: 26000, gstPct: 12 });
     assert(was.sor.pipeRates === undefined && was.sor.ohtRatePerKl === 26000 && was.sor.gstPct === 12 && was.customSorLoaded, 'the old list goes, the rates the user changed stay');
@@ -3697,14 +3699,14 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 80: what a drawing says about its tanks, footings clear of the raft, labels on a crowded plan
   {
-    const Fin = require('../src/io/dxf_finalize.js'), tank = (o) => Object.assign({ id: 'N1', type: 'tank', label: 'T-1', x: 0, y: 0, gl: 80, component: 1, degree: 1 }, o);
+    const Fin = require(`../src/${APP}/io/dxf_finalize.js`), tank = (o) => Object.assign({ id: 'N1', type: 'tank', label: 'T-1', x: 0, y: 0, gl: 80, component: 1, degree: 1 }, o);
     const made = (o) => Fin.toWaterLiteNetwork({ nodes: [tank(o), { id: 'N2', type: 'junction', label: 'J-1', x: 50, y: 0, gl: 79, component: 1, degree: 1 }], links: [{ id: 'P1', label: 'P-1', from: 'N1', to: 'N2', pts: [{ x: 0, y: 0 }, { x: 50, y: 0 }], length: 50, geomLength: 50, diameter: 110, component: 1 }], components: [{ index: 1, nodeCount: 2 }], finalizeChoices: {} }).network.nodes.find((n) => n.type === 'tank');
     const said = made({ tankCapacityKl: 750, tankHeightM: 20, tankExisting: true }), silent = made({});
     assert.deepStrictEqual([said.ohtCapKl, said.stagingM, said.elevation, said.isExisting], [750, 20, 100, true]);
     assert.deepStrictEqual([silent.ohtCapKl, silent.stagingM, silent.elevation, silent.isExisting], [undefined, 15, 95, undefined]);
     const same = { type: 'tank' }; WaterZoning.setTankCapacity(same, 750); assert.strictEqual(said.diameter, same.diameter, 'the size the app gives a tank of that capacity');
     assert(/--hidden-import universal_extractor\.tanks /.test(fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-sidecar.ps1'), 'utf8')), 'the module goes into the reader of the installed app');
-    const groups = require('../src/io/universal_bridge.js').reviewGroups({ certification: { anomalies: [{ kind: 'tank_from_text', label: 'T-1', capacityKl: 750, heightM: 20, existing: true, x: 1, y: 2 }, { kind: 'zone_without_tank', label: 'ZONE-9', x: 1, y: 2 }] } }, true);
+    const groups = require(`../src/${APP}/io/universal_bridge.js`).reviewGroups({ certification: { anomalies: [{ kind: 'tank_from_text', label: 'T-1', capacityKl: 750, heightM: 20, existing: true, x: 1, y: 2 }, { kind: 'zone_without_tank', label: 'ZONE-9', x: 1, y: 2 }] } }, true);
     assert.deepStrictEqual(groups.map((g) => g.items[0].text), ['ZONE-9', 'T-1: 750 KL, 20 m ऊँची, मौजूदा']);
 
     let moved = 0;
@@ -3726,7 +3728,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 81: the background worker designs and simulates exactly as the app itself does
   {
-    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', 'workers'), sent = [];
+    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', APP, 'workers'), sent = [];
     const box = { console, setTimeout, performance: globalThis.performance, postMessage: (m) => sent.push(m) }; box.self = box;
     box.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), box, { filename: f }));
     vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(dir, 'compute.worker.js'), 'utf8'), box);
@@ -3779,7 +3781,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
       net.nodes.forEach((n) => { n.demand = mld * 1e6 / 86400 / net.nodes.length; });
       const r = WaterZoning.runWaterZoning(net, Object.assign({}, cr, { totalPop: pop, totalDemandMld: mld, lpcd: 135, siteByCost, sor: State.defaultSor() }));
       WaterZoning.applyZoningToNetwork(net, r, true);
-      const d = WaterDesign.runWaterDesign(net, cr, null), pipes = require('../src/engine/water/dpr_water.js').computeWaterDpr(net, null, r, {}, 'x').costs.pipeCost;
+      const d = WaterDesign.runWaterDesign(net, cr, null), pipes = require(`../src/${APP}/engine/water/dpr_water.js`).computeWaterDpr(net, null, r, {}, 'x').costs.pipeCost;
       return { r, d, pipes, tank: net.nodes.find((n) => n.isSuggested) };
     };
     const mid = run(false), best = run(true), site = best.r.suggestedOhts[0].site;
@@ -3806,7 +3808,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 84: the UTM zone of the user's area is remembered, and a surveyed DXF keeps its coordinates in the plan
   {
-    const Fin = require('../src/io/dxf_finalize.js'), G = require('../src/core/geo.js');
+    const Fin = require(`../src/${APP}/io/dxf_finalize.js`), G = require(`../src/${APP}/core/geo.js`);
     const J = (id, x, y) => ({ id, type: 'junction', label: id, x, y, gl: 80, component: 1, degree: 1 });
     const made = () => Fin.toWaterLiteNetwork({ nodes: [J('J-1', 500000, 2850000), J('J-2', 500300, 2850400)], links: [{ id: 'P1', label: 'P-1', from: 'J-1', to: 'J-2', pts: [{ x: 500000, y: 2850000 }, { x: 500300, y: 2850400 }], length: 500, geomLength: 500, diameter: 110, component: 1 }], components: [{ index: 1, nodeCount: 2 }], finalizeChoices: {} }, { autoAssignSource: false }).network;
     try {
@@ -3826,7 +3828,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 85: a revised drawing of the open project: what is the same is found, and the project is carried over
   {
-    const Cmp = require('../src/io/compare.js'), Fin = require('../src/io/dxf_finalize.js');
+    const Cmp = require(`../src/${APP}/io/compare.js`), Fin = require(`../src/${APP}/io/dxf_finalize.js`);
     // The drawing as the reader gives it: streets of 100 m; `edit` changes it
     const draw = (edit) => {
       const N = 9, nodes = new Map(), links = [];
@@ -3885,7 +3887,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 86: a pipe table (CSV, Excel, .inp) against the network
   {
-    const Cmp = require('../src/io/compare.js'), Xlsx = require('../src/io/xlsx_builder.js'), enc = (s) => new TextEncoder().encode(s);
+    const Cmp = require(`../src/${APP}/io/compare.js`), Xlsx = require(`../src/${APP}/io/xlsx_builder.js`), enc = (s) => new TextEncoder().encode(s);
     const net = () => ({
       nodes: ['J-1', 'J-2', 'J-3', 'J-4', 'J-1', 'J-2'].map((label, i) => ({ id: `n${i}`, type: 'junction', label, x: i * 10, y: 0, elevation: 80 })),
       // P-1 stands twice, as in a plan with several zones
@@ -3935,7 +3937,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 87: the plan DXF is drawn in metres, so that a pipe measured in CAD is as long as it is written
   {
-    const Fin = require('../src/io/dxf_finalize.js');
+    const Fin = require(`../src/${APP}/io/dxf_finalize.js`);
     const parts = (dxf, kind) => dxf.split('\n0\n').filter((e) => e.startsWith(`${kind}\n`)).map((e) => { const l = e.split('\n'), g = {}; for (let i = 1; i < l.length; i += 2) if (g[l[i]] === undefined) g[l[i]] = l[i + 1]; return g; });
     const pipesOf = (dxf) => parts(dxf, 'LINE').filter((g) => /^[WS]_/.test(g['8'])).map((g) => Math.hypot(g['11'] - g['10'], g['21'] - g['20']));
     const near = (a, b, tol) => Math.abs(a - b) <= tol;
@@ -3966,7 +3968,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 88: a revised drawing that was turned, and a network drawn on several sheets
   {
-    const Cmp = require('../src/io/compare.js'), Fin = require('../src/io/dxf_finalize.js');
+    const Cmp = require(`../src/${APP}/io/compare.js`), Fin = require(`../src/${APP}/io/dxf_finalize.js`);
     const town = (NX, NY, name) => { const nodes = [], links = []; for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { nodes.push({ id: `${i},${j}`, type: 'junction', label: name(i, j), labelSource: 'text', x: 1000 + i * 40 + (j % 3) * 5, y: 2000 + j * 40 + (i % 4) * 3, gl: Number((80 + i * 0.13 + j * 0.07).toFixed(2)), glSource: 'text', _rawGl: 1, component: 1, degree: 2 }); if (i) links.push([`${i - 1},${j}`, `${i},${j}`]); if (j && i % 3 === 0) links.push([`${i},${j - 1}`, `${i},${j}`]); } return { nodes, links }; };
     // The drawing as the reader gives it, turned by `turn` degrees about its origin and shifted; `keep` picks the pipes of a sheet
     const draw = (t, o) => {
@@ -4017,7 +4019,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 89: pipe tables in old Excel files
   {
-    const Xls = require('../src/io/xls_reader.js'), Cmp = require('../src/io/compare.js');
+    const Xls = require(`../src/${APP}/io/xls_reader.js`), Cmp = require(`../src/${APP}/io/compare.js`);
     const rec = (type, ...parts) => { const b = Buffer.concat(parts.map((p) => (Buffer.isBuffer(p) ? p : Buffer.from(p)))), h = Buffer.alloc(4); h.writeUInt16LE(type, 0); h.writeUInt16LE(b.length, 2); return Buffer.concat([h, b]); };
     const u16 = (...v) => { const b = Buffer.alloc(2 * v.length); v.forEach((x, i) => b.writeUInt16LE(x, 2 * i)); return b; }, u32 = (...v) => { const b = Buffer.alloc(4 * v.length); v.forEach((x, i) => b.writeUInt32LE(x >>> 0, 4 * i)); return b; }, f64 = (v) => { const b = Buffer.alloc(8); b.writeDoubleLE(v); return b; };
     const narrow = (s) => Buffer.concat([u16(s.length), Buffer.from([0]), Buffer.from(s, 'latin1')]), wide = (s) => Buffer.concat([u16(s.length), Buffer.from([1]), Buffer.from(s, 'utf16le')]);
@@ -4056,7 +4058,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 90: a drawing without a scale stays marked until it gets one, and takes that of a drawing that has one
   {
-    const Cmp = require('../src/io/compare.js'), Dpr = require('../src/engine/water/dpr_water.js'), SDpr = require('../src/engine/sewer/dpr_sewer.js');
+    const Cmp = require(`../src/${APP}/io/compare.js`), Dpr = require(`../src/${APP}/engine/water/dpr_water.js`), SDpr = require(`../src/${APP}/engine/sewer/dpr_sewer.js`);
     const net = (k, unknown) => { const nodes = [], links = []; for (let i = 0; i < 24; i++) { nodes.push({ id: `N${i}`, type: 'junction', label: `J-${i + 1}`, labelSource: 'text', x: 100 + (i % 6) * 60, y: 100 + Math.floor(i / 6) * 60, worldX: k * (i % 6) * 100, worldY: -k * Math.floor(i / 6) * 100, elevation: 80, demand: 0.2 }); if (i % 6) links.push({ id: `P${i}`, type: 'pipe', label: `P-${i}`, labelSource: 'text', from: `N${i - 1}`, to: `N${i}`, length: 100 * k, geomLength: 100 * k, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); if (i >= 6) links.push({ id: `Q${i}`, type: 'pipe', label: `Q-${i}`, labelSource: 'text', from: `N${i - 6}`, to: `N${i}`, length: 100 * k, geomLength: 100 * k, diameter: 110, material: 'HDPE PN6', roughness: 145, status: 'open' }); } return State.ensureNetworkArrays({ nodes, links, settings: unknown ? { scaleUnknown: true, gridMeters: 10 } : { gridMeters: 25 } }); };
     const paper = net(0.35, true), dxf = DxfWriter.exportPlanDXF(paper, null, {}), dpr = (n) => Dpr.computeWaterDpr(n, null, null, State.defaultSor(), 'x');
     assert(dxf.includes('SCALE NOT KNOWN') && !dxf.includes('$INSUNITS'), 'the plan says so');
@@ -4078,7 +4080,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   // Test 91: the place of a new tank with the tube wells of the user, and zoning in the background worker
   {
-    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', 'workers'), sent = [];
+    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', APP, 'workers'), sent = [];
     const box = { console, setTimeout, performance: globalThis.performance, TextDecoder, TextEncoder, postMessage: (m) => sent.push(m) }; box.self = box;
     box.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), box, { filename: f }));
     vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(dir, 'compute.worker.js'), 'utf8'), box);
@@ -4182,7 +4184,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     assert(!okDpr.notFinal && !okDpr.notes.length, 'a sound design has nothing to tell');
 
     // The same comparison in the background worker
-    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', 'workers'), sent = [];
+    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', APP, 'workers'), sent = [];
     const box = { console, setTimeout, performance: globalThis.performance, TextDecoder, TextEncoder, postMessage: (m) => sent.push(m) }; box.self = box;
     box.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), box, { filename: f }));
     vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(dir, 'compute.worker.js'), 'utf8'), box);
