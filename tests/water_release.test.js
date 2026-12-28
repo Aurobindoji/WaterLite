@@ -95,6 +95,33 @@ const tests = {
     assert.strictEqual(again.suggestedOhts.filter((o) => o.beside).length, 1);
     project = null;
   },
+  'a new tank gets its capacity from the demand, and an unjoined one is found and joined'() {
+    project = null; madeProject();
+    const Z = require('../src/engine/water/zoning.js'), st = State.store, net = JSON.parse(JSON.stringify(st.network));
+    const gone = new Set(net.nodes.filter((n) => n.type !== 'junction').map((n) => n.id));
+    net.nodes = net.nodes.filter((n) => !gone.has(n.id)); net.links = net.links.filter((l) => !gone.has(l.from) && !gone.has(l.to));
+    const js = net.nodes, xs = js.map((n) => n.x), o = { totalPop: st.zoning.totalPop, fillHours: '5-12, 13-22', pattern24: st.sim.pattern, roundKl: 50, scale: 1 };
+    const put = (id, x) => { const t = { id, type: 'tank', label: `Existing OHT-${id}`, x, y: js[0].y, stagingM: 18, elevation: 118, ohtCapKl: 500, isExisting: true }; net.nodes.push(t); return t; };
+    const a = put('A', Math.min(...xs));
+    assert.strictEqual(Z.sizeAutoTanks(net, null, o), 0); assert.strictEqual(a.ohtCapKl, 500, 'a built tank keeps its capacity');
+    Z.setTankStatus(a, false); Z.sizeAutoTanks(net, null, o);
+    const all = a.ohtCapKl, need = st.zoning.zones.reduce((s, z) => s + z.requiredOhtKl, 0);
+    assert(a.label === 'Proposed OHT-A' && Math.abs(all - need) <= 50 * st.zoning.zones.length, `${all} of ${need}`);
+    const b = put('B', Math.max(...xs)); Z.setTankStatus(b, false); Z.sizeAutoTanks(net, null, o);
+    assert(b.ohtCapKl !== 500 && a.ohtCapKl < all && Math.abs(a.ohtCapKl + b.ohtCapKl - all) <= 100, `${a.ohtCapKl} + ${b.ohtCapKl} for ${all}`);
+    assert(Math.abs(Math.PI / 4 * b.diameter ** 2 * 4.2 - b.ohtCapKl) < 3);
+    b.capAuto = false; Z.setTankCapacity(b, 700); Z.sizeAutoTanks(net, null, o); assert.strictEqual(b.ohtCapKl, 700, 'an entered capacity stays');
+    assert(a.ohtCapKl === all - 700 && !a.capSpare, `the other takes the rest: ${a.ohtCapKl}`);
+    Z.setTankCapacity(b, all + 100); Z.sizeAutoTanks(net, null, o); assert(a.ohtCapKl === 50 && a.capSpare, 'nothing left to hold');
+    assert.deepStrictEqual(Z.looseTanks(net).map((t) => t.id), ['A', 'B']);
+    const made = Z.joinTank(net, a); assert(made && Z.nearestJunction(net, a).node === made.node && made.link.length >= 5);
+    assert.deepStrictEqual(Z.looseTanks(net).map((t) => t.id), ['B']);
+    // With zones: the tank takes what its zone needs
+    b.capAuto = true; const plan = st.zoning; Z.joinTank(net, b); Z.sizeAutoTanks(net, plan, o);
+    const zb = plan.zones.find((z) => z.zoneId === plan.nodeZone[Z.nearestJunction(net, b).node.id]);
+    assert(plan.nodeZone[Z.nearestJunction(net, a).node.id] === zb.zoneId ? b.ohtCapKl === Math.ceil(zb.requiredOhtKl / 2 / 50) * 50 : b.ohtCapKl === zb.requiredOhtKl, `${b.ohtCapKl} for ${zb.requiredOhtKl}`);
+    project = null;
+  },
   'demand and people of the DPR are those of the design, and no page is empty'() {
     const job = madeProject(), { out, info } = write(job, 'same');
     assert(!info.notes.some((n) => /people in all/.test(n.en)), JSON.stringify(info.notes));

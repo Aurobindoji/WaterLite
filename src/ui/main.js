@@ -650,7 +650,19 @@
     return false;
   }
 
+  /** Capacities of the user's new tanks after a change of the demand, the zones or the map; the number of such tanks. */
+  function sizeNewTanks() {
+    const st = S();
+    if (st.module !== 'water' || !((st.network && st.network.nodes) || []).some((n) => n.capAuto)) return 0;
+    const P = root.WL.Population, pf = P.forecastForState(st), cr = st.waterCriteria;
+    const scale = pf.noPopulationData ? 1 : P.stageRatios(pf, P.loadedStage(st.population), { base: 1, inter: 1 }).ult;
+    return root.WL.WaterZoning.sizeAutoTanks(st.network, st.zoning, {
+      totalPop: pf.noPopulationData ? 0 : pf.designPopUlt, fillHours: cr.ohtFillHours, pattern24: st.sim.pattern, roundKl: cr.ohtCapacityRoundKl, scale
+    });
+  }
+
   const ctxApi = {
+    sizeNewTanks,
     updateHeader, renderStepTabs, renderActiveTab, setViewMode,
     quickSolve, applySolveResult, renderCanvasAndDrawer, fullRefresh, loadSample,
     newEmptyProject, openSavedProject, saveProjectWithToast, guardUnsaved, downloadDpr, downloadFullDpr, sewerCost, runEngine, rerunDesignFromEdits, refreshResultState,
@@ -1072,6 +1084,7 @@
     // Reactive bus subscriptions
     root.WL.State.bus.on('network:changed', (payload) => {
       const reason = payload && payload.reason;
+      sizeNewTanks();
       const nodeCount = (S().network && S().network.nodes && S().network.nodes.length) || 0;
       if (NON_HYDRAULIC_REASONS.has(reason) || S().viewMode === 'layout' || !S().results) {
         renderCanvasAndDrawer();

@@ -2452,7 +2452,8 @@
       if (old && !srcNotJoined && short) {
         extraOhtKl = Math.max(50, Math.ceil((requiredOhtKl - existingOhtKl) / ohtRoundKl) * ohtRoundKl);
         const floor = old.type === 'tank' ? num(old.elevation, 100) : num(old.head, num(old.elevation, 100)) - DEPTH.usual;
-        suggestedOhts.push({
+        // A new tank that the user has already put into this zone takes the rest (sizeAutoTanks)
+        if (!zoneSources.some((t) => t.isExisting === false && !t.isSuggested)) suggestedOhts.push({
           id: `PROP_OHT_${zIdx}`, label: `Proposed OHT-${zIdx}`, zoneId: zId, beside: old.id,
           x: Number((num(old.x) + 8).toFixed(1)), y: Number((num(old.y) - 8).toFixed(1)),
           elevation: Number((floor - num(old.stagingM)).toFixed(1)), stagingM: num(old.stagingM),
@@ -2772,6 +2773,89 @@
     if (tank.isSuggested) tank.fromZoning = true;
     tank.isExisting = existing;
     tank.isSuggested = !existing && tank.fromZoning === true;
+    tank.label = String(tank.label || '').replace(existing ? /^Proposed\s+/i : /^Existing\s+/i, existing ? 'Existing ' : 'Proposed ');
+    // The size of a new tank follows from the demand until the user enters one; that of a built tank is a fact
+    tank.capAuto = !existing && !tank.isSuggested;
+  }
+
+  /** The junction beside a tank: { node, d } in metres, or null. */
+  function nearestJunction(network, tank) {
+    let best = null;
+    (network.nodes || []).forEach((n) => {
+      if (n.type !== 'junction') return;
+      const d = Spatial.dist2D(n.x, n.y, tank.x, tank.y);
+      if (!best || d < best.d) best = { node: n, d };
+    });
+    return best;
+  }
+
+  /** Tanks that the user put on the map and that no pipe joins to anything. */
+  function looseTanks(network) {
+    const joined = new Set((network.links || []).flatMap((l) => [l.from, l.to]));
+    return (network.nodes || []).filter((n) => (n.type === 'tank' || n.type === 'reservoir') && !joined.has(n.id));
+  }
+
+  /** Joins a tank to the junction beside it by a pipe for its peak outflow. Returns { link, node } or null. */
+  function joinTank(network, tank) {
+    const near = nearestJunction(network, tank);
+    if (!near) return null;
+    const lps = network.nodes.reduce((q, n) => q + (n.type === 'junction' ? num(n.demand, 0) : 0), 0) / Math.max(1, network.nodes.filter((n) => n.type !== 'junction').length);
+    const mm = Math.sqrt((4 * Math.max(5, lps) * 2.5 / 1000) / (Math.PI * 1.4)) * 1000; // at most 1.4 m/s at the peak; the design sizes it again
+    const ids = new Set((network.links || []).map((l) => l.id));
+    let k = 1;
+    while (ids.has(`TJ_${tank.id}_${k}`)) k++;
+    const link = {
+      id: `TJ_${tank.id}_${k}`, type: 'pipe', label: `OHT-Feed-${String(tank.label || tank.id).replace(/^(Existing|Proposed)\s+/i, '')}`,
+      from: tank.id, to: near.node.id, length: Math.max(5, Number(near.d.toFixed(1))),
+      diameter: [150, 200, 250, 300, 350, 400, 450, 500, 600].find((d) => d >= mm) || 600, roughness: 140, material: 'DI K-9', status: 'open'
+    };
+    network.links.push(link);
+    return { link, node: near.node };
+  }
+
+  /**
+   * Capacity of the user's own new tanks (capAuto) from the demand. With a zoning plan: what the tank's zone needs beyond the
+   * other tanks in it (built ones and those with an entered capacity), shared equally by the new ones. Without one: the same for
+   * the whole network, shared by the demand of the junctions nearest to each. capSpare: the other tanks already hold enough.
+   * o: { totalPop, fillHours, pattern24, roundKl, scale (demand of the design year / demand on the junctions) }. Returns their number.
+   */
+  function sizeAutoTanks(network, plan, o) {
+    const all = ((network && network.nodes) || []).filter((n) => n.type === 'tank' || n.type === 'reservoir');
+    const auto = all.filter((t) => t.capAuto && t.type === 'tank' && t.isExisting !== true);
+    if (!auto.length) return 0;
+    const opt = o || {}, round = Math.max(25, num(opt.roundKl, 50));
+    const set = (t, left, part) => {
+      const kl = Math.max(50, Math.ceil(Math.max(0, left) * part / round - 1e-6) * round);
+      t.capSpare = left <= 0;
+      if (num(t.ohtCapKl) !== kl) setTankCapacity(t, kl);
+    };
+    const zones = new Map(((plan && plan.zones) || []).map((z) => [z.zoneId, z]));
+    const zoneOf = new Map(all.map((t) => {
+      const l = (network.links || []).find((q) => q.from === t.id || q.to === t.id), beside = l ? null : nearestJunction(network, t);
+      const id = plan && plan.nodeZone ? plan.nodeZone[l ? (l.from === t.id ? l.to : l.from) : beside && beside.node.id] : null;
+      return [t, zones.has(id) ? id : null];
+    }));
+    const held = (list) => list.reduce((q, t) => q + (auto.includes(t) ? 0 : num(t.ohtCapKl, 0)), 0);
+    const rest = auto.filter((t) => !zoneOf.get(t));
+    new Set(auto.map((t) => zoneOf.get(t)).filter(Boolean)).forEach((id) => {
+      const z = zones.get(id), inIt = all.filter((t) => zoneOf.get(t) === id), mine = inIt.filter((t) => auto.includes(t));
+      mine.forEach((t) => set(t, num(z.requiredOhtKl, num(z.ohtKl)) - held(inIt), 1 / mine.length));
+    });
+    if (rest.length) {
+      const lps = new Map(rest.map((t) => [t, 0]));
+      let total = 0;
+      network.nodes.forEach((j) => {
+        const q = j.type === 'junction' ? num(j.demand, 0) * num(opt.scale, 1) : 0;
+        if (!(q > 0)) return;
+        const t = rest.reduce((b, k) => (Spatial.dist2D(k.x, k.y, j.x, j.y) < Spatial.dist2D(b.x, b.y, j.x, j.y) ? k : b), rest[0]);
+        lps.set(t, lps.get(t) + q); total += q;
+      });
+      if (!total) return 0;
+      const pop = Math.max(0, num(opt.totalPop)), fireKld = pop >= 50000 ? 100 * Math.sqrt(pop / 1000) : 100 * Math.sqrt(50) * (pop / 50000);
+      const need = total * 86.4 * computeMassBalanceShare(opt.fillHours, opt.pattern24) + fireKld / 3 - held(all);
+      rest.forEach((t) => set(t, need, lps.get(t) / total));
+    }
+    return auto.length;
   }
 
   function applyZoningToNetwork(network, plan, placeSuggestedOhts = false) {
@@ -3418,6 +3502,10 @@
     mergeZones,
     tankDiameter,
     setTankCapacity,
+    sizeAutoTanks,
+    nearestJunction,
+    looseTanks,
+    joinTank,
     setTankStatus,
     applyZoningToNetwork,
     placeTubewellsAndRisingMains,

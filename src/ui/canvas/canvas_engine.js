@@ -2004,9 +2004,17 @@
       };
       net.nodes.push(newSrc);
       st.selected = { kind: 'node', id: newSrc.id };
-      if (!isSewer) root.WL.UI.toast(st.lang === 'hi' ? `🏗️ ${newSrc.label} जुड़ी: मौजूदा टंकी, 500 KL, ऊँचाई 18 m मानी गई। असली मान नेटवर्क tab के "चुना गया तत्व" में भरें।` : `🏗️ ${newSrc.label} added, taken as an existing 500 KL tank, 18 m high. Enter its real figures under "Selected Element" in the Network tab.`, 7000);
       root.WL.State.bus.emit('network:changed', { reason: 'add_source' });
       root.WL.State.bus.emit('selection:changed', st.selected);
+      if (!isSewer) {
+        root.WL.UI.askLooseTanks(st.lang === 'hi', net, newSrc).then((got) => {
+          if (got === 'join') {
+            markSpatialDirty();
+            root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
+          }
+          root.WL.UI.toast(st.lang === 'hi' ? `🏗️ ${newSrc.label}: मौजूदा टंकी, 500 KL, ऊँचाई 18 m मानी गई। नई टंकी है तो नेटवर्क tab के "चुना गया तत्व" में "प्रस्तावित" चुनें, क्षमता मांग से भर जाएगी।` : `🏗️ ${newSrc.label} is taken as an existing 500 KL tank, 18 m high. For a new tank choose "Proposed" under "Selected Element" in the Network tab: its capacity then follows from the demand.`, 8000);
+        });
+      }
     } else if (st.tool === 'spot') {
       root.WL.State.snapshotNetwork();
       const gl = estimateLocalGL(net, wx, wy, 100);

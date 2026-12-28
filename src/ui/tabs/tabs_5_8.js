@@ -126,6 +126,7 @@
         pop._lastAppliedKey = cur.loadKey;
         pop.loadStage = pop.stageUse;
         root.WL.State.markLoads();
+        ctxApi.sizeNewTanks();
         st.stepDone.population = true;
         ctxApi.renderCanvasAndDrawer();
         ctxApi.renderStepTabs();
@@ -361,6 +362,8 @@
       const cur0 = getForecastAndAlloc();
       const loads = cur0.alloc ? await root.WL.UI.askLoads(isHi, cur0.stageMld) : 'keep';
       if (!loads) return;
+      const joined = await root.WL.UI.askLooseTanks(isHi, st.network);
+      if (!joined) return;
       // Tanks the zoning proposed but that are not on the map: without them the tanks that are there feed everyone
       const nodes = (st.network && st.network.nodes) || [], proposed = (st.zoning && st.zoning.suggestedOhts) || [];
       let placeTanks = false;
@@ -401,6 +404,7 @@
           st.stepDone.population = true;
           autoLoaded = true;
         }
+        ctxApi.sizeNewTanks();
         const res = await ctxApi.runEngine('design_water', cr, pf, { loadStage: P.loadedStage(pop) });
         if (!res.ok) { root.WL.UI.toast(res.error || (res.errors && res.errors[0]) || 'Design failed'); return; }
         root.WL.State.setDesign(res);
@@ -587,6 +591,12 @@
           [{ label: isHi ? 'जोड़ 24 करके चलाएँ' : 'Scale to 24 and run', value: 'fix', cls: 'btn-primary' }, { label: isHi ? 'ऐसे ही चलाएँ' : 'Run as it is', value: 'run' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
         if (!got) return;
         if (got === 'fix' && sum > 0) sim.pattern = sim.pattern.map((v) => Number((v * 24 / sum).toFixed(3)));
+      }
+      const joined = await root.WL.UI.askLooseTanks(isHi, st.network);
+      if (!joined) return;
+      if (joined === 'join') {
+        root.WL.State.bumpNetworkVersion();
+        if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
       }
       // An overhead tank entered as a reservoir would give water without end: its level is worked out only as a tank
       const endless = sim.mode === 'eps' ? (st.network.nodes || []).filter((n) => n.type === 'reservoir' && Number(n.ohtCapKl) > 0 && !n.endless) : [];

@@ -151,6 +151,28 @@
   }
 
   /**
+   * Tanks that no pipe joins give no water. placed: the tank just put on the map, else all of them are asked about before a run.
+   * 'join' (done here), 'no', or null = stop.
+   */
+  async function askLooseTanks(isHi, network, placed) {
+    const Z = globalThis.WL.WaterZoning, esc = globalThis.WL.Spatial.escHtml;
+    const loose = Z.looseTanks(network).filter((t) => !placed || t === placed), near = loose.map((t) => Z.nearestJunction(network, t));
+    if (!loose.length || !near.every(Boolean)) return 'no';
+    const names = loose.map((t, i) => `<b>${esc(t.label)}</b> → ${esc(near[i].node.label || near[i].node.id)} (${near[i].d.toFixed(0)} m)`).join('<br/>');
+    const got = await ask(isHi ? '⚠️ टंकी किसी पाइप से जुड़ी नहीं है' : '⚠️ No pipe joins this tank',
+      isHi ? `जंक्शन के पास या ऊपर रखने से टंकी अपने-आप नहीं जुड़ती; बिना पाइप के उससे पानी नहीं जाएगा।<br/>सबसे पास का जंक्शन:<br/>${names}`
+        : `A tank set beside or on a junction is not joined by itself; without a pipe it gives no water.<br/>The nearest junction:<br/>${names}`,
+      [{ label: isHi ? 'पाइप से जोड़ दें' : 'Join by a pipe', value: 'join', cls: 'btn-primary' },
+        { label: placed ? (isHi ? 'पाइप मैं खींचूँगा' : 'I will draw the pipe') : (isHi ? 'बिना जोड़े चलाएँ' : 'Run without joining'), value: 'no' }]
+        .concat(placed ? [] : [{ label: isHi ? 'रुकें' : 'Cancel', value: null }]));
+    if (got === 'join') {
+      if (!placed) globalThis.WL.State.snapshotNetwork();
+      loose.forEach((t) => Z.joinTank(network, t));
+    }
+    return got;
+  }
+
+  /**
    * The number typed into a field. An empty field or one outside min..max gives null, says so and shows the old value
    * again, so that a cleared field never turns into a 0. opts.empty: what an empty field stands for, where that has a meaning.
    */
@@ -240,6 +262,7 @@
   return {
     ask,
     askLoads,
+    askLooseTanks,
     getTauriInvoke,
     toast,
     downloadText,

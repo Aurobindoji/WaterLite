@@ -220,8 +220,8 @@
             const stg = Number.isFinite(Number(nd.stagingM)) ? Number(nd.stagingM) : 18;
             const cap = Number.isFinite(Number(nd.ohtCapKl)) ? Number(nd.ohtCapKl) : 500;
             const exTw = Number.isFinite(Number(nd.existingTw)) ? Number(nd.existingTw) : 0;
-            const isEx = root.WL.WaterDesign.isBuiltTank(nd);
-            selHtml = `<div class="grid-3">
+            const isEx = root.WL.WaterDesign.isBuiltTank(nd), loose = root.WL.WaterZoning.looseTanks(net).includes(nd);
+            selHtml = `${loose ? `<div class="callout warn" style="margin-bottom:6px">⚠ ${isHi ? 'यह टंकी किसी पाइप से जुड़ी नहीं है, इससे पानी नहीं जाएगा।' : 'No pipe joins this tank, so it gives no water.'} <button id="selOhtJoin" class="btn-tiny">🔗 ${isHi ? 'पास के जंक्शन से जोड़ें' : 'Join to the nearest junction'}</button></div>` : ''}<div class="grid-3">
               <label class="field"><span>${isHi ? 'नाम' : 'Label'}</span><input id="selNLabel" type="text" value="${esc(nd.label)}" /></label>
               <label class="field"><span>${isHi ? 'ज़मीन GL (m)' : 'Ground GL (m)'}</span><input id="selOhtGl" type="number" step="0.1" value="${gGl}" /></label>
               <label class="field"><span>${isHi ? 'स्थिति' : 'Status'}</span><select id="selOhtStatus"><option value="existing" ${isEx ? 'selected' : ''}>${isHi ? 'मौजूदा (Existing)' : 'Existing'}</option><option value="proposed" ${!isEx ? 'selected' : ''}>${isHi ? 'प्रस्तावित (Proposed)' : 'Proposed'}</option></select></label>
@@ -231,6 +231,11 @@
               <label class="field"><span>${isHi ? 'स्टेजिंग (m)' : 'Staging (m)'}</span><input id="selOhtStg" type="number" step="0.5" min="6" max="35" value="${stg}" /></label>
               <label class="field"><span>${isHi ? 'मौजूदा TW' : 'Existing TW'}</span><input id="selOhtExTw" type="number" step="1" min="0" value="${exTw}" /></label>
             </div>
+            ${isEx ? '' : `<div style="font-size:11px;margin-top:3px">${nd.capAuto && nd.capSpare
+              ? (isHi ? '⚠ यहाँ की ज़रूरत बाकी टंकियों से पूरी है, इसलिए सबसे छोटी क्षमता रखी गई है।' : '⚠ The other tanks already hold what is needed here, so the smallest size is set.')
+              : nd.capAuto
+              ? (isHi ? '✔ क्षमता मांग से निकली है, बाकी टंकियों की क्षमता घटाकर; मांग या ज़ोन बदलने पर खुद बदलेगी। अपनी संख्या भरेंगे तो वही रहेगी।' : '✔ The capacity follows from the demand, less what the other tanks hold, and changes with it. A figure you enter stays.')
+              : `${isHi ? 'क्षमता आपकी भरी हुई है।' : 'The capacity is the one entered.'} <button id="selOhtAuto" class="btn-tiny">↻ ${isHi ? 'मांग से भरें' : 'From the demand'}</button>`}</div>`}
             <div style="font-size:10px;color:var(--text-dim);margin-top:3px">${isHi ? '💡 मौजूदा (Existing) चुनने पर ज़ोनिंग इस टंकी का कमांड एरिया इसकी क्षमता (≤ 3× KL) के अनुसार सीमित रखेगी और डिज़ाइन इसकी ऊँचाई नहीं बदलेगा।' : '💡 Marking as Existing caps its OZ command area to its capacity (≤ 3× KL) during Zoning, and Design keeps its height.'}</div>
             <div class="field-row" style="margin-top:4px">
               <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'टंकी हटाएँ (Del)' : 'Delete Tank (Del)'}</button>
@@ -539,9 +544,29 @@
         };
         wireNum('#selOhtGl', () => nd.groundGl, (v) => { nd.groundGl = v; syncOhtElev(); });
         wireNum('#selOhtStg', () => nd.stagingM, (v) => { nd.stagingM = v; syncOhtElev(); }, { min: 6, max: 60 });
-        wireNum('#selOhtCap', () => nd.ohtCapKl, (v) => { root.WL.WaterZoning.setTankCapacity(nd, v); }, { min: 50, max: 20000 });
+        wireNum('#selOhtCap', () => nd.ohtCapKl, (v) => { nd.capAuto = false; root.WL.WaterZoning.setTankCapacity(nd, v); renderTabNetwork(host, ctxApi); }, { min: 50, max: 20000 });
         wireSel('#selOhtExTw', (v) => { nd.existingTw = Math.max(0, Math.round(Number(v) || 0)); });
-        wireSel('#selOhtStatus', (v) => root.WL.WaterZoning.setTankStatus(nd, v === 'existing'));
+        const autoCap = () => {
+          if (nd.capAuto && !ctxApi.sizeNewTanks()) root.WL.UI.toast(isHi ? '⚠ जंक्शनों पर अभी मांग नहीं है, इसलिए क्षमता नहीं निकल सकी। पहले आबादी tab से मांग बाँटें।' : '⚠ The junctions have no demand yet, so no capacity can be worked out. Give out the demand in the population tab first.', 6000);
+          renderTabNetwork(host, ctxApi);
+        };
+        wireSel('#selOhtStatus', (v) => { root.WL.WaterZoning.setTankStatus(nd, v === 'existing'); autoCap(); });
+        const autoBtn = host.querySelector('#selOhtAuto'), joinBtn = host.querySelector('#selOhtJoin');
+        if (autoBtn) autoBtn.addEventListener('click', () => {
+          root.WL.State.snapshotNetwork();
+          nd.capAuto = true;
+          autoCap();
+          ctxApi.renderCanvasAndDrawer();
+          ctxApi.refreshResultState();
+        });
+        if (joinBtn) joinBtn.addEventListener('click', () => {
+          root.WL.State.snapshotNetwork();
+          const made = root.WL.WaterZoning.joinTank(net, nd);
+          if (!made) return;
+          if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
+          root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
+          root.WL.UI.toast(isHi ? `🔗 ${nd.label} को ${made.node.label} से जोड़ा (${made.link.length} m, Ø${made.link.diameter})` : `🔗 ${nd.label} joined to ${made.node.label} (${made.link.length} m, Ø${made.link.diameter})`);
+        });
       }
     } else if (st.selected && st.selected.kind === 'tubewell') {
       const tw = (net.tubewells || []).find((t) => t.id === st.selected.id);
@@ -1486,6 +1511,7 @@
         if (st.tool === 'mergeZone') st.tool = 'select';
         root.WL.State.setZoning(res);
         root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+        ctxApi.sizeNewTanks();
         if (hadSuggested || hadAutoValves) {
           st.design = null;
           st.stepDone.design = false;
@@ -1562,6 +1588,7 @@
           if (!res.ok) { root.WL.UI.toast(res.error); return; }
           st.zoning = res;
           root.WL.WaterZoning.applyZoningToNetwork(st.network, res, false);
+          ctxApi.sizeNewTanks();
           ctxApi.setViewMode('zones');
           renderTabZoning(host, ctxApi);
           root.WL.UI.toast(isHi ? `🔗 ${fromZ} को ${toZ} में मर्ज किया गया (${res.zoneCount} OZ शेष)` : `🔗 Merged ${fromZ} into ${toZ} (${res.zoneCount} OZs)`);
