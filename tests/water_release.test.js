@@ -145,6 +145,29 @@ const tests = {
     assert(cells(w.out, `print(json.dumps([c.value for row in wb['T2 Zone Demand' if 'T2 Zone Demand' in wb.sheetnames else 'T1'].iter_rows() for c in row if 'SQRT' in str(c.value)][:1] if any(n in wb.sheetnames for n in ('T2 Zone Demand','T1')) else [c.value for s in wb for row in s.iter_rows() for c in row if 'MAX(5449977' in str(c.value)][:1]))`)[0].includes('MAX(5449977'));
     project = null;
   },
+  'the capacity of a tank is shown step by step and comes out as the zoning has it'() {
+    const Z = require('../src/engine/water/zoning.js'), P = require('../src/engine/common/population.js');
+    for (const builtKl of [0, 650]) {
+      require('../scripts/sample-dpr-job.js').sampleJob({ builtKl });
+      const st = State.store, pf = P.forecastForState(st), basis = { lpcd: pf.lpcd, floatingPct: pf.floatingPct, lossPct: pf.lossPct, year: pf.ultYear };
+      assert.strictEqual(Z.capacityStatement(st.network, st.zoning, st.network.nodes.find((n) => n.isSuggested)).missing, 'basis');
+      const plan = Z.runWaterZoning(st.network, Object.assign({}, st.waterCriteria, { totalPop: pf.designPopUlt, totalDemandMld: pf.ultMld, cityPop: pf.cityPop.ult, pattern24: st.sim.pattern, basis }));
+      Z.applyZoningToNetwork(st.network, plan, true);
+      const news = st.network.nodes.filter((n) => n.isSuggested); assert(news.length > 1);
+      news.forEach((t) => {
+        const r = Z.capacityStatement(st.network, plan, t), at = (k) => r.steps.find((s) => s.key === k);
+        assert(!r.missing && !r.outdated && r.given === t.ohtCapKl && r.mine === t.ohtCapKl && r.short === 0, JSON.stringify([r.given, r.mine, t.ohtCapKl, r.short]));
+        assert(Math.ceil(r.need / 50 - 1e-6) * 50 === r.required && Math.abs(at('home').value + at('visitors').value + at('lost').value + at('fire').value - at('total').value) < 0.01);
+        if (builtKl && t.zone === plan.zones.find((q) => q.isExistingEsr).zoneId) assert(at('other').value === -650 && r.left === r.required - 650);
+      });
+      const own = Object.assign(news[0], { isSuggested: false, isExisting: false, capAuto: false }), full = Z.capacityStatement(st.network, plan, own).due;
+      own.ohtCapKl = Math.floor(full) - 5; const less = Z.capacityStatement(st.network, plan, own); assert(less.entered && Math.abs(less.short - 5) <= 1, `short by ${less.short}`);
+      assert(Z.capacityStatement(st.network, null, news[0]).missing === 'zoning');
+    }
+    const st = State.store, t = st.network.nodes.find((n) => n.isSuggested); Object.assign(t, { isSuggested: false, isExisting: false, ohtCapKl: 100 });
+    const r = Z.capacityStatement(st.network, Object.assign({}, st.zoning, { basis: null }), t); assert.strictEqual(r.missing, 'basis');
+    project = null;
+  },
   'losses are added part by part from the consumer back to the source'() {
     const P = require('../src/engine/common/population.js'), codes = (f) => f.warnings.map((w) => w.code);
     const zone = { directUltPop: 29675, cityUltPop: 6014405, lpcd: 150, censusSeries: [] }, f = P.computeForecast(zone);

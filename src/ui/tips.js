@@ -11,7 +11,7 @@
 })(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  const ATTRS = ['data-act', 'data-tab', 'data-menu', 'data-settool', 'data-ptab', 'data-ish', 'data-msh', 'data-pipecol', 'data-cdel', 'data-fit', 'data-addprv', 'data-load', 'data-loaddel', 'data-designtk', 'data-open', 'data-cat', 'data-vp-act', 'data-vp-del', 'data-vp-dl', 'data-aci', 'data-csidx', 'data-klexp'];
+  const ATTRS = ['data-act', 'data-tab', 'data-menu', 'data-settool', 'data-ptab', 'data-ish', 'data-msh', 'data-pipecol', 'data-cdel', 'data-fit', 'data-addprv', 'data-load', 'data-loaddel', 'data-designtk', 'data-captk', 'data-open', 'data-cat', 'data-vp-act', 'data-vp-del', 'data-vp-dl', 'data-aci', 'data-csidx', 'data-klexp'];
 
   // id, or attribute=value, or attribute alone: [Hindi, English]
   const TIPS = {
@@ -144,6 +144,7 @@
     t6ResetPat: ['24 घंटे का app वाला पैटर्न वापस लाएँ', 'Go back to the usual 24-hour pattern'], t6PickExtra: ['किसी जंक्शन पर अलग से मांग जोड़ें, जैसे कोई फ़ैक्टरी', 'Add a separate demand at a junction, such as a factory'], t6PickFire: ['वह जंक्शन चुनें जहाँ से आग बुझाने का पानी लिया जाए', 'Choose the junction where fire water is taken'], t6ClearLoads: ['सारी अतिरिक्त और आग वाली मांग हटाएँ', 'Remove all extra and fire demands'],
     'data-loaddel': ['सिर्फ़ यह मांग हटाएँ', 'Remove this demand only'], t6RunSim: ['चुने समय के लिए दबाव और टंकियों का जलस्तर निकालें', 'Work out pressures and tank levels for the time chosen'], t6PlayBtn: ['घंटे-दर-घंटे नक्शे पर चलाकर देखें', 'Play it on the map hour by hour'],
     // Tank
+    'data-captk': ['इस टंकी की क्षमता मांग से कैसे निकली, कदम-दर-कदम', 'How the capacity of this tank follows from the demand, step by step'],
     'data-designtk': ['इस टंकी की संरचना और सरिये का डिज़ाइन करें', 'Design the structure and steel of this tank'], t7AddCust: ['ऊपर लिखी क्षमता और ऊँचाई की टंकी डिज़ाइन करें', 'Design a tank of the capacity and height above'], t7All: ['जिन टंकियों का डिज़ाइन बाकी है, सब एक साथ करें', 'Design every tank that is still left'], t7ZoomSheet: ['नक्शा पूरी स्क्रीन में देखें', 'See the drawing on the full screen'],
     'data-ish=ga': ['पूरी टंकी और नींव का नक्शा', 'Drawing of the whole tank and its raft'], 'data-ish=container': ['पानी वाले हिस्से का नक्शा', 'Drawing of the container'], 'data-ish=stair': ['सीढ़ी का नक्शा', 'Drawing of the staircase'], 'data-ish=bbs': ['सरिये की कटाई की सूची', 'Bar bending schedule'],
     'data-msh=ga': ['पूरी टंकी और नींव का नक्शा', 'Drawing of the whole tank and its raft'], 'data-msh=container': ['पानी वाले हिस्से का नक्शा', 'Drawing of the container'], 'data-msh=stair': ['सीढ़ी का नक्शा', 'Drawing of the staircase'], 'data-msh=bbs': ['सरिये की कटाई की सूची', 'Bar bending schedule'],

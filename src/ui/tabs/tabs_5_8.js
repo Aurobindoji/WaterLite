@@ -741,6 +741,34 @@
   // =========================================================================
   // TAB 7: INTZE TANK STRUCTURAL DESIGN (IS 3370 / IS 1893 / UPJN) + 4 LIVE SHEETS
   // =========================================================================
+  /** The steps by which a proposed tank got its capacity, in a window; the same can be kept as a file. */
+  function showCapacity(tk, isHi) {
+    const st = S(), UI = root.WL.UI, tr = (hi, en) => (isHi ? hi : en), r = root.WL.WaterZoning.capacityStatement(st.network, st.zoning, tk);
+    const title = `🧮 ${tk.label}: ${tr('क्षमता का हिसाब', 'capacity worked out')}`;
+    if (r.missing) {
+      UI.openModal(title, `<div class="callout warn">⚠ ${r.missing === 'zone' ? tr('यह टंकी किसी ज़ोन में नहीं है। इसे पाइप से जोड़ें और ज़ोनिंग चलाएँ।', 'This tank lies in no zone. Join it by a pipe and run the zoning.')
+        : tr('क्षमता ज़ोन की मांग से निकलती है। पहले ज़ोनिंग tab में ज़ोनिंग चलाएँ।', 'The capacity follows from the demand of the zone. Run the zoning first.')}</div>`, [{ label: tr('बंद करें', 'Close'), cls: 'btn', onClick: UI.closeModal }]);
+      return;
+    }
+    const num = (v) => (Math.round(v * 10) / 10).toLocaleString('en-IN', { maximumFractionDigits: Math.abs(v) < 100 ? 1 : 0 });
+    const unit = (u) => (u === 'KL/d' ? tr('KL/दिन', 'KL/day') : u);
+    const rows = r.steps.map((s) => `<tr${s.sum ? ' style="font-weight:700"' : ''}><td>${esc(isHi ? s.hi : s.en)}</td><td>${esc(s.calc)}</td><td style="text-align:right;white-space:nowrap">${num(s.value)} ${unit(s.unit)}</td></tr>`).join('');
+    const verdict = r.entered
+      ? r.short > 0 ? tr(`⚠ आपकी भरी क्षमता ${num(r.given)} KL है, ज़रूरत ${num(r.due)} KL से ${num(r.short)} KL (${num(100 * r.short / r.due)}%) कम।`, `⚠ The capacity you entered is ${num(r.given)} KL, ${num(r.short)} KL (${num(100 * r.short / r.due)}%) less than the ${num(r.due)} KL needed.`)
+        : tr(`✔ आपकी भरी क्षमता ${num(r.given)} KL है, जो काफ़ी है।`, `✔ The capacity you entered is ${num(r.given)} KL, which is enough.`)
+      : tr(`इस टंकी की क्षमता: ${num(r.given)} KL`, `Capacity of this tank: ${num(r.given)} KL`);
+    const why = r.balancePct > 33
+      ? tr(`संतुलन के लिए ${num(r.sharePct)}%: भरने के घंटों और दिन भर के उतार-चढ़ाव से इतना ही निकलता है, जो कम से कम रखे जाने वाले 33% से ज़्यादा है।`, `${num(r.sharePct)}% for balancing: that is what the filling hours and the draw-off of the day ask for, more than the least of 33%.`)
+      : tr(`संतुलन के लिए 33%: भरने के घंटों और दिन भर के उतार-चढ़ाव से ${num(r.balancePct)}% निकलता है, पर कम से कम 33% रखा जाता है।`, `33% for balancing: the filling hours and the draw-off of the day ask for ${num(r.balancePct)}%, but 33% is the least.`);
+    const old = r.outdated ? `<div class="callout warn" style="margin-bottom:6px">⚠ ${tr('ज़ोनिंग के बाद आबादी या मांग बदली है। ज़ोनिंग दोबारा चलाएँ।', 'The population or the demand was changed after the zoning. Run it again.')}</div>` : '';
+    const table = `<table class="wl-tbl" style="width:100%"><thead><tr><th>${tr('कदम', 'Step')}</th><th>${tr('हिसाब', 'Working')}</th><th style="text-align:right">${tr('मान', 'Value')}</th></tr></thead><tbody>${rows}</tbody></table>`;
+    const body = `${old}<div style="font-size:12px;margin-bottom:6px">${tr('ज़ोन', 'Zone')}: <b>${esc(r.zone)}</b></div>${table}<div class="callout ${r.entered && r.short > 0 ? 'warn' : ''}" style="margin-top:8px"><b>${verdict}</b><br/>${why}</div>`;
+    UI.openModal(title, body, [
+      { label: tr('💾 सहेजें', '💾 Save'), cls: 'btn-primary', onClick: () => UI.downloadText(`<!DOCTYPE html><html lang="${isHi ? 'hi' : 'en'}"><head><meta charset="utf-8"><title>${esc(tk.label)}</title><style>body{font-family:'Nirmala UI',Arial,sans-serif;margin:24px;max-width:820px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:6px 8px;text-align:left}.callout{margin-top:12px}</style></head><body><h2>${esc(tk.label)}: ${tr('क्षमता का हिसाब', 'Capacity worked out')}</h2><p>${esc(st.projectName || '')}</p>${body}</body></html>`, `${UI.safeSlug(`${st.projectName}-${tk.label}`)}-capacity.html`, 'text/html') },
+      { label: tr('बंद करें', 'Close'), cls: 'btn', onClick: UI.closeModal }
+    ]);
+  }
+
   function renderTabTank(host, ctxApi) {
     const st = S();
     const iz = st.intze;
@@ -756,7 +784,7 @@
       if (n.type !== 'tank' && n.type !== 'reservoir') return;
       if (n.zone) placedSourceZones.add(n.zone);
       const zMatch = n.zone ? zoneById.get(n.zone) : null;
-      const isProposed = Boolean(n.isSuggested || /^prop/i.test(n.label || ''));
+      const isProposed = Boolean(n.isSuggested || n.isExisting === false || (n.isExisting !== true && /^prop/i.test(n.label || '')));
       const cleanLbl = String(n.label || n.id).replace(/^Proposed\s+/i, '').replace(/^Prop-/i, '');
       const capKl = n.ohtCapKl || (zMatch ? zMatch.ohtKl : 500);
       const stagingM = n.stagingM || (zMatch ? zMatch.stagingM : 16);
@@ -825,9 +853,9 @@
           ? '<span class="badge info">Custom</span>'
           : '<span class="badge warn">Proposed</span>';
       return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
-        <td><b>${esc(tk.label)}</b> ${kindBadge}${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
+        <td><b>${esc(tk.label)}</b><br/>${kindBadge}${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
         <td>${esc(tk.capKl)} KL<br/>${esc(tk.stagingM)} m</td>
-        <td>${STATE_BADGE[tankState(tk)]}<br/><button class="btn-primary" style="padding:2px 7px;font-size:10.5px;margin-top:3px" data-designtk="${esc(tk.id)}">${isHi ? 'डिज़ाइन' : 'Design'}</button></td>
+        <td>${STATE_BADGE[tankState(tk)]}<br/><button class="btn-primary" style="padding:2px 7px;font-size:10.5px;margin-top:3px" data-designtk="${esc(tk.id)}">${isHi ? 'डिज़ाइन' : 'Design'}</button>${tk.kind === 'Proposed' ? ` <button class="btn-tiny" style="margin-top:3px" data-captk="${esc(tk.id)}">🧮 ${isHi ? 'हिसाब' : 'Working'}</button>` : ''}</td>
       </tr>`;
     }).join('');
 
@@ -977,6 +1005,10 @@
       });
     }
 
+    host.querySelectorAll('[data-captk]').forEach((btn) => btn.addEventListener('click', () => {
+      const tk = tankList.find((t) => t.id === btn.getAttribute('data-captk'));
+      if (tk) showCapacity(tk, isHi);
+    }));
     host.querySelectorAll('[data-designtk]').forEach((btn) => btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-designtk');
       const tk = tankList.find((x) => x.id === id);

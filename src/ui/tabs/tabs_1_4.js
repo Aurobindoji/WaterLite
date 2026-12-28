@@ -1503,6 +1503,7 @@
           cityPop: pf ? pf.cityPop[pop.stageUse === 'base' || pop.stageUse === 'inter' ? pop.stageUse : 'ult'] : undefined,
           totalDemandMld,
           loads: given ? given.demands : undefined,
+          basis: pf ? { lpcd: pf.lpcd, floatingPct: pf.floatingPct, lossPct: pf.lossPct, year: pop.stageUse === 'base' ? pf.baseYear : pop.stageUse === 'inter' ? pf.interYear : pf.ultYear } : null,
           lpcd: pop.lpcd || cr.lpcd,
           pattern24: st.sim.pattern,
           sor: st.sor
