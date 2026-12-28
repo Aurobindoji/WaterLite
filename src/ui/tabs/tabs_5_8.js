@@ -763,7 +763,8 @@
     const why = r.balancePct > 33
       ? tr(`संतुलन के लिए ${num(r.sharePct)}%: भरने के घंटों और दिन भर के उतार-चढ़ाव से इतना ही निकलता है, जो कम से कम रखे जाने वाले 33% से ज़्यादा है।`, `${num(r.sharePct)}% for balancing: that is what the filling hours and the draw-off of the day ask for, more than the least of 33%.`)
       : tr(`संतुलन के लिए 33%: भरने के घंटों और दिन भर के उतार-चढ़ाव से ${num(r.balancePct)}% निकलता है, पर कम से कम 33% रखा जाता है।`, `33% for balancing: the filling hours and the draw-off of the day ask for ${num(r.balancePct)}%, but 33% is the least.`);
-    const old = r.outdated ? `<div class="callout warn" style="margin-bottom:6px">⚠ ${tr('ज़ोनिंग के बाद आबादी या मांग बदली है। ज़ोनिंग दोबारा चलाएँ।', 'The population or the demand was changed after the zoning. Run it again.')}</div>` : '';
+    if (root.WL.Population) root.WL.Population.projectForecast(st);
+    const old = r.outdated || root.WL.State.zoningIsStale() ? `<div class="callout warn" style="margin-bottom:6px">⚠ ${tr('ज़ोनिंग के बाद आबादी, LPCD, हानि या कोई सेटिंग बदली है। नीचे का हिसाब पुराने मान का है; ज़ोनिंग दोबारा चलाएँ।', 'The population, LPCD, losses or a setting was changed after the zoning. The working below is of the earlier values: run the zoning again.')}</div>` : '';
     const table = `<table class="wl-tbl" style="width:100%"><thead><tr><th>${tr('कदम', 'Step')}</th><th>${tr('हिसाब', 'Working')}</th><th style="text-align:right">${tr('मान', 'Value')}</th></tr></thead><tbody>${rows}</tbody></table>`;
     const body = `${old}<div style="font-size:12px;margin-bottom:6px">${tr('ज़ोन', 'Zone')}: <b>${esc(r.zone)}</b></div>${table}<div class="callout ${r.entered && r.short > 0 ? 'warn' : ''}" style="margin-top:8px"><b>${verdict}</b><br/>${why}</div>`;
     UI.openModal(title, body, [
