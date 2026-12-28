@@ -34,3 +34,30 @@ Object.keys(PAGES).forEach((app) => files(`src/${app}`).forEach((f) => {
 }));
 assert(/'index\.html', 'sewer\.html'/.test(read('scripts/prepare-web.js')), 'both pages go into the app');
 console.log('  [PASS] Water and sewer code are separate copies, the screens are shared');
+
+// On the desktop they are two programs in one installer
+const cargo = read('src-tauri/Cargo.toml'), apps = read('src-tauri/src/apps.rs'), hooks = read('src-tauri/installer-hooks.nsh'), conf = JSON.parse(read('src-tauri/tauri.conf.json'));
+['waterlite', 'waterlite-sewer'].forEach((bin) => assert(cargo.includes(`name = "${bin}"\npath`) && apps.includes(`"${bin}.exe"`), `${bin} is a program of its own`));
+assert(conf.mainBinaryName === 'waterlite' && conf.bundle.windows.nsis.installerHooks === 'installer-hooks.nsh' && hooks.includes('SEWER_EXE "waterlite-sewer.exe"') && conf.bundle.resources['icons/sewer.ico'] === 'sewer.ico');
+assert(/waterlite-sewer\.exe" "\$portRoot\/WaterLite-Sewer\.exe"/.test(read('.github/workflows/build-release.yml')), 'the portable ZIP holds both');
+
+// Changing the app: the other program is up first, then this one gives up its copy and closes; if it fails, this one stays
+(async () => {
+  const main = read('src/ui/main.js'), code = main.slice(main.indexOf('  const PAGES = '), main.indexOf('  const isOtherKind'));
+  const change = async (reply) => {
+    const did = [], toasts = [];
+    const invoke = async (cmd, args) => { did.push(cmd); if (cmd === 'open_other_app') { did.push(JSON.parse(args.note)); if (reply instanceof Error) throw reply; return reply; } };
+    const WL = { State: { APP: 'water', savePrefs: () => did.push('prefs') }, Projects: { keep: async (c) => did.push(`keep ${c}`) },
+      UI: { getTauriInvoke: () => invoke, openModal: () => {}, closeModal: () => did.push('modal closed'), toast: (t) => toasts.push(t) } };
+    const api = new Function('root', 'S', `${code}\nreturn { goToApp, left: () => leaving };`)({ WL }, () => ({ lang: 'en' }));
+    await Promise.all([api.goToApp('sewer', { project: 'Town' }), api.goToApp('sewer', { project: 'Town' })]); // a double click starts it once
+    return { did, toasts, left: api.left() };
+  };
+  const ok = await change({ ok: true });
+  assert.deepStrictEqual(ok.did, ['prefs', 'open_other_app', { to: 'sewer', project: 'Town' }, 'keep null', 'force_close_app']);
+  for (const reply of [{ ok: false, missing: true }, { ok: false, error: 'it does not answer' }, new Error('broken')]) {
+    const r = await change(reply);
+    assert(!r.did.includes('force_close_app') && !r.did.includes('keep null') && r.toasts.length === 1 && !r.left, 'this app stays, with its work');
+  }
+  console.log('  [PASS] Changing the app starts the other program first and closes this one after');
+})().catch((e) => { console.error(e); process.exit(1); });

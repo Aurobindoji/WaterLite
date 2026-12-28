@@ -28,16 +28,19 @@
 
   const S = () => root.WL.State.store;
 
-  // --- The other app: water and sewer are two pages with their own code. Work of the other kind is handed to its page ---
+  // --- The other app: water and sewer have their own code. On the desktop they are two programs: the other one is started
+  // with a note, and this one closes once it has taken it. In the browser they are two pages ---
   const PAGES = { water: 'index.html', sewer: 'sewer.html' };
   const HANDOVER_KEY = 'wl3_handover';
   let leaving = false; // the page is left on purpose: no question of the browser
 
   /** Go to the other app. what: { tab } or { project: name } or { json, name } or { kept: true }; nothing = its sample. */
   function goToApp(mod, what) {
-    const isHi = S().lang === 'hi';
+    const isHi = S().lang === 'hi', note = JSON.stringify(Object.assign({ to: mod }, what));
+    const invoke = root.WL.UI.getTauriInvoke();
+    if (invoke) return startOtherApp(invoke, mod, note);
     try {
-      sessionStorage.setItem(HANDOVER_KEY, JSON.stringify(Object.assign({ to: mod }, what)));
+      sessionStorage.setItem(HANDOVER_KEY, note);
     } catch (_) {
       if (what && what.json) { root.WL.UI.toast(isHi ? `⚠ यह file बड़ी है। ऊपर "${mod === 'sewer' ? 'सीवर' : 'पेयजल'}" दबाएँ और file वहाँ खोलें।` : `⚠ This file is large. Press "${mod === 'sewer' ? 'Sewer' : 'Water'}" above and open the file there.`, 9000); return; }
     }
@@ -47,12 +50,36 @@
     root.WL.Projects.keep(null).then(go, go);
   }
 
-  /** What the other app left for this one; read once. */
+  /** Start the other program and close this one. If it does not come up, this one stays as it is, with its work. */
+  async function startOtherApp(invoke, mod, note) {
+    if (leaving) return;
+    leaving = true;
+    const isHi = S().lang === 'hi', name = mod === 'sewer' ? (isHi ? 'सीवर' : 'Sewer') : (isHi ? 'पेयजल' : 'Water');
+    root.WL.State.savePrefs();
+    root.WL.UI.openModal(isHi ? `${name} app खुल रहा है…` : `Opening the ${name} app…`, `<div style="font-size:13px">${isHi ? 'खुलते ही यह app बंद हो जाएगा।' : 'This app closes as soon as it is open.'}</div>`, []);
+    let r;
+    try { r = await invoke('open_other_app', { note }); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (r && r.ok) {
+      // Saved or given up on purpose: no copy of this work to offer later
+      try { await root.WL.Projects.keep(null); } catch (_) { /* a copy too many does no harm */ }
+      invoke('force_close_app').catch(() => window.close());
+      return;
+    }
+    leaving = false;
+    root.WL.UI.closeModal();
+    const why = r && r.missing ? (isHi ? 'उसकी file इस app के folder में नहीं है। WaterLite दोबारा install करें।' : 'Its file is not in the folder of this app. Install WaterLite again.') : String((r && r.error) || '');
+    root.WL.UI.toast(isHi ? `⚠ ${name} app नहीं खुल सका, यह app खुला रखा है। ${why}` : `⚠ The ${name} app could not be opened; this one stays open. ${why}`, 10000);
+  }
+
+  /** What the other app left for this one; read once. On the desktop a promise. */
   function takeHandover() {
+    const mine = (text) => { try { const note = JSON.parse(text); return note && note.to === root.WL.State.APP ? note : null; } catch (_) { return null; } };
+    const invoke = root.WL.UI.getTauriInvoke();
+    if (invoke) return invoke('take_handover').then(mine, () => null);
     try {
-      const note = JSON.parse(sessionStorage.getItem(HANDOVER_KEY));
+      const text = sessionStorage.getItem(HANDOVER_KEY);
       sessionStorage.removeItem(HANDOVER_KEY);
-      return note && note.to === root.WL.State.APP ? note : null;
+      return mine(text);
     } catch (_) { return null; }
   }
 
@@ -1220,16 +1247,19 @@
     });
 
     // The sample behind the splash, or what the other app handed over
-    const note = takeHandover();
-    loadSampleNow((note && note.sample) || (root.WL.State.APP === 'sewer' ? 'sewer_trunk' : 'water_gravity'));
-    if (note) {
-      document.getElementById('homeSplash').classList.add('hidden');
-      if (note.project) openSavedProject(note.project);
-      else if (note.json) openJson(note.json, note.name);
-      else if (note.tab === 'tank') showTank();
-    }
-    showDesktopWindow();
-    (note && !note.kept ? Promise.resolve() : resumeKeptWork(Boolean(note))).finally(() => setInterval(autosaveTick, AUTOSAVE_MS));
+    const begin = (note) => {
+      loadSampleNow((note && note.sample) || (root.WL.State.APP === 'sewer' ? 'sewer_trunk' : 'water_gravity'));
+      if (note) {
+        document.getElementById('homeSplash').classList.add('hidden');
+        if (note.project) openSavedProject(note.project);
+        else if (note.json) openJson(note.json, note.name);
+        else if (note.tab === 'tank') showTank();
+      }
+      showDesktopWindow();
+      (note && !note.kept ? Promise.resolve() : resumeKeptWork(Boolean(note))).finally(() => setInterval(autosaveTick, AUTOSAVE_MS));
+    };
+    const handed = takeHandover();
+    if (handed && handed.then) handed.then(begin); else begin(handed);
 
     // Safe Exit Confirmation (Tauri v2 Window CloseRequested + Browser beforeunload)
     function requestAppClose() {

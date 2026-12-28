@@ -12,8 +12,8 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 
 | Package | File Name | Best For |
 |---|---|---|
-| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.23.exe` | Standard per-user installation with Start Menu / Desktop shortcut and 1-click in-app updates |
-| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.23.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` directly |
+| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.23.exe` | Standard per-user installation of both apps, **WaterLite** (water supply) and **WaterLite Sewer**, each with its own shortcut, and 1-click in-app updates |
+| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.23.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` or `WaterLite-Sewer.exe` directly; keep both in the same folder |
 | **Integrity Manifest** | `SHA256SUMS.txt` | Cryptographic SHA-256 hashes verified automatically by WaterLite's built-in updater |
 
 ### What Is Bundled Inside the App (Zero Extra Downloads Required)
@@ -83,7 +83,7 @@ WaterLite is designed around a **100% local, zero-cloud security model**:
 
 ```text
 WaterLite/
-├── index.html, sewer.html            # Page of the water app and of the sewer app: the same screens, each with its own code
+├── index.html, sewer.html            # Page of the water program and of the sewer program: the same screens, each with its own code
 ├── styles/                           # Light/Dark themes, layout & Studio CSS
 ├── src/
 │   ├── ui/                           # SHARED screens: main, modals, drawer_tables, utils, canvas/, tabs/, modals/dxf_studio

@@ -947,7 +947,9 @@
           } else {
             if (kept) await root.WL.Projects.dropForUpdate();
             if (fEl) fEl.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-            const errTxt = (dlRes && dlRes.error) || (isHi ? 'डाउनलोड विफल रहा' : 'Download failed');
+            const errTxt = dlRes && dlRes.error === 'OTHER_APP_OPEN'
+              ? (isHi ? `WaterLite का ${root.WL.State.APP === 'sewer' ? 'पेयजल' : 'सीवर'} app भी खुला है। उसका काम सेव करके उसे बंद करें, फिर अपडेट दोबारा दबाएँ।` : `The ${root.WL.State.APP === 'sewer' ? 'Water' : 'Sewer'} app of WaterLite is open too. Save its work, close it, then press update again.`)
+              : (dlRes && dlRes.error) || (isHi ? 'डाउनलोड विफल रहा' : 'Download failed');
             if (statusBox) {
               statusBox.className = 'callout err';
               statusBox.classList.remove('hidden');

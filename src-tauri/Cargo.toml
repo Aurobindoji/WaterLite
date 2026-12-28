@@ -4,10 +4,19 @@ version = "3.9.23"
 description = "WaterLite v3.9.23 — 100% Free & 100% Offline Standalone Windows Hydraulic Engineering Studio"
 authors = ["WaterLite"]
 edition = "2021"
+default-run = "waterlite"
 
 [lib]
 name = "waterlite_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "waterlite"
+path = "src/main.rs"
+
+[[bin]]
+name = "waterlite-sewer"
+path = "src/sewer.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

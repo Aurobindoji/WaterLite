@@ -1,4 +1,7 @@
+mod apps;
 mod projects;
+
+pub use apps::App;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -894,6 +897,8 @@ fn show_once(window: &tauri::WebviewWindow) {
 
 /// The switches that make the installer do an update by itself: a progress bar only, files replaced in place, app started again.
 const UNATTENDED_UPDATE: [&str; 3] = ["/P", "/UPDATE", "/R"];
+/// The page tells the user to close the other program first.
+const OTHER_APP_OPEN: &str = "OTHER_APP_OPEN";
 
 /// The page answers a close request, which proves it is not frozen.
 #[tauri::command]
@@ -1152,6 +1157,10 @@ async fn download_and_install_update(
     if !is_allowed_update_download_url(&url) {
         return err_resp("Disallowed update download URL".into());
     }
+    // The installer replaces both programs and would end the other one without asking about its work
+    if launch && apps::other_is_running() {
+        return err_resp(OTHER_APP_OPEN.into());
+    }
     if UPDATE_DL_ACTIVE
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
@@ -1364,7 +1373,16 @@ async fn download_and_install_update(
 
     let path_str = out_path.to_string_lossy().to_string();
     if will_launch_exe {
-        match std::process::Command::new(&out_path).args(UNATTENDED_UPDATE).spawn() {
+        // It may have been opened during the download
+        if apps::other_is_running() {
+            return err_resp(OTHER_APP_OPEN.into());
+        }
+        let mut installer = std::process::Command::new(&out_path);
+        installer.args(UNATTENDED_UPDATE);
+        if apps::this() == App::Sewer {
+            installer.args(["/ARGS", apps::START_SEWER]);
+        }
+        match installer.spawn() {
             Ok(_) => {
                 let app_handle = app.clone();
                 std::thread::spawn(move || {
@@ -3384,10 +3402,28 @@ fn open_written_file(app: tauri::AppHandle, path: String) -> SaveFileResponse {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
+/// The context of the water program is the one in tauri.conf.json; the sewer program has its own page, title and icon.
+fn context_of(this: App) -> tauri::Context<tauri::Wry> {
+    let mut context = tauri::generate_context!();
+    if this == App::Sewer {
+        if let Some(window) = context.config_mut().app.windows.first_mut() {
+            window.url = tauri::WebviewUrl::App(this.page().into());
+            window.title = format!("WaterLite Sewer v{} — Gravity Sewer Engineering Studio", env!("CARGO_PKG_VERSION"));
+        }
+        context.set_default_window_icon(Some(tauri::include_image!("icons/sewer.png")));
+    }
+    context
+}
+
+pub fn run(this: App) {
+    if apps::sewer_started_instead(this) {
+        return;
+    }
+    apps::set_this(this);
     tauri::Builder::default()
         .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || apps::remove_old_notes(&handle));
             std::thread::spawn(|| {
                 remove_stale_u4_sessions(&u4_session_root(), Duration::from_secs(24 * 3600));
                 remove_used_installers(&updates_root(), env!("CARGO_PKG_VERSION"), Duration::from_secs(24 * 3600));
@@ -3426,6 +3462,8 @@ pub fn run() {
             projects::keep_unsaved_work,
             projects::find_unsaved_work,
             projects::forget_unsaved_work,
+            apps::open_other_app,
+            apps::take_handover,
             show_main_window,
             force_close_app,
             ack_close_request,
@@ -3450,7 +3488,7 @@ pub fn run() {
             remove_vision_model,
             remove_vision_pack
         ])
-        .build(tauri::generate_context!())
+        .build(context_of(this))
         .expect("error while running WaterLite Tauri application")
         .run(|_app, event| {
             if let tauri::RunEvent::Exit = event {

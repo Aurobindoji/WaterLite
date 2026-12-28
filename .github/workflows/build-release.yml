@@ -70,6 +70,7 @@ jobs:
           # 1. Verify NSIS Setup installer includes the full bundled offline sidecar (size > 40 MB)
           $setupSrc = "src-tauri/target/release/bundle/nsis/WaterLite_${ver}_x64-setup.exe"
           if (-not (Test-Path $setupSrc)) { throw "NSIS Setup installer not found at $setupSrc" }
+          if (-not (Select-String -Path "src-tauri/target/release/nsis/x64/installer.nsi" -SimpleMatch "waterlite-sewer.exe" -Quiet)) { throw "The sewer program is not in the installer" }
           $setupSizeMb = [Math]::Round(((Get-Item $setupSrc).Length / 1MB), 2)
           Write-Host "Built NSIS Setup: $setupSrc (${setupSizeMb} MB)"
           if ($setupSizeMb -lt 40) {
@@ -78,11 +79,12 @@ jobs:
           $setupDst = "dist/WaterLite-Tauri-Setup-${ver}.exe"
           Copy-Item $setupSrc $setupDst -Force
 
-          # 2. Package Full Offline Zero-Install Portable Folder ZIP (WaterLite.exe + sidecar/universal_extractor/)
+          # 2. Package Full Offline Zero-Install Portable Folder ZIP (WaterLite.exe + WaterLite-Sewer.exe + sidecar/universal_extractor/)
           $portRoot = "dist/portable_stage/WaterLite-${ver}-Full-Offline"
           if (Test-Path "dist/portable_stage") { Remove-Item -Recurse -Force "dist/portable_stage" }
           New-Item -ItemType Directory -Force -Path "$portRoot/sidecar" | Out-Null
           Copy-Item "src-tauri/target/release/waterlite.exe" "$portRoot/WaterLite.exe" -Force
+          Copy-Item "src-tauri/target/release/waterlite-sewer.exe" "$portRoot/WaterLite-Sewer.exe" -Force
           Copy-Item "src-tauri/sidecar/universal_extractor" "$portRoot/sidecar/universal_extractor" -Recurse -Force
 
           $portSidecar = "$portRoot/sidecar/universal_extractor/universal_extractor.exe"
