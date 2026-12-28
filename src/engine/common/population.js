@@ -364,7 +364,9 @@
     const rawBase = cap ? Math.min(chosen.projectBase, saturationPop) : chosen.projectBase;
     const rawInter = cap ? Math.min(chosen.projectInter, saturationPop) : chosen.projectInter;
     const rawUlt = cap ? chosen.designUltimate : chosen.projectUlt;
-    const directUlt = Math.max(0, Math.round(num(p.directUltPop, 0)));
+    // The people entered directly may already hold the floating population: then they are parted, and nobody is added to them
+    const enteredPop = Math.max(0, Math.round(num(p.directUltPop, 0))), floatingIn = Boolean(p.floatingIn) && enteredPop > 0;
+    const directUlt = floatingIn ? Math.round(enteredPop / (1 + floatingPct / 100)) : enteredPop;
     const isDirectPop = directUlt > 0;
     const designPopUlt = isDirectPop ? directUlt : (noPopulationData ? 0 : rawUlt);
     const designPopInter = isDirectPop ? Math.round(directUlt * (rawInter / Math.max(1, rawUlt))) : (noPopulationData ? 0 : rawInter);
@@ -425,7 +427,7 @@
       xBar, yBar, rGeomPct: rGeom * 100, sAvgChangePct: Number(sAvgChangePct.toFixed(2)),
       wardYear, wardGrowth: wards ? 'character' : 'town', townPeople: town, ownPeople, growth,
       warnings, recommendedKey, selectedKey, chosen, methods, noPopulationData, censusRowCount,
-      designPopBase, designPopInter, designPopUlt, isDirectPop,
+      designPopBase, designPopInter, designPopUlt, isDirectPop, enteredPop, floatingIn,
       cityPop: { base: cityPop[0], inter: cityPop[1], ult: cityPop[2] }, cityKnown,
       baseMld, interMld, ultMld,
       ultAvgLps: ultMld * MLD_TO_LPS,
@@ -473,7 +475,7 @@
       projectCurrentPop: now.wardCount > 0 ? now.totalCurPop : 0,
       wards: list, wardGrowth: pop.wardGrowth, wardYear: pop.wardYear, growth: pop.growth,
       townPeople: pop.town && Town ? Town.peopleByCharacter(pop.town, pop.dens).people : null,
-      directUltPop: Number(pop.directUltPop) || 0,
+      directUltPop: Number(pop.directUltPop) || 0, floatingIn: pop.floatingIn === true,
       cityUltPop: Number(pop.cityUltPop) || 0,
       selectedMethod: pop.selectedMethod === 'recommended' ? null : pop.selectedMethod,
       baseYear: pop.baseYear,

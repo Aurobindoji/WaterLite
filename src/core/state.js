@@ -93,6 +93,7 @@
       keptMark: '', // the user's own demands that were to stay
       loadStage: '', // stage whose loads now stand on the junctions; '' = the loads came with the network
       directUltPop: 0,
+      floatingIn: false, // true: directUltPop already holds the floating population
       cityUltPop: 0, // the entire city in the last year, for its fire demand; 0 = from the census
       wardGrowth: 'character', // 'character': every ward by its character; 'town': all alike, as projects before 3.9.15 were made
       wardYear: 0, // year of the wards' people; 0 = the last census
@@ -530,7 +531,7 @@
     return {
       baseYear: p.baseYear, areaHa: p.areaHa, satDensity: p.satDensity, lpcd: p.lpcd,
       floatingPct: p.floatingPct, selectedMethod: p.selectedMethod, allocMethod: p.allocMethod,
-      stageUse: p.stageUse, loadStage: p.loadStage || '', keptMark: p.keptMark || '', directUltPop: Number(p.directUltPop) || 0, cityUltPop: Number(p.cityUltPop) || 0,
+      stageUse: p.stageUse, loadStage: p.loadStage || '', keptMark: p.keptMark || '', directUltPop: Number(p.directUltPop) || 0, floatingIn: p.floatingIn === true, cityUltPop: Number(p.cityUltPop) || 0,
       wardGrowth: p.wardGrowth, wardYear: p.wardYear, growth: p.growth, dens: p.dens, town: p.town, wards: p.wards, census: p.census
     };
   }
@@ -604,7 +605,14 @@
     store.zoning = plan || null;
     if (store.zoning) store.zoning.criteriaStamp = criteriaStamp(ZONING_CRITERIA);
   }
-  const zoningIsStale = () => Boolean(store.zoning && store.zoning.criteriaStamp) && store.zoning.criteriaStamp !== criteriaStamp(ZONING_CRITERIA);
+  // The zones were made for another demand than the population asks for now
+  const zoningDemandChanged = () => {
+    const b = store.zoning && store.zoning.basis, pf = store.population.lastForecast;
+    if (!b || !(b.mld > 0) || !pf || pf.isSewer) return false;
+    const now = { base: pf.baseMld, inter: pf.interMld }[store.population.stageUse] || pf.ultMld;
+    return Math.abs(now - b.mld) > 0.001 * b.mld;
+  };
+  const zoningIsStale = () => Boolean(store.zoning) && ((Boolean(store.zoning.criteriaStamp) && store.zoning.criteriaStamp !== criteriaStamp(ZONING_CRITERIA)) || zoningDemandChanged());
 
   /** Keep a design together with the state of the network and the settings it belongs to. */
   function setDesign(design) {

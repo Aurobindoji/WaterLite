@@ -868,6 +868,11 @@
       warns = [...pf.warnings.filter((w) => w !== farOpen && !cityWarns.includes(w)), ...wm.advisories];
     const fireShare = P.fireKld(pf.cityPop.ult) * pf.designPopUlt / Math.max(1, pf.cityPop.ult);
 
+    const settled = pf.designPopUlt, floating = pf.floatingIn ? pf.enteredPop - settled : Math.round(settled * pf.floatingPct / 100), fmt = (v) => v.toLocaleString();
+    const floatNote = pf.floatingIn
+      ? say(`भरी आबादी ${fmt(pf.enteredPop)} में ${pf.floatingPct}% फ्लोटिंग शामिल: ${fmt(settled)} स्थायी + ${fmt(floating)} फ्लोटिंग`, `${fmt(pf.enteredPop)} entered, with ${pf.floatingPct}% floating in it: ${fmt(settled)} resident + ${fmt(floating)} floating`)
+      : say(`${fmt(settled)} स्थायी + ${pf.floatingPct}% फ्लोटिंग ${fmt(floating)} = ${fmt(settled + floating)}`, `${fmt(settled)} resident + ${pf.floatingPct}% floating ${fmt(floating)} = ${fmt(settled + floating)}`);
+
     host.innerHTML = `
       <div class="kpi-grid">
         <div class="kpi hi"><div class="kpi-l">${isHi ? `${pf.ultYear} की आबादी` : `Ult Pop (${pf.ultYear})`}</div><div class="kpi-v">${pf.designPopUlt.toLocaleString()}</div><div class="kpi-s">Base ${pf.designPopBase.toLocaleString()}</div></div>
@@ -917,10 +922,12 @@
       <div class="card">
         <div class="card-head"><span>📊 ${isHi ? 'ULB जनगणना व पैरामीटर' : 'ULB Census & Parameters'}</span><button id="t3AddDec" class="btn-tiny" title="${esc(say('जनगणना की खाली पंक्ति जोड़ें', 'Add an empty census row'))}">+ ${say('दशक', 'Decade')}</button></div>
         <div class="grid-2">
-          <label class="field" style="grid-column:1 / -1">
-            <span>🎯 ${isHi ? 'सीधी अंतिम आबादी (Direct Ult Pop — वैकल्पिक, 0 = ऑटो प्रक्षेपण)' : 'Direct Ultimate Pop (Optional — 0 = Auto Forecast)'}</span>
-            <input id="t3DirectPop" type="number" min="0" step="100" value="${Number(pop.directUltPop) > 0 ? Math.round(Number(pop.directUltPop)) : ''}" placeholder="${isHi ? 'जैसे 479189 (खाली = 6 विधियों से ऑटो)' : 'e.g. 479189 (blank = auto 6-method)'}"/>
+          <label class="field">
+            <span>🎯 ${say('सीधी अंतिम आबादी (खाली = प्रक्षेपण से)', 'Direct ultimate population (empty = forecast)')}</span>
+            <input id="t3DirectPop" type="number" min="0" step="100" value="${Number(pop.directUltPop) > 0 ? Math.round(Number(pop.directUltPop)) : ''}" placeholder="${say('जैसे 479189', 'e.g. 479189')}"/>
           </label>
+          <label class="chk-row" style="align-self:end;padding-bottom:7px" title="${esc(say('ऑन: भरी आबादी में फ्लोटिंग पहले से शामिल है। ऑफ: फ्लोटिंग अलग से जुड़ेगी', 'On: the population entered already holds the floating people. Off: they are added to it'))}"><input id="t3FloatIn" type="checkbox" ${pop.floatingIn === true ? 'checked' : ''} ${pf.isDirectPop ? '' : 'disabled'}/><span>Floating adjusted</span></label>
+          ${pf.isDirectPop ? `<div id="t3FloatNote" style="grid-column:1 / -1;font-size:11px;color:var(--text-dim)">👥 ${floatNote}</div>` : ''}
           ${isSewer ? '' : `<label class="field" style="grid-column:1 / -1">
             <span>🏙️ ${say(`पूरे शहर की ${pf.ultYear} की आबादी (आग के पानी के लिए)`, `Population of the entire city in ${pf.ultYear} (for the fire demand)`)}</span>
             <input id="t3CityPop" type="number" min="0" step="1000" value="${Number(pop.cityUltPop) > 0 ? Math.round(Number(pop.cityUltPop)) : ''}" placeholder="${pf.cityKnown === 'census' ? say(`जनगणना से: ${pf.cityPop.ult.toLocaleString()}`, `from the census: ${pf.cityPop.ult.toLocaleString()}`) : say('उपलब्ध नहीं — भरें', 'not available — enter it')}"/>
@@ -993,6 +1000,7 @@
     bindNum('#t3Float', 'floatingPct', { min: 0, max: 30 }); bindNum('#t3Sat', 'satDensity', { min: 50 });
     bindNum('#t3WardYr', 'wardYear', { min: 1900, max: pf.baseYear, empty: 0 });
     const redraw = () => renderTabPopulation(host, ctxApi), on = (sel, ev, fn) => { const el = host.querySelector(sel); if (el) el.addEventListener(ev, fn); };
+    on('#t3FloatIn', 'change', (e) => { pop.floatingIn = e.target.checked; redraw(); });
     on('#t3Grow', 'change', (e) => { pop.wardGrowth = e.target.value; redraw(); });
     on('#t3GrowthBox', 'toggle', (e) => { st.uiGrowthOpen = e.target.open; });
     on('#t3Std', 'click', () => { pop.growth = {}; pop.dens = pop.town ? Object.assign({}, pop.town.densities) : {}; redraw(); });
@@ -1322,8 +1330,8 @@
       </div>
       ${plan ? `<div class="card">
         <div id="t4Stale" class="callout warn" style="margin-bottom:6px;font-size:11px${root.WL.State.zoningIsStale() ? '' : ';display:none'}">⚠ ${isHi
-          ? 'ऊपर की सेटिंग बदली है; नीचे के ज़ोन पुरानी सेटिंग के हैं। "ज़ोनिंग चलाएँ" दोबारा दबाएँ।'
-          : 'A setting above has changed; the zones below were made with the earlier one. Run zoning again.'}</div>
+          ? 'आबादी या ऊपर की सेटिंग बदली है; नीचे के ज़ोन पहले वाले मान से बने हैं। "ज़ोनिंग चलाएँ" दोबारा दबाएँ।'
+          : 'The population or a setting above has changed; the zones below were made with the earlier one. Run zoning again.'}</div>
         ${popChangedWarn ? `<div class="callout warn" style="margin-bottom:6px;font-size:11px">⚠ ${isHi
           ? `टैब ③ की आबादी बदल गई है (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — अपडेट हेतु "ज़ोनिंग चलाएँ" दबाएँ।`
           : `Population in Tab ③ changed (${(plan.totalPop || 0).toLocaleString()} → ${activePop.toLocaleString()}) — click "Run Zoning" to refresh.`}</div>` : ''}
@@ -1503,7 +1511,7 @@
           cityPop: pf ? pf.cityPop[pop.stageUse === 'base' || pop.stageUse === 'inter' ? pop.stageUse : 'ult'] : undefined,
           totalDemandMld,
           loads: given ? given.demands : undefined,
-          basis: pf ? { lpcd: pf.lpcd, floatingPct: pf.floatingPct, lossPct: pf.lossPct, year: pop.stageUse === 'base' ? pf.baseYear : pop.stageUse === 'inter' ? pf.interYear : pf.ultYear } : null,
+          basis: pf ? { lpcd: pf.lpcd, floatingPct: pf.floatingPct, floatingIn: pf.floatingIn, lossPct: pf.lossPct, mld: pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld, year: pop.stageUse === 'base' ? pf.baseYear : pop.stageUse === 'inter' ? pf.interYear : pf.ultYear } : null,
           lpcd: pop.lpcd || cr.lpcd,
           pattern24: st.sim.pattern,
           sor: st.sor

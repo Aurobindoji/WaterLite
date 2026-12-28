@@ -2888,7 +2888,7 @@
     const cityFire = P.fireKld(plan.cityPop), fire = cityFire * z.pop / Math.max(1, plan.cityPop), total = home + visitors + lost + fire;
     const share = plan.storageShare, balance = total * share, third = fire / 3, need = balance + third;
     const steps = [
-      { key: 'people', hi: `ज़ोन की आबादी, वर्ष ${b.year}`, en: `People of the zone, ${b.year}`, calc: '', value: z.pop, unit: '' },
+      { key: 'people', hi: `ज़ोन की ${b.floatingIn ? 'स्थायी ' : ''}आबादी, वर्ष ${b.year}`, en: `${b.floatingIn ? 'Resident people' : 'People'} of the zone, ${b.year}`, calc: b.floatingIn ? `${n(z.pop * (1 + b.floatingPct / 100))} ÷ ${n(1 + b.floatingPct / 100, 2)}` : '', value: z.pop, unit: '' },
       { key: 'home', hi: 'घरेलू मांग', en: 'Domestic demand', calc: `${n(z.pop)} × ${n(b.lpcd, 1)} ÷ 1000`, value: home, unit: 'KL/d' },
       { key: 'visitors', hi: `बाहर से आने वाले (${n(b.floatingPct, 1)}%)`, en: `Floating population (${n(b.floatingPct, 1)}%)`, calc: `${n(z.pop)} × ${n(b.floatingPct, 1)}% × 45 ÷ 1000`, value: visitors, unit: 'KL/d' },
       { key: 'lost', hi: `वितरण की हानि (${n(b.lossPct, 1)}%)`, en: `Losses in distribution (${n(b.lossPct, 1)}%)`, calc: `(${n(home)} + ${n(visitors)}) × ${n(b.lossPct, 1)}%`, value: lost, unit: 'KL/d' },

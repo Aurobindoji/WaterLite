@@ -182,6 +182,21 @@ const tests = {
     const r = Z.capacityStatement(st.network, Object.assign({}, st.zoning, { basis: null }), t); assert.strictEqual(r.missing, 'basis');
     project = null;
   },
+  'people entered directly hold the floating ones, or get them added'() {
+    const P = require('../src/engine/common/population.js'), f = (o) => P.computeForecast(Object.assign({ censusSeries: [], directUltPop: 44000, cityUltPop: 5000000, lpcd: 150, floatingPct: 10, lossPct: 10 }, o));
+    const added = f({}), held = f({ floatingIn: true }), fire = (p) => P.fireKld(5000000) * p / 5000000 / 1000;
+    assert(added.designPopUlt === 44000 && !added.floatingIn && held.designPopUlt === 40000 && held.enteredPop === 44000);
+    assert(Math.abs(added.ultMld - (44000 * 154.5 * 1.1 / 1e6 + fire(44000))) < 1e-9 && Math.abs(held.ultMld - (40000 * 154.5 * 1.1 / 1e6 + fire(40000))) < 1e-9);
+    assert(f({ floatingIn: true, floatingPct: 0 }).ultMld === f({ floatingPct: 0 }).ultMld && f({ directUltPop: 0, floatingIn: true }).floatingIn === false);
+    require('../scripts/sample-dpr-job.js').sampleJob({});
+    const st = State.store, pop = st.population; Object.assign(pop, { directUltPop: 44000, floatingIn: true, floatingPct: 10, lastForecast: null });
+    const file = JSON.parse(JSON.stringify(State.projectFile ? State.projectFile() : { population: pop })); assert(JSON.stringify(file).includes('"floatingIn":true'));
+    assert(P.forecastForState(st).designPopUlt === 40000);
+    st.zoning = { zones: [], basis: { mld: P.forecastForState(st).ultMld } }; assert.strictEqual(State.zoningIsStale(), false);
+    pop.floatingIn = false; pop.lastForecast = null; P.forecastForState(st); assert.strictEqual(State.zoningIsStale(), true, 'other people make the zones out of date');
+    State.resetPopulation('sample'); assert(st.population.floatingIn === false);
+    project = null;
+  },
   'losses are added part by part from the consumer back to the source'() {
     const P = require('../src/engine/common/population.js'), codes = (f) => f.warnings.map((w) => w.code);
     const zone = { directUltPop: 29675, cityUltPop: 6014405, lpcd: 150, censusSeries: [] }, f = P.computeForecast(zone);
