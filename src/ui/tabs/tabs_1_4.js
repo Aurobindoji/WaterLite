@@ -926,7 +926,7 @@
             <span>🎯 ${say('सीधी अंतिम आबादी (खाली = प्रक्षेपण से)', 'Direct ultimate population (empty = forecast)')}</span>
             <input id="t3DirectPop" type="number" min="0" step="100" value="${Number(pop.directUltPop) > 0 ? Math.round(Number(pop.directUltPop)) : ''}" placeholder="${say('जैसे 479189', 'e.g. 479189')}"/>
           </label>
-          <label class="chk-row" style="align-self:end;padding-bottom:7px" title="${esc(say('ऑन: भरी आबादी में फ्लोटिंग पहले से शामिल है। ऑफ: फ्लोटिंग अलग से जुड़ेगी', 'On: the population entered already holds the floating people. Off: they are added to it'))}"><input id="t3FloatIn" type="checkbox" ${pop.floatingIn === true ? 'checked' : ''} ${pf.isDirectPop ? '' : 'disabled'}/><span>Floating adjusted</span></label>
+          <label class="chk-row" style="align-self:end;padding-bottom:7px" title="${esc(say('ऑन: भरी आबादी में फ्लोटिंग पहले से शामिल है। ऑफ: फ्लोटिंग अलग से जुड़ेगी। प्रक्षेपण से निकली आबादी में हमेशा अलग से जुड़ती है', 'On: the population entered already holds the floating people. Off: they are added to it. To a forecast population they are always added'))}"><input id="t3FloatIn" type="checkbox" ${pf.floatingIn ? 'checked' : ''} ${pf.isDirectPop ? '' : 'disabled'}/><span>Floating adjusted</span></label>
           ${pf.isDirectPop ? `<div id="t3FloatNote" style="grid-column:1 / -1;font-size:11px;color:var(--text-dim)">👥 ${floatNote}</div>` : ''}
           ${isSewer ? '' : `<label class="field" style="grid-column:1 / -1">
             <span>🏙️ ${say(`पूरे शहर की ${pf.ultYear} की आबादी (आग के पानी के लिए)`, `Population of the entire city in ${pf.ultYear} (for the fire demand)`)}</span>

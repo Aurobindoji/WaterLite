@@ -188,6 +188,10 @@ const tests = {
     assert(added.designPopUlt === 44000 && !added.floatingIn && held.designPopUlt === 40000 && held.enteredPop === 44000);
     assert(Math.abs(added.ultMld - (44000 * 154.5 * 1.1 / 1e6 + fire(44000))) < 1e-9 && Math.abs(held.ultMld - (40000 * 154.5 * 1.1 / 1e6 + fire(40000))) < 1e-9);
     assert(f({ floatingIn: true, floatingPct: 0 }).ultMld === f({ floatingPct: 0 }).ultMld && f({ directUltPop: 0, floatingIn: true }).floatingIn === false);
+    const census = [[1991, 30000], [2001, 38000], [2011, 47000]].map(([year, n]) => ({ year, pop: n })), cast = (floatingIn, floatingPct) => f({ censusSeries: census, directUltPop: 0, cityUltPop: 0, floatingIn, floatingPct });
+    const on = cast(true, 10), off = cast(false, 10);
+    assert(on.designPopUlt === off.designPopUlt && ['baseMld', 'interMld', 'ultMld'].every((k) => on[k] === off[k]), 'a forecast population is not touched by the box');
+    assert(Math.abs(on.ultMld - cast(true, 0).ultMld - on.designPopUlt * 0.1 * 45 * 1.1 / 1e6) < 1e-9, 'its floating people are added');
     require('../scripts/sample-dpr-job.js').sampleJob({});
     const st = State.store, pop = st.population; Object.assign(pop, { directUltPop: 44000, floatingIn: true, floatingPct: 10, lastForecast: null });
     const file = JSON.parse(JSON.stringify(State.projectFile ? State.projectFile() : { population: pop })); assert(JSON.stringify(file).includes('"floatingIn":true'));
