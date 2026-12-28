@@ -52,6 +52,8 @@
     minSlopeInv: minSlopeTable313(dia).inv
   }));
 
+  // Earth over the crown of a sewer: everywhere, and at the manhole where a public sewer starts (CPHEEO Sec. 3.70)
+  const MIN_COVER_M = 0.9, HEAD_COVER_M = 1.0;
   // Issues that fail a sewer; the others are notes for the engineer
   const HARD_ISSUES = ['min_dia', 'min_slope', 'max_fill', 'max_vel', 'min_cover', 'max_depth_project'];
 
@@ -73,6 +75,10 @@
     }
     return rows[0][1];
   }
+
+  const FLUSH_DAYS = 15; // days between two flushings of a manhole when the project does not say
+  const flushDays = (v) => (num(v, 0) > 0 ? Math.min(365, num(v, FLUSH_DAYS)) : FLUSH_DAYS);
+  const tankerTrips = (litres) => (litres > 0 ? Math.ceil(litres / 6000) : 0);
 
   // Turn deflection angle (degrees) at node B between incoming A->B and outgoing B->C
   function turnAngleDeg(a, b, c) {
@@ -220,6 +226,35 @@
   }
 
   /**
+   * Ground levels of the manholes that a sewer joins. missing: none is given, or 0 among levels far above it (a level that
+   * was never typed); a sewer cannot be designed there. assumed: how many carry the one level the import gave to all without one.
+   */
+  function groundLevels(network) {
+    const used = new Set();
+    (network.links || []).forEach((l) => { if (l.status !== 'closed') used.add(l.from).add(l.to); });
+    const at = (network.nodes || []).filter((n) => used.has(n.id));
+    const given = (n) => n.elevation !== null && n.elevation !== undefined && n.elevation !== '' && Number.isFinite(Number(n.elevation));
+    const levels = at.filter((n) => given(n) && Math.abs(Number(n.elevation)) > 0.001).map((n) => Number(n.elevation)).sort((a, b) => a - b);
+    const middle = levels.length ? levels[levels.length >> 1] : 0;
+    const missing = at.filter((n) => !given(n) || (Math.abs(Number(n.elevation)) <= 0.001 && middle > 10));
+    const byLevel = new Map();
+    at.forEach((n) => { if (n.glSource === 'default' && given(n)) byLevel.set(Number(n.elevation), (byLevel.get(Number(n.elevation)) || 0) + 1); });
+    return { missing: missing.map((n) => n.label || n.id), assumed: Math.max(0, ...byLevel.values()) };
+  }
+
+  /** The answer of a design or a comparison that cannot be made for want of ground levels; null when all are there. */
+  function groundLevelStop(network) {
+    const { missing } = groundLevels(network);
+    if (!missing.length) return null;
+    const names = `${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ' …' : ''}`;
+    return {
+      ok: false, missingGl: missing,
+      error: `Not designed: ${missing.length} manhole(s) have no ground level (GL), or 0: ${names}. Enter them, or run Auto-Repair in the Network tab.`,
+      errorHi: `डिज़ाइन नहीं हुआ: ${missing.length} मैनहोल का ज़मीनी तल (GL) खाली या 0 है: ${names}। GL भरें, या नेटवर्क tab में Auto-Repair चलाएँ।`
+    };
+  }
+
+  /**
    * opts.zoneOption: the zoning option the user chose; each of its basins with a pumping station drains to that station, whose
    * rising main goes straight to the main outfall (its flow is not added to other sewers).
    * opts.loadStage: the stage whose loads stand on the manholes ('base' | 'inter' | 'ult', the default).
@@ -230,11 +265,14 @@
     const zoneOption = (opts && opts.zoneOption) || null, loadStage = (opts && opts.loadStage) || 'ult';
     const links = network.links || [];
     if ((network.nodes || []).length < 2 || !links.length) return { ok: false, error: 'Need at least 2 manholes and 1 conduit.' };
+    const noGl = groundLevelStop(network);
+    if (noGl) return noGl;
 
     const nVal = num(cr.manningN, 0.013);
     const minDiaMm = Math.max(150, num(cr.minDiameterMm, 200));
-    const startDepth = Math.max(0.7, num(cr.startDepthM, 1.0));
-    const minCoverM = Math.max(0.5, num(cr.minCoverM, Math.max(0.5, startDepth - minDiaMm / 1000)));
+    const startDepth = num(cr.startDepthM, 0); // depth of the invert; the covers below decide when it is less
+    const minCoverM = Math.max(MIN_COVER_M, num(cr.minCoverM, 0));
+    const headCoverM = Math.max(HEAD_COVER_M, minCoverM);
     const maxFill = num(cr.maxFillRatio, 0.80);
     const bendDropM = cr.bendDrop30mm !== false ? 0.03 : 0;
     const straightTolDeg = num(cr.straightRunTolDeg, 10.0);
@@ -327,7 +365,7 @@
       const computeStartIlForDia = (diaMm) => {
         const dM = diaMm / 1000;
         const startLimitIl = shallowestIl(gl, diaMm);
-        if (!inList.length) return startLimitIl;
+        if (!inList.length) return Math.min(startLimitIl, gl - headCoverM - dM);
         const minInCrown = inCrowns.get(id);
         const crownMatchedIl = minInCrown - dM - (applyBendDrop ? bendDropM : 0);
         const minInIl = Math.min(...inList.map((x) => x.il)) - (applyBendDrop ? bendDropM : 0);
@@ -512,13 +550,13 @@
 
     links.forEach((l) => {
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
-      if (!a || !b) return;
+      if (!a || !b || !arrivesAt.has(l)) return; // closed, or without a way to an outfall: not designed
       const dMm = num(l.diameter, 200);
       const len = Math.max(1, num(l.length, 30));
-      const d1 = Math.max(0.7, num(a.elevation, 100) - num(a.il, 99));
-      const d2 = Math.max(0.7, num(b.elevation, 100) - num(b.il, 99) - num(l.dropM, 0));
+      const d1 = num(a.elevation, 100) - num(a.il, 99);
+      const d2 = num(b.elevation, 100) - num(b.il, 99) - num(l.dropM, 0);
       const maxEndD = Math.max(d1, d2);
-      const avgD = (d1 + d2) * 0.5;
+      const avgD = Math.max(0, (d1 + d2) * 0.5);
       if (maxEndD > maxDepthM) maxDepthM = maxEndD;
       const trenchW = Math.max(0.8, dMm / 1000 + 0.6);
       const vol = len * trenchW * avgD;
@@ -540,7 +578,9 @@
       if (lr && Math.abs(lr.flowLps) > 0.02 && lr.velocity < minVelDesign - 0.01) issues.push({ code: 'flushing_needed', msg: `Ult Vel ${r2(lr.velocity)} < ${minVelDesign} m/s — Table 3.16 flushing required` });
       if (lrBase && Math.abs(lrBase.flowLps) > 0.02 && lrBase.velocity < minVelBase - 0.01) issues.push({ code: 'init_vel_low', msg: `Init Peak Vel ${r2(lrBase.velocity)} < ${minVelBase} m/s (Table 3.9)` });
       const cover1 = d1 - dMm / 1000, cover2 = d2 - dMm / 1000;
-      if (Math.min(cover1, cover2) < minCoverM - 0.02) issues.push({ code: 'min_cover', msg: `Cover ${r2(Math.min(cover1, cover2))}m < ${r2(minCoverM)}m (CPHEEO Sec. 3.70)` });
+      const need1 = inInverts.has(a.id) ? minCoverM : headCoverM; // a sewer that starts here
+      if (cover1 < need1 - 0.005) issues.push({ code: 'min_cover', msg: `Cover ${r2(cover1)}m < ${r2(need1)}m (CPHEEO Sec. 3.70)` });
+      else if (cover2 < minCoverM - 0.005) issues.push({ code: 'min_cover', msg: `Cover ${r2(cover2)}m < ${r2(minCoverM)}m (CPHEEO Sec. 3.70)` });
       if (maxEndD > maxDepthCpheeoM) deepOver6mCount++;
       if (maxEndD > maxDepthProjectM) { // the project may set less than the 6 m of the manual
         overProjectDepthCount++;
@@ -570,8 +610,9 @@
     Object.keys(earthworkBands).forEach((k) => { earthworkBands[k] = Number(earthworkBands[k].toFixed(1)); });
     const stages = [stBase, stInter, stUlt].map(({ _res, ...rest }) => rest);
 
-    const flushingWaterLpd = flushingDetails.reduce((s, f) => s + f.waterLitres, 0);
-    const tankerTripsPerDay = flushingWaterLpd > 0 ? Math.ceil(flushingWaterLpd / 6000) : 0; // CPHEEO Sec. 3.29 6,000 L tanker
+    // Water and 6,000 L tankers (CPHEEO Sec. 3.29) for one round of all flushing manholes; the project sets the days between rounds
+    const flushingRoundLitres = flushingDetails.reduce((s, f) => s + f.waterLitres, 0);
+    const flushIntervalDays = flushDays(cr.flushIntervalDays);
 
     return {
       ok: res.ok,
@@ -585,8 +626,10 @@
       maxDepthM: r2(maxDepthM),
       population: Math.round(collectedLps * peakBasis.peoplePerLps), // behind all outfalls and stations
       flushingDetails,
-      flushingWaterLpd,
-      tankerTripsPerDay,
+      flushingRoundLitres,
+      flushIntervalDays,
+      tankerTripsPerRound: tankerTrips(flushingRoundLitres),
+      assumedGl: groundLevels(network).assumed,
       dropManholes,
       undersizedLinks,
       loopCuts,
@@ -596,9 +639,9 @@
       linkChecks,
       issueSummary: Array.from(issueSummary.values()).sort((a, b) => b.hard - a.hard || b.count - a.count),
       betweenManholes,
-      limits: { maxDepthM: maxDepthProjectM, maxMhSpacingM },
+      limits: { maxDepthM: maxDepthProjectM, maxMhSpacingM, minCoverM, headCoverM },
       checkSummary: {
-        totalLinks: links.length,
+        totalLinks: Object.keys(linkChecks).length,
         passLinks,
         failLinks,
         flushingCount: flushingDetails.length,
@@ -617,6 +660,10 @@
     peakFactorTable32: SewerSolver && SewerSolver.peakFactorTable32,
     routeToOutfall,
     flushingWaterLitres,
+    flushDays,
+    tankerTrips,
+    groundLevelStop,
+    pumpingManholes,
     runSewerDesign
   };
 });

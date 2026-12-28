@@ -1155,15 +1155,22 @@
       const optRows = cmp ? cmp.options.map((o) => {
         const sel = (st.sewerSelectedOpt || cmp.recommendedId) === o.id;
         return `<tr class="clickable${sel ? ' sel' : ''}" data-sopt="${esc(o.id)}">
-          <td><b>${esc(o.id)}</b>${o.id === cmp.recommendedId ? ' <span class="badge ok">Best</span>' : ''}</td>
-          <td>${o.zones}/${o.subZones}</td>
+          <td><b>${esc(o.id)}</b>${o.id === cmp.recommendedId && o.designed && !cmp.noneSound ? ` <span class="badge ok">${isHi ? 'सबसे सस्ता' : 'Best'}</span>` : ''}</td>
+          <td>${o.zones}</td>
           <td>${o.psCount}</td>
-          <td>${o.maxDepthM}m</td>
-          <td>₹${o.pipeCostLakhs}L</td>
-          <td><b>₹${o.totalCostLakhs}L</b></td>
+          <td>${o.maxDepthM} m</td>
+          <td>${!o.designed ? '–' : o.failLinks ? `<span class="badge err">${o.failLinks}</span>` : `<span class="badge ok">${isHi ? 'सब पास' : 'all pass'}</span>`}</td>
+          <td><b>₹${(o.totalCostLakhs / 100).toFixed(2)} Cr</b></td>
         </tr>`;
       }).join('') : '';
 
+      const oldPlan = cmp && !cmp.options.every((o) => o.designed), cutOff = cmp && cmp.options[0] ? Number(cmp.options[0].undrained) || 0 : 0;
+      const cmpNotes = !cmp ? [] : [
+        oldPlan ? (isHi ? 'यह तुलना पुराने version की है, जो गहराई और लागत का अंदाज़ा लगाता था। इसे दोबारा चलाएँ।' : 'This comparison is from an older version, which guessed depth and cost. Run it again.')
+          : root.WL.State.zoningIsStale() ? (isHi ? 'तुलना के बाद मानक बदले हैं। इसे दोबारा चलाएँ।' : 'The settings were changed after this comparison. Run it again.') : '',
+        cmp.noneSound ? (isHi ? 'किसी भी विकल्प में सभी सीवर पास नहीं हैं। सबसे कम फ़ेल वाला ऊपर है; अधिकतम गहराई, निकास की जगह या पाइप की लंबाई देखें।' : 'In no option do all sewers pass. The one with the fewest failures comes first; look at the depth limit, the outfall and the lengths.') : '',
+        cutOff ? (isHi ? `${cutOff} मैनहोल से निकास तक रास्ता नहीं है; वे किसी विकल्प के डिज़ाइन में नहीं हैं।` : `${cutOff} manhole(s) have no way to the outfall; no option designs them.`) : ''
+      ].filter(Boolean);
       host.innerHTML = `
         <div class="card">
           <div class="card-head"><span>🚰 ${isHi ? 'सीवर ज़ोनिंग पैरामीटर (CPHEEO 2013)' : 'Sewer Zoning Parameters (CPHEEO 2013)'}</span></div>
@@ -1172,9 +1179,11 @@
             <label class="field"><span>Mode</span><select id="t4SMode"><option value="auto" ${cr.zoningMode === 'auto' ? 'selected' : ''}>Auto PS (Depth Trigger)</option><option value="fixed" ${cr.zoningMode === 'fixed' ? 'selected' : ''}>Fixed Outfalls Only</option></select></label>
             <label class="field"><span>Sewage LPCD</span><input id="t4SLpcd" type="number" value="${cr.sewageLpcd}"/></label>
             <label class="field"><span>Max Depth (m)</span><input id="t4SMaxD" type="number" step="0.5" value="${cr.maxDepthM}"/></label>
-            <label class="field adv-only"><span>Start Depth (m)</span><input id="t4SStartD" type="number" step="0.1" value="${cr.startDepthM}"/></label>
+            <label class="field adv-only"><span>${isHi ? 'शुरू की गहराई (m)' : 'Start Depth (m)'}</span><input id="t4SStartD" type="number" min="1.2" step="0.1" value="${Math.max(1.2, Number(cr.startDepthM) || 0)}"/></label>
+            <label class="field"><span>${isHi ? 'Flushing कितने दिन में' : 'Days between flushings'}</span><input id="t4SFlush" type="number" min="1" max="365" step="1" value="${cr.flushIntervalDays}"/></label>
             <label class="field adv-only"><span>Max Basins</span><input id="t4SMaxZ" type="number" min="1" max="8" value="${cr.maxTerrainZones}"/></label>
           </div>
+          <div style="font-size:11px;color:var(--text-dim)">${isHi ? 'पाइप के ऊपर मिट्टी: शुरू के मैनहोल पर कम से कम 1.0 m, बाकी हर जगह 0.9 m।' : 'Earth over the pipe: at least 1.0 m at the manhole where a sewer starts, 0.9 m elsewhere.'}</div>
           <label class="field-row" style="font-size:11px"><input id="t4SDrop" type="checkbox" ${cr.bendDrop30mm ? 'checked' : ''} style="width:auto"/> 30mm bend drop (>10° deflection)</label>
           <div class="field-row">
             <button id="t4RunSewerZone" class="btn-primary">🗺️ ${isHi ? 'सीवर ज़ोनिंग विकल्प निकालें' : 'Compare Sewer Zoning Options'}</button>
@@ -1183,7 +1192,9 @@
         </div>
         ${cmp ? `<div class="card">
           <div class="card-head"><span>📊 ${isHi ? 'लागत व गहराई विकल्प तुलना (चुनने हेतु क्लिक करें)' : 'Zoning Cost & Depth Comparison (Click to Select)'}</span></div>
-          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>Option</th><th>Z/Sub</th><th>PS</th><th>Max D</th><th>Pipe</th><th>Total</th></tr></thead><tbody>${optRows}</tbody></table></div>
+          ${cmpNotes.length ? `<div class="callout warn">${cmpNotes.map((n) => `⚠ ${esc(n)}`).join('<br/>')}</div>` : ''}
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr>${(isHi ? ['विकल्प', 'हिस्से', 'पंपिंग स्टेशन', 'गहराई', 'फ़ेल सीवर', 'कुल DPR'] : ['Option', 'Basins', 'Pumping st.', 'Depth', 'Failed sewers', 'Total DPR']).map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${optRows}</tbody></table></div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:4px">${isHi ? 'हर विकल्प का पूरा डिज़ाइन और DPR (5 साल के O&M सहित) बनाकर तुलना हुई है। पंप की बिजली का खर्च इसमें नहीं है।' : 'Every option was designed and priced in full (with 5 years of O&M). Power for the pumps is not in it.'}</div>
         </div>` : ''}`;
 
       host.querySelector('#t4SCat').addEventListener('change', (e) => { cr.catalog = e.target.value; });
@@ -1191,12 +1202,27 @@
       const bindCr = (sel, key, lim) => { const el = host.querySelector(sel); if (el) el.addEventListener('change', () => { const v = root.WL.UI.readNumber(el, cr[key], lim); if (v !== null) cr[key] = v; }); };
       bindCr('#t4SLpcd', 'sewageLpcd', { min: 20, max: 500 });
       bindCr('#t4SMaxD', 'maxDepthM', { min: 3.5, max: 30 });
-      bindCr('#t4SStartD', 'startDepthM', { min: 0.7, max: 10 });
+      bindCr('#t4SStartD', 'startDepthM', { min: 1.2, max: 10 });
+      bindCr('#t4SFlush', 'flushIntervalDays', { min: 1, max: 365 });
       bindCr('#t4SMaxZ', 'maxTerrainZones', { min: 1, max: 8 });
       host.querySelector('#t4SDrop').addEventListener('change', (e) => { cr.bendDrop30mm = e.target.checked; });
-      host.querySelector('#t4RunSewerZone').addEventListener('click', () => {
-        const res = root.WL.SewerZoning.compareSewerZoningOptions(st.network, cr, st.sor);
-        st.zoning = res;
+      host.querySelector('#t4RunSewerZone').addEventListener('click', async () => {
+        // The options are designed with the flows the design will use: those of the population, or the user's own if they are to stay
+        const P = root.WL.Population, pop = st.population, pf = P.forecastForState(st);
+        const mld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
+        if (pf.noPopulationData && !(st.network.nodes || []).some((n) => n.type === 'junction' && Number(n.demand) > 0)) {
+          root.WL.UI.toast(isHi ? '⚠ आबादी दर्ज नहीं है, इसलिए सीवर में बहाव नहीं है। पहले Tab ③ में आबादी डालें।' : '⚠ No population entered, so the sewers carry no flow. Enter it in Tab ③ first.', 6000);
+          return;
+        }
+        const whose = pf.noPopulationData ? 'keep' : await root.WL.UI.askLoads(isHi, mld);
+        if (!whose) return;
+        const compared = st.network;
+        const res = await root.WL.UI.withBusy(isHi ? 'हर विकल्प का डिज़ाइन और लागत निकल रही है…' : 'Designing and pricing every option…', () => ctxApi.runEngine('zone_sewer', cr, st.sor, {
+          popForecast: pf, loadStage: whose === 'apply' ? pop.stageUse : P.loadedStage(pop), loads: whose === 'apply' ? P.loadsFor(st.network, pop, pf, mld).make().demands : null
+        }));
+        if (!res || st.network !== compared) return; // stopped, or another project was opened meanwhile
+        if (!res.ok) { root.WL.UI.toast(`⚠ ${(isHi && res.errorHi) || res.error}`, 8000); return; }
+        root.WL.State.setZoning(res);
         st.sewerSelectedOpt = res.recommendedId;
         const selObj = res.options.find((o) => o.id === st.sewerSelectedOpt);
         if (selObj) root.WL.SewerZoning.applySewerZoneOption(st.network, selObj);
@@ -1204,7 +1230,10 @@
         ctxApi.renderStepTabs(); // a design made for another option is out of date now
         ctxApi.setViewMode('zones');
         renderTabZoning(host, ctxApi);
-        root.WL.UI.toast(`Sewer Zoning: ${res.options.length} options compared — Best: ${res.recommendedId}`);
+        const best = res.options[0];
+        root.WL.UI.toast(res.noneSound
+          ? (isHi ? `⚠ ${res.options.length} विकल्प देखे; किसी में सभी सीवर पास नहीं हैं।` : `⚠ ${res.options.length} options compared; in none do all sewers pass.`)
+          : (isHi ? `✔ ${res.options.length} विकल्प देखे। सबसे सस्ता: ${best.id}, ₹${(best.totalCostLakhs / 100).toFixed(2)} Cr` : `✔ ${res.options.length} options compared. Cheapest: ${best.id}, ₹${(best.totalCostLakhs / 100).toFixed(2)} Cr`), 6000);
       });
       host.querySelector('#t4ExpSewerZoneDxf').addEventListener('click', () => {
         const dxf = root.WL.DxfWriter.exportPlanDXF(st.network, st.results, { isSewer: true, zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt });

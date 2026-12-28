@@ -179,7 +179,8 @@
       catalog: 'UPJN_RCC_NP3_SRC',
       joint: 'collar',
       sewageLpcd: 108,
-      startDepthM: 0.7,
+      startDepthM: 1.2, // invert of a Ø200 sewer with 1.0 m of earth over it
+      flushIntervalDays: 15,
       stpNodeId: '',
       zoningMode: 'auto', // 'auto' (add PS if deep) | 'fixed' (only given outfalls)
       maxDepthM: 7.5,

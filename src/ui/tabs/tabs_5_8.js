@@ -186,6 +186,12 @@
             : `Peak flow = average × peak factor from the people each sewer collects (CPHEEO Table 3.2: 3.0 / 2.5 / 2.25 / 2.0); ×${sd.peakFactorTable32} at the outfall.`}${sd.loopCuts.length ? `<br/>✂ ${isHi
             ? `${sd.loopCuts.length} loop काटे गए; वहाँ नया शीर्ष मैनहोल बना: ${esc(sd.loopCuts.slice(0, 6).map((c) => c.headLabel).join(', '))}${sd.loopCuts.length > 6 ? ' …' : ''}`
             : `${sd.loopCuts.length} loop(s) cut, each at a new head manhole: ${esc(sd.loopCuts.slice(0, 6).map((c) => c.headLabel).join(', '))}${sd.loopCuts.length > 6 ? ' …' : ''}`}` : ''}</div>
+          ${sd.assumedGl ? `<div class="callout warn">⚠ ${isHi
+            ? `${sd.assumedGl} मैनहोल पर एक ही माना हुआ GL लगा है, क्योंकि नक्शे में GL नहीं मिला। गहराई और खुदाई तब तक पक्की नहीं, जब तक सर्वे के GL न भरें।`
+            : `${sd.assumedGl} manhole(s) carry one assumed ground level, since the drawing gave none. Depths and excavation are not final until the surveyed levels are entered.`}</div>` : ''}
+          ${(sd.undersizedLinks || []).length ? `<div class="callout warn">⚠ ${isHi
+            ? `${sd.undersizedLinks.length} सीवर में बहाव सबसे बड़े पाइप (Ø${sd.undersizedLinks[0].diaMm} mm) की क्षमता से ज़्यादा है: ${esc(sd.undersizedLinks.slice(0, 8).map((x) => x.label).join(', '))}${sd.undersizedLinks.length > 8 ? ' …' : ''}`
+            : `The flow in ${sd.undersizedLinks.length} sewer(s) is more than the largest size (Ø${sd.undersizedLinks[0].diaMm} mm) carries: ${esc(sd.undersizedLinks.slice(0, 8).map((x) => x.label).join(', '))}${sd.undersizedLinks.length > 8 ? ' …' : ''}`}</div>` : ''}
           ${sd.undrained.length ? `<div class="callout warn">⚠ ${isHi
             ? `${sd.undrained.length} मैनहोल से निकास तक कोई रास्ता नहीं, इसलिए उनका डिज़ाइन नहीं हुआ: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`
             : `${sd.undrained.length} manhole(s) have no way to the outfall and were not designed: ${esc(sd.undrained.slice(0, 8).join(', '))}${sd.undrained.length > 8 ? ' …' : ''}`}</div>` : ''}
@@ -226,7 +232,7 @@
             st.stepDone.population = true;
           }
           const res = await ctxApi.runEngine('design_sewer', st.sewerCriteria, cur.pf || st.population.lastForecast, { zoneOption, loadStage: P.loadedStage(pop) });
-          if (!res.ok) { root.WL.UI.toast(res.error || 'Sewer design failed'); return; }
+          if (!res.ok) { root.WL.UI.toast((isHi && res.errorHi) || res.error || 'Sewer design failed', 8000); return; }
           root.WL.State.setDesign(res);
           st.results = res.results;
           root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes

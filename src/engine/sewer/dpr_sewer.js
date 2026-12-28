@@ -10,15 +10,16 @@
  */
 (function (root, factory) {
   const Xlsx = (root.WL && root.WL.Xlsx) || (typeof require === 'function' ? require('../../io/xlsx_builder.js') : null);
-  const api = factory(Xlsx);
+  const Design = (root.WL && root.WL.SewerDesign) || (typeof require === 'function' ? require('./design.js') : null);
+  const api = factory(Xlsx, Design);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.SewerDpr = api;
-})(typeof self !== 'undefined' ? self : this, function (Xlsx) {
+})(typeof self !== 'undefined' ? self : this, function (Xlsx, Design) {
   'use strict';
 
   const num = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
-  const r2 = (v) => Number(Number(v || 0).toFixed(2));
+  const r2 = (v) => { const x = Number(v || 0); return Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7) / 100; }; // halves upwards, as Excel rounds
   const r1 = (v) => Number(Number(v || 0).toFixed(1));
 
   // Depth-band excavation + shoring/dewatering multipliers (UPJN Sewerage SOR)
@@ -28,6 +29,12 @@
     '3.0-4.5m': 1.85,
     '4.5-6.0m': 2.45,
     '>6.0m': 3.20
+  };
+
+  // Failed checks of a sewer in words: English, Hindi
+  const FAULTS = {
+    max_depth_project: ['deeper than the limit', 'सीमा से गहरे'], max_fill: ['too full', 'पानी ज़्यादा भरता है'], max_vel: ['too fast', 'वेग ज़्यादा'],
+    min_cover: ['too little cover', 'ऊपर मिट्टी कम'], min_slope: ['too flat', 'ढलान कम'], min_dia: ['too small', 'व्यास कम']
   };
 
   function calcUpjnCentageLakhs(netLakhs) {
@@ -59,6 +66,7 @@
     const usedDias = new Set();
     let totalLenM = 0;
     ((network && network.links) || []).forEach((l) => {
+      if (l.status === 'closed') return; // not laid
       const d = Math.round(num(l.diameter, 200));
       const len = Math.max(1, num(l.length, 30));
       totalLenM += len;
@@ -123,7 +131,8 @@
     const subTotal = civilWorksInr + emWorksInr;
 
     // Official UPJN Form-J Comprehensive Financial Summary (₹ Lakhs)
-    const civilLakhs = r2(civilWorksInr / 1e5);
+    // As the abstract adds it: the heads rounded one by one
+    const civilLakhs = r2([pipeCost, excavCost, mhCost, houseConnCost, roadCost, spsCivilCost].reduce((t, x) => t + r2(x / 1e5), 0));
     const emLakhs = r2(emWorksInr / 1e5);
     const subTotalWorkLakhs = r2(civilLakhs + emLakhs);
     const contingencyPct = num(sor.contingencyPct, 2);
@@ -138,8 +147,11 @@
     const capitalLakhs = r2(netWorkLakhs + labourCessLakhs + gstLakhs + centage.total);
 
     // 5-Year Sewerage O&M (0.5% Civil + 2.5% E&M + Flushing Tanker O&M, 5%/yr escalation + 1% Cess + 18% GST)
-    const tankerTrips = (sewerDesign && sewerDesign.tankerTripsPerDay) || 0;
-    const yr1OmBaseL = r2(civilLakhs * 0.005 + emLakhs * 0.025 + (tankerTrips * 1200 * 365) / 1e5);
+    // Tankers: every flushing manhole once in so many days
+    const flushLitres = ((sewerDesign && sewerDesign.flushingDetails) || []).reduce((t, f) => t + num(f.waterLitres, 0), 0);
+    const flushIntervalDays = Design.flushDays(sewerDesign && sewerDesign.flushIntervalDays);
+    const tankerTripsPerRound = Design.tankerTrips(flushLitres), tankerTripsPerYear = Math.ceil(tankerTripsPerRound * 365 / flushIntervalDays);
+    const yr1OmBaseL = r2(civilLakhs * 0.005 + emLakhs * 0.025 + (tankerTripsPerYear * 1200) / 1e5);
     let omSubL = 0, cur = yr1OmBaseL;
     for (let y = 0; y < 5; y++) { omSubL = r2(omSubL + cur); cur = r2(cur * 1.05); }
     const om5YrTotalLakhs = r2(omSubL * (1 + (labourCessPct + gstPct) / 100));
@@ -168,6 +180,30 @@
       });
     }
 
+    // What the design could not do right is told with the cost, in the order of its weight
+    const faults = [], some = (list) => `${list.slice(0, 6).join(', ')}${list.length > 6 ? ' …' : ''}`;
+    if (designState !== 'missing') {
+      const over = sewerDesign.undersizedLinks || [], cutOff = sewerDesign.undrained || [], sum = sewerDesign.checkSummary || {}, guessed = num(sewerDesign.assumedGl, 0);
+      const hard = (sewerDesign.issueSummary || []).filter((x) => x.hard);
+      if (cutOff.length) faults.push({
+        en: `NOT A FINAL COST: ${cutOff.length} manhole(s) have no way to the outfall and were not designed: ${some(cutOff)}.`,
+        hi: `यह अंतिम लागत नहीं है: ${cutOff.length} मैनहोल से निकास तक रास्ता नहीं है, उनका डिज़ाइन नहीं हुआ: ${some(cutOff)}।`
+      });
+      if (over.length) faults.push({
+        en: `NOT A FINAL COST: the flow in ${over.length} sewer(s) is more than the largest size (Ø${over[0].diaMm} mm) carries: ${some(over.map((x) => x.label || x.linkId))}.`,
+        hi: `यह अंतिम लागत नहीं है: ${over.length} सीवर में बहाव सबसे बड़े पाइप (Ø${over[0].diaMm} mm) की क्षमता से ज़्यादा है: ${some(over.map((x) => x.label || x.linkId))}।`
+      });
+      if (sum.failLinks > 0) faults.push({
+        en: `NOT A FINAL COST: ${sum.failLinks} of ${sum.totalLinks} sewers fail the design checks: ${hard.map((x) => `${(FAULTS[x.code] || [x.code])[0]} ${x.count} (${some(x.labels)})`).join('; ')}.`,
+        hi: `यह अंतिम लागत नहीं है: ${sum.totalLinks} में से ${sum.failLinks} सीवर डिज़ाइन की जाँच में फ़ेल हैं: ${hard.map((x) => `${(FAULTS[x.code] || [x.code, x.code])[1]} ${x.count} (${some(x.labels)})`).join('; ')}।`
+      });
+      if (guessed > 0) faults.push({
+        en: `NOT A FINAL COST: ${guessed} manhole(s) carry one assumed ground level, since the drawing gave none. Enter the surveyed levels.`,
+        hi: `यह अंतिम लागत नहीं है: ${guessed} मैनहोल पर एक ही माना हुआ GL लगा है, क्योंकि नक्शे में GL नहीं मिला। सर्वे के GL भरें।`
+      });
+      notes.splice(designState === 'outdated' ? 1 : 0, 0, ...faults);
+    }
+
     const scaleUnknown = Boolean(network && network.settings && network.settings.scaleUnknown);
     if (scaleUnknown) notes.unshift({
       en: 'NOT A FINAL COST: the drawing had no scale and none was given, so sewer lengths, slopes and costs are not true. Set the scale in Tab 2 first.',
@@ -175,15 +211,14 @@
     });
 
     return {
-      notes, designState, scaleUnknown,
+      notes, designState, scaleUnknown, notFinal: designState !== 'current' || scaleUnknown || faults.length > 0,
       projectName: projName || (network && network.name) || 'Municipal Sewerage Scheme DPR',
       mhCount, drawnMh, betweenMh, dropMhCount, flushMhCount, houseConnQty, houseConnBasis, roadLenM,
       totalLenM: Math.round(totalLenM), totalLenKm: r2(totalLenM / 1000),
       psCount, pipeRows, excavRows, earthworkBands: bands, totalExcavM3,
       usedDias: Array.from(usedDias),
       stages: (sewerDesign && sewerDesign.stages) || [],
-      flushingWaterLpd: (sewerDesign && sewerDesign.flushingWaterLpd) || 0,
-      tankerTripsPerDay: tankerTrips,
+      flushingRoundLitres: flushLitres, flushIntervalDays, tankerTripsPerRound, tankerTripsPerYear,
       checkSummary: (sewerDesign && sewerDesign.checkSummary) || null,
       sor: {
         mhUnitRate, dropMhExtraRate, flushValveRate, baseExcavRate,
@@ -307,7 +342,7 @@
       { style: 6, cells: ['', 'GRAND TOTAL SEWER DPR (WITH CENTAGE, GST & 5-YR O&M)', 'Form_J_Sewer', { f: `'Form_J_Sewer'!E17*100000`, v: c.grandTotalInr }, { f: `'Form_J_Sewer'!E17`, v: fj.grandTotalLakhs }] }
     ];
 
-    if (dpr.designState !== 'current' || dpr.scaleUnknown) absSheet.push(['', `NOTE: ${dpr.notes[0].en}`]);
+    (dpr.notes || []).forEach((n) => absSheet.push(['', `NOTE: ${n.en}`]));
 
     // Sheet 1: Form_J_Sewer (Official UPJN Sewerage Form-J Comprehensive in ₹ Lakhs)
     const formJSheet = [
@@ -340,8 +375,9 @@
       ['Total Conduits Checked / Passed / Failed', `${cs.totalLinks} / ${cs.passLinks} / ${cs.failLinks}`, 'CPHEEO Sec. 3.15–3.71'],
       ['Drop Manholes (> 0.60 m invert drop)', cs.dropManholeCount, 'CPHEEO Sec. 3.25'],
       ['Flushing Manholes (head of each slow run)', cs.flushingCount, 'CPHEEO Sec. 3.29, Table 3.16'],
-      ['Daily Flushing Water Required (L/day)', dpr.flushingWaterLpd, 'CPHEEO Table 3.16'],
-      ['6,000 L Sewer Tanker Trips / Day', dpr.tankerTripsPerDay, 'CPHEEO Sec. 3.29'],
+      ['Flushing Water for One Round (L)', dpr.flushingRoundLitres, 'CPHEEO Table 3.16'],
+      ['Days Between Two Rounds (project setting)', dpr.flushIntervalDays, 'Set by the user'],
+      ['6,000 L Sewer Tanker Trips / Year', dpr.tankerTripsPerYear, 'CPHEEO Sec. 3.29'],
       ['Conduits Deeper than 6.0 m (Justify in DPR)', cs.deepOver6mCount, 'CPHEEO Table 3.15'],
       ['Conduits Deeper than Project Limit (SPS Req.)', cs.overProjectDepthCount, 'No Lift Stations Rule']
     ];

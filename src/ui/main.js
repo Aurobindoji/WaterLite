@@ -83,6 +83,7 @@
   const ENGINES = {
     design_water: (net, args) => root.WL.WaterDesign.runWaterDesign(net, ...args),
     design_sewer: (net, args) => root.WL.SewerDesign.runSewerDesign(net, ...args),
+    zone_sewer: (net, args) => root.WL.SewerZoning.compareSewerZoningOptions(net, ...args),
     simulate_water: (net, args) => root.WL.WaterSim.runSimulation(net, ...args),
     zone_water: (net, args) => root.WL.WaterZoning.runWaterZoning(net, ...args)
   };
@@ -527,7 +528,7 @@
       const dpr = sewerCost(st);
       root.WL.UI.downloadBytes(root.WL.SewerDpr.buildSewerDprXlsx(dpr), `${slug}-sewer-dpr.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       root.WL.State.registerOutput({ id: 'sewer_dpr', kind: 'XLSX', title: 'Sewer DPR (.xlsx)', detail: `₹${dpr.costs.grandTotalCrores} Cr` });
-      if (dpr.designState === 'current') root.WL.UI.toast(`Sewer DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
+      if (!dpr.notFinal) root.WL.UI.toast(`Sewer DPR Excel downloaded (₹${dpr.costs.grandTotalCrores} Cr)`);
       else root.WL.UI.toast(`⚠ ${st.lang === 'hi' ? dpr.notes[0].hi : dpr.notes[0].en}`, 8000);
     } else {
       const pf = root.WL.Population.forecastForState(st);
@@ -555,7 +556,7 @@
     const res = st.module === 'sewer'
       ? await runEngine('design_sewer', st.sewerCriteria, st.population.lastForecast, { loadStage, zoneOption: root.WL.SewerZoning.selectedOption(st.zoning, st.sewerSelectedOpt) })
       : await runEngine('design_water', st.waterCriteria, st.population.lastForecast, { loadStage });
-    if (!res.ok) { root.WL.UI.toast(res.error || 'Design failed'); return; }
+    if (!res.ok) { root.WL.UI.toast((st.lang === 'hi' && res.errorHi) || res.error || 'Design failed', 8000); return; }
     if (st.module === 'sewer') {
       root.WL.State.bumpNetworkVersion(); // the design may have cut loops at new manholes
       if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();

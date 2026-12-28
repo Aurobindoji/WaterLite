@@ -944,13 +944,13 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Non-decreasing diameter downstream (S2 -> S3 -> S4 -> S5)
   const dSeq = ['S2', 'S3', 'S4', 'S5'].map((id) => swTestNet.links.find((l) => l.id === id).diameter);
   assert(dSeq[0] >= 250 && dSeq[1] >= dSeq[0] && dSeq[2] >= dSeq[1] && dSeq[3] >= dSeq[2], `no_size_reduction_downstream violated: ${dSeq.join('->')}`);
-  assert(swDes.flushingDetails.length >= 1 && swDes.flushingWaterLpd >= 2300 && swDes.tankerTripsPerDay >= 1, `Flushing head manhole detected (${swDes.flushingWaterLpd} L/d, ${swDes.tankerTripsPerDay} tanker/d)`);
+  assert(swDes.flushingDetails.length >= 1 && swDes.flushingRoundLitres >= 2300 && swDes.tankerTripsPerRound >= 1 && swDes.flushIntervalDays === 15, `Flushing head manhole detected (${swDes.flushingRoundLitres} L, ${swDes.tankerTripsPerRound} tanker/round)`);
   // 26D. 6-Sheet Live-Formula UPJN Sewerage DPR
   const swDpr = SewerDpr.computeSewerDpr(swTestNet, swDes, { psCount: 1 }, State.defaultSor(), 'Phase-4 Sewer DPR');
   const swXlsx = SewerDpr.buildSewerDprXlsx(swDpr);
   const swStr = Buffer.from(swXlsx).toString('utf8');
   assert(swStr.includes('Form_J_Sewer') && swStr.includes('R_SOR_Rates') && swStr.includes('MIN(E8,2500)') && swStr.includes('CPHEEO Table 3.16'), '6-sheet UPJN Form-J live-formula Sewer DPR valid');
-  console.log(`  [PASS] Test 26: Phase 4 CPHEEO Gravity Sewer (Table 3.13/3.2/3.16, Non-Decreasing ${dSeq.join('->')}mm, Flush ${swDes.flushingWaterLpd}L/d, 6-Sheet Form-J DPR ₹${swDpr.costs.grandTotalLakhs}L)`);
+  console.log(`  [PASS] Test 26: Phase 4 CPHEEO Gravity Sewer (Table 3.13/3.2/3.16, Non-Decreasing ${dSeq.join('->')}mm, Flush ${swDes.flushingRoundLitres}L/round, 6-Sheet Form-J DPR ₹${swDpr.costs.grandTotalLakhs}L)`);
 
   // =========================================================================
   // Test 27: Clean Modular Architecture Hygiene & Zero-Legacy Guard
@@ -3270,12 +3270,12 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   for (const [what, o] of [['chosen size', {}], ['size given by the user', { fixed: true }]]) {
     // Over a 1.5 m hill, then down 3.5 m again: deep below the hill, back to the start depth behind it
     const hill = run([100, 100.5, 101, 101.5, 100.8, 100.1, 99.4, 98.7, 98], o), top = Math.max(...hill.depth);
-    assert(near(top, 0.7 + 1.5 + 3 * S * least, 0.01) && top === hill.depth[3], `${what}: ${hill.depth.map((x) => x.toFixed(2))}`);
-    assert(near(hill.depth[8], 0.7, 0.01) && hill.d.maxDepthM < 3, `${what}: behind the hill ${hill.depth.map((x) => x.toFixed(2))}`);
+    assert(near(top, 1.2 + 1.5 + 3 * S * least, 0.01) && top === hill.depth[3], `${what}: ${hill.depth.map((x) => x.toFixed(2))}`);
+    assert(near(hill.depth[8], 1.2, 0.01) && hill.d.maxDepthM < 3.5, `${what}: behind the hill ${hill.depth.map((x) => x.toFixed(2))}`);
     assert(hill.slope.slice(0, 7).every((s) => near(s, least, 2e-5)), `${what}: least slope while it is deep: ${hill.slope}`);
     // Ground falling all the way: the sewer falls with it at the least cover, never out of the ground
     const down = run([100, 99, 98, 96.5, 96, 95.9], o);
-    assert(down.depth.slice(0, 5).every((x) => near(x, 0.7, 0.002)) && down.d.checkSummary.failLinks === 0, `${what}: ${down.depth.map((x) => x.toFixed(2))}`);
+    assert(down.depth.slice(0, 5).every((x) => near(x, 1.2, 0.002)) && down.d.checkSummary.failLinks === 0, `${what}: ${down.depth.map((x) => x.toFixed(2))}`);
   }
   console.log('  [PASS] Test 65: A deep sewer does not follow falling ground, a shallow one keeps its cover');
 }
@@ -4107,7 +4107,92 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
     console.log('  [PASS] Test 92: No unused library parts in the installer, used installers removed at start');
   }
 
-  console.log('\nAll 92 WaterLite v3.9.23 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  // Test 93: earth over every sewer, ground levels that are missing, and flushing once in so many days
+  {
+    const grid = (nx, ny, gl) => {
+      const n = { nodes: [], links: [], settings: {} };
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+        n.nodes.push({ id: `n${i}_${j}`, label: `M${i}-${j}`, type: 'junction', x: i * 30, y: j * 30, elevation: gl(i * 30, j * 30), demand: 0.12 });
+        if (i) n.links.push({ id: `h${i}_${j}`, label: `H${i}-${j}`, type: 'pipe', from: `n${i - 1}_${j}`, to: `n${i}_${j}`, length: 30, diameter: 200 });
+        if (j) n.links.push({ id: `v${i}_${j}`, label: `V${i}-${j}`, type: 'pipe', from: `n${i}_${j - 1}`, to: `n${i}_${j}`, length: 30, diameter: 200 });
+      }
+      n.nodes.push({ id: 'o', label: 'STP', type: 'reservoir', x: -30, y: 0, elevation: gl(-30, 0) });
+      n.links.push({ id: 'x', label: 'X', type: 'pipe', from: 'n0_0', to: 'o', length: 30, diameter: 200 });
+      return n;
+    };
+    const cr = State.defaultSewerCriteria(), sor = State.defaultSor(), hilly = (x, y) => 100 + 2 * Math.sin(x / 60) + Math.cos(y / 50);
+    // Also with the shallow start depth that older projects carry
+    for (const old of [{}, { startDepthM: 0.7 }, { startDepthM: 0.7, minCoverM: 0.3 }]) {
+      const net = grid(12, 8, hilly), d = SewerDesign.runSewerDesign(net, Object.assign({}, cr, old), null), at = new Map(net.nodes.map((n) => [n.id, n])), fed = new Set(net.links.map((l) => l.to));
+      let least = 9, head = 9;
+      net.links.forEach((l) => {
+        const a = at.get(l.from), b = at.get(l.to), c1 = a.elevation - a.il - l.diameter / 1000, c2 = b.elevation - b.il - (l.dropM || 0) - l.diameter / 1000;
+        least = Math.min(least, c1, c2); if (!fed.has(a.id)) head = Math.min(head, c1);
+      });
+      assert(d.ok && least >= 0.895 && head >= 0.995 && head < 1.05, `cover ${least} m, ${head} m at the start of a sewer`);
+      assert(!d.issueSummary.some((x) => x.code === 'min_cover'));
+    }
+    // No ground level: the design says so and names the manhole, and touches nothing
+    for (const bad of [null, undefined, '', 'x', 0]) {
+      const net = grid(5, 4, () => 100); net.nodes.find((n) => n.id === 'n2_2').elevation = bad;
+      const was = JSON.stringify(net), d = SewerDesign.runSewerDesign(net, cr, null), z = SewerZoning.compareSewerZoningOptions(net, cr, sor);
+      assert(!d.ok && !z.ok && /M2-2/.test(d.error) && /M2-2/.test(d.errorHi) && /M2-2/.test(z.errorHi) && JSON.stringify(net) === was, `GL ${bad}`);
+    }
+    assert(SewerDesign.runSewerDesign(grid(5, 4, (x) => x * 0.01), cr, null).ok, 'a town at sea level has true zeros');
+    const guess = grid(5, 4, (x) => 100 + x * 0.004); guess.nodes.slice(0, 7).forEach((n) => { n.elevation = 100.3; n.glSource = 'default'; }); guess.nodes[7].glSource = 'default'; // the last was typed in later
+    const gd = SewerDesign.runSewerDesign(guess, cr, null);
+    assert(gd.assumedGl >= 7 && SewerDpr.computeSewerDpr(guess, gd, null, sor, 'x').notes.some((n) => /assumed ground level/.test(n.en)));
+    // The O&M pays for the tankers of the interval the project sets
+    const om = [1, 15, 30].map((days) => { const net = grid(12, 8, () => 100), d = SewerDesign.runSewerDesign(net, Object.assign({}, cr, { flushIntervalDays: days }), null), p = SewerDpr.computeSewerDpr(net, d, null, sor, 'x'); return [p.tankerTripsPerRound, p.tankerTripsPerYear, p.formJ.yr1OmBaseL, p]; });
+    assert(om[0][0] > 0 && om.every((o, i) => o[1] === Math.ceil(om[0][0] * 365 / [1, 15, 30][i])), JSON.stringify(om.map((o) => o[1])));
+    assert(Math.abs((om[0][2] - om[1][2]) - (om[0][1] - om[1][1]) * 1200 / 1e5) < 0.011, 'and nothing else changes');
+    assert(/Days Between Two Rounds/.test(Buffer.from(SewerDpr.buildSewerDprXlsx(om[1][3])).toString('utf8')));
+
+    // Zoning: every option carries the depth, failures and cost of its own design, and the cheapest sound one is recommended
+    for (const gl of [() => 100, (x) => 100 - x * 0.004, (x, y) => 100 + 3 * Math.sin(x / 90) + 2 * Math.cos(y / 70)]) {
+      const src = grid(22, 12, gl), was = JSON.stringify(src), z = SewerZoning.compareSewerZoningOptions(src, cr, sor);
+      assert(z.ok && JSON.stringify(src) === was, 'comparing leaves the network as it was');
+      z.options.forEach((o) => {
+        const net = grid(22, 12, gl), d = SewerDesign.runSewerDesign(net, cr, null, { zoneOption: o }), p = SewerDpr.computeSewerDpr(net, d, o, sor, '');
+        assert.deepStrictEqual([o.maxDepthM, o.failLinks, o.totalCostLakhs, o.psCount], [d.maxDepthM, d.checkSummary.failLinks, p.costs.grandTotalLakhs, d.pumpingStations.length], o.id);
+        assert(Math.abs(Math.max(...o.subzones.map((s) => s.maxDepthM)) - d.maxDepthM) < 0.02 && o.subzones.every((s) => s.why.hi && s.why.en));
+      });
+      const sound = z.options.filter((o) => !o.failLinks), best = z.options.find((o) => o.id === z.recommendedId);
+      assert(sound.length && !z.noneSound && sound.includes(best) && sound.every((o) => o.totalCostLakhs >= best.totalCostLakhs), 'the cheapest sound option');
+    }
+    const shallow = SewerZoning.compareSewerZoningOptions(grid(22, 12, () => 100), Object.assign({}, cr, { maxDepthM: 1.5 }), sor);
+    assert(shallow.noneSound && shallow.options.every((o) => o.failLinks >= shallow.options[0].failLinks), 'none is called sound when none is');
+    // People given with the call stand in for the loads on the map
+    const twice = {}; grid(12, 8, () => 100).nodes.forEach((n) => { if (n.type === 'junction') twice[n.id] = 0.24; });
+    const more = SewerZoning.compareSewerZoningOptions(grid(12, 8, () => 100), cr, sor, { loads: twice }), one = SewerZoning.compareSewerZoningOptions(grid(12, 8, () => 100), cr, sor);
+    assert(more.options.find((o) => o.id === 'CURRENT').totalCostLakhs > one.options.find((o) => o.id === 'CURRENT').totalCostLakhs);
+
+    // What the design could not do right stands in the notes, in the workbook and in notFinal
+    const deep = grid(22, 12, () => 100); deep.nodes.push({ id: 'far', label: 'FAR', type: 'junction', x: 900, y: 900, elevation: 100, demand: 0.1 }, { id: 'far2', label: 'FAR-2', type: 'junction', x: 930, y: 900, elevation: 100, demand: 0.1 }); deep.links.push({ id: 'fl', label: 'FL', type: 'pipe', from: 'far', to: 'far2', length: 30, diameter: 200 });
+    deep.nodes.find((n) => n.id === 'n5_5').demand = 9000;
+    const dd = SewerDesign.runSewerDesign(deep, Object.assign({}, cr, { maxDepthM: 3.5 }), null), dp = SewerDpr.computeSewerDpr(deep, dd, null, sor, 'x'), book = Buffer.from(SewerDpr.buildSewerDprXlsx(dp)).toString('utf8');
+    assert(dp.notFinal && dp.designState === 'current');
+    [/no way to the outfall.*FAR/, /more than the largest size/, /fail the design checks.*deeper than the limit/].forEach((re) => assert(dp.notes.some((n) => re.test(n.en)) && re.test(book), String(re)));
+    // A closed sewer is neither checked nor dug nor paid for
+    const shut = grid(12, 8, () => 100), open = grid(12, 8, () => 100); shut.nodes.push({ id: 'z', label: 'Z', type: 'outfall', x: 400, y: 0, elevation: 100 }); open.nodes.push({ id: 'z', label: 'Z', type: 'outfall', x: 400, y: 0, elevation: 100 });
+    shut.links.push({ id: 'cl', label: 'CL', type: 'pipe', from: 'n11_0', to: 'z', length: 70, diameter: 900, status: 'closed' });
+    const [cs, co] = [shut, open].map((n) => { const d = SewerDesign.runSewerDesign(n, cr, null); return [d.checkSummary, d.earthworkBands, d.maxDepthM, SewerDpr.computeSewerDpr(n, d, null, sor, 'x').costs]; });
+    assert.deepStrictEqual(cs, co, 'closed sewer');
+    const good = grid(12, 8, () => 100), okDpr = SewerDpr.computeSewerDpr(good, SewerDesign.runSewerDesign(good, cr, null), null, sor, 'x');
+    assert(!okDpr.notFinal && !okDpr.notes.length, 'a sound design has nothing to tell');
+
+    // The same comparison in the background worker
+    const vm = require('vm'), dir = path.join(__dirname, '..', 'src', 'workers'), sent = [];
+    const box = { console, setTimeout, performance: globalThis.performance, TextDecoder, TextEncoder, postMessage: (m) => sent.push(m) }; box.self = box;
+    box.importScripts = (...files) => files.forEach((f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), box, { filename: f }));
+    vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(dir, 'compute.worker.js'), 'utf8'), box);
+    box.onmessage({ data: { id: 5, action: 'zone_sewer', payload: JSON.parse(JSON.stringify({ network: grid(12, 8, () => 100), args: [cr, sor, {}] })) } });
+    const back = sent.pop(); assert(back.ok, back.error);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(back.result.value)), JSON.parse(JSON.stringify(one)));
+    console.log('  [PASS] Test 93: Cover 0.9 / 1.0 m, missing ground levels named, flushing by interval, zoning options designed and priced, faults told with the cost');
+  }
+
+  console.log('\nAll 93 WaterLite v3.9.23 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);

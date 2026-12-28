@@ -2,22 +2,28 @@
  * WaterLite v3.0 — Gravity Sewer Terrain-Slope Watershed Zoning & Multi-Option Cost Comparator
  * Partitions manholes using barrier-filtered pipe connectivity & slope-aware multi-source watershed Dijkstra
  * (gravity-downhill capture toward STP / low-GL valley sinks), then builds zero-overlap basin polygons via ZoneGeom.
+ * Every option is then really designed and priced on a copy of the network; none is judged by a guess of its depth.
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
   const Layout = (root.WL && root.WL.Layout) || (typeof require === 'function' ? require('../common/layout.js') : null);
   const ZoneGeom = (root.WL && root.WL.ZoneGeom) || (typeof require === 'function' ? require('../common/zone_geom.js') : null);
-  const api = factory(Spatial, Layout, ZoneGeom);
+  const lazy = (name, file) => () => (root.WL && root.WL[name]) || (typeof require === 'function' ? require(file) : null); // these load after this file
+  const api = factory(Spatial, Layout, ZoneGeom, lazy('SewerDesign', './design.js'), lazy('SewerDpr', './dpr_sewer.js'), lazy('Population', '../common/population.js'));
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.SewerZoning = api;
-})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, Layout, ZoneGeom) {
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, Layout, ZoneGeom, Design, Dpr, Population) {
   'use strict';
 
   const num = Spatial ? Spatial.num : (v, f) => (Number.isFinite(Number(v)) ? Number(v) : f);
   const PALETTE = ['#0284c7', '#16a34a', '#ea580c', '#9333ea', '#0d9488', '#dc2626', '#ca8a04', '#4f46e5'];
 
-  function evaluateOption(network, criteria, optId, label, maxDepthM, targetBasins, sor) {
+  /**
+   * The basins of an option. A basin that holds an outfall drains to it by gravity, unless pumpAtOutfall asks for a station at
+   * its lowest manhole; every other basin gets a pumping station, unless the criteria allow none (zoningMode 'fixed').
+   */
+  function basinsOf(network, criteria, optId, label, targetBasins, pumpAtOutfall) {
     const nodes = (network && network.nodes) || [];
     const links = (network && network.links) || [];
     const mhs = nodes.filter((n) => n.type === 'junction');
@@ -57,15 +63,14 @@
       adj.get(b.id).push({ to: a.id, len });
     });
 
-    const stp = outfalls[0] || mhs.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
-    const totalLenM = links.reduce((s, l) => s + Math.max(1, num(l.length, 40)), 0);
+    const stp = nodeMap.get(criteria.stpNodeId) || outfalls[0] || mhs.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
     const totalLps = mhs.reduce((s, m) => s + Math.max(0.05, num(m.demand, 0.5)), 0);
 
     // 1. Pick k basin drainage sinks: existing outfalls first, then spatially separated low-GL valley manholes
     const k = Math.max(1, Math.min(targetBasins, Math.max(1, Math.floor(mhs.length / 2))));
     const sinks = [];
-    for (let i = 0; i < outfalls.length && sinks.length < k; i++) sinks.push(outfalls[i]);
-    if (!sinks.length) sinks.push(stp);
+    sinks.push(stp);
+    for (let i = 0; i < outfalls.length && sinks.length < k; i++) if (outfalls[i] !== stp) sinks.push(outfalls[i]);
 
     let minGlAll = Infinity, maxGlAll = -Infinity, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     for (let i = 0; i < mhs.length; i++) {
@@ -204,18 +209,11 @@
       if (byBasin.has(zId)) nodeZone[of.id] = { zoneId: zId, color: PALETTE[idx % PALETTE.length] };
     });
 
-    // Compute actual per-basin pipe length
-    const basinLen = new Map();
-    links.forEach((l) => {
-      const z = nodeZone[l.from] || nodeZone[l.to];
-      if (z) basinLen.set(z.zoneId, (basinLen.get(z.zoneId) || 0) + Math.max(1, num(l.length, 40)));
-    });
-
     const subzones = [];
     let psAdded = 0;
-    let maxEstDepth = num(criteria.startDepthM, 0.7) + 0.8;
-    let bSeq = 0;
 
+    // Zones drawn by hand may leave no basin with an outfall of its own: then none is singled out for a station
+    const byBasinHasOutfall = Array.from(byBasin.values()).some((rec) => rec.sink === stp || rec.nodes.includes(stp) || outfalls.includes(rec.sink));
     byBasin.forEach((rec) => {
       const slice = rec.nodes;
       if (!slice.length) return;
@@ -223,29 +221,13 @@
       const col = rec.col;
       const lowMh = slice.slice().sort((a, b) => num(a.elevation, 100) - num(b.elevation, 100))[0];
       const highMh = slice.slice().sort((a, b) => num(b.elevation, 100) - num(a.elevation, 100))[0];
-      const hasMainStp = rec.sink && outfalls.some((o) => o.id === rec.sink.id);
-      const subLen = basinLen.get(zId) || (totalLenM / Math.max(1, byBasin.size));
-      // Representative longest gravity path (~45% of basin street length for branched grid)
-      const trunkRunM = Math.max(40, subLen * 0.45);
-      const naturalSlopeDrop = Math.max(0, num(highMh.elevation, 100) - num(lowMh.elevation, 100));
-      const reqDrop = trunkRunM * 0.0045; // avg 1:220 gravity slope
-      let estDepth = num(criteria.startDepthM, 0.7) + Math.max(0.6, reqDrop - naturalSlopeDrop * 0.55);
-      const needsPs = (!hasMainStp && bSeq > 0 && criteria.zoningMode !== 'fixed') || (estDepth > maxDepthM && criteria.zoningMode !== 'fixed');
-      if (needsPs) {
-        psAdded++;
-        estDepth = Math.min(maxDepthM - 0.6, Math.max(2.6, estDepth * 0.65));
-      }
-      if (estDepth > maxEstDepth) maxEstDepth = estDepth;
+      const ownOutfall = rec.sink === stp || slice.includes(stp) || outfalls.includes(rec.sink) || !byBasinHasOutfall;
+      const needsPs = criteria.zoningMode !== 'fixed' && (!ownOutfall || Boolean(pumpAtOutfall));
+      if (needsPs) psAdded++;
       const subQ = slice.reduce((s, m) => s + Math.max(0.05, num(m.demand, 0.5)), 0);
       const hull = Spatial && Spatial.computePaddedHull ? Spatial.computePaddedHull(slice, 18) : [];
       const labelPt = Spatial && Spatial.polygonCentroid ? Spatial.polygonCentroid(hull) : { x: lowMh.x, y: lowMh.y };
       const areaHa = Spatial && Spatial.polygonArea ? Number(Math.max(0.1, Spatial.polygonArea(hull) / 10000).toFixed(2)) : 0;
-      const whyHi = needsPs
-        ? `पाइप नेटवर्क व ढलान वाटरशेड विश्लेषण: गहराई सीमा (${maxDepthM.toFixed(1)} m) पार या विपरीत ढलान — ${lowMh.label} (GL ${num(lowMh.elevation, 100).toFixed(1)}m) पर SPS सहित अलग बेसिन (गहराई ${estDepth.toFixed(2)} m)`
-        : `ज़मीन की प्राकृतिक ढलान व पाइप कनेक्टिविटी के अनुसार सीधे ${stp.label} (STP) तक ग्रैविटी बेसिन — अधिकतम गहराई ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
-      const whyEn = needsPs
-        ? `Pipe-graph & slope watershed analysis: depth exceeded ${maxDepthM.toFixed(1)} m or reverse-slope valley — separated with SPS at ${lowMh.label} (GL ${num(lowMh.elevation, 100).toFixed(1)}m, depth ${estDepth.toFixed(2)} m)`
-        : `Pipe-connected natural gravity watershed draining directly to ${stp.label} (STP) — max depth ${estDepth.toFixed(2)} m ≤ ${maxDepthM.toFixed(1)} m`;
       subzones.push({
         zoneId: zId,
         color: col,
@@ -254,16 +236,15 @@
         outfallId: needsPs ? lowMh.id : (rec.sink ? rec.sink.id : stp.id),
         manholes: slice.length,
         flowLps: Number(subQ.toFixed(2)),
-        maxDepthM: Number(estDepth.toFixed(2)),
+        maxDepthM: 0,
         minGl: Number(num(lowMh.elevation, 100).toFixed(2)),
         maxGl: Number(num(highMh.elevation, 100).toFixed(2)),
         areaHa,
         rings: hull.length >= 3 ? [hull] : [],
         hull,
         labelPt,
-        why: { hi: whyHi, en: whyEn, tags: [needsPs ? 'Watershed SPS' : 'Gravity Watershed'] }
+        why: null
       });
-      bSeq++;
     });
 
     // Upgrade Sewer sub-zone boundaries to smooth, zero-overlap, barrier-respecting planar rings!
@@ -282,42 +263,71 @@
       });
     }
 
-    const avgPipeRate = 2450 + Math.max(0, maxEstDepth - 2.5) * 420; // deeper sewer costs more excavation/shoring
-    const pipeCostInr = totalLenM * avgPipeRate;
-    const psCapexInr = psAdded * num(sor && sor.spsUnitRate, 4200000);
-    const psOm15yrInr = psAdded * 1850000; // 15-yr NPV power & O&M
-    const totalCostInr = pipeCostInr + psCapexInr + psOm15yrInr;
-
-    return {
-      id: optId,
-      label,
-      zones: subzones.length,
-      subZones: subzones.length,
-      psCount: psAdded,
-      maxDepthM: Number(maxEstDepth.toFixed(2)),
-      pipeCostLakhs: Number((pipeCostInr / 1e5).toFixed(2)),
-      totalCostLakhs: Number((totalCostInr / 1e5).toFixed(2)),
-      totalLps: Number(totalLps.toFixed(2)),
-      subzones,
-      nodeZone
-    };
+    return { id: optId, label, zones: subzones.length, subZones: subzones.length, psCount: psAdded, totalLps: Number(totalLps.toFixed(2)), subzones, nodeZone };
   }
 
-  function compareSewerZoningOptions(network, criteria, sor) {
-    const cr = criteria || {};
-    const maxD = Math.max(3.5, num(cr.maxDepthM, 7.5));
-    const maxZ = Math.max(1, Math.min(8, Math.round(num(cr.maxTerrainZones, 4))));
-    const candidates = [
-      evaluateOption(network, Object.assign({}, cr, { zoningMode: 'fixed' }), 'CURRENT', 'CURRENT (Gravity Only)', maxD, 1, sor)
-    ];
+  /** The same option after a real design and estimate on a copy of the network: depth, failed sewers and cost are those. */
+  function designOption(network, criteria, sor, opt, given) {
+    const copy = JSON.parse(JSON.stringify({ name: network.name, settings: network.settings || {}, nodes: network.nodes, links: network.links }));
+    if (given.loads) Population().applyNodalDemands(copy, { demands: given.loads });
+    const d = Design().runSewerDesign(copy, criteria, given.popForecast || null, { zoneOption: opt, loadStage: given.loadStage });
+    if (!d.ok) return null;
+    const cost = Dpr().computeSewerDpr(copy, d, opt, sor, '').costs;
+
+    // Depth and failed sewers of every basin; a head manhole made by a loop cut lies in the basin of the manhole it left
+    const byId = new Map(copy.nodes.map((n) => [n.id, n])), zoneOf = (n) => (opt.nodeZone[n.cutOf || n.id] || {}).zoneId;
+    const deep = new Map(), bad = new Map();
+    copy.links.forEach((l) => {
+      const a = byId.get(l.from), b = byId.get(l.to);
+      if (!a || !b || !d.linkChecks[l.id]) return;
+      const z = zoneOf(a) || zoneOf(b);
+      const depth = Math.max(num(a.elevation, 0) - num(a.il, 0), num(b.elevation, 0) - num(b.il, 0) - num(l.dropM, 0));
+      deep.set(z, Math.max(deep.get(z) || 0, depth));
+      if (!d.linkChecks[l.id].pass) bad.set(z, (bad.get(z) || 0) + 1);
+    });
+    opt.subzones.forEach((sz) => {
+      const pumped = /^PS/.test(sz.outfallType), m = (deep.get(sz.zoneId) || 0).toFixed(2), n = bad.get(sz.zoneId) || 0;
+      sz.maxDepthM = Number(m);
+      sz.failLinks = n;
+      sz.why = {
+        hi: `${pumped ? `यह हिस्सा ${sz.outfallNode} पर पंपिंग स्टेशन तक बहता है` : `यह हिस्सा अपने ढाल से ${sz.outfallNode} तक बहता है`}; डिज़ाइन में सबसे ज़्यादा गहराई ${m} m${n ? `, ${n} सीवर जाँच में फ़ेल` : ', सभी सीवर पास'}`,
+        en: `${pumped ? `Drains to a pumping station at ${sz.outfallNode}` : `Drains by gravity to ${sz.outfallNode}`}; greatest depth as designed ${m} m${n ? `, ${n} sewer(s) fail the checks` : ', every sewer passes'}`,
+        tags: [pumped ? 'Watershed SPS' : 'Gravity Watershed']
+      };
+    });
+    return Object.assign(opt, {
+      designed: true, maxDepthM: d.maxDepthM, failLinks: d.checkSummary.failLinks, undrained: d.undrained.length,
+      capitalLakhs: Number((cost.capitalCrores * 100).toFixed(2)), totalCostLakhs: cost.grandTotalLakhs
+    });
+  }
+
+  // Fewer failed sewers first, then the lower cost
+  const better = (a, b) => a.failLinks - b.failLinks || a.totalCostLakhs - b.totalCostLakhs;
+
+  /**
+   * Gravity only (CURRENT) against 1 to 4 basins with pumping stations (T1 ... T4), each designed and priced in full.
+   * Recommended is the cheapest of those in which every sewer passes; when none does (noneSound), the one with the fewest failures.
+   * given: { popForecast, loadStage, loads }: loads (manhole -> L/s) stand in for the demands on the network, as the design will use them.
+   */
+  function compareSewerZoningOptions(network, criteria, sor, given) {
+    const cr = criteria || {}, g = given || {};
+    const stop = network && Design().groundLevelStop(network);
+    if (stop) return Object.assign(stop, { options: [], recommendedId: null });
+    const maxZ = Math.max(1, Math.min(4, Math.round(num(cr.maxTerrainZones, 4))));
+    const run = (opt) => opt && designOption(network, cr, sor, opt, g);
+    const options = [run(basinsOf(network, Object.assign({}, cr, { zoningMode: 'fixed' }), 'CURRENT', 'CURRENT (Gravity Only)', 1))];
     if (cr.zoningMode !== 'fixed') {
-      for (let z = 1; z <= Math.min(maxZ, 4); z++) {
-        const opt = evaluateOption(network, cr, `T${z}`, `T${z} (${z} Terrain Basin${z > 1 ? 's' : ''})`, Math.max(3.5, maxD - (z - 1) * 1.1), z, sor);
-        if (opt) candidates.push(opt);
+      for (let z = 1; z <= maxZ; z++) {
+        const make = (pump) => run(basinsOf(network, cr, `T${z}`, `T${z} (${z} Terrain Basin${z > 1 ? 's' : ''})`, z, pump));
+        let opt = make(false);
+        // A station in the basin of the outfall too, where its sewers fail without one
+        if (opt && opt.failLinks) { const pumped = make(true); if (pumped && better(pumped, opt) < 0) opt = pumped; }
+        if (opt && opt.psCount) options.push(opt); // without a station it is CURRENT again
       }
     }
-    const valid = candidates.filter(Boolean).sort((a, b) => a.totalCostLakhs - b.totalCostLakhs);
-    return { ok: valid.length > 0, options: valid, recommendedId: valid[0] ? valid[0].id : 'CURRENT' };
+    const valid = options.filter(Boolean).sort(better);
+    if (!valid.length) return { ok: false, options: [], recommendedId: null, error: 'Need at least 2 manholes and 1 conduit.', errorHi: 'कम से कम 2 मैनहोल और 1 सीवर चाहिए।' };
+    return { ok: true, options: valid, recommendedId: valid[0].id, noneSound: valid[0].failLinks > 0 };
   }
 
   /** The option the user works with: the one picked in the zoning tab, else the recommended one. */
