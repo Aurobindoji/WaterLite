@@ -142,15 +142,18 @@
     const st = S(), net = st.network, w = net.nodes.length > LARGE_NET_THRESHOLD ? getComputeWorker() : null;
     if (!w) return ENGINES[action](net, args);
     root.WL.UI.offerBusyCancel(stopWorker);
+    const before = root.WL.State.designStamp();
     const sent = { name: net.name, formula: net.formula, settings: net.settings, gridMeters: net.gridMeters, nodes: net.nodes, links: net.links, risingMains: net.risingMains, tubewells: net.tubewells, barriers: net.barriers, crossings: net.crossings, zonePolys: net.zonePolys };
     let back;
     try {
       back = await askWorker(w, action, { network: sent, args });
     } catch (err) {
-      if (err && err.message === 'WORKER_UNAVAILABLE') return ENGINES[action](net, args);
-      throw err;
+      if (!err || err.message !== 'WORKER_UNAVAILABLE') throw err;
     }
-    if (back.network && st.network === net) {
+    // The answer is for the network that was sent. After an undo or an edit in the meantime it would pass for the design of another one
+    if (st.network !== net || root.WL.State.designStamp() !== before) throw new Error('NETWORK_CHANGED');
+    if (!back) return ENGINES[action](net, args);
+    if (back.network) {
       ['nodes', 'links'].forEach((kind) => {
         const here = new Map(net[kind].map((x) => [x.id, x]));
         net[kind] = back.network[kind].map((x) => {
@@ -557,7 +560,7 @@
     const KEY = 'wl3_last_dpr', kept = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } })();
     const name = st.projectName, job = Full.build(st, root.WL.State.waterDesignState());
     const r = await UI.withBusy(isHi ? 'DPR बन रही है…' : 'Writing the DPR…',
-      () => root.WL.Universal.writeWorkbook(job, `${UI.safeSlug(name)}-DPR.xlsx`, { previous: kept[name] }));
+      () => root.WL.Universal.writeWorkbook(job, `${UI.safeSlug(name)}-DPR${Full.isDraft(job) ? '-DRAFT' : ''}.xlsx`, { previous: kept[name] }));
     if (!r.ok) { UI.toast(`⚠ ${isHi ? 'DPR नहीं बनी' : 'The DPR was not written'}: ${r.error}`, 9000); return; }
     try { localStorage.setItem(KEY, JSON.stringify(Object.assign(kept, { [name]: r.path }))); } catch (_) { /* only the typed names of the next DPR depend on it */ }
     root.WL.State.registerOutput({ id: 'full_dpr', kind: 'XLSX', title: isHi ? 'पूरी DPR' : 'Full DPR', detail: r.path, path: r.path, notes: r.notes });

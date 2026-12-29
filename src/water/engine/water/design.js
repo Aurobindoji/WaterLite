@@ -247,7 +247,9 @@
   function selectSafePipeClass(pipe, lr, pFrom, pTo, opts) {
     const baseSpec = getPipeSurgeSpec(pipe.diameter, pipe.material, pipe.pressureClass);
     if (baseSpec.family === 'HDPE') {
-      for (let i = 0; i < HDPE_CLASSES.length; i++) {
+      // keepClass: not below the class the pipe has
+      const least = opts && opts.keepClass ? Math.max(0, HDPE_CLASSES.findIndex((c) => c.name === baseSpec.pipeClass)) : 0;
+      for (let i = least; i < HDPE_CLASSES.length; i++) {
         const cls = HDPE_CLASSES[i];
         const trial = evaluatePipeSurge({ ...pipe, material: cls.matLabel, pressureClass: cls.name }, lr, pFrom, pTo, opts);
         if (!trial.overMop) return { upgraded: cls.name !== baseSpec.pipeClass, className: cls.name, matLabel: cls.matLabel, evalRes: trial };
@@ -262,7 +264,7 @@
     }
     if (baseSpec.family === 'DI') {
       const k7 = evaluatePipeSurge({ ...pipe, material: 'DI K-7', pressureClass: 'DI K-7' }, lr, pFrom, pTo, opts);
-      if (!k7.overMop && num(pipe.diameter, 200) < 300) {
+      if (!k7.overMop && num(pipe.diameter, 200) < 300 && !(opts && opts.keepClass && baseSpec.pipeClass === 'DI K-9')) {
         return { upgraded: false, className: 'DI K-7', matLabel: 'DI K-7', evalRes: k7 };
       }
       const k9 = evaluatePipeSurge({ ...pipe, material: 'DI K-9', pressureClass: 'DI K-9' }, lr, pFrom, pTo, opts);
@@ -276,6 +278,8 @@
    * Mains-Only Surge & Water Hammer Analysis (CPHEEO Sec. 6.16):
    * Evaluates ONLY Pumped / Rising Mains (placed network.risingMains[] + pump-connected transmission pipes).
    * Gravity distribution street pipes (HDPE PN-6 / DI K-7) are NOT over-designed by water hammer!
+   * opts.applyUpgrades writes the class each main needs into the network. An HDPE class changes the bore: solve again after it.
+   * opts.keepClass: a class goes up only, so that solving and choosing in turn come to an end.
    */
   function analyzeMainsSurge(network, solveRes, opts) {
     const o = opts || {};
@@ -366,7 +370,7 @@
         const nrT = solveRes.nodeResults && solveRes.nodeResults[p.to];
         const pF = nrF && Number.isFinite(nrF.pressure) ? nrF.pressure : 0;
         const pT = nrT && Number.isFinite(nrT.pressure) ? nrT.pressure : 0;
-        const pOpts = { valveCloseSec: 0, isPumpConnected: true };
+        const pOpts = { valveCloseSec: 0, isPumpConnected: true, keepClass: Boolean(o.keepClass) };
 
         let ev;
         if (applyUpgrades) {
@@ -683,6 +687,7 @@
     const enlarge = (p, d) => {
       p.diameter = d;
       Object.assign(p, materialAfterResize(p, d, maxHdpe));
+      if (/HDPE/.test(p.pressureClass || '') && /^DI/.test(p.material || '')) delete p.pressureClass; // the class of the pipe it was
       upsized++;
     };
     const runUpsizePass = (maxIters, forPressure) => {
@@ -965,29 +970,29 @@
     // Pass 2B: Mains-Only Surge & Water Hammer Design Consideration (ONLY Pump-Connected Mains — never over-design gravity street pipes!)
     let upsizedForSurge = 0;
     const hasPumps = (network.links || []).some((l) => l.type === 'pump' && l.status !== 'closed');
-    if (res.ok && hasPumps) {
-      for (let sPass = 0; sPass < 6; sPass++) {
-        const sChk = analyzeMainsSurge(network, solveAtFactor(pfMult, true), { applyUpgrades: true });
-        if (sChk.overMopCount === 0) break;
-        let sChanged = false;
-        pipes.forEach((p) => {
-          const ev = p.surge;
-          if (!ev || !ev.overMop) return;
-          const up = nextUp(p.diameter);
-          if (up) {
-            p.diameter = up;
-            Object.assign(p, materialAfterResize(p, up, maxHdpe));
+    const bores = () => pipes.map((p) => Solver.effectivePipeInnerDiaMm(p)).join();
+    // A stronger HDPE class has a thicker wall, so less water gets through: the network is solved again with it, a pipe that is now
+    // too small is enlarged, and the classes are looked at once more, until nothing changes. Classes only go up after the first round.
+    const settleSurge = (keepClass) => {
+      if (!hasPumps) return;
+      for (let round = 0; round < 40 && res.ok; round++) {
+        const was = bores();
+        const sChk = analyzeMainsSurge(network, solveAtFactor(pfMult, true), { applyUpgrades: true, keepClass: keepClass || round > 0 });
+        if (sChk.overMopCount) {
+          pipes.forEach((p) => {
+            const up = p.surge && p.surge.overMop ? nextUp(p.diameter) : null;
+            if (!up) return;
             delete p.pressureClass;
-            upsized++;
+            enlarge(p, up);
             upsizedForSurge++;
-            sChanged = true;
-          }
-        });
-        if (!sChanged) break;
+          });
+        }
+        if (bores() === was) return;
         res = solveAtFactor(pfMult);
-        if (!res.ok) break;
+        if (res.ok) runUpsizePass(12, true);
       }
-    }
+    };
+    settleSurge(false);
 
     // Pass 3 (W-BRK-1 — Optional N-1 Main-Out Resilience Design & Verification, off by default unless mainOutMinHeadM > 0):
     // Tests closing up to 40 highest-peak-flow non-bridge (looped) mains per OZ one at a time;
@@ -1062,6 +1067,7 @@
         upsizedForBreak,
         criticalLinks: finalSw.failed.sort((a, b) => a.minHeadM - b.minHeadM).slice(0, 8)
       };
+      if (upsizedForBreak) settleSurge(true); // larger pipes carry other flows
     }
 
     // W-DES-1: Every junction below residual head target carries its explicit diagnostic reason!
@@ -1174,7 +1180,7 @@
     }
 
     // Mains-Only Surge & Water Hammer Report (Placed Rising Mains + Pump-Connected Transmission Mains ONLY!)
-    const surgeReport = analyzeMainsSurge(network, solveAtFactor(pfMult, true), { applyUpgrades: true });
+    const surgeReport = analyzeMainsSurge(network, solveAtFactor(pfMult, true), { applyUpgrades: true, keepClass: true });
     surgeReport.upsizedForSurge = upsizedForSurge;
 
     // Checklist (Surge checked strictly on Rising / Pumped Mains per CPHEEO Sec. 6.16)

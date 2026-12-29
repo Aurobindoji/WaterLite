@@ -387,6 +387,16 @@
       }
     });
 
+    // Manholes that every sewer around them falls to, though they are piped to an outfall: what arrives there stays there, and the
+    // sewers further on look emptier than they are. Judged by given invert levels only. A pumping station is one too: the caller knows them.
+    const besideOf = new Map(nodes.map((n) => [n.id, []])), piped = new Set(nodes.filter((n) => n.type !== 'junction').map((n) => n.id));
+    pipeMeta.forEach((m) => { besideOf.get(m.upId).push(m.downId); besideOf.get(m.downId).push(m.upId); });
+    piped.forEach((id) => besideOf.get(id).forEach((x) => piped.add(x)));
+    const levelGiven = (id) => [nodeMap.get(id).il, nodeMap.get(id).depth].some((v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)));
+    const deadEnds = nodes.filter((n) => n.type === 'junction' && piped.has(n.id) && !outgoing.get(n.id).length && incomingCount.get(n.id) > 0
+      && nodeCumFlow.get(n.id) > 0.01 && [n.id].concat(besideOf.get(n.id)).every(levelGiven))
+      .map((n) => ({ id: n.id, label: n.label || n.id, lps: nodePeakFlow.get(n.id) }));
+
     // Evaluate Manning's hydraulics on every link & check CPHEEO criteria
     const linkResults = {};
     const nodeResults = {};
@@ -530,6 +540,9 @@
       };
     });
 
+    if (deadEnds.length) {
+      warnings.push(`Sewage does not get past ${deadEnds.length} manhole(s), whose neighbours all lie higher: ${deadEnds.slice(0, 6).map((x) => `${x.label} (${x.lps.toFixed(1)} L/s)`).join(', ')}.`);
+    }
     if (surchargedCount > 0) {
       warnings.push(`${surchargedCount} sewer pipe(s) SURCHARGED (Q > Q_full, d/D > 1.0) — increase diameter or slope.`);
     }
@@ -567,7 +580,8 @@
         maxFillRatio: maxFill,
         surchargedCount,
         siltingCount,
-        adverseCount
+        adverseCount,
+        deadEnds                                                         // [{ id, label, lps }], pumping stations among them
       },
       nodeResults,
       linkResults

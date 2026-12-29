@@ -406,6 +406,29 @@ print(json.dumps({'cont':cont,'repair':len(tanks),'have':any(v==${z.existingKl} 
       Object.assign(zone, z2);
     } finally { Object.keys(t).forEach((k) => delete t[k]); Object.assign(t, old); links.slice(0, 2).forEach((l, i) => { [l.diameter, l.material] = was[i]; }); st.design.checks = checks; }
   },
+  'a draft says so on its cover, its abstracts and every printed page, a final DPR nowhere'() {
+    const job = Object.assign(JSON.parse(JSON.stringify(madeProject())), { failed: [] }), look = (j, name) => cells(write(j, name).out, `red=lambda c: c.font.color is not None and str(c.font.color.rgb)[-6:]=='C00000'
+print(json.dumps({'cover':[wb['Cover']['A1'].value,red(wb['Cover']['A1'])],'project':wb['Project']['A3'].value,'cost':{n:wb[n]['A4'].value for n in ('Form J Com.','ABS Com','Form J Civil','ABS Civil','Form J E&M','ABS E&M')},'heads':sorted({str(s.oddHeader.center.text) for s in wb.worksheets}),'said':sum('FINAL COST' in str(c.value) or 'FINAL DPR' in str(c.value) for s in wb.worksheets for r in s.iter_rows() for c in r),'cells':sum(isinstance(c.value,(int,float)) or str(c.value)[:1]=='=' for s in wb.worksheets for r in s.iter_rows() for c in r)}))`);
+    assert(!Full.isDraft(job)); const good = look(job, 'final');
+    assert.deepStrictEqual([good.cover[0], good.project, good.heads, good.said], [null, null, ['None'], 0], JSON.stringify(good));
+    const main = fs.readFileSync(at('src/water/ui/main.js'), 'utf8'); assert(main.includes("-DPR${Full.isDraft(job) ? '-DRAFT' : ''}.xlsx"), 'the name of the file says it too');
+    [[{ state: 'outdated' }, /changed after the design/, /डिज़ाइन के बाद/], [{ state: 'missing' }, /has not been run/, /नहीं चला/], [{ scaleUnknown: true }, /scale is not given/, /स्केल/], [{ failed: [{ hi: 'न्यूनतम दाब', en: 'least pressure', val: '9.1 m' }] }, /the design fails: least pressure \(9\.1 m\)/, /न्यूनतम दाब/]].forEach(([how, en, hi], i) => {
+      const j = Object.assign({}, job, how); assert(Full.isDraft(j), en);
+      const got = look(j, `draft${i}`);
+      assert(en.test(got.cover[0]) && hi.test(got.cover[0]) && got.cover[1], `cover: ${got.cover}`); assert(en.test(got.project), got.project);
+      Object.entries(got.cost).forEach(([n, v]) => assert(en.test(v), `${n}: ${v}`));
+      assert.deepStrictEqual(got.heads, ['DRAFT - NOT A FINAL COST']); assert.strictEqual(got.cells, good.cells, 'no number or formula is touched');
+    });
+  },
+  'the pipes of a tank have the size of the design, not all digits of its name'() {
+    const job = madeProject(), got = cells(write(job, 'tankpipes').out, `from water_dpr.sheets.tanks import _oht_pipes
+class B: info={'rising':{'tws':[{'oz':'Z','size':'DI 200'},{'oz':'Z','size':'DI 250 K9'}]}}
+rows=[t for _,t,_ in _oht_pipes(B,{'name':'Z','outlet':'DI 300 K9'})]+[t for _,t,_ in _oht_pipes(B,{'name':'none','outlet':None})]
+found=[str(c.value) for s in wb.worksheets for r in s.iter_rows() for c in r if re.match(r'(Inlet|Outlet|Overflow) \\d+ mm$',str(c.value))]
+print(json.dumps([rows,found]))`.replace('from water_dpr', 'import re\nfrom water_dpr'));
+    assert.deepStrictEqual(got[0], ['Inlet 250 mm', 'Outlet 300 mm', 'Overflow 300 mm', 'Washout 100 mm', 'Inlet 200 mm', 'Outlet 200 mm', 'Overflow 200 mm', 'Washout 100 mm']);
+    assert(got[1].length >= 3 && got[1].every((t) => Number(t.match(/\d+/)[0]) <= 1000), got[1].join());
+  },
   'names from a drawing never become formulas'() {
     const job = JSON.parse(JSON.stringify(madeProject())), old = job.zones[0].name, bad = "=HYPERLINK(\"http://x\")", zone = "O'Z [1]/A:*?";
     job.name = bad; job.pipes.forEach((p) => { p.label = '=1+1'; if (p.oz === old) p.oz = zone; }); job.zones[0].name = zone; job.mains.forEach((m) => { m.name = '=cmd|x'; if (m.oz === old) m.oz = zone; });

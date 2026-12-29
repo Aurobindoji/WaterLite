@@ -139,15 +139,18 @@
     const st = S(), net = st.network, w = net.nodes.length > LARGE_NET_THRESHOLD ? getComputeWorker() : null;
     if (!w) return ENGINES[action](net, args);
     root.WL.UI.offerBusyCancel(stopWorker);
+    const before = root.WL.State.designStamp();
     const sent = { name: net.name, formula: net.formula, settings: net.settings, gridMeters: net.gridMeters, nodes: net.nodes, links: net.links, risingMains: net.risingMains, tubewells: net.tubewells, barriers: net.barriers, crossings: net.crossings, zonePolys: net.zonePolys };
     let back;
     try {
       back = await askWorker(w, action, { network: sent, args });
     } catch (err) {
-      if (err && err.message === 'WORKER_UNAVAILABLE') return ENGINES[action](net, args);
-      throw err;
+      if (!err || err.message !== 'WORKER_UNAVAILABLE') throw err;
     }
-    if (back.network && st.network === net) {
+    // The answer is for the network that was sent. After an undo or an edit in the meantime it would pass for the design of another one
+    if (st.network !== net || root.WL.State.designStamp() !== before) throw new Error('NETWORK_CHANGED');
+    if (!back) return ENGINES[action](net, args);
+    if (back.network) {
       ['nodes', 'links'].forEach((kind) => {
         const here = new Map(net[kind].map((x) => [x.id, x]));
         net[kind] = back.network[kind].map((x) => {
@@ -202,6 +205,7 @@
     });
   }
 
+  let saidDeadEnds = ''; // told once, not at every solve
   // design: the whole answer of a design, whose sewers may fail its checks
   function applySolveResult(res, st, design) {
     st.results = res;
@@ -212,6 +216,18 @@
       pill.textContent = res && res.ok
         ? (failing ? (st.lang === 'hi' ? `${failing} सीवर फ़ेल (${flow})` : `${failing} sewer(s) fail (${flow})`) : `Sewer OK (${flow})`)
         : 'Check Network';
+      // Sewage that stops at a manhole on the way: the sewers after it are not to be believed, whatever they show
+      const ends = (res && res.ok && res.summary.deadEnds) || [], lifted = new Set(ends.length ? root.WL.SewerDesign.stationsOf(st.network, st.zoning, st.sewerSelectedOpt).map((x) => x.node.id) : []);
+      const stuck = ends.filter((x) => !lifted.has(x.id)), names = stuck.slice(0, 6).map((x) => `${x.label} (${x.lps.toFixed(1)} L/s)`).join(', ') + (stuck.length > 6 ? ' …' : '');
+      if (stuck.length) {
+        pill.className = 'badge err';
+        pill.textContent = st.lang === 'hi' ? `${stuck.length} मैनहोल पर बहाव रुका` : `Flow stops at ${stuck.length} manhole(s)`;
+        pill.title = names;
+        if (names !== saidDeadEnds) root.WL.UI.toast(st.lang === 'hi'
+          ? `⚠ सीवेज इन मैनहोल से आगे नहीं जाता, क्योंकि आसपास के सब मैनहोल इनसे ऊँचे हैं: ${names}। Invert level जाँचें; आगे के सीवर असल से खाली दिख रहे हैं।`
+          : `⚠ Sewage does not get past these manholes, since all manholes around them lie higher: ${names}. Check the invert levels; the sewers after them look emptier than they are.`, 9000);
+      } else pill.title = '';
+      saidDeadEnds = stuck.length ? names : '';
     }
     renderCanvasAndDrawer();
   }

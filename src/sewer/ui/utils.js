@@ -217,6 +217,17 @@
     if (ov) ov.classList.add('hidden');
   }
 
+  // The busy screen stops the mouse. The keys have to stop with it, or Ctrl+Z and Delete would change the network under a running
+  // calculation. Let through: Tab, the cancel button's own keys, function keys and what goes with Alt.
+  function stopKeysWhileBusy(e) {
+    const ov = document.getElementById('busyOverlay');
+    if (!ov || ov.classList.contains('hidden') || e.altKey || e.key === 'Tab' || /^F\d+$/.test(e.key)) return;
+    if (e.target && e.target.id === 'busyCancel' && (e.key === 'Enter' || e.key === ' ')) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('keydown', stopKeysWhileBusy, true);
+
   // Ensures browser paints the centered blurred spinner BEFORE running heavy sync/async computation
   function withBusy(msg, fn, sub) {
     showBusy(msg, sub);
@@ -227,7 +238,8 @@
             const res = await fn();
             resolve(res);
           } catch (err) {
-            if (err && err.message === 'CANCELLED') toast(document.documentElement.lang === 'hi' ? 'गणना रोक दी गई; पाइप के व्यास नहीं बदले।' : 'Stopped; the pipe sizes have not changed.');
+            if (err && err.message === 'NETWORK_CHANGED') toast(document.documentElement.lang === 'hi' ? '⚠ गणना के बीच में नेटवर्क बदल गया, इसलिए नतीजा नहीं लगाया गया। फिर से चलाएँ।' : '⚠ The network was changed during the calculation, so the result was not used. Run it again.', 9000);
+            else if (err && err.message === 'CANCELLED') toast(document.documentElement.lang === 'hi' ? 'गणना रोक दी गई; पाइप के व्यास नहीं बदले।' : 'Stopped; the pipe sizes have not changed.');
             else {
               console.error('[WL Busy]', err);
               toast(`Error: ${err && err.message ? err.message : err}`);

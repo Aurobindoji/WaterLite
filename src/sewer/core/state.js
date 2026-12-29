@@ -876,6 +876,7 @@
     resetCriteria,
     projectFile,
     openProjectFile,
+    designStamp,
     setDesign,
     staleResults,
     designIsStale,

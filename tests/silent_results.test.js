@@ -436,10 +436,86 @@ tests['pumping stations stand on every map'] = () => {
   maps('B').forEach((m, i) => assert(marks[i].test(m), `map ${i}`)); maps('A').forEach((m, i) => assert(!marks[i].test(m), `map ${i} of an option without one`));
   [[null, null], [null, zoning], [net, null], [net, {}]].forEach(([n, z]) => assert.deepStrictEqual(Design.stationsOf(n, z), [], 'the app starts without a project'));
 };
+// main.js and utils.js need a screen: the part that is judged is taken out of the file and given what it asks for
+const partOf = (file, from, to) => { const s = require('fs').readFileSync(require('path').join(__dirname, `../src/${APP}/ui/${file}`), 'utf8').replace(/\r\n/g, '\n'), a = s.indexOf(from), z = s.indexOf(to, a); assert(a > 0 && z > a, `${file}: ${from}`); return s.slice(a, z); };
+tests['a design whose network was changed meanwhile is not used'] = async () => {
+  const code = partOf('main.js', '  async function runEngine(', '  function buildWorkerNetworkPayload('), action = `design_${APP}`;
+  const run = async (meanwhile, reply) => {
+    const st = State.store, had = st.network;
+    st.network = State.ensureNetworkArrays({ name: 'm', settings: {}, nodes: [{ id: 'a', type: 'junction', x: 0, y: 0, elevation: 1, demand: 1 }, { id: 'b', type: 'junction', x: 9, y: 0, elevation: 1, demand: 1 }], links: [{ id: 'p', type: 'pipe', from: 'a', to: 'b', length: 9, diameter: 110 }] });
+    let here = 0;
+    const ask = async (w, a, { network }) => { const back = JSON.parse(JSON.stringify(network)); back.links[0].diameter = 200; meanwhile(st); if (reply) throw reply; return { value: 'the design', network: back }; };
+    const root = { WL: { State, UI: { offerBusyCancel() {} } } };
+    const runEngine = new Function('root', 'S', 'LARGE_NET_THRESHOLD', 'getComputeWorker', 'stopWorker', 'askWorker', 'ENGINES', `${code}\nreturn runEngine;`)(root, () => st, 1, () => ({}), () => {}, ask, { [action]: () => { here++; return 'worked out here'; } });
+    try { return { value: await runEngine(action), dia: st.network.links.map((l) => l.diameter), here }; } catch (e) { return { error: e.message, dia: st.network.links.map((l) => l.diameter), here }; } finally { st.network = had; }
+  };
+  const gone = new Error('WORKER_UNAVAILABLE'), nothing = () => {}, undo = (st) => { st.network = JSON.parse(JSON.stringify(st.network)); }, edit = (st) => { st.network.links[0].diameter = 160; }, del = (st) => { st.network.links = []; };
+  assert.deepStrictEqual(await run(nothing), { value: 'the design', dia: [200], here: 0 });
+  assert.deepStrictEqual(await run(undo), { error: 'NETWORK_CHANGED', dia: [110], here: 0 });
+  assert.deepStrictEqual(await run(edit), { error: 'NETWORK_CHANGED', dia: [160], here: 0 });
+  assert.deepStrictEqual(await run(del), { error: 'NETWORK_CHANGED', dia: [], here: 0 }, 'a deleted pipe stays deleted');
+  assert.deepStrictEqual(await run(nothing, gone), { value: 'worked out here', dia: [110], here: 1 });
+  assert.deepStrictEqual(await run(edit, gone), { error: 'NETWORK_CHANGED', dia: [160], here: 0 });
+  assert.strictEqual((await run(nothing, new Error('CANCELLED'))).error, 'CANCELLED');
+};
+tests['no key changes the network while the app is busy'] = () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, `../src/${APP}/ui/utils.js`), 'utf8'); let guard = null, shown = true;
+  const window = { addEventListener: (name, f, capture) => { if (name === 'keydown') { assert.strictEqual(capture, true, 'before every other listener'); guard = f; } } };
+  const document = { getElementById: (id) => (id === 'busyOverlay' ? { classList: { contains: () => !shown } } : null) };
+  new Function('window', 'document', 'module', src)(window, document, { exports: {} });
+  const stopped = (key, more) => { let n = 0; guard(Object.assign({ key, preventDefault: () => { n++; }, stopImmediatePropagation: () => { n++; } }, more)); return n === 2; };
+  [['z', { ctrlKey: true }], ['y', { ctrlKey: true }], ['Delete'], ['Enter'], ['Escape'], [' ']].forEach(([k, m]) => assert(stopped(k, m), k));
+  assert(!stopped('Enter', { target: { id: 'busyCancel' } }) && !stopped('Tab') && !stopped('F4', { altKey: true }), 'the calculation can still be cancelled');
+  shown = false; assert(!stopped('z', { ctrlKey: true }) && !stopped('Delete'));
+};
+tests['sewage that never gets to the outfall is said'] = () => {
+  const Sewer = require('../src/sewer/engine/sewer/hydraulics.js');
+  const chain = (ils, more) => { const n = ils.length, nodes = ils.map((il, i) => ({ id: `m${i + 1}`, label: `MH${i + 1}`, type: 'junction', elevation: 100, il, demand: 2, x: i * 30, y: 0 })).concat({ id: 'o', label: 'OUT', type: 'reservoir', elevation: 99, il: 97.5, x: n * 30, y: 0 });
+    return Object.assign({ settings: {}, nodes, links: ils.map((_, i) => ({ id: `s${i + 1}`, type: 'pipe', from: `m${i + 1}`, to: i + 1 < n ? `m${i + 2}` : 'o', length: 30, diameter: 200, material: 'RCC', status: 'open' })) }, more); };
+  const ends = (net) => Sewer.solveSewerNetwork(net).summary.deadEnds.map((x) => [x.label, Number(x.lps.toFixed(1))]);
+  assert.deepStrictEqual(ends(chain([98.5, 98.3, 98.1, 97.9, 97.7])), [], 'all of it falls to the outfall');
+  const sag = Sewer.solveSewerNetwork(chain([98.5, 98.3, 97.6, 97.9, 97.7]));
+  assert.strictEqual(sag.summary.deadEnds.length, 1); assert.strictEqual(sag.summary.deadEnds[0].id, 'm3');
+  assert(Math.abs(sag.summary.deadEnds[0].lps + sag.nodeResults.o.demand - 10) < 1e-6, 'what stops there and what comes out are all of it');
+  assert(sag.warnings.some((w) => /MH3/.test(w)), sag.warnings.join());
+  const dry = chain([98.5, 98.3, 97.6, 97.9, 97.7]); dry.nodes.forEach((n) => { n.demand = 0; }); assert.deepStrictEqual(ends(dry), []);
+  const bare = chain([98.5, 98.3, 97.6, 97.9, 97.7]); bare.nodes.forEach((n) => { delete n.il; }); assert.deepStrictEqual(ends(bare), [], 'no invert levels yet: nothing to judge');
+  const open = chain([98.5, 98.3, 97.6, 97.9, 97.7]); open.nodes.pop(); open.links.pop(); assert.deepStrictEqual(ends(open), [], 'no outfall drawn yet');
+  // On the screen: the pill turns red and names it, but not for a pumping station
+  const code = partOf('main.js', '  let saidDeadEnds', '  function applyThemeAndMode('), screen = (net, stations) => {
+    const pill = {}, toasts = [], root = { WL: { SewerDesign: { stationsOf: () => stations }, UI: { toast: (t) => toasts.push(t) } } };
+    const apply = new Function('root', 'document', 'renderCanvasAndDrawer', `${code}\nreturn applySolveResult;`)(root, { getElementById: () => pill }, () => {}), res = Sewer.solveSewerNetwork(net);
+    apply(res, { lang: 'en', network: net }); apply(res, { lang: 'en', network: net });
+    return { cls: pill.className, text: pill.textContent, toasts };
+  };
+  const bad = screen(chain([98.5, 98.3, 97.6, 97.9, 97.7]), []);
+  assert(/err/.test(bad.cls) && /stops/.test(bad.text) && bad.toasts.length === 1 && /MH3/.test(bad.toasts[0]), JSON.stringify(bad));
+  assert(/ok/.test(screen(chain([98.5, 98.3, 97.6, 97.9, 97.7]), [{ zoneId: 'SZ-2', node: { id: 'm3' } }]).cls), 'a pumping station lifts it on');
+  assert(/ok/.test(screen(chain([98.5, 98.3, 98.1, 97.9, 97.7]), []).cls));
+};
+tests['the pressures of a design are those of the pipe classes it chose'] = () => {
+  const make = (head, flow, k, demand, main) => {
+    const nodes = [{ id: 'R', type: 'reservoir', elevation: 100, head: 100 }, { id: 'a', type: 'junction', elevation: 100, demand: 0 }], links = [{ id: 'PU', type: 'pump', from: 'R', to: 'a', designHead: head, designFlow: flow, status: 'open' }];
+    const pipe = (from, to, length, diameter) => links.push({ id: `p${links.length}`, label: `P${links.length}`, type: 'pipe', from, to, length, diameter, material: 'HDPE', roughness: 145, status: 'open' });
+    pipe('a', 'n0_0', main, 160);
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) { nodes.push({ id: `n${i}_${j}`, type: 'junction', elevation: 100 + (i * 7 + j * 3) % 4, demand, x: i * 80, y: j * 80 }); if (i) pipe(`n${i - 1}_${j}`, `n${i}_${j}`, 80, 110); if (j) pipe(`n${i}_${j - 1}`, `n${i}_${j}`, 80, 110); }
+    return { name: 'm', formula: 'HW', settings: {}, nodes, links };
+  };
+  State.resetCriteria(); let raised = 0;
+  [[45, 12, 4, 0.25, 800], [70, 12, 4, 0.25, 2500], [60, 18, 5, 0.28, 1500], [80, 12, 3, 0.4, 4000], [90, 15, 3, 0.6, 3000]].forEach((c) => {
+    const net = make(...c), cr = Object.assign({}, State.store.waterCriteria, { maxPressureM: 200 }), d = Design.runWaterDesign(net, cr, null, {});
+    const own = JSON.parse(JSON.stringify(net)); own.nodes.forEach((n) => { if (n.type === 'junction') n.demand *= cr.peakFactor; });
+    const r = Solver.solveNetwork(own); if (/PN(8|1)/.test(net.links[1].pressureClass)) raised++;
+    net.nodes.filter((n) => n.type === 'junction').forEach((n) => assert(Math.abs(r.nodeResults[n.id].pressure - d.results.nodeResults[n.id].pressure) < 0.01, `${c}: ${n.id} ${d.results.nodeResults[n.id].pressure} m, in the network ${r.nodeResults[n.id].pressure} m`));
+    assert.strictEqual(d.checks.find((x) => x.key === 'minP').pass, r.summary.minPressure >= cr.minPressureM - 0.005);
+  });
+  assert(raised >= 3, 'a stronger class was needed in most of them');
+};
+const SEWER_ONLY = ['pumping stations stand on every map', 'sewage that never gets to the outfall is said'];
 let failed = 0;
 // Of the sewer copy: what is not about tanks, pressure and water zones
 const both = ['the open work comes back after an update, and no saved project is overwritten', 'a ward grows by its character and the whole town adds up to the projection', 'a ward list is found by number and name, and nothing is filled on a number alone',
-  'a network whose place is not known is not given one', 'the PDF map has its sizes and a legend', 'pumping stations stand on every map'];
+  'a network whose place is not known is not given one', 'the PDF map has its sizes and a legend', 'a design whose network was changed meanwhile is not used', 'no key changes the network while the app is busy'];
 assert(both.every((k) => tests[k]));
-(WATER ? Object.keys(tests).filter((k) => k !== 'pumping stations stand on every map') : both).forEach((k) => { try { tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } });
-flow().catch((e) => { failed++; console.log(`  [FAIL] project files\n     ${e.stack.split('\n').slice(0, 5).join('\n     ')}`); }).finally(() => process.exit(failed ? 1 : 0));
+const each = async () => { for (const k of (WATER ? Object.keys(tests).filter((x) => !SEWER_ONLY.includes(x)) : both.concat(SEWER_ONLY))) try { await tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } };
+each().then(flow).catch((e) => { failed++; console.log(`  [FAIL] project files\n     ${e.stack.split('\n').slice(0, 5).join('\n     ')}`); }).finally(() => process.exit(failed ? 1 : 0));

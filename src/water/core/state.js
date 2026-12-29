@@ -1008,6 +1008,7 @@
     resetCriteria,
     projectFile,
     openProjectFile,
+    designStamp,
     setDesign,
     setSimulation,
     staleResults,

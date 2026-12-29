@@ -18,6 +18,10 @@ sheet with the part's name in a framed page (divider). The texts come from sheet
     write(B)    after the abstracts, O&M and economics (B.FJ, Economics) and the technical sheets
 """
 
+import math
+
+from openpyxl.styles import Alignment, Font
+from openpyxl.utils import get_column_letter, range_boundaries
 from openpyxl.worksheet.pagebreak import Break
 
 from . import more, spec
@@ -49,6 +53,35 @@ def cover(B):
     ws = spec.write(B, spec.load("Cover"), {"PR": B.PR, "FJ": B.FJ})
     B.keep_look.add("Cover")
     return ws
+
+
+# The sheets that show the cost: row 4, between their heading and their table, is free
+COST_SHEETS = ("Form J Com.", "ABS Com", "Form J Civil", "ABS Civil", "Form J E&M", "ABS E&M", "Breakup", "5Yr O&M Com", "Economics")
+
+
+def not_final(wb, notes):
+    """A DPR of a network without a design, of an old design or of one that fails looks as finished as any other: its
+    cover, the Project sheet and the abstracts of cost say in red that it is not, and so does the head of every printed
+    page. notes: [{hi, en}], empty for a DPR that may be sent."""
+    if not notes:
+        return
+    red = Font(name="Times New Roman", size=12, bold=True, color="C00000")
+    say = " ".join(n["en"] for n in notes)
+
+    def put(ws, row, last, text):
+        c = ws.cell(row, 1, text)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=last)
+        c.font, c.alignment = red, Alignment(horizontal="center", vertical="center", wrap_text=True)
+        width = sum(ws.column_dimensions[get_column_letter(k)].width or 8.43 for k in range(1, last + 1))
+        ws.row_dimensions[row].height = 16 * sum(math.ceil(len(t) * 1.25 / width) for t in text.split("\n")) + 4
+    put(wb["Cover"], 1, 8, say + "\n" + " ".join(n["hi"] for n in notes))
+    put(wb["Project"], 3, 4, say)
+    for name in COST_SHEETS:
+        ws = wb[name]
+        put(ws, 4, range_boundaries(ws.print_area.split("!")[-1].replace("$", ""))[2], say)
+    for ws in wb.worksheets:
+        ws.oddHeader.center.text, ws.oddHeader.center.size, ws.oddHeader.center.color = "DRAFT - NOT A FINAL COST", 11, "C00000"
+        ws.page_margins.header = min(ws.page_margins.header, 0.15)
 
 
 def certificate(B):

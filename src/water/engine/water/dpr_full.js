@@ -168,5 +168,8 @@
     };
   }
 
-  return { build, missing, sizeOf, pricedAs, windowsOf };
+  /** True for a job whose DPR says that it is a draft (water_dpr/adapt.py writes the reasons into the workbook). */
+  const isDraft = (job) => job.state !== 'current' || job.scaleUnknown || job.failed.length > 0;
+
+  return { build, missing, isDraft, sizeOf, pricedAs, windowsOf };
 });

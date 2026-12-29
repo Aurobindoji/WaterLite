@@ -1,4 +1,6 @@
 """The OHT and CWR estimates of the water DPR (restructure stage 3, 15-Nov-2026: out of dpr.py)."""
+import re
+
 from . import spec
 from .base import q
 
@@ -58,7 +60,7 @@ def _oht_pipes(B, z):
     the outlet) and a 100 mm washout - each up the staging, the inlet and overflow 12 m more, the others 6 m (the DPR's
     38 / 32 m at 26 m staging)."""
     R = B.info.get("rising") or {}
-    mm = lambda s: int("".join(ch for ch in str(s or "") if ch.isdigit()) or 0)
+    mm = lambda s: int((re.search(r"\d+", str(s or "")) or [0])[0])                   # noqa: E731  "DI 300 K9": 300
     ins = [t.get("size") for t in R.get("tws") or [] if t.get("oz") == z["name"] and t.get("size")]
     inlet = max((mm(x) for x in ins), default=0) or 200
     outlet = mm(z.get("outlet")) or 200

@@ -181,20 +181,24 @@ def info(project):
         if p["town"]:
             out["town"] = p["town"]
 
-    def note(hi, en):
+    out["not_final"] = []                                # what keeps it from being final: written in the workbook too
+
+    def note(hi, en, final=True):
         notes.append({"hi": hi, "en": en})
+        if not final:
+            out["not_final"].append(notes[-1])
     if project["scaleUnknown"]:
         note("यह अंतिम लागत नहीं है: नक्शे का स्केल नहीं दिया गया, इसलिए लंबाइयाँ सही नहीं हैं।",
-             "NOT A FINAL COST: the drawing's scale is not given, so the lengths are not true.")
+             "NOT A FINAL COST: the drawing's scale is not given, so the lengths are not true.", final=False)
     if project["state"] == "missing":
-        note("यह अंतिम लागत नहीं है: पानी का डिज़ाइन नहीं चला है।", "NOT A FINAL COST: the water design has not been run.")
+        note("यह अंतिम लागत नहीं है: पानी का डिज़ाइन नहीं चला है।", "NOT A FINAL COST: the water design has not been run.", final=False)
     elif project["state"] == "outdated":
         note("यह अंतिम लागत नहीं है: डिज़ाइन के बाद नेटवर्क या कोई सीमा बदली है।",
-             "NOT A FINAL COST: the network or a limit was changed after the design.")
+             "NOT A FINAL COST: the network or a limit was changed after the design.", final=False)
     if project.get("failed"):
         hi = "; ".join(f"{c['hi']} ({c['val']})" for c in project["failed"])
         en = "; ".join(f"{c['en']} ({c['val']})" for c in project["failed"])
-        note(f"यह मसौदा है, अंतिम DPR नहीं: डिज़ाइन की जाँच फ़ेल है: {hi}।", f"DRAFT, NOT A FINAL DPR: the design fails: {en}.")
+        note(f"यह मसौदा है, अंतिम DPR नहीं: डिज़ाइन की जाँच फ़ेल है: {hi}।", f"DRAFT, NOT A FINAL DPR: the design fails: {en}.", final=False)
     if project.get("noResults"):
         note("प्रोजेक्ट दोबारा खोलने के बाद डिज़ाइन नहीं चला, इसलिए दबाव और बहाव के खाने खाली हैं। डिज़ाइन चलाकर DPR फिर बनाएँ।",
              "The design has not been run since the project was opened, so the flows and pressures are blank. Run it and write the DPR again.")
