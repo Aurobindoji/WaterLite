@@ -3426,7 +3426,7 @@
     root.WL.State.snapshotNetwork();
     const keepLen = st.georefAlign.preserveLengths !== false;
     const lockSc = Boolean(st.georefAlign.lockScale);
-    const res = root.WL.GeorefAlign.bakeGeorefAlign(st.network, st.underlay, st.georefAlign);
+    const res = root.WL.GeorefAlign.bakeGeorefAlign(st.network, st.underlay, st.georefAlign, st.zoning);
     if (!res || !res.ok) {
       root.WL.UI.toast('Georef लागू करने में त्रुटि हुई');
       return;

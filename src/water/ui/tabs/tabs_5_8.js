@@ -726,6 +726,17 @@
     const prCnt = tankList.length - exCnt;
     const sbcMap = root.WL.Intze.parseSbcOverrides(iz.tankSbcOverrides);
     const activeDes = iz.designedTanks[activeIntzeTankId];
+    // Pipes for what flows in the network, where that is known and asks for other sizes than the capacity. While there is no
+    // up-to-date design (also after a project is opened again) a tank keeps the sizes it was drawn with
+    const lr = st.design && st.design.results && !root.WL.State.designIsStale() ? st.design.results.linkResults : null;
+    const flows = lr ? root.WL.WaterZoning.tankFlows(st.network, lr) : null;
+    const pipesOf = (tk) => {
+      const des = iz.designedTanks[tk.id];
+      if (!flows) return des && des.madeFrom ? JSON.parse(des.madeFrom).pipes : undefined;
+      const sizes = (f) => { const p = root.WL.Intze.sizeTankPipes(tk.capKl, f); return { inletMm: p.inletMm, outletMm: p.outletMm, overflowMm: p.overflowMm, scourMm: p.scourMm }; };
+      const own = sizes(flows.get(tk.id)), plain = sizes(null);
+      return Object.keys(own).some((k) => own[k] !== plain[k]) ? own : undefined;
+    };
     // The inputs a tank is designed with; kept in the design, so a later change shows it is out of date
     const designInputs = (tk) => ({
       tankName: tk.label, capacityKl: tk.capKl, stagingM: tk.stagingM,
@@ -733,7 +744,7 @@
       windSpeedMs: iz.windSpeedMs, foundingDepthM: iz.foundingDepthM,
       freeboardM: iz.freeboardM || 0.30, enforceCpheeoSwd: true,
       autoRaiseFreeboard: iz.autoRaiseFreeboard !== false,
-      tankGrade: iz.tankGrade, foundGrade: iz.foundGrade || 'M25', steelGrade: iz.steelGrade || 'Fe500D'
+      tankGrade: iz.tankGrade, foundGrade: iz.foundGrade || 'M25', steelGrade: iz.steelGrade || 'Fe500D', pipes: pipesOf(tk)
     });
     const tankState = (tk) => {
       const des = tk && iz.designedTanks[tk.id];
@@ -817,7 +828,8 @@
           <details id="t7Checks"${chkBad.length ? '' : ' open'}><summary style="cursor:pointer;font-size:11px;margin:4px 0">${isHi ? 'हर जाँच: मान, सीमा और नियम' : 'Every check: value, limit and clause'}</summary>${chkTable(chkAll)}</details>
           <div style="font-size:10px;color:#475569;margin-top:4px">
             <b>Governing:</b> Shear ${activeDes.loads.governingShearKn} kN (${activeDes.loads.governingShearCase || 'Seismic/Wind'}) •
-            Pipes: In Ø${(activeDes.pipes && activeDes.pipes.inletMm) || 200} / Out Ø${(activeDes.pipes && activeDes.pipes.outletMm) || 250} / OF Ø${(activeDes.pipes && activeDes.pipes.overflowMm) || 250} mm
+            Pipes: In Ø${(activeDes.pipes && activeDes.pipes.inletMm) || 200} / Out Ø${(activeDes.pipes && activeDes.pipes.outletMm) || 250} / OF Ø${(activeDes.pipes && activeDes.pipes.overflowMm) || 250} / SC Ø${(activeDes.pipes && activeDes.pipes.scourMm) || 150} mm
+            <span class="t7-pipe-basis">(${activeDes.pipes && activeDes.pipes.byFlow ? (isHi ? 'नेटवर्क के असली बहाव से' : 'from the flows of the network') : (isHi ? 'टंकी की क्षमता से' : 'from the capacity of the tank')})</span>
           </div>
         </div>
         ${activeDes.warnings.length ? `<div class="callout warn">${activeDes.warnings.map((w) => `⚠ ${esc(w)}`).join('<br/>')}</div>` : ''}

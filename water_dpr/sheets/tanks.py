@@ -56,13 +56,15 @@ def cwr(B):
 
 
 def _oht_pipes(B, z):
-    """(a)-(d) of (xiii): the inlet (the largest main filling the OHT), the outlet (the design's), the overflow (as
-    the outlet) and a 100 mm washout - each up the staging, the inlet and overflow 12 m more, the others 6 m (the DPR's
-    38 / 32 m at 26 m staging)."""
+    """(a)-(d) of (xiii): the four pipes as the app draws the tank, sized for its real flows. A project without them: the
+    inlet as the largest main filling the OHT, the outlet of the design, the overflow as the outlet and a 100 mm washout.
+    Each goes up the staging, the inlet and overflow 12 m more, the others 6 m (the DPR's 38 / 32 m at 26 m staging)."""
     R = B.info.get("rising") or {}
     mm = lambda s: int((re.search(r"\d+", str(s or "")) or [0])[0])                   # noqa: E731  "DI 300 K9": 300
     ins = [t.get("size") for t in R.get("tws") or [] if t.get("oz") == z["name"] and t.get("size")]
     inlet = max((mm(x) for x in ins), default=0) or 200
     outlet = mm(z.get("outlet")) or 200
-    return [("(a)", f"Inlet {inlet} mm", 12), ("(b)", f"Outlet {outlet} mm", 6), ("(c)", f"Overflow {outlet} mm", 12),
-            ("(d)", "Washout 100 mm", 6)]
+    own = z.get("tank_pipes") or {}
+    size = lambda k, other: int(own.get(k) or other)                                  # noqa: E731
+    return [("(a)", f"Inlet {size('inlet', inlet)} mm", 12), ("(b)", f"Outlet {size('outlet', outlet)} mm", 6),
+            ("(c)", f"Overflow {size('overflow', outlet)} mm", 12), ("(d)", f"Washout {size('washout', 100)} mm", 6)]

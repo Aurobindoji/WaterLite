@@ -511,11 +511,138 @@ tests['the pressures of a design are those of the pipe classes it chose'] = () =
   });
   assert(raised >= 3, 'a stronger class was needed in most of them');
 };
-const SEWER_ONLY = ['pumping stations stand on every map', 'sewage that never gets to the outfall is said'];
+// Every valve of a solved network obeys its own rule; checked here without the solver's own states
+function valveFaults(net, r) {
+  const el = new Map(net.nodes.map((n) => [n.id, n.elevation])), out = [], H = (id) => r.nodeResults[id].head;
+  net.links.forEach((l) => {
+    const q = (r.linkResults[l.id] || {}).flowLps || 0, a = H(l.from), b = H(l.to), set = el.get(l.to) + l.setting;
+    if (l.checkValve && (q < -1e-3 || (Math.abs(q) < 1e-6 && a > b + 0.01))) out.push(`${l.id} check valve ${q} ${a} ${b}`);
+    if (l.valveType === 'PRV' && (q < -1e-3 || (q > 1e-3 && (b > set + 0.01 || (b < set - 0.01 && a > b + 0.2))) || (q < 1e-3 && a > b + 0.05 && b < set - 0.05))) out.push(`${l.id} PRV ${q} ${a} ${b} set ${set}`);
+  });
+  return out;
+}
+tests['valves settle in every network, or the result says that they did not'] = () => {
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let run = 0; run < 150; run++) {
+    const k = 4 + (run % 3), nodes = [{ id: 'R', type: 'reservoir', elevation: 130, head: 135 }, { id: 'S', type: 'reservoir', elevation: 125, head: 128 + rnd() * 6 }], links = [];
+    const pipe = (from, to, o) => links.push(Object.assign({ id: `p${links.length}`, type: 'pipe', from, to, length: 60 + rnd() * 200, diameter: [100, 150, 200][Math.floor(rnd() * 3)], material: 'DI', roughness: 130, status: 'open' }, o));
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) { nodes.push({ id: `n${i}_${j}`, type: 'junction', elevation: 95 + rnd() * 15, demand: rnd() }); if (i) pipe(`n${i - 1}_${j}`, `n${i}_${j}`); if (j) pipe(`n${i}_${j - 1}`, `n${i}_${j}`); }
+    pipe('R', 'n0_0', { diameter: 300 }); pipe('S', `n${k - 1}_${k - 1}`, { diameter: 300 });
+    const inner = links.slice(0, -2);
+    for (let v = 0; v < 9; v++) {
+      const l = inner[Math.floor(rnd() * inner.length)];
+      if (v < 4) l.checkValve = l.type === 'pipe'; else { delete l.checkValve; Object.assign(l, { type: 'valve', valveType: 'PRV', setting: 8 + rnd() * 25 }); }
+    }
+    const net = { nodes, links, settings: {} }, r = Solver.solveNetwork(net), cut = new Set(nodes.filter((n) => !r.nodeResults[n.id].connected).map((n) => n.id));
+    const all = valveFaults({ nodes, links: links.filter((l) => !cut.has(l.from) && !cut.has(l.to)) }, r);
+    if (r.converged) assert.deepStrictEqual(all, [], `network ${run}`);
+    else assert(r.warnings.some((w) => /No steady state found|Solver reached/.test(w)), `network ${run}`);
+    // A place to which some way is open gets its water
+    const open = new Set(['R', 'S']); for (let grew = true; grew;) { grew = false; links.forEach((l) => { const one = l.checkValve || l.type === 'valve'; if (open.has(l.from) && !open.has(l.to)) { open.add(l.to); grew = true; } if (!one && open.has(l.to) && !open.has(l.from)) { open.add(l.from); grew = true; } }); }
+    if (r.converged) assert.deepStrictEqual([...cut].filter((id) => open.has(id)), [], `network ${run}: cut off though a way is open`);
+  }
+};
+tests['two PRVs in a row do not depend on the order they are listed in'] = () => {
+  const make = (order) => {
+    const pipe = (id, from, to) => ({ id, type: 'pipe', from, to, length: 100, diameter: 200, material: 'DI', roughness: 130, status: 'open' }), prv = (id, from, to, setting) => ({ id, type: 'valve', valveType: 'PRV', from, to, setting, diameter: 200, status: 'open' });
+    const L = { a: pipe('a', 'R', 'x'), v1: prv('v1', 'x', 'm', 30), v2: prv('v2', 'm', 'y', 20), b: pipe('b', 'y', 'z') };
+    return { settings: {}, nodes: [{ id: 'R', type: 'reservoir', elevation: 150, head: 155 }].concat(['x', 'm', 'y', 'z'].map((id) => ({ id, type: 'junction', elevation: 100, demand: { m: 1, z: 15 }[id] || 0 }))), links: order.map((k) => L[k]) };
+  };
+  [['a', 'v1', 'v2', 'b'], ['v2', 'v1', 'a', 'b'], ['b', 'v1', 'a', 'v2']].forEach((order) => {
+    const r = Solver.solveNetwork(make(order)), q = (id) => r.linkResults[id].flowLps, p = (id) => r.nodeResults[id].pressure;
+    assert(r.converged && Math.abs(q('v1') - 16) < 0.01 && Math.abs(q('v2') - 15) < 0.01 && Math.abs(p('m') - 30) < 0.01 && Math.abs(p('y') - 20) < 0.01, `${order}: ${q('v1')} ${q('v2')} ${p('m')} ${p('y')}`);
+  });
+  // An unfinished solution never passes
+  const lim = { minP: 17, maxP: 28 }, c = (converged) => ({ name: 'Peak', ok: true, minP: 18, maxP: 25, res: { ok: true, converged } });
+  assert(Sim.verdict({ loadCases: [c(true)] }, lim).pass); const bad = Sim.verdict({ loadCases: [c(false)] }, lim); assert(!bad.pass && /पूरा नहीं/.test(bad.reasons[0].hi) && /not complete/.test(bad.reasons[0].en));
+  const eps = Sim.verdict({ mode: 'eps', loadCases: [c(true)], steps: [c(true), c(false), c(false)].map((x) => ({ res: x.res })) }, lim); assert(!eps.pass && eps.reasons.some((x) => /2 hour/.test(x.en)));
+};
+tests['a sewer is laid as steep as its self-cleansing velocity needs, not steeper'] = () => {
+  const D = require('../src/sewer/engine/sewer/design.js'), H = require('../src/sewer/engine/sewer/hydraulics.js'), cr = State.defaultSewerCriteria();
+  const run = (q, gl) => {
+    const net = { nodes: [{ id: 'a', type: 'junction', elevation: gl[0], demand: q, x: 0, y: 0 }, { id: 'b', type: 'junction', elevation: gl[1], demand: 0, x: 60, y: 0 }, { id: 'o', type: 'outfall', elevation: gl[2], x: 120, y: 0 }], links: [['1', 'a', 'b'], ['2', 'b', 'o']].map(([id, from, to]) => ({ id, type: 'pipe', from, to, length: 60, diameter: 200, status: 'open' })), settings: {} };
+    const d = D.runSewerDesign(net, cr, null), l = net.links[0]; return { d, net, l, r: d.results.linkResults['1'], s: (net.nodes[0].il - net.nodes[1].il) / 60 };
+  };
+  [1, 2, 3, 5, 8].forEach((q) => {
+    const x = run(q, [100, 99.8, 99.6]), steep = H.solveCircularPipeManning(x.r.flowLps / 1000, x.l.diameter / 1000, cr.manningN || 0.013, 0.01);
+    if (steep.velocity < 0.8) { assert(x.d.flushingDetails.length, `${q}: flushing, as even 1:100 is too flat`); return; }
+    assert(x.r.velocity >= 0.795 && x.r.velocity < 0.83 && !x.d.flushingDetails.length && x.s <= 0.0101, `${q} L/s: ${x.r.velocity} m/s at 1:${Math.round(1 / x.s)}, flushing ${x.d.flushingDetails.length}`);
+  });
+  const up = run(3, [100, 102, 101.8]); // the manhole below would be more than 3 m deep
+  assert(up.d.flushingDetails.length && up.s < 0.0045, `1:${Math.round(1 / up.s)}`);
+};
+tests['all that is on the map goes along when it is placed'] = () => {
+  const GA = require(`../src/${APP}/core/georef_align.js`), t = 17 * Math.PI / 180, T = (p) => ({ x: p.x * Math.cos(t) - p.y * Math.sin(t) + 500, y: p.x * Math.sin(t) + p.y * Math.cos(t) + 300 });
+  const make = () => {
+    const n = (id, x, y) => ({ id, label: id, type: 'junction', x, y, elevation: 100, demand: 1 }), ring = [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 300 }];
+    const net = State.ensureNetworkArrays({ nodes: [n('a', 0, 0), n('b', 400, 0), n('c', 400, 300)], links: [{ id: 'p', type: 'pipe', from: 'a', to: 'b', length: 400, diameter: 200 }, { id: 'q', type: 'pipe', from: 'b', to: 'c', length: 300, diameter: 200 }], settings: {},
+      tubewells: [{ id: 'w', x: 30, y: 40 }], risingMains: [{ id: 'm', twId: 'w', lengthM: 55, points: [{ x: 30, y: 40 }, { x: 0, y: 0 }] }] });
+    return { net, zoning: { zones: [{ zoneId: 'Z', rings: [ring], hull: ring, labelPt: { x: 200, y: 100 }, dmas: [{ rings: [[{ x: 5, y: 6 }]], labelPt: { x: 7, y: 8 } }] }], boundaryValves: [{ x: 200, y: 0 }], nearGaps: [{ a: net.nodes[0], b: net.nodes[1] }] } };
+  };
+  const points = (o, out = [], seen = new Set()) => { if (o && typeof o === 'object' && !seen.has(o)) { seen.add(o); if (Number.isFinite(o.x) && Number.isFinite(o.y)) out.push(o); Object.values(o).forEach((v) => points(v, out, seen)); } return out; };
+  [true, false].forEach((keep) => {
+    const m = make(), before = points(m), want = before.map(T), al = GA.initAlign(m.net, { autoCalibrate: false, preserveLengths: keep });
+    al.pins = m.net.nodes.map((p) => ({ srcX: p.x, srcY: p.y, dstX: T(p).x, dstY: T(p).y }));
+    assert(GA.bakeGeorefAlign(m.net, null, al, m.zoning).ok);
+    const after = points(m); assert.strictEqual(after.length, want.length);
+    after.forEach((p, i) => assert(Math.hypot(p.x - want[i].x, p.y - want[i].y) < 0.01, `point ${i}: ${p.x},${p.y} not ${want[i].x},${want[i].y}`));
+    assert(Math.abs(m.net.risingMains[0].lengthM - 55) <= (keep ? 0 : 1));
+  });
+};
+tests['a negative number stays a number in the CSV, a formula does not stay one'] = () => {
+  const { csvCell } = require(`../src/${APP}/ui/drawer_tables.js`);
+  assert.deepStrictEqual([-3.2, '-3.20', '-7', 4].map(csvCell), ['-3.2', '-3.20', '-7', '4']);
+  assert.deepStrictEqual(['=1+1', '-1+2', '+5', '@x', '-', '-2 m'].map(csvCell), ["'=1+1", "'-1+2", "'+5", "'@x", "'-", "'-2 m"]);
+};
+tests['an EPANET file keeps the bends of the pipes and the place on earth'] = () => {
+  const E = require('../src/water/io/epanet_io.js'), Geo = require('../src/water/core/geo.js');
+  const place = (net, p) => { const g = Geo.canvasToGeo(p.x, p.y, Geo.geoOf(net)), u = Geo.latLngToUtm(g.lat, g.lng, 43); return [u.easting, u.northing]; };
+  const make = (geo) => Object.assign({ name: 'e', settings: {}, nodes: [{ id: 't', label: 'T', type: 'tank', elevation: 120, initialLevel: 3, minLevel: 1, maxLevel: 5, diameter: 10, x: 10, y: 20 }, { id: 'j', label: 'J', type: 'junction', elevation: 100, demand: 1, x: 300, y: 200 }, { id: 'k', label: 'K', type: 'junction', elevation: 100, demand: 1, x: 500, y: 50 }],
+    links: [{ id: 'p', label: 'P', type: 'pipe', from: 't', to: 'j', length: 700, diameter: 200, material: 'DI', status: 'open', vertices: [{ x: 10, y: 20 }, { x: 150, y: 30 }, { x: 280, y: 90 }, { x: 300, y: 200 }] },
+      { id: 'q', label: 'Q', type: 'pipe', from: 'j', to: 'k', length: 500, diameter: 200, material: 'DI', status: 'open', vertices: [{ x: 500, y: 50 }, { x: 420, y: 190 }, { x: 300, y: 200 }] }] }, geo ? { georef: geo, geo } : {}); // Q is drawn from its other end
+  const geo = { enabled: true, mode: 'utm', zone: 43, hemi: 'N', canvasOriginX: 0, canvasOriginY: 0, worldOriginX: 700000, worldOriginY: 2100000, metersPerCanvasPx: 2, locked: true };
+  const net = make(geo), text = E.exportToEPANET(net), r = E.parseEPANET(text, 'e'), back = r.network; assert(!r.warnings.length, r.warnings.join());
+  assert(/^T +700020\.000 +2099960\.000$/m.test(text), text.split('[COORDINATES]')[1]);
+  assert.strictEqual(`${back.georef.zone}${back.georef.hemi}`, '43N');
+  const near = (a, b) => assert(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.05, `${a} ${b}`);
+  back.links.forEach((l, i) => { const was = i ? net.links[1].vertices.slice().reverse() : net.links[0].vertices; assert.strictEqual(l.vertices.length, was.length); l.vertices.forEach((p, k) => near(place(back, p), place(net, was[k]))); });
+  const plain = make(null), t2 = E.exportToEPANET(plain); assert(/^T +10\.000 +-20\.000$/m.test(t2) && !/UTM/.test(t2)); // no place on earth: none is given
+  assert.deepStrictEqual(E.parseEPANET(t2, 'e').network.links.map((l) => l.vertices.length), [4, 3]);
+};
+tests['undo of a large network gives back every step exactly'] = () => {
+  const st = State.store, was = { network: st.network, zoning: st.zoning }, N = 2100, nodes = [], links = [];
+  for (let i = 0; i < N; i++) { nodes.push({ id: `n${i}`, label: `J-${i}`, type: 'junction', x: i, y: i % 40, elevation: 100, demand: 0.1 }); if (i) links.push({ id: `p${i}`, type: 'pipe', from: `n${i - 1}`, to: `n${i}`, length: 10, diameter: 110, odd: undefined }); }
+  try {
+    State.resetAnalysisState({}); st.network = State.ensureNetworkArrays({ name: 'नगर', nodes, links, settings: {} }); st.zoning = { ok: true, zones: [] };
+    const seen = [], now = () => JSON.stringify([st.network, st.zoning]);
+    const acts = [(n) => { n.nodes[7].elevation = 1; }, (n) => { n.nodes.splice(1000, 3); }, (n) => { n.nodes.splice(20, 0, { id: 'new', type: 'junction', x: 1, y: 1 }, null); }, (n) => { n.links.reverse(); }, (n) => { n.links.forEach((l) => { l.diameter = 160; }); }, () => { st.zoning = { ok: true, zones: [{}] }; }, (n) => { n.nodes.splice(1900, 50); }, (n) => { n.settings.a = 1; delete n.roads; }];
+    acts.forEach((a) => { seen.push(now()); State.snapshotNetwork(); a(st.network); }); seen.push(now());
+    assert.strictEqual(st.history.length, 8);
+    assert(st.history.every((c) => typeof c !== 'string') && st.history[1].nodes.filter((t, i) => t !== st.history[0].nodes[i]).length === 1, 'a copy is a list of its parts');
+    for (let round = 0; round < 2; round++) {
+      for (let i = 7; i >= 0; i--) { assert(State.undo()); assert(now() === seen[i], `undo to step ${i}`); }
+      for (let i = 1; i <= 8; i++) { assert(State.redo()); assert(now() === seen[i], `redo to step ${i}`); }
+    }
+    State.pushRawSnapshot(JSON.stringify(st.network), null, null); assert.strictEqual(st.history.length, 8); // from the drawing of a chain, as text
+    assert(State.undo() && now() === JSON.stringify([JSON.parse(seen[8])[0], null]));
+  } finally { State.resetAnalysisState({}); st.network = was.network; st.zoning = was.zoning; }
+};
+tests['the pipes of a tank carry the real flows at 1 m/s'] = () => {
+  const net = { nodes: [{ id: 'T', type: 'tank', zone: 'OZ-1', ohtCapKl: 1800 }, { id: 'a', type: 'junction' }, { id: 'b', type: 'junction' }], tubewells: [1, 2, 3, 4, 5].map((i) => ({ id: `w${i}`, esrId: i < 5 ? 'T' : 'gone', zoneId: 'OZ-1', dischargeLpm: 1500, role: i === 4 ? 'standby' : 'working' })),
+    links: [{ id: 'x', type: 'pipe', from: 'T', to: 'a', diameter: 300 }, { id: 'y', type: 'pipe', from: 'b', to: 'T', diameter: 500 }, { id: 'z', type: 'pipe', from: 'a', to: 'b', diameter: 700 }] };
+  const f = Zoning.tankFlows(net, { x: { flowLps: 80 }, y: { flowLps: -40 }, z: { flowLps: 9 } }).get('T'); // Y is drawn towards the tank: its water leaves too
+  assert.deepStrictEqual(f, { inLps: 100, outLps: 120, mainMm: 500 }); assert.deepStrictEqual(Zoning.tankFlows(net).get('T'), { inLps: 100, outLps: 0, mainMm: 0 });
+  const p = Intze.sizeTankPipes(1800, f), v = (lps, mm) => lps / 1000 / (Math.PI * mm * mm / 4e6);
+  assert(v(100, p.inletMm) <= 1 && v(120, p.outletMm) <= 1 && p.outletMm >= 500 && p.overflowMm > p.inletMm, JSON.stringify(p));
+  const plain = Intze.sizeTankPipes(1800); assert.deepStrictEqual([plain.inletMm, plain.outletMm], [250, 350], 'a tank of its own: from the capacity');
+  const d = Intze.designIntzeTank({ capacityKl: 1800, stagingM: 20, pipes: { inletMm: p.inletMm, outletMm: p.outletMm, overflowMm: p.overflowMm, scourMm: '<b>' } }), sheet = Intze.buildSheetSVG(d, 'container');
+  assert(sheet.includes(`IN Ø${p.inletMm} | OUT Ø${p.outletMm} | OF Ø${p.overflowMm} | SC Ø${plain.scourMm}`) && /For the flows of the network design/.test(Intze.buildCalcReportHtml(d)));
+};
+const SEWER_ONLY = ['pumping stations stand on every map', 'sewage that never gets to the outfall is said', 'a sewer is laid as steep as its self-cleansing velocity needs, not steeper'];
 let failed = 0;
 // Of the sewer copy: what is not about tanks, pressure and water zones
 const both = ['the open work comes back after an update, and no saved project is overwritten', 'a ward grows by its character and the whole town adds up to the projection', 'a ward list is found by number and name, and nothing is filled on a number alone',
-  'a network whose place is not known is not given one', 'the PDF map has its sizes and a legend', 'a design whose network was changed meanwhile is not used', 'no key changes the network while the app is busy'];
+  'a network whose place is not known is not given one', 'the PDF map has its sizes and a legend', 'a design whose network was changed meanwhile is not used', 'all that is on the map goes along when it is placed', 'a negative number stays a number in the CSV, a formula does not stay one', 'undo of a large network gives back every step exactly', 'no key changes the network while the app is busy'];
 assert(both.every((k) => tests[k]));
 const each = async () => { for (const k of (WATER ? Object.keys(tests).filter((x) => !SEWER_ONLY.includes(x)) : both.concat(SEWER_ONLY))) try { await tests[k](); console.log(`  [PASS] ${k}`); } catch (e) { failed++; console.log(`  [FAIL] ${k}\n     ${e.stack.split('\n').slice(0, 4).join('\n     ')}`); } };
 each().then(flow).catch((e) => { failed++; console.log(`  [FAIL] project files\n     ${e.stack.split('\n').slice(0, 5).join('\n     ')}`); }).finally(() => process.exit(failed ? 1 : 0));

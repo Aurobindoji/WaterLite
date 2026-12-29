@@ -314,13 +314,50 @@
     store.population.loadStage = snap.loads.stage;
   }
 
-  function pushRawSnapshot(netJson, zoningJson, meta) {
-    if (!netJson) return;
+  // Undo keeps 40 copies of a small network and 8 of a large one. The copies of a large one share all that did not change between
+  // them: such a copy is { key: JSON text } of the network, for a list the texts of its elements.
+  const isLarge = (net) => Boolean(net && net.nodes && net.nodes.length > 2000);
+  const maxCopies = () => (isLarge(store.network) ? 8 : 40);
+  /** A copy of the network for undo; `near`: another copy, whose texts are used again where they are the same. */
+  function packNetwork(net, near) {
+    if (!isLarge(net)) return JSON.stringify(net);
+    const was = near && typeof near === 'object' ? near : {}, copy = {};
+    Object.keys(net).forEach((key) => {
+      const value = net[key], old = was[key];
+      if (!Array.isArray(value)) {
+        const text = JSON.stringify(value);
+        if (text !== undefined) copy[key] = text === old ? old : text;
+        return;
+      }
+      const list = Array.isArray(old) ? old : [];
+      let next = 0, places = null; // places: looked up only from the first difference on, as something was put in or taken out there
+      copy[key] = value.map((item) => {
+        const text = JSON.stringify(item) || 'null';
+        if (text === list[next]) return list[next++];
+        if (!places) places = new Map(list.map((t, i) => [t, i]));
+        const i = places.get(text);
+        next = i === undefined ? next + 1 : i + 1;
+        return i === undefined ? text : list[i];
+      });
+    });
+    return copy;
+  }
+  const unpackNetwork = (copy) => (typeof copy === 'string' ? JSON.parse(copy)
+    : Object.fromEntries(Object.entries(copy).map(([key, v]) => [key, JSON.parse(Array.isArray(v) ? `[${v.join(',')}]` : v)])));
+  const last = (list) => list[list.length - 1];
+  /** The zoning that goes with a copy; the text of the neighbouring copy `near` is used again when it is the same. */
+  const packZoning = (json, near) => withLoads(near && near.zoning === json ? near.zoning : json);
+  const zoningText = () => (store.zoning ? JSON.stringify(store.zoning) : null);
+
+  /** `net`: the network as it was, as JSON text or, from snapshotNetwork, itself. */
+  function pushRawSnapshot(net, zoningJson, meta) {
+    if (!net) return;
     try {
-      const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
+      const maxHist = maxCopies();
       syncParallelUndoStacks();
-      store.history.push(netJson);
-      zoningHistory.push(withLoads(zoningJson));
+      const copy = typeof net !== 'string' ? packNetwork(net, last(store.history)) : isLarge(store.network) ? packNetwork(JSON.parse(net), last(store.history)) : net;
+      zoningHistory.push(packZoning(zoningJson, last(zoningHistory)));
+      store.history.push(copy);
       historyMeta.push(meta ? Object.assign({}, meta) : null);
       while (store.history.length > maxHist) store.history.shift();
       while (zoningHistory.length > store.history.length) zoningHistory.shift();
@@ -334,11 +371,7 @@
   function snapshotNetwork(meta) {
     if (!store.network) return;
     try {
-      pushRawSnapshot(
-        JSON.stringify(store.network),
-        store.zoning ? JSON.stringify(store.zoning) : null,
-        meta || null
-      );
+      pushRawSnapshot(store.network, zoningText(), meta || null);
     } catch (_) {}
   }
 
@@ -401,15 +434,15 @@
   function undo() {
     if (!store.history.length) return false;
     syncParallelUndoStacks();
-    const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
+    const maxHist = maxCopies();
     const poppedMeta = historyMeta.length === store.history.length ? historyMeta.pop() : null;
-    store.future.push(JSON.stringify(store.network));
-    zoningFuture.push(withLoads(store.zoning ? JSON.stringify(store.zoning) : null));
+    store.future.push(packNetwork(store.network, last(store.history)));
+    zoningFuture.push(packZoning(zoningText(), last(zoningHistory)));
     futureMeta.push(poppedMeta || null);
     while (store.future.length > maxHist) store.future.shift();
     while (zoningFuture.length > store.future.length) zoningFuture.shift();
     while (futureMeta.length > store.future.length) futureMeta.shift();
-    store.network = JSON.parse(store.history.pop());
+    store.network = unpackNetwork(store.history.pop());
     if (zoningHistory.length > store.history.length) putBack(zoningHistory.pop());
     store.results = null;
     clearSelection();
@@ -420,15 +453,15 @@
   function redo() {
     if (!store.future.length) return false;
     syncParallelUndoStacks();
-    const maxHist = (store.network && store.network.nodes && store.network.nodes.length > 2000) ? 8 : 40;
+    const maxHist = maxCopies();
     const poppedMeta = futureMeta.length === store.future.length ? futureMeta.pop() : null;
-    store.history.push(JSON.stringify(store.network));
-    zoningHistory.push(withLoads(store.zoning ? JSON.stringify(store.zoning) : null));
+    store.history.push(packNetwork(store.network, last(store.future)));
+    zoningHistory.push(packZoning(zoningText(), last(zoningFuture)));
     historyMeta.push(poppedMeta || null);
     while (store.history.length > maxHist) store.history.shift();
     while (zoningHistory.length > store.history.length) zoningHistory.shift();
     while (historyMeta.length > store.history.length) historyMeta.shift();
-    store.network = JSON.parse(store.future.pop());
+    store.network = unpackNetwork(store.future.pop());
     if (zoningFuture.length > store.future.length) putBack(zoningFuture.pop());
     store.results = null;
     clearSelection();

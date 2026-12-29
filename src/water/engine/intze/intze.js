@@ -331,15 +331,19 @@
   }
   const r5 = (v) => Number(Number(v).toFixed(5));
 
-  // Auto-size standard DI K-9 pipes from tank capacity
-  function sizeTankPipes(capKl) {
-    const pickPipe = (diaMm) => STD_PIPES.find((d) => d >= diaMm) || 700;
+  /**
+   * Standard DI K-9 pipes of a tank. `flows`: what really flows in the network, { inLps: all tube wells that run together,
+   * outLps: peak supply, mainMm: the largest main that leaves the tank } (WaterZoning.tankFlows); without it they come from the
+   * capacity, as for a tank that stands in no network.
+   */
+  function sizeTankPipes(capKl, flows) {
+    const pickPipe = (diaMm) => STD_PIPES.find((d) => d >= diaMm) || 700, real = flows || {};
     // Inlet: fills the tank in 14 hours; inlet and outlet at 1 m/s (CPHEEO 2024)
-    const qInM3s = capKl / (14 * 3600);
+    const qInM3s = real.inLps > 0 ? real.inLps / 1000 : capKl / (14 * 3600);
     const dIn = pickPipe(Math.sqrt((4 * qInM3s) / (Math.PI * 1.0)) * 1000);
-    // Outlet: peak supply, 2.5 times the average of 16 hours
-    const qOutM3s = (capKl * 2.5) / (16 * 3600);
-    const dOut = pickPipe(Math.sqrt((4 * qOutM3s) / (Math.PI * 1.0)) * 1000);
+    // Outlet: peak supply, 2.5 times the average of 16 hours; never narrower than the main it goes over into
+    const qOutM3s = real.outLps > 0 ? real.outLps / 1000 : (capKl * 2.5) / (16 * 3600);
+    const dOut = pickPipe(Math.max(Math.sqrt((4 * qOutM3s) / (Math.PI * 1.0)) * 1000, real.outLps > 0 ? Number(real.mainMm) || 0 : 0));
     // Overflow >= Inlet (one step up for safety)
     const dOver = pickPipe(Math.max(dIn, dIn + 50));
     // Scour: empties the tank in 4 hours at 1.5 m/s, more than the greatest flow through it (min 150 mm)
@@ -1372,7 +1376,8 @@
     // =======================================================================
     // SECTION 8.0 — AUTO PIPE SIZING, EXACT CONCRETE BOQ & TRUE BAR-BY-BAR BBS
     // =======================================================================
-    const pipes = sizeTankPipes(capKl);
+    const pipes = sizeTankPipes(capKl), given = params.pipes || {}; // given: the sizes for the flows of the network
+    ['inletMm', 'outletMm', 'overflowMm', 'scourMm'].forEach((k) => { if (Number(given[k]) > 0) { pipes[k] = STD_PIPES.find((d) => d >= Number(given[k])) || 700; pipes.byFlow = true; } });
 
     // Exact Element Concrete Volumes (m3)
     const c_topDome = r2(2 * Math.PI * RmTopDome * (hTopDomeIn + tTopDome / 2000) * ((tTopDome + tTopDomeEdge * 0.25) / 1250));
@@ -1984,7 +1989,7 @@
       ${ln('Staircase Layout', `Width = ${g.stairWidthMm} mm &nbsp;;&nbsp; RL Balcony = ${f2(g.rlBalconyM)} m, RL Roof = ${f2(g.rlRoofM)} m &nbsp;;&nbsp; ${sc.nFlights} Flights (${sc.nFlightsToBalc} + ${sc.nFlightsBalcToRoof}), Risers ${[...new Set(sc.flights.map((x) => `${x.risers} × ${x.riserMm} mm`))].join(' / ')}, Tread ${sc.treadMm} mm`)}
       ${ln('7.1 Flights &amp; Landings (Waist ' + g.waistMm + ' mm)', `Span = ${f2(sc.stairSpanM)} m &nbsp;;&nbsp; M<sub>u</sub> = ${f2(sc.MuFlight_kNm)} kNm &nbsp;;&nbsp; A<sub>st</sub> = ${f2(sc.astFlight)} cm² &nbsp;→&nbsp; <b>${sc.flightBars.nos}-Ø${sc.flightBars.dia}</b> main + Ø8@200 dist, ${okRow('stairSafe', 'Staircase slab')}`)}
       ${ln('7.2 Columns &amp; Isolated Footing', `2 Nos Ø${g.stairColDiaMm} mm (Load = ${f1(sc.stairColLoad_kN)} kN, ${sc.stairColBars.nos}-Ø${sc.stairColBars.dia} + Ø8@100/190) &nbsp;;&nbsp; Footing <b>${f2(sc.stairFootingSizeM)}×${f2(sc.stairFootingSizeM)} m</b> (t=${sc.stairFootThickMm}→150 mm, q=${f1(sc.stairFootQ_kPa)} kPa), Ø10@150 B/W.${sc.stairOutM > 0 ? ` Staircase set <b>${f2(sc.stairOutM)} m</b> out from the balcony so that its footings stand clear of the raft; the landing reaches across.` : ''}`)}
-      ${ln('7.3 Auto-Sized Pipes (' + des.pipes.pipeClass + ')', `Inlet <b>Ø${des.pipes.inletMm} mm</b> &nbsp;;&nbsp; Outlet <b>Ø${des.pipes.outletMm} mm</b> &nbsp;;&nbsp; Overflow <b>Ø${des.pipes.overflowMm} mm</b> &nbsp;;&nbsp; Scour <b>Ø${des.pipes.scourMm} mm</b>`)}
+      ${ln('7.3 Auto-Sized Pipes (' + des.pipes.pipeClass + ')', `${des.pipes.byFlow ? 'For the flows of the network design' : 'From the capacity'}, 1 m/s in and out: Inlet <b>Ø${des.pipes.inletMm} mm</b> &nbsp;;&nbsp; Outlet <b>Ø${des.pipes.outletMm} mm</b> &nbsp;;&nbsp; Overflow <b>Ø${des.pipes.overflowMm} mm</b> &nbsp;;&nbsp; Scour <b>Ø${des.pipes.scourMm} mm</b>`)}
 
       <div class="sec">8.0 QUANTITY SCHEDULE &amp; BAR BENDING SCHEDULE (BBS)</div>
       <table>
@@ -2069,7 +2074,7 @@
 
   return {
     parseSbcOverrides,
-    designIntzeTank, fullWaterDepth, failedChecks, checkText, checkSummary, stagingFrame, MIN_SBC_KPA, STAGING_RANGE_M,
+    designIntzeTank, sizeTankPipes, fullWaterDepth, failedChecks, checkText, checkSummary, stagingFrame, MIN_SBC_KPA, STAGING_RANGE_M,
     buildSheetSVG,
     exportIntze4SheetDXF,
     buildCalcReportHtml,

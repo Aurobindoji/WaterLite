@@ -478,10 +478,22 @@
 
     // Check-valve pipes pass water only from -> to; closed ones reopen when the head reverses
     const cvClosed = new Set();
-    const maxStatusIters = 12;
-    let finalSolve = null;
+    // The states are changed together while that leads on. Once a set of states comes back, or after ten rounds, they go round in a
+    // circle: from then on one valve is changed at a time, the one changed least often first
+    let maxStatusIters = 12, oneByOne = false;
+    const statesSeen = new Set(), timesChanged = new Map();
+    let finalSolve = null, unsettled = [];
 
     for (let sIter = 0; sIter < maxStatusIters; sIter++) {
+      // Two PRVs into one node: the one with the higher setting holds it, and against that head no water passes the other
+      const holder = new Map();
+      links.forEach((l) => {
+        if (prvStates.get(l.id) !== 'active' || fixedNodes.has(l.to) || (finalSolve && !finalSolve.reachable.has(l.from))) return;
+        const other = holder.get(l.to), lower = other && Number(other.setting ?? 25) >= Number(l.setting ?? 25) ? l : other;
+        if (lower) prvStates.set(lower.id, 'closed');
+        if (lower !== l) holder.set(l.to, l);
+      });
+
       // Determine links participating in connectivity (exclude closed pipes/pumps and CLOSED PRVs)
       const activeLinks = links.filter((l) => {
         if (!nodeMap.has(l.from) || !nodeMap.has(l.to) || l.from === l.to) return false;
@@ -535,6 +547,19 @@
           }
         }
       });
+
+      // A PRV carries what its lower node passes on. Of two in a row the lower one is worked out first, in whatever order they are listed
+      const prvOrder = [], prvAt = new Map(), prvDone = new Set();
+      solvableLinks.forEach((l, k) => {
+        if (activePrvIds.has(l.id)) prvAt.set(l.from, (prvAt.get(l.from) || []).concat(k));
+      });
+      const lowerFirst = (k) => {
+        if (prvDone.has(k)) return;
+        prvDone.add(k);
+        (prvAt.get(solvableLinks[k].to) || []).forEach(lowerFirst);
+        prvOrder.push(k);
+      };
+      prvAt.forEach((ks) => ks.forEach(lowerFirst));
 
       const nu = unknownNodes.length;
       const Q = new Float64Array(solvableLinks.length);
@@ -648,8 +673,8 @@
 
         // Snapshot original downstream sparse rows for ACTIVE PRVs
         const prvSnapshots = [];
-        solvableLinks.forEach((link, k) => {
-          if (!activePrvIds.has(link.id)) return;
+        prvOrder.forEach((k) => {
+          const link = solvableLinks[k];
           const ju = unknownIndex.get(link.to);
           const iu = fixedNodes.has(link.from) ? -1 : unknownIndex.get(link.from);
           const rowCopy = new Map(rows[ju]);
@@ -760,65 +785,53 @@
         };
       }
 
-      // Check PRV state consistency & switch if needed
-      let statusChanged = false;
+      // Valves whose state does not agree with this solution: `by` tells how far off they are
+      const changes = [], prvTo = (link, state, by) => changes.push({ link, by, apply: () => prvStates.set(link.id, state) });
       const getHeadOf = (id) => (fixedNodes.has(id) ? fixedNodes.get(id) : H[unknownIndex.get(id)]);
+      const setHeadOf = (link) => Number(nodeMap.get(link.to).elevation ?? 0) + Number(link.setting ?? 25);
 
       for (let k = 0; k < solvableLinks.length; k++) {
         const link = solvableLinks[k];
         if (link.type !== 'valve' || link.valveType !== 'PRV') continue;
-        const st = prvStates.get(link.id);
-        const Hi = getHeadOf(link.from);
-        const Hj = getHeadOf(link.to);
-        const downElev = Number(nodeMap.get(link.to).elevation ?? 0);
-        const hSet = downElev + Number(link.setting ?? 25);
-
-        if (st === 'active') {
-          if (Q[k] < -1e-6) {
-            prvStates.set(link.id, 'closed');
-            statusChanged = true;
-          } else if (Hi < hSet - 1e-3) {
-            prvStates.set(link.id, 'open');
-            statusChanged = true;
-          }
-        } else if (st === 'open') {
-          if (Q[k] < -1e-6) {
-            prvStates.set(link.id, 'closed');
-            statusChanged = true;
-          } else if (Hj > hSet + 1e-3 && !fixedNodes.has(link.to)) {
-            prvStates.set(link.id, 'active');
-            statusChanged = true;
-          }
-        }
+        const st = prvStates.get(link.id), Hi = getHeadOf(link.from), Hj = getHeadOf(link.to), hSet = setHeadOf(link);
+        if ((st === 'active' || st === 'open') && Q[k] < -1e-6) prvTo(link, 'closed', -Q[k] * 1000);
+        else if (st === 'active' && Hi < hSet - 1e-3) prvTo(link, 'open', hSet - Hi);
+        else if (st === 'open' && Hj > hSet + 1e-3 && !fixedNodes.has(link.to)) prvTo(link, 'active', Hj - hSet);
       }
 
       solvableLinks.forEach((link, k) => {
-        if (link.checkValve && Q[k] < -1e-6) { cvClosed.add(link.id); statusChanged = true; }
+        if (link.checkValve && Q[k] < -1e-6) changes.push({ link, by: -Q[k] * 1000, apply: () => cvClosed.add(link.id) });
       });
-      if (!statusChanged && cvClosed.size) {
+      if (!changes.length && cvClosed.size) {
         links.forEach((link) => {
-          if (!cvClosed.has(link.id) || !reachable.has(link.from) || !reachable.has(link.to)) return;
-          if (getHeadOf(link.from) > getHeadOf(link.to) + 1e-3) { cvClosed.delete(link.id); statusChanged = true; }
+          if (!cvClosed.has(link.id) || !reachable.has(link.from) || !nodeMap.has(link.to)) return;
+          const by = reachable.has(link.to) ? getHeadOf(link.from) - getHeadOf(link.to) : Infinity; // no water behind it at all
+          if (by > 1e-3) changes.push({ link, by, apply: () => cvClosed.delete(link.id) });
         });
       }
 
-      // Also check CLOSED PRVs to see if upstream head rose above downstream head
+      // A closed PRV opens again when water would pass it: it holds its setting where the head above suffices, else it stands open
       links.forEach((link) => {
         if (link.type !== 'valve' || link.valveType !== 'PRV' || link.status === 'closed') return;
         if (prvStates.get(link.id) !== 'closed') return;
-        if (!reachable.has(link.from) || !reachable.has(link.to)) return;
-        const Hi = getHeadOf(link.from);
-        const Hj = getHeadOf(link.to);
-        const downElev = Number(nodeMap.get(link.to).elevation ?? 0);
-        const hSet = downElev + Number(link.setting ?? 25);
-        if (Hi > Hj + 1e-3 && Hj < hSet - 1e-3) {
-          prvStates.set(link.id, 'active');
-          statusChanged = true;
-        }
+        if (!reachable.has(link.from) || !nodeMap.has(link.to)) return;
+        const Hi = getHeadOf(link.from), Hj = reachable.has(link.to) ? getHeadOf(link.to) : -Infinity, hSet = setHeadOf(link);
+        if (Hi > Hj + 1e-3 && Hj < hSet - 1e-3) prvTo(link, Hi < hSet - 1e-3 ? 'open' : 'active', Math.min(Hi, hSet) - Hj);
       });
 
       finalSolve = { reachable, unknownNodes, unknownIndex, solvableLinks, Q, H, converged, iterations, maxBalanceErr };
-      if (!statusChanged) break;
+      unsettled = changes.map((c) => c.link);
+      if (!changes.length) break;
+
+      const states = JSON.stringify([[...prvStates], [...cvClosed].sort()]);
+      if (!oneByOne && (statesSeen.has(states) || sIter === 9)) {
+        oneByOne = true;
+        maxStatusIters = sIter + 1 + Math.min(100, 8 * (prvStates.size + links.filter((l) => l.checkValve).length));
+      }
+      statesSeen.add(states);
+      const times = (c) => timesChanged.get(c.link.id) || 0;
+      const now = oneByOne ? [changes.reduce((q, c) => (times(c) < times(q) || (times(c) === times(q) && c.by > q.by) ? c : q))] : changes;
+      now.forEach((c) => { timesChanged.set(c.link.id, times(c) + 1); c.apply(); });
     }
 
     if (!finalSolve) {
@@ -830,7 +843,8 @@
         linkResults: {}
       };
     }
-    const { reachable, solvableLinks, Q, H, unknownIndex, converged, iterations, maxBalanceErr } = finalSolve;
+    const { reachable, solvableLinks, Q, H, unknownIndex, iterations, maxBalanceErr } = finalSolve;
+    const converged = finalSolve.converged && !unsettled.length; // a result with a valve in the wrong state is no solution
 
     const disconnectedNodes = nodes.filter((n) => !reachable.has(n.id));
     if (disconnectedNodes.length > 0) {
@@ -839,7 +853,10 @@
       );
     }
 
-    if (!converged) {
+    if (unsettled.length) {
+      warnings.push(`No steady state found for ${unsettled.length} valve(s): ${unsettled.map((l) => l.label || l.id).join(', ')}.`);
+    }
+    if (!finalSolve.converged) {
       warnings.push(`Solver reached max iterations (mass error: ${(maxBalanceErr * 1000).toFixed(4)} L/s).`);
     }
 

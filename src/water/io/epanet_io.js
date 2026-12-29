@@ -438,7 +438,8 @@
     }
 
     // If geographic Lng/Lat, project to WGS84 UTM first so meters & canvas aspect ratio are exact!
-    const home = Geo && Geo.homeZone ? Geo.homeZone() : { zone: 44, hemi: 'N' };
+    const zoneMark = /^;WaterLite UTM zone (\d+)([NS])\s*$/m.exec(inpText); // written by exportToEPANET: a file of its own names no zone
+    const home = zoneMark ? { zone: Number(zoneMark[1]), hemi: zoneMark[2] } : Geo && Geo.homeZone ? Geo.homeZone() : { zone: 44, hemi: 'N' };
     let utmZone = home.zone;
     let utmHemi = home.hemi;
     const worldCoords = new Map(); // raw key -> { wx, wy }
@@ -750,7 +751,7 @@
         locked: true // surveyed: drawings and maps are written at these coordinates
       };
       network.georef = network.geo;
-      if (isUtmLike) warnings.push(`The file has UTM coordinates but does not say in which zone. Zone ${utmZone}${utmHemi} was taken; if the network lies elsewhere on the map, change the zone under Georeferencing.`);
+      if (isUtmLike && !zoneMark) warnings.push(`The file has UTM coordinates but does not say in which zone. Zone ${utmZone}${utmHemi} was taken; if the network lies elsewhere on the map, change the zone under Georeferencing.`);
     }
 
     return {
@@ -878,9 +879,26 @@
     for (let i = 0; i < 24; i += 6) out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fmt(v, 2)).join('  ')}`);
     out.push('', '[TIMES]', 'Duration           24:00', 'Hydraulic Timestep 1:00', 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
-    out.push('', '[COORDINATES]', ';Node            X-Coord          Y-Coord');
-    nodes.forEach((n) => out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.x, 3).padEnd(16)} ${fmt(-n.y, 3)}`));
-    fill.list.forEach((f) => [[f.r, 30], [f.a, 20], [f.b, 10]].forEach(([id, d]) => out.push(`${id.padEnd(16)} ${fmt(Number(f.tank.x) + d, 3).padEnd(16)} ${fmt(d - Number(f.tank.y), 3)}`)));
+    // A network whose place on earth is known goes out in UTM metres, any other as it lies on the canvas
+    const geo = Geo && network ? Geo.geoOf(network) : null;
+    const first = nodes.length && geo && Geo.placeKnown(geo) ? Geo.canvasToGeo(nodes[0].x, nodes[0].y, geo) : null;
+    const zone = first ? Number(geo.zone) || Math.floor((first.lng + 180) / 6) + 1 : 0;
+    const place = (p) => {
+      const at = first ? Geo.canvasToGeo(p.x, p.y, geo) : null, u = at ? Geo.latLngToUtm(at.lat, at.lng, zone) : null;
+      return u ? { x: u.easting, y: u.northing } : { x: Number(p.x) || 0, y: -(Number(p.y) || 0) };
+    };
+    const spot = (id, q) => out.push(`${id.padEnd(16)} ${fmt(q.x, 3).padEnd(16)} ${fmt(q.y, 3)}`);
+    out.push('', '[COORDINATES]', ...(first ? [`;WaterLite UTM zone ${zone}${first.lat < 0 ? 'S' : 'N'}`] : []), ';Node            X-Coord          Y-Coord');
+    nodes.forEach((n) => spot(nodeId.get(n.id), place(n)));
+    fill.list.forEach((f) => { const t = place(f.tank); [[f.r, 30], [f.a, 20], [f.b, 10]].forEach(([id, d]) => spot(id, { x: t.x + d, y: t.y + d })); });
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    out.push('', '[VERTICES]', ';Link            X-Coord          Y-Coord');
+    links.forEach((l) => {
+      if (!linkIds.has(l) || !Array.isArray(l.vertices) || l.vertices.length < 3) return;
+      const a = byId.get(l.from), far = (p) => Math.hypot(p.x - a.x, p.y - a.y), bends = l.vertices.slice(1, -1); // its ends are the nodes
+      if (far(l.vertices[0]) > far(l.vertices[l.vertices.length - 1])) bends.reverse(); // drawn from the other end
+      bends.forEach((p) => spot(linkIds.get(l), place(p)));
+    });
     out.push('', '[END]');
     return out.join('\n');
   }

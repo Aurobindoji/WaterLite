@@ -170,7 +170,8 @@
   function csvCell(v) {
     if (v == null) return '';
     let s = String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    // Text that a spreadsheet would run as a formula is made plain text; a negative number stays a number
+    if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = `'${s}`;
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
@@ -299,5 +300,5 @@
     });
   }
 
-  return { init, render, open, toggle, buildCsvRows };
+  return { init, render, open, toggle, buildCsvRows, csvCell };
 });

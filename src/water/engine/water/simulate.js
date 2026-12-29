@@ -404,11 +404,17 @@
         const n = Object.values((c.res && c.res.nodeResults) || {}).filter((r) => r.tankLevel == null && (r.connected === false ? num(r.demand, 0) > 0 : num(r.pressure, 0) < low - 0.05)).length;
         if (c.minP < 0) reasons.push({ hi: `${caseHi(c.name)}: दबाव ${c.minP} m — ${n || 'कुछ'} जंक्शन पर पानी नहीं पहुँचेगा या सीमा से कम है`, en: `${c.name}: pressure ${c.minP} m, water does not reach or is short at ${n || 'some'} junction(s)` });
         else if (c.minP < low - 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे कम दबाव ${c.minP} m, चाहिए ${low} m${n ? ` (${n} जंक्शन)` : ''}`, en: `${c.name}: lowest pressure ${c.minP} m, ${low} m needed${n ? ` (${n} junctions)` : ''}` });
+        if (c.res && c.res.converged === false) reasons.push({ hi: `${caseHi(c.name)}: हल पूरा नहीं हुआ, इसलिए इसके दबाव और बहाव पर भरोसा न करें`, en: `${c.name}: the solution is not complete, so its pressures and flows cannot be relied on` });
         if (!fire && c.maxP > maxP + 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
       }
     });
     if (run.dryHours) reasons.push({ hi: `टंकी ${run.dryHours} घंटे खाली रही`, en: `a tank is empty for ${run.dryHours} h` });
     if (run.failedHours) reasons.push({ hi: `${run.failedHours} घंटों की गणना नहीं हो सकी`, en: `${run.failedHours} hour(s) could not be solved` });
+    const open = (run.steps || []).filter((s) => s.res && s.res.ok && s.res.converged === false).length;
+    if (open) {
+      reasons.push(run.mode === 'ssa' ? { hi: 'चलाई गई स्थिति का हल पूरा नहीं हुआ', en: 'the solution of the load you ran is not complete' }
+        : { hi: `${open} घंटों का हल पूरा नहीं हुआ`, en: `the solution of ${open} hour(s) is not complete` });
+    }
     return { pass: !reasons.length, reasons };
   }
 

@@ -3421,7 +3421,8 @@ if (SEWER) {
 if (SEWER) {
 // Test 65: a sewer follows falling ground only to keep its cover; one that is already deep gets its depth back there
 {
-  const cr = Object.assign(State.defaultSewerCriteria(), { bendDrop30mm: false }), S = 60;
+  // (without steepening for the self-cleansing velocity, which has a test of its own in silent_results)
+  const cr = Object.assign(State.defaultSewerCriteria(), { bendDrop30mm: false, maxSlopeForSelfCleansing: 0 }), S = 60;
   const run = (gls, o) => {
     const net = { nodes: gls.map((g, i) => ({ id: `K${i}`, type: i < gls.length - 1 ? 'junction' : 'outfall', label: `K${i}`, x: i * S, y: 0, elevation: g, demand: i < gls.length - 1 ? 0.3 : 0 })),
       links: gls.slice(1).map((_, i) => Object.assign({ id: `C${i}`, type: 'pipe', label: `C${i}`, from: `K${i}`, to: `K${i + 1}`, length: S, diameter: 200, status: 'open' }, o)) };

@@ -142,7 +142,7 @@ def info(project):
                       "cwr_kl": math.ceil(needed * crit["cwr_capacity_share"]["value"] / 25) * 25 if cwr else None, "water_depth_m": z.get("depth"), "tubewells": z["oldWells"], "rebore": 0, "dmas": len(z["dmas"]) or 1,
                       "locked": bool(z.get("locked")), "asked_kl": z.get("requiredKl"), "short": bool(z.get("shortKl")),
                       "existing": bool(have), "new_oht": have < needed - 1e-6, "proposed": not have, "staging_m": z["staging"],
-                      "vfd_head_m": None, "vfd_kw": None, "flow_lps": round(z["outflow"], 2), "outlet": z["outlet"],
+                      "vfd_head_m": None, "vfd_kw": None, "flow_lps": round(z["outflow"], 2), "outlet": z["outlet"], "tank_pipes": z.get("tankPipes"),
                       "elev_min": z["minGl"], "elev_max": z["maxGl"]})
         length[z["name"]], valves[z["name"]] = {}, {}
 

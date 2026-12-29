@@ -116,6 +116,7 @@
       if (night > e.max[0]) e.max = [night, label(n)];
     });
     const groundOf = (t) => num(t.groundGl, t.type === 'tank' ? num(t.elevation) - num(t.stagingM) : num(t.elevation));
+    const flows = Z.tankFlows(net, design ? lr : null), Intze = need('Intze', '../intze/intze.js');
     const zones = plan.zones.map((z) => {
       const tanks = (net.nodes || []).filter((n) => n.type !== 'junction' && zoneOf(n.id) === z.zoneId);
       const tank = tanks.find((n) => n.isExisting === true) || tanks[0];
@@ -125,13 +126,16 @@
       const built = z.isExistingEsr ? num(z.existingOhtKl) : 0, need = z.isExistingEsr ? built + num(z.extraOhtKl) : num(z.requiredOhtKl, num(z.ohtKl));
       const placedKl = tanks.reduce((s, t) => s + (t.isExisting === false ? Math.max(0, num(t.ohtCapKl)) : 0), 0);
       const mm = (p) => num(/\d+/.exec(p.size)[0]), lockedKl = Spatial.lockedKlOf(tanks);
+      // The four pipes of the new tank, the same as on its drawing
+      const fresh = tanks.find((t) => t.isExisting !== true), neededKl = lockedKl !== null ? built + lockedKl : Math.max(need, placedKl ? built + placedKl : 0);
+      const tp = neededKl > built ? Intze.sizeTankPipes(neededKl - built, fresh ? flows.get(fresh.id) : null) : null;
       return {
-        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandKld, num(z.demandMld) * 1000), neededKl: lockedKl !== null ? built + lockedKl : Math.max(need, placedKl ? built + placedKl : 0),
+        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandKld, num(z.demandMld) * 1000), neededKl,
         requiredKl: num(z.requiredOhtKl), placedKl, locked: lockedKl !== null, shortKl: lockedKl !== null ? Z.shortOfNeed(plan, z, built + lockedKl) : 0,
         existingKl: z.isExistingEsr ? num(z.existingOhtKl, num(z.ohtKl)) : 0, cwrKl: num(z.cwrKl), wells: num(z.totalTw), oldWells: num(z.existingTw),
         staging: num(tank && tank.stagingM, num(z.stagingM)), depth: num(tank && tank.maxLevel, 0) || Z.tankLevels(num(z.ohtKl)).full, ground: tank ? groundOf(tank) : num(z.siteGl), minGl: num(z.minGl), maxGl: num(z.maxGl),
         outlet: out.length ? out.reduce((a, p) => (mm(p) > mm(a) ? p : a)).size : null, outflow: out.reduce((s, p) => s + Math.abs(p.flow), 0),
-        press: press[z.zoneId] || null,
+        tankPipes: tp && { inlet: tp.inletMm, outlet: tp.outletMm, overflow: tp.overflowMm, washout: tp.scourMm }, press: press[z.zoneId] || null,
         dmas: (z.dmas || []).map((d) => ({ name: d.dmaId, people: num(d.pop), connections: num(d.hsc), inlet: byId.has(d.inletPipeId) ? byId.get(d.inletPipeId).size : null }))
       };
     });

@@ -157,6 +157,29 @@
     });
   }
 
+  /**
+   * What flows through the tanks: Map of the tank's id to { inLps: the tube wells that fill it, without the standby ones,
+   * outLps: what leaves it, mainMm: the largest main it leaves by }. `linkResults`: those of the design; without it only inLps.
+   */
+  function tankFlows(network, linkResults) {
+    const nodes = (network && network.nodes) || [], flows = new Map();
+    nodes.forEach((n) => { if (n.type !== 'junction') flows.set(n.id, { inLps: 0, outLps: 0, mainMm: 0 }); });
+    const tanks = nodes.filter((n) => flows.has(n.id));
+    ((network && network.tubewells) || []).forEach((tw) => {
+      const tank = tw.role !== 'standby' && tankOfWell(tanks, tw);
+      if (tank) flows.get(tank.id).inLps += Math.max(0, num(tw.dischargeLpm, 1500)) / 60;
+    });
+    if (linkResults) {
+      ((network && network.links) || []).forEach((l) => {
+        const q = num((linkResults[l.id] || {}).flowLps), f = flows.get(q > 0 ? l.from : l.to);
+        if (!f || !q) return;
+        f.outLps += Math.abs(q);
+        if (l.type === 'pipe') f.mainMm = Math.max(f.mainMm, num(l.diameter));
+      });
+    }
+    return flows;
+  }
+
   /** Gives a tank these depths and the diameter that holds its capacity between the lowest and the full one. */
   function setTankLevels(tank, levels) {
     tank.diameter = tankDiameter(tank.ohtCapKl, levels);
@@ -3710,6 +3733,7 @@
     WELL,
     wellStaticHead,
     currentRisingMains,
+    tankFlows,
     renewMachinery,
     setTankCapacity,
     sizeAutoTanks,

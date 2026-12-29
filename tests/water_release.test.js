@@ -490,10 +490,17 @@ print(json.dumps({'cover':[wb['Cover']['A1'].value,red(wb['Cover']['A1'])],'proj
     const job = madeProject(), got = cells(write(job, 'tankpipes').out, `from water_dpr.sheets.tanks import _oht_pipes
 class B: info={'rising':{'tws':[{'oz':'Z','size':'DI 200'},{'oz':'Z','size':'DI 250 K9'}]}}
 rows=[t for _,t,_ in _oht_pipes(B,{'name':'Z','outlet':'DI 300 K9'})]+[t for _,t,_ in _oht_pipes(B,{'name':'none','outlet':None})]
-found=[str(c.value) for s in wb.worksheets for r in s.iter_rows() for c in r if re.match(r'(Inlet|Outlet|Overflow) \\d+ mm$',str(c.value))]
+found=[str(c.value) for s in wb.worksheets for r in s.iter_rows() for c in r if re.match(r'(Inlet|Outlet|Overflow|Washout) \\d+ mm$',str(c.value))]
 print(json.dumps([rows,found]))`.replace('from water_dpr', 'import re\nfrom water_dpr'));
     assert.deepStrictEqual(got[0], ['Inlet 250 mm', 'Outlet 300 mm', 'Overflow 300 mm', 'Washout 100 mm', 'Inlet 200 mm', 'Outlet 200 mm', 'Overflow 200 mm', 'Washout 100 mm']);
-    assert(got[1].length >= 3 && got[1].every((t) => Number(t.match(/\d+/)[0]) <= 1000), got[1].join());
+    // Every new tank of the project has the four pipes of its drawing, for the flows of the design
+    const st = State.store, flows = require('../src/water/engine/water/zoning.js').tankFlows(st.network, st.design.results.linkResults), Intze = require('../src/water/engine/intze/intze.js');
+    const want = job.zones.flatMap((z) => {
+      const tank = st.network.nodes.find((n) => n.type !== 'junction' && n.zone === z.name), p = Intze.sizeTankPipes(z.neededKl, flows.get(tank.id));
+      if (tank.type === 'tank') assert.deepStrictEqual(Intze.designIntzeTank({ capacityKl: tank.ohtCapKl, stagingM: tank.stagingM, pipes: p }).pipes.outletMm, z.tankPipes.outlet);
+      return [`Inlet ${p.inletMm} mm`, `Outlet ${p.outletMm} mm`, `Overflow ${p.overflowMm} mm`, `Washout ${p.scourMm} mm`];
+    });
+    assert.strictEqual(want.length, 16); assert(job.zones.every((z) => z.tankPipes.outlet >= Number(/\d+/.exec(z.outlet)[0]))); assert.deepStrictEqual(got[1].slice().sort(), want.sort());
   },
   'names from a drawing never become formulas'() {
     const job = JSON.parse(JSON.stringify(madeProject())), old = job.zones[0].name, bad = "=HYPERLINK(\"http://x\")", zone = "O'Z [1]/A:*?";

@@ -447,6 +447,18 @@
     }
   }
 
+  /** Moves every point of a plan ({x, y} anywhere inside it), each once: a zone's outline may stand in it under two names. */
+  function _transformPoints(o, al, moved) {
+    if (!o || typeof o !== 'object' || moved.has(o)) return;
+    moved.add(o);
+    if (Number.isFinite(o.x) && Number.isFinite(o.y)) {
+      const t = transformPoint(o.x, o.y, al);
+      o.x = Number(t.x.toFixed(3));
+      o.y = Number(t.y.toFixed(3));
+    }
+    Object.values(o).forEach((v) => _transformPoints(v, al, moved));
+  }
+
   function _transformUnderlay(u, al) {
     if (!u) return;
     if (u.kind === 'raster') {
@@ -623,8 +635,9 @@
   /**
    * Permanently bake Move/Rotate/Stretch OR Multi-Point Pin (Helmert/Affine/TPS) transform into ALL coordinates.
    * Respects al.preserveLengths (DEFAULT ON) so surveyed CAD/hydraulic pipe lengths stay 100% intact!
+   * `zoning`: the zoning plan on the map, whose outlines, labels and boundary valves go along.
    */
-  function bakeGeorefAlign(network, underlay, al) {
+  function bakeGeorefAlign(network, underlay, al, zoning) {
     if (!network || !al || !Geo) return { ok: false, error: 'Invalid network or alignment state' };
     refreshPinModel(al);
     const preserveLengths = al.preserveLengths !== false;
@@ -670,6 +683,17 @@
 
     // 2. Transform pipe vertices & measure scale drift (preserve original surveyed l.length when preserveLengths=true!)
     const driftRatios = [];
+    const utmLength = (pts) => {
+      let len = 0, prevU = null;
+      for (let k = 0; k < pts.length; k++) {
+        const gp = Geo.canvasToGeo(pts[k].x, pts[k].y, geoBefore);
+        if (!gp) continue;
+        const curU = Geo.latLngToUtm(gp.lat, gp.lng, utmZone);
+        if (prevU) len += Math.hypot(curU.easting - prevU.easting, curU.northing - prevU.northing);
+        prevU = curU;
+      }
+      return len;
+    };
     for (let i = 0; i < links.length; i++) {
       const l = links[i];
       const origLen = Number(l.length);
@@ -682,15 +706,7 @@
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
       if (a && b) {
         const pts = (Array.isArray(l.vertices) && l.vertices.length >= 2) ? l.vertices : [a, b];
-        let utmLen = 0;
-        let prevU = null;
-        for (let k = 0; k < pts.length; k++) {
-          const gp = Geo.canvasToGeo(pts[k].x, pts[k].y, geoBefore);
-          if (!gp) continue;
-          const curU = Geo.latLngToUtm(gp.lat, gp.lng, utmZone);
-          if (prevU) utmLen += Math.hypot(curU.easting - prevU.easting, curU.northing - prevU.northing);
-          prevU = curU;
-        }
+        const utmLen = utmLength(pts);
         if (utmLen >= 0.5) {
           if (Number.isFinite(origLen) && origLen >= 1.0) driftRatios.push(utmLen / origLen);
           if (!preserveLengths) l.length = Number(utmLen.toFixed(2));
@@ -709,6 +725,14 @@
     _transformPolyList(network.barriers, al);
     _transformPolyList(network.crossings, al);
     _transformPolyList(network.zonePolys, al);
+    _transformPolyList(network.tubewells, al);
+    (network.risingMains || []).forEach((m) => {
+      if (!m || !Array.isArray(m.points) || m.points.length < 2) return;
+      const before = utmLength(m.points);
+      _transformPolyList([m], al);
+      if (!preserveLengths && before > 0 && m.lengthM > 0) m.lengthM = Math.round(m.lengthM * utmLength(m.points) / before);
+    });
+    if (zoning) _transformPoints(zoning, al, new Set(nodes));
     if (Array.isArray(network.kmlLayers) && network.kmlLayers.length) {
       const txBox = (b) => {
         if (!b || !Number.isFinite(b.minX) || !Number.isFinite(b.maxX)) return;

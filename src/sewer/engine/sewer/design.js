@@ -475,18 +475,15 @@
           // with slope <= maxSlopeSteepen (1:100) AND downstream depth <= maxDepthSteepenM (3.0 m)!
           let flushFlag = false;
           if (flowLps > 0.02 && pm.velocity < minVelDesign) {
-            // Find exact slope needed to reach minVelDesign via scaling (V ~ sqrt(S))
-            const neededS = trialSlope * Math.pow(minVelDesign / Math.max(0.05, pm.velocity), 2);
-            const dnIlIfSteep = sIl - neededS * len;
-            const dnDepthIfSteep = dnGl - dnIlIfSteep;
-            if (neededS <= maxSlopeSteepen && dnDepthIfSteep <= maxDepthSteepenM) {
-              const pmSteep = partialFlowMetrics(flowLps, cand.dia, neededS, nVal);
-              if (pmSteep.velocity >= minVelDesign * 0.99 && pmSteep.velocity <= maxVelMs && pmSteep.depthRatio <= maxFill) {
-                trialSlope = neededS;
-                pm = pmSteep;
-              } else {
-                flushFlag = true;
-              }
+            // The least slope that brings the velocity. It grows more slowly than sqrt(S), as a steeper sewer runs less deep,
+            // so the slope is searched for between the least one of the size and the steepest the depth below allows
+            const steepest = Math.min(maxSlopeSteepen, (sIl - dnGl + maxDepthSteepenM) / len);
+            const at = (slope) => partialFlowMetrics(flowLps, cand.dia, slope, nVal);
+            if (steepest > trialSlope && at(steepest).velocity >= minVelDesign) {
+              let lo = trialSlope, hi = steepest;
+              for (let k = 0; k < 24; k++) { const mid = (lo + hi) / 2; if (at(mid).velocity < minVelDesign) lo = mid; else hi = mid; }
+              trialSlope = hi;
+              pm = at(hi);
             } else {
               // Keep economical base slope (do NOT push downstream deep!) and flag flushing needed!
               flushFlag = true;
