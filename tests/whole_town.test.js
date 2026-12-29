@@ -349,6 +349,109 @@ sewer['random towns: the sewage arrives, and slope, depth of flow, speed and cov
   }
 };
 
+// ---- the network solved by hand ------------------------------------------------------------------------------------------------------
+const Hand = WATER ? src('engine/water/hand_solution.js') : null;
+/** The laws of a network, checked on what the hand found: what comes in goes out, and every pipe loses what its formula says between its ends. */
+const lawful = (s, say) => {
+  const left = new Map([...s.demand].map(([id, q]) => [id, -q])), move = (id, q) => { if (left.has(id)) left.set(id, left.get(id) + q); };
+  s.part.links.forEach((l) => { move(l.to, s.flow.get(l.id)); move(l.from, -s.flow.get(l.id)); });
+  left.forEach((q, id) => near(q, 0, 0.005, `${say}: water at ${id}`));
+  s.part.links.filter((l) => l.type === 'pipe').forEach((l) => {
+    const D = Solver.effectivePipeInnerDiaMm(l) / 1000, q = s.flow.get(l.id) / 1000, K = 8 * (Number(l.minorLoss) || 0) / (Math.PI ** 2 * 9.80665 * D ** 4);
+    if (s.formula === 'HW') near(s.H.get(l.from) - s.H.get(l.to), Math.sign(q) * (10.67 * l.length * s.allowance * Math.abs(q) ** 1.852 / (l.roughness ** 1.852 * D ** 4.8704) + K * q * q), 0.006, `${say}: loss of ${l.label}`);
+  });
+};
+water['a network solved by hand gives what is known for certain'] = () => {
+  // One tank, one junction, two pipes side by side: they lose the same, so the flows are as (1/r) to the power 1/1.852
+  const pipe = (id, length, diameter, roughness) => ({ id, label: id, type: 'pipe', from: 't', to: 'a', length, diameter, roughness, material: 'DI', status: 'open' });
+  const net = { settings: { minorLossPct: 10 }, nodes: [{ id: 't', label: 'T', type: 'tank', elevation: 60, initialLevel: 3, minLevel: 1 }, { id: 'a', label: 'A', type: 'junction', elevation: 40, demand: 20 }], links: [pipe('p', 500, 200, 140), pipe('q', 800, 150, 110)] };
+  const app = Hand.peakHour(net, 2), s = Hand.solve(net, Hand.supplies(net, app)[0], app, 2), r = net.links.map((l) => 10.67 * l.length * 1.1 / (l.roughness ** 1.852 * (l.diameter / 1000) ** 4.8704)), w = r.map((x) => x ** (-1 / 1.852)), q = 40 * w[0] / (w[0] + w[1]);
+  assert.strictEqual(net.nodes[0].initialLevel + net.nodes[1].demand, 23, 'the network itself is left as it was');
+  assert(s.ok && s.loops.length === 1);
+  near(s.flow.get('p'), q, 0.001); near(s.flow.get('q'), 40 - q, 0.001); near(s.H.get('a'), 61 - r[0] * (q / 1000) ** 1.852, 0.001, 'level');
+  // The first correction: all water in the wide pipe, none in the other
+  const h = r[0] * 0.04 ** 1.852;
+  near(Math.abs(s.loops[0].first.h), h, 1e-6); near(Math.abs(s.loops[0].first.dq), 40 / 1.852, 1e-6, 'ΔQ = h / (1.852 h / Q)');
+};
+water['towns solved by hand agree with the app, and with the laws of a network'] = () => {
+  [{ w: 5, h: 4, pop: 1500, seed: 3 }, { w: 14, h: 10, pop: 30000, seed: 31, relief: 24 }, { w: 24, h: 18, pop: 60000, seed: 5, relief: 8 }].forEach((o) => {
+    const t = Town.water(o), R = t.design.results, again = Hand.peakHour(t.net, t.design.peakFactor), parts = Hand.supplies(t.net, R), say = JSON.stringify(o);
+    t.net.links.forEach((l) => near(again.linkResults[l.id].flowLps, R.linkResults[l.id].flowLps, 0.002, `${say}: the peak hour of a project opened again, ${l.label}`));
+    assert.strictEqual(parts.reduce((a, p) => a + p.junctions.length, 0), t.net.nodes.filter((n) => n.type === 'junction').length, `${say}: every junction is in one part`);
+    parts.forEach((p) => {
+      const s = Hand.solve(t.net, p, R, t.design.peakFactor);
+      assert(s.ok && s.worstQ < 0.01 && s.worstP < 0.005, `${say} ${p.name}: ${s.worstQ} L/s, ${s.worstP} m`);
+      assert.strictEqual(s.loops.length, p.links.length - p.junctions.length);
+      lawful(s, `${say} ${p.name}`);
+    });
+  });
+};
+water['valves, pumps and several tanks can be solved by hand too'] = () => {
+  const rnd = Town.rng(77), R = (a, b) => a + (b - a) * rnd(), pick = (a) => a[Math.floor(rnd() * a.length)], seen = {};
+  for (let c = 0; c < 240; c++) {
+    const kind = ['plain', 'prvFirst', 'prvInside', 'pump', 'fcv', 'check', 'dw', 'tanks', 'K', 'twoPrv'][c % 10], w = pick([3, 5, 7]), h = pick([3, 4, 6]), nodes = [], links = [];
+    const add = (from, to, more) => links.push(Object.assign({ id: `l${links.length}`, label: `L${links.length}`, type: 'pipe', from, to, length: Math.round(R(15, 900)), diameter: pick([63, 90, 110, 160, 200, 250, 300, 450]), material: pick(['DI', 'HDPE']), roughness: pick([100, 120, 140, 145]), roughnessDW: pick([0.01, 0.1, 0.5]), status: 'open' }, kind === 'K' ? { minorLoss: R(0, 20) } : {}, more));
+    for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) { nodes.push({ id: `a${i}_${j}`, label: `A${i}-${j}`, type: 'junction', elevation: 50 + R(0, 12), demand: rnd() < 0.2 ? 0 : R(0.05, 2.5) }); if (i) add(`a${i - 1}_${j}`, `a${i}_${j}`); if (j && (!i || rnd() < 0.6)) add(`a${i}_${j - 1}`, `a${i}_${j}`); }
+    nodes.push({ id: 'T', label: 'T', type: 'tank', elevation: 85, initialLevel: R(1, 5) });
+    add('T', 'a0_0', kind === 'prvFirst' ? { type: 'valve', valveType: 'PRV', setting: R(8, 28), diameter: 300 } : { diameter: 400, length: 60 });
+    const free = () => pick(links.filter((l) => l.type === 'pipe' && l.from !== 'T' && !l.checkValve)), valve = (valveType, setting) => Object.assign(free(), { type: 'valve', valveType, setting });
+    if (kind === 'prvInside') { valve('PRV', R(5, 28)); valve('PRV', R(5, 28)); }
+    if (kind === 'fcv') valve('FCV', R(1, 15));
+    if (kind === 'check') [1, 2, 3].forEach(() => { free().checkValve = true; });
+    if (kind === 'tanks') { nodes.push({ id: 'T2', label: 'T2', type: 'tank', elevation: R(78, 90), initialLevel: 3 }); add('T2', `a${w - 1}_0`, { diameter: 300 }); }
+    if (kind === 'pump') { nodes.push({ id: 'W', label: 'W', type: 'reservoir', head: R(45, 60) }); add('W', `a${w - 1}_${h - 1}`, { type: 'pump', designHead: R(25, 45), designFlow: R(10, 60) }); }
+    if (kind === 'twoPrv') { nodes.push({ id: 'B', label: 'B', type: 'junction', elevation: 40, demand: 3 }); ['a0_0', 'a1_0'].forEach((from) => add(from, 'B', { type: 'valve', valveType: 'PRV', setting: 10, diameter: 100 })); }
+    const net = { nodes, links, settings: { formula: kind === 'dw' ? 'DW' : 'HW', minorLossPct: pick([0, 10]) } }, factor = pick([1, 2.5, 0.35]), app = Solver.solveNetwork(net, { demandMultiplier: factor });
+    if (!app.ok || !app.converged) continue;
+    Hand.supplies(net, app).forEach((p) => {
+      const s = Hand.solve(net, p, app, factor), say = `${kind} ${c}`;
+      if (s.reason === 'cut') { assert(kind === 'fcv', say); return; }
+      assert(s.ok, `${say}: the loops close`);
+      // The app lets 0.01 L/s more through an FCV for every 50 m of level it holds back
+      const more = s.fcv.reduce((a, l) => a + app.linkResults[l.id].flowLps - l.setting, 0);
+      assert(more < 0.2 && s.worstQ < 0.02 + more && (more > 0.001 || s.worstP < 0.02), `${say}: ${s.worstQ} L/s, ${s.worstP} m`);
+      lawful(s, say);
+      seen[kind] = (seen[kind] || 0) + 1; ['prv', 'fcv'].forEach((k) => { if (s[k].length) seen[`${k} holding`] = (seen[`${k} holding`] || 0) + 1; });
+    });
+  }
+  ['plain', 'prvFirst', 'prvInside', 'pump', 'fcv', 'check', 'dw', 'tanks', 'K', 'prv holding', 'fcv holding', 'twoPrv'].forEach((k) => assert(seen[k], `${k} was tried: ${JSON.stringify(seen)}`));
+  // Behind a flow valve that is the only way in, no level is known: that is said, not guessed
+  const only = { settings: {}, nodes: [{ id: 't', label: 'T', type: 'tank', elevation: 60, initialLevel: 3 }, { id: 'a', label: 'A', type: 'junction', elevation: 40, demand: 1 }, { id: 'b', label: 'B', type: 'junction', elevation: 40, demand: 8 }],
+    links: [{ id: 'p', label: 'P', type: 'pipe', from: 't', to: 'a', length: 100, diameter: 200, roughness: 140, material: 'DI', status: 'open' }, { id: 'v', label: 'V', type: 'valve', valveType: 'FCV', setting: 5, diameter: 100, from: 'a', to: 'b', status: 'open' }] };
+  const app = Hand.peakHour(only, 1), s = Hand.solve(only, Hand.supplies(only, app)[0], app, 1);
+  assert(!s.ok && s.reason === 'cut' && s.lost.join() === 'b');
+};
+water['the sheet of the solution by hand: every step in order, and its figures add up'] = () => {
+  const t = Town.water({ w: 5, h: 4, pop: 1500, seed: 3 }), R = t.design.results, bad = '<img src=x onerror=alert(1)>';
+  t.net.nodes[0].label = bad;
+  const p = Hand.supplies(t.net, R)[0], s = Hand.solve(t.net, p, R, t.design.peakFactor), about = { project: bad, stage: 'x', minP: 17, allPass: true }, en = Hand.html(s, about, false), hi = Hand.html(s, about, true);
+  [en, hi].forEach((x) => { assert(!/NaN|undefined|Infinity|\[object/.test(x)); assert(!x.includes('<img') && x.includes('&lt;img'), 'a name is text'); assert(x.includes("default-src 'none'")); });
+  assert.deepStrictEqual([...en.matchAll(/<div class="sec">Step (\d)/g)].map((m) => Number(m[1])), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.strictEqual((hi.match(/<div class="sec">चरण/g) || []).length, 8);
+  const cell = (x) => x.replace(/<[^>]+>/g, '').replace(/−/g, '-').trim(), rows = (from, to) => [...en.slice(en.indexOf(from), to ? en.indexOf(to) : undefined).matchAll(/<tr>(<td.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => cell(c[1])));
+  // Step 5: in the working of every loop h = r Q^1.852, the sums are the sums, and ΔQ is made of them
+  const loops = en.slice(en.indexOf('Step 5'), en.indexOf('Pass by pass')).split('<div class="sub">Loop ').slice(1);
+  assert.strictEqual(loops.length, s.loops.length, 'every loop of a small network is worked out in full');
+  loops.forEach((x, i) => {
+    const r = [...x.matchAll(/<tr>(<td.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => cell(c[1]))), sum = r.pop(), dq = Number(cell(x.match(/ΔQ<\/span>.*?<b>(.*?)<\/b>/)[1]).replace(' L/s', ''));
+    r.forEach((c) => { near(Number(c[4]), Math.sign(c[3]) * c[2] * Math.abs(c[3]) ** 1.852, 0.0003, `loop ${i + 1} ${c[0]}`); near(Number(c[6]), Number(c[3]) + dq, 0.0011); });
+    near(Number(sum[4]), r.reduce((a, c) => a + Number(c[4]), 0), 0.0005); near(Number(sum[5]), r.reduce((a, c) => a + Number(c[5]), 0), 0.0001); near(dq, -sum[4] / sum[5], 0.002);
+  });
+  // Step 7: level behind = level before − h, pressure = level − ground
+  const level = { [p.name]: s.level.get(p.sources[0].id) }, last = rows('Step 7', 'Step 8').filter((c) => c.length === 9);
+  assert.strictEqual(last.length, p.junctions.length);
+  last.forEach((c) => { near(Number(c[4]), level[c[1]] - c[3], 0.0021 * last.length, c[0]); near(Number(c[6]), c[4] - c[5], 0.011, c[0]); level[c[0]] = Number(c[4]); });
+  assert(/The solution by hand and the app agree/.test(en) && !/NOT OK/.test(en) && !/does not pass/.test(en));
+  // A wrong result of the app is told, and so is a design that fails
+  const wrong = Object.assign({}, R, { linkResults: Object.assign({}, R.linkResults, { [p.links[3].id]: Object.assign({}, R.linkResults[p.links[3].id], { flowLps: R.linkResults[p.links[3].id].flowLps + 0.5 }) }) });
+  const told = Hand.html(Hand.solve(t.net, p, wrong, t.design.peakFactor), Object.assign({}, about, { allPass: false }), false);
+  assert(/do not fully agree/.test(told) && /NOT OK/.test(told) && /does not pass the checklist/.test(told));
+  // Without a loop there is nothing to correct: seven steps
+  const line = { settings: {}, nodes: [{ id: 't', label: 'T', type: 'tank', elevation: 60, initialLevel: 3 }, { id: 'a', label: 'A', type: 'junction', elevation: 40, demand: 2 }], links: [{ id: 'p', label: 'P', type: 'pipe', from: 'a', to: 't', length: 100, diameter: 110, roughness: 145, material: 'HDPE', status: 'open' }] };
+  const app = Hand.peakHour(line, 2), x = Hand.html(Hand.solve(line, Hand.supplies(line, app)[0], app, 2), {}, false);
+  assert(/There is no loop here/.test(x) && !/Step 8/.test(x) && /Step 7/.test(x) && /−4\.000/.test(x));
+};
+
 const all = Object.entries(Object.assign({}, both, WATER ? water : sewer)), [part, parts] = (process.env.WL_PART || '0/1').split('/').map(Number);
 let failed = 0;
 all.filter((_, i) => i % parts === part).forEach(([name, run]) => { try { run(); console.log(`  [PASS] ${name}`); } catch (e) { failed++; console.log(`  [FAIL] ${name}\n     ${String(e.stack).split('\n').slice(0, 6).join('\n     ').slice(0, 1500)}`); } });

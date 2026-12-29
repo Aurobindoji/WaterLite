@@ -124,6 +124,37 @@
     );
   }
 
+  /** The network of one tank solved by hand, step by step (Hardy Cross), as a sheet to print. */
+  function openHandSolutionModal(onSaved) {
+    const st = S(), isHi = st.lang === 'hi', tr = (hi, en) => (isHi ? hi : en), Hand = root.WL.HandSolution, UI = root.WL.UI, state = root.WL.State.waterDesignState();
+    if (state !== 'current') {
+      UI.toast(state === 'missing' ? tr('⚠ पहले "डिज़ाइन" में CPHEEO डिज़ाइन चलाएँ; हल उसी के पीक घंटे का बनता है।', '⚠ Run the CPHEEO design first; the solution is made for its peak hour.')
+        : tr('⚠ डिज़ाइन के बाद कुछ बदला है। पहले डिज़ाइन दोबारा चलाएँ।', '⚠ Something changed after the design. Run the design again first.'), 7000);
+      return;
+    }
+    const des = st.design, results = des.results && des.results.ok ? des.results : Hand.peakHour(st.network, des.peakFactor), parts = results.ok ? Hand.supplies(st.network, results) : [];
+    if (!parts.length) { UI.toast(tr('⚠ किसी टंकी से जुड़ा कोई जंक्शन नहीं मिला।', '⚠ No junction is connected to a tank.'), 6000); return; }
+    const stage = { base: tr('आधार वर्ष की मांग', 'demand of the base year'), inter: tr('+15 साल की मांग', 'demand after 15 years'), ult: tr('+30 साल की मांग', 'demand after 30 years') }[des.loadStage] || '';
+    const make = (i) => {
+      const part = parts[i], slug = UI.safeSlug(part.name), s = Hand.solve(st.network, part, results, des.peakFactor);
+      if (s.reason === 'cut') { UI.toast(tr('⚠ यहाँ FCV या PRV ऐसे लगे हैं कि उनके पीछे पानी का तल हाथ से तय नहीं होता, इसलिए शीट नहीं बनी।', '⚠ FCVs or PRVs stand here so that the water level behind them cannot be found by hand; no sheet was made.'), 9000); return; }
+      const html = Hand.html(s, { project: st.projectName, stage, minP: Number(st.waterCriteria.minPressureM), allPass: des.allPass }, isHi);
+      UI.downloadText(html, `${UI.safeSlug(st.projectName)}-${slug === 'waterlite' ? `tank-${i + 1}` : slug}${des.allPass ? '' : '-FAILED-CHECKS'}-hand-solution.html`, 'text/html;charset=utf-8');
+      root.WL.State.registerOutput({ id: `hand_${part.key}`, kind: 'HTML', title: `${tr('हाथ से हल', 'Solved by hand')}: ${part.name}`, detail: `${part.junctions.length} junctions` });
+      if (onSaved) onSaved();
+    };
+    UI.openModal(`🧮 ${tr('नेटवर्क का हाथ से हल (Hardy Cross)', 'Network solved by hand (Hardy Cross)')}`,
+      `<label class="field"><span>${tr('किस टंकी का नेटवर्क', 'Network of which tank')}</span><select id="hsPart">${parts.map((p, i) => `<option value="${i}">${root.WL.Spatial.escHtml(p.name)}: ${p.junctions.length} ${tr('जंक्शन', 'junctions')}, ${p.links.length} ${tr('पाइप', 'pipes')}</option>`).join('')}</select></label>
+       <div style="font-size:12px;margin-top:8px;line-height:1.6">${tr('शीट में क्रम से: दी हुई बातें, हर पाइप का r, माना हुआ बहाव, लूप का सुधार (ΔQ), अंतिम बहाव, दबाव और app के नतीजे से मिलान। बड़े नेटवर्क की शीट लंबी होती है।',
+    'In the sheet, in order: what is given, r of every pipe, the assumed flows, the correction of the loops (ΔQ), the final flows, the pressures and the comparison with the app. The sheet of a large network is long.')}</div>`,
+      [{ label: tr('बंद करें', 'Close'), cls: 'btn', onClick: UI.closeModal }, { label: `⬇ ${tr('शीट बनाएँ', 'Make the sheet')}`, cls: 'btn-primary', onClick: (body) => {
+        const i = Number(body.querySelector('#hsPart').value) || 0;
+        UI.closeModal();
+        UI.showBusy(tr('हाथ का हल बन रहा है…', 'Working out the solution by hand…'));
+        setTimeout(() => { try { make(i); } catch (e) { UI.toast(`⚠ ${tr('शीट नहीं बनी', 'The sheet was not made')}: ${e.message}`, 7000); } finally { UI.hideBusy(); } }, 40);
+      } }]);
+  }
+
   /** What to say when the network stands on the map at an assumed place only; '' when its place is known. */
   function placeWarning() {
     const st = S(), Geo = root.WL.Geo;
@@ -1360,6 +1391,7 @@
     openGeorefModal,
     openOfflineMapModal,
     openLSectionModal,
+    openHandSolutionModal,
     openKmlExportModal,
     placeWarning,
     downloadMapPdf,

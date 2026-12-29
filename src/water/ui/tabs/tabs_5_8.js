@@ -198,6 +198,7 @@
         <div class="field-row">
           <button id="t5RunWaterDes" class="btn-primary">▶ ${isHi ? 'CPHEEO डिज़ाइन चलाएँ' : 'Run CPHEEO Design'}</button>
           <button id="t5OpenFlex" class="btn-sm">☷ ${isHi ? 'पाइप/जंक्शन तालिका' : 'Pipe/Junction Tables'}</button>
+          <button id="t5HandBtn" class="btn-sm">🧮 ${isHi ? 'हाथ से हल (Hardy Cross)' : 'Solved by hand (Hardy Cross)'}</button>
         </div>
       </div>
       ${wd ? `
@@ -326,6 +327,7 @@
       });
     });
     host.querySelector('#t5OpenFlex').addEventListener('click', () => ctxApi.openDrawer('links'));
+    host.querySelector('#t5HandBtn').addEventListener('click', () => root.WL.Modals.openHandSolutionModal());
 
     host.querySelectorAll('[data-surgeidx]').forEach((tr) => tr.addEventListener('click', () => {
       const cp = sr && sr.criticalMains && sr.criticalMains[Number(tr.getAttribute('data-surgeidx'))];
@@ -1115,6 +1117,7 @@
           <button id="t8PlanDxf" class="btn">📐 ${tr('नक्शा (DXF)', 'Design plan (DXF)')}</button>
           <button id="t8GeoPdfBtn" class="btn">🗺️ ${tr('नक्शा (PDF)', 'Design plan (PDF)')}</button>
           <button id="t8LsecBtn" class="btn">📈 ${tr('L-Section देखें / DXF', 'L-Section: view / DXF')}</button>
+          <button id="t8HandBtn" class="btn">🧮 ${tr('नेटवर्क का हाथ से हल', 'Network solved by hand')}</button>
           <button id="t8KmlBtn" class="btn">🌍 ${tr('Google Earth (KML / KMZ)…', 'Google Earth (KML / KMZ)…')}</button>
           ${`<button id="t8InpBtn" class="btn">💧 ${tr('EPANET file (.inp)', 'EPANET file (.inp)')}</button>`}
         </div>
@@ -1171,6 +1174,7 @@
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8LsecBtn').addEventListener('click', () => root.WL.Modals.openLSectionModal());
+    host.querySelector('#t8HandBtn').addEventListener('click', () => root.WL.Modals.openHandSolutionModal(() => renderTabOutputs(host, ctxApi)));
     host.querySelector('#t8KmlBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
     const inp = host.querySelector('#t8InpBtn');
     if (inp) inp.addEventListener('click', () => {
