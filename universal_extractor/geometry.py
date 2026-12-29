@@ -322,21 +322,80 @@ def normalize_diameter_mm(raw_val, domain="water"):
 
 
 _MAT = r"(?:HDPE|HD|U-?PVC|PVC|DWC|DI|CI|GI|MS|RCC|SWG|SW|AC|PE)"
-_PIPE_CLASS = re.compile(r"(?<![A-Z0-9])(?:PN[-\s]?\d+(?:\.\d+)?|PE[-\s]?(?:80|100)|K[-_\s]?[79]|NP[-\s]?[234]|CLASS[-\s]?[A-Z0-9]+)(?![A-Z0-9])", re.I)
+_SIGN = r"(?:DIA(?:METER)?|DN|NB|OD|[Ø⌀∅Φϕ]|%%C)"
+_METRES = r"\s*(?:METERS?|METRES?|MTRS?|MTS?|M)(?![A-Z0-9/])"
+_PIPE_CLASS = re.compile(r"(?<![A-Z0-9])(?:PN[-\s]?\d+(?:\.\d+)?|PE[-\s]?(?:80|100)|K[-_\s]?[79]|NP[-\s]?[234]|CLASS[-\s]?[A-Z0-9]+|SDR[-\s]?\d+(?:\.\d+)?|IS[-:\s]*\d{3,5})(?![A-Z0-9])", re.I)
 # What a line of a pipe or junction label can hold: (pattern, how the reader wants it written by itself)
 _LABEL_PARTS = [(re.compile(rx, re.I), form) for rx, form in (
     (r"(?<![A-Z0-9])((?:P|CO|FM|RM|J|MH|SMH|DMH)[-_]\d+[A-Z]?)(?![A-Z0-9])", lambda m: m.group(1)),
     (r"(?<![A-Z0-9])((?:GL|RL|IL)[-:=\s]*\d{1,4}\.\d+)\s*(?:M(?![A-Z]))?", lambda m: m.group(1)),
     (r"(?<![\d.])1\s*[:/]\s*(\d[\d,]*)(?![\d.])", lambda m: f"1:{m.group(1)}"),
     (r"(\d[\d,]*)\s*1/S(?![A-Z])", lambda m: f"1:{m.group(1)}"),
-    (rf"(?<![A-Z0-9])({_MAT})[-_:\s]*(?:DIA|D|Ø|%%C)?[-_:\s]*(\d{{2,4}})(?![\d.])\s*(?:MM)?\s*(?:DIA|Ø|%%C)?", lambda m: f"{m.group(1).replace('-', '')}-{m.group(2)}"),
-    (rf"(?<![A-Z0-9.])(\d{{2,4}})\s*(?:MM)?\s*(?:DIA|Ø|%%C)?[-_\s]*({_MAT})(?![A-Z0-9])", lambda m: f"{m.group(2).replace('-', '')}-{m.group(1)}"),
-    (r"(?<![A-Z0-9])(?:DIA|DN|OD|D|Ø|%%C)[-:=.\s]*(\d{2,4})(?![\d.])\s*(?:MM)?", lambda m: f"{m.group(1)} mm"),
-    (r"(?<![A-Z0-9.])(\d{2,4})\s*(?:MM\s*(?:DIA|Ø|%%C)?|DIA|Ø|%%C)(?![A-Z0-9])", lambda m: f"{m.group(1)} mm"),
+    (rf"(?<![A-Z0-9])({_MAT})[-_:\s]*(?:{_SIGN}|D)?[-_:\s]*(\d{{2,4}})(?![\d.])(?!{_METRES})\s*(?:MM)?\s*{_SIGN}?", lambda m: f"{m.group(1).replace('-', '')}-{m.group(2)}"),
+    (rf"(?<![A-Z0-9.])(\d{{2,4}})\s*(?:MM)?\s*{_SIGN}?[-_\s]*({_MAT})(?![A-Z0-9])", lambda m: f"{m.group(2).replace('-', '')}-{m.group(1)}"),
+    (rf"(?<![A-Z0-9])(?:{_SIGN}|D)[-:=.\s]*(\d{{2,4}})(?![\d.])(?!{_METRES})\s*(?:MM)?", lambda m: f"{m.group(1)} mm"),
+    (rf"(?<![A-Z0-9.])(\d{{2,4}})\s*(?:MM\s*{_SIGN}?|{_SIGN})(?![A-Z0-9])", lambda m: f"{m.group(1)} mm"),
     (r"(?<![A-Z0-9])L(?:EN(?:GTH)?)?[-:=.\s]*(\d[\d,]*(?:\.\d+)?)\s*(?:MTRS?|MTS?|M)?(?![A-Z0-9])", lambda m: f"L-{m.group(1)} m"),
     (r"(?<![A-Z0-9.])(\d[\d,]*(?:\.\d+)?)\s*(?:MTRS?|MTS?|M)(?![A-Z0-9/])", lambda m: f"L-{m.group(1)} m"),
     (r"(?<![A-Z0-9])V[-:=\s]*\d+(?:\.\d+)?\s*(?:M/S)?(?![A-Z0-9])", lambda m: ""),
 )]
+
+
+# What stands in a pipe's label besides its size: names, levels, slope, length, flow, velocity
+_NOT_A_SIZE = re.compile(
+    r"(?<![A-Z0-9])(?:(?:PIPE|NODE|JN|ND|LN|CO|FM|RM|SMH|DMH|MH|[PJNC])[-_]\d+[A-Z]?(?!\s*MM)|[PJ]\d+|(?:GL|RL|IL|EL|E)[-:=\s]*\d{1,4}\.\d+"
+    r"|L(?:EN(?:GTH)?)?[-:=.\s]*\d[\d,]*(?:\.\d+)?(?:\s*(?:METERS?|METRES?|MTRS?|MTS?|M))?|[VQHSC]F?\s*[:=]\s*\d+(?:\.\d+)?(?:\s*(?:M/S(?:EC)?|M/KM|LPS|LPM|MLD|KLD?|M))?)(?![A-Z0-9])"
+    r"|(?<![\d.])1\s*[:/]\s*\d[\d,]*(?![\d.])|\d[\d,]*\s*1/S(?![A-Z])"
+    r"|(?<![\d.])\d[\d,]*(?:\.\d+)?\s*(?:METERS?|METRES?|MTRS?|MTS?|M/S(?:EC)?|M|LPS|LPM|MLD|KLD?|KGF?/(?:CM2?|SQ\.?\s*CM))(?![A-Z0-9/])", re.I)
+_NUM = r"(?<![\d.,])(?<!\d[/X×*])(\d{1,2},\d{3}|\d{2,4})(?:\.(\d*))?(?!,?\d)(?!\s*[/X×*]\s*\d)"
+_IN_MM = re.compile(rf"{_NUM}\s*MM(?=[^A-Z0-9]|{_SIGN}|{_MAT}|$)", re.I)
+_AFTER_A_MARK = re.compile(rf"(?<![A-Z0-9])({_MAT}|D|{_SIGN})(?:[-_:=.()\s]*{_SIGN})?[-_:=.()\s]*{_NUM}(?!\s*MM[A-Z0-9])", re.I)
+_BEFORE_A_MARK = re.compile(rf"(?<![A-Z]){_NUM}\s*[-_(]?\s*(?:{_SIGN}|{_MAT})(?![A-Z0-9])", re.I)
+_A_MARK = re.compile(rf"(?<![A-Z])(?:{_MAT}|{_SIGN}|D|MM)(?![A-Z])", re.I)
+_MATERIAL = re.compile(rf"(?<![A-Z])({_MAT})(?![A-Z])", re.I)
+_LABEL_WORDS = re.compile(r"(?<![A-Z])(?:PIPES?|(?:PIPE)?LINES?|MAINS?|WATER|SUPPLY|RISING|GRAVITY|DISTRIBUTION|DIST|FEEDER|SEWERS?|PROPOSED|PROP|NEW|SIZE|NOMINAL|CLASS|TYPE)(?![A-Z])", re.I)
+_MAY_HOLD_A_SIZE = re.compile(rf"MM|{_SIGN}|{_MAT}|(?<![A-Z0-9])D(?![A-Z])", re.I)
+PIPE_SIZES = {40, 50, 63, 75, 80, 90, 100, 110, 125, 140, 150, 160, 180, 200, 225, 250, 280, 300, 315, 350, 355, 375, 400, 450, 500, 560, 600, 630, 700,
+              710, 750, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 2000, 2200, 2400}
+
+
+def _without_class(text):
+    """D.I. as DI, and no class or standard of the pipe (PN6, K9, NP3, IS 4984). PE100 names the material where no other word does."""
+    text = re.sub(r"(?<![A-Z0-9])(?:[A-Z]\.){1,4}[A-Z](?![A-Z])\.?", lambda m: m.group(0).replace(".", ""), text, flags=re.I)
+    named = _MATERIAL.search(re.sub(r"PE[-\s]?(?:80|100)", " ", text, flags=re.I))
+    if not named:
+        text = re.sub(r"(?<![A-Z0-9])PE[-\s]?(?:80|100)(?![A-Z0-9])(?!\s*MM)", " HDPE ", text, flags=re.I)
+    return _PIPE_CLASS.sub(" ", text)
+
+
+@lru_cache(maxsize=65536)
+def pipe_size(text, anywhere=False):
+    """
+    (diameter in mm, material or None) that a text tells of a pipe, else None: "HDPE 110", "110 mm dia D.I. K9", "Ø110", "DN 110", "D-110",
+    "110 mm", alone or in a label with name, length and slope. A number in metres is never a size, two different sizes are none, and
+    neither is a size among other words ("SV 100 mm", "150 mm PCC") - unless `anywhere`, and its material or D stands before it.
+    """
+    if len(text) > 160 or not re.search(r"\d", text):  # a note is no label
+        return None
+    plain = _without_class(text)
+    if not _MAY_HOLD_A_SIZE.search(plain):
+        return None
+    plain = _NOT_A_SIZE.sub(" ", plain)
+    value = lambda whole, part: float(f"{whole.replace(',', '')}.{part or 0}")
+    marked = list(_AFTER_A_MARK.finditer(plain))
+    named_first = any(not re.fullmatch(_SIGN, m.group(1), re.I) for m in marked)
+    found = {value(*m.groups()) for m in _IN_MM.finditer(plain)}
+    if not found:
+        found = {value(*m.groups()[1:]) for m in marked} | {value(*m.groups()) for m in _BEFORE_A_MARK.finditer(plain)}
+    found = {v for v in found if 20.0 <= v <= 3000.0}
+    if len(found) > 1:
+        found = {v for v in found if v in PIPE_SIZES}
+    if len(found) != 1:
+        return None
+    if not (anywhere and named_first) and re.search(r"[^\W\d_]|@", _LABEL_WORDS.sub(" ", _A_MARK.sub(" ", plain))):
+        return None
+    mat = _MATERIAL.search(plain)
+    return found.pop(), mat.group(1).replace("-", "").upper() if mat else None
 
 
 def split_label(text):
@@ -344,7 +403,7 @@ def split_label(text):
     A line that holds several facts ("P-12 D110 1:500", "110 mm HDPE L=33 m", "J-7 GL 78.40") as one text for each, written
     the way the reader knows them singly. None when it holds fewer than two, or anything besides.
     """
-    rest, parts = _PIPE_CLASS.sub(" ", text), []
+    rest, parts = _without_class(text), []
     for rx, form in _LABEL_PARTS:
         hit = rx.search(rest)
         if hit:

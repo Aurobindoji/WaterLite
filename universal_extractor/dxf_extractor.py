@@ -19,6 +19,7 @@ from .geometry import (
     poly_midpoint_and_tangent,
     pt_to_poly_dist_and_ang,
     normalize_diameter_mm,
+    pipe_size,
     infer_material,
     size_from_layer,
     split_label,
@@ -364,21 +365,11 @@ def extract_dxf_network(dxf_path, blind_mode=False, domain_override=None):
         elif m := re.match(r"^([\d,]+(?:\.\d+)?)\s*H\s*:\s*V$", txt, re.I):
             v = float(m.group(1).replace(",", ""))
             slope_toks.append({"val": v, "str": f"1:{int(round(v))}", "x": x, "y": y, "ang": ang, "box": tk["box"]})
-        elif m := re.match(r"^(\d{2,4})\s*(HDPE|HD|DI|CI|PVC|MS|RCC)$", txt, re.I):
-            dia_toks.append({"val": normalize_diameter_mm(float(m.group(1)), domain=domain), "mat": m.group(2), "x": x, "y": y, "ang": ang, "box": tk["box"]})
         elif re.match(r"^1\s*[:/]\s*([\d,]+)$", txt, re.I):
             v = float(re.sub(r"[^0-9.]", "", re.split(r"[:/]", txt)[1]))
             slope_toks.append({"val": v, "str": f"1:{int(round(v))}", "x": x, "y": y, "ang": ang, "box": tk["box"]})
-        elif re.match(r"^(?:(?:D|HD|DI|CI|PVC|HDPE|RCC|SWG)[-:=_\s]*)?([\d,]+(?:\.\d+)?)\s*mm$", txt, re.I):
-            m = re.match(r"^([A-Za-z]+)?[-:=_\s]*([\d,]+(?:\.\d+)?)", txt)
-            mat_raw = m.group(1) if (m and m.group(1) and m.group(1).upper() != "D") else None
-            v = float(m.group(2).replace(",", ""))
-            dia_toks.append({"val": normalize_diameter_mm(v, domain=domain), "mat": mat_raw, "x": x, "y": y, "ang": ang, "box": tk["box"]})
-        elif re.match(r"^(?:HD|DI|CI|PVC|HDPE|MS|RCC)[-:=_\s]*(\d+)$", txt, re.I):
-            m = re.match(r"^([A-Za-z]+)[-:=_\s]*(\d+)$", txt, re.I)
-            dia_toks.append({"val": normalize_diameter_mm(float(m.group(2)), domain=domain), "mat": m.group(1), "x": x, "y": y, "ang": ang, "box": tk["box"]})
-        elif m := re.match(r"^D[-:=\s]*(\d{2,4}(?:\.0+)?)$", txt):
-            dia_toks.append({"val": normalize_diameter_mm(float(m.group(1)), domain=domain), "mat": None, "x": x, "y": y, "ang": ang, "box": tk["box"]})
+        elif of_pipe := pipe_size(txt):
+            dia_toks.append({"val": normalize_diameter_mm(of_pipe[0], domain=domain), "mat": of_pipe[1], "x": x, "y": y, "ang": ang, "box": tk["box"]})
         elif re.match(r"^(?:L[-:=_\s]*)?([\d,]+(?:\.\d+)?)\s*m$", txt, re.I):
             v = float(re.search(r"([\d,]+(?:\.\d+)?)", txt).group(1).replace(",", ""))
             is_prefixed_l = txt.upper().startswith("L")

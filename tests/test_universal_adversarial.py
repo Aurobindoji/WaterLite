@@ -1370,9 +1370,94 @@ def test_case_q_missing_sizes_and_scale(tmp_dir):
     print("  [PASS] Adv Case Q (Pipes Without a Diameter Are Told, One Printed Length Proves No Scale): OK")
 
 
+def test_case_r_ways_to_write_a_size(tmp_dir):
+    """Case R: a diameter is read however it is written, the same in a PDF and a DXF; a length, a level or a valve is none."""
+    from universal_extractor import ocr_fallback
+    from universal_extractor.geometry import pipe_size, split_label
+
+    for texts, want in (
+        (("Ø110", "ø 110", "⌀110", "Φ 110", "%%c110", "110%%C", "DN110", "DN 110 PN6", "DIA 110", "DIA. 110 MM", "110 DIA", "110 mm", "110MM", "D-110", "D=110",
+          "P-1 110 mm L=90 m", "PIPE 110 mm", "L-90.1m, 110 mm", "V=0.9 m/s 110 mm"), (110.0, None)),
+        (("110 HDPE", "HDPE 110", "HDPE-110.0", "110 mm dia HDPE", "110 PE100 PN6", "PE100 PN6 110 mm", "110 mm HDPE PIPE", "110 mm HDPE IS 4984 6 kg/cm2",
+          "P-1 110 HDPE 90 m", "P-1 110 HDPE 90.1m", "110 HDPE 90.5", "P-12 HDPE 110", "PIPE-12 HDPE 110", "L-90.1m-110 HDPE"), (110.0, "HDPE")),
+        (("200 DI K9", "DI K9 200", "200 mm D.I. K-9", "D.I. 200"), (200.0, "DI")), (("R.C.C. 300 NP3", "300 mm RCC NP3 1:250"), (300.0, "RCC")),
+        (("D- 1,400.0 mm", "1,400.0 mm"), (1400.0, None)), (("99.4 mm", "D-99.4"), (99.4, None)),
+        (("110", "J-110", "P-110", "GL 110.25", "RL-110.5", "90 m", "L-110m", "D-25.5 m", "1:110", "110 HDPE 90", "HDPE 110, DI 200", "200/150 mm", "300 x 200 mm",
+          "150 mm PCC", "75 mm THK", "SV 100 mm", "EXISTING 150 CI", "1500MM @ PIPE LINE", "OHT 450 KL", "12 M WIDE ROAD", "110 KV LINE", "DI K9 IS 8329"), None)):
+        for text in texts:
+            assert pipe_size(text) == want, f"Case R {text}: {pipe_size(text)}"
+    assert split_label("P-1 110 HDPE 90 m") == ["P-1", "HDPE-110", "L-90 m"], split_label("P-1 110 HDPE 90 m")
+
+    sizes = [63, 75, 90, 110, 140, 160, 200, 250, 300]
+
+    def read(kind, form, other=None):
+        """Ten junctions in a row, every pipe named and sized by `form`; `other` stands below each pipe."""
+        path = os.path.join(tmp_dir, f"case_r.{kind}")
+        labels = [form(i + 1, d) for i, d in enumerate(sizes)]
+        if kind == "pdf":
+            doc = pymupdf.open()
+            page = doc.new_page(width=1000, height=200)
+            for i in range(10):
+                page.draw_circle((50 + i * 90, 100), 1.5, color=(1, 0, 0), fill=(1, 0, 0))
+                page.insert_text((52 + i * 90, 92), f"J-{i + 1}", fontsize=4)
+                page.insert_text((52 + i * 90, 110), f"GL {78 + i * 0.1:.2f}", fontsize=4)
+            for i, label in enumerate(labels):
+                page.draw_line((50 + i * 90, 100), (140 + i * 90, 100), color=(0, 0, 1), width=1)
+                x = 80 + i * 90
+                for part, font in (label if isinstance(label, list) else [(label, "helv")]):
+                    page.insert_text((x, 97), part, fontsize=4, fontname=font)
+                    x += pymupdf.get_text_length(part, fontname=font, fontsize=4)
+                if other:
+                    page.insert_text((80 + i * 90, 107), other, fontsize=4)
+        else:
+            doc = ezdxf.new("R2010")
+            doc.header["$INSUNITS"] = 6
+            msp = doc.modelspace()
+            for i in range(10):
+                msp.add_circle((i * 90, 0), 1.0, dxfattribs={"layer": "NODE"})
+                for dy, text in ((4, f"J-{i + 1}"), (7, f"GL {78 + i * 0.1:.2f}")):
+                    msp.add_text(text, height=2, dxfattribs={"layer": "TXT", "insert": (i * 90 + 2, dy)})
+            for i, label in enumerate(labels):
+                msp.add_line((i * 90, 0), (i * 90 + 90, 0), dxfattribs={"layer": "PIPE"})
+                for y, text in ((2, label), (-4, other)):
+                    if text:
+                        msp.add_text(text, height=2, dxfattribs={"layer": "TXT", "insert": (i * 90 + 30, y)})
+        doc.save(path) if kind == "pdf" else doc.saveas(path)
+        if kind == "pdf":
+            doc.close()
+        net = extract_network(path, ocr_mode="off")
+        name = [n["label"] for n in net["nodes"]]
+        got = {frozenset((name[l["u"]], name[l["v"]])): l["dia_mm"] for l in net["links"]}
+        return [got.get(frozenset((f"J-{i + 1}", f"J-{i + 2}")), "no pipe") for i in range(9)]
+
+    forms = (lambda n, d: f"P-{n} {d} HDPE L=90 m", lambda n, d: f"P-{n} {d}mm L=90 m", lambda n, d: f"P-{n} {d} HDPE 90 m", lambda n, d: f"P-{n} DN{d} PN6 L=90 m",
+             lambda n, d: f"L-90m-{d} HDPE", lambda n, d: f"{d} PE100 PN6 L=90 m", lambda n, d: f"P-{n} D.I. K9 {d} mm L=90 m",
+             lambda n, d: f"Ø{d}", lambda n, d: f"{d} mm dia HDPE")  # the last two: neither name nor length beside the size
+    for k, form in enumerate(forms):
+        for kind in ("pdf", "dxf"):
+            assert read(kind, form) == sizes, f"Case R {kind} {form(1, 110)}: {read(kind, form)}"
+    assert read("pdf", lambda n, d: [("Ø", "tiro"), (f"{d}", "helv")]) == sizes, "Case R: a sign from another font than its number"
+    for other in ("SV 100 mm", "150 mm PCC", "EXISTING 150 CI"):
+        for kind in ("pdf", "dxf"):
+            assert read(kind, lambda n, d: f"P-{n} L=90 m", other) == [None] * 9, f"Case R {kind} {other}"
+
+    doc, seen = pymupdf.open(), (ocr_fallback._run_ocr_on_rgb, ocr_fallback.check_ocr_status)
+    page = doc.new_page()
+    try:
+        ocr_fallback.check_ocr_status = lambda: {"available": True, "backend": "test"}
+        for text, want in (("110 mm HDPE", 110), ("Ø110", 110), ("P-1 200 DI K9 90 m", 200), ("DI 90 m", None), ("SV 100 mm", None)):
+            ocr_fallback._run_ocr_on_rgb = lambda _, text=text: [(text, 0.9, None)]
+            pipe = {"_pdf_mid": (100, 100), "dia_mm": None, "text_len_m": 90.0}
+            ocr_fallback.surgical_node_pipe_ocr(page, [], [pipe])
+            assert pipe["dia_mm"] == want, f"Case R OCR {text}: {pipe['dia_mm']}"
+    finally:
+        ocr_fallback._run_ocr_on_rgb, ocr_fallback.check_ocr_status = seen
+    print("  [PASS] Adv Case R (A Diameter Is Read However It Is Written, in PDF, DXF and OCR): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 17-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 18-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -1392,8 +1477,9 @@ def run_all():
         test_case_o_pages_strays_crowds(tmp)
         test_case_p_label_lines_and_leaders(tmp)
         test_case_q_missing_sizes_and_scale(tmp)
+        test_case_r_ways_to_write_a_size(tmp)
     print("=" * 96)
-    print("ALL 17/17 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 18/18 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

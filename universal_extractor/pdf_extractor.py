@@ -29,6 +29,7 @@ from .geometry import (
     extract_triangulated_ribbon_polyline,
     pair_two_triangles_to_ribbon,
     normalize_diameter_mm,
+    pipe_size,
     infer_material,
     PagePaths,
 )
@@ -531,11 +532,15 @@ def extract_pdf_network(
         for ln in blk.get("lines", []):
             dv = ln.get("dir", (1, 0))
             ang = math.atan2(dv[1], dv[0])
+            sign = None
             for sp in ln.get("spans", []):
                 t = sp.get("text", "").strip()
                 if not t:
                     continue
                 b = sp["bbox"]
+                if sign and t[0].isdigit():  # a diameter sign from another font than its number is a text of its own
+                    t, b = "Ø" + t, (*pymupdf.Rect(sign) | b,)
+                sign = b if re.fullmatch(r"[Ø⌀∅Φϕ]", t, re.I) else None
                 cx, cy = (b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5
                 if re.match(r"^[><^v→←↑↓\s]+$", t):
                     text_arrows.append({"x": cx, "y": cy, "ang": ang, "text": t})
@@ -681,6 +686,9 @@ def extract_pdf_network(
         if sz > max_lbl_sz or sz < min_lbl_sz:
             continue
 
+        if of_pipe := pipe_size(t, anywhere=domain == "water"):
+            dia_toks.append({"val": of_pipe[0], "mat": of_pipe[1], "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
+
         if domain == "sewer":
             if re.match(r"^(?:MH|M|IC|SMH|DMH|OF|O)[-_]\d+$", t, re.I):
                 node_id_toks.append({"val": t, "x": s["x"], "y": s["y"], "box": _span_box(s), "ang": s["ang"], "color": s["color"], "size": sz})
@@ -698,11 +706,6 @@ def extract_pdf_network(
             elif re.match(r"^L[-:=_\s]*(\d[\d,]*(?:\.\d+)?)\s*m?$", t, re.I):
                 v = float(re.search(r"(\d[\d,]*(?:\.\d+)?)", t).group(1).replace(",", ""))
                 len_toks.append({"val": v, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
-            elif re.match(r"^(?:D|DIA|RCC|HDPE|DWC|SWG)[-:=_\s]*(\d[\d,]*(?:\.\d+)?)\s*mm$", t, re.I):
-                m = re.match(r"^([A-Za-z]+)[-:=_\s]*(\d[\d,]*(?:\.\d+)?)", t)
-                mat_raw = m.group(1) if m and m.group(1).upper() not in ("D", "DIA") else None
-                v = float(m.group(2).replace(",", ""))
-                dia_toks.append({"val": int(round(v)), "mat": mat_raw, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             elif re.search(r"(?:1\s*[:/]\s*(\d+)|([\d,]+)\s*1/S)", t, re.I):
                 slope_toks.append({"val": t, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
         else:
@@ -720,14 +723,6 @@ def extract_pdf_network(
                     gl_int_cands.append({"val": val, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             for m in re.finditer(r"\b(P-\d+)\b", t):
                 pipe_id_toks.append({"val": m.group(1), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
-            for m in re.finditer(r"\b(D|HD|DI|CI|PVC|HDPE|MS|UPVC)[-:=_\s]*(\d+(?:\.\d*)?)(?:\s*mm)?\b", t, re.I):
-                raw_num = m.group(2).rstrip(".")
-                if raw_num:
-                    pref = m.group(1).upper()
-                    mat_raw = None if pref == "D" else pref
-                    dia_toks.append({"val": float(raw_num), "mat": mat_raw, "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
-            if m := re.match(r"^(\d{2,4})\s*(HDPE|HD|DI|CI|UPVC|PVC|MS)$", t, re.I):
-                dia_toks.append({"val": float(m.group(1)), "mat": m.group(2).upper(), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
             for m in re.finditer(r"\bL[-:=_\s]*(\d[\d,]*(?:\.\d+)?)\s*m?\b", t, re.I):
                 len_toks.append({"val": float(m.group(1).replace(",", "")), "x": s["x"], "y": s["y"], "ang": s["ang"], "color": s["color"], "size": sz})
 
@@ -1647,6 +1642,7 @@ def extract_pdf_network(
 
     a_to_dia = {}
     a_to_mat = {}
+    spare_dias = dict(enumerate(dia_toks))
     if d_tree is not None and anchors:
         r_d = max(2.5, main_font_sz * 6.0) if not anchor_on_len else max(2.5, main_font_sz * 2.8)
         ad_edges = []
@@ -1659,7 +1655,7 @@ def extract_pdf_network(
                 c_pen = (0.0 if dt["color"] == at["color"] else 25.0) if use_col_d else 0.0
                 ad_edges.append((ai, di, dd + c_pen + abs(math.sin(dt["ang"] - at["ang"])) * 2.5))
         for ai, di, _ in sparse_bipartite_match(len(anchors), len(dia_toks), ad_edges):
-            a_to_dia[ai] = normalize_diameter_mm(dia_toks[di]["val"], domain=domain)
+            a_to_dia[ai] = normalize_diameter_mm(spare_dias.pop(di)["val"], domain=domain)
             if dia_toks[di].get("mat"):
                 a_to_mat[ai] = dia_toks[di]["mat"]
 
@@ -1779,6 +1775,17 @@ def extract_pdf_network(
         edges[ei]["material"] = infer_material(b["dia"], b.get("mat"), domain=domain)
         if b["len"] is not None:
             edges[ei]["text_len_m"] = float(b["len"])
+    if not pipe_id_toks and es_tree is not None:
+        # Pipes without names: a size written without a length goes to the pipe it stands beside
+        near, es = max(6.0, main_font_sz * 3.0), []
+        for di, t in spare_dias.items():
+            for ei in {es_owner[h] for h in es_tree.query_ball_point([t["x"], t["y"]], near * 1.5)}:
+                dd, ang_e = pt_to_poly_dist_and_ang(t["x"], t["y"], edges[ei]["_pdf_pts"])
+                if edges[ei]["dia_mm"] is None and dd <= near:
+                    es.append((ei, di, dd + abs(math.sin(t["ang"] - ang_e)) * 2.5))
+        for ei, di, _ in sparse_bipartite_match(len(edges), len(dia_toks), es):
+            edges[ei]["dia_mm"] = normalize_diameter_mm(dia_toks[di]["val"], domain=domain)
+            edges[ei]["material"] = infer_material(edges[ei]["dia_mm"], dia_toks[di]["mat"], domain=domain)
     if domain != "sewer":
         metrics["missedJunctionsAdded"] = _split_at_missed_junctions(
             nodes, edges, spare_pipes, spare_nodes, scale_m_per_pt, main_font_sz * 0.9, max(12.0, main_font_sz * 3.0))

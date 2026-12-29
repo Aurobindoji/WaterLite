@@ -8,6 +8,8 @@ import math
 import re
 import numpy as np
 
+from .geometry import pipe_size
+
 _OCR_ENGINE = None
 _OCR_CHECKED = False
 _OCR_AVAILABLE = False
@@ -233,9 +235,10 @@ def surgical_node_pipe_ocr(page, nodes, edges, domain="water", main_font_sz=3.0,
         rec = False
         for txt, sc, _ in _run_ocr_on_rgb(arr):
             if ed.get("dia_mm") is None:
-                m = re.search(r"(?:D|HD|DI|CI|PVC|RCC)[-:=_\s]*(\d{2,4})(?:\.\d)?", txt, re.I)
-                if m:
-                    val = int(m.group(1))
+                of_pipe = pipe_size(txt, anywhere=True)
+                m = None if of_pipe else re.search(r"(?:D|HD|DI|CI|PVC|RCC)[-:=_\s]*(\d{2,4})(?:\.\d)?(?!\d|\s*M(?!M))", txt, re.I)
+                if of_pipe or m:
+                    val = int(round(of_pipe[0] if of_pipe else float(m.group(1))))
                     if 50 <= val <= 3000:
                         ed["dia_mm"] = val
                         rec = True
