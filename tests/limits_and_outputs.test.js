@@ -213,6 +213,33 @@ wb=openpyxl.load_workbook(sys.argv[1]); print(json.dumps([[str(c.value) for c in
   };
 }
 
+// ---------------------------------------------------------------- the least pressure has no slack: a centimetre short is short, as in the design
+if (WATER) {
+  const Sim = src('engine/water/simulate.js'), Design = src('engine/water/design.js');
+  /** One tank, one pipe that is not changed, one junction 100 m high. */
+  const line = (floor, len) => State.ensureNetworkArrays({ settings: { formula: 'HW', minorLossPct: 10 },
+    nodes: [{ id: 'T', label: 'T', type: 'tank', elevation: floor, groundGl: 100, stagingM: floor - 100, diameter: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, isExisting: true, x: 0, y: 0 }, { id: 'A', label: 'A', type: 'junction', elevation: 100, demand: 1, x: 100, y: 10 }],
+    links: [{ id: 'P', label: 'P', type: 'pipe', from: 'T', to: 'A', diameter: 100, material: 'DI', roughness: 130, length: len, status: 'open', fixed: true }] });
+  const judged = (net, o) => { const run = Sim.runSimulation(net, Object.assign({ mode: 'eps', epsHours: 24, pattern: S.sim.pattern, peakFactor: 2.5, stageScale: 1 }, o)); return Object.assign({ run }, Sim.verdict(run, { minP: 17, maxP: 28 })); };
+  water['a peak a centimetre below the least pressure fails in the simulation as it does in the design'] = () => {
+    [[116.3, false], [116.32, false], [116.35, false], [116.3575, false], [116.37, true]].forEach(([floor, good]) => {
+      const sim = judged(line(floor, 100)), des = Design.runWaterDesign(line(floor, 100), State.store.waterCriteria), p = sim.run.loadCases[1].res.summary.minPressure;
+      assert.strictEqual(p >= 17, good, `the example is not what it should be: ${p}`);
+      assert.strictEqual(des.checks.find((c) => c.key === 'minP').pass, good, `design at ${p}`);
+      assert.strictEqual(sim.pass, good, `simulation at ${p}`);
+      if (!good) { const told = Number(/lowest pressure ([\d.]+) m/.exec(sim.reasons[0].en)[1]); assert(told < 17, `"${sim.reasons[0].en}" does not show what is short`); }
+    });
+  };
+  water['a pressure just below zero while fire water is drawn fails, just above it passes'] = () => {
+    [[408, true], [409, false], [410, false]].forEach(([len, good]) => {
+      const sim = judged(line(119, len), { fireNodes: [{ nodeId: 'A', lps: 15 }] }), p = sim.run.steps[sim.run.fireHour].res.nodeResults.A.pressure;
+      assert.strictEqual(p >= 0, good, `the example is not what it should be: ${p}`);
+      assert.strictEqual(sim.pass, good, `${p} m: ${JSON.stringify(sim.reasons)}`);
+      if (!good) assert(/lowest -0\.\d*[1-9]/.test(sim.reasons.map((r) => r.en).join()), sim.reasons.map((r) => r.en).join());
+    });
+  };
+}
+
 const all = Object.entries(Object.assign({}, both, WATER ? water : {}));
 (async () => {
   let failed = 0;
