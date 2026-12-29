@@ -38,7 +38,10 @@
       solved: ['गणना पूरी हुई', 'नेटवर्क में बहुत छोटे या उलझे लूप देखें; नतीजे पर अभी भरोसा न करें।', 'Look for odd loops in the network; do not rely on the result yet.'],
       mainOut: [`एक मेन बंद होने पर भी दबाव ≥ ${n} m`, 'लूप की मेन मोटी करें।', 'Enlarge the mains of the loop.']
     }[c.key];
-    return { label: isHi && T ? T[0] : c.label, todo: T ? T[isHi ? 1 : 2] : '' };
+    const more = root.WaterLiteSolver.OVER_LIMIT_OK_M;
+    const note = c.warn ? (isHi ? `${c.high ? `${c.high} जंक्शन सीमा से ऊपर। ` : ''}सीमा से ${more} m ऊपर तक यह सिर्फ़ चेतावनी है, फ़ेल नहीं। चाहें तो नीचे दिए PRV सुझाव देखें।`
+      : `${c.high ? `${c.high} junction(s) above the limit. ` : ''}Up to ${more} m above it this is a warning, not a failure. See the PRVs suggested below if you want it lower.`) : '';
+    return { label: isHi && T ? T[0] : c.label, todo: T ? T[isHi ? 1 : 2] : '', note };
   }
 
   // =========================================================================
@@ -153,10 +156,10 @@
     // Water Design Tab
     const cr = st.waterCriteria;
     const wd = st.design && st.design.checks ? st.design : null;
-    const chkHtml = wd ? wd.checks.map((c) => { const x = checkText(c, isHi); return `<tr${c.pass || stale ? '' : ' style="background:rgba(239,68,68,0.10)"'}><td>${c.notJudged ? '–' : verdict(c.pass, isHi ? '✔ पास' : '✔ PASS', isHi ? '✖ फ़ेल' : '✖ FAIL', 'err')}</td><td>${esc(x.label)}${c.notJudged ? `<div style="font-size:10.5px;color:var(--text-muted)">${isHi ? 'नक्शे पर राइज़िंग मेन नहीं है, इसलिए जाँचा नहीं गया' : 'No rising main on the map, so not checked'}</div>` : ''}${c.pass || stale || !x.todo ? '' : `<div style="font-size:10.5px;color:var(--text-muted)">👉 ${esc(x.todo)}</div>`}</td><td><b>${esc(c.val)}</b></td></tr>`; }).join('') : '';
+    const chkHtml = wd ? wd.checks.map((c) => { const x = checkText(c, isHi); return `<tr${stale || (c.pass && !c.warn) ? '' : ` style="background:${c.pass ? 'var(--warn-soft)' : 'rgba(239,68,68,0.10)'}"`}><td>${c.notJudged ? '–' : c.warn ? verdict(false, '', isHi ? '⚠ चेतावनी' : '⚠ WARNING', 'warn') : verdict(c.pass, isHi ? '✔ पास' : '✔ PASS', isHi ? '✖ फ़ेल' : '✖ FAIL', 'err')}</td><td style="white-space:normal">${esc(x.label)}${c.notJudged ? `<div style="font-size:10.5px;color:var(--text-muted)">${isHi ? 'नक्शे पर राइज़िंग मेन नहीं है, इसलिए जाँचा नहीं गया' : 'No rising main on the map, so not checked'}</div>` : ''}${stale || !(c.pass ? x.note : x.todo) ? '' : `<div style="font-size:10.5px;color:var(--text-muted)">👉 ${esc(c.pass ? x.note : x.todo)}</div>`}</td><td><b>${esc(c.val)}</b></td></tr>`; }).join('') : '';
     const short = Boolean(wd && wd.shortfallReasons && wd.shortfallReasons.length);
     const head = (v) => (Number.isFinite(v) ? v.toFixed(1) : '—'); // a design saved by an older version may lack one
-    const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.totalMld}</td><td style="white-space:nowrap">${head(g.minPressureM)}–${head(g.maxPressureM)}</td><td>${g.maxVelocityMs}</td><td>${verdict(g.pass, 'OK', 'WARN', 'warn')}</td></tr>`).join('') : '';
+    const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.totalMld}</td><td style="white-space:nowrap">${head(g.minPressureM)}–${head(g.maxPressureM)}</td><td>${g.maxVelocityMs}</td><td>${g.pass && g.high ? verdict(false, '', '⚠ OK', 'warn') : verdict(g.pass, 'OK', isHi ? 'फ़ेल' : 'FAIL', 'err')}</td></tr>`).join('') : '';
     const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
     const sr = wd && wd.surgeReport ? wd.surgeReport : null;
     const surgeCritRows = sr && sr.criticalMains && sr.criticalMains.length
@@ -173,7 +176,7 @@
         <div class="grid-3">
           <label class="field"><span>${isHi ? 'पीक फ़ैक्टर' : 'Peak Factor'}</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
           <label class="field"><span title="${isHi ? 'टंकी में पानी सबसे नीचे (LSL) होने पर' : 'With the tank at its lowest supply level (LSL)'}">${isHi ? 'न्यूनतम दाब, LSL पर (m)' : 'Min Head at LSL (m)'}</span><input id="t5MinP" type="number" step="0.5" min="5" max="60" value="${cr.minPressureM}"/></label>
-          <label class="field"><span>${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
+          <label class="field"><span title="${isHi ? `इससे ${root.WaterLiteSolver.OVER_LIMIT_OK_M} m ऊपर तक चेतावनी, उससे ज़्यादा पर फ़ेल` : `Up to ${root.WaterLiteSolver.OVER_LIMIT_OK_M} m above this is a warning, more fails`}">${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
         </div>
         <label class="field" style="margin-top:6px"><span>${isHi ? 'पाइप साइज़ लाइब्रेरी' : 'Pipe size library'}</span>
           <select id="t5PipeLib">
@@ -204,7 +207,7 @@
       ${wd ? `
         ${scaleHtml}${staleHtml}
         <div class="kpi-grid">
-          <div class="kpi ${wd.allPass && !stale ? 'ok' : 'warn'}"><div class="kpi-l">${isHi ? 'नतीजा' : 'Status'}</div><div class="kpi-v">${stale ? (isHi ? 'पुराना' : 'OUT OF DATE') : wd.allPass ? (isHi ? 'सब पास' : 'ALL PASS') : (isHi ? 'फ़ेल' : 'CHECK')}</div><div class="kpi-s">${STAGE_NAME[wd.loadStage] || ''}</div></div>
+          <div class="kpi ${wd.allPass && !stale ? 'ok' : 'warn'}"><div class="kpi-l">${isHi ? 'नतीजा' : 'Status'}</div><div class="kpi-v">${stale ? (isHi ? 'पुराना' : 'OUT OF DATE') : wd.allPass ? (wd.checks.some((c) => c.warn) ? (isHi ? 'पास, चेतावनी' : 'PASS, WARNING') : isHi ? 'सब पास' : 'ALL PASS') : (isHi ? 'फ़ेल' : 'CHECK')}</div><div class="kpi-s">${STAGE_NAME[wd.loadStage] || ''}</div></div>
           <div class="kpi"><div class="kpi-l">${isHi ? 'मोटे किए पाइप' : 'Upsized'}</div><div class="kpi-v">+${wd.upsized}</div></div>
           <div class="kpi"><div class="kpi-l">${isHi ? 'पतले किए पाइप' : 'Economised'}</div><div class="kpi-v">-${wd.downsized}</div></div>
         </div>
@@ -430,7 +433,9 @@
         ${loadRows ? `<div class="tbl-wrap"><table class="wl-tbl"><tbody>${loadRows}</tbody></table></div>` : ''}
         <button id="t6RunSim" class="btn-primary">▶ ${isHi ? 'सिमुलेशन चलाएँ' : 'Run Simulation'}</button>
       </div>
-      ${last && !root.WL.State.simulationIsStale() ? `<div id="t6Verdict" class="callout ${judged.pass ? 'ok' : 'err'}"><b>${judged.pass ? (isHi ? '✔ पास — दबाव और टंकियाँ सीमा में हैं।' : '✔ Passes: pressures and tanks are within the limits.') : (isHi ? '✖ फ़ेल' : '✖ Fails')}</b>${judged.reasons.map((r) => `<br/>• ${esc(isHi ? r.hi : r.en)}`).join('')}</div>` : ''}
+      ${last && !root.WL.State.simulationIsStale() ? `<div id="t6Verdict" class="callout ${!judged.pass ? 'err' : judged.warnings.length ? 'warn' : 'ok'}"><b>${!judged.pass ? (isHi ? '✖ फ़ेल' : '✖ Fails') : judged.warnings.length
+        ? (isHi ? '✔ पास, चेतावनी के साथ: कम से कम दबाव और टंकियाँ ठीक हैं, पर कहीं दबाव सीमा से ऊपर है।' : '✔ Passes with a warning: the least pressure and the tanks are right, but some pressure is above the limit.')
+        : (isHi ? '✔ पास — दबाव और टंकियाँ सीमा में हैं।' : '✔ Passes: pressures and tanks are within the limits.')}</b>${judged.reasons.map((r) => `<br/>• ${esc(isHi ? r.hi : r.en)}`).join('')}${judged.warnings.map((r) => `<br/>⚠ ${esc(isHi ? r.hi : r.en)}`).join('')}</div>` : ''}
       ${last ? `
         <div id="t6Stale" class="callout warn hidden">⚠ ${isHi
           ? 'यह नतीजा पुराना है: सिमुलेशन के बाद नेटवर्क या ऊपर की सेटिंग बदली है। नीचे के अंक बदलाव से पहले के हैं; सिमुलेशन दोबारा चलाएँ।'
@@ -565,11 +570,11 @@
         ctxApi.renderCanvasAndDrawer();
         renderTabSimulation(host, ctxApi);
         const v = judge(res), chip = document.getElementById('hudStatusPill');
-        if (chip) { chip.className = `badge ${v.pass ? 'ok' : 'err'}`; chip.textContent = v.pass ? (isHi ? 'सिमुलेशन पास' : 'Simulation passes') : (isHi ? 'सिमुलेशन फ़ेल' : 'Simulation fails'); }
-        root.WL.UI.toast((v.pass ? (isHi ? '✔ सिमुलेशन पास' : '✔ Simulation passes') : (isHi ? `✖ सिमुलेशन फ़ेल: ${v.reasons[0].hi}` : `✖ Simulation fails: ${v.reasons[0].en}`)) + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
+        if (chip) { chip.className = `badge ${!v.pass ? 'err' : v.warnings.length ? 'warn' : 'ok'}`; chip.title = v.pass && v.warnings.length ? (isHi ? v.warnings[0].hi : v.warnings[0].en) : ''; chip.textContent = v.pass ? (v.warnings.length ? (isHi ? 'सिमुलेशन पास • ⚠ दबाव ज़्यादा' : 'Simulation passes • ⚠ high pressure') : isHi ? 'सिमुलेशन पास' : 'Simulation passes') : (isHi ? 'सिमुलेशन फ़ेल' : 'Simulation fails'); }
+        root.WL.UI.toast((v.pass ? (isHi ? '✔ सिमुलेशन पास' : '✔ Simulation passes') + (v.warnings.length ? ` • ⚠ ${isHi ? v.warnings[0].hi : v.warnings[0].en}` : '') : (isHi ? `✖ सिमुलेशन फ़ेल: ${v.reasons[0].hi}` : `✖ Simulation fails: ${v.reasons[0].en}`)) + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
           + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे (पीक)` : ` • 🔥 fire at ${res.fireHour}:00 (peak)`) : '')
           + (res.dryHours ? (isHi ? ` • ⚠ ${res.dryHours} घंटे OHT खाली रही, उन घंटों में आपूर्ति बंद मानी गई` : ` • ⚠ OHT empty for ${res.dryHours} h — supply is cut in those hours`) : '')
-          + (res.failedHours ? (isHi ? ` • ⚠ ${res.failedHours} घंटों की गणना नहीं हो सकी` : ` • ⚠ ${res.failedHours} hour(s) could not be solved`) : ''), !v.pass ? 8000 : 3200);
+          + (res.failedHours ? (isHi ? ` • ⚠ ${res.failedHours} घंटों की गणना नहीं हो सकी` : ` • ⚠ ${res.failedHours} hour(s) could not be solved`) : ''), !v.pass || v.warnings.length ? 8000 : 3200);
       });
     });
 
@@ -656,7 +661,16 @@
         : tr('क्षमता ज़ोन की मांग से निकलती है। पहले ज़ोनिंग tab में ज़ोनिंग चलाएँ।', 'The capacity follows from the demand of the zone. Run the zoning first.')}</div>`, [{ label: tr('बंद करें', 'Close'), cls: 'btn', onClick: UI.closeModal }]);
       return;
     }
-    const num = (v) => (Math.round(v * 10) / 10).toLocaleString('en-IN', { maximumFractionDigits: Math.abs(v) < 100 ? 1 : 0 });
+    if (root.WL.Population) root.WL.Population.projectForecast(st);
+    UI.openModal(title, capacityHtml(r, isHi), [
+      { label: tr('💾 सहेजें', '💾 Save'), cls: 'btn-primary', onClick: () => UI.downloadText(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(tk.label)}</title><style>body{font-family:Arial,sans-serif;margin:24px;max-width:820px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:6px 8px;text-align:left}.callout{margin-top:12px}</style></head><body><h2>${esc(tk.label)}: Capacity worked out</h2><p>${esc(st.projectName || '')}</p>${capacityHtml(r, false)}</body></html>`, `${UI.safeSlug(`${st.projectName}-${tk.label}`)}-capacity.html`, 'text/html') },
+      { label: tr('बंद करें', 'Close'), cls: 'btn', onClick: UI.closeModal }
+    ]);
+  }
+
+  /** The table of the steps: on the screen in the language of the app, in the saved file in English. */
+  function capacityHtml(r, isHi) {
+    const tr = (hi, en) => (isHi ? hi : en), num = (v) => (Math.round(v * 10) / 10).toLocaleString('en-IN', { maximumFractionDigits: Math.abs(v) < 100 ? 1 : 0 });
     const unit = (u) => (u === 'KL/d' ? tr('KL/दिन', 'KL/day') : u);
     const rows = r.steps.map((s) => `<tr${s.sum ? ' style="font-weight:700"' : ''}><td>${esc(isHi ? s.hi : s.en)}</td><td>${esc(s.calc)}</td><td style="text-align:right;white-space:nowrap">${num(s.value)} ${unit(s.unit)}</td></tr>`).join('');
     const verdict = r.entered
@@ -666,15 +680,10 @@
     const why = r.balancePct > 33
       ? tr(`संतुलन के लिए ${num(r.sharePct)}%: भरने के घंटों और दिन भर के उतार-चढ़ाव से इतना ही निकलता है, जो कम से कम रखे जाने वाले 33% से ज़्यादा है।`, `${num(r.sharePct)}% for balancing: that is what the filling hours and the draw-off of the day ask for, more than the least of 33%.`)
       : tr(`संतुलन के लिए 33%: भरने के घंटों और दिन भर के उतार-चढ़ाव से ${num(r.balancePct)}% निकलता है, पर कम से कम 33% रखा जाता है।`, `33% for balancing: the filling hours and the draw-off of the day ask for ${num(r.balancePct)}%, but 33% is the least.`);
-    if (root.WL.Population) root.WL.Population.projectForecast(st);
     const old = r.outdated || root.WL.State.zoningIsStale() ? `<div class="callout warn" style="margin-bottom:6px">⚠ ${tr('ज़ोनिंग के बाद आबादी, LPCD, हानि या कोई सेटिंग बदली है। नीचे का हिसाब पुराने मान का है; ज़ोनिंग दोबारा चलाएँ।', 'The population, LPCD, losses or a setting was changed after the zoning. The working below is of the earlier values: run the zoning again.')}</div>` : '';
     const byOldRule = !old && r.oldRule ? `<div class="callout warn" style="margin-bottom:6px">⚠ ${tr('यह क्षमता पुराने संस्करण के हिसाब से है, जिसमें आग का पानी संतुलन में भी गिना जाता था, इसलिए ज़रूरत से ज़्यादा है। ज़ोनिंग दोबारा चलाएँ।', 'This capacity is by the rule of an older version, which counted the fire water in the balancing storage as well, so it is more than needed. Run the zoning again.')}</div>` : '';
     const table = `<table class="wl-tbl" style="width:100%"><thead><tr><th>${tr('कदम', 'Step')}</th><th>${tr('हिसाब', 'Working')}</th><th style="text-align:right">${tr('मान', 'Value')}</th></tr></thead><tbody>${rows}</tbody></table>`;
-    const body = `${old}${byOldRule}<div style="font-size:12px;margin-bottom:6px">${tr('ज़ोन', 'Zone')}: <b>${esc(r.zone)}</b></div>${table}<div class="callout ${r.entered && r.short > 0 ? 'warn' : ''}" style="margin-top:8px"><b>${verdict}</b><br/>${why}</div>`;
-    UI.openModal(title, body, [
-      { label: tr('💾 सहेजें', '💾 Save'), cls: 'btn-primary', onClick: () => UI.downloadText(`<!DOCTYPE html><html lang="${isHi ? 'hi' : 'en'}"><head><meta charset="utf-8"><title>${esc(tk.label)}</title><style>body{font-family:'Nirmala UI',Arial,sans-serif;margin:24px;max-width:820px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #888;padding:6px 8px;text-align:left}.callout{margin-top:12px}</style></head><body><h2>${esc(tk.label)}: ${tr('क्षमता का हिसाब', 'Capacity worked out')}</h2><p>${esc(st.projectName || '')}</p>${body}</body></html>`, `${UI.safeSlug(`${st.projectName}-${tk.label}`)}-capacity.html`, 'text/html') },
-      { label: tr('बंद करें', 'Close'), cls: 'btn', onClick: UI.closeModal }
-    ]);
+    return `${old}${byOldRule}<div style="font-size:12px;margin-bottom:6px">${tr('ज़ोन', 'Zone')}: <b>${esc(r.zone)}</b></div>${table}<div class="callout ${r.entered && r.short > 0 ? 'warn' : ''}" style="margin-top:8px"><b>${verdict}</b><br/>${why}</div>`;
   }
 
   function renderTabTank(host, ctxApi) {
@@ -838,7 +847,7 @@
             <span class="t7-pipe-basis">(${activeDes.pipes && activeDes.pipes.byFlow ? (isHi ? 'नेटवर्क के असली बहाव से' : 'from the flows of the network') : (isHi ? 'टंकी की क्षमता से' : 'from the capacity of the tank')})</span>
           </div>
         </div>
-        ${activeDes.warnings.length ? `<div class="callout warn">${activeDes.warnings.map((w) => `⚠ ${esc(w)}`).join('<br/>')}</div>` : ''}
+        ${activeDes.warnings.length ? `<div class="callout warn">${activeDes.warnings.map((w) => `⚠ ${esc(isHi ? w.hi : w.en)}`).join('<br/>')}</div>` : ''}
         <div class="card">
           <div class="card-head">
             <span>📐 ${isHi ? '4-शीट कंस्ट्रक्शन ड्रॉइंग (DRG-01 से 04)' : '4-Sheet Construction Drawings (DRG-01 to 04)'}</span>
@@ -1251,5 +1260,5 @@
     });
   }
 
-  return { renderTabDesign, renderTabSimulation, renderTabTank, renderTabOutputs };
+  return { renderTabDesign, renderTabSimulation, renderTabTank, renderTabOutputs, capacityHtml };
 });

@@ -375,6 +375,22 @@
     });
   }
 
+  /** What the network file of a drawing lacks before it can be run as a model: told in the file and when it is saved. */
+  function inpNotes(extracted, compIndex = 0) {
+    const mine = (list) => (compIndex > 0 ? list.filter((x) => x.component === compIndex) : list), nodes = mine(extracted.nodes), links = mine(extracted.links);
+    const unread = (list, raw, key) => list.filter((x) => (raw in x ? x[raw] : x[key]) == null).length, out = [];
+    if (!nodes.some((n) => Number(n.demand) > 0)) out.push({ hi: 'सभी मांग शून्य हैं', en: 'All demands are zero' });
+    out.push(nodes.some((n) => n.type === 'tank' || n.type === 'reservoir') ? { hi: 'टंकी की ऊँचाई और नाप मानी हुई है', en: 'Heights and sizes of the tanks and reservoirs are assumed' }
+      : { hi: 'कोई टंकी या स्रोत नहीं है, उसे जोड़े बिना EPANET नहीं चलेगा', en: 'No tank or reservoir: EPANET does not run it before one is added' });
+    const gl = unread(nodes, '_rawGl', 'gl'), dia = unread(links, '_rawDia', 'diameter');
+    if (gl) out.push({ hi: `${nodes.length} में से ${gl} GL नक्शे में नहीं मिले, अनुमान से हैं`, en: `Ground levels of ${gl} of ${nodes.length} not read: they are estimates` });
+    if (dia) out.push({ hi: `${links.length} में से ${dia} व्यास नक्शे में नहीं मिले, अनुमान से हैं`, en: `Pipe diameters of ${dia} of ${links.length} not read: they are estimates` });
+    return out;
+  }
+  /** The [TITLE] of that file; a line with ; is a comment to the program that reads it. */
+  const inpTitle = (extracted, compIndex) => ['[TITLE]', 'Network read from a drawing', 'NOT A FINISHED MODEL: complete what is listed below before running it',
+    `; Reading of the drawing: ${String((extracted.certification || {}).grade || 'N/A').replace(/[\r\n]+/g, ' ')}`].concat(inpNotes(extracted, compIndex).map((x) => `; - ${x.en}`));
+
   function exportEpanetInpJS(extracted, compIndex = 0) {
     const nodes = compIndex > 0 ? extracted.nodes.filter((n) => n.component === compIndex) : extracted.nodes;
     const links = compIndex > 0 ? extracted.links.filter((l) => l.component === compIndex) : extracted.links;
@@ -384,7 +400,7 @@
     const idMap = new Map();
     nodes.forEach((n, i) => idMap.set(n.id, nIds[i]));
 
-    const out = ['[TITLE]', 'WaterLite Universal v4 Network', '', '[JUNCTIONS]', ';ID Elev Demand Pattern'];
+    const out = inpTitle(extracted, compIndex).concat(['', '[JUNCTIONS]', ';ID Elev Demand Pattern']);
     const tanks = [], resv = [];
     nodes.forEach((n, i) => {
       const gl = n.gl !== null && n.gl !== undefined ? n.gl : defGl;
@@ -748,6 +764,7 @@
     recoverMissingElements,
     cancelRecoverMissing,
     exportEpanetInpJS,
+    inpNotes,
     reviewGroups,
     needsScale,
     setScaleFromTwoPoints,

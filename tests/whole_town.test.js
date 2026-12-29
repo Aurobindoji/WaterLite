@@ -424,10 +424,9 @@ water['valves, pumps and several tanks can be solved by hand too'] = () => {
 water['the sheet of the solution by hand: every step in order, and its figures add up'] = () => {
   const t = Town.water({ w: 5, h: 4, pop: 1500, seed: 3 }), R = t.design.results, bad = '<img src=x onerror=alert(1)>';
   t.net.nodes[0].label = bad;
-  const p = Hand.supplies(t.net, R)[0], s = Hand.solve(t.net, p, R, t.design.peakFactor), about = { project: bad, stage: 'x', minP: 17, allPass: true }, en = Hand.html(s, about, false), hi = Hand.html(s, about, true);
-  [en, hi].forEach((x) => { assert(!/NaN|undefined|Infinity|\[object/.test(x)); assert(!x.includes('<img') && x.includes('&lt;img'), 'a name is text'); assert(x.includes("default-src 'none'")); });
+  const p = Hand.supplies(t.net, R)[0], s = Hand.solve(t.net, p, R, t.design.peakFactor), about = { project: bad, stage: 'x', minP: 17, allPass: true }, en = Hand.html(s, about);
+  assert(!/NaN|undefined|Infinity|\[object/.test(en) && !en.includes('<img') && en.includes('&lt;img') && en.includes("default-src 'none'"), 'a name is text');
   assert.deepStrictEqual([...en.matchAll(/<div class="sec">Step (\d)/g)].map((m) => Number(m[1])), [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.strictEqual((hi.match(/<div class="sec">चरण/g) || []).length, 8);
   const cell = (x) => x.replace(/<[^>]+>/g, '').replace(/−/g, '-').trim(), rows = (from, to) => [...en.slice(en.indexOf(from), to ? en.indexOf(to) : undefined).matchAll(/<tr>(<td.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => cell(c[1])));
   // Step 5: in the working of every loop h = r Q^1.852, the sums are the sums, and ΔQ is made of them
   const loops = en.slice(en.indexOf('Step 5'), en.indexOf('Pass by pass')).split('<div class="sub">Loop ').slice(1);

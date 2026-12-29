@@ -65,6 +65,21 @@ def _unique_ids(items, prefix):
 _HDPE_PN6_BORE = {63: 56.6, 75: 67.6, 90: 81.4, 110: 99.4, 125: 113.0, 140: 126.6, 160: 144.6}
 
 
+def _inp_title(canonical, missing):
+    """The [TITLE] of a network file: that it is the reading of a drawing, how sure that is, and what the file still lacks.
+    A line with ; is a comment to EPANET and SWMM."""
+    grade = _safe_inp_line((canonical.get("certification") or {}).get("grade", "N/A"))
+    return ["[TITLE]", f"Network read from the drawing {_safe_inp_line(canonical.get('sourceFile', ''))}"[:200],
+            "NOT A FINISHED MODEL: complete what is listed below before running it",
+            f"; Reading of the drawing: {grade} | Nodes: {len(canonical['nodes'])} | Pipes: {len(canonical['links'])}"] + [
+            f"; - {m}" for m in missing]
+
+
+def _not_read(items, key, what, value):
+    n = sum(1 for x in items if x.get(key) is None)
+    return [f"{what} of {n} of {len(items)} not read: {value} is put there"] if n else []
+
+
 def export_epanet_inp(canonical):
     """Export EPANET 2.2 standard `.inp` file for Water Supply design (WaterGEMS/EPANET ready)."""
     nodes = canonical["nodes"]
@@ -75,10 +90,11 @@ def export_epanet_inp(canonical):
     n_ids = _unique_ids(nodes, "J")
     l_ids = _unique_ids(links, "P")
 
-    lines = [
-        "[TITLE]",
-        f"WaterLite Universal v4 Certified Network — {_safe_inp_line(canonical.get('sourceFile', ''))}",
-        f"; Grade: {_safe_inp_line(canonical.get('certification', {}).get('grade', 'N/A'))} | Nodes: {len(nodes)} | Pipes: {len(links)}",
+    sources = [n for n in nodes if n["type"] in ("tank", "reservoir", "outfall")]
+    lines = _inp_title(canonical, ["All demands are zero"] + (
+        ["Heights and sizes of the tanks and reservoirs are assumed"] if sources else
+        ["No tank or reservoir: EPANET does not run it before one is added"])
+        + _not_read(nodes, "gl", "Ground levels", f"{def_gl:g} m") + _not_read(links, "dia_mm", "Pipe diameters", f"{def_dia:g} mm")) + [
         "",
         "[JUNCTIONS]",
         ";ID              Elev        Demand      Pattern",
@@ -150,9 +166,10 @@ def export_swmm_inp(canonical):
     n_ids = _unique_ids(nodes, "MH")
     l_ids = _unique_ids(links, "CO")
 
-    lines = [
-        "[TITLE]",
-        f"WaterLite Universal v4 Certified Sewer Network — {_safe_inp_line(canonical.get('sourceFile', ''))}",
+    levels = [{"il": n.get("il") if n.get("il") is not None else None if n.get("gl") is None else n.get("depth")} for n in nodes]
+    lines = _inp_title(canonical, ["No inflow is given at any manhole"] + (
+        [] if any(n["type"] == "outfall" for n in nodes) else ["No outfall: SWMM does not run it before one is added"])
+        + _not_read(levels, "il", "Invert levels", "1.5 m below the ground (or the usual level)") + _not_read(links, "dia_mm", "Pipe diameters", f"{def_dia:g} mm")) + [
         "",
         "[OPTIONS]",
         "FLOW_UNITS           LPS",

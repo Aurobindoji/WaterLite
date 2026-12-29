@@ -22,13 +22,13 @@ def project(B, previous=None):
                 cwr_share=cv("cwr_capacity_share"), hc_shift=old.get("hc_shift", 0))
     vals.update({key: old.get(key) for key, _ in COVER})
     ref = lambda k: crit[k]["ref"]                                                     # noqa: E731
-    note = {"base_year": "page: आधार वर्ष", "mid_year": "CPHEEO Table 2.7 S.No.1 p168: pumps for +15 years",
+    note = {"base_year": "page: base year", "mid_year": "CPHEEO Table 2.7 S.No.1 p168: pumps for +15 years",
             "design_year": "pipes and ESRs for +30 years (S.No.1 p168)",
             "pop_design": "sum of the junctions' population of the design (zoning)",
             "pop_base": ("projection (sheet T): the junctions' base-year population" if info.get("projection") else
-                         "page: आधार वर्ष की आबादी" + ("" if st.get("pop_initial") else " - not given: the design's population")),
+                         "page: population of the base year" + ("" if st.get("pop_initial") else " - not given: the design's population")),
             "pop_mid": ("projection (sheet T): base year x the adopted method's +15 / base" if info.get("projection") else
-                        "page: +15 वर्ष की आबादी" + ("" if st.get("pop_mid") else " - not given: the design's population")),
+                        "page: population after 15 years" + ("" if st.get("pop_mid") else " - not given: the design's population")),
             "lpcd": ref("lpcd"), "losses": ref("distribution_losses"), "floating": ref("floating_share"),
             "floating_lpcd": ref("floating_lpcd"), "peak": ref("peak_factor"), "ppc": ref("persons_per_connection"),
             "min_share": ref("esr_capacity_share"), "fire_share": ref("fire_storage_share"),

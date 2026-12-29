@@ -28,6 +28,13 @@
     1.40, 1.35, 1.15, 0.95, 0.75, 0.62
   ];
 
+  /**
+   * The highest pressure is no hard limit: up to OVER_LIMIT_OK_M above it is a warning ('warn'), more is a failure ('fail'), within
+   * it ''. The least pressure has no such margin.
+   */
+  const OVER_LIMIT_OK_M = 5;
+  const overLimit = (pressure, limit) => (pressure > limit + OVER_LIMIT_OK_M + 0.005 ? 'fail' : pressure > limit + 0.005 ? 'warn' : '');
+
   function darcyFrictionFactor(Qabs, D, roughnessM) {
     const area = (Math.PI * D * D) / 4;
     const v = Qabs / area;
@@ -1156,6 +1163,8 @@
     solveNetwork,
     solveEPS,
     tightValveText,
+    OVER_LIMIT_OK_M,
+    overLimit,
     evaluateLink,
     pipeLossFactor,
     darcyFrictionFactor,

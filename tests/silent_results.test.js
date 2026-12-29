@@ -11,16 +11,16 @@ const tests = {
     const at = (sbc) => Intze.designIntzeTank({ capacityKl: 1000, stagingM: 20, sbcKpa: sbc, enforceCpheeoSwd: true });
     const d = at(40);
     assert.strictEqual(d.inputs.sbcKpa, 40);
-    assert(d.loads.actualBearingKpa <= 40 * 1.02 && d.checks.bearingSafe && d.warnings.some((w) => /SBC 40/.test(w)));
+    assert(d.loads.actualBearingKpa <= 40 * 1.02 && d.checks.bearingSafe && d.warnings.some((w) => /SBC 40/.test(w.hi) && /SBC 40/.test(w.en)));
     assert(d.totals.totalConcM3 > at(50).totals.totalConcM3, 'a weaker soil needs a bigger raft');
     assert.throws(() => at(15), /SBC 15/);
   },
   'usual tanks pass, others are said to fail'() {
     [100, 500, 1000, 2000, 3000].forEach((kl) => assert.deepStrictEqual(Intze.failedChecks(Intze.designIntzeTank({ capacityKl: kl, stagingM: 20, sbcKpa: 120, enforceCpheeoSwd: true, autoRaiseFreeboard: true })), [], `${kl} KL`));
     const worst = Intze.designIntzeTank({ capacityKl: 5000, stagingM: 20, sbcKpa: 120, seismicZone: 'V', enforceCpheeoSwd: true, autoRaiseFreeboard: true });
-    assert(Intze.failedChecks(worst).includes('sloshingSafe') && worst.warnings.some((w) => /d_max/.test(w)), 'a wave higher than any freeboard given');
+    assert(Intze.failedChecks(worst).includes('sloshingSafe') && worst.warnings.some((w) => /d_max/.test(w.en)), 'a wave higher than any freeboard given');
     const high = Intze.designIntzeTank({ capacityKl: 1000, stagingM: 45, sbcKpa: 120, enforceCpheeoSwd: true });
-    assert(Intze.failedChecks(high).includes('inputsAsAsked') && high.warnings.some((w) => /45/.test(w)));
+    assert(Intze.failedChecks(high).includes('inputsAsAsked') && high.warnings.some((w) => /45/.test(w.hi) && /45/.test(w.en)));
   },
   'the staging sways as a 3-D frame does'() {
     // [columns, column m, brace width and depth m, radius m, panels m, stiffness kN/m, moments for 1 kN of push] from a

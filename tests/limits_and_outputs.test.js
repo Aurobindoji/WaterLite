@@ -1,0 +1,223 @@
+/* The highest pressure is a warning up to 5 m above the limit, the least one is not; the solution by hand between two tanks; every file the app writes is in English. */
+// The copy of the code under test: WL_APP = water (default) or sewer. tests/run_all.js runs both.
+const APP = process.env.WL_APP === 'sewer' ? 'sewer' : 'water', WATER = APP === 'water';
+const assert = require('assert'), cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm');
+const ROOT = path.join(__dirname, '..'), src = (p) => require(`../src/${APP}/${p}`);
+const State = src('core/state.js');
+const python = (code, ...args) => {
+  const r = cp.spawnSync(process.env.PYTHON || 'python', ['-c', code, ...args], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 26 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout.trim().split('\n').pop());
+};
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-outputs-'));
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const both = {}, water = {};
+
+// ---------------------------------------------------------------- what the app writes is in English, whatever the language on its screens
+const HINDI = /[\u0900-\u097f]/, S = State.store;
+/** { file: bytes or text } → the Hindi in each of them; the parts of a workbook are looked at one by one. */
+const hindiIn = (files) => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'out-'));
+  Object.entries(files).forEach(([name, data]) => { assert(data && data.length > 40, `${name} is empty`); if (data !== true) fs.writeFileSync(path.join(dir, name), typeof data === 'string' ? data : Buffer.from(data)); });
+  return python(`import io,json,os,re,sys,zipfile
+H=re.compile("[^<>\\n]{0,60}[\\u0900-\\u097f][^<>\\n]{0,60}"); found={}
+for f in sorted(os.listdir(sys.argv[1])):
+    raw=open(os.path.join(sys.argv[1],f),"rb").read()
+    parts=[(n,z.read(n)) for z in [zipfile.ZipFile(io.BytesIO(raw))] for n in z.namelist()] if raw[:2]==b"PK" else [("",raw)]
+    hits=[n+": "+m for n,b in parts for m in H.findall(b.decode("utf-8","ignore"))+re.findall("&#x?0?9[0-7][0-9a-fA-F];",b.decode("utf-8","ignore"))]
+    if hits: found[f]=hits[:4]
+print(json.dumps(found,ensure_ascii=False))`, dir);
+};
+/** A screen of the app without the app: what it shows, its buttons, and the files it saves. */
+const screen = (file) => {
+  const saved = {}, shown = [], WL = { State, Spatial: { escHtml: (v) => String(v) }, Compare: src('io/compare.js') };
+  WL.UI = { safeSlug: () => 'mock', closeModal() {}, toast() {}, openModal: (title, body, buttons) => shown.push({ title, body, buttons }), downloadText: (t, name) => { saved[name] = t; }, downloadBytes: (t, name) => { saved[name] = t; } };
+  const box = { WL, console }; box.self = box;
+  vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', APP, file), 'utf8'), box);
+  return { WL, saved, shown };
+};
+const bytes = (text) => ({ name: 'pipes.csv', arrayBuffer: async () => new Uint8Array(Buffer.from(text)).buffer });
+
+both['the lists of the comparison are saved in English'] = async () => {
+  S.lang = 'hi';
+  const t = require('./mock_town.js')[APP]({ w: 8, h: 6, pop: 6000, seed: 3, noDesign: true }), ui = screen('ui/modals/compare_modal.js'), copy = JSON.parse(JSON.stringify(t.net));
+  copy.nodes[3].label = 'J-new'; copy.nodes[9].elevation += 3; copy.links[5].length += 60; copy.links[7].diameter = 315; copy.links.pop();
+  assert(ui.WL.CompareUI.offerRevision(copy, {}), 'the drawing is one of the same town');
+  const pipes = t.net.links.filter((l) => l.type === 'pipe').slice(0, 20), name = new Map(t.net.nodes.map((n) => [n.id, n.label]));
+  await ui.WL.CompareUI.openTable(bytes(['Pipe,From,To,Length,Dia'].concat(pipes.map((l, i) => [l.label, name.get(l.from), name.get(l.to), l.length + (i === 2 ? 70 : 0), i === 4 ? 400 : l.diameter].join(','))).join('\n')));
+  assert.strictEqual(ui.shown.length, 2);
+  ui.shown.forEach((x) => { assert(HINDI.test(x.title) && HINDI.test(x.body), 'the screen is in Hindi'); x.buttons.find((b) => /CSV/.test(b.label)).onClick(); });
+  assert.deepStrictEqual(Object.keys(ui.saved), ['mock-changes.csv', 'mock-table-check.csv']);
+  assert(/"Length changed"/.test(ui.saved['mock-changes.csv']) && /"Only in the network"/.test(ui.saved['mock-table-check.csv']));
+  assert.deepStrictEqual(hindiIn(ui.saved), {});
+};
+both['every map, table and workbook is in English while the app is in Hindi'] = () => {
+  S.lang = 'hi';
+  const t = require('./mock_town.js')[APP]({ w: 10, h: 8, pop: 9000, seed: 4 }), st = t.st, opt = { zoning: st.zoning, sewerSelectedOpt: st.sewerSelectedOpt }, files = {};
+  const Pdf = src('io/pdf_writer.js'), Dxf = src('io/dxf_writer.js'), Kml = src('io/kml_io.js'), Bridge = src('io/universal_bridge.js'), Tables = src('ui/drawer_tables.js'), Wards = src('engine/common/town_wards.js');
+  files['plan.dxf'] = Dxf.exportPlanDXF(t.net, t.design.results, opt);
+  files['map.pdf'] = Pdf.exportGeoPDF(t.net, t.design.results, Object.assign({ title: st.projectName }, opt));
+  files['map.kml'] = Kml.exportKML(t.net, t.design.results, st.zoning, { sewerSelectedOpt: st.sewerSelectedOpt });
+  ['nodes', 'links', 'alerts'].forEach((k) => { const r = Tables.buildCsvRows(st, k, {}); files[`${k}.csv`] = `${typeof r === 'string' ? r : JSON.stringify(r)}${' '.repeat(50)}`; });
+  files['wards.xlsx'] = Wards.buildXlsx({ name: 'Mock', wards: st.population.wards, rows: st.population.wards });
+  const drawn = { nodes: t.net.nodes, links: t.net.links };
+  if (!WATER) {
+    files['swmm.inp'] = Bridge.exportSwmmInpJS(drawn, 0);
+    files['dpr.xlsx'] = t.Dpr.buildSewerDprXlsx(t.Dpr.computeSewerDpr(t.net, t.design, null, st.sor, st.projectName));
+  } else {
+    const Intze = src('engine/intze/intze.js'), Sheets = src('engine/intze/intze_drawings.js'), Full = src('engine/water/dpr_full.js'), Short = src('engine/water/dpr_water.js'), Rates = src('engine/water/rate_list.js'), Hand = src('engine/water/hand_solution.js');
+    const Epanet = src('io/epanet_io.js'), Tabs = screen('ui/tabs/tabs_5_8.js').WL.Tabs58;
+    files['net.inp'] = Epanet.exportToEPANET(t.net, State.defaultDrawOffPattern(), st.waterCriteria.ohtFillHours);
+    files['studio.inp'] = Bridge.exportEpanetInpJS(drawn, 0);
+    files['short.xlsx'] = Short.buildWaterDprXlsx(Short.computeWaterDpr(t.net, st.population.lastForecast, st.zoning, st.sor, st.projectName, State.waterDesignState()));
+    files['rates-short.xlsx'] = Rates.buildShort(st.sor, []);
+    files['hand.html'] = Hand.html(Hand.solve(t.net, Hand.supplies(t.net, t.design.results)[0], t.design.results, t.design.peakFactor), { project: 'Mock', stage: 'demand after 30 years', minP: 17, allPass: true });
+    const cap = t.Zoning.capacityStatement(t.net, st.zoning, t.net.nodes.find((n) => n.type === 'tank'));
+    files['capacity.html'] = Tabs.capacityHtml(cap, false); assert(HINDI.test(Tabs.capacityHtml(cap, true)), 'the screen is in Hindi');
+    // A tank with next to every fault there is
+    const tank = Intze.designIntzeTank({ tankName: 'T-1', capacityKl: 9000, stagingM: 45, sbcKpa: 45, windSpeedMs: 70, seismicZone: 'V', freeboardM: 0.3 });
+    assert(tank.warnings.length >= 6 && tank.warnings.every((w) => HINDI.test(w.hi) && w.en && !HINDI.test(w.en) && !/undefined|NaN/.test(w.hi + w.en)), JSON.stringify(tank.warnings));
+    files['tank.html'] = Intze.buildCalcReportHtml(tank); files['tank-bbs.xlsx'] = Intze.buildIntzeBbsXlsx(tank); files['tank.dxf'] = Sheets.exportIntze4SheetDXF(tank);
+    assert(files['tank.html'].includes(tank.warnings[0].en.split(':')[0]), 'the report tells them');
+    const job = path.join(tmp, 'town.json'), dpr = path.join(tmp, 'dpr.xlsx'), list = path.join(tmp, 'rates.xlsx'), built = Full.build(st, State.waterDesignState());
+    fs.writeFileSync(job, JSON.stringify(built)); fs.writeFileSync(`${job}2`, JSON.stringify({ rows: Rates.rows(st.sor, []), project: built }));
+    [[job, dpr], [`${job}2`, list, '--rates']].forEach((a) => { const r = cp.spawnSync(process.env.PYTHON || 'python', ['-m', 'universal_extractor.cli', 'dpr'].concat(a), { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 26 }); assert(/"ok": true/.test(r.stdout), r.stdout + r.stderr); });
+    files['dpr.xlsx'] = fs.readFileSync(dpr); files['rates.xlsx'] = fs.readFileSync(list);
+  }
+  assert.deepStrictEqual(hindiIn(files), {});
+};
+
+both['a network file made from a drawing says what it lacks, and is called certified nowhere'] = () => {
+  const Bridge = src('io/universal_bridge.js'), node = (id, o) => Object.assign({ id, label: id, type: 'junction', x: 0, y: 0, component: 1, gl: 100, _rawGl: 100, il: 98, depth: 2 }, o), link = (id, from, to, o) => Object.assign({ id, label: id, from, to, length: 50, diameter: 150, _rawDia: 150, component: 1 }, o);
+  const net = (o) => Object.assign({ certification: { grade: 'REVIEW\nB' }, nodes: [node('A'), node('B', { gl: null, _rawGl: null, il: null, depth: null }), node('C')], links: [link('P', 'A', 'B'), link('Q', 'B', 'C', { _rawDia: null })] }, o);
+  const drawn = (nodes, links, grade) => ({ sourceFile: 'mock.pdf', certification: { grade }, smartDefaultGl: 100, nodes: nodes.map((n) => ({ id: n.id, label: n.label, type: n.type, gl: n.gl, il: n.il, depth: n.depth, x: 0, y: 0 })), links: links.map((l) => ({ id: l.id, label: l.id, u: nodes.findIndex((n) => n.id === l.from), v: nodes.findIndex((n) => n.id === l.to), length_m: 50, dia_mm: l._rawDia })) });
+  const plain = net(), whole = net({ nodes: [node('A'), node('S', WATER ? { type: 'tank' } : { type: 'outfall', domainType: 'outfall' })], links: [link('P', 'A', 'S')] });
+  const js = (x) => (WATER ? Bridge.exportEpanetInpJS(x, 0) : Bridge.exportSwmmInpJS(x, 0));
+  const read = python(`import json,sys
+from universal_extractor import exporters as e
+print(json.dumps([getattr(e,sys.argv[1])(x) for x in json.loads(sys.argv[2])]))`, WATER ? 'export_epanet_inp' : 'export_swmm_inp', JSON.stringify([plain, whole].map((x) => drawn(x.nodes, x.links, x.certification.grade))));
+  [[js(plain), js(whole)], read].forEach(([a, b]) => {
+    const head = (t) => t.slice(0, t.indexOf('\n\n')).split('\n');
+    [a, b].forEach((t) => assert(!/certified/i.test(t) && head(t)[0] === '[TITLE]' && /NOT A FINISHED MODEL/.test(head(t)[2]) && head(t)[3].startsWith('; Reading of the drawing: REVIEW B') && head(t).slice(3).every((l) => l[0] === ';') && !HINDI.test(t), t.slice(0, 400)));
+    assert((WATER ? /No tank or reservoir/ : /No outfall/).test(a) && !(WATER ? /No tank or reservoir/ : /No outfall/).test(b), 'the source');
+    assert((WATER ? /demands are zero/ : /No inflow/).test(a) && (WATER ? /Ground levels of 1 of 3/ : /Invert levels of 1 of 3/).test(a) && /Pipe diameters of 1 of 2/.test(a) && !/ not read/.test(b), a.slice(0, 500));
+  });
+  Bridge.inpNotes(plain, 0).forEach((n) => assert(HINDI.test(n.hi) && !HINDI.test(n.en)));
+  if (WATER) { const back = src('io/epanet_io.js').parseEPANET(read[1], 'x'); assert(back.ok && back.network.nodes.length === 2, 'the notes do not stop the file from being read'); }
+};
+water['the total length of a bar is rounded as its formula in Excel rounds it'] = () => {
+  const Intze = src('engine/intze/intze.js'); let ties = 0;
+  [250, 500, 900, 1500, 2200].forEach((capacityKl) => [12, 16, 20].forEach((stagingM) => Intze.designIntzeTank({ tankName: 'T', capacityKl, stagingM }).bbs.forEach((b) => {
+    const cm = b.nos * Math.round(b.cutLenM * 100), want = Math.floor((cm + 5) / 10) / 10; if (cm % 10 === 5) ties++;
+    assert.strictEqual(b.totalLenM, want, `${capacityKl} KL, ${b.mark}: ${b.nos} × ${b.cutLenM}`);
+    assert.strictEqual(b.weightKg, Math.round((want * b.barDiaMm * b.barDiaMm) / 162.2), b.mark);
+  })));
+  assert(ties > 20, `the case is one: ${ties}`);
+};
+
+if (WATER) {
+  const Sim = src('engine/water/simulate.js'), Design = src('engine/water/design.js'), Hand = src('engine/water/hand_solution.js'), Full = src('engine/water/dpr_full.js'), Town = require('./mock_town.js');
+  const lim = { minP: 17, maxP: 28 };
+  const J = (id, demand = 0, elevation = 100) => ({ id, label: id, type: 'junction', x: 0, y: 0, elevation, demand }), P = (id, from, to, o) => Object.assign({ id, label: id, type: 'pipe', from, to, length: 100, diameter: 200, material: 'DI', roughness: 140, status: 'open' }, o);
+  const T = (o) => Object.assign({ id: 'T', label: 'T', type: 'tank', x: 0, y: 0, elevation: 124.4, groundGl: 100, stagingM: 24.4, diameter: 6, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, isExisting: true }, o);
+  const eps = (net, o) => Sim.runSimulation(net, Object.assign({ mode: 'eps', epsHours: 48, peakFactor: 2.5, fillHours: '5-12, 13-22', pattern: State.defaultDrawOffPattern() }, o));
+
+  // ---------------------------------------------------------------- pressures
+  water['the simulation tells the hours above the highest pressure, and still passes'] = () => {
+    const run = eps({ settings: { minorLossPct: 10 }, nodes: [T(), J('A', 2)], links: [P('P', 'T', 'A')] }), v = Sim.verdict(run, lim);
+    const over = run.steps.filter((s) => s.res.nodeResults.A.pressure > 28.005), top = Math.max(...over.map((s) => s.res.nodeResults.A.pressure));
+    assert(over.length > 0 && run.loadCases.every((c) => c.maxP <= 28), 'the case is one: only hours of the day are above');
+    assert(v.pass && !v.reasons.length && v.warnings.length === 1, JSON.stringify(v));
+    ['hi', 'en'].forEach((k) => { const t = v.warnings[0][k]; assert(t.includes(top.toFixed(2)) && t.includes('28 m') && new RegExp(`\\b${over.length}\\b`).test(t) && /\bA\b/.test(t) && t.includes(`${String(over.find((s) => s.res.nodeResults.A.pressure === top).hour24).padStart(2, '0')}:00`), t); });
+    // Within the limits nothing is told
+    const calm = Sim.verdict(eps({ settings: {}, nodes: [T({ elevation: 122 }), J('A', 2)], links: [P('P', 'T', 'A')] }), lim);
+    assert(calm.pass && !calm.warnings.length, JSON.stringify(calm));
+  };
+  water['up to 5 m above the highest pressure is a warning, more fails; the least pressure has no margin'] = () => {
+    const c = (minP, maxP) => Sim.verdict({ loadCases: [{ name: 'Night (Min Hr)', ok: true, minP, maxP, res: {} }] }, lim);
+    assert(c(17, 28).pass && !c(17, 28).warnings.length);
+    [28.3, 33].forEach((p) => assert(c(20, p).pass && c(20, p).warnings.length === 1 && !c(20, p).reasons.length, `${p} m`));
+    assert(!c(20, 33.1).pass && !c(20, 33.1).warnings.length && /33\.1 m/.test(c(20, 33.1).reasons[0].en));
+    assert(!c(16.8, 25).pass && !c(16.8, 28.3).pass);
+    // The design judges alike, and its sizes and heights do not rest on it
+    const town = (elevation) => ({ settings: {}, nodes: [T({ elevation, stagingM: elevation - 100, diameter: 12 }), J('A', 4), J('B', 4)], links: [P('P', 'T', 'A'), P('Q', 'A', 'B')] });
+    const d = (elevation) => { const x = Design.runWaterDesign(town(elevation), State.defaultWaterCriteria(), null); return Object.assign(x, { top: x.checks.find((q) => q.key === 'maxP') }); };
+    const ok = d(124), warn = d(127), bad = d(131);
+    assert(ok.allPass && ok.top.pass && !ok.top.warn, ok.top.val);
+    assert(warn.allPass && warn.top.pass && warn.top.warn && warn.top.high === 2 && warn.stages.every((g) => g.pass && g.high) && parseFloat(warn.top.val) > 28, JSON.stringify(warn.top));
+    assert(!bad.allPass && !bad.top.pass && !bad.top.warn && bad.stages.every((g) => !g.pass) && parseFloat(bad.top.val) > 33, JSON.stringify(bad.top));
+    const low = d(116); assert(!low.allPass && !low.checks.find((q) => q.key === 'minP').pass, 'too little pressure fails as before');
+  };
+  water['an hour with too little pressure fails, also when only the fire brings it about'] = () => {
+    const net = { settings: {}, nodes: [T({ elevation: 122, diameter: 14 }), J('A', 3)], links: [P('P', 'T', 'A', { diameter: 110, material: 'HDPE', roughness: 145, length: 420 })] };
+    assert(Sim.verdict(eps(net), lim).pass);
+    const run = eps(net, { fireNodes: [{ nodeId: 'A', lps: 15 }] }), v = Sim.verdict(run, lim), hour = run.steps[run.fireHour];
+    assert(run.loadCases.find((c) => /Fire/.test(c.name)).minP > 0 && hour.minPressureM < 0, `the case is one: ${run.loadCases.map((c) => c.minP)} / ${hour.minPressureM}`);
+    assert(!v.pass && v.reasons.some((r) => r.en.includes(hour.minPressureM.toFixed(2)) && r.hi.includes(hour.minPressureM.toFixed(2))), JSON.stringify(v));
+    // A junction that no water reaches fails too
+    const shut = { settings: {}, nodes: [T({ elevation: 122, diameter: 14 }), J('A', 3), J('B', 2)], links: [P('P', 'T', 'A'), P('Q', 'A', 'B', { status: 'closed' })] }, none = Sim.verdict(eps(shut), lim);
+    assert(!none.pass && none.reasons.every((r) => /1 junction\(s\) get no water/.test(r.en) && /1 जंक्शन तक पानी नहीं/.test(r.hi)), JSON.stringify(none));
+    // One moment, at a load of one's own: the verdict is about what was run
+    const once = Sim.runSimulation(net, { mode: 'ssa', ssaLoad: 'custom', ssaFactor: 6, peakFactor: 2.5, pattern: State.defaultDrawOffPattern() });
+    assert(once.steps[0].res.summary.minPressure < 17 && !Sim.verdict(once, lim).pass);
+  };
+  water['the DPR of a design with a warning is no draft, and says how high the pressure goes'] = () => {
+    const t = Town.water({ w: 8, h: 6, pop: 9000, seed: 5 }), tank = t.net.nodes.find((n) => n.type === 'tank');
+    tank.stagingM += 6; tank.elevation += 6; t.Zoning.setTankLock(tank, 'staging', true); t.run();
+    const top = t.st.design.checks.find((c) => c.key === 'maxP'), job = Full.build(t.st, t.State.waterDesignState());
+    assert(top.warn && t.st.design.allPass && !Full.isDraft(job) && !job.failed.length, JSON.stringify(t.st.design.checks));
+    const inp = path.join(tmp, 'high.json'), out = path.join(tmp, 'high.xlsx');
+    fs.writeFileSync(inp, JSON.stringify(job));
+    const r = cp.spawnSync(process.env.PYTHON || 'python', ['-m', 'universal_extractor.cli', 'dpr', inp, out], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' }), maxBuffer: 1 << 26 });
+    const info = JSON.parse(r.stdout.trim().split('\n').pop()), night = parseFloat(top.val).toFixed(2), full = t.st.design.fullTank;
+    const said = info.notes.find((n) => n.en.includes(`${night} m`)); assert(said && said.hi.includes(night) && !/DRAFT/.test(said.en), JSON.stringify(info));
+    const cells = python(`import openpyxl,json,sys
+wb=openpyxl.load_workbook(sys.argv[1]); print(json.dumps([[str(c.value) for c in row if c.value is not None] for row in wb["T21 Pipe Table"].iter_rows(max_row=25)]+[[wb["Cover"].oddHeader.center.text or ""]]))`, out).map((x) => x.join(' | '));
+    assert(cells.some((c) => /at night \(m\)/.test(c) && c.includes(night)) && cells.some((c) => /with the OHT full/.test(c) && c.includes(full.maxPressureM.toFixed(2))), cells.join('\n'));
+    assert(!/DRAFT/.test(cells[cells.length - 1]));
+  };
+
+  // ---------------------------------------------------------------- the solution by hand
+  const R = (id, head) => ({ id, label: id, type: 'reservoir', head }), pipe = (id, a, b, length = 100, o) => P(id, a, b, Object.assign({ length, diameter: 100, roughness: 130, roughnessDW: 0.1 }, o));
+  const solved = (net) => { const app = Hand.peakHour(net, 1); return Hand.supplies(net, app).map((p) => Hand.solve(net, p, app, 1)); };
+  water['two sources with no draw-off between them are solved by hand too'] = () => {
+    const cases = {
+      'a junction between': { nodes: [R('S', 125), R('U', 120), J('A'), J('B', 2)], links: [pipe('P1', 'S', 'A'), pipe('P2', 'A', 'U'), pipe('P3', 'S', 'B')] },
+      'one pipe between': { nodes: [R('S', 125), R('U', 120), J('B', 2)], links: [pipe('P1', 'S', 'U'), pipe('P3', 'S', 'B')] },
+      'tanks a little apart': { nodes: [T({ id: 'S', label: 'S', elevation: 120 }), T({ id: 'U', label: 'U', elevation: 120.9 }), J('B', 2)], links: [pipe('P1', 'U', 'S', 800), pipe('P3', 'S', 'B')] },
+      'the other formula': { settings: { formula: 'DW' }, nodes: [R('S', 125), R('U', 120), J('A'), J('B', 2)], links: [pipe('P1', 'S', 'A'), pipe('P2', 'A', 'U'), pipe('P3', 'S', 'B')] },
+      'three sources': { nodes: [R('S', 125), R('U', 120), R('V', 118), J('A'), J('B', 2)], links: [pipe('P1', 'S', 'A'), pipe('P2', 'A', 'U'), pipe('P4', 'A', 'V', 300), pipe('P3', 'S', 'B')] },
+      'three sources, none with a draw-off': { nodes: [R('S', 125), R('U', 120), R('V', 118), J('A')], links: [pipe('P1', 'S', 'A'), pipe('P2', 'A', 'U'), pipe('P4', 'A', 'V', 300)] }
+    };
+    Object.entries(cases).forEach(([name, net]) => solved(net).forEach((s) => {
+      assert(s.ok && s.worstQ < 0.02 && s.worstP < 0.01 && s.passes.length < 400, `${name}: ${s.ok} after ${s.passes.length} passes, ${s.worstQ} L/s, ${s.worstP} m`);
+      // The first flows still satisfy every junction, and the sheet shows the loops from those same flows
+      s.part.junctions.forEach((n) => { const sum = s.els.concat(s.outlets).reduce((a, e) => a + (e.to === n.id ? 1 : e.from === n.id ? -1 : 0) * s.assumed.get(e), 0); assert(Math.abs(sum - s.demand.get(n.id)) < 1e-9, `${name}: ${n.id}`); });
+      const x = Hand.html(s, { project: 'x', minP: 17 }); assert(!/NaN|Infinity|undefined/.test(x) && !/NOT OK/.test(x) && !/ \/ 0\.00000/.test(x), name);
+    }));
+    const one = solved(cases['a junction between'])[0]; assert(Math.abs(one.flow.get('P1') - 11.5859) < 0.001 && Math.abs(one.H.get('A') - 122.5) < 0.001);
+  };
+  water['the sheet by hand: a loop in balance, the Reynolds number and a loss coefficient'] = () => {
+    const text = (net) => Hand.html(solved(net)[0], { project: 'x', minP: 17 });
+    const still = { nodes: [R('S', 125), J('A', 3), J('B'), J('C')], links: [pipe('P1', 'S', 'A'), pipe('P2', 'A', 'B'), pipe('P3', 'B', 'C'), pipe('P4', 'C', 'A')] };
+    assert(/no correction is needed/.test(text(still)) && !/ \/ 0\.00000/.test(text(still)));
+    const ring = (o, k = 0) => Object.assign({ nodes: [R('S', 125), J('A', 2), J('B', 3), J('C', 4)], links: [['P1', 'S', 'A', 100], ['P2', 'A', 'B', 150], ['P3', 'B', 'S', 180], ['P4', 'B', 'C', 110], ['P5', 'A', 'C', 90]].map(([id, a, b, L]) => pipe(id, a, b, L, { minorLoss: k })) }, o);
+    const dw = text(ring({ settings: { formula: 'DW' } })); // Q in L/s: Re has it in m³/s
+    assert(/Re = <span class="fr"><span class="fn">4 × Q \/ 1000<\/span>/.test(dw), dw.match(/Re = .{0,120}/)[0]);
+    const cell = (x) => x.replace(/<[^>]+>/g, '').replace(/−/g, '-').trim(), k = text(ring({}, 10)), plain = text(ring({}));
+    assert(/1\.852 h \/ Q</.test(plain) && !/1\.852 h \/ Q</.test(k) && /1\.852 × r × Q/.test(k) && /2 k Q/.test(k), 'the heading says what stands under it');
+    const s = solved(ring({}, 10))[0], big = s.loops[0].steps.map((x, i) => [x.e, s.loops[0].first.q[i]]).find(([e, q]) => q && e.type === 'pipe');
+    const want = 1.852 * big[0].r * Math.abs(big[1]) ** 0.852 + 2 * big[0].k * Math.abs(big[1]);
+    assert(cell(k).includes(want.toFixed(5)), 'and the figure is that of the formula');
+  };
+}
+
+const all = Object.entries(Object.assign({}, both, WATER ? water : {}));
+(async () => {
+  let failed = 0;
+  for (const [name, run] of all) {
+    try { await run(); console.log(`  [PASS] ${name}`); } catch (e) { failed++; console.log(`  [FAIL] ${name}\n     ${String(e.stack).split('\n').slice(0, 5).join('\n     ').slice(0, 900)}`); }
+  }
+  process.exit(failed ? 1 : 0);
+})();

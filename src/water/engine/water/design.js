@@ -1174,10 +1174,11 @@
       maxPressureM: fx2(atFull.summary.maxPressure),
       high: junctions.filter((j) => atFull.nodeResults[j.id] && atFull.nodeResults[j.id].pressure > maxP).length
     } : null;
-    if (res.ok && atNight.ok) {
-      res.nightPressure = {};
-      junctions.forEach((j) => { const nr = atNight.nodeResults[j.id]; if (nr && nr.connected) res.nightPressure[j.id] = fx2(nr.pressure); });
-    }
+    [['nightPressure', atNight], ['fullPressure', atFull]].forEach(([key, of]) => {
+      if (!res.ok || !of || !of.ok) return;
+      res[key] = {};
+      junctions.forEach((j) => { const nr = of.nodeResults[j.id]; if (nr && nr.connected) res[key][j.id] = fx2(nr.pressure); });
+    });
     let steepest = null;
     (network.links || []).forEach((l) => {
       const lr = l.type === 'pipe' && res.ok ? res.linkResults[l.id] : null;
@@ -1185,9 +1186,11 @@
       const perKm = (Math.abs(lr.headloss) / Math.max(1, num(l.length, 50))) * 1000;
       if (!steepest || perKm > steepest.perKm) steepest = { label: l.label || l.id, perKm };
     });
-    const tooHigh = atNight.ok ? junctions.filter((j) => atNight.nodeResults[j.id] && atNight.nodeResults[j.id].pressure > maxP).length : 0;
+    const over = atNight.ok ? Solver.overLimit(atNight.summary.maxPressure, maxP) : 'fail';
+    const tooHigh = atNight.ok && over ? junctions.filter((j) => atNight.nodeResults[j.id] && atNight.nodeResults[j.id].pressure > maxP).length : 0;
     const evalStage = (key, label, year, ratio) => {
       const sr = ratio === 1.0 ? res : solveAtFactor(ratio * pfMult), top = ratio === 1.0 ? atNight : solveAtFactor(ratio * nightMult, true);
+      const above = top.ok ? Solver.overLimit(top.summary.maxPressure, maxP) : 'fail';
       return {
         key, label, year, ratio: Number(ratio.toFixed(2)),
         designed: key === loadStage,
@@ -1197,7 +1200,8 @@
         minPressureM: sr.ok ? fx2(sr.summary.minPressure) : 0,
         maxPressureM: top.ok ? fx2(top.summary.maxPressure) : 0,
         maxVelocityMs: sr.ok ? Number(sr.summary.maxVelocity.toFixed(2)) : 0,
-        pass: sr.ok && cutOffCount === 0 && sr.summary.minPressure >= minP && sr.summary.maxVelocity <= maxV && top.ok && top.summary.maxPressure <= maxP
+        pass: sr.ok && cutOffCount === 0 && sr.summary.minPressure >= minP && sr.summary.maxVelocity <= maxV && above !== 'fail',
+        high: above === 'warn' // passes, with a warning
       };
     };
 
@@ -1241,7 +1245,7 @@
     const checks = [
       { key: 'connected', label: 'All junctions connected to a source', val: cutOffCount ? `${cutOffCount} cut off` : 'OK', pass: res.ok && cutOffCount === 0 },
       { key: 'minP', label: `Residual Head ≥ ${minP} m (${pfMult}× Peak${allTanks.length ? ', tank at LSL' : ''}${minorPct ? `, pipe losses +${minorPct}%` : ''})`, val: `${res.ok ? fx2(res.summary.minPressure).toFixed(2) : '-'} m`, pass: res.ok && res.summary.minPressure >= minP },
-      { key: 'maxP', label: `Max Pressure ≤ ${maxP} m (night, ${nightMult}× flow)`, val: `${atNight.ok ? fx2(atNight.summary.maxPressure).toFixed(2) : '-'} m`, pass: atNight.ok && atNight.summary.maxPressure <= maxP },
+      { key: 'maxP', label: `Max Pressure ≤ ${maxP} m (night, ${nightMult}× flow)`, val: `${atNight.ok ? fx2(atNight.summary.maxPressure).toFixed(2) : '-'} m`, pass: over !== 'fail', warn: over === 'warn', high: tooHigh },
       { key: 'maxV', label: `Max Velocity ≤ ${maxV} m/s (${pfMult}× Peak)`, val: `${res.ok ? res.summary.maxVelocity.toFixed(2) : '-'} m/s`, pass: res.ok && res.summary.maxVelocity <= maxV },
       { key: 'surge', label: `Rising / Pumped Main Surge (${govSurgeClass})`, val: risingMain.outOfRange ? `${govSurgePeak} • V ${risingMain.velocityMs} m/s > 2` : govSurgePeak, pass: surgeReport.overMopCount === 0 && !risingMain.outOfRange }
     ];

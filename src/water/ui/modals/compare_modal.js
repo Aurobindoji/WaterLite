@@ -8,6 +8,7 @@
   const isHi = () => S().lang !== 'en';
   const esc = (v) => root.WL.Spatial.escHtml(String(v == null ? '' : v));
   const say = (hi, en) => (isHi() ? hi : en);
+  const english = (hi, en) => en; // what is saved as a file is in English
   const SHOWN = 300; // rows of one list on the screen; the CSV has them all
 
   /** One list that opens on a click: a title with its count, and a table. */
@@ -29,7 +30,7 @@
 
   const num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(Number(v).toFixed(d === undefined ? 1 : d)) : '');
 
-  function revisionGroups(m, neu) {
+  function revisionGroups(m, neu, say) {
     const name = new Map(neu.nodes.map((n) => [n.id, n.label || n.id])), oldName = new Map(S().network.nodes.map((n) => [n.id, n.label || n.id]));
     const ends = (l, names) => `${names.get(l.from) || '?'} – ${names.get(l.to) || '?'}`, r = m.report;
     const J = say('जंक्शन', 'Junction'), P = say('पाइप', 'Pipe'), E = say('सिरे', 'Ends'), was = say('पहले', 'Before'), now = say('नए नक्शे में', 'New drawing');
@@ -78,7 +79,7 @@
     if (!net || (net.nodes || []).length < 10 || (net.links || []).length < 5) return false;
     const m = root.WL.Compare.matchNetworks(net, neu);
     if (!m.ok || m.share < 0.5) return offerSheet(net, neu, how);
-    const groups = revisionGroups(m, neu), changed = groups.some((g) => g[2].length);
+    const groups = revisionGroups(m, neu, say), changed = groups.some((g) => g[2].length);
     const byHand = m.report.nodesByHand.length;
     root.WL.UI.openModal(
       say('🔁 इसी प्रोजेक्ट का सुधरा हुआ नक्शा?', '🔁 A revised drawing of this project?'),
@@ -91,7 +92,7 @@
          `बदलाव लाने पर टंकियाँ, आबादी, सीमाएँ, बंद वाल्व और दरें बनी रहती हैं; जगह, नंबर, लिखा हुआ GL और लंबाई नए नक्शे से आते हैं।${byHand ? ` हाथ से बनाए ${byHand} नोड भी रहेंगे।` : ''} इसके बाद ज़ोनिंग और डिज़ाइन दोबारा चलाएँ। Undo से वापस जा सकते हैं।`,
          `Tanks, population, limits, closed valves and rates stay; places, numbers, printed levels and lengths come from the new drawing.${byHand ? ` The ${byHand} node(s) drawn by hand stay too.` : ''} Run zoning and design again afterwards. Undo brings the old state back.`)}</div>`,
       [
-        { label: '⬇ CSV', cls: 'btn', onClick: () => saveCsv(`${root.WL.UI.safeSlug(S().projectName)}-changes.csv`, groups) },
+        { label: '⬇ CSV', cls: 'btn', onClick: () => saveCsv(`${root.WL.UI.safeSlug(S().projectName)}-changes.csv`, revisionGroups(m, neu, english)) },
         { label: say('नए प्रोजेक्ट की तरह खोलें', 'Open as a new project'), cls: 'btn', onClick: () => { root.WL.UI.closeModal(); how.asNew(); } },
         {
           label: say('इसी प्रोजेक्ट में बदलाव लाएँ', 'Bring the changes into this project'), cls: 'btn-primary',
@@ -103,7 +104,7 @@
     return true;
   }
 
-  function tableGroups(res) {
+  function tableGroups(res, say) {
     const names = new Map(S().network.nodes.map((n) => [n.id, n.label || n.id])), P = say('पाइप', 'Pipe'), E = say('सिरे', 'Ends');
     const net = say('नेटवर्क में', 'In the network'), tab = say('सारणी में', 'In the table'), ends = (l) => `${names.get(l.from) || '?'} – ${names.get(l.to) || '?'}`;
     const by = (k, d) => res.pairs.filter((p) => p.diff[k]).map((p) => [p.link.label || p.link.id, ends(p.link), d === undefined ? p.link[k] : num(p.link[k], d), d === undefined ? p.row[k] : num(p.row[k], d)]);
@@ -134,10 +135,10 @@
       return;
     }
     if (S().network !== net) return;
-    const res = root.WL.Compare.compareTable(net, table.rows), groups = tableGroups(res), n = (k) => res.pairs.filter((p) => p.diff[k]).length;
+    const res = root.WL.Compare.compareTable(net, table.rows), groups = tableGroups(res, say), n = (k) => res.pairs.filter((p) => p.diff[k]).length;
     const pick = (k, hi, en) => (n(k) ? `<label class="field-row"><input type="checkbox" data-take="${k}" style="width:auto"/> ${say(hi, en)} (${n(k)})</label>` : '');
     const same = res.pairs.filter((p) => !Object.keys(p.diff).length).length;
-    const buttons = [{ label: '⬇ CSV', cls: 'btn', onClick: () => saveCsv(`${root.WL.UI.safeSlug(S().projectName)}-table-check.csv`, groups) }, { label: say('बंद करें', 'Close'), cls: 'btn', onClick: root.WL.UI.closeModal }];
+    const buttons = [{ label: '⬇ CSV', cls: 'btn', onClick: () => saveCsv(`${root.WL.UI.safeSlug(S().projectName)}-table-check.csv`, tableGroups(res, english)) }, { label: say('बंद करें', 'Close'), cls: 'btn', onClick: root.WL.UI.closeModal }];
     if (n('length') + n('diameter') + n('material')) {
       buttons.push({
         label: say('चुने हुए मान नेटवर्क में लगाएँ', 'Put the chosen values into the network'), cls: 'btn-primary',

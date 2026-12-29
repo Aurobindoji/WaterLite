@@ -109,11 +109,12 @@
     const press = {};
     (net.nodes || []).forEach((n) => {
       const p = n.type === 'junction' && !n.cutOf && nr[n.id] && nr[n.id].connected ? nr[n.id].pressure : null, z = zoneOf(n.id);
-      const night = num((res.nightPressure || {})[n.id], p); // the greatest pressure is that of the night
+      const night = num((res.nightPressure || {})[n.id], p), full = num((res.fullPressure || {})[n.id], NaN); // the greatest pressure is that of the night
       if (!Number.isFinite(p) || !z) return;
       const e = press[z] || (press[z] = { min: [p, label(n)], max: [night, label(n)] });
       if (p < e.min[0]) e.min = [p, label(n)];
       if (night > e.max[0]) e.max = [night, label(n)];
+      if (Number.isFinite(full) && (!e.full || full > e.full[0])) e.full = [full, label(n)]; // and with the tank full to the top
     });
     const groundOf = (t) => num(t.groundGl, t.type === 'tank' ? num(t.elevation) - num(t.stagingM) : num(t.elevation));
     const flows = Z.tankFlows(net, design ? lr : null), Intze = need('Intze', '../intze/intze.js');
@@ -160,6 +161,8 @@
       name: st.projectName || 'Water supply', state,
       // Is the design good, not only up to date? And after a project is opened again its flows and pressures are not there yet
       failed: ((design && design.checks) || []).filter((c) => !c.pass).map((c) => ({ hi: (CHECK_NAMES[c.key] || [c.label])[0], en: (CHECK_NAMES[c.key] || [0, c.label])[1], val: String(c.val) })),
+      // Above the limit on the highest pressure, but not so far that the design fails: told, and no draft
+      high: ((design && design.checks) || []).filter((c) => c.pass && c.warn).map((c) => ({ val: String(c.val), junctions: num(c.high) }))[0] || null,
       noResults: Boolean(design && !design.results), pricedAs: [...other.values()].sort((a, b) => b.lengthM - a.lengthM).map((e) => Object.assign(e, { lengthM: Math.round(e.lengthM) })), scaleUnknown: Boolean(net.settings && net.settings.scaleUnknown),
       criteria: {
         lpcd: pf.lpcd, lossPct: pf.lossPct, floatingPct: pf.floatingPct, peak: num(cr.peakFactor, 2.5), perConnection: num(cr.personsPerConn, 6),

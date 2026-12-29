@@ -200,6 +200,10 @@ def info(project):
         hi = "; ".join(f"{c['hi']} ({c['val']})" for c in project["failed"])
         en = "; ".join(f"{c['en']} ({c['val']})" for c in project["failed"])
         note(f"यह मसौदा है, अंतिम DPR नहीं: डिज़ाइन की जाँच फ़ेल है: {hi}।", f"DRAFT, NOT A FINAL DPR: the design fails: {en}.", final=False)
+    if project.get("high"):
+        h, lim = project["high"], crit["residual_head_max_m"]["value"]
+        note(f"रात में सबसे ज़्यादा दबाव {h['val']} है, सीमा {lim:g} m ({h['junctions']} जंक्शन ऊपर)। यह चेतावनी है, डिज़ाइन पास है; चाहें तो PRV लगाएँ।",
+             f"The highest pressure at night is {h['val']}, the limit {lim:g} m ({h['junctions']} junction(s) above it). A warning: the design passes; a PRV can bring it down.")
     if project.get("noResults"):
         note("प्रोजेक्ट दोबारा खोलने के बाद डिज़ाइन नहीं चला, इसलिए दबाव और बहाव के खाने खाली हैं। डिज़ाइन चलाकर DPR फिर बनाएँ।",
              "The design has not been run since the project was opened, so the flows and pressures are blank. Run it and write the DPR again.")

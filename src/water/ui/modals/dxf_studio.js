@@ -95,9 +95,9 @@
       : String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  function downloadFile(content, filename, mime) {
+  function downloadFile(content, filename, mime, warn) {
     if (window.WL && window.WL.UI && typeof window.WL.UI.downloadText === 'function') {
-      window.WL.UI.downloadText(content, filename, mime);
+      window.WL.UI.downloadText(content, filename, mime, warn);
       return;
     }
     const blob = new Blob([content], { type: mime });
@@ -107,6 +107,12 @@
     a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  /** What the EPANET file of the drawing still lacks, in the language of the app. */
+  function inpWarning() {
+    const isHi = document.documentElement.lang === 'hi', notes = window.WaterLiteUniversal.inpNotes(dxfState.extracted, dxfState.compIndex);
+    return `${isHi ? 'EPANET फ़ाइल अधूरी है' : 'The EPANET file is not a finished model'}: ${notes.map((n) => (isHi ? n.hi : n.en)).join('; ')}`;
   }
 
   function getGlDotColor(src) {
@@ -2271,10 +2277,10 @@
       const u4Path = dxfState.compIndex === 0 && dxfState.extracted._u4Artifacts && dxfState.extracted._u4Artifacts.epanetPath;
       if (u4Path) {
         const r = await window.WaterLiteUniversal.saveSessionArtifact(u4Path, `${base}-epanet.inp`);
-        if (r && r.ok && window.WL && window.WL.UI) { window.WL.UI.toast(`EPANET .inp सेव हुआ: ${r.path}`); return; }
+        if (r && r.ok && window.WL && window.WL.UI) { window.WL.UI.toast(`⚠ ${inpWarning()} • ✔ ${r.path}`, 12000); return; }
       }
       const inp = window.WaterLiteUniversal.exportEpanetInpJS(dxfState.extracted, dxfState.compIndex);
-      downloadFile(inp, `${base}-epanet.inp`, 'text/plain');
+      downloadFile(inp, `${base}-epanet.inp`, 'text/plain', inpWarning());
     });
   }
 

@@ -8,8 +8,8 @@ from . import rates
 
 LOOKUP = re.compile(r"VLOOKUP\(([^,()]+),'?[^,!']*SOR[^,!']*'?!\$A", re.I)
 CELL = re.compile(r"^(?:'?([^'!]+)'?!)?\$?([A-Z]{1,3})\$?(\d+)$")
-HOW = ("पीली पंक्ति = इस प्रोजेक्ट में लगी दर। सिर्फ़ 'Rate' वाला खाना बदलें, पंक्तियाँ न जोड़ें न हटाएँ, फिर app में 'दर-सूची भरें' दबाएँ। / "
-       "Yellow = a rate this project uses. Change only the 'Rate' column, then import the file in the app.")
+HOW = ("Yellow = a rate this project uses. Change only the 'Rate' column, add or remove no rows, "
+       "then import the file in the app.")
 
 
 def used(project):

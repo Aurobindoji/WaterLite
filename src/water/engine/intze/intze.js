@@ -499,11 +499,11 @@
     const madeUpGlM = num(p.madeUpGlM, 0.30);
     // What was asked but lies outside the range this design covers
     const limited = [
-      ['क्षमता / Capacity', num(p.capacityKl, 500), capKl, 'KL'],
-      ['स्टेजिंग / Staging', num(p.stagingM, 16), stagingM, 'm'],
-      ['हवा / Wind Vb', num(p.windSpeedMs, 47), windSpeedMs, 'm/s'],
-      ['नींव गहराई / Founding depth', num(p.foundingDepthM, 2.5), foundingDepthM, 'm']
-    ].filter((x) => Math.abs(x[1] - x[2]) > 1e-9);
+      ['क्षमता', 'Capacity', num(p.capacityKl, 500), capKl, 'KL'],
+      ['स्टेजिंग', 'Staging', num(p.stagingM, 16), stagingM, 'm'],
+      ['हवा', 'Wind Vb', num(p.windSpeedMs, 47), windSpeedMs, 'm/s'],
+      ['नींव गहराई', 'Founding depth', num(p.foundingDepthM, 2.5), foundingDepthM, 'm']
+    ].filter((x) => Math.abs(x[2] - x[3]) > 1e-9);
     const foundingFromMadeUpM = r2(foundingDepthM + madeUpGlM);
     const tankGrade = p.tankGrade || 'M30';
     const foundGrade = p.foundGrade || 'M25';
@@ -1439,33 +1439,33 @@
     }
 
     // Comprehensive Engineering Warnings (catching EVERY real-world deficiency!)
-    const warnings = [];
-    limited.forEach(([what, asked, used, unit]) => warnings.push(`${what}: ${asked} ${unit} माँगा, डिज़ाइन ${used} ${unit} पर हुआ — यह डिज़ाइन आपकी माँग का नहीं है (designed for ${used}, not ${asked}).`));
-    if (sbcKpa < 50) warnings.push(`SBC ${sbcKpa} kN/m² बहुत कम है — राफ्ट के साथ पाइल नींव या मिट्टी सुधार की जाँच कराएँ (very weak soil: have piles or ground improvement checked).`);
+    const warnings = [], warn = (hi, en) => warnings.push({ hi, en }); // the screen shows them in the language of the app, the report in English
+    limited.forEach(([hi, en, asked, used, unit]) => warn(`${hi}: ${asked} ${unit} माँगा, डिज़ाइन ${used} ${unit} पर हुआ — यह डिज़ाइन आपकी माँग का नहीं है।`, `${en}: ${asked} ${unit} was asked for, the design is for ${used} ${unit}: it is not the design you asked for.`));
+    if (sbcKpa < 50) warn(`SBC ${sbcKpa} kN/m² बहुत कम है — राफ्ट के साथ पाइल नींव या मिट्टी सुधार की जाँच कराएँ।`, `SBC ${sbcKpa} kN/m² is very low: have piles or ground improvement checked along with the raft.`);
     const worstBand = wallBands.find((b) => !b.crackSafe) || maxWallBand;
-    if (!wallCrackSafe) warnings.push(`IS 3370 वॉल टेंशन/क्रैक (${worstBand.sigmaC_Mpa} MPa, w_cr=${worstBand.wcrMm} mm) सीमा ${sigmaCt} MPa / 0.20 mm से अधिक, पानी की गहराई ${r1(worstBand.zToMm / 1000)} m पर — क्षमता घटाएँ या दो टंकियाँ लें।`);
-    if (!swdWithinCpheeo) warnings.push(`CPHEEO 2024 Table 2.7 S.No. 12: SWD (${swd} m) > अधिकतम अनुशंसित सीमा ${cpheeoMaxSwdM} m (${capKl} KL टैंक हेतु)।`);
-    if (!sloshingSafe) warnings.push(`IS 1893 Pt 2 स्लॉशिंग वेव ऊँचाई d_max = ${sloshingWaveM} m > Freeboard ${freeboard} m — Freeboard बढ़ाकर ≥${r2(sloshingWaveM + 0.1)} m करें या टॉप डोम अपलिफ्ट चेक करें।`);
-    if (!hydroSafe) warnings.push(`हाइड्रोडायनामिक दाब (${hydroPct}%) > 33.3% हाइड्रोस्टैटिक — वॉल सरिया बढ़ाएँ।`);
-    if (!colSafe) warnings.push(`कॉलम: क्षमता का ${Math.round(colUse * 100)}% लग रहा है, लीवर्ड भार ${Pu_leeward_kN} kN (सीमा ${Pu_colCap_kN} kN) — कॉलम व्यास बढ़ाएँ (column strength).`);
-    if (!colShearSafe) warnings.push(`कॉलम के छल्ले Ø${ties.dia} @ ${ties.endMm} काफ़ी नहीं — कॉलम व्यास बढ़ाएँ (column shear / confinement).`);
-    if (!jointSafe) warnings.push(`ब्रेस-कॉलम जोड़ का शीयर ${tauJoint} MPa > ${tauJointMax} MPa — कॉलम व्यास बढ़ाएँ (joint shear, IS 13920).`);
-    if (!braceSafe) warnings.push(`ब्रेस ${braceW}×${braceD} mm: शीयर ${Vu_brace_kN} kN या IS 13920 की नाप की सीमा पूरी नहीं (brace).`);
-    if (!domeSafe) warnings.push(`गुंबद का दबाव या बकलिंग सीमा से बाहर: ऊपर FOS ${fosBuckleTop}, नीचे FOS ${fosBuckleBot} (dome buckling).`);
-    if (!punchSafe) warnings.push(`राफ्ट पंचिंग शीयर ${tauPunch} MPa > ${tauPunchMax} MPa — राफ्ट मोटाई बढ़ाएँ (punching shear).`);
-    if (!stabilitySafe) warnings.push(`पलटने का FOS ${fosOver}, खिसकने का FOS ${fosSlide}; कम से कम 1.5 चाहिए (overturning / sliding).`);
-    if (!foundShear.ok) warnings.push(`नींव की रिंग बीम: शीयर + मरोड़ ${foundShear.tauVe} MPa (सीमा ${foundShear.tauMax}) (foundation ring beam).`);
-    if (!stairSafe) warnings.push(`सीढ़ी के कॉलम या फ़ुटिंग की क्षमता कम है (staircase column / footing).`);
-    if (waterBelowGlM > 0) warnings.push(`भूजल ज़मीन से कम से कम ${waterBelowGlM} m नीचे रहे, नहीं तो खाली टंकी में floatation का FOS 1.25 से कम होगा (IS 3370-1 Cl. 8). भूजल का स्तर app को मालूम नहीं (keep ground water ${waterBelowGlM} m below ground while empty).`);
-    if (!scwbSafe) warnings.push(`IS 13920 Strong-Column Weak-Beam अनुपात ${scwbRatio} < 1.4 — कॉलम सेक्शन/सरिया बढ़ाएँ।`);
-    if (!coneSafe) warnings.push(`शंकु दीवार का रिंग तनाव सीमा से अधिक: ऊपर ${coneStressMpa} MPa (सीमा ${sigmaCt}), नीचे ${T_coneEdge} kN/m — staging व्यास बढ़ाएँ (cone hoop tension).`);
-    if (!balcCantSafe) warnings.push('बालकनी का ऊपरी सरिया खड़े भूकंप में कम है (balcony top steel, vertical earthquake).');
-    if (!balconySafe) warnings.push(`बालकनी रिंग का तनाव ${b2StressMpa} MPa > ${sigmaCt} MPa (balcony ring tension).`);
-    if (!ringSafe) warnings.push(`नीचे की रिंग बीम: तनाव ${ringStressMpa} MPa (सीमा ${sigmaCt}), शीयर + मरोड़ ${ringShear.tauVe} MPa (सीमा ${ringShear.tauMax}) — staging व्यास बढ़ाएँ (bottom ring girder).`);
-    if (!bearingStaticSafe) warnings.push(`राफ्ट स्टैटिक दाब ${qStatic_kPa} kPa > SBC ${sbcKpa} kPa — राफ्ट चौड़ाई बढ़ाएँ।`);
-    if (!bearingCombinedSafe) warnings.push(`राफ्ट संयुक्त दाब (EQ/Wind) ${qMaxSeis_kPa} kPa > ${bearingRise}×SBC (${r1(sbcKpa * bearingRise)} kPa) — राफ्ट चौड़ाई बढ़ाएँ।`);
-    if (!upliftSafe) warnings.push(`राफ्ट न्यूनतम दाब ${Math.min(qMinSeis_kPa, qMinEmpty_kPa)} kPa < 0 (टैंक खाली/भूकंप में अपलिफ्ट) — राफ्ट व्यास बढ़ाएँ।`);
-    if (!raftShearSafe) warnings.push(`राफ्ट वन-वे शीयर ${tauV_raft} MPa > τ_c ${tauC_raft} MPa — राफ्ट मोटाई बढ़ाएँ।`);
+    if (!wallCrackSafe) warn(`IS 3370 वॉल टेंशन/क्रैक (${worstBand.sigmaC_Mpa} MPa, w_cr=${worstBand.wcrMm} mm) सीमा ${sigmaCt} MPa / 0.20 mm से अधिक, पानी की गहराई ${r1(worstBand.zToMm / 1000)} m पर — क्षमता घटाएँ या दो टंकियाँ लें।`, `Wall tension / crack to IS 3370 (${worstBand.sigmaC_Mpa} MPa, w_cr = ${worstBand.wcrMm} mm) above the limit of ${sigmaCt} MPa / 0.20 mm at ${r1(worstBand.zToMm / 1000)} m of water: reduce the capacity or take two tanks.`);
+    if (!swdWithinCpheeo) warn(`CPHEEO 2024 Table 2.7 S.No. 12: SWD (${swd} m) > अधिकतम अनुशंसित सीमा ${cpheeoMaxSwdM} m (${capKl} KL टैंक हेतु)।`, `CPHEEO 2024 Table 2.7 S.No. 12: SWD (${swd} m) > recommended maximum of ${cpheeoMaxSwdM} m (for a tank of ${capKl} KL).`);
+    if (!sloshingSafe) warn(`IS 1893 Pt 2 स्लॉशिंग वेव ऊँचाई d_max = ${sloshingWaveM} m > Freeboard ${freeboard} m — Freeboard बढ़ाकर ≥${r2(sloshingWaveM + 0.1)} m करें या टॉप डोम अपलिफ्ट चेक करें।`, `IS 1893 Pt 2: sloshing wave d_max = ${sloshingWaveM} m > freeboard ${freeboard} m: raise the freeboard to ≥ ${r2(sloshingWaveM + 0.1)} m or check the top dome for uplift.`);
+    if (!hydroSafe) warn(`हाइड्रोडायनामिक दाब (${hydroPct}%) > 33.3% हाइड्रोस्टैटिक — वॉल सरिया बढ़ाएँ।`, `Hydrodynamic pressure (${hydroPct}%) > 33.3% of the hydrostatic one: more wall steel is needed.`);
+    if (!colSafe) warn(`कॉलम: क्षमता का ${Math.round(colUse * 100)}% लग रहा है, लीवर्ड भार ${Pu_leeward_kN} kN (सीमा ${Pu_colCap_kN} kN) — कॉलम व्यास बढ़ाएँ।`, `Columns: ${Math.round(colUse * 100)}% of the capacity is used, leeward load ${Pu_leeward_kN} kN (limit ${Pu_colCap_kN} kN): increase the column diameter.`);
+    if (!colShearSafe) warn(`कॉलम के छल्ले Ø${ties.dia} @ ${ties.endMm} काफ़ी नहीं — कॉलम व्यास बढ़ाएँ।`, `Column rings Ø${ties.dia} @ ${ties.endMm} are not enough for shear / confinement: increase the column diameter.`);
+    if (!jointSafe) warn(`ब्रेस-कॉलम जोड़ का शीयर ${tauJoint} MPa > ${tauJointMax} MPa — कॉलम व्यास बढ़ाएँ।`, `Shear at the brace-column joint ${tauJoint} MPa > ${tauJointMax} MPa (IS 13920): increase the column diameter.`);
+    if (!braceSafe) warn(`ब्रेस ${braceW}×${braceD} mm: शीयर ${Vu_brace_kN} kN या IS 13920 की नाप की सीमा पूरी नहीं।`, `Brace ${braceW}×${braceD} mm: the shear of ${Vu_brace_kN} kN or the size limits of IS 13920 are not met.`);
+    if (!domeSafe) warn(`गुंबद का दबाव या बकलिंग सीमा से बाहर: ऊपर FOS ${fosBuckleTop}, नीचे FOS ${fosBuckleBot}।`, `Compression or buckling of a dome beyond its limit: FOS ${fosBuckleTop} at the top, ${fosBuckleBot} at the bottom.`);
+    if (!punchSafe) warn(`राफ्ट पंचिंग शीयर ${tauPunch} MPa > ${tauPunchMax} MPa — राफ्ट मोटाई बढ़ाएँ।`, `Punching shear of the raft ${tauPunch} MPa > ${tauPunchMax} MPa: increase the raft thickness.`);
+    if (!stabilitySafe) warn(`पलटने का FOS ${fosOver}, खिसकने का FOS ${fosSlide}; कम से कम 1.5 चाहिए।`, `FOS against overturning ${fosOver}, against sliding ${fosSlide}; at least 1.5 is needed.`);
+    if (!foundShear.ok) warn(`नींव की रिंग बीम: शीयर + मरोड़ ${foundShear.tauVe} MPa (सीमा ${foundShear.tauMax})।`, `Foundation ring beam: shear + torsion ${foundShear.tauVe} MPa (limit ${foundShear.tauMax}).`);
+    if (!stairSafe) warn(`सीढ़ी के कॉलम या फ़ुटिंग की क्षमता कम है।`, 'The column or the footing of the staircase is not strong enough.');
+    if (waterBelowGlM > 0) warn(`भूजल ज़मीन से कम से कम ${waterBelowGlM} m नीचे रहे, नहीं तो खाली टंकी में floatation का FOS 1.25 से कम होगा (IS 3370-1 Cl. 8). भूजल का स्तर app को मालूम नहीं।`, `Ground water has to stay at least ${waterBelowGlM} m below ground, or the FOS against floatation of the empty tank is below 1.25 (IS 3370-1 Cl. 8). The level of the ground water is not known to the app.`);
+    if (!scwbSafe) warn(`IS 13920 Strong-Column Weak-Beam अनुपात ${scwbRatio} < 1.4 — कॉलम सेक्शन/सरिया बढ़ाएँ।`, `IS 13920 strong column, weak beam: ratio ${scwbRatio} < 1.4: increase the column section or its steel.`);
+    if (!coneSafe) warn(`शंकु दीवार का रिंग तनाव सीमा से अधिक: ऊपर ${coneStressMpa} MPa (सीमा ${sigmaCt}), नीचे ${T_coneEdge} kN/m — staging व्यास बढ़ाएँ।`, `Hoop tension of the conical wall beyond its limit: ${coneStressMpa} MPa at the top (limit ${sigmaCt}), ${T_coneEdge} kN/m at the bottom: increase the staging diameter.`);
+    if (!balcCantSafe) warn('बालकनी का ऊपरी सरिया खड़े भूकंप में कम है।', 'The top steel of the balcony is short in a vertical earthquake.');
+    if (!balconySafe) warn(`बालकनी रिंग का तनाव ${b2StressMpa} MPa > ${sigmaCt} MPa।`, `Tension of the balcony ring ${b2StressMpa} MPa > ${sigmaCt} MPa.`);
+    if (!ringSafe) warn(`नीचे की रिंग बीम: तनाव ${ringStressMpa} MPa (सीमा ${sigmaCt}), शीयर + मरोड़ ${ringShear.tauVe} MPa (सीमा ${ringShear.tauMax}) — staging व्यास बढ़ाएँ।`, `Bottom ring girder: tension ${ringStressMpa} MPa (limit ${sigmaCt}), shear + torsion ${ringShear.tauVe} MPa (limit ${ringShear.tauMax}): increase the staging diameter.`);
+    if (!bearingStaticSafe) warn(`राफ्ट स्टैटिक दाब ${qStatic_kPa} kPa > SBC ${sbcKpa} kPa — राफ्ट चौड़ाई बढ़ाएँ।`, `Static pressure under the raft ${qStatic_kPa} kPa > SBC ${sbcKpa} kPa: widen the raft.`);
+    if (!bearingCombinedSafe) warn(`राफ्ट संयुक्त दाब (EQ/Wind) ${qMaxSeis_kPa} kPa > ${bearingRise}×SBC (${r1(sbcKpa * bearingRise)} kPa) — राफ्ट चौड़ाई बढ़ाएँ।`, `Combined pressure under the raft (EQ/Wind) ${qMaxSeis_kPa} kPa > ${bearingRise}×SBC (${r1(sbcKpa * bearingRise)} kPa): widen the raft.`);
+    if (!upliftSafe) warn(`राफ्ट न्यूनतम दाब ${Math.min(qMinSeis_kPa, qMinEmpty_kPa)} kPa < 0 (टैंक खाली/भूकंप में अपलिफ्ट) — राफ्ट व्यास बढ़ाएँ।`, `Least pressure under the raft ${Math.min(qMinSeis_kPa, qMinEmpty_kPa)} kPa < 0 (uplift with the tank empty / in an earthquake): increase the raft diameter.`);
+    if (!raftShearSafe) warn(`राफ्ट वन-वे शीयर ${tauV_raft} MPa > τ_c ${tauC_raft} MPa — राफ्ट मोटाई बढ़ाएँ।`, `One-way shear of the raft ${tauV_raft} MPa > τ_c ${tauC_raft} MPa: increase the raft thickness.`);
 
     // =======================================================================
     // EVERY CHECK, WITH ITS VALUE, ITS LIMIT AND ITS CLAUSE. The result comes from the two numbers here and from nowhere
@@ -1548,7 +1548,7 @@
     const rowsPass = (key) => checkRows.filter((x) => x.key === key).every((x) => x.pass);
     // One result for the whole tank: a row that fails without a message of its own above gets one here
     const told = { inputsAsAsked: limited.length === 0, wallCrackSafe, swdWithinCpheeo, hydroSafe, sloshingSafe, domeSafe, coneSafe, balconySafe: balconySafe && balcCantSafe, ringSafe, colSafe, colShearSafe, scwbSafe, jointSafe, braceSafe, bearingSafe, upliftSafe, stabilitySafe, raftShearSafe, raftBendSafe: true, punchSafe, foundBeamSafe: foundShear.ok, stairSafe };
-    checkRows.filter((x) => !x.pass && told[x.key]).forEach((x) => warnings.push(`${x.hi}: ${x.value} ${x.unit}, सीमा ${x.limit} ${x.unit} (${x.en}; ${x.clause})`));
+    checkRows.filter((x) => !x.pass && told[x.key]).forEach((x) => warn(`${x.hi}: ${x.value} ${x.unit}, सीमा ${x.limit} ${x.unit} (${x.clause})`, `${x.en}: ${x.value} ${x.unit}, limit ${x.limit} ${x.unit} (${x.clause})`));
 
     const des = {
       ok: true,
@@ -1791,7 +1791,7 @@
         <div class="t2">Standards: IS 3370:2021 (WSM + Crack Width) &bull; IS 1893 (Pt 2):2014 &bull; IS 875 (Pt 3):2015 &bull; IS 13920:2016 &bull; IS 456:2000 &nbsp;|&nbsp; WaterLite Engineering Studio</div>
       </div>
 
-      ${des.warnings.length ? `<div class="warn"><b>Engineering Verification Notes:</b><br/>${des.warnings.map((w) => `&bull; ${escRep(w)}`).join('<br/>')}</div>` : ''}
+      ${des.warnings.length ? `<div class="warn"><b>Engineering Verification Notes:</b><br/>${des.warnings.map((w) => `&bull; ${escRep(w.en)}`).join('<br/>')}</div>` : ''}
 
       <div class="sec">0.0 ALL CHECKS (${des.checkRows.length}) — ${nFail ? `<span style="color:#b91c1c">${nFail} DO NOT PASS: DO NOT BUILD FROM THIS DESIGN</span>` : 'ALL PASS'}</div>
       <table>

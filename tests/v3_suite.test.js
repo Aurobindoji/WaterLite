@@ -3267,12 +3267,15 @@ if (WATER) {
     assert(Math.abs(Number(d.checks.find((c) => c.key === 'maxP').val.split(' ')[0]) - at(net, undefined, 0.35).maxPressure) < 0.01, 'The upper limit is read at the usual level, at night');
     assert(/LSL/.test(d.checks.find((c) => c.key === 'minP').label));
   }
-  // Fine at the usual level, short at the lowest one: a built tank does not pass. Too much at the usual level: not either.
+  // Fine at the usual level, short at the lowest one: a built tank does not pass. Too much at the usual level: a warning up to 5 m, then not either.
   const built = { isExisting: true, ohtCapKl: 700 };
   const shortNet = N(T({ ...built }), 80.3), short = WaterDesign.runWaterDesign(shortNet, cr, null);
   assert(at(shortNet).minPressure > 17 && !short.allPass && short.builtTankLimits[0].low === 1, `${at(shortNet).minPressure} at the usual level`);
   const tallNet = N(T({ ...built, elevation: 106, stagingM: 26 }), 80), tall = WaterDesign.runWaterDesign(tallNet, cr, null);
-  assert(at(tallNet, 0.8).maxPressure < 28 && at(tallNet).maxPressure > 28 && !tall.allPass && tall.builtTankLimits[0].high === 1);
+  const topOf = (d) => d.checks.find((c) => c.key === 'maxP');
+  assert(at(tallNet, 0.8).maxPressure < 28 && at(tallNet).maxPressure > 28 && tall.allPass && topOf(tall).warn && tall.builtTankLimits[0].high === 1);
+  const taller = WaterDesign.runWaterDesign(N(T({ ...built, elevation: 110, stagingM: 30 }), 80), cr, null);
+  assert(!taller.allPass && !topOf(taller).pass && !topOf(taller).warn && taller.builtTankLimits[0].high === 1);
   // A tank without written levels keeps having none; a reservoir has no lowest level
   const bare = T(); delete bare.initialLevel; delete bare.minLevel;
   const bareNet = N(bare, 80), res = N({ id: 'R', type: 'reservoir', label: 'R', x: 0, y: 0, head: 98, elevation: 98 }, 80);
@@ -3759,7 +3762,7 @@ if (SEWER) {
     const n = net(), d = WaterDesign.runWaterDesign(n, cr, null), maxP = d.checks.find((c) => c.key === 'maxP');
     const at = (f) => { const c = JSON.parse(JSON.stringify(n)); c.nodes.forEach((x) => { if (x.type === 'junction') x.demand *= f; }); return WaterSolver.solveNetwork(c).summary.maxPressure; };
     assert(at(2.5) < 28 && at(0.35) > 28, `the case is one: ${at(2.5)} by day, ${at(0.35)} at night`);
-    assert(!maxP.pass && !d.allPass && Math.abs(parseFloat(maxP.val) - at(0.35)) < 0.01, `${maxP.val} at night`);
+    assert(maxP.pass && maxP.warn && d.allPass && Math.abs(parseFloat(maxP.val) - at(0.35)) < 0.01, `${maxP.val} at night: a warning`);
     const sim = (o) => WaterSim.runSimulation(net(), Object.assign({ mode: 'ssa', pattern: State.defaultDrawOffPattern(), peakFactor: 2.5 }, o));
     assert(/×2\.5/.test(sim().loadCases[1].name) && Math.abs(sim().loadCases[1].totalLps - 9) < 0.01, JSON.stringify(sim().loadCases[1]));
     assert(/×1\.85/.test(sim({ peakFactor: 1 }).loadCases[1].name), 'never below the pattern');

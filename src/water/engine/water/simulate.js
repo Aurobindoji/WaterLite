@@ -248,8 +248,9 @@
         ok: true,
         mode: 'ssa',
         mult,
-        steps: [{ hour: 0, mult, res, tanks: [] }],
+        steps: [{ hour: 0, mult, res, tanks: [], fire: fireNodes.length > 0 }],
         loadCases,
+        labels: labelsOf(network),
         weakSpots: extractWeakSpots(network, res),
         tankSummary: []
       };
@@ -360,7 +361,7 @@
       // Lowest pressure of the hour; 0 when an empty OHT leaves junctions without water
       const cutOff = dry.size > 0 && res.ok && Object.keys(res.nodeResults).some((id) => !res.nodeResults[id].connected);
       const minPressureM = res.ok && !cutOff ? fx2(res.summary.minPressure) : 0;
-      steps.push({ hour: h, hour24: h24, mult, res, tanks: snapTanks, cutOff, minPressureM });
+      steps.push({ hour: h, hour24: h24, mult, res, tanks: snapTanks, cutOff, minPressureM, fire: h === fireHour && fireNodes.length > 0 });
     }
 
     const failedHours = steps.filter((s) => !s.res.ok).length;
@@ -377,6 +378,7 @@
       totalHours,
       steps,
       loadCases,
+      labels: labelsOf(network),
       fireScreening,
       weakSpots: extractWeakSpots(network, worstStep.res, { cutAsZero: worstStep.cutOff }),
       fireHour: fireNodes.length ? fireHour : null,
@@ -386,7 +388,9 @@
     };
   }
 
-  /** Is the network good enough in this run? { pass, reasons: [{ hi, en }] } - limits: { minP, maxP } in m. */
+  /** Names of the junctions, for the verdict */
+  const labelsOf = (network) => Object.fromEntries((network.nodes || []).filter((n) => n.type === 'junction').map((n) => [n.id, String(n.label || n.id)]));
+
   /** 'Peak (Design, ×2.5)' -> 'पीक (×2.5)' */
   function caseHi(name) {
     const n = String(name), x = (/[×x]\s?([\d.]+)/.exec(n) || [])[1];
@@ -394,8 +398,13 @@
     return hi ? `${hi}${x ? ` (×${x}${/lowest level/.test(n) ? ', टंकी सबसे निचले स्तर पर' : ''})` : ''}` : n;
   }
 
+  /**
+   * Is the network good enough in this run? { pass, reasons, warnings: [{ hi, en }] } - limits: { minP, maxP } in m.
+   * Too little pressure always fails. Too much is a warning; in the load cases more than 5 m above the limit fails, as in the
+   * design. In the hours of the day the water stands above its usual level for a while: they only ever warn.
+   */
   function verdict(run, limits) {
-    const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), reasons = [];
+    const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), reasons = [], warnings = [];
     (run.loadCases || []).forEach((c) => {
       const fire = /fire/i.test(c.name);
       if (!c.ok) reasons.push({ hi: `${caseHi(c.name)}: गणना नहीं हो सकी`, en: `${c.name}: could not be solved` });
@@ -403,10 +412,13 @@
         const low = fire ? 0 : minP;
         const n = Object.values((c.res && c.res.nodeResults) || {}).filter((r) => r.tankLevel == null && (r.connected === false ? num(r.demand, 0) > 0 : num(r.pressure, 0) < low - 0.05)).length;
         ((c.res && c.res.valvesShort) || []).forEach((v) => reasons.push({ hi: `${caseHi(c.name)}: ${Solver.tightValveText(v, true)}`, en: `${c.name}: ${Solver.tightValveText(v, false)}` }));
+        const dry = Object.values((c.res && c.res.nodeResults) || {}).filter((r) => r.connected === false && num(r.demand, 0) > 0).length;
+        if (dry) reasons.push({ hi: `${caseHi(c.name)}: ${dry} जंक्शन तक पानी नहीं पहुँचता (किसी टंकी से जुड़े नहीं)`, en: `${c.name}: ${dry} junction(s) get no water, as they are joined to no tank` });
         if (c.minP < 0) reasons.push({ hi: `${caseHi(c.name)}: दबाव ${c.minP} m — ${n || 'कुछ'} जंक्शन पर पानी नहीं पहुँचेगा या सीमा से कम है`, en: `${c.name}: pressure ${c.minP} m, water does not reach or is short at ${n || 'some'} junction(s)` });
         else if (c.minP < low - 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे कम दबाव ${c.minP} m, चाहिए ${low} m${n ? ` (${n} जंक्शन)` : ''}`, en: `${c.name}: lowest pressure ${c.minP} m, ${low} m needed${n ? ` (${n} junctions)` : ''}` });
         if (c.res && c.res.converged === false) reasons.push({ hi: `${caseHi(c.name)}: हल पूरा नहीं हुआ, इसलिए इसके दबाव और बहाव पर भरोसा न करें`, en: `${c.name}: the solution is not complete, so its pressures and flows cannot be relied on` });
-        if (!fire && c.maxP > maxP + 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
+        const over = fire ? '' : Solver.overLimit(c.maxP, maxP);
+        if (over) (over === 'fail' ? reasons : warnings).push({ hi: `${caseHi(c.name)}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
       }
     });
     if (run.dryHours) reasons.push({ hi: `टंकी ${run.dryHours} घंटे खाली रही`, en: `a tank is empty for ${run.dryHours} h` });
@@ -416,7 +428,36 @@
       reasons.push(run.mode === 'ssa' ? { hi: 'चलाई गई स्थिति का हल पूरा नहीं हुआ', en: 'the solution of the load you ran is not complete' }
         : { hi: `${open} घंटों का हल पूरा नहीं हुआ`, en: `the solution of ${open} hour(s) is not complete` });
     }
-    return { pass: !reasons.length, reasons };
+    hoursJudged(run, minP, maxP, reasons, warnings);
+    return { pass: !reasons.length, reasons, warnings };
+  }
+
+  /** The hours of the day, or the one moment that was run, against the limits; hours without a full solution are told by verdict(). */
+  function hoursJudged(run, minP, maxP, reasons, warnings) {
+    const once = run.mode === 'ssa', labelOf = run.labels || {};
+    const worst = (s, sign) => {
+      let at = null;
+      Object.entries(s.res.nodeResults).forEach(([id, r]) => {
+        if (r.tankLevel != null || r.head == null || r.connected === false || !Number.isFinite(r.pressure) || !(id in labelOf)) return;
+        if (!at || sign * r.pressure > sign * at.p) at = { p: r.pressure, id, s };
+      });
+      return at;
+    };
+    const known = (run.steps || []).filter((s) => s.res && s.res.ok && s.res.converged !== false && s.res.nodeResults);
+    const tell = (list, top, hi, en) => {
+      const at = list.reduce((a, b) => ((top ? b.p > a.p : b.p < a.p) ? b : a)), hour = `${String(num(at.s.hour24, 0)).padStart(2, '0')}:00`, day = Math.floor(num(at.s.hour, 0) / 24) + 1;
+      return { hi: once ? `चलाई गई स्थिति में ${hi} ${at.p.toFixed(2)} m, जंक्शन ${labelOf[at.id]} पर`
+        : `${run.steps.length} में से ${list.length} घंटों में ${hi} ${at.p.toFixed(2)} m, जंक्शन ${labelOf[at.id]} पर, ${hour} बजे${day > 1 ? ` (दिन ${day})` : ''}`,
+      en: once ? `the load you ran: ${en} ${at.p.toFixed(2)} m, at junction ${labelOf[at.id]}`
+        : `${list.length} of ${run.steps.length} hours: ${en} ${at.p.toFixed(2)} m, at junction ${labelOf[at.id]}, ${hour}${day > 1 ? ` (day ${day})` : ''}` };
+    };
+    const high = known.map((s) => worst(s, 1)).filter((x) => x && Solver.overLimit(x.p, maxP));
+    if (high.length) warnings.push(tell(high, true, `दबाव ${maxP} m की सीमा से ऊपर; सबसे ज़्यादा`, `pressure above the limit of ${maxP} m; highest`));
+    // While fire water is drawn the pressure has to stay above zero; an hour with an empty tank is told as that
+    [[false, minP], [true, 0]].forEach(([fire, need]) => {
+      const low = known.filter((s) => Boolean(s.fire) === fire && !s.cutOff).map((s) => worst(s, -1)).filter((x) => x && x.p < need - 0.05);
+      if (low.length) reasons.push(tell(low, false, `${fire ? 'आग के समय ' : ''}दबाव ${need} m से कम; सबसे कम`, `pressure below ${need} m${fire ? ' while fire water is drawn' : ''}; lowest`));
+    });
   }
 
   function buildSimChartSVG(simData, minPressureM) {

@@ -134,11 +134,11 @@
     }
     const des = st.design, results = des.results && des.results.ok ? des.results : Hand.peakHour(st.network, des.peakFactor), parts = results.ok ? Hand.supplies(st.network, results) : [];
     if (!parts.length) { UI.toast(tr('⚠ किसी टंकी से जुड़ा कोई जंक्शन नहीं मिला।', '⚠ No junction is connected to a tank.'), 6000); return; }
-    const stage = { base: tr('आधार वर्ष की मांग', 'demand of the base year'), inter: tr('+15 साल की मांग', 'demand after 15 years'), ult: tr('+30 साल की मांग', 'demand after 30 years') }[des.loadStage] || '';
+    const stage = { base: 'demand of the base year', inter: 'demand after 15 years', ult: 'demand after 30 years' }[des.loadStage] || '';
     const make = (i) => {
       const part = parts[i], slug = UI.safeSlug(part.name), s = Hand.solve(st.network, part, results, des.peakFactor);
       if (s.reason === 'cut') { UI.toast(tr('⚠ यहाँ FCV या PRV ऐसे लगे हैं कि उनके पीछे पानी का तल हाथ से तय नहीं होता, इसलिए शीट नहीं बनी।', '⚠ FCVs or PRVs stand here so that the water level behind them cannot be found by hand; no sheet was made.'), 9000); return; }
-      const html = Hand.html(s, { project: st.projectName, stage, minP: Number(st.waterCriteria.minPressureM), allPass: des.allPass }, isHi);
+      const html = Hand.html(s, { project: st.projectName, stage, minP: Number(st.waterCriteria.minPressureM), allPass: des.allPass });
       UI.downloadText(html, `${UI.safeSlug(st.projectName)}-${slug === 'waterlite' ? `tank-${i + 1}` : slug}${des.allPass ? '' : '-FAILED-CHECKS'}-hand-solution.html`, 'text/html;charset=utf-8');
       root.WL.State.registerOutput({ id: `hand_${part.key}`, kind: 'HTML', title: `${tr('हाथ से हल', 'Solved by hand')}: ${part.name}`, detail: `${part.junctions.length} junctions` });
       if (onSaved) onSaved();

@@ -219,6 +219,11 @@
         word.cls = design.allPass ? 'ok' : 'err';
         word.text = isHi ? `${design.allPass ? '' : 'डिज़ाइन फ़ेल • '}पीक (×${peak}) पर: न्यूनतम ${least}` : `${design.allPass ? '' : 'Design fails • '}At the peak (×${peak}): min ${least}`;
         if (design.allPass) word.title = '';
+        const high = design.allPass && (design.checks || []).find((c) => c.key === 'maxP' && c.warn);
+        if (high) {
+          word.cls = 'warn'; word.text += isHi ? ` • ⚠ रात में ${high.val}` : ` • ⚠ ${high.val} at night`;
+          word.title = isHi ? 'सबसे ज़्यादा दबाव सीमा से ऊपर है: चेतावनी, फ़ेल नहीं' : 'The highest pressure is above the limit: a warning, not a failure';
+        }
       }
       pill.className = `badge ${word.cls}`;
       pill.textContent = word.text;

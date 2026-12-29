@@ -82,7 +82,8 @@
     const add = (prefix, element, shape, dia, detail, nos, cutLenM) => {
       const n = Math.round(nos);
       if (n < 1) return;
-      const cl = r2(Math.max(0.3, cutLenM)), totalLenM = r1(n * cl), weightKg = Math.round((totalLenM * dia * dia) / 162.2);
+      // Rounded from whole centimetres: 5 × 68.83 is 344.15, which a computer holds a hair below and Excel rounds up
+      const cl = r2(Math.max(0.3, cutLenM)), totalLenM = Math.round(n * Math.round(cl * 100) / 10) / 10, weightKg = Math.round((totalLenM * dia * dia) / 162.2);
       last[prefix] = (last[prefix] || 0) + 1;
       bbs.push({ mark: `${prefix}-${last[prefix]}`, comp, element, grade, shape, barDiaMm: dia, detail, nos: n, cutLenM: cl, totalLenM, weightKg });
       kg[comp] = (kg[comp] || 0) + weightKg;
