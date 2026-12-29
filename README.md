@@ -1,4 +1,4 @@
-# WaterLite v3.9.29 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
+# WaterLite v3.9.30 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
 
 **WaterLite** is a **100% free**, standalone **Windows Desktop** engineering workbench (built on **Tauri v2** + a self-contained **Universal v4.6** Python/OCR sidecar) for municipal **Water Supply**, **Gravity Sewer**, and **Overhead Tank (Intze)** network extraction, zoning, hydraulic design, simulation, and CAD/GIS/DPR delivery — with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
@@ -12,8 +12,8 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 
 | Package | File Name | Best For |
 |---|---|---|
-| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.29.exe` | Standard per-user installation of both apps, **WaterLite** (water supply) and **WaterLite Sewer**, each with its own shortcut, and 1-click in-app updates |
-| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.29.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` or `WaterLite-Sewer.exe` directly; keep both in the same folder |
+| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.30.exe` | Standard per-user installation of both apps, **WaterLite** (water supply) and **WaterLite Sewer**, each with its own shortcut, and 1-click in-app updates |
+| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.30.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` or `WaterLite-Sewer.exe` directly; keep both in the same folder |
 | **Integrity Manifest** | `SHA256SUMS.txt` | Cryptographic SHA-256 hashes verified automatically by WaterLite's built-in updater |
 
 ### What Is Bundled Inside the App (Zero Extra Downloads Required)
@@ -42,7 +42,7 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 - **Sparse GGA Hydraulic Solver (Web Worker):** Solves 16,000–50,000+ node networks in milliseconds using Hazen-Williams or Darcy-Weisbach (Swamee-Jain), actual HDPE inner diameters, pumps, active/open/closed PRVs, and FCVs.
 - **Non-Overlapping OZ / DMA Zoning & Click-to-Merge:** Weighted Dijkstra + boundary polishing, elevation contour-band pressure zoning, fixed-tank zoning (zones grow from the placed tanks up to the people limit, with a flexible ground-level target), strict barrier/crossing isolation, gap-free auto-zone numbering with manual loops, existing ESR command-cap honoring, automatic OHT/CWR/Tubewell sizing, and **2-click visual zone merging with a live braided threaded animated line** + `Ctrl+Z` Undo.
 - **Optimization, Surge & 48h EPS:** Pressure/velocity pipe economizer, greedy PRV bridge placement, Joukowsky water-hammer surge screening, 48-hour Extended Period Simulation with load cases and fire-flow screening, plus **Multi-Sheet Live-Formula DPR `.xlsx`**.
-- **Network Solved by Hand:** The pipes of any tank worked out step by step as on paper (Hardy Cross: constants, assumed flows, loop corrections, levels and pressures), with every figure put into its formula and compared with the app, to print in Hindi or English.
+- **Network Solved by Hand:** The pipes of any tank worked out step by step as on paper (Hardy Cross: constants, assumed flows, loop corrections, levels and pressures), with every figure put into its formula and compared with the app, to print.
 - **Full DPR (desktop app):** One Excel workbook with live formulas: cover, checklist and salient features, demand by zone and DMA, tanks, tube wells, rising mains, civil and E&M estimates, five years of O&M. A tank that is already built is taken off the new capacity.
 - **Rate List In & Out:** Export every rate to Excel, change it there and import it again. Each project keeps its own rates.
 - **Town Ward List, One-Side Zoning & Project Files:** Wards from a town-wide list that grow by their character, zones that go on from one side of the town, projects as files in your own folder with a copy of unsaved work.
