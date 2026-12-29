@@ -227,6 +227,22 @@ TOWNS.forEach((o) => {
     [5, 6].forEach((seed) => { const b = look(Town.water(o, (net) => Town.relisted(net, seed))); Object.keys(a).forEach((k) => assert.deepStrictEqual(b[k], a[k], k)); });
   };
 });
+[[100000, 7], [149985, 11], [199980, 7], [200000, 11]].forEach(([pop, seed]) => {
+  water[`${pop} people, close to a multiple of the limit of a zone: the zones are even`] = () => {
+    const t = Town.water({ w: 20, h: 16, pop, seed, noDesign: true }), fewest = Math.ceil(pop / 50000);
+    const even = (plan, what) => {
+      const people = plan.zones.map((z) => z.pop), all = people.reduce((a, b) => a + b, 0), told = `${what}: ${people.map(Math.round).join(' ')}`;
+      near(all, pop, 5, told);
+      assert(Math.max(...people) <= 50001, told);
+      assert(people.length === fewest || people.length === fewest + 1, told);
+      assert(Math.max(...people) <= 1.4 * Math.min(...people), told);
+    };
+    even(t.st.zoning, 'a new town');
+    const run = (more) => t.Zoning.runWaterZoning(t.net, Object.assign({}, t.cr, { totalPop: t.pf.designPopUlt, totalDemandMld: t.pf.ultMld, cityPop: t.pf.cityPop.ult }, more));
+    even(run({}), 'zoned again with the tanks in place');
+    assert.strictEqual(run({ targetZones: fewest + 3 }).zones.length, fewest + 3, 'a count the user typed stays');
+  };
+});
 water['the user\'s own order and directions are given back'] = () => {
   const { fixOrder } = src('core/spatial.js'), t = Town.water({ w: 8, h: 6, pop: 6000, noDesign: true }, (net) => Town.relisted(net)), net = t.net;
   net.links[4].vertices = [{ x: 1, y: 2 }, { x: 3, y: 4 }];

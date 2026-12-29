@@ -1978,6 +1978,21 @@
         }
       }
 
+      // A zone a few people over the limit would be cut into two halves below: a whole tank more, half the size of its full
+      // neighbours. Make the piece again with one zone more instead, but never with more zones than the cutting would give.
+      if (userForcedK <= 0 && kP >= 2 && !hasCappedExistEsr && bestPart.maxOverflow > 0.5 && !piece.cutInstead) {
+        if (!piece.firstK) {
+          piece.firstK = kP;
+          piece.cutsNeeded = Array.from(bestPart.zPop.values()).filter((v) => v > effMaxOzPop + 0.5).length;
+        }
+        if (kP < piece.firstK + piece.cutsNeeded && kP < piece.junctions.length) pieceKTargets[pi] = kP + 1;
+        else { piece.cutInstead = true; pieceKTargets[pi] = piece.firstK; }
+        seedEntries.forEach((se) => { zoneRootNode.delete(se.zId); barrierSplitZones.delete(se.zId); levelZones.delete(se.zId); });
+        nextOzNum -= seedEntries.length;
+        pi--;
+        continue;
+      }
+
       bestPart.owner.forEach((zId, nId) => nodeZone.set(nId, zId));
       bestPart.seeds.forEach((se) => zoneRootNode.set(se.zId, se.node.id));
       bestPart.iso.forEach((zId) => isolatedByZone.set(zId, (isolatedByZone.get(zId) || 0) + 1));
