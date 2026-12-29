@@ -254,6 +254,7 @@
     zoneMergeFrom: null,
 
     projectName: 'sample_town_water',
+    importNotes: [], // what the check of the last file found, until it is shown
     network: null, // { name, formula, gridMeters, nodes[], links[], roads[], boundaries[], wardsPoly[], spots[], barriers[], crossings[], zonePolys[], georef, settings }
     results: null, // latest steady or active EPS hour hydraulic results
     zoning: null,  // OZ/DMA plan
@@ -546,6 +547,14 @@
     return net;
   }
 
+  const Check = () => (globalThis.WL && globalThis.WL.ImportCheck) || require('../io/import_check.js');
+  /** The network of a file: its lists complete, its values looked at. What was found stands in store.importNotes until it is shown. */
+  function checkedNetwork(net, o) {
+    ensureNetworkArrays(net);
+    store.importNotes = Check().network(net, o);
+    return net;
+  }
+
   function listSavedProjects() {
     const raw = safeStorageGet(STORAGE_KEYS.projects, {});
     const safe = Object.create(null);
@@ -821,7 +830,7 @@
   function openRecord(rec, name) {
     if (rec.module && rec.module !== APP) return false;
     store.projectName = rec.projectName || name;
-    store.network = ensureNetworkArrays(JSON.parse(JSON.stringify(rec.network)));
+    store.network = checkedNetwork(JSON.parse(JSON.stringify(rec.network)));
     // Start from defaults so nothing from the previously open project leaks in
     const copy = (v) => JSON.parse(JSON.stringify(v));
     resetPopulation('sample');
@@ -924,24 +933,34 @@
     const network = Object.assign({}, file);
     delete network[PROJECT_KEY];
     delete network[MODULE_KEY];
-    const names = new Set(network.nodes.concat(network.links || []).map((x) => x.id));
-    const p = plainText(given, names);
+    const names = new Set(network.nodes.concat(network.links || []).filter(isObj).map((x) => x.id));
+    const p = plainText(given, names), C = Check(), notes = [];
     const zoning = isObj(p.zoning) && Array.isArray(p.zoning.zones) ? p.zoning : null;
-    return openRecord({
+    // Numbers that cannot be are told and replaced by the app's own; `fitting` alone would drop a text and take any number
+    const numbers = (model, part, fitted) => { notes.push(...C.settings(model, part, fitted)); return fitted; };
+    const population = numbers(defaultPopulation(), p.population, populationOf(p.population)), sor = isObj(p.sor)
+      ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.pipeRates) ? { pipeRates: numbersOf(p.sor.pipeRates) } : {}, scheduleOf(p.sor.schedule)) : null;
+    notes.push(...C.people(p.population, population), ...(sor ? C.rates(defaultSor(), p.sor, sor) : []));
+    const pattern = Array.isArray(p.pattern) && p.pattern.length === 24 && p.pattern.every((v) => C.numberOf(v, 0, 24) !== null) ? p.pattern.map(Number) : null;
+    if (!pattern && !C.absent(p.pattern)) notes.push(C.note('pattern', '', p.pattern, null, '24 घंटे का मांग-पैटर्न ठीक नहीं है। उसकी जगह ऐप का पैटर्न लिया गया।', 'The demand pattern of 24 hours cannot be right. That of the app was taken in its place.'));
+    if (!zoning && !C.absent(p.zoning)) notes.push(C.note('zoning', '', null, null, 'फ़ाइल की ज़ोनिंग पढ़ी नहीं जा सकी। ज़ोनिंग दोबारा चलाएँ।', 'The zoning of the file could not be read. Run the zoning again.'));
+    const done = openRecord({
       projectName: String(p.projectName || name),
       module: APP,
       network,
-      population: populationOf(p.population),
-      waterCriteria: fitting(defaultWaterCriteria(), p.waterCriteria),
-      intze: fitting(defaultIntzeInputs(), p.intze),
-      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), p.sor), isObj(p.sor.pipeRates) ? { pipeRates: numbersOf(p.sor.pipeRates) } : {}, scheduleOf(p.sor.schedule)) : null,
+      population,
+      waterCriteria: numbers(defaultWaterCriteria(), p.waterCriteria, fitting(defaultWaterCriteria(), p.waterCriteria)),
+      intze: numbers(defaultIntzeInputs(), p.intze, fitting(defaultIntzeInputs(), p.intze)),
+      sor,
       extraLoads: loadsOf(p.extraLoads),
       fireNodes: loadsOf(p.fireNodes),
       tanks: isObj(p.tanks) ? p.tanks : null,
-      pattern: Array.isArray(p.pattern) && p.pattern.every((v) => Number.isFinite(v) && v >= 0) ? p.pattern : null,
+      pattern,
       zoning,
       design: isObj(p.design) && Array.isArray(p.design.stages) ? p.design : null
     }, name);
+    if (done) store.importNotes = store.importNotes.concat(notes);
+    return done;
   }
 
   // --- Rates: every project has its own; those kept in the app's storage are for the next new project ---
@@ -1074,6 +1093,7 @@
     undo,
     redo,
     ensureNetworkArrays,
+    checkedNetwork,
     listSavedProjects,
     saveCurrentProject,
     loadSavedProject,

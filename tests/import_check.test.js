@@ -1,0 +1,263 @@
+/* What comes in from a file: a value that cannot be is told by the name of its pipe or junction, in both languages, and never taken in silence. A good file comes in exactly as it is. Water only. */
+const assert = require('assert'), fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..'), src = (p) => require(`../src/water/${p}`);
+const State = src('core/state.js'), Check = src('io/import_check.js'), Kml = src('io/kml_io.js'), Cmp = src('io/compare.js'), Layout = src('engine/common/layout.js'), Epanet = src('io/epanet_io.js');
+const Projects = src('core/projects.js'), Solver = src('engine/water/hydraulics.js'), Samples = src('core/samples.js'), Town = require('./mock_town.js');
+const S = State.store, copy = (v) => JSON.parse(JSON.stringify(v)), HINDI = /[\u0900-\u097f]/;
+
+/** A tank and six junctions on a line, 100 m apart, all good. */
+const line = () => ({
+  name: 'line', formula: 'HW', settings: { formula: 'HW' },
+  nodes: [{ id: 'T', label: 'T-1', type: 'tank', x: 0, y: 0, elevation: 98, groundGl: 80, stagingM: 18, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, diameter: 12, demand: 0 }]
+    .concat([1, 2, 3, 4, 5, 6].map((i) => ({ id: `J${i}`, label: `J-${i}`, type: 'junction', x: i * 100, y: 0, elevation: 80 + i, demand: 1 }))),
+  links: [1, 2, 3, 4, 5, 6].map((i) => ({ id: `P${i}`, label: `P-${i}`, type: 'pipe', from: i > 1 ? `J${i - 1}` : 'T', to: `J${i}`, length: 100, diameter: 160, material: 'HDPE', roughness: 140, status: 'open' }))
+});
+const node = (n, id) => n.nodes.find((x) => x.id === id), link = (n, id) => n.links.find((x) => x.id === id);
+/** The network after the check, with its notes; spoil(net) does the harm first. */
+const taken = (spoil, o) => { const net = line(); spoil(net); State.ensureNetworkArrays(net); const notes = Check.network(net, o); return { net, notes, en: notes.map((n) => n.en).join('\n'), hi: notes.map((n) => n.hi).join('\n') }; };
+const told = (r, ...parts) => parts.forEach((p) => { assert(p instanceof RegExp ? p.test(r.en) : r.en.includes(p), `"${p}" is not told: ${r.en || 'nothing'}`); });
+const bothLanguages = (notes) => { assert(notes.length); notes.forEach((n) => { assert(HINDI.test(n.hi) && !HINDI.test(n.en) && !/undefined|NaN|null|\[object/.test(n.hi + n.en), JSON.stringify(n)); }); };
+const solves = (net) => { const r = Solver.solveNetwork(net); assert(r.ok && Object.values(r.nodeResults).every((x) => x.head === null || Number.isFinite(x.head)), 'the network cannot be solved'); return r; };
+const tests = {};
+
+tests['a good network stays as it is, to the last letter, and nothing is told'] = () => {
+  const town = Town.water({ w: 14, h: 10, pop: 30000, seed: 5 }), nets = [line(), town.net].concat(['water_gravity', 'water_pumped', 'water_oht_town', 'water_loop'].map((k) => { try { return Samples.getSample(k); } catch (_) { return null; } }).filter((n) => n && n.nodes));
+  assert(nets.length >= 3);
+  nets.forEach((n) => {
+    const net = State.ensureNetworkArrays(copy(n)), before = JSON.stringify(net), notes = Check.network(net, { fresh: true });
+    assert.deepStrictEqual(notes.map((x) => x.en), [], net.name);
+    assert.strictEqual(JSON.stringify(net), before);
+  });
+};
+
+tests['sizes, lengths and roughness of pipes that cannot be are told with the pipe and the value taken'] = () => {
+  const cases = [['diameter', -160, 110], ['diameter', 'x', 110], ['diameter', 0, 110], ['diameter', 99999, 110], ['length', 1e9, 100], ['length', -5, 100], ['length', 0, 100], ['length', 'abc', 100], ['roughness', 0, 145], ['roughness', -3, 145], ['roughness', 'rough', 145]];
+  cases.forEach(([k, v, want]) => {
+    const r = taken((n) => { link(n, 'P3')[k] = v; });
+    assert.strictEqual(link(r.net, 'P3')[k], want, `${k} ${v}`);
+    assert.strictEqual(r.notes.length, 1, r.en);
+    told(r, 'P-3', `"${v}"`, String(want)); assert(r.hi.includes('P-3') && r.hi.includes(`"${v}"`));
+    bothLanguages(r.notes); solves(r.net);
+  });
+  // The length is that on the map, at the scale of the other pipes
+  const far = taken((n) => { n.nodes.forEach((x) => { x.x *= 2; }); link(n, 'P3').length = -1; });
+  assert.strictEqual(link(far.net, 'P3').length, 100);
+};
+
+tests['a number written as text is that number; an unusual but possible value stays'] = () => {
+  const r = taken((n) => { Object.assign(link(n, 'P3'), { diameter: '160', length: ' 100 ' }); Object.assign(node(n, 'J3'), { elevation: '83', demand: '1' }); link(n, 'P4').length = 0.2; link(n, 'P5').diameter = 63; node(n, 'J5').demand = -4; });
+  assert.deepStrictEqual(r.notes, []);
+  assert.deepStrictEqual([link(r.net, 'P3').diameter, link(r.net, 'P3').length, node(r.net, 'J3').elevation, node(r.net, 'J3').demand, link(r.net, 'P4').length, link(r.net, 'P5').diameter, node(r.net, 'J5').demand], [160, 100, 83, 1, 0.2, 63, -4]);
+};
+
+tests['levels and demands that cannot be are told; the level comes from the junctions beside it'] = () => {
+  [9999, -9999, 'abc'].forEach((v) => {
+    const r = taken((n) => { node(n, 'J3').elevation = v; });
+    assert.strictEqual(node(r.net, 'J3').elevation, 83); assert.strictEqual(node(r.net, 'J3').glSource, 'idw');
+    told(r, 'J-3', `"${v}"`, '83'); bothLanguages(r.notes);
+  });
+  [1e9, -6000, 'much'].forEach((v) => {
+    const r = taken((n) => { node(n, 'J2').demand = v; });
+    assert.strictEqual(node(r.net, 'J2').demand, 0); told(r, 'J-2', `"${v}"`, 'demand'); bothLanguages(r.notes); solves(r.net);
+  });
+  const all = taken((n) => n.nodes.forEach((x) => { if (x.type === 'junction') x.elevation = 'abc'; }));
+  bothLanguages(all.notes); solves(all.net);
+};
+
+tests['what is missing in many is told once, with the count'] = () => {
+  const r = taken((n) => { n.links.slice(0, 4).forEach((l) => { delete l.diameter; }); ['J2', 'J3', 'J4'].forEach((id) => { node(n, id).elevation = null; }); });
+  assert.strictEqual(r.notes.length, 2, r.en);
+  told(r, '4 pipe(s) without diameter', 'P-1', '110 mm', '3 junction(s) without ground level', 'J-3'); bothLanguages(r.notes);
+  assert(r.net.links.every((l) => l.diameter > 0));
+  assert.strictEqual(node(r.net, 'J3').elevation, null, 'a missing level stays missing, so that it can be filled in');
+};
+
+tests['a level far from the rest of the town is told in a new file and kept; in a saved project it is not told again'] = () => {
+  const town = () => { const n = line(); for (let i = 7; i <= 20; i++) n.nodes.push({ id: `J${i}`, label: `J-${i}`, type: 'junction', x: i * 100, y: 0, elevation: 82 + (i % 5), demand: 1 }), n.links.push({ id: `P${i}`, label: `P-${i}`, type: 'pipe', from: `J${i - 1}`, to: `J${i}`, length: 100, diameter: 160, material: 'HDPE', roughness: 140, status: 'open' }); node(n, 'J9').elevation = 999; return State.ensureNetworkArrays(n); };
+  const net = town(), notes = Check.network(net, { fresh: true });
+  assert.strictEqual(notes.length, 1); assert(/J-9 = 999 m/.test(notes[0].en) && /check/i.test(notes[0].en)); bothLanguages(notes);
+  assert.strictEqual(node(net, 'J9').elevation, 999);
+  assert.deepStrictEqual(Check.network(town()), []);
+};
+
+tests['a pipe to a junction that is not there, or to itself, is left out and told'] = () => {
+  const r = taken((n) => { n.links.push({ id: 'X1', label: 'X-1', type: 'pipe', from: 'J2', to: 'J99', length: 50, diameter: 110, roughness: 140 }, { id: 'X2', label: 'X-2', type: 'pipe', from: 'J2', to: 'J2', length: 50, diameter: 110, roughness: 140 }, { id: 'X3', label: 'X-3', type: 'pump', to: 'J1' }); });
+  assert.strictEqual(r.net.links.length, 6); assert.strictEqual(r.notes.length, 3);
+  told(r, 'X-1', 'J99', 'X-2', 'X-3'); bothLanguages(r.notes);
+};
+
+tests['ids are compared as text; twins get a name of their own and nothing is lost'] = () => {
+  const num = taken((n) => { n.nodes.forEach((x) => { if (x.id !== 'T') x.id = Number(x.id.slice(1)); }); n.links.forEach((l) => { l.from = l.from.replace(/^J/, ''); l.to = l.to.replace(/^J/, ''); }); });
+  assert.deepStrictEqual(num.notes, []); assert.strictEqual(num.net.links.length, 6); solves(num.net);
+  const r = taken((n) => { n.nodes.push({ id: 'J3', label: 'other', type: 'junction', x: 900, y: 50, elevation: 85, demand: 2 }); n.links.push(Object.assign({}, link(n, 'P2'), { label: 'P-2b', to: 'J5' })); });
+  assert.strictEqual(new Set(r.net.nodes.map((x) => x.id)).size, 8); assert.strictEqual(new Set(r.net.links.map((x) => x.id)).size, 7);
+  told(r, 'other', '"J3"', 'P-2b', '"P2"'); bothLanguages(r.notes);
+  const same = taken((n) => { n.nodes.push(copy(node(n, 'J3'))); });
+  assert.strictEqual(same.net.nodes.length, 7); told(same, 'J-3', 'left out');
+  const none = taken((n) => { delete node(n, 'J6').id; link(n, 'P6').to = 'J5'; n.links.pop(); });
+  assert(none.net.nodes.every((x) => x.id)); told(none, 'J-6'); bothLanguages(none.notes);
+};
+
+tests['unknown kinds and places that are no numbers are told'] = () => {
+  const r = taken((n) => { node(n, 'J4').type = 'hydrant'; delete node(n, 'J5').type; node(n, 'J3').x = 'east'; });
+  assert(r.net.nodes.every((x) => ['junction', 'tank'].includes(x.type))); assert.strictEqual(node(r.net, 'J3').x, 300);
+  told(r, 'J-4', '"hydrant"', 'J-5', 'J-3', 'east'); bothLanguages(r.notes); solves(r.net);
+  const all = taken((n) => n.nodes.forEach((x) => { delete x.x; delete x.y; }));
+  assert(all.net.nodes.every((x) => Number.isFinite(x.x) && Number.isFinite(x.y))); bothLanguages(all.notes);
+};
+
+tests['tanks, sources, pumps and valves are looked at too, and no pressure comes out as "not a number"'] = () => {
+  const tank = { elevation: 'x', groundGl: 'low', stagingM: 'high', minLevel: 'a', maxLevel: 'b', initialLevel: 'c', diameter: 'd', ohtCapKl: 'e' };
+  Object.entries(tank).forEach(([k, v]) => {
+    const r = taken((n) => { node(n, 'T')[k] = v; });
+    assert.strictEqual(r.notes.length, 1, `${k}: ${r.en}`); told(r, 'T-1', `"${v}"`); bothLanguages(r.notes);
+    Object.keys(tank).forEach((q) => assert(node(r.net, 'T')[q] === undefined || Number.isFinite(node(r.net, 'T')[q]), q)); solves(r.net);
+  });
+  const levels = taken((n) => { Object.assign(node(n, 'T'), { minLevel: 6, maxLevel: 5 }); }); told(levels, 'T-1', '6'); assert(node(levels.net, 'T').minLevel < node(levels.net, 'T').maxLevel);
+  const source = taken((n) => { Object.assign(node(n, 'T'), { type: 'reservoir', head: 'top' }); }); told(source, 'T-1', '"top"'); solves(source.net);
+  const r = taken((n) => {
+    Object.assign(link(n, 'P2'), { type: 'pump', designHead: -20, designFlow: 'q' }); Object.assign(link(n, 'P4'), { type: 'valve', valveType: 'PRV', setting: 'open' }); link(n, 'P5').status = 'half';
+  });
+  told(r, 'P-2', '"-20"', '"q"', 'P-4', '"open"', 'P-5', '"half"'); bothLanguages(r.notes);
+};
+
+tests['what is no pipe, junction or road is left out and counted; names of a file are never HTML'] = () => {
+  const r = taken((n) => { n.nodes.push(null); n.links.push(7); n.roads = [null, { name: 'R', points: [{ x: 0, y: 0 }, { x: 'a', y: 1 }, { x: 5, y: 5 }] }]; n.wardsPoly = [{ name: 'W', points: 'none' }]; link(n, 'P3').vertices = [null, { x: 1, y: 1 }]; n.spots = [{ label: 'S', x: 1, y: 1, gl: 'x' }]; });
+  assert.strictEqual(r.net.nodes.length, 7); assert.strictEqual(r.net.links.length, 6);
+  assert.deepStrictEqual(r.net.roads.map((x) => x.points.length), [2]); assert.strictEqual(r.net.wardsPoly.length, 0); assert.strictEqual(r.net.spots.length, 0);
+  told(r, 'nodes', 'links', 'roads', '(R)', '(W)', '(S)', 'bends'); bothLanguages(r.notes);
+  const html = Check.listHtml(taken((n) => { Object.assign(link(n, 'P3'), { label: '<img src=x onerror=alert(1)>', diameter: '<b>' }); }).notes, true);
+  assert(!/<img|<b>/.test(html) && /&lt;img/.test(html));
+  const many = taken((n) => n.links.forEach((l) => { l.diameter = -1; })).notes, long = Check.listHtml(Array.from({ length: 40 }, () => many).flat(), false);
+  assert(/\+ 140/.test(long));
+};
+
+tests['a project file: its settings and people are looked at, and good ones open as they were saved'] = () => {
+  const t = Town.water({ w: 10, h: 8, pop: 15000, seed: 2 }), good = copy(State.projectFile());
+  assert(State.openProjectFile(copy(good), 'good')); assert.deepStrictEqual(S.importNotes.map((n) => n.en), []);
+  const again = copy(State.projectFile()); ['nodes', 'links'].forEach((k) => assert.deepStrictEqual(again[k], good[k], k)); ['waterCriteria', 'population', 'pattern', 'sor', 'intze'].forEach((k) => assert.deepStrictEqual(again.waterliteProject[k], good.waterliteProject[k], k));
+  const bad = copy(good), own = bad.waterliteProject;
+  bad.links[4].diameter = -160; bad.nodes.find((n) => n.type === 'junction').elevation = 'abc';
+  Object.assign(own.population, { lpcd: 1e6, baseYear: 26, directUltPop: -5000 }); Object.assign(own.waterCriteria, { lossPct: 100, peakFactor: 'high', minPressureM: -17 }); own.pattern = [1, 2, 3];
+  own.population.wards = [{ name: 'Ward A', pop: 1e12 }, { name: 'Ward B', pop: 500 }]; own.population.census = [{ year: 2011, pop: 9000 }, { year: 11, pop: 9000 }];
+  assert(State.openProjectFile(bad, 'bad'));
+  const en = S.importNotes.map((n) => n.en).join('\n'), model = State.defaultPopulation ? State.defaultPopulation() : { lpcd: 135 };
+  ['-160', '"abc"', 'lpcd', 'losses', 'base year', 'design population', 'peak factor', 'least pressure', 'pattern', 'Ward A', 'census'].forEach((w) => assert(en.includes(w), `${w} is not told: ${en}`));
+  bothLanguages(S.importNotes);
+  assert.strictEqual(S.population.lpcd, model.lpcd); assert(S.waterCriteria.minPressureM >= 1 && S.waterCriteria.peakFactor >= 1);
+  assert.deepStrictEqual(S.population.wards.map((w) => w.pop), [0, 500]); assert.strictEqual(S.population.census.length, 1);
+  assert(State.openProjectFile(copy(good), 'good')); assert.deepStrictEqual(S.importNotes, [], 'the notes of the last file are gone');
+  assert(t.net);
+};
+
+tests['a file with one entry that is no junction opens; one without any is refused'] = () => {
+  assert(Projects.isNetwork({ nodes: [null, { id: 'A' }], links: [3, {}] }) && Projects.isNetwork({ nodes: [], links: [] }));
+  [null, 7, {}, { nodes: 5 }, { nodes: [1, 2] }, { nodes: [], links: 'x' }].forEach((v) => assert(!Projects.isNetwork(v), JSON.stringify(v)));
+};
+
+tests['the settings are held to the same limits as the fields on the screen, and the app\u2019s own are within them'] = () => {
+  const screens = ['tabs_1_4.js', 'tabs_5_8.js'].map((f) => fs.readFileSync(path.join(ROOT, 'src/water/ui/tabs', f), 'utf8')).join('\n');
+  let seen = 0;
+  State.resetPopulation('blank'); State.resetCriteria();
+  const own = [S.population, S.waterCriteria, S.intze], numbers = own.flatMap((x) => Object.keys(x).filter((k) => typeof x[k] === 'number'));
+  assert.deepStrictEqual(numbers.filter((k) => !Check.SETTINGS[k]), [], 'settings without limits'); assert.deepStrictEqual(Object.keys(Check.SETTINGS).filter((k) => !numbers.includes(k)), [], 'limits of no setting');
+  for (const m of screens.matchAll(/'#t\d\w+', '(\w+)'(?:, (?:true|false))?, \{ min: ([\d.]+)(?:, max: ([\d.]+))? \}/g)) {
+    const s = Check.SETTINGS[m[1]]; if (!s) { assert(!numbers.includes(m[1])); continue; } seen++;
+    assert(s[0] === Number(m[2]) && (m[3] === undefined || s[1] === Number(m[3])), `${m[1]}: the file ${s[0]}..${s[1]}, the screen ${m[2]}..${m[3]}`);
+  }
+  assert(seen >= 18, `only ${seen} fields were found`);
+  const ui = fs.readFileSync(path.join(ROOT, 'src/water/ui/utils.js'), 'utf8');
+  Object.entries(Check.RANGE).forEach(([k, r]) => { const m = new RegExp(`${k}: \\{ min: (-?[\\d.]+), max: ([\\d.]+) \\}`).exec(ui); assert(m && Number(m[1]) === r.min && Number(m[2]) === r.max, k); });
+  own.forEach((x) => assert.deepStrictEqual(Check.settings(copy(x), copy(x), {}), []));
+};
+
+const kml = (places, end) => `<?xml version="1.0"?><kml><Document>${places.join('')}${end === undefined ? '</Document></kml>' : end}`;
+const way = (name, pts) => `<Placemark><name>${name}</name><LineString><coordinates>${pts.join(' ')}</coordinates></LineString></Placemark>`, spot = (name, at) => `<Placemark><name>${name}</name><Point><coordinates>${at}</coordinates></Point></Placemark>`;
+const roads = [1, 2, 3, 4].map((i) => way(`Road ${i}`, [`82.${900 + i},25.300,0`, `82.${900 + i},25.310,0`, `82.${900 + i},25.320,0`]));
+
+tests['a KML tells the points, lines and levels it could not take, and says nothing of a good one'] = () => {
+  const ok = Kml.parseKML(kml(roads)); assert.deepStrictEqual([ok.roads.length, ok.notes], [4, []]);
+  const bad = Kml.parseKML(kml(roads.concat(way('Broken <i>', ['82.905,25.300,0', 'x,y', '82.905,25.310,0', '82.905;25.32']), way('Swapped', ['25.300,82.905,0', '25.310,82.905,0']), way('Sea', ['0.5,0.5,0', '0.6,0.5,0']))));
+  const en = bad.notes.map((n) => n.en).join('\n'); bothLanguages(bad.notes);
+  assert(/2 point/.test(en) && /Broken/.test(en), en); assert(/Swapped/.test(en) && /latitude and longitude/.test(en), en); assert(/Sea/.test(en), en);
+  const cut = Kml.parseKML(kml(roads, '<Placemark><name>Last road</name><LineString><coordinates>82.9')); assert.strictEqual(cut.roads.length, 4);
+  assert(cut.notes.length === 1 && /Last road/.test(cut.notes[0].en) && /cut off/.test(cut.notes[0].en), JSON.stringify(cut.notes)); bothLanguages(cut.notes);
+  const whole = Kml.parseKML(kml([1, 2, 3].map((i) => way(`R${i}`, [`25.300,82.${900 + i}`, `25.310,82.${900 + i}`])))); assert(whole.notes.some((n) => /latitude/.test(n.en) && /swapped/.test(n.en)), JSON.stringify(whole.notes));
+  const src2 = Kml.parseKML(kml(roads.concat(spot('OHT-1', '82.902,25.305,0'), spot('OHT-2', '82.903,25.305,81.5')))); assert.strictEqual(src2.sources.length, 2);
+  assert(src2.notes.length === 1 && /OHT-1/.test(src2.notes[0].en) && !/OHT-2/.test(src2.notes[0].en) && /100 m/.test(src2.notes[0].en)); bothLanguages(src2.notes);
+};
+
+tests['spot levels of a KML: a missing one, one out of a name and an impossible one are told'] = () => {
+  const good = Kml.parseKML(kml([spot('a', '82.90,25.30,81.2'), spot('GL 82.5', '82.91,25.30,0'), spot('83.1', '82.92,25.30,0')])); assert.deepStrictEqual([good.spots.map((s) => s.gl), good.notes], [[81.2, 82.5, 83.1], []]);
+  const bad = Kml.parseKML(kml([spot('a', '82.90,25.30,81.2'), spot('corner', '82.91,25.30,0'), spot('SP-12', '82.92,25.30,0'), spot('GL 99999', '82.93,25.30,0')])), en = bad.notes.map((n) => n.en).join('\n');
+  assert(/corner/.test(en) && /100 m/.test(en) && /SP-12 = -12 m/.test(en) && /GL 99999/.test(en), en); bothLanguages(bad.notes);
+  assert(bad.spots.every((s) => s.gl < 9000));
+};
+
+const csvNet = () => State.ensureNetworkArrays({ nodes: [0, 1, 2, 3].map((i) => ({ id: `J${i}`, label: `J-${i}`, type: 'junction', x: i * 100, y: 0, elevation: 50, demand: 1 })), links: [] });
+tests['a CSV of levels tells every row it leaves out, however short it is'] = () => {
+  const good = csvNet(), r0 = Layout.importSpotLevelsCSV(good, 'x,y,gl\n0,0,80\n100,0,81\n200,0,82\n300,0,83\n', { applyToNodes: true });
+  assert.deepStrictEqual([r0.notes, good.nodes.map((n) => n.elevation)], [[], [80, 81, 82, 83]]);
+  const net = csvNet(), r = Layout.importSpotLevelsCSV(net, 'x,y,gl\n0,0,80\n100,0,9999\n200,0,low\n300,0,83\n', { applyToNodes: true }), en = r.notes.map((n) => n.en).join('\n');
+  assert(r.ok && /line 3/i.test(en) && /9999/.test(en) && /line 4/i.test(en), en); bothLanguages(r.notes);
+  assert(net.nodes.every((n) => n.elevation >= 80 && n.elevation <= 83), JSON.stringify(net.nodes.map((n) => n.elevation)));
+  const rows = Array.from({ length: 12 }, (_, i) => `${i * 30},0,${80 + (i % 3)}`); rows[5] = '150,0,800';
+  const odd = Layout.importSpotLevelsCSV(csvNet(), `x,y,gl\n${rows.join('\n')}`, { applyToNodes: true }); assert(odd.notes.length === 1 && /line 7/i.test(odd.notes[0].en) && /800/.test(odd.notes[0].en), JSON.stringify(odd.notes));
+};
+tests['levels of another place are not put on this network'] = () => {
+  const net = csvNet(), r = Layout.importSpotLevelsCSV(net, 'x,y,gl\n600000,2800000,70\n600100,2800000,71\n600200,2800000,70\n', { applyToNodes: true });
+  assert(net.nodes.every((n) => n.elevation === 50) && net.spots.length === 0, 'they were put on the junctions');
+  assert(!r.ok && /away/.test(r.error)); assert(r.notes.length === 1); bothLanguages(r.notes);
+  const mixed = csvNet(), m = Layout.importSpotLevelsCSV(mixed, 'x,y,gl\n0,0,80\n300,0,83\n600200,2800000,70\n', { applyToNodes: true });
+  assert(m.ok && m.importedSpots === 2 && /line 4/i.test(m.notes[0].en), JSON.stringify(m.notes));
+};
+
+tests['a large file of levels is read as fast as before'] = () => {
+  const n = 100000, w = 400, rows = Array.from({ length: n }, (_, i) => `${(i % w) * 2},${Math.floor(i / w) * 2},${i === n - 5 ? 900 : 80 + (i % 7)}`);
+  const t0 = Date.now(), r = Layout.importSpotLevelsCSV(csvNet(), `x,y,gl\n${rows.join('\n')}\n600000,2800000,82`, { applyToNodes: true }), ms = Date.now() - t0;
+  assert(r.ok && r.importedSpots === n - 1 && r.notes.length === 2, JSON.stringify(r.notes)); assert(ms < 1500, `${ms} ms`);
+};
+
+const enc = (t) => new Uint8Array(Buffer.from(t));
+tests['a pipe table: values that cannot be are listed with their row and never put into a pipe'] = async () => {
+  const net = State.ensureNetworkArrays(line()), t = await Cmp.readPipeTable('t.csv', enc('Pipe,From,To,Length (m),Diameter (mm)\nP-1,T-1,J-1,1000000000,160\nP-2,J-1,J-2,100,-160\nP-3,J-2,J-3,abc,99999\nP-4,J-3,J-4,120,200\nP-5,J-4,J-5,-,N/A\nP-6,J-5,J-6,100,160 mm\n'));
+  assert(t.ok); const res = Cmp.compareTable(net, t.rows);
+  assert.deepStrictEqual(t.bad.map((b) => [b.line, b.label, b.what, b.given]), [[2, 'P-1', 'length', '1000000000'], [3, 'P-2', 'diameter', '-160'], [4, 'P-3', 'length', 'abc'], [4, 'P-3', 'diameter', '99999']]);
+  assert(!res.onlyInNetwork.some((l) => ['P-1', 'P-2', 'P-3'].includes(l.label)), 'a pipe with a bad value is still found');
+  Cmp.applyTable(res, { length: true, diameter: true });
+  assert.deepStrictEqual(net.links.map((l) => [l.length, l.diameter]), [[100, 160], [100, 160], [100, 160], [120, 200], [100, 160], [100, 160]]);
+  const km = await Cmp.readPipeTable('t.csv', enc('ID\tLength (km)\tDiameter (m)\nP-2\t0.08\t0.11\n')); assert.deepStrictEqual([km.rows[0].length, km.rows[0].diameter, km.bad], [80, 110, []]);
+};
+
+tests['an EPANET file: what its reader takes is looked at as well'] = () => {
+  const inp = Epanet.exportToEPANET(State.ensureNetworkArrays(line()), null), good = Epanet.parseEPANET(inp, 'a.inp');
+  assert(good.ok); const before = JSON.stringify(State.ensureNetworkArrays(good.network)); State.checkedNetwork(good.network, { fresh: true });
+  assert.deepStrictEqual(S.importNotes.map((n) => n.en), []); assert.strictEqual(JSON.stringify(good.network), before);
+  const spoiled = inp.replace(/^(P-?3\s+\S+\s+\S+\s+\S+\s+)\S+/m, '$199999 '); assert(spoiled !== inp, 'the pipe line was not found');
+  const bad = Epanet.parseEPANET(spoiled, 'b.inp'); State.checkedNetwork(bad.network, { fresh: true });
+  assert(S.importNotes.some((n) => /99999/.test(n.en)), JSON.stringify(S.importNotes));
+};
+
+tests['every way in goes through the check, and its notes are shown'] = () => {
+  const main = fs.readFileSync(path.join(ROOT, 'src/water/ui/main.js'), 'utf8'), body = (name) => { const at = main.indexOf(name); assert(at > 0, name); return main.slice(at, at + 1600); };
+  assert(/checkedNetwork\(net/.test(body('function takeNetwork('))); assert(/checkedNetwork\(net/.test(body('reviseNetwork: (net')));
+  ['function openJson(', 'function showKept(', 'loadExternalNetwork: (extNet)', 'reviseNetwork: (net', 'got.apply();', "takeNetwork(res.network"].forEach((n) => assert(/showImportNotes\(/.test(body(n)), `${n} does not show the notes`));
+  ['parsed.sources.forEach', 'importSpotLevelsCSV(st.network'].forEach((n) => { const at = main.indexOf(n); assert(/showImportNotes\(/.test(main.slice(at, at + 5200)), n); });
+  assert(/src\/water\/io\/import_check\.js/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')));
+};
+
+tests['16,000 junctions are looked at well within a second'] = () => {
+  const n = 16000, w = 130, net = State.ensureNetworkArrays({ nodes: Array.from({ length: n }, (_, i) => ({ id: `J${i}`, label: `J-${i}`, type: 'junction', x: (i % w) * 50, y: Math.floor(i / w) * 50, elevation: 80 + (i % 7), demand: 0.2 })), links: [] });
+  for (let i = 0; i < n; i++) { if (i % w) net.links.push({ id: `A${i}`, type: 'pipe', from: `J${i - 1}`, to: `J${i}`, length: 50, diameter: 110, material: 'HDPE', roughness: 140, status: 'open' }); if (i >= w) net.links.push({ id: `B${i}`, type: 'pipe', from: `J${i - w}`, to: `J${i}`, length: 50, diameter: 110, material: 'HDPE', roughness: 140, status: 'open' }); }
+  const worst = copy(net); worst.nodes.forEach((x, i) => { if (i % 3) x.elevation = 'abc'; if (i % 5 === 0) x.x = null; }); worst.links.forEach((l, i) => { if (i % 2) l.length = -1; });
+  [net, worst].forEach((x) => { const t0 = process.hrtime.bigint(); Check.network(x, { fresh: true }); const ms = Number(process.hrtime.bigint() - t0) / 1e6; assert(ms < 1500, `${ms.toFixed(0)} ms`); });
+};
+
+const [part, of] = (process.env.WL_PART || '0/1').split('/').map(Number);
+(async () => {
+  let failed = 0;
+  for (const [name, run] of Object.entries(tests).filter((_, i) => i % of === part)) {
+    try { await run(); console.log(`  [PASS] ${name}`); } catch (e) { failed++; console.log(`  [FAIL] ${name}\n     ${String(e.stack).split('\n').slice(0, 5).join('\n     ').slice(0, 900)}`); }
+  }
+  process.exit(failed ? 1 : 0);
+})();
