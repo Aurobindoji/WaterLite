@@ -1381,11 +1381,13 @@ def test_case_r_ways_to_write_a_size(tmp_dir):
         (("110 HDPE", "HDPE 110", "HDPE-110.0", "110 mm dia HDPE", "110 PE100 PN6", "PE100 PN6 110 mm", "110 mm HDPE PIPE", "110 mm HDPE IS 4984 6 kg/cm2",
           "P-1 110 HDPE 90 m", "P-1 110 HDPE 90.1m", "110 HDPE 90.5", "P-12 HDPE 110", "PIPE-12 HDPE 110", "L-90.1m-110 HDPE"), (110.0, "HDPE")),
         (("200 DI K9", "DI K9 200", "200 mm D.I. K-9", "D.I. 200"), (200.0, "DI")), (("R.C.C. 300 NP3", "300 mm RCC NP3 1:250"), (300.0, "RCC")),
+        (("209HD-110",), (110.0, "HD")), (("110PE-100 PN6",), (110.0, "PE")), (("200DI-K9",), (200.0, "DI")), (("200HD-110", "110HDPE-90"), None),
         (("D- 1,400.0 mm", "1,400.0 mm"), (1400.0, None)), (("99.4 mm", "D-99.4"), (99.4, None)),
         (("110", "J-110", "P-110", "GL 110.25", "RL-110.5", "90 m", "L-110m", "D-25.5 m", "1:110", "110 HDPE 90", "HDPE 110, DI 200", "200/150 mm", "300 x 200 mm",
           "150 mm PCC", "75 mm THK", "SV 100 mm", "EXISTING 150 CI", "1500MM @ PIPE LINE", "OHT 450 KL", "12 M WIDE ROAD", "110 KV LINE", "DI K9 IS 8329"), None)):
         for text in texts:
             assert pipe_size(text) == want, f"Case R {text}: {pipe_size(text)}"
+    assert pipe_size("P-209HD-110", anywhere=True) == (110.0, "HD")  # as the OCR reads a name and its size together
     assert split_label("P-1 110 HDPE 90 m") == ["P-1", "HDPE-110", "L-90 m"], split_label("P-1 110 HDPE 90 m")
 
     sizes = [63, 75, 90, 110, 140, 160, 200, 250, 300]

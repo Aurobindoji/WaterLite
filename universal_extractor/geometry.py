@@ -350,6 +350,8 @@ _NOT_A_SIZE = re.compile(
 _NUM = r"(?<![\d.,])(?<!\d[/X×*])(\d{1,2},\d{3}|\d{2,4})(?:\.(\d*))?(?!,?\d)(?!\s*[/X×*]\s*\d)"
 _IN_MM = re.compile(rf"{_NUM}\s*MM(?=[^A-Z0-9]|{_SIGN}|{_MAT}|$)", re.I)
 _AFTER_A_MARK = re.compile(rf"(?<![A-Z0-9])({_MAT}|D|{_SIGN})(?:[-_:=.()\s]*{_SIGN})?[-_:=.()\s]*{_NUM}(?!\s*MM[A-Z0-9])", re.I)
+# "209HD-110", the end of a name read together with the size: the 209 is then not the only number beside the mark
+_AFTER_A_GLUED_MARK = re.compile(rf"(?<=\d)(?!PE[-:=\s]*(?:80|100)(?!\d)){_MAT}\s*[-:=]\s*{_NUM}", re.I)
 _BEFORE_A_MARK = re.compile(rf"(?<![A-Z]){_NUM}\s*[-_(]?\s*(?:{_SIGN}|{_MAT})(?![A-Z0-9])", re.I)
 _A_MARK = re.compile(rf"(?<![A-Z])(?:{_MAT}|{_SIGN}|D|MM)(?![A-Z])", re.I)
 _MATERIAL = re.compile(rf"(?<![A-Z])({_MAT})(?![A-Z])", re.I)
@@ -383,10 +385,10 @@ def pipe_size(text, anywhere=False):
     plain = _NOT_A_SIZE.sub(" ", plain)
     value = lambda whole, part: float(f"{whole.replace(',', '')}.{part or 0}")
     marked = list(_AFTER_A_MARK.finditer(plain))
-    named_first = any(not re.fullmatch(_SIGN, m.group(1), re.I) for m in marked)
+    named_first = any(not re.fullmatch(_SIGN, m.group(1), re.I) for m in marked) or bool(_AFTER_A_GLUED_MARK.search(plain))
     found = {value(*m.groups()) for m in _IN_MM.finditer(plain)}
     if not found:
-        found = {value(*m.groups()[1:]) for m in marked} | {value(*m.groups()) for m in _BEFORE_A_MARK.finditer(plain)}
+        found = {value(*m.groups()[1:]) for m in marked} | {value(*m.groups()) for rx in (_BEFORE_A_MARK, _AFTER_A_GLUED_MARK) for m in rx.finditer(plain)}
     found = {v for v in found if 20.0 <= v <= 3000.0}
     if len(found) > 1:
         found = {v for v in found if v in PIPE_SIZES}
