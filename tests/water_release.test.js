@@ -200,6 +200,72 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
     assert(plan.nodeZone[Z.nearestJunction(net, a).node.id] === zb.zoneId ? b.ohtCapKl === Math.ceil(zb.requiredOhtKl / 2 / 50) * 50 : b.ohtCapKl === zb.requiredOhtKl, `${b.ohtCapKl} for ${zb.requiredOhtKl}`);
     project = null;
   },
+  'a locked height stays, the design sizes the pipes for it and says which height it would take'() {
+    const Design = require('../src/water/engine/water/design.js'), Z = require('../src/water/engine/water/zoning.js');
+    const town = (stg, lps) => ({ settings: {}, risingMains: [], nodes: [
+      { id: 'T', type: 'tank', label: 'T', elevation: 100 + stg, stagingM: stg, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, isExisting: false },
+      { id: 'J', type: 'junction', label: 'J', elevation: 100, demand: lps }],
+    links: [{ id: 'P', type: 'pipe', label: 'P', from: 'T', to: 'J', length: 1500, diameter: 110, roughness: 140, material: 'HDPE', status: 'open' }] });
+    const run = (n, c) => Design.runWaterDesign(n, Object.assign(State.defaultWaterCriteria(), c), null), tank = (n) => n.nodes.find((x) => x.id === 'T');
+    const free = town(23, 6); run(free); assert(tank(free).stagingM !== 23, 'without the lock the design sets the height');
+    const high = town(23, 6); Z.setTankLock(tank(high), 'staging', true); const d = run(high);
+    assert(tank(high).stagingM === 23 && tank(high).elevation === 123 && d.allPass && !d.stagingChanges.length && !d.builtTankLimits.length, JSON.stringify([tank(high), d.stagingChanges, d.builtTankLimits]));
+    const low = town(12, 6); Z.setTankLock(tank(low), 'staging', true); const e = run(low), said = e.builtTankLimits[0];
+    assert(tank(low).stagingM === 12 && !e.allPass && said.locked && said.low === 1 && said.needM > 12, JSON.stringify(e.builtTankLimits));
+    const sized = JSON.stringify(low.links), at = (stg) => { const n = JSON.parse(JSON.stringify(low)); Object.assign(tank(n), { stagingM: stg, elevation: 100 + stg, initialLevel: 0.8 });
+      n.nodes[1].demand *= State.defaultWaterCriteria().peakFactor; return require('../src/water/engine/water/hydraulics.js').solveNetwork(n).nodeResults.J.pressure; };
+    assert(at(said.needM) >= 17 - 0.01 && at(said.needM - 0.5) < 17 && sized === JSON.stringify(low.links), `${said.needM}: ${at(said.needM)}, ${at(said.needM - 0.5)}`);
+    // A second tank on the same pipes takes the water level of the locked one; freed, the height is the design's again
+    const two = town(19, 6); two.nodes.push(Object.assign({}, tank(two), { id: 'U', label: 'U', elevation: 113, stagingM: 15, x: 9 })); two.links.push(Object.assign({}, two.links[0], { id: 'Q', label: 'Q', from: 'U', length: 40 }));
+    Z.setTankLock(tank(two), 'staging', true); run(two); const u = two.nodes.find((n) => n.id === 'U');
+    assert(tank(two).stagingM === 19 && Math.abs(u.elevation - 119) < 0.3, `${tank(two).elevation} ${u.elevation}`);
+    Z.setTankLock(tank(low), 'staging', false); assert(!('lockStaging' in tank(low)) && run(low).allPass && tank(low).stagingM > 12);
+  },
+  'a locked tank outlives a new zoning, every other zone still gets its own, and unlocked it is a suggestion again'() {
+    project = null; madeProject();
+    const Z = require('../src/water/engine/water/zoning.js'), st = State.store, net = st.network, o = { totalPop: st.zoning.totalPop, fillHours: '5-12, 13-22', pattern24: st.sim.pattern, roundKl: 50, scale: 1 };
+    const zone = (extra) => { const z = Z.runWaterZoning(net, Object.assign({}, st.waterCriteria, { totalPop: o.totalPop, siteByCost: false }, extra)); assert(z.ok); Z.applyZoningToNetwork(net, z, true); return z; };
+    const t = net.nodes.find((n) => n.isSuggested), was = { id: t.id, label: t.label, x: t.x, y: t.y };
+    assert(t.lockStaging === undefined && Z.unplacedTanks(net, st.zoning).length === 0);
+    const stale = () => State.waterDesignState(); assert.strictEqual(stale(), 'current');
+    ['staging', 'capacity'].forEach((k) => { Z.setTankLock(t, k, true); assert.strictEqual(stale(), 'current', `a lock on the ${k} changes no result`); });
+    ['staging', 'capacity'].forEach((k) => { Z.setTankLock(t, k, false); assert.strictEqual(stale(), 'current'); }); assert(t.isSuggested && !('ownByLock' in t));
+    Z.setTankLock(t, 'staging', true); t.stagingM = 14; t.elevation = t.groundGl + 14;
+    assert(t.capAuto && !t.isSuggested, 'only the height is locked: the capacity follows from the demand'); const kl = t.ohtCapKl;
+    Z.sizeAutoTanks(net, st.zoning, o); assert(Math.abs(t.ohtCapKl - kl) <= 50, `${kl} ${t.ohtCapKl}`);
+    Z.setTankLock(t, 'capacity', true); Z.setTankCapacity(t, 730); assert(!Z.unplacedTanks(net, st.zoning).length, 'the plan it came from does not ask for it again');
+    [{}, { maxOzPop: 9000 }, { zoningMode: 'fixed', targetZones: 7 }].forEach((how) => {
+      const z = zone(how), tanks = net.nodes.filter((n) => n.type !== 'junction'); Z.sizeAutoTanks(net, z, o);
+      const me = tanks.find((n) => n.id === was.id);
+      assert(me === t && me.x === was.x && me.y === was.y && me.label === was.label && me.stagingM === 14 && me.ohtCapKl === 730, JSON.stringify([how, me]));
+      assert(new Set(net.nodes.map((n) => n.id)).size === net.nodes.length && new Set(tanks.map((n) => n.label)).size === tanks.length, 'no name or id twice');
+      const without = z.zones.filter((q) => !tanks.some((n) => n.zone === q.zoneId)).map((q) => q.zoneId);
+      assert(!without.length && !Z.unplacedTanks(net, z).length, `${JSON.stringify(how)}: no tank in ${without}`);
+    });
+    const undo = JSON.parse(JSON.stringify(net)).nodes.find((n) => n.id === was.id); assert(undo.lockStaging && undo.lockCapacity, 'the locks are saved with the network');
+    Z.setTankLock(t, 'staging', false); assert(!t.isSuggested && t.lockCapacity, 'one lock left: still the user\'s own');
+    Z.setTankLock(t, 'capacity', false); assert(t.isSuggested && t.isExisting === undefined && t.capAuto && !Object.keys(t).some((k) => /^lock/.test(k)), JSON.stringify(t));
+    zone({}); assert(!net.nodes.includes(t), 'the next zoning may move it');
+    // A built tank needs no lock, and loses any it had
+    const b = { id: 'B', type: 'tank', label: 'Proposed OHT-B', lockStaging: true, lockCapacity: true }; Z.setTankStatus(b, true); assert(!('lockStaging' in b) && !('lockCapacity' in b));
+    project = null;
+  },
+  'a locked capacity is what the DPR builds and prices, and what is missing is told'() {
+    project = null; madeProject(); const Z = require('../src/water/engine/water/zoning.js'), D = require('../src/water/engine/water/dpr_water.js'), st = State.store;
+    const t = st.network.nodes.find((n) => n.isSuggested), z = st.zoning.zones.find((q) => q.zoneId === t.zone), short = () => D.computeWaterDpr(st.network, st.design, st.zoning, {}, 'x').newOhtKl;
+    const before = short(), kl = z.requiredOhtKl - 330; assert(kl > 100 && kl % 50, `${kl}`);
+    Z.setTankLock(t, 'capacity', true); Z.setTankCapacity(t, kl); assert.strictEqual(short(), before - 330);
+    assert(Spatial.zoneKl(st.network, z) === kl && Spatial.lockedZoneKl(st.network, st.zoning.zones.find((q) => q !== z)) === null);
+    const job = Full.build(st, 'current'), mine = job.zones.find((q) => q.name === z.zoneId); assert(mine.locked && mine.neededKl === kl && mine.requiredKl === z.requiredOhtKl, JSON.stringify(mine));
+    const { out, info } = write(job, 'locked'), said = info.notes.map((n) => n.en + n.hi).join('\n');
+    assert(/locked at/.test(said) && /330 KL short/.test(said) && /लॉक है/.test(said) && !/prices what is needed/.test(said), said);
+    const at = cells(out, `print(json.dumps([[s.title,s['F33'].value,s['B34'].value] for s in wb if s.title.startswith('T14-')]))`), rows = at.filter((r) => /locked/.test(r[2]));
+    assert(rows.length === 1 && rows[0][1] === `=MAX(0,${kl}-F32)` && at.filter((r) => /CEILING/.test(r[1])).length === at.length - 1, JSON.stringify(at));
+    const exact = z.demandKld * st.zoning.storageShare + z.fireKld / 3; assert(exact > z.requiredOhtKl - 50 && exact <= z.requiredOhtKl, `${exact}`);
+    assert(Z.shortOfNeed(st.zoning, z, Math.ceil(exact)) === 0 && Z.shortOfNeed(st.zoning, z, Math.floor(exact) - 1) > 0, 'only what is less than the need itself is short');
+    Z.setTankCapacity(t, z.requiredOhtKl + 170); assert.strictEqual(short(), before + 170, 'a larger one is paid for too, though the other zones have none of their own');
+    project = null;
+  },
   'the fire demand is that of the entire city, shared by population, and an unknown city is told'() {
     const P = require(`../src/${APP}/engine/common/population.js`), Z = WATER ? require('../src/water/engine/water/zoning.js') : null;
     assert(Math.abs(P.fireKld(5449977) - 7382.4) < 0.5 && Math.abs(P.fireKld(50000) - 707.1) < 0.1 && Math.abs(P.fireKld(25000) - 353.6) < 0.1);

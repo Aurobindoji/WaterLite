@@ -400,7 +400,7 @@
       });
       if (z.labelPt) {
         const lp = toXY(z.labelPt.x, z.labelPt.y);
-        const zLbl = `${z.zoneId} | ${z.ohtKl || 0} KL @${Spatial.zoneStaging(network, z)}m | Pop ${z.pop || 0}`;
+        const zLbl = `${z.zoneId} | ${Spatial.zoneKl(network, z)} KL @${Spatial.zoneStaging(network, z)}m | Pop ${z.pop || 0}`;
         const rows = [asciiOnly(zLbl)];
         jobs.push({ rank: 1, layer: 'WL_ZONE_LABELS', aci, h: 4.2, rows, at: aroundSpot(lp.x, lp.y, rows) });
       }

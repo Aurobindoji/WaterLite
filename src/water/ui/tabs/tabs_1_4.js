@@ -195,6 +195,33 @@
   // =========================================================================
   // TAB 2: NETWORK (Draw, Roads->Layout, Auto-Join, Repair, Merge/Split/Lasso, Renumber)
   // =========================================================================
+  /**
+   * The two locks of a tank, height and capacity, each with what it does now. Those of a built tank are always shut: its figures are facts.
+   * An endless source has a head of its own, which the design never changes.
+   */
+  function tankLocksHtml(net, plan, nd, isEx, isHi) {
+    const Z = root.WL.WaterZoning, tr = (hi, en) => (isHi ? hi : en), capLocked = isEx || Z.isTankLocked(nd, 'capacity');
+    const fixedHeight = isEx || nd.type === 'reservoir', stgLocked = fixedHeight || Z.isTankLocked(nd, 'staging');
+    const box = (id, on, dead, text, tip) => `<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;${dead ? 'opacity:.65' : 'cursor:pointer'}" title="${tip}"><input id="${id}" type="checkbox" style="width:auto" ${on ? 'checked' : ''} ${dead ? 'disabled' : ''}/> ${on ? '🔒' : '🔓'} ${text}</label>`;
+    const built = tr('मौजूदा टंकी की क्षमता और ऊँचाई app कभी नहीं बदलता।', 'The app never changes the capacity or the height of an existing tank.');
+    const boxes = `<div class="field-row" style="margin-top:5px;gap:16px;flex-wrap:wrap">
+      ${box('selOhtLockCap', capLocked, isEx, tr('क्षमता लॉक', 'Lock capacity'), isEx ? built : tr('लॉक होने पर मांग, ज़ोनिंग या डिज़ाइन बदलने से भी क्षमता यही रहेगी', 'Locked, the capacity stays as it is whatever the demand, the zoning or the design'))}
+      ${box('selOhtLockStg', stgLocked, fixedHeight, tr('स्टेजिंग लॉक', 'Lock staging'), isEx ? built : fixedHeight ? tr('इस स्रोत का जलस्तर तय है, डिज़ाइन इसे नहीं बदलता।', 'The water level of this source is given; the design does not change it.')
+        : tr('लॉक होने पर डिज़ाइन ऊँचाई नहीं बदलेगा, सिर्फ़ पाइप बदलेगा', 'Locked, the design leaves the height and changes the pipes only'))}
+    </div>`;
+    if (isEx) return boxes;
+    const said = [], need = capLocked && plan ? Z.capacityStatement(net, plan, nd) : null, n = (v) => Math.round(v).toLocaleString('en-IN');
+    if (capLocked) {
+      said.push(tr(`🔒 क्षमता ${n(nd.ohtCapKl)} KL ही रहेगी, DPR में भी।`, `🔒 The capacity stays ${n(nd.ohtCapKl)} KL, also in the DPR.`));
+      if (need && need.short > 0) said.push(`<span class="badge warn" style="font-size:11px">⚠ ${tr(`ज़रूरत ${n(need.mine)} KL है: ${n(need.mine - need.given)} KL कम`, `${n(need.mine)} KL are needed: ${n(need.mine - need.given)} KL short`)}</span>`);
+    } else if (nd.capAuto && nd.capSpare) said.push(tr('⚠ यहाँ की ज़रूरत बाकी टंकियों से पूरी है, इसलिए सबसे छोटी क्षमता रखी गई है।', '⚠ The other tanks already hold what is needed here, so the smallest size is set.'));
+    else if (nd.capAuto || nd.isSuggested) said.push(tr('✔ क्षमता मांग से निकली है और मांग या ज़ोन बदलने पर खुद बदलेगी। अपनी संख्या भरेंगे तो लॉक हो जाएगी।', '✔ The capacity follows from the demand and changes with it and with the zones. A figure you enter gets locked.'));
+    else said.push(`${tr('क्षमता भरी हुई है।', 'The capacity is the one entered.')} <button id="selOhtAuto" class="btn-tiny">↻ ${tr('मांग से भरें', 'From the demand')}</button>`);
+    if (!fixedHeight) said.push(stgLocked ? tr(`🔒 ऊँचाई ${nd.stagingM} m ही रहेगी; डिज़ाइन सिर्फ़ पाइप बदलेगा।`, `🔒 The height stays ${nd.stagingM} m; the design changes the pipes only.`)
+      : tr('ऊँचाई डिज़ाइन तय करेगा; अपनी ऊँचाई रखनी हो तो स्टेजिंग लॉक करें।', 'The design sets the height; to keep yours, lock the staging.'));
+    return `${boxes}<div style="font-size:11px;margin-top:3px;line-height:1.5">${said.join('<br/>')}</div>`;
+  }
+
   function renderTabNetwork(host, ctxApi) {
     const st = S();
     const net = st.network || {};
@@ -230,11 +257,7 @@
               <label class="field"><span>${isHi ? 'स्टेजिंग (m)' : 'Staging (m)'}</span><input id="selOhtStg" type="number" step="0.5" min="6" max="35" value="${stg}" /></label>
               <label class="field"><span>${isHi ? 'मौजूदा TW' : 'Existing TW'}</span><input id="selOhtExTw" type="number" step="1" min="0" value="${exTw}" /></label>
             </div>
-            ${isEx ? '' : `<div style="font-size:11px;margin-top:3px">${nd.capAuto && nd.capSpare
-              ? (isHi ? '⚠ यहाँ की ज़रूरत बाकी टंकियों से पूरी है, इसलिए सबसे छोटी क्षमता रखी गई है।' : '⚠ The other tanks already hold what is needed here, so the smallest size is set.')
-              : nd.capAuto
-              ? (isHi ? '✔ क्षमता मांग से निकली है, बाकी टंकियों की क्षमता घटाकर; मांग या ज़ोन बदलने पर खुद बदलेगी। अपनी संख्या भरेंगे तो वही रहेगी।' : '✔ The capacity follows from the demand, less what the other tanks hold, and changes with it. A figure you enter stays.')
-              : `${isHi ? 'क्षमता आपकी भरी हुई है।' : 'The capacity is the one entered.'} <button id="selOhtAuto" class="btn-tiny">↻ ${isHi ? 'मांग से भरें' : 'From the demand'}</button>`}</div>`}
+            ${tankLocksHtml(net, st.zoning, nd, isEx, isHi)}
             <div style="font-size:10px;color:var(--text-dim);margin-top:3px">${isHi ? '💡 मौजूदा (Existing) चुनने पर ज़ोनिंग इस टंकी का कमांड एरिया इसकी क्षमता (≤ 3× KL) के अनुसार सीमित रखेगी और डिज़ाइन इसकी ऊँचाई नहीं बदलेगा।' : '💡 Marking as Existing caps its OZ command area to its capacity (≤ 3× KL) during Zoning, and Design keeps its height.'}</div>
             <div class="field-row" style="margin-top:4px">
               <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'टंकी हटाएँ (Del)' : 'Delete Tank (Del)'}</button>
@@ -542,14 +565,30 @@
           else if (nd.type === 'reservoir') { nd.elevation = g; nd.head = Number((g + s + 3.5).toFixed(2)); }
         };
         wireNum('#selOhtGl', () => nd.groundGl, (v) => { nd.groundGl = v; syncOhtElev(); });
-        wireNum('#selOhtStg', () => nd.stagingM, (v) => { nd.stagingM = v; syncOhtElev(); }, { min: 6, max: 60 });
-        wireNum('#selOhtCap', () => nd.ohtCapKl, (v) => { nd.capAuto = false; root.WL.WaterZoning.setTankCapacity(nd, v); renderTabNetwork(host, ctxApi); }, { min: 50, max: 20000 });
+        wireNum('#selOhtStg', () => nd.stagingM, (v) => { nd.stagingM = v; syncOhtElev(); renderTabNetwork(host, ctxApi); }, { min: 6, max: 60 });
+        wireNum('#selOhtCap', () => nd.ohtCapKl, (v) => {
+          if (root.WL.WaterDesign.isBuiltTank(nd)) nd.capAuto = false; else root.WL.WaterZoning.setTankLock(nd, 'capacity', true); // a figure the user enters stays
+          root.WL.WaterZoning.setTankCapacity(nd, v); ctxApi.sizeNewTanks(); renderTabNetwork(host, ctxApi);
+        }, { min: 50, max: 20000 });
         wireSel('#selOhtExTw', (v) => { nd.existingTw = Math.max(0, Math.round(Number(v) || 0)); });
         const autoCap = () => {
           if (nd.capAuto && !ctxApi.sizeNewTanks()) root.WL.UI.toast(isHi ? '⚠ जंक्शनों पर अभी मांग नहीं है, इसलिए क्षमता नहीं निकल सकी। पहले आबादी tab से मांग बाँटें।' : '⚠ The junctions have no demand yet, so no capacity can be worked out. Give out the demand in the population tab first.', 6000);
           renderTabNetwork(host, ctxApi);
         };
         wireSel('#selOhtStatus', (v) => { root.WL.WaterZoning.setTankStatus(nd, v === 'existing'); autoCap(); });
+        ['capacity', 'staging'].forEach((what) => {
+          const box = host.querySelector(what === 'capacity' ? '#selOhtLockCap' : '#selOhtLockStg');
+          if (box) box.addEventListener('change', () => {
+            root.WL.State.snapshotNetwork({ labelHi: 'टंकी का लॉक', labelEn: 'Tank lock' });
+            // What the panel shows for a tank that came without these figures is what gets locked
+            if (box.checked && what === 'capacity' && !(Number(nd.ohtCapKl) > 0)) root.WL.WaterZoning.setTankCapacity(nd, Number(host.querySelector('#selOhtCap').value));
+            if (box.checked && what === 'staging' && !Number.isFinite(nd.stagingM)) Object.assign(nd, { stagingM: Number(host.querySelector('#selOhtStg').value), groundGl: Number(host.querySelector('#selOhtGl').value) });
+            root.WL.WaterZoning.setTankLock(nd, what, box.checked);
+            if (what === 'capacity' && !box.checked) autoCap(); else renderTabNetwork(host, ctxApi);
+            ctxApi.renderCanvasAndDrawer();
+            ctxApi.refreshResultState();
+          });
+        });
         const autoBtn = host.querySelector('#selOhtAuto'), joinBtn = host.querySelector('#selOhtJoin');
         if (autoBtn) autoBtn.addEventListener('click', () => {
           root.WL.State.snapshotNetwork();
@@ -1178,6 +1217,11 @@
       ? elevInfo.bands.map((b) => `<span style="display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:10px;font-size:10px;border:1px solid ${b.color};color:${b.color};background:rgba(15,23,42,0.06)">● ${esc(isHi ? b.nameHi : b.nameEn)} ${b.minGl}–${b.maxGl}m (${b.pct}%)</span>`).join(' ')
       : '';
     const plan = st.zoning && st.zoning.zones ? st.zoning : null;
+    // The zone asks for one capacity, the user has locked another
+    const lockedKlHtml = (z) => {
+      const kl = root.WL.Spatial.lockedZoneKl(st.network, z), short = kl === null ? 0 : root.WL.WaterZoning.shortOfNeed(plan, z, kl + (z.isExistingEsr ? z.existingOhtKl : 0));
+      return kl === null ? '' : `<br/><span class="badge ${short ? 'warn' : 'ok'}" title="${isHi ? 'नेटवर्क tab में लॉक की हुई क्षमता' : 'The capacity locked in the Network tab'}">🔒 ${kl} KL${short ? ` (${isHi ? `${short} कम` : `${short} short`})` : ''}</span>`;
+    };
     const zRows = plan ? plan.zones.map((z) => {
       const tip = z.why ? (isHi ? z.why.hi : z.why.en) : '';
       const zx = z.labelPt ? z.labelPt.x : '';
@@ -1187,7 +1231,7 @@
       <td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${safeZCol};margin-right:4px"></span><b>${esc(z.zoneId)}</b></td>
       <td>${z.pop.toLocaleString()}</td>
       <td>${z.demandMld}</td>
-      <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ` <span class="badge ok">${isHi ? 'मौजूदा' : 'Ex'}</span>${z.requiredOhtKl > z.ohtKl ? `<br/><span class="badge warn">${isHi ? 'ज़रूरत' : 'needs'} ${z.requiredOhtKl} KL</span>${z.extraOhtKl ? ` <span class="badge">+ ${isHi ? 'नई' : 'new'} ${z.extraOhtKl} KL</span>` : ''}` : ''}` : ''} @${root.WL.Spatial.zoneStaging(st.network, z)}m</td>
+      <td><b>${z.ohtKl} KL</b>${z.isExistingEsr ? ` <span class="badge ok">${isHi ? 'मौजूदा' : 'Ex'}</span>${z.requiredOhtKl > z.ohtKl ? `<br/><span class="badge warn">${isHi ? 'ज़रूरत' : 'needs'} ${z.requiredOhtKl} KL</span>${z.extraOhtKl ? ` <span class="badge">+ ${isHi ? 'नई' : 'new'} ${z.extraOhtKl} KL</span>` : ''}` : ''}` : ''} @${root.WL.Spatial.zoneStaging(st.network, z)}m${lockedKlHtml(z)}</td>
       <td>${z.cwrKl ? z.cwrKl + ' KL' : '—'}</td>
       <td>${z.workingTw}+${z.standbyTw}</td>
       <td>${z.dmas.length}</td>
@@ -1548,7 +1592,7 @@
     const pt = host.querySelector('#t4PlaceTws');
     if (pt) pt.addEventListener('click', () => {
       root.WL.State.snapshotNetwork();
-      if (plan.suggestedOhts && plan.suggestedOhts.length && !(st.network.nodes || []).some((n) => n.isSuggested)) {
+      if (root.WL.WaterZoning.unplacedTanks(st.network, plan).length && !(st.network.nodes || []).some((n) => n.isSuggested)) {
         root.WL.WaterZoning.applyZoningToNetwork(st.network, plan, true);
       }
       const r = root.WL.WaterZoning.placeTubewellsAndRisingMains(st.network, plan, { twSpacingM: cr.twSpacingM ?? 200 });

@@ -55,6 +55,19 @@
     return { pf, stageMld, alloc, loadKey };
   }
 
+  /**
+   * Tanks the zoning proposed but that are not on the map: without them the tanks that are there feed everyone.
+   * 'place' or 'no' as the user chooses, null to stop; 'no' without a question where nothing is missing or no tank stands at all.
+   */
+  async function askMissingTanks(isHi, st) {
+    const nodes = (st.network && st.network.nodes) || [], proposed = root.WL.WaterZoning.unplacedTanks(st.network, st.zoning);
+    if (!proposed.length || !nodes.some((n) => n.type === 'tank' || n.type === 'reservoir') || nodes.some((n) => n.isSuggested)) return 'no';
+    return root.WL.UI.ask(isHi ? '🏗️ प्रस्तावित टंकियाँ लगी नहीं हैं' : '🏗️ The proposed tanks are not placed',
+      isHi ? `ज़ोनिंग ने <b>${proposed.length}</b> नई टंकियाँ सुझाई हैं, पर वे नक्शे पर नहीं हैं। ऐसे चलाने पर पूरा पानी सिर्फ़ मौजूद टंकियों से जाएगा।`
+        : `The zoning proposes <b>${proposed.length}</b> new tank(s) that are not on the map. Run like this, all the water comes from the tanks that are.`,
+      [{ label: isHi ? 'टंकियाँ लगाकर चलाएँ' : 'Place them and run', value: 'place', cls: 'btn-primary' }, { label: isHi ? 'बिना लगाए चलाएँ' : 'Run without them', value: 'no' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
+  }
+
   function renderTabDesign(host, ctxApi) {
     const st = S();
     const isHi = st.lang === 'hi';
@@ -198,10 +211,13 @@
           ${(wd.stagingChanges || []).map((t) => `<div class="callout">🏛️ ${isHi
             ? `<b>${esc(t.label)}</b> की स्टेजिंग ${t.from} से <b>${t.to} m</b> की गई: इतने में हर जंक्शन पर पीक के समय कम से कम दबाव मिल जाता है।`
             : `Staging of <b>${esc(t.label)}</b> set from ${t.from} to <b>${t.to} m</b>: the least that gives every junction its pressure at the peak.`}</div>`).join('')}
+          ${(wd.stagingChanges || []).length ? `<div style="font-size:10.5px;color:var(--text-dim)">${isHi ? '🔒 ऊँचाई अपनी रखनी हो तो नेटवर्क tab में टंकी चुनकर "स्टेजिंग लॉक" करें।' : '🔒 To keep a height of your own, choose the tank in the Network tab and tick "Lock staging".'}</div>` : ''}
           ${wd.fullTank && wd.fullTank.high ? `<div class="callout">ℹ️ ${isHi
             ? `टंकी पूरी भरी हो, तो रात में दबाव ${wd.fullTank.maxPressureM} m तक जाता है (${wd.fullTank.high} जंक्शन ${cr.maxPressureM} m से ऊपर)। यह सूचना है, फ़ेल नहीं।`
             : `With the tank full, the pressure at night goes up to ${wd.fullTank.maxPressureM} m (${wd.fullTank.high} junction(s) above ${cr.maxPressureM} m). For information, not a failure.`}</div>` : ''}
-          ${(wd.builtTankLimits || []).map((t) => `<div class="callout warn">🏛️ ${isHi
+          ${(wd.builtTankLimits || []).map((t) => t.locked ? `<div class="callout warn">🔒 ${isHi
+            ? `<b>${esc(t.label)}</b> की ऊँचाई ${t.stagingM} m पर लॉक थी, इसलिए डिज़ाइन ने इसे नहीं बदला।${t.low ? ` ${t.low} जंक्शन पर दबाव ${cr.minPressureM} m से कम है${t.needM ? `; इन्हीं पाइपों पर ${t.needM} m ऊँचाई चाहिए` : ''}।` : ''}${t.high ? ` ${t.high} जंक्शन पर ${cr.maxPressureM} m से ज़्यादा है: ऊँचाई घटाएँ या PRV देखें।` : ''}`
+            : `<b>${esc(t.label)}</b> was locked at ${t.stagingM} m, so the design left it there.${t.low ? ` ${t.low} junction(s) are below ${cr.minPressureM} m${t.needM ? `; through these pipes the height would have to be ${t.needM} m` : ''}.` : ''}${t.high ? ` ${t.high} junction(s) are above ${cr.maxPressureM} m: lower the tank or consider a PRV.` : ''}`}</div>` : `<div class="callout warn">🏛️ ${isHi
             ? `मौजूदा टंकी <b>${esc(t.label)}</b> की ऊँचाई ${t.stagingM} m ही रखी गई है।${t.low ? ` ${t.low} जंक्शन पर दबाव ${cr.minPressureM} m से कम है: booster या नई टंकी देखें।` : ''}${t.high ? ` ${t.high} जंक्शन पर ${cr.maxPressureM} m से ज़्यादा है: PRV देखें।` : ''}`
             : `Existing tank <b>${esc(t.label)}</b> keeps its height of ${t.stagingM} m.${t.low ? ` ${t.low} junction(s) are below ${cr.minPressureM} m: consider a booster or a new tank.` : ''}${t.high ? ` ${t.high} junction(s) are above ${cr.maxPressureM} m: consider a PRV.` : ''}`}</div>`).join('')}
           <div class="callout">${isHi ? 'राइज़िंग मेन (30 साल में सबसे सस्ती)' : 'Rising Main (30-yr Eco)'}${wd.risingMain.assumed ? (isHi ? ', 650 m मानकर अनुमान' : ', estimate for an assumed 650 m') : ''}: <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • ${isHi ? 'पंप अचानक रुकने पर झटका' : 'surge when the pump trips'} +${wd.risingMain.surgeHeadM} m, ${isHi ? 'कुल' : 'in all'} ${wd.risingMain.maxPressureHeadM} m <span title="${isHi ? 'दबाव की लहर की चाल, और वाल्व इससे धीरे बंद करने का समय' : 'Speed of the pressure wave, and the time a valve should take longer than to close'}">(a ${wd.risingMain.waveSpeedMs} m/s, Tc ${wd.risingMain.critTimeS ?? '—'} s)</span>${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
@@ -255,17 +271,9 @@
       if (!loads) return;
       const joined = await root.WL.UI.askLooseTanks(isHi, st.network);
       if (!joined) return;
-      // Tanks the zoning proposed but that are not on the map: without them the tanks that are there feed everyone
-      const nodes = (st.network && st.network.nodes) || [], proposed = (st.zoning && st.zoning.suggestedOhts) || [];
-      let placeTanks = false;
-      if (proposed.length && nodes.some((n) => n.type === 'tank' || n.type === 'reservoir') && !nodes.some((n) => n.isSuggested)) {
-        const got = await root.WL.UI.ask(isHi ? '🏗️ प्रस्तावित टंकियाँ लगी नहीं हैं' : '🏗️ The proposed tanks are not placed',
-          isHi ? `ज़ोनिंग ने <b>${proposed.length}</b> नई टंकियाँ सुझाई हैं, पर वे नक्शे पर नहीं हैं। ऐसे चलाने पर पूरा पानी सिर्फ़ मौजूद टंकियों से जाएगा।`
-            : `The zoning proposes <b>${proposed.length}</b> new tank(s) that are not on the map. Run like this, all the water comes from the tanks that are.`,
-          [{ label: isHi ? 'टंकियाँ लगाकर चलाएँ' : 'Place them and run', value: 'place', cls: 'btn-primary' }, { label: isHi ? 'बिना लगाए चलाएँ' : 'Run without them', value: 'no' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
-        if (!got) return;
-        placeTanks = got === 'place';
-      }
+      const place = await askMissingTanks(isHi, st);
+      if (!place) return;
+      const placeTanks = place === 'place';
       root.WL.UI.withBusy(isHi ? 'CPHEEO पेयजल नेटवर्क डिज़ाइन व ऑप्टिमाइज़ेशन चल रहा है…' : 'Running CPHEEO Multi-Constraint Water Design…', async () => {
         root.WL.State.snapshotNetwork();
         let autoPlacedOhts = 0;
@@ -493,6 +501,8 @@
       if (dueLps > 0 && !root.WL.State.ownLoads() && Math.abs(nowLps - dueLps) > 0.02 * dueLps) {
         root.WL.UI.toast(isHi ? `⚠ जंक्शनों पर ${nowLps.toFixed(1)} L/s मांग लगी है, आबादी से ${dueLps.toFixed(1)} L/s निकलती है। डिज़ाइन tab में "लोड लागू करें" दबाएँ या डिज़ाइन चलाएँ।` : `⚠ The junctions carry ${nowLps.toFixed(1)} L/s, the population asks for ${dueLps.toFixed(1)} L/s. Press "Apply Loads" in the Design tab or run the design.`, 9000);
       }
+      const place = await askMissingTanks(isHi, st);
+      if (!place) return;
       // An overhead tank entered as a reservoir would give water without end: its level is worked out only as a tank
       const endless = sim.mode === 'eps' ? (st.network.nodes || []).filter((n) => n.type === 'reservoir' && Number(n.ohtCapKl) > 0 && !n.endless) : [];
       if (endless.length) {
@@ -516,7 +526,7 @@
       root.WL.UI.withBusy(isHi ? 'हाइड्रॉलिक सिमुलेशन (SSA / EPS) चल रहा है…' : 'Running Hydraulic Simulation (SSA / EPS)…', async () => {
         let autoPlacedOhts = 0;
         const hasSrcBeforeSim = (st.network && st.network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
-        if (!hasSrcBeforeSim) {
+        if (!hasSrcBeforeSim || place === 'place') {
           if (st.zoning && Array.isArray(st.zoning.suggestedOhts) && st.zoning.suggestedOhts.length && root.WL.WaterZoning) {
             root.WL.State.snapshotNetwork();
             root.WL.WaterZoning.applyZoningToNetwork(st.network, st.zoning, true);
@@ -679,14 +689,16 @@
       const isProposed = Boolean(n.isSuggested || n.isExisting === false || (n.isExisting !== true && /^prop/i.test(n.label || '')));
       const cleanLbl = String(n.label || n.id).replace(/^Proposed\s+/i, '').replace(/^Prop-/i, '');
       const capKl = n.ohtCapKl || (zMatch ? zMatch.ohtKl : 500);
-      const stagingM = n.stagingM || (zMatch ? zMatch.stagingM : 16);
+      const stagingM = n.stagingM || (zMatch ? zMatch.stagingM : 16), locked = (what) => !root.WL.WaterDesign.isBuiltTank(n) && root.WL.WaterZoning.isTankLocked(n, what);
       tankList.push({
         id: n.id,
         label: isProposed ? `Proposed ${cleanLbl}` : cleanLbl,
         kind: isProposed ? 'Proposed' : 'Existing',
         zone: n.zone || '',
         capKl,
-        stagingM
+        stagingM,
+        capLocked: locked('capacity'),
+        stgLocked: locked('staging')
       });
     });
     if (st.zoning && Array.isArray(st.zoning.zones)) {
@@ -746,7 +758,7 @@
           : '<span class="badge warn">Proposed</span>';
       return `<tr class="${tk.id === activeIntzeTankId ? 'sel' : ''}">
         <td><b>${esc(tk.label)}</b><br/>${kindBadge}${tk.zone ? ` <span class="badge info">${esc(tk.zone)}</span>` : ''}</td>
-        <td>${esc(tk.capKl)} KL<br/>${esc(tk.stagingM)} m</td>
+        <td>${esc(tk.capKl)} KL${tk.capLocked ? ` <span title="${isHi ? 'क्षमता लॉक है (नेटवर्क tab)' : 'The capacity is locked (Network tab)'}">🔒</span>` : ''}<br/>${esc(tk.stagingM)} m${tk.stgLocked ? ` <span title="${isHi ? 'स्टेजिंग लॉक है (नेटवर्क tab)' : 'The staging is locked (Network tab)'}">🔒</span>` : ''}</td>
         <td>${STATE_BADGE[tankState(tk)]}<br/><button class="btn-primary" style="padding:2px 7px;font-size:10.5px;margin-top:3px" data-designtk="${esc(tk.id)}">${isHi ? 'डिज़ाइन' : 'Design'}</button>${tk.kind === 'Proposed' ? ` <button class="btn-tiny" style="margin-top:3px" data-captk="${esc(tk.id)}">🧮 ${isHi ? 'हिसाब' : 'Working'}</button>` : ''}</td>
       </tr>`;
     }).join('');

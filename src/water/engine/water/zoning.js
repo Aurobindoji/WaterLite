@@ -2343,6 +2343,16 @@
     const nodeDma = new Map();
     const dmaToOz = {};
     let zIdx = 0;
+    // A tank that has become the user's own keeps its name and id; the zones may be numbered differently now, so a new tank that
+    // would get the same takes the next free number
+    const taken = new Set(sources.flatMap((s) => [s.id, s.label])), clash = (k) => taken.has(`PROP_OHT_${k}`) || taken.has(`Proposed OHT-${k}`);
+    let lastNo = 0;
+    const tankNo = (k) => {
+      if (!clash(k)) return k;
+      lastNo = Math.max(lastNo, byZone.size);
+      do lastNo++; while (clash(lastNo));
+      return lastNo;
+    };
 
     // Everything some source can reach through real pipes
     const watered = new Set(sources.map((s) => s.id));
@@ -2358,6 +2368,8 @@
     byZone.forEach((jList, zId) => {
       const color = ZONE_PALETTE[zIdx % ZONE_PALETTE.length];
       zIdx++;
+      let no = 0;
+      const ownNo = () => no || (no = tankNo(zIdx));
       let zPopRaw = 0, zMld = 0;
       for (let i = 0; i < jList.length; i++) {
         zPopRaw += (nodePop.get(jList[i].id) || 0);
@@ -2538,8 +2550,8 @@
       const srcNotJoined = hasExistingSrc && dryPop > zPopRaw * 0.5;
       if (!hasExistingSrc || srcNotJoined) {
         suggestedOhts.push({
-          id: `PROP_OHT_${zIdx}`,
-          label: `Proposed OHT-${zIdx}`,
+          id: `PROP_OHT_${ownNo()}`,
+          label: `Proposed OHT-${ownNo()}`,
           zoneId: zId,
           x: Number(cx.toFixed(1)),
           y: Number(cy.toFixed(1)),
@@ -2559,14 +2571,15 @@
         const floor = old.type === 'tank' ? num(old.elevation, 100) : num(old.head, num(old.elevation, 100)) - tankLevels(old.ohtCapKl).usual;
         // A new tank that the user has already put into this zone takes the rest (sizeAutoTanks)
         if (!zoneSources.some((t) => t.isExisting === false && !t.isSuggested)) suggestedOhts.push({
-          id: `PROP_OHT_${zIdx}`, label: `Proposed OHT-${zIdx}`, zoneId: zId, beside: old.id, levelsOfKl: num(old.ohtCapKl),
+          id: `PROP_OHT_${ownNo()}`, label: `Proposed OHT-${ownNo()}`, zoneId: zId, beside: old.id, levelsOfKl: num(old.ohtCapKl),
           x: Number((num(old.x) + 8).toFixed(1)), y: Number((num(old.y) - 8).toFixed(1)),
           elevation: Number((floor - num(old.stagingM)).toFixed(1)), stagingM: num(old.stagingM),
           demandLps: Number((zLps * extraOhtKl / (existingOhtKl + extraOhtKl)).toFixed(2)), ohtCapKl: extraOhtKl
         });
       }
 
-      const machinery = machineryOf(o.basis && o.basis.midPop > 0 ? waterIn15Years(zPop * o.basis.midPop / totalPop, o.basis) : pumpMld, existingTw, finalOhtKl + extraOhtKl);
+      const lockedKl = Spatial.lockedKlOf(zoneSources); // the reservoir at the foot follows from the tank that is built
+      const machinery = machineryOf(o.basis && o.basis.midPop > 0 ? waterIn15Years(zPop * o.basis.midPop / totalPop, o.basis) : pumpMld, existingTw, lockedKl === null ? finalOhtKl + extraOhtKl : existingOhtKl + lockedKl);
 
       // Build rich PravaahForge-style Bilingual "Why This Zone" Rationale (100% CPHEEO Table 2.7 authentic!)
       const whyHiParts = [];
@@ -2582,8 +2595,8 @@
         whyTags.push('Manual Zone Loop');
       } else if (srcNotJoined) {
         const sNames = zoneSources.map((s) => s.label).join(', ');
-        whyHiParts.push(`मौजूदा टंकी (${sNames}) इस ज़ोन के पाइपों से जुड़ी नहीं है — उसे पाइप से जोड़ें, नहीं तो प्रस्तावित Prop-OHT-${zIdx} (${ohtKl} KL @ ${stagingM}m) लगेगी`);
-        whyEnParts.push(`Existing tank (${sNames}) is not joined to this zone's pipes — connect it, or use proposed Prop-OHT-${zIdx} (${ohtKl} KL @ ${stagingM}m)`);
+        whyHiParts.push(`मौजूदा टंकी (${sNames}) इस ज़ोन के पाइपों से जुड़ी नहीं है — उसे पाइप से जोड़ें, नहीं तो प्रस्तावित Prop-OHT-${ownNo()} (${ohtKl} KL @ ${stagingM}m) लगेगी`);
+        whyEnParts.push(`Existing tank (${sNames}) is not joined to this zone's pipes — connect it, or use proposed Prop-OHT-${ownNo()} (${ohtKl} KL @ ${stagingM}m)`);
         whyTags.push('Proposed OHT');
       } else if (hasExistingSrc) {
         const sNames = zoneSources.map((s) => s.label).join(', ');
@@ -2591,8 +2604,8 @@
         whyEnParts.push(`Command area (OZ) of existing source (${sNames}) on map`);
         whyTags.push('Existing Source');
       } else {
-        whyHiParts.push(`इस क्षेत्र में मौजूदा OHT नहीं थी — प्रस्तावित Prop-OHT-${zIdx} (${ohtKl} KL @ ${stagingM}m) के साथ नया OZ`);
-        whyEnParts.push(`No existing OHT in this sector — new OZ served by proposed Prop-OHT-${zIdx} (${ohtKl} KL @ ${stagingM}m)`);
+        whyHiParts.push(`इस क्षेत्र में मौजूदा OHT नहीं थी — प्रस्तावित Prop-OHT-${ownNo()} (${ohtKl} KL @ ${stagingM}m) के साथ नया OZ`);
+        whyEnParts.push(`No existing OHT in this sector — new OZ served by proposed Prop-OHT-${ownNo()} (${ohtKl} KL @ ${stagingM}m)`);
         whyTags.push('Proposed OHT');
       }
       if (barrierSplitZones.has(zId) || jList.some((j) => barrierBorderNodes.has(j.id))) {
@@ -2888,6 +2901,47 @@
     tank.label = String(tank.label || '').replace(existing ? /^Proposed\s+/i : /^Existing\s+/i, existing ? 'Existing ' : 'Proposed ');
     // The size of a new tank follows from the demand until the user enters one; that of a built tank is a fact
     tank.capAuto = !existing && !tank.isSuggested;
+    delete tank.ownByLock;
+    if (existing) Object.values(LOCK_KEY).forEach((k) => delete tank[k]);
+  }
+
+  /**
+   * Whether the user has fixed this figure of a tank ('staging' or 'capacity'), so that no design and no zoning changes it.
+   * The height and the capacity of a built tank are facts and need no lock.
+   */
+  const LOCK_KEY = { staging: 'lockStaging', capacity: 'lockCapacity' };
+  const isTankLocked = (tank, what) => tank[LOCK_KEY[what]] === true;
+
+  /**
+   * Locks or frees the height or the capacity of a new tank. The next zoning run replaces the tanks it has suggested, so one with a
+   * lock becomes the user's own and stays where it is; without any lock it goes back to being a suggestion. A capacity that is
+   * freed follows from the demand again (sizeAutoTanks).
+   */
+  function setTankLock(tank, what, on) {
+    if (on) tank[LOCK_KEY[what]] = true; else delete tank[LOCK_KEY[what]];
+    if (tank.isExisting === true) return;
+    // ownByLock: a mere lock changes no result, so a design made before it stays up to date (State.designStamp)
+    if (on && tank.isSuggested) Object.assign(tank, { fromZoning: true, isSuggested: false, capAuto: true }, tank.isExisting === undefined ? { isExisting: false, ownByLock: true } : null);
+    if (what === 'capacity') tank.capAuto = !on && tank.type === 'tank';
+    if (!on && tank.fromZoning && !Object.values(LOCK_KEY).some((k) => tank[k])) {
+      tank.isSuggested = true;
+      if (tank.ownByLock) { delete tank.isExisting; delete tank.ownByLock; }
+    }
+  }
+
+  /**
+   * KL that a zone's tanks lack, counted from the rounded capacity the zone asks for, when `kl` is less than the need itself; else 0.
+   * A capacity between the two is enough.
+   */
+  function shortOfNeed(plan, z, kl) {
+    const asked = num(z.requiredOhtKl, num(z.ohtKl)), exact = Number.isFinite(z.demandKld) && Number.isFinite(z.fireKld) && plan.storageShare > 0 ? z.demandKld * plan.storageShare + z.fireKld / 3 : asked;
+    return kl < Math.min(asked, exact) - 0.5 ? Math.round(asked - kl) : 0;
+  }
+
+  /** The tanks a zoning plan asks for that do not stand on the map yet. */
+  function unplacedTanks(network, plan) {
+    const nodes = ((network && network.nodes) || []).filter((n) => n.type !== 'junction');
+    return ((plan && plan.suggestedOhts) || []).filter((so) => !nodes.some((n) => n.id === so.id || n.label === so.label));
   }
 
   /** The junction beside a tank: { node, d } in metres, or null. */
@@ -3075,7 +3129,7 @@
       });
       network.nodes.forEach((n) => { if (n.type !== 'junction') grpHasSrc[grpOf.get(n.id)] = true; });
       plan.suggestedOhts.forEach((so) => {
-        if (network.nodes.some((n) => n.label === so.label)) return;
+        if (!unplacedTanks(network, { suggestedOhts: [so] }).length) return;
         const tankNode = {
           id: so.id, type: 'tank', label: so.label,
           x: so.x, y: so.y,
@@ -3664,6 +3718,10 @@
     looseTanks,
     joinTank,
     setTankStatus,
+    isTankLocked,
+    setTankLock,
+    unplacedTanks,
+    shortOfNeed,
     applyZoningToNetwork,
     placeTubewellsAndRisingMains,
     updateTubewellRisingMain

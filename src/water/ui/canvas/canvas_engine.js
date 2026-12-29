@@ -957,7 +957,7 @@
         (zs.length
           ? zs.slice(0, 6).map((z) => {
             const zc = /^#[0-9a-f]{3,8}$/i.test(String(z.color || '').trim()) ? z.color : '#0284c7';
-            return `<div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${zc};margin-right:4px"></span>${esc(z.zoneId)} ${z.ohtKl ? `(${Number(z.ohtKl) || 0} KL • ${(z.dmas || []).length} DMA)` : `(${esc(z.outfallType || '')})`}</div>`;
+            return `<div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${zc};margin-right:4px"></span>${esc(z.zoneId)} ${z.ohtKl ? `(${Sp().zoneKl(st.network, z)} KL • ${(z.dmas || []).length} DMA)` : `(${esc(z.outfallType || '')})`}</div>`;
           }).join('') + moreRow + mergeTip
           : `<div style="color:var(--text-dim)">${isHi ? 'टैब ④ में ज़ोनिंग चलाएँ' : 'Run Zoning in Tab ④'}</div>`);
     } else if (st.viewMode === 'layout') {
@@ -1081,7 +1081,7 @@
         delete nodeObj.minLevel;
         delete nodeObj.maxLevel;
         delete nodeObj.diameter;
-        delete nodeObj.ohtCapKl;
+        ['ohtCapKl', 'capAuto', 'lockCapacity', 'lockStaging'].forEach((k) => delete nodeObj[k]);
         delete nodeObj.stagingM;
         delete nodeObj.groundGl;
         nodeObj.demand = Sp().num(nodeObj.demand, 0);

@@ -185,8 +185,8 @@
         const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
         const geom = emitRingsGeom(rings);
         if (!geom) return;
-        const desc = `Pop: ${(z.pop || 0).toLocaleString()} • HSC: ${(z.hsc || 0).toLocaleString()} • Demand: ${z.demandMld || 0} MLD • OHT: ${z.ohtKl || 0} KL @ ${Spatial.zoneStaging(network, z)}m • CWR: ${z.cwrKl || 0} KL • Area: ${z.areaHa || 0} ha`;
-        out.push(`    <Placemark><name>${escXml(z.zoneId)}${z.ohtKl ? ` (${z.ohtKl} KL)` : ''}</name><styleUrl>#oz_st_${idx}</styleUrl><description>${desc}</description>${geom}</Placemark>`);
+        const desc = `Pop: ${(z.pop || 0).toLocaleString()} • HSC: ${(z.hsc || 0).toLocaleString()} • Demand: ${z.demandMld || 0} MLD • OHT: ${Spatial.zoneKl(network, z)} KL @ ${Spatial.zoneStaging(network, z)}m • CWR: ${z.cwrKl || 0} KL • Area: ${z.areaHa || 0} ha`;
+        out.push(`    <Placemark><name>${escXml(z.zoneId)}${z.ohtKl ? ` (${Spatial.zoneKl(network, z)} KL)` : ''}</name><styleUrl>#oz_st_${idx}</styleUrl><description>${desc}</description>${geom}</Placemark>`);
       });
       if (hasManualZones) {
         network.zonePolys.forEach((zp) => {

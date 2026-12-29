@@ -81,7 +81,7 @@
   function build(st, state) {
     const net = st.network, plan = st.zoning, cr = st.waterCriteria || {}, sor = st.sor || {};
     const pf = need('Population', '../common/population.js').forecastForState(st);
-    const D = need('WaterDpr', './dpr_water.js'), Z = need('WaterZoning', './zoning.js');
+    const D = need('WaterDpr', './dpr_water.js'), Z = need('WaterZoning', './zoning.js'), Spatial = need('Spatial', '../../core/spatial.js');
     const nodes = new Map((net.nodes || []).map((n) => [n.id, n]));
     const design = state === 'current' && st.design ? st.design : null;
     const res = (design && design.results) || {}, lr = res.linkResults || {}, nr = res.nodeResults || {};
@@ -120,13 +120,14 @@
       const tanks = (net.nodes || []).filter((n) => n.type !== 'junction' && zoneOf(n.id) === z.zoneId);
       const tank = tanks.find((n) => n.isExisting === true) || tanks[0];
       const out = tank ? tanks.flatMap((t) => touching.get(t.id) || []).filter((l) => l.type === 'pipe').map((l) => byId.get(l.id)) : [];
-      // A new tank as it stands in the design, when it is larger than the zone asks for; a smaller one is told, the need is priced
+      // A new tank as it stands in the design, when it is larger than the zone asks for; a smaller one is told, the need is priced.
+      // A capacity the user has locked is built and priced as it is, and what is missing is told
       const built = z.isExistingEsr ? num(z.existingOhtKl) : 0, need = z.isExistingEsr ? built + num(z.extraOhtKl) : num(z.requiredOhtKl, num(z.ohtKl));
       const placedKl = tanks.reduce((s, t) => s + (t.isExisting === false ? Math.max(0, num(t.ohtCapKl)) : 0), 0);
-      const mm = (p) => num(/\d+/.exec(p.size)[0]);
+      const mm = (p) => num(/\d+/.exec(p.size)[0]), lockedKl = Spatial.lockedKlOf(tanks);
       return {
-        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandKld, num(z.demandMld) * 1000), neededKl: Math.max(need, placedKl ? built + placedKl : 0),
-        requiredKl: num(z.requiredOhtKl), placedKl,
+        name: z.zoneId, people: num(z.pop), connections: num(z.hsc), demandKld: num(z.demandKld, num(z.demandMld) * 1000), neededKl: lockedKl !== null ? built + lockedKl : Math.max(need, placedKl ? built + placedKl : 0),
+        requiredKl: num(z.requiredOhtKl), placedKl, locked: lockedKl !== null, shortKl: lockedKl !== null ? Z.shortOfNeed(plan, z, built + lockedKl) : 0,
         existingKl: z.isExistingEsr ? num(z.existingOhtKl, num(z.ohtKl)) : 0, cwrKl: num(z.cwrKl), wells: num(z.totalTw), oldWells: num(z.existingTw),
         staging: num(tank && tank.stagingM, num(z.stagingM)), depth: num(tank && tank.maxLevel, 0) || Z.tankLevels(num(z.ohtKl)).full, ground: tank ? groundOf(tank) : num(z.siteGl), minGl: num(z.minGl), maxGl: num(z.maxGl),
         outlet: out.length ? out.reduce((a, p) => (mm(p) > mm(a) ? p : a)).size : null, outflow: out.reduce((s, p) => s + Math.abs(p.flow), 0),

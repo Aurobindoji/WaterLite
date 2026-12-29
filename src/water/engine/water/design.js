@@ -503,6 +503,9 @@
     return t.isExisting === true || (t.isExisting === undefined && !t.isSuggested && /^existing/i.test(t.label || ''));
   }
 
+  /** A height the design may not change: that of a built tank, or one the user has locked. */
+  const keepsHeight = (t) => isBuiltTank(t) || t.lockStaging === true;
+
   /**
    * CPHEEO Multi-Constraint Iterative Pipe Sizer (with Peak Factor!) + Batch Economiser
    * + OHT Staging Check (up to Max Staging) + Multi-Stage Check (Base / +15 / +30)
@@ -594,8 +597,7 @@
     const G = typeof self !== 'undefined' ? self : globalThis;
     const Zoning = (G.WL && G.WL.WaterZoning) || (typeof require === 'function' ? require('./zoning.js') : null);
     if (Zoning) supplies.forEach((s) => { if (s.tanks.length) Zoning.refreshTankLevels(s.tanks); });
-    // A tank that is already built keeps its height, whatever the pressures say
-    const isBuilt = isBuiltTank;
+    // A tank that is already built, or whose height the user has locked, keeps its height, whatever the pressures say
     const tankLevel = (t) => num(t.elevation, 100) + lowestDepth(t);
     // The height of a new tank is a result, not an input: whatever was entered, the design starts from the greatest height that
     // keeps the lowest ground within maxP with no flow at all, sizes the pipes for it, and lowers the tank to the least that will do.
@@ -606,7 +608,7 @@
       t.stagingM = v;
       t.elevation = Number((ground + v).toFixed(2));
     };
-    const freeSupplies = supplies.filter((s) => s.tanks.length && !s.reservoirs.length && s.juncs.length && !s.tanks.some(isBuilt));
+    const freeSupplies = supplies.filter((s) => s.tanks.length && !s.reservoirs.length && s.juncs.length && !s.tanks.some(keepsHeight));
     // Run again with nothing changed, the design goes on from its own result
     const heightKey = [pfMult, wantP, maxP, maxStagingM, baseDemands.reduce((a, b) => a + b, 0).toFixed(3), pipes.length].join('|');
     freeSupplies.forEach((s) => {
@@ -729,11 +731,11 @@
         };
         const usual = solveAtFactor(nightMult, true);
         hydroComps.forEach((comp) => {
-          const built = comp.tanks.filter(isBuilt);
-          if (built.length) {
-            // New tanks on the same pipes as a built one take its water level, so that neither empties into the other
-            const level = Math.max(...built.map(tankLevel));
-            comp.tanks.forEach((t) => { if (!isBuilt(t)) moveTank(t, level - tankLevel(t)); });
+          const fixed = comp.tanks.filter(keepsHeight);
+          if (fixed.length) {
+            // The other tanks on the same pipes take the water level of the one that keeps its height, so that neither empties into the other
+            const level = Math.max(...fixed.map(tankLevel));
+            comp.tanks.forEach((t) => { if (!keepsHeight(t)) moveTank(t, level - tankLevel(t)); });
             return;
           }
           let cMin = Infinity, cMax = -Infinity;
@@ -804,7 +806,7 @@
     sizeAll(true);
     // Supplies still short of pressure: try again with the tank raised freely first, and keep the better result of each
     const first = res.ok ? scoreSupplies() : [];
-    const retry = first.map((s, i) => s.low > 0 && supplies[i].tanks.length > 0 && !supplies[i].tanks.some(isBuilt) && !supplies[i].reservoirs.length);
+    const retry = first.map((s, i) => s.low > 0 && supplies[i].tanks.length > 0 && !supplies[i].tanks.some(keepsHeight) && !supplies[i].reservoirs.length);
     if (retry.some(Boolean)) {
       const firstState = keep(), firstRes = res;
       putBack(start, (i) => retry[i]);
@@ -1104,9 +1106,15 @@
       });
     }
 
-    // Built tanks whose fixed height leaves junctions outside the pressure range: pipes alone could not solve these
+    // Tanks whose fixed height leaves junctions outside the pressure range: pipes alone could not solve these.
+    // needM: the height at which one locked tank would give every junction its pressure through these pipes
+    const heightFor = (s) => {
+      const least = s.juncs.reduce((a, j) => { const nr = res.nodeResults[j.id]; return nr && nr.connected ? Math.min(a, nr.pressure) : a; }, Infinity);
+      return Math.ceil((num(s.tanks[0].stagingM, 18) + minP - least) * 2 - 1e-6) / 2;
+    };
     const builtTankLimits = !res.ok ? [] : scoreSupplies().flatMap((s, i) => (s.low || s.high
-      ? supplies[i].tanks.filter(isBuilt).map((t) => ({ id: t.id, label: t.label, stagingM: num(t.stagingM, 0), low: s.low, high: s.high }))
+      ? supplies[i].tanks.filter(keepsHeight).map((t) => Object.assign({ id: t.id, label: t.label, stagingM: num(t.stagingM, 0), low: s.low, high: s.high },
+        isBuiltTank(t) ? null : { locked: true, needM: s.low && supplies[i].tanks.length === 1 && !supplies[i].reservoirs.length ? heightFor(supplies[i]) : null }))
       : []));
 
     // Multi-Stage Checks: Base (0 yr), Intermediate (+15 yr), Ultimate (+30 yr) — all checked at Peak Factor!

@@ -260,8 +260,12 @@
     const neededKl = Math.ceil((designMld * 330) / 25) * 25;
     const existingOhtKl = zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.ohtKl) : 0), 0) : builtKl;
     const placedKl = ((network && network.nodes) || []).reduce((s, n) => s + (n.isExisting === false && n.type !== 'junction' ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
-    // A new tank entered larger than asked for is paid for as entered
-    const newOhtKl = Math.max(placedKl, zones.length ? zones.reduce((s, z) => s + (z.isExistingEsr ? num(z.extraOhtKl) : num(z.ohtKl)), 0) : Math.max(0, neededKl - builtKl));
+    // A new tank entered larger than its zone asks for is paid for as entered; one with a locked capacity always is, also a smaller one
+    const all = (network && network.nodes) || [], anyLocked = Spatial.lockedKlOf(all) !== null;
+    const placedIn = (z) => all.reduce((s, n) => s + (n.isExisting === false && n.type !== 'junction' && n.zone === z.zoneId ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
+    const newOhtKl = zones.length
+      ? Math.max(anyLocked ? 0 : placedKl, zones.reduce((s, z) => s + (Spatial.lockedZoneKl(network, z) ?? Math.max(placedIn(z), z.isExistingEsr ? num(z.extraOhtKl) : num(z.ohtKl))), 0))
+      : Spatial.lockedKlOf(all) ?? Math.max(placedKl, neededKl - builtKl, 0);
     const totalOhtKl = existingOhtKl + newOhtKl;
     const totalCwrKl = zones.length ? zones.reduce((s, z) => s + z.cwrKl, 0) : 0;
     const totalTw = zones.length ? zones.reduce((s, z) => s + z.totalTw, 0) : Math.max(2, Math.ceil(designMld / 1.44) + 1);

@@ -140,6 +140,7 @@ def info(project):
         zones.append({"name": z["name"], "population": z["people"], "connections": z["connections"],
                       "demand_kld": z["demandKld"], "bulk_kld": 0.0, "capacity_kl": have or None, "required_kl": needed,
                       "cwr_kl": math.ceil(needed * crit["cwr_capacity_share"]["value"] / 25) * 25 if cwr else None, "water_depth_m": z.get("depth"), "tubewells": z["oldWells"], "rebore": 0, "dmas": len(z["dmas"]) or 1,
+                      "locked": bool(z.get("locked")), "asked_kl": z.get("requiredKl"), "short": bool(z.get("shortKl")),
                       "existing": bool(have), "new_oht": have < needed - 1e-6, "proposed": not have, "staging_m": z["staging"],
                       "vfd_head_m": None, "vfd_kw": None, "flow_lps": round(z["outflow"], 2), "outlet": z["outlet"],
                       "elev_min": z["minGl"], "elev_max": z["maxGl"]})
@@ -204,7 +205,11 @@ def info(project):
              "The design has not been run since the project was opened, so the flows and pressures are blank. Run it and write the DPR again.")
     for z in project["zones"]:
         need, have = z.get("requiredKl") or 0, z["existingKl"]
-        if not have and 0 < (z.get("placedKl") or 0) < need - 1e-6:
+        if z.get("locked"):
+            if z.get("shortKl"):
+                note(f"{z['name']}: टंकी की क्षमता {z['neededKl']:,.0f} KL लॉक है, ज़रूरत {need:,.0f} KL ({z['shortKl']:,.0f} KL कम)। DPR में लॉक वाली क्षमता की लागत है।",
+                     f"{z['name']}: the tank capacity is locked at {z['neededKl']:,.0f} KL, the zone needs {need:,.0f} KL ({z['shortKl']:,.0f} KL short). The DPR prices the locked capacity.")
+        elif not have and 0 < (z.get("placedKl") or 0) < need - 1e-6:
             note(f"{z['name']}: नई टंकी में {z['placedKl']:,.0f} KL भरा है, ज़रूरत {need:,.0f} KL है। DPR में ज़रूरत वाली क्षमता की लागत है।",
                  f"{z['name']}: the new tank is entered as {z['placedKl']:,.0f} KL, the zone needs {need:,.0f} KL. The DPR prices what is needed.")
         elif have and z["neededKl"] < need - 1e-6:

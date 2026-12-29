@@ -1,5 +1,5 @@
 {
- "_readme": "Sheet T3 (k) (the technical statement of one operation zone; in the DPR T14-k) of the water DPR (spec.py). Context: k, z (the zone), PR, crit, P (the pump settings), fac0, fire (T1's fire column), x1 (the zone's T1 row), mass, cap_kl, zoning_note, tw (its TW row), stg, stg_note, depth_f, depth_note, fr, fr_note, margin_f. Rows: {\"pop\": 9, \"float\": 10, \"dem\": 11, \"dist\": 12, \"pm\": 13, \"fire\": 14, \"q_pump\": 21, \"n_pump\": 23, \"hours\": 24, \"need\": 31, \"exist\": 32, \"new\": 33, \"cwr\": 41, \"cwr_d\": 42, \"cwr_head\": 43, \"head\": 54, \"bhp\": 61}",
+ "_readme": "Sheet T3 (k) (the technical statement of one operation zone; in the DPR T14-k) of the water DPR (spec.py). Context: k, z (the zone), PR, crit, P (the pump settings), fac0, fire (T1's fire column), x1 (the zone's T1 row), mass, cap_kl, zoning_note, tw (its TW row), stg, stg_note, depth_f, depth_note, fr, fr_note, margin_f, new_f, new_note, new_remark (the new OHT: its capacity, its source and a remark). Rows: {\"pop\": 9, \"float\": 10, \"dem\": 11, \"dist\": 12, \"pm\": 13, \"fire\": 14, \"q_pump\": 21, \"n_pump\": 23, \"hours\": 24, \"need\": 31, \"exist\": 32, \"new\": 33, \"cwr\": 41, \"cwr_d\": 42, \"cwr_head\": 43, \"head\": 54, \"bhp\": 61}",
  "name": "T3 ({k})",
  "sheet": [
   "TECHNICAL STATEMENT - OPERATION ZONE {z[name]}",
@@ -928,7 +928,7 @@
   ],
   [
    "F33",
-   "=IF(AND(F32>0,F32>={z[required_kl]}),0,CEILING(MAX(F31,{z[required_kl]})-F32,{PR[round_kl]}))",
+   "{new_f}",
    {
     "border": "box",
     "fmt": "#,##0.0",
@@ -944,11 +944,11 @@
   ],
   [
    "H33",
-   "the shortfall, rounded up, not below the design's tank: an existing OHT is kept, a new one makes up the rest"
+   "{new_note}"
   ],
   [
    "B34",
-   "=IF(AND(F32>0,F33>0),\"the existing OHT kept; the new one makes up the rest - both fill the OZ\",\"\")"
+   "{new_remark}"
   ],
   [
    "H35",

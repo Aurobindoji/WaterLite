@@ -570,7 +570,7 @@
   const DESIGN_LINK_KEYS = ['id', 'type', 'from', 'to', 'length', 'diameter', 'roughness', 'material', 'pressureClass', 'manningN', 'slope', 'status', 'fixed', 'minorLoss',
     'valveType', 'setting', 'designHead', 'designFlow', 'shutoffHead', 'checkValve'];
   function designStamp() {
-    const net = store.network || {}, pick = (keys) => (x) => keys.map((k) => (x[k] === undefined ? null : x[k]));
+    const net = store.network || {}, pick = (keys) => (x) => keys.map((k) => (x[k] === undefined || (k === 'isExisting' && x.ownByLock) ? null : x[k]));
     return fingerprint([APP, null, (net.settings || {}).minorLossPct || 0,
       (net.settings || {}).formula || net.formula || 'HW',
       (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), (net.links || []).map(pick(DESIGN_LINK_KEYS))]);

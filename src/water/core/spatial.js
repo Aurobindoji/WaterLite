@@ -515,10 +515,30 @@
     return num((tanks.find((n) => n.isExisting === true) || tanks[0] || {}).stagingM, num(z.stagingM, 18));
   }
 
+  /**
+   * KL of a zone's new tanks where the user has locked the capacity of one of them: the zone is built with these tanks, whatever
+   * it asks for. null where nothing is locked.
+   */
+  function lockedZoneKl(network, z) {
+    return lockedKlOf(((network && network.nodes) || []).filter((n) => n.zone === z.zoneId));
+  }
+  function lockedKlOf(tanks) {
+    const own = tanks.filter((n) => n.type !== 'junction' && n.isExisting !== true);
+    return own.some((n) => n.lockCapacity === true) ? own.reduce((s, n) => s + Math.max(0, num(n.ohtCapKl)), 0) : null;
+  }
+
+  /** KL to write beside a zone on the map and the drawings: what its tank holds. */
+  function zoneKl(network, z) {
+    return (z.isExistingEsr ? null : lockedZoneKl(network, z)) ?? num(z.ohtKl);
+  }
+
   return {
     offsetPolyline,
     groundOf,
     zoneStaging,
+    zoneKl,
+    lockedZoneKl,
+    lockedKlOf,
     num,
     clamp,
     fmt,

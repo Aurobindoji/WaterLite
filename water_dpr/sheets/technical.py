@@ -254,7 +254,7 @@ def t3(B, k, z):
     def _cone_of(zz):          # the cone of a new Intze OHT below its wall's SWD (user decision 10-Nov-2026)
         from .. import helpers as intze
         kl = intze.new_kl(zz.get("required_kl"), zz.get("capacity_kl"),
-                           B.crit["oht_capacity_round_kl"]["value"])   # the need, or the shortfall rounded up (as S.7)
+                           None if zz.get("locked") else B.crit["oht_capacity_round_kl"]["value"])   # the need, or the shortfall rounded up (as S.7)
         if not kl:
             return 0.0
         return round(intze.cone_depth(kl, next(d for c, d in sw if c is None or kl <= c)), 3)
@@ -265,9 +265,21 @@ def t3(B, k, z):
     # the friction of its new tube wells' rising mains (the highest, + minor losses - sheet RM Design), else the allowance
     rm = ((B.info.get("rising") or {}).get("oz") or {}).get(z["name"])
     depth = z.get("water_depth_m")                # the full water depth of the design's tank, as the pump heads of T15 take it
-    ctx = {"k": k, "z": z, "PR": B.PR, "crit": B.crit, "P": P, "fac0": list(demand_factors(B))[0],
+    # the new OHT: what the need asks for, or the capacity the user has locked, whatever the need is
+    locked, need = z.get("locked"), z["required_kl"]
+    # what a locked capacity lacks: told where the project tells it, and counted from the rounded capacity as there
+    asked = z.get("asked_kl") or need
+    least = f"{asked}" if z.get("short") else f"MIN(F31,{asked})"
+    both = "the existing OHT kept; the new one makes up the rest - both fill the OZ"
+    ctx = {"new_f": f"=MAX(0,{need}-F32)" if locked else f"=IF(AND(F32>0,F32>={need}),0,CEILING(MAX(F31,{need})-F32,{B.PR['round_kl']}))",
+           "new_note": "the capacity the user has locked in the project" if locked else
+           "the shortfall, rounded up, not below the design's tank: an existing OHT is kept, a new one makes up the rest",
+           "new_remark": f'=IF(F32+F33<{least}-0.5,"LESS THAN REQUIRED by "&TEXT({asked}-F32-F33,"#,##0")&" KL: the capacity is locked in the project",IF(AND(F32>0,F33>0),"{both}",""))'
+           if locked else f'=IF(AND(F32>0,F33>0),"{both}","")',
+           "k": k, "z": z, "PR": B.PR, "crit": B.crit, "P": P, "fac0": list(demand_factors(B))[0],
            "fire": B.T1["fire_col"], "x1": B.T1["rows"][z["name"]], "mass": B.mass, "cap_kl": z["capacity_kl"] or 0,
-           "zoning_note": f"zoning: {z['required_kl']:,.0f} KL required ({'existing' if z['existing'] else 'new'} OHT)",
+           "zoning_note": f"zoning: {z.get('asked_kl') or z['required_kl']:,.0f} KL required ({'existing' if z['existing'] else 'new'} OHT)" + (
+               f", {z['required_kl']:,.0f} KL locked" if z.get("locked") else ""),
            "tw": 5 + k, "stg": z["staging_m"] if z["staging_m"] is not None else 0,
            "stg_note": "the design" + (f" (+{z['vfd_head_m']:g} m VFD pump at the outlet)" if z.get("vfd_head_m") else ""),
            "depth_f": round(depth, 2) if depth else f"={swd}" + (f"+IF(F{ref['new']}>0,{cone},0)" if cone else ""),

@@ -6,11 +6,12 @@
 (function (root, factory) {
   const Geo = (root.WL && root.WL.Geo) || root.WaterLiteGeo || (typeof require === 'function' ? require('../core/geo.js') : null);
   const DxfWriter = (root.WL && root.WL.DxfWriter) || (typeof require === 'function' ? require('./dxf_writer.js') : null);
-  const api = factory(Geo, DxfWriter);
+  const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../core/spatial.js') : null);
+  const api = factory(Geo, DxfWriter, Spatial);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.PdfWriter = api;
-})(typeof self !== 'undefined' ? self : this, function (Geo, DxfWriter) {
+})(typeof self !== 'undefined' ? self : this, function (Geo, DxfWriter, Spatial) {
   'use strict';
 
   function pdfEsc(str) {
@@ -206,7 +207,7 @@
       }
       if (z.labelPt) {
         const lu = toUtm(z.labelPt.x, z.labelPt.y);
-        const zTxt = z.ohtKl ? `${z.zoneId} (${z.ohtKl} KL)` : z.zoneId;
+        const zTxt = z.ohtKl ? `${z.zoneId} (${Spatial.zoneKl(network, z)} KL)` : z.zoneId;
         zoneNames.push([{ x: toPdfX(lu.e), y: toPdfY(lu.n) }, 0, 9, 'F2', rgb, zTxt]);
       }
     });
