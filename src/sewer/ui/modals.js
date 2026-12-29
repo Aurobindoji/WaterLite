@@ -754,7 +754,7 @@
     const st = S();
     const isHi = st.lang === 'hi';
     const Updater = root.WL && root.WL.Updater;
-    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.28';
+    const curVer = (Updater && Updater.CURRENT_VERSION) || '3.9.29';
     const invoke = root.WL.UI && root.WL.UI.getTauriInvoke ? root.WL.UI.getTauriInvoke() : null;
     const closeLabel = isHi ? 'बंद करें' : 'Close';
     const ghLabel = isHi ? '🌐 GitHub रिलीज़' : '🌐 GitHub Releases';
