@@ -312,7 +312,7 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
     const told = Z.capacityStatement({ nodes: [], links: [] }, old, { zone: z.zoneId }), now = Z.capacityStatement({ nodes: [], links: [] }, plan, { zone: z.zoneId }); assert(told.oldRule && !told.outdated && !now.oldRule);
     project = null;
   },
-  'the fire water is in no pipe: not in the demands of the junctions, not in the peak flow, not in the flows of the zoning'() {
+  'the fire water is in no pipe and no tube well: not in the demands of the junctions, the peak flow, the flows of the zoning'() {
     project = null; madeProject();
     const Z = require('../src/water/engine/water/zoning.js'), P = require('../src/water/engine/common/population.js'), st = State.store, pf = P.forecastForState(st), net = st.network, near = (a, b, by, m) => assert(Math.abs(a - b) <= by, `${m || ''} ${a} for ${b}`);
     const people = { base: pf.designPopBase, inter: pf.designPopInter, ult: pf.designPopUlt }, gross = { base: pf.baseMld, inter: pf.interMld, ult: pf.ultMld }, sum = (n) => n.nodes.reduce((q, j) => q + (j.type === 'junction' ? j.demand : 0), 0);
@@ -328,6 +328,13 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
     const o = Object.assign({}, st.waterCriteria, { totalPop: pf.designPopUlt, totalDemandMld: pf.ultMld, cityPop: pf.cityPop.ult, pattern24: st.sim.pattern }), plan = Z.runWaterZoning(net, o); assert(plan.ok && plan.zones.length > 1);
     plan.zones.forEach((z) => near(z.demandLps, (z.demandKld - z.fireKld) / 86.4, 0.02, z.zoneId)); near(plan.zones.reduce((q, z) => q + z.demandKld, 0), pf.ultMld * 1000, 2);
     plan.suggestedOhts.forEach((t) => near(t.demandLps, plan.zones.find((z) => z.zoneId === t.zoneId).demandLps, 0.02, t.label));
+    // Tube wells of the last year: 1.44 MLD each for the water used and 1 % on the way, a built one gives 1.152 MLD
+    const wells = (mld, old = 0) => Math.ceil((mld * (101 + pf.lossPct) / (100 + pf.lossPct) - 1.152 * old) / 1.44 - 1e-9);
+    plan.zones.forEach((z) => assert.strictEqual(z.newWorkingTw, wells((z.demandKld - z.fireKld) / 1000), z.zoneId));
+    const zoned = (old) => Z.runWaterZoning(net, Object.assign({}, o, { totalPop: 43964, cityPop: 43964, totalDemandMld: alone.ultMld, zoningMode: 'fixed', targetZones: 1, maxOzPop: 50000, existingTwByZone: { 'OZ-1': old } })).zones;
+    [[0, 5, 2], [2, 4, 2]].forEach(([old, work, spare]) => { const q = zoned(old); assert(q.length === 1 && q[0].newWorkingTw === work && q[0].standbyTw === spare && work === wells(alone.networkMld.ult, old), JSON.stringify([old, q.map((z) => [z.newWorkingTw, z.standbyTw])])); }); assert.strictEqual(wells(alone.ultMld), 6, 'with the fire water it was one more');
+    // The quick estimate without zones counts the same water
+    const bare = require('../src/water/engine/water/dpr_water.js').computeWaterDpr(net, alone, null, st.sor, 'x', 'current'); assert.strictEqual(bare.totalTw, Math.ceil(alone.networkMld.ult / 1.44) + 1);
     // The design: what leaves the tanks at the peak is 2.5 times the water used
     const D = require('../src/water/engine/water/design.js').runWaterDesign(net, st.waterCriteria, pf, { loadStage: 'ult' }), tanks = new Set(net.nodes.filter((n) => n.type !== 'junction').map((n) => n.id));
     const out = net.links.reduce((q, l) => q + (tanks.has(l.from) ? 1 : tanks.has(l.to) ? -1 : 0) * D.results.linkResults[l.id].flowLps, 0); near(out, D.peakFactor * pf.networkMld.ult / 0.0864, 0.2, 'peak outflow');

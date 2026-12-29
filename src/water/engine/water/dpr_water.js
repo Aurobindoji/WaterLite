@@ -238,6 +238,7 @@
     const stageMld = (key, pop) => r2(popForecast && Number.isFinite(popForecast[key]) ? popForecast[key] : (pop * 135 * 1.1) / 1e6);
     const baseMld = stageMld('baseMld', designPopBase);
     const interMld = stageMld('interMld', designPopInter);
+    const carried = (popForecast && popForecast.networkMld) || { inter: interMld, ult: designMld }; // what the wells give: without the fire water
     const demandBasis = {
       lpcd: num(popForecast && popForecast.lpcd, 135),
       lossPct: num(popForecast && popForecast.lossPct, 10),
@@ -268,7 +269,7 @@
       : Spatial.lockedKlOf(all) ?? Math.max(placedKl, neededKl - builtKl, 0);
     const totalOhtKl = existingOhtKl + newOhtKl;
     const totalCwrKl = zones.length ? zones.reduce((s, z) => s + z.cwrKl, 0) : 0;
-    const totalTw = zones.length ? zones.reduce((s, z) => s + z.totalTw, 0) : Math.max(2, Math.ceil(designMld / 1.44) + 1);
+    const totalTw = zones.length ? zones.reduce((s, z) => s + z.totalTw, 0) : Math.max(2, Math.ceil(carried.ult / 1.44) + 1);
 
     // 5-Type Road Dismantling & Reinstatement (scaled if user overrides roadRestorePerM in Tab 8)
     const roadScale = num(sor.roadRestorePerM, 640) / 640;
@@ -384,7 +385,7 @@
     const om5YrSubLakhs = r2(omYears.reduce((s, y) => s + y.amountLakhs, 0));
     const om5YrCessLakhs = r2(om5YrSubLakhs * 0.01);
     const om5YrGstLakhs = r2(om5YrSubLakhs * (gstPct / 100));
-    const power = pumpPower(network, zones, interMld, totalTw, demandBasis.lossPct);
+    const power = pumpPower(network, zones, carried.inter, totalTw, demandBasis.lossPct);
     const om5YrPowerLakhs = r2(power.yearL * 5); // one tariff through the five years; no GST on electricity
     const om5YrTotalLakhs = r2(om5YrSubLakhs + om5YrCessLakhs + om5YrGstLakhs + om5YrPowerLakhs);
 

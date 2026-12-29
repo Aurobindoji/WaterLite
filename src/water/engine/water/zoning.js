@@ -929,7 +929,7 @@
       effTotalMld = rawTotalMld;
     }
 
-    // The pipes are not sized for the fire water: of the demand of a zone this part flows, the rest is only for the tank to hold
+    // Pipes and tube wells are not sized for the fire water: of the demand of a zone this part flows, the rest is only for the tank to hold
     const fireAllKld = fireInside ? getPart('Population', '../common/population.js').fireKld(cityPop) * totalPop / Math.max(1, cityPop) : 0;
     const flowPart = effTotalMld > 0 ? Math.max(0, 1 - fireAllKld / (effTotalMld * 1000)) : 1, flowLps = (id) => (nodeMld.get(id) || 0) * flowPart * MLD_TO_LPS;
 
@@ -2454,8 +2454,8 @@
       const existingTwNodes = (network.nodes || []).filter((n) => nodeZone.get(n.id) === zId && n.isExistingTw).length;
       const existingTwFromSrc = zoneSources.reduce((acc, s) => acc + Math.max(0, Math.round(num(s.existingTw, 0))), 0);
       const existingTw = Math.max(0, Math.round(num(o.existingTwByZone && o.existingTwByZone[zId], existingTwNodes + existingTwFromSrc)));
-      // Tube wells also give what is lost on the way to the tank: 1 % more than the network's losses
-      const pumpMld = zMld * (101 + lossPct) / (100 + lossPct), newWorkingTw = newWells(pumpMld, existingTw);
+      // Tube wells also give what is lost on the way to the tank: 1 % more than the network's losses. Without the fire water, as for 15 years on
+      const pumpMld = zMld * flowPart * (101 + lossPct) / (100 + lossPct), newWorkingTw = newWells(pumpMld, existingTw);
       const workingTw = newWorkingTw + existingTw;
       const standbyTw = computeStandbyTubewells(newWorkingTw, o);
 
