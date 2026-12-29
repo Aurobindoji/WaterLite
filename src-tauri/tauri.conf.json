@@ -34,7 +34,9 @@
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "resources": {
       "sidecar/universal_extractor": "sidecar/universal_extractor",
-      "icons/sewer.ico": "sewer.ico"
+      "icons/sewer.ico": "sewer.ico",
+      "../LICENSE": "LICENSE.txt",
+      "../THIRD_PARTY_LICENSES.md": "THIRD_PARTY_LICENSES.md"
     },
     "windows": {
       "nsis": {

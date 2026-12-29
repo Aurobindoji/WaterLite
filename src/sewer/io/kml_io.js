@@ -14,9 +14,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Geo, Xlsx, Spatial, design) {
   'use strict';
 
-  const escXml = Spatial && Spatial.escXml
-    ? Spatial.escXml
-    : (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const { escXml } = Spatial;
 
   function pipeDiaKmlColor(dia) {
     if (dia <= 110) return 'ff38bdf8';
@@ -341,7 +339,7 @@
     const o = opts || {};
     const text = withoutComments(String(xmlText || ''));
     const styleColors = extractKmlStyleColors(text);
-    const cleanTagText = (raw) => String(raw || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^<>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').trim();
+    const cleanTagText = (raw) => Spatial.unescXml(String(raw || '').replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^<>]+>/g, '')).trim();
     const fallbackDocName = String(o.fileName || '').replace(/\.(kml|kmz)$/i, '').trim() || 'KML Layers';
 
     // Walk <Document> / <Folder> container hierarchy so every Placemark keeps its exact Google Earth layer path!

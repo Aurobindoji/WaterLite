@@ -213,16 +213,16 @@
     st.results = res;
     const pill = document.getElementById('hudStatusPill');
     if (pill) {
-      const failed = Boolean(design && !design.allPass), peak = design && design.peakFactor;
-      pill.className = `badge ${res && res.ok && !failed ? 'ok' : 'err'}`;
-      const minPVal = res && res.summary && Number.isFinite(Number(res.summary.minPressure))
-        ? `${Number(res.summary.minPressure).toFixed(1)}m`
-        : '—';
-      pill.textContent = res && res.ok
-        ? (st.lang === 'hi'
-          ? `${failed ? 'डिज़ाइन फ़ेल • ' : ''}${design ? `पीक (×${peak}) पर` : 'औसत मांग पर'}: न्यूनतम ${minPVal}`
-          : `${failed ? 'Design fails • ' : ''}At ${design ? `the peak (×${peak})` : 'average demand'}: min ${minPVal}`)
-        : 'Check Network';
+      const isHi = st.lang === 'hi', word = root.WL.UI.solvedPill(st.network, res, Number(st.waterCriteria && st.waterCriteria.minPressureM) || 17, isHi);
+      if (design && res && res.ok && !(res.valvesShort || []).length) { // a valve set too low is named; the pressure it leaves means nothing
+        const least = Number.isFinite(res.summary.minPressure) ? `${res.summary.minPressure.toFixed(1)}m` : '—', peak = design.peakFactor;
+        word.cls = design.allPass ? 'ok' : 'err';
+        word.text = isHi ? `${design.allPass ? '' : 'डिज़ाइन फ़ेल • '}पीक (×${peak}) पर: न्यूनतम ${least}` : `${design.allPass ? '' : 'Design fails • '}At the peak (×${peak}): min ${least}`;
+        if (design.allPass) word.title = '';
+      }
+      pill.className = `badge ${word.cls}`;
+      pill.textContent = word.text;
+      pill.title = word.title;
     }
     renderCanvasAndDrawer();
   }

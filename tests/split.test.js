@@ -39,6 +39,14 @@ const cargo = read('src-tauri/Cargo.toml'), apps = read('src-tauri/src/apps.rs')
 assert(conf.mainBinaryName === 'waterlite' && conf.bundle.windows.nsis.installerHooks === 'installer-hooks.nsh' && hooks.includes('SEWER_EXE "waterlite-sewer.exe"') && conf.bundle.resources['icons/sewer.ico'] === 'sewer.ico');
 assert(/waterlite-sewer\.exe" "\$portRoot\/WaterLite-Sewer\.exe"/.test(read('.github/workflows/build-release.yml')), 'the portable ZIP holds both');
 
+// Every library that is shipped is named with its licence, and the list goes along with the program
+const plain = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, ''), listed = plain(read('THIRD_PARTY_LICENSES.md')), lock = read('universal_extractor/requirements-lock.txt');
+const shipped = [...lock.matchAll(/^([\w.-]+)==/gm)].map((m) => plain(m[1].replace(/-python(-headless)?$|-onnxruntime$/, '')));
+assert(shipped.length > 10 && shipped.includes('pymupdf'));
+assert.deepStrictEqual(shipped.filter((n) => !listed.includes(n)), [], 'a library without its licence');
+assert(/AGPL/.test(read('README.md')) && conf.bundle.resources['../LICENSE'] && conf.bundle.resources['../THIRD_PARTY_LICENSES.md'] && read('.github/workflows/build-release.yml').includes('THIRD_PARTY_LICENSES.md'), 'installer and portable ZIP');
+console.log('  [PASS] The licences of all libraries are told and shipped');
+
 // Changing the app: the other program is up first, then this one gives up its copy and closes; if it fails, this one stays
 ['water', 'sewer'].forEach(async (app) => {
   const other = app === 'water' ? 'sewer' : 'water', main = read(`src/${app}/ui/main.js`), code = main.slice(main.indexOf('  const PAGES = '), main.indexOf('  const isOtherKind'));

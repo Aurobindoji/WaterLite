@@ -2811,7 +2811,7 @@
       const dry = part.nodes.length - reached.size;
       part.nodes = part.nodes.filter((n) => reached.has(n.id));
       part.links = part.links.filter((l) => reached.has(l.from));
-      const d = WD.runWaterDesign(part, Object.assign({}, o, { enablePrvSuggest: false, mainOutMinHeadM: 0 }), null);
+      const d = WD.runWaterDesign(part, Object.assign({}, o, { enablePrvSuggest: false, mainOutMinHeadM: 0 }), null, { oneRound: true }); // places are only compared
       if (!d.ok) return null;
       return { low: dry + d.shortfallReasons.length, high: d.outside ? d.outside.high : 0, staging: tank.stagingM, pipes: Dpr.computeWaterDpr(part, null, null, o.sor || {}, '').costs.pipeCost };
     };
@@ -3733,6 +3733,12 @@
     return rm;
   }
 
+  // The zones, tanks and wells of a town do not depend on the order in which its file lists the junctions and pipes
+  const ordered = (fn) => (network, ...rest) => {
+    const undo = Spatial.fixOrder(network);
+    try { return fn(network, ...rest); } finally { undo(); }
+  };
+
   return {
     ZONE_PALETTE,
     parseFillingWindows,
@@ -3741,9 +3747,9 @@
     storageNeedKl,
     computeStandbyTubewells,
     groundSpan,
-    runWaterZoning,
-    reassignNodesToZone,
-    mergeZones,
+    runWaterZoning: ordered(runWaterZoning),
+    reassignNodesToZone: ordered(reassignNodesToZone),
+    mergeZones: ordered(mergeZones),
     tankDiameter,
     tankLevels,
     refreshTankLevels,
@@ -3753,7 +3759,7 @@
     tankFlows,
     renewMachinery,
     setTankCapacity,
-    sizeAutoTanks,
+    sizeAutoTanks: ordered(sizeAutoTanks),
     capacityStatement,
     nearestJunction,
     looseTanks,
@@ -3763,8 +3769,8 @@
     setTankLock,
     unplacedTanks,
     shortOfNeed,
-    applyZoningToNetwork,
-    placeTubewellsAndRisingMains,
+    applyZoningToNetwork: ordered(applyZoningToNetwork),
+    placeTubewellsAndRisingMains: ordered(placeTubewellsAndRisingMains),
     updateTubewellRisingMain
   };
 });

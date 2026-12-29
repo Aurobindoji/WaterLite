@@ -48,11 +48,14 @@
 
   function computeSewerDpr(network, sewerDesign, sewerOpt, sorInput, projName) {
     const sor = sorInput || {}, rate = (key) => num(sor[key], Rates.DEFAULTS[key]), own = sor.sewerRates || {};
-    const estimatedDias = new Set();
+    const estimatedDias = new Set(), nextSizeUsed = new Map(); // `RCC Ø750` -> 800: the size whose rate stands for it
     // The size itself, else the next larger one; above the schedule the trend of its two largest sizes is extended
-    const fromTable = (table, d, pick) => {
+    const fromTable = (table, d, pick, what) => {
       const ks = Object.keys(table).map(Number).sort((a, b) => a - b), k = ks.find((x) => d <= x);
-      if (k) return pick(table[k]);
+      if (k) {
+        if (k !== d) nextSizeUsed.set(`${what} Ø${d}`, k);
+        return pick(table[k]);
+      }
       const d2 = ks[ks.length - 1], d1 = ks[ks.length - 2], v2 = pick(table[d2]), v1 = pick(table[d1]);
       estimatedDias.add(d);
       return r2(v2 * Math.pow(d / d2, Math.log(v2 / v1) / Math.log(d2 / d1)));
@@ -67,7 +70,7 @@
       usedDias.add(w.dia);
       const mine = num(own[w.dia], 0) > 0, slice = mine ? -1 : w.slice, key = [w.dia, w.material, slice].join('|');
       if (!groups.has(key)) {
-        const supply = mine ? num(own[w.dia]) : fromTable(w.dwc ? Rates.SUPPLY.DWC : Rates.SUPPLY.RCC, w.dia, (v) => v), laying = mine ? 0 : fromTable(Rates.LAYING, w.dia, (v) => v[slice]);
+        const supply = mine ? num(own[w.dia]) : fromTable(w.dwc ? Rates.SUPPLY.DWC : Rates.SUPPLY.RCC, w.dia, (v) => v, w.dwc ? 'DWC' : 'RCC'), laying = mine ? 0 : fromTable(Rates.LAYING, w.dia, (v) => v[slice], 'Laying');
         groups.set(key, { dia: w.dia, mat: w.material, dwc: w.dwc, slice, band: mine ? 'all depths' : Rates.SLICES[slice], count: 0, lengthM: 0, supply, laying, rate: r2(supply + laying) });
       }
       const g = groups.get(key);
@@ -176,6 +179,14 @@
       en: `Rate for Ø${estList} mm is an ESTIMATE extended from the schedule's trend — replace it with the sanctioned SOR rate.`,
       hi: `Ø${estList} mm की दर अनुमानित है (दर-सूची के रुझान से) — इसकी जगह स्वीकृत SOR दर डालें।`
     }] : [];
+
+    if (nextSizeUsed.size) {
+      const list = Array.from(nextSizeUsed).map(([size, k]) => ({ size, k })), say = (at) => list.map(({ size, k }) => `${size} mm ${at(k)}`).join(', ');
+      notes.push({
+        en: `Sizes that the schedule does not have take the rate of the next larger one: ${say((k) => `(rate of Ø${k})`)}. Enter your own rate where you have one.`,
+        hi: `जो व्यास दर-सूची में नहीं हैं, उन पर अगले बड़े व्यास की दर लगी है: ${say((k) => `(Ø${k} की दर)`)}। अपनी दर हो तो भरें।`.replace(/Laying/g, 'बिछाई')
+      });
+    }
 
     // Depths, drop and flushing manholes and connections come from the design: say so when it is missing or out of date
     const designState = !(sewerDesign && sewerDesign.earthworkBands) ? 'missing' : sewerDesign.outdated ? 'outdated' : 'current';

@@ -417,6 +417,8 @@
   // --- What to check after a drawing was read: the certification's findings in the user's language, most urgent first ---
   const m1 = (v) => Number(v || 0).toFixed(1);
   const REVIEW_KINDS = [
+    ['file_damaged', 'PDF फ़ाइल खराब या अधूरी है', 'The PDF file is damaged or cut short',
+      () => 'जितना पढ़ा जा सका, यहाँ है; नक्शे के हिस्से छूटे हो सकते हैं। पूरी फ़ाइल दोबारा लाकर पढ़ें', () => 'What could be read is here; parts of the drawing may be missing. Get the whole file again and read that'],
     ['unused_line', 'नेटवर्क में न आई लाइनें', 'Lines left out',
       (a) => `${a.label} के पास ${m1(a.value)} m की पाइप जैसी लाइन`, (a) => `${m1(a.value)} m line drawn like a pipe near ${a.label}`],
     ['unused_junction_label', 'किसी जंक्शन से न जुड़े लेबल', 'Junction labels left out', (a) => a.label, (a) => a.label],

@@ -1457,6 +1457,35 @@ def test_case_r_ways_to_write_a_size(tmp_dir):
     print("  [PASS] Adv Case R (A Diameter Is Read However It Is Written, in PDF, DXF and OCR): OK")
 
 
+def test_case_s_damaged_pdf(tmp_dir):
+    """Case S: a PDF that was cut short is read as far as it goes, and it is said that parts may be missing."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=700, height=700)
+    for i in range(6):
+        for j in range(6):
+            x, y = 60 + i * 100, 60 + j * 100
+            page.draw_circle((x, y), 4, color=(0, .6, 0))
+            page.insert_text((x + 5, y - 5), f"J-{i * 6 + j + 1}", fontsize=6)
+            page.insert_text((x + 5, y + 9), f"GL 100.{i}{j}", fontsize=6)
+            if i < 5:
+                page.draw_line((x, y), (x + 100, y), color=(1, 0, 0), width=1)
+                page.insert_text((x + 30, y - 3), f"P-{i}{j} HDPE 110 L=60m", fontsize=4)
+            if j < 5:
+                page.draw_line((x, y), (x, y + 100), color=(1, 0, 0), width=1)
+    whole = doc.tobytes()
+    doc.close()
+    for data, damaged in ((whole, False), (whole[:len(whole) // 2], True)):
+        path = os.path.join(tmp_dir, f"case_s_{damaged}.pdf")
+        with open(path, "wb") as f:
+            f.write(data)
+        net = extract_network(path, ocr_mode="off")
+        said = [a for a in net["certification"]["anomalies"] if a["kind"] == "file_damaged"]
+        assert net["metrics"]["fileRepaired"] is damaged and len(said) == int(damaged), f"Case S: cut short {damaged}, said {said}"
+        if damaged:
+            assert "cut short" in said[0]["message"] and net["certification"]["grade"] != "CERTIFIED A+", net["certification"]["grade"]
+    print("[OK] Case S PASSED: a PDF cut short is read and told apart from a whole one")
+
+
 def run_all():
     print("=" * 96)
     print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 18-CASE ADVERSARIAL & SECURITY SUITE")
@@ -1480,8 +1509,9 @@ def run_all():
         test_case_p_label_lines_and_leaders(tmp)
         test_case_q_missing_sizes_and_scale(tmp)
         test_case_r_ways_to_write_a_size(tmp)
+        test_case_s_damaged_pdf(tmp)
     print("=" * 96)
-    print("ALL 18/18 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 19/19 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

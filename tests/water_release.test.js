@@ -560,6 +560,30 @@ print(json.dumps([rows,found]))`.replace('from water_dpr', 'import re\nfrom wate
     const r = cells(write(job, 'hostile').out, `print(json.dumps([str(c.value) for s in wb for row in s.iter_rows() for c in row if isinstance(c.value,str) and c.value.startswith('=') and ('HYPERLINK("http' in c.value or c.value=='=1+1' or 'cmd|' in c.value)][:5]))`);
     assert.deepStrictEqual(r, []);
   },
+  'the coverage sheet has no figure without the households, and none below zero'() {
+    // Its own formulas worked out with other numbers of households: base year, before, first and second scheme, this DPR
+    const sheet = cells(write(madeProject(), 'coverage').out, `
+import re
+f={c.coordinate:c.value for row in wb['Coverage'].iter_rows() for c in row if c.value is not None}
+class N(float):
+    def __truediv__(a,b): return float(a)/float(b) if float(b) else float('nan')
+    def __rtruediv__(b,a): return float('nan')
+def at(given):
+    def v(k):
+        x=given.get(k,f.get(k))
+        if isinstance(x,str) and x.startswith('='):
+            parts=re.split(r'("[^"]*")',x[1:])
+            x=eval(''.join(p if i%2 else re.sub(r'\\$?\\b([A-D])\\$?(\\d+)\\b',r'v("\\1\\2")',p) for i,p in enumerate(parts)),{'v':v,'IF':lambda c,a,b=False:a if c else b,'IFERROR':lambda a,b:a if a==a else b,'MAX':max})
+        return N(x) if isinstance(x,(int,float)) else x
+    r=[v(k) for k in ('C15','D15','C16','D16','B18')]
+    return [None if x!=x else x for x in r]
+print(json.dumps({'out':[at(dict(zip(('C10','C11','C12','C13','C14'),g))) for g in ((0,0,0,0,4051),(5000,1000,500,0,2500),(4000,1000,500,0,3000))],'check':[c.value for row in wb['Checklist'].iter_rows() for c in row if 'Coverage!' in str(c.value)]}))`);
+    const [none, some, many] = sheet.out;
+    assert.deepStrictEqual(none.slice(0, 4), [4051, '', '', ''], 'no share and no remaining households'); assert(/not entered yet/.test(none[4]));
+    assert.deepStrictEqual(some.slice(0, 4), [4000, 0.8, 1000, 0.2]); assert(/^Numbers from/.test(some[4]));
+    assert.strictEqual(many[2], 0, 'none remains, not fewer than none'); assert(/More connections than households/.test(many[4]));
+    assert(sheet.check.length >= 2 && sheet.check.every((x) => x.includes('Coverage!D15') && x.includes('Coverage!C10>0') && !x.includes('D12')), 'the coverage after execution is the one that is quoted');
+  },
   'no DPR without zones or pipes'() {
     assert(/zoning/i.test(Full.missing({ network: { links: [{ type: 'pipe' }] }, zoning: null }).en));
     assert(/pipe/.test(Full.missing({ network: { links: [] } }).en));

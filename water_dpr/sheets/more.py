@@ -310,6 +310,8 @@ def checklist(B):
     method = (pj["names"][pj["adopted"]][0] if pj else "as given on the page (the design population)")
     new = [t for t in B.T3 if t["zone"]["new_oht"]]
     oht = "&\", \"&".join(f"{q(t['sheet'])}!F{t['ref']['new']}&\" KL\"" for t in new) if new else '"-"'
+    # the share of the households with a connection once this and the earlier schemes are done
+    covered = 'IF(Coverage!C10>0,TEXT(Coverage!D15,"0.00%"),"(enter the households in sheet Project)")'
     rows = [
         ("1.1", "Name and designation of competent authority giving technical and financial sanction",
          f'="Chief Engineer ("&{PR["zone"]}&")"', False),
@@ -362,7 +364,7 @@ def checklist(B):
          "Yes, old OHTs repairable" if ex else "N.A.", False),
         ("8.3", "Reasons for not utilising existing infrastructure like OHT / pipe network", "As per CPHEEO Manual", True),
         ("8.4", "% of population coverage (including existing and proposed) of the town / city",
-         "=TEXT(Coverage!D12,\"0.00%\")", False),
+         f"={covered}", False),
         ("8.5", "% of population coverage in the zone / area considered in this project", "100%", True),
         ("8.6", "Average per capita water supply level (existing) in city in lpcd / % coverage after this scheme",
          f'=TEXT({PR["lpcd"]}*(1+{PR["losses"]}),"0.00")&" LPCD"', False),
@@ -407,5 +409,5 @@ def checklist(B):
         ("23.3", "Whether list of proposed house service connections with meters enclosed", "No", True),
         ("24.0", "Final outcome of project (project cost, population served and increase in coverage post execution)",
          f'="Rs "&TEXT({B.FJ["grand"]},"#,##0.00")&" lakh; "&TEXT({PR["pop_design"]},"#,##0")&" persons (design '
-         f'year); coverage "&TEXT(Coverage!D12,"0.00%")', False)]
+         f'year); coverage "&{covered}', False)]
     spec.write(B, spec.load("Checklist"), {"rows": [list(r) for r in rows]})

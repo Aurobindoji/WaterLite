@@ -556,15 +556,15 @@
       const nd = (net.nodes || []).find((n) => n.id === st.selected.id);
       if (nd) {
         wireSel('#selNLabel', (v) => { nd.label = v; });
-        wireNum('#selNGl', () => nd.elevation, (v) => { nd.elevation = v; });
-        wireNum('#selNVal', () => (nd.demand), (v) => { nd.demand = v; nd.demandOwn = true; });
+        wireNum('#selNGl', () => nd.elevation, (v) => { nd.elevation = v; }, root.WL.UI.RANGE.elevation);
+        wireNum('#selNVal', () => (nd.demand), (v) => { nd.demand = v; nd.demandOwn = true; }, root.WL.UI.RANGE.demand);
         const syncOhtElev = () => {
           const g = Number.isFinite(Number(nd.groundGl)) ? Number(nd.groundGl) : 100;
           const s = Number.isFinite(Number(nd.stagingM)) ? Number(nd.stagingM) : 18;
           if (nd.type === 'tank') nd.elevation = Number((g + s).toFixed(2));
           else if (nd.type === 'reservoir') { nd.elevation = g; nd.head = Number((g + s + 3.5).toFixed(2)); }
         };
-        wireNum('#selOhtGl', () => nd.groundGl, (v) => { nd.groundGl = v; syncOhtElev(); });
+        wireNum('#selOhtGl', () => nd.groundGl, (v) => { nd.groundGl = v; syncOhtElev(); }, root.WL.UI.RANGE.elevation);
         wireNum('#selOhtStg', () => nd.stagingM, (v) => { nd.stagingM = v; syncOhtElev(); renderTabNetwork(host, ctxApi); }, { min: 6, max: 60 });
         wireNum('#selOhtCap', () => nd.ohtCapKl, (v) => {
           if (root.WL.WaterDesign.isBuiltTank(nd)) nd.capAuto = false; else root.WL.WaterZoning.setTankLock(nd, 'capacity', true); // a figure the user enters stays
@@ -621,7 +621,7 @@
         const twLpm = host.querySelector('#selTwLpm');
         if (twLpm) twLpm.addEventListener('change', () => { tw.dischargeLpm = Math.max(300, Number(twLpm.value) || 1500); refreshTw(); });
         const twGl = host.querySelector('#selTwGl');
-        if (twGl) twGl.addEventListener('change', () => { const v = root.WL.UI.readNumber(twGl, tw.gl); if (v !== null) { tw.gl = v; refreshTw(); } });
+        if (twGl) twGl.addEventListener('change', () => { const v = root.WL.UI.readNumber(twGl, tw.gl, root.WL.UI.RANGE.elevation); if (v !== null) { tw.gl = v; refreshTw(); } });
         const twDel = host.querySelector('#selTwDel');
         if (twDel) twDel.addEventListener('click', () => {
           root.WL.State.snapshotNetwork();
@@ -636,8 +636,8 @@
       const lk = (net.links || []).find((l) => l.id === st.selected.id);
       if (lk) {
         wireSel('#selLLabel', (v) => { lk.label = v; });
-        wireNum('#selLDia', () => lk.diameter, (v) => { lk.diameter = v; }, { min: 10 });
-        wireNum('#selLLen', () => lk.length, (v) => { lk.length = v; }, { min: 0.1 });
+        wireNum('#selLDia', () => lk.diameter, (v) => { lk.diameter = v; }, root.WL.UI.RANGE.diameter);
+        wireNum('#selLLen', () => lk.length, (v) => { lk.length = v; }, root.WL.UI.RANGE.length);
       }
     } else if (st.selected && st.selected.kind === 'spot') {
       const sp = (net.spots || []).find((s) => s.id === st.selected.id);

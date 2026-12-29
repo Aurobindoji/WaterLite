@@ -220,7 +220,7 @@
   ],
   [
    "D11",
-   "=IFERROR(C11/$C$10,0)",
+   "=IF($C$10>0,C11/$C$10,\"\")",
    {
     "border": "box",
     "fmt": "0.0%"
@@ -250,7 +250,7 @@
   ],
   [
    "D12",
-   "=IFERROR(C12/$C$10,0)",
+   "=IF($C$10>0,C12/$C$10,\"\")",
    {
     "border": "box",
     "fmt": "0.0%"
@@ -280,7 +280,7 @@
   ],
   [
    "D13",
-   "=IFERROR(C13/$C$10,0)",
+   "=IF($C$10>0,C13/$C$10,\"\")",
    {
     "border": "box",
     "fmt": "0.0%"
@@ -310,7 +310,7 @@
   ],
   [
    "D14",
-   "=IFERROR(C14/$C$10,0)",
+   "=IF($C$10>0,C14/$C$10,\"\")",
    {
     "border": "box",
     "fmt": "0.0%"
@@ -340,7 +340,7 @@
   ],
   [
    "D15",
-   "=IFERROR(C15/$C$10,0)",
+   "=IF($C$10>0,C15/$C$10,\"\")",
    {
     "border": "box",
     "fmt": "0.0%"
@@ -362,7 +362,7 @@
   ],
   [
    "C16",
-   "=C10-C15",
+   "=IF($C$10>0,MAX(0,C10-C15),\"\")",
    {
     "border": "box",
     "fmt": "#,##0"
@@ -370,7 +370,7 @@
   ],
   [
    "D16",
-   "=IFERROR(C16/$C$10,0)",
+   "=IF($C$10>0,C16/$C$10,\"\")",
    {
     "border": "box",
     "fmt": "0.0%"
@@ -378,7 +378,7 @@
   ],
   [
    "B18",
-   "Numbers from sheet Project (yellow there).",
+   "=IF($C$10>0,IF(C15>C10,\"More connections than households in the base year: check the numbers in sheet Project (yellow there).\",\"Numbers from sheet Project (yellow there).\"),\"The households of the base year are not entered yet: enter them in sheet Project (yellow there). Until then the shares and the remaining households stay blank.\")",
    {
     "font": "italic"
    }

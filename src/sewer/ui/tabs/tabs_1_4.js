@@ -489,15 +489,15 @@
       const nd = (net.nodes || []).find((n) => n.id === st.selected.id);
       if (nd) {
         wireSel('#selNLabel', (v) => { nd.label = v; });
-        wireNum('#selNGl', () => nd.elevation, (v) => { nd.elevation = v; });
-        wireNum('#selNVal', () => (nd.il), (v) => { nd.il = v; });
+        wireNum('#selNGl', () => nd.elevation, (v) => { nd.elevation = v; }, root.WL.UI.RANGE.elevation);
+        wireNum('#selNVal', () => (nd.il), (v) => { nd.il = v; }, root.WL.UI.RANGE.il);
       }
     } else if (st.selected && st.selected.kind === 'link') {
       const lk = (net.links || []).find((l) => l.id === st.selected.id);
       if (lk) {
         wireSel('#selLLabel', (v) => { lk.label = v; });
-        wireNum('#selLDia', () => lk.diameter, (v) => { lk.diameter = v; }, { min: 10 });
-        wireNum('#selLLen', () => lk.length, (v) => { lk.length = v; }, { min: 0.1 });
+        wireNum('#selLDia', () => lk.diameter, (v) => { lk.diameter = v; }, root.WL.UI.RANGE.diameter);
+        wireNum('#selLLen', () => lk.length, (v) => { lk.length = v; }, root.WL.UI.RANGE.length);
       }
     } else if (st.selected && st.selected.kind === 'spot') {
       const sp = (net.spots || []).find((s) => s.id === st.selected.id);

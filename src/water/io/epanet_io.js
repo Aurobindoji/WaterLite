@@ -193,6 +193,20 @@
     const demandsMap = new Map();   // nodeId -> summed base demand from [DEMANDS]
     const warnings = [];
 
+    // A number of the file. One that cannot be read, or cannot be, is told with the value taken in its place: EPANET would refuse the file.
+    const isNumber = (raw) => /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(raw || '') && Math.abs(Number(raw)) < 1e9; // no size, level or flow is that large
+    const given = (raw, whose, what, instead, above0) => {
+      const v = isNumber(raw) ? Number(raw) : NaN;
+      if (above0 ? v > 0 : Number.isFinite(v)) return v;
+      warnings.push(`${whose}: ${what} ${raw === undefined ? 'is missing' : `"${raw}" is not ${above0 ? 'a number above 0' : 'a number'}`}. ${instead} was taken in its place${what === 'ground level' ? '' : ' (in the units of the file)'}: correct it.`);
+      return instead;
+    };
+    const tooShort = (tok, least, what) => {
+      if (tok.length < least) warnings.push(`${what} ${tok[0]}: its line is too short and was left out.`);
+      return tok.length < least;
+    };
+    const optional = (raw, whose, what) => (raw === undefined ? 0 : given(raw, whose, what, 0));
+
     for (let i = 0; i < lines.length; i++) {
       const { body, comment } = splitLineAndComment(lines[i]);
       if (!body) continue;
@@ -218,6 +232,7 @@
           else if (k === 'HEADLOSS' && tok[1]) options.headloss = tok[1].toUpperCase();
           else if (k === 'PATTERN' && tok[1]) options.pattern = tok[1];
           else if (k === 'DEMAND' && /^MULT/i.test(tok[1] || '')) options.demandMult = Math.max(0, numOr(tok[2], 1));
+          else if (k === 'DEMAND' && /^MODEL$/i.test(tok[1] || '') && /^PDA$/i.test(tok[2] || '')) warnings.push('The file lets a junction take less water where the pressure is short (Demand Model PDA). WaterLite always gives the whole demand, so short pressures come out lower than in EPANET.');
           break;
         }
         case 'TIMES':
@@ -233,11 +248,10 @@
           if (parseFloat(tok[1]) > 0) left.emitters++;
           break;
         case 'JUNCTIONS': {
-          if (tok.length < 2) break;
           rawJunctions.push({
             id: tok[0],
-            elev: parseFloat(tok[1]) || 0,
-            demand: tok.length >= 3 ? (parseFloat(tok[2]) || 0) : 0,
+            elev: given(tok[1], `Junction ${tok[0]}`, 'ground level', 0),
+            demand: optional(tok[2], `Junction ${tok[0]}`, 'demand'),
             pattern: tok[3] || ''
           });
           break;
@@ -245,46 +259,42 @@
         case 'DEMANDS': {
           if (tok.length < 2) break;
           const nid = tok[0];
-          const val = parseFloat(tok[1]);
-          if (Number.isFinite(val)) {
-            demandsMap.set(nid, (demandsMap.get(nid) || 0) + val);
-            if (tok[2] && !demandPattern.has(nid)) demandPattern.set(nid, tok[2]);
-          }
+          demandsMap.set(nid, (demandsMap.get(nid) || 0) + given(tok[1], `Junction ${nid}`, 'demand', 0));
+          if (tok[2] && !demandPattern.has(nid)) demandPattern.set(nid, tok[2]);
           break;
         }
         case 'RESERVOIRS': {
-          if (tok.length < 2) break;
           rawReservoirs.push({
             id: tok[0],
-            head: numOr(tok[1], 100)
+            head: given(tok[1], `Reservoir ${tok[0]}`, 'level', 100)
           });
           if (tok[2]) { left.headPatterns++; otherUse.add(tok[2]); }
           break;
         }
         case 'TANKS': {
-          if (tok.length < 6) break;
           rawTanks.push({
             id: tok[0],
-            elev: numOr(tok[1], 100),
-            initLevel: numOr(tok[2], 5),
-            minLevel: numOr(tok[3], 1),
-            maxLevel: numOr(tok[4], 8),
-            diameter: parseFloat(tok[5]) || 12
+            elev: given(tok[1], `Tank ${tok[0]}`, 'floor level', 100),
+            initLevel: given(tok[2], `Tank ${tok[0]}`, 'first water depth', 5),
+            minLevel: given(tok[3], `Tank ${tok[0]}`, 'least water depth', 1),
+            maxLevel: given(tok[4], `Tank ${tok[0]}`, 'greatest water depth', 8),
+            diameter: given(tok[5], `Tank ${tok[0]}`, 'diameter', 12, true)
           });
           break;
         }
         case 'PIPES': {
-          if (tok.length < 6) break;
+          if (tooShort(tok, 3, 'Pipe')) break;
           // MinorLoss may be omitted, leaving the status in its place
           const stRaw = (tok[7] || (/^(open|closed|cv)$/i.test(tok[6] || '') ? tok[6] : 'Open')).toLowerCase();
           rawPipes.push({
             id: tok[0],
             from: tok[1],
             to: tok[2],
-            length: parseFloat(tok[3]) || 100,
-            diameter: parseFloat(tok[4]) || 0, // 0 = not given; becomes Ø110 mm after unit conversion
-            roughness: parseFloat(tok[5]) || 130,
-            minorLoss: tok.length >= 7 ? (parseFloat(tok[6]) || 0) : 0,
+            length: given(tok[3], `Pipe ${tok[0]}`, 'length', 100, true),
+            diameter: isNumber(tok[4]) && Number(tok[4]) > 0 ? Number(tok[4]) : 0, // 0 = not given; becomes Ø110 mm after unit conversion
+            diameterText: tok[4],
+            roughness: given(tok[5], `Pipe ${tok[0]}`, 'roughness', 130, true),
+            minorLoss: /^(open|closed|cv)$/i.test(tok[6] || '') ? 0 : optional(tok[6], `Pipe ${tok[0]}`, 'minor loss'),
             status: stRaw === 'closed' ? 'closed' : 'open',
             checkValve: stRaw === 'cv',
             comment
@@ -292,7 +302,7 @@
           break;
         }
         case 'PUMPS': {
-          if (tok.length < 3) break;
+          if (tooShort(tok, 3, 'Pump')) break;
           let curveId = '';
           let power = null, speed = 1;
           for (let k = 3; k < tok.length - 1; k++) {
@@ -313,14 +323,14 @@
           break;
         }
         case 'VALVES': {
-          if (tok.length < 6) break;
+          if (tooShort(tok, 5, 'Valve')) break;
           rawValves.push({
             id: tok[0],
             from: tok[1],
             to: tok[2],
-            diameter: parseFloat(tok[3]) || 150,
+            diameter: given(tok[3], `Valve ${tok[0]}`, 'diameter', 150, true),
             valveType: tok[4].toUpperCase(),
-            setting: numOr(tok[5], 25)
+            setting: !/^(PRV|FCV)$/i.test(tok[4]) ? numOr(tok[5], 25) : given(tok[5], `Valve ${tok[0]}`, 'setting', 25)
           });
           break;
         }
@@ -341,8 +351,7 @@
           if (!patterns.has(pid)) patterns.set(pid, []);
           const arr = patterns.get(pid);
           for (let k = 1; k < tok.length; k++) {
-            const v = parseFloat(tok[k]);
-            if (Number.isFinite(v)) arr.push(v);
+            arr.push(given(tok[k], `Pattern ${pid}`, 'factor', 1));
           }
           break;
         }
@@ -377,6 +386,21 @@
           break;
       }
     }
+
+    // One name for two nodes (or two links): EPANET refuses it; here the first one stays
+    const onlyFirst = (what, ...lists) => {
+      const seen = new Set();
+      lists.forEach((list) => {
+        let n = 0;
+        list.forEach((x) => {
+          if (seen.has(x.id)) warnings.push(`The name ${x.id} stands for two ${what}. The first one was kept, the other left out.`);
+          else { seen.add(x.id); list[n++] = x; }
+        });
+        list.length = n;
+      });
+    };
+    onlyFirst('nodes', rawReservoirs, rawTanks, rawJunctions);
+    onlyFirst('links', rawPipes, rawPumps, rawValves);
 
     const totalNodes = rawJunctions.length + rawReservoirs.length + rawTanks.length;
     if (totalNodes === 0) {
@@ -579,6 +603,7 @@
         return;
       }
       const diaMm = p.diameter > 0 ? +(p.diameter * diaToMm).toFixed(1) : 110;
+      if (!(p.diameter > 0)) warnings.push(`Pipe ${p.id}: diameter "${p.diameterText}" is not a number above 0. 110 mm was taken in its place: correct it.`);
       const lenM = Math.max(0.5, +(p.length * lenToM / (isDW ? lossF : 1)).toFixed(2));
       const roughHW = isDW ? 130 : isCM ? +Math.max(20, Math.min(160, manningToHazenC(p.roughness, diaMm))).toFixed(1) : Math.max(20, Math.min(160, lossMark ? +(p.roughness * Math.pow(lossF, 1 / 1.852)).toFixed(2) : p.roughness || 130));
       const roughDW = isDW ? Math.max(0.001, +(p.roughness * (isUS ? 0.3048 : 1.0)).toFixed(4)) : 0.1;
@@ -627,8 +652,10 @@
         const hd = 35;
         const qd = Math.max(5, +(kw * 0.75 * 1000 / (9.80665 * hd)).toFixed(1));
         spec = { designHead: hd, designFlow: qd, shutoffHead: +(hd * 1.33).toFixed(1) };
+        warnings.push(`Pump ${pmp.id} is given by its power only (${kw} kW). A pump of ${hd} m head and ${qd} L/s was put in its place: enter its real duty point.`);
       } else {
         spec = { designHead: 35, designFlow: 40, shutoffHead: 47 };
+        warnings.push(`Pump ${pmp.id} has no curve in the file. A pump of 35 m head and 40 L/s was put in its place: enter its real duty point.`);
       }
       // Another speed moves the curve: flow with the speed, head with its square
       const speed = settingMap.has(pmp.id) ? settingMap.get(pmp.id) : pmp.speed;

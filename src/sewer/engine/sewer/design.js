@@ -39,10 +39,10 @@
   ];
 
   function minSlopeTable313(diaMm) {
-    // Largest tabulated size <= diaMm * 1.05 (5% tolerance for internal diameters); >=525 stays 1/1000
+    // The largest tabulated size up to diaMm, with 4 % for a bore a little below its nominal size (more, and 500 would pass for 525); from 525 on 1/1000
     let inv = 170;
     for (let i = 0; i < TABLE_3_13.length; i++) {
-      if (TABLE_3_13[i][0] <= diaMm * 1.05) inv = TABLE_3_13[i][1];
+      if (TABLE_3_13[i][0] <= diaMm * 1.04) inv = TABLE_3_13[i][1];
     }
     return { slope: 1 / inv, inv };
   }

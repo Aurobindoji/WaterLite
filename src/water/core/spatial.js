@@ -33,12 +33,61 @@
       .replace(/'/g, '&#39;');
   }
 
+  // Characters that XML does not allow at all (Word and PDF text may bring them along): one of them and Excel or Google Earth refuses the file
+  const NOT_IN_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g;
   function escXml(s) {
     return String(s == null ? '' : s)
+      .replace(NOT_IN_XML, ' ')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  /** The text that XML such as `&amp;`, `&#39;` or `&#2357;` stands for. Each is turned once: `&amp;lt;` is the text `&lt;`. */
+  const XML_NAMES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  function unescXml(s) {
+    return String(s == null ? '' : s).replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|lt|gt|quot|apos));/gi, (whole, dec, hex, name) => {
+      if (name) return XML_NAMES[name.toLowerCase()];
+      const code = dec ? parseInt(dec, 10) : parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
+    });
+  }
+
+  /**
+   * Puts the nodes and links of a network in an order, and its plain pipes in a direction, that depend only on where they lie. A
+   * calculation that has to choose between two equal ways then chooses alike, however the drawing or the EPANET file lists the town.
+   * The order runs along strips as wide as a usual pipe is long, so that neighbours stand close together: zones that grow from a list
+   * without that (in the order of x alone, or by chance) come out with more pipe.
+   * Returns the function that puts everything back as it was; what was added in the meantime stays, at the end.
+   */
+  function fixOrder(network) {
+    if (!network || !Array.isArray(network.nodes) || !Array.isArray(network.links)) return () => {};
+    const text = (a, b) => (a < b ? -1 : a > b ? 1 : 0), str = (v) => String(v == null ? '' : v);
+    const lengths = network.links.filter((l) => l.type === 'pipe' && num(l.length, 0) > 0).map((l) => num(l.length)).sort((a, b) => a - b);
+    const wide = lengths[lengths.length >> 1] || 50, left = network.nodes.reduce((m, n) => Math.min(m, num(n.x, 0)), Infinity);
+    const strip = new Map(network.nodes.map((n) => [n, Math.round((num(n.x, 0) - left) / wide)]));
+    const place = (a, b) => strip.get(a) - strip.get(b) || num(a.y, 0) - num(b.y, 0) || num(a.x, 0) - num(b.x, 0) || num(a.elevation, 0) - num(b.elevation, 0)
+      || text(str(a.type), str(b.type)) || text(str(a.label), str(b.label)) || text(str(a.id), str(b.id));
+    const nodesWere = network.nodes.slice(), linksWere = network.links.slice(), turned = [];
+    network.nodes.sort(place);
+    const rank = new Map(network.nodes.map((n, i) => [n.id, i])), at = (id) => rank.get(id) ?? -1;
+    const turn = (l) => { [l.from, l.to] = [l.to, l.from]; ['vertices', 'pts'].forEach((k) => { if (Array.isArray(l[k])) l[k].reverse(); }); };
+    network.links.forEach((l) => { if (l.type === 'pipe' && !l.checkValve && at(l.from) > at(l.to)) { turn(l); turned.push(l); } });
+    network.links.sort((a, b) => at(a.from) - at(b.from) || at(a.to) - at(b.to) || num(a.length, 0) - num(b.length, 0) || num(a.diameter, 0) - num(b.diameter, 0)
+      || text(str(a.label), str(b.label)) || text(str(a.id), str(b.id)));
+    const back = (list, were) => {
+      const here = new Set(list), known = new Set(were), out = were.filter((x) => here.has(x)).concat(list.filter((x) => !known.has(x)));
+      out.forEach((x, i) => { list[i] = x; });
+    };
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      turned.forEach(turn);
+      back(network.nodes, nodesWere);
+      back(network.links, linksWere);
+    };
   }
 
   function dist2D(ax, ay, bx, by) {
@@ -544,6 +593,8 @@
     fmt,
     escHtml,
     escXml,
+    unescXml,
+    fixOrder,
     dist2D,
     projectPointToSeg,
     segIntersect,

@@ -75,6 +75,8 @@ def extract_network(
             if other == 0:
                 raise
             canonical = read_page(other)
+        with pymupdf.open(input_path) as doc:
+            canonical["metrics"]["fileRepaired"] = bool(doc.is_repaired)  # cut short or damaged: parts of the drawing may be gone
     elif ext == ".dxf":
         canonical = extract_dxf_network(
             input_path,

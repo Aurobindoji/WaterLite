@@ -180,6 +180,8 @@
    * The number typed into a field. An empty field or one outside min..max gives null, says so and shows the old value
    * again, so that a cleared field never turns into a 0. opts.empty: what an empty field stands for, where that has a meaning.
    */
+  // What a typed level (m), demand (L/s), size (mm) or length (m) can be; more is a slip of the hand
+  const RANGE = { elevation: { min: -500, max: 9000 }, demand: { min: -5000, max: 5000 }, diameter: { min: 10, max: 5000 }, length: { min: 0.1, max: 100000 } };
   function readNumber(el, old, opts) {
     const o = opts || {}, raw = String(el.value).trim(), v = Number(raw);
     if (raw === '' && o.empty !== undefined) return o.empty;
@@ -191,6 +193,22 @@
       : o.min !== undefined ? (isHi ? `${o.min} या उससे बड़ी ` : ` of ${o.min} or more`) : '';
     toast(isHi ? `⚠ यहाँ ${range}संख्या चाहिए — पुराना मान रखा गया है।` : `⚠ Enter a number${range} — the old value was kept.`, 4500);
     return null;
+  }
+
+  /**
+   * The word on a solution without a design (at average demand), for the pill above the map: { cls, text, title }.
+   * minP: the least pressure the project asks for. Green only where every junction has it.
+   */
+  function solvedPill(network, res, minP, isHi) {
+    if (!res || !res.ok) return { cls: 'err', text: 'Check Network', title: ((res && res.errors) || []).join(' ') };
+    const tr = (hi, en) => (isHi ? hi : en), least = res.summary.minPressure, valve = (res.valvesShort || [])[0];
+    const at = `${tr('औसत मांग पर: न्यूनतम', 'At average demand: min')} ${Number.isFinite(least) ? `${least.toFixed(1)}m` : '—'}`;
+    if (valve) return { cls: 'err', text: tr(`${valve.label} की सेटिंग कम है`, `${valve.label} is set too low`), title: globalThis.WaterLiteSolver.tightValveText(valve, isHi) };
+    const got = (network.nodes || []).filter((n) => n.type === 'junction').map((n) => res.nodeResults[n.id]).filter(Boolean);
+    const dry = got.filter((r) => !r.connected && r.demand > 0).length, low = got.filter((r) => r.connected && r.pressure < minP - 0.005).length;
+    if (dry) return { cls: 'err', text: `${at} • ${tr(`${dry} जंक्शन तक पानी नहीं`, `${dry} junction(s) get no water`)}`, title: '' };
+    if (low) return { cls: least < 0 ? 'err' : 'warn', text: `${at} • ${tr(`${low} जंक्शन पर दाब कम`, `${low} junction(s) low`)}`, title: tr(`${minP} m से कम`, `Below ${minP} m`) };
+    return { cls: 'ok', text: at, title: '' };
   }
 
   function safeSlug(s) {
@@ -286,6 +304,8 @@
     openModal,
     closeModal,
     readNumber,
+    RANGE,
+    solvedPill,
     safeSlug,
     showBusy,
     offerBusyCancel,

@@ -85,7 +85,7 @@
       : 'The scale of this drawing is not known, so lengths, pressures and sizes are not true. Set the scale in Tab ② first, then run the design.'}</div>` : '';
     const STAGE_NAME = { base: isHi ? 'आधार वर्ष' : 'Base year', inter: isHi ? '+15 साल' : '+15 yr', ult: isHi ? '+30 साल' : '+30 yr' };
     const stageHi = (t) => (isHi ? String(t).replace(/^Base Year.*/i, STAGE_NAME.base).replace(/^\+(\d+) Years.*/i, '+$1 साल') : t);
-    const stageLabel = (g) => `${esc(stageHi(g.label))}${g.designed ? ` <span class="badge info" title="${isHi ? 'डिज़ाइन इसी चरण के लोड पर हुआ है' : 'The design was made for the loads of this stage'}">${isHi ? 'डिज़ाइन' : 'design'}</span>` : ''}`;
+    const stageLabel = (g) => `${esc(stageHi(g.label).replace(' (Design)', ''))}${g.designed ? ` <span class="badge info" title="${isHi ? 'डिज़ाइन इसी चरण के लोड पर हुआ है' : 'The design was made for the loads of this stage'}">${isHi ? 'डिज़ाइन' : 'design'}</span>` : ''}`;
 
     const noDemandAtAll = (cur) => Boolean(cur.pf && cur.pf.noPopulationData) &&
       !((st.network && st.network.nodes) || []).some((n) => n.type === 'junction' && Number(n.demand) > 0);
@@ -154,7 +154,9 @@
     const cr = st.waterCriteria;
     const wd = st.design && st.design.checks ? st.design : null;
     const chkHtml = wd ? wd.checks.map((c) => { const x = checkText(c, isHi); return `<tr${c.pass || stale ? '' : ' style="background:rgba(239,68,68,0.10)"'}><td>${c.notJudged ? '–' : verdict(c.pass, isHi ? '✔ पास' : '✔ PASS', isHi ? '✖ फ़ेल' : '✖ FAIL', 'err')}</td><td>${esc(x.label)}${c.notJudged ? `<div style="font-size:10.5px;color:var(--text-muted)">${isHi ? 'नक्शे पर राइज़िंग मेन नहीं है, इसलिए जाँचा नहीं गया' : 'No rising main on the map, so not checked'}</div>` : ''}${c.pass || stale || !x.todo ? '' : `<div style="font-size:10.5px;color:var(--text-muted)">👉 ${esc(x.todo)}</div>`}</td><td><b>${esc(c.val)}</b></td></tr>`; }).join('') : '';
-    const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.totalMld} MLD</td><td>${g.minPressureM}m</td><td>${g.maxVelocityMs}m/s</td><td>${verdict(g.pass, 'OK', 'WARN', 'warn')}</td></tr>`).join('') : '';
+    const short = Boolean(wd && wd.shortfallReasons && wd.shortfallReasons.length);
+    const head = (v) => (Number.isFinite(v) ? v.toFixed(1) : '—'); // a design saved by an older version may lack one
+    const stgHtml = wd ? wd.stages.map((g) => `<tr><td>${stageLabel(g)}</td><td>${g.year}</td><td>${g.totalMld}</td><td style="white-space:nowrap">${head(g.minPressureM)}–${head(g.maxPressureM)}</td><td>${g.maxVelocityMs}</td><td>${verdict(g.pass, 'OK', 'WARN', 'warn')}</td></tr>`).join('') : '';
     const prvHtml = wd && wd.prvSuggestions.length ? wd.prvSuggestions.map((p, i) => `<tr><td>${esc(p.linkLabel)}</td><td>${p.maxBeforeM}m → <b>${p.recommendedSettingM}m</b></td><td>${p.overPressureNodes} J</td><td><button class="btn-tiny" data-addprv="${i}">+ PRV</button></td></tr>`).join('') : '';
     const sr = wd && wd.surgeReport ? wd.surgeReport : null;
     const surgeCritRows = sr && sr.criticalMains && sr.criticalMains.length
@@ -208,9 +210,10 @@
         <div class="card">
           <div class="card-head"><span>✅ ${isHi ? 'डिज़ाइन जाँच सूची व राइज़िंग मेन सर्ज' : 'Design Checklist & Rising Main Surge'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><tbody>${chkHtml}</tbody></table></div>
+          ${((wd.results && wd.results.valvesShort) || []).map((v) => `<div class="callout warn">⚠ ${esc(root.WaterLiteSolver.tightValveText(v, isHi))}</div>`).join('')}
           ${(wd.stagingChanges || []).map((t) => `<div class="callout">🏛️ ${isHi
-            ? `<b>${esc(t.label)}</b> की स्टेजिंग ${t.from} से <b>${t.to} m</b> की गई: इतने में हर जंक्शन पर पीक के समय कम से कम दबाव मिल जाता है।`
-            : `Staging of <b>${esc(t.label)}</b> set from ${t.from} to <b>${t.to} m</b>: the least that gives every junction its pressure at the peak.`}</div>`).join('')}
+            ? `<b>${esc(t.label)}</b> की स्टेजिंग ${t.from} से <b>${t.to} m</b> की गई${short ? ', फिर भी कुछ जंक्शनों पर पीक के समय दबाव कम है।' : ': इतने में हर जंक्शन पर पीक के समय कम से कम दबाव मिल जाता है।'}`
+            : `Staging of <b>${esc(t.label)}</b> set from ${t.from} to <b>${t.to} m</b>${short ? ', but some junctions still have too little pressure at the peak.' : ': the least that gives every junction its pressure at the peak.'}`}</div>`).join('')}
           ${(wd.stagingChanges || []).length ? `<div style="font-size:10.5px;color:var(--text-dim)">${isHi ? '🔒 ऊँचाई अपनी रखनी हो तो नेटवर्क tab में टंकी चुनकर "स्टेजिंग लॉक" करें।' : '🔒 To keep a height of your own, choose the tank in the Network tab and tick "Lock staging".'}</div>` : ''}
           ${wd.fullTank && wd.fullTank.high ? `<div class="callout">ℹ️ ${isHi
             ? `टंकी पूरी भरी हो, तो रात में दबाव ${wd.fullTank.maxPressureM} m तक जाता है (${wd.fullTank.high} जंक्शन ${cr.maxPressureM} m से ऊपर)। यह सूचना है, फ़ेल नहीं।`
@@ -239,7 +242,7 @@
         </div>` : ''}
         <div class="card">
           <div class="card-head"><span>📊 ${isHi ? 'चरण-वार जाँच (Base / +15 / +30)' : 'Stage-Wise Hydraulic Check'}</span></div>
-          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'चरण' : 'Stage'}</th><th>${isHi ? 'वर्ष' : 'Yr'}</th><th>MLD</th><th>${isHi ? 'न्यूनतम दबाव' : 'Min P'}</th><th>${isHi ? 'अधिकतम वेग' : 'Max V'}</th><th></th></tr></thead><tbody>${stgHtml}</tbody></table></div>
+          <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'चरण' : 'Stage'}</th><th>${isHi ? 'वर्ष' : 'Yr'}</th><th>MLD</th><th title="${isHi ? 'पीक पर न्यूनतम से रात में अधिकतम तक' : 'From the least at the peak to the greatest at night'}">${isHi ? 'दबाव (m)' : 'Pressure (m)'}</th><th>${isHi ? 'वेग (m/s)' : 'V (m/s)'}</th><th></th></tr></thead><tbody>${stgHtml}</tbody></table></div>
         </div>
         ${prvHtml ? `<div class="card"><div class="card-head"><span>🔧 ${isHi ? 'PRV सुझाव (अधिक दाब कम करें)' : 'PRV Bridge Suggestions'}</span></div><div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'पाइप' : 'Pipe'}</th><th>${isHi ? 'दबाव: पहले → PRV पर' : 'Setting'}</th><th>${isHi ? 'जंक्शन' : 'Nodes'}</th><th></th></tr></thead><tbody>${prvHtml}</tbody></table></div></div>` : ''}` : ''}`;
 

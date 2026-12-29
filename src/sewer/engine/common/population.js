@@ -551,10 +551,11 @@
   function allocateNodalDemands(network, opts) {
     const o = opts || {};
     const method = o.method || 'pipeLength';
-    const totalMld = Math.max(0.01, num(o.totalDemandMld, 5));
+    const totalMld = Math.max(0, num(o.totalDemandMld, 5));
     const totalLps = totalMld * MLD_TO_LPS;
     const junctions = (network && network.nodes || []).filter((n) => n.type === 'junction');
     if (!junctions.length) return { junctionCount: 0, totalLps: 0, method, demands: {}, minLps: 0, maxLps: 0 };
+    const digits = totalLps / junctions.length < 0.01 ? 7 : 4; // a hamlet's junctions take so little that four digits would lose a part of it
 
     const weights = new Map();
     if (method === 'equal') {
@@ -645,7 +646,7 @@
           const wLps = wardPoolLps * (g.pop / Math.max(1, activeWardPop));
           g.nodes.forEach((j) => {
             const q = wLps * ((weights.get(j.id) || 1) / Math.max(1e-9, g.wSum));
-            const qRound = Number(q.toFixed(4));
+            const qRound = Number(q.toFixed(digits));
             demands[j.id] = qRound;
             if (qRound < minLps) minLps = qRound;
             if (qRound > maxLps) maxLps = qRound;
@@ -654,7 +655,7 @@
         if (outsideNodes.length > 0) {
           outsideNodes.forEach((j) => {
             const q = outsidePoolLps * ((weights.get(j.id) || 1) / Math.max(1e-9, outsideWSum));
-            const qRound = Number(q.toFixed(4));
+            const qRound = Number(q.toFixed(digits));
             demands[j.id] = qRound;
             if (qRound < minLps) minLps = qRound;
             if (qRound > maxLps) maxLps = qRound;
@@ -666,7 +667,7 @@
     if (!usedWardPolygons) {
       junctions.forEach((j) => {
         const q = totalLps * ((weights.get(j.id) || 1) / Math.max(1e-9, sumW));
-        const qRound = Number(q.toFixed(4));
+        const qRound = Number(q.toFixed(digits));
         demands[j.id] = qRound;
         if (qRound < minLps) minLps = qRound;
         if (qRound > maxLps) maxLps = qRound;

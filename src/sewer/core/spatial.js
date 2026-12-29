@@ -33,12 +33,25 @@
       .replace(/'/g, '&#39;');
   }
 
+  // Characters that XML does not allow at all (Word and PDF text may bring them along): one of them and Excel or Google Earth refuses the file
+  const NOT_IN_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g;
   function escXml(s) {
     return String(s == null ? '' : s)
+      .replace(NOT_IN_XML, ' ')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  /** The text that XML such as `&amp;`, `&#39;` or `&#2357;` stands for. Each is turned once: `&amp;lt;` is the text `&lt;`. */
+  const XML_NAMES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  function unescXml(s) {
+    return String(s == null ? '' : s).replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(amp|lt|gt|quot|apos));/gi, (whole, dec, hex, name) => {
+      if (name) return XML_NAMES[name.toLowerCase()];
+      const code = dec ? parseInt(dec, 10) : parseInt(hex, 16);
+      return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : whole;
+    });
   }
 
   function dist2D(ax, ay, bx, by) {
@@ -511,6 +524,7 @@
     fmt,
     escHtml,
     escXml,
+    unescXml,
     dist2D,
     projectPointToSeg,
     segIntersect,

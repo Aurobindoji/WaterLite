@@ -26,7 +26,8 @@
     const onlyFail = Boolean(document.getElementById('drOnlyFail') && document.getElementById('drOnlyFail').checked);
     const q = (document.getElementById('drSearch') ? document.getElementById('drSearch').value : '').trim().toLowerCase();
 
-    const probs = st.problems || [];
+    // Looked for afresh at every change, so that the number is right on every tab
+    const probs = st.problems = root.WL.Layout.inspectProblems(net, (st.sewerCriteria && st.sewerCriteria.gapWarnM) || 50).problems;
     if (cntEl) cntEl.textContent = String(probs.length);
     const dr = document.getElementById('flexDrawer');
     if (dr && dr.classList.contains('collapsed')) return;
@@ -72,7 +73,7 @@
         const id = inp.closest('tr').getAttribute('data-nid');
         const f = inp.getAttribute('data-nf');
         const nd = net.nodes.find((x) => x.id === id);
-        const v = nd ? root.WL.UI.readNumber(inp, nd[f]) : null;
+        const v = nd ? root.WL.UI.readNumber(inp, nd[f], root.WL.UI.RANGE[f]) : null;
         if (v !== null) { nd[f] = v; if (f === 'demand') nd.demandOwn = true; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshResultState(); }
       }));
       body.querySelectorAll('tr[data-nid]').forEach((tr) => tr.addEventListener('click', (e) => {
@@ -119,7 +120,7 @@
       const id = inp.closest('tr').getAttribute('data-lid');
       const f = inp.getAttribute('data-lf');
       const lk = net.links.find((x) => x.id === id);
-      const v = lk ? root.WL.UI.readNumber(inp, lk[f], { min: f === 'diameter' ? 10 : 0.1 }) : null;
+      const v = lk ? root.WL.UI.readNumber(inp, lk[f], root.WL.UI.RANGE[f]) : null;
       if (v !== null) { lk[f] = v; lk.fixed = true; root.WL.Canvas.render(); if (ctxApiRef) ctxApiRef.refreshResultState(); }
     }));
     body.querySelectorAll('tr[data-lid]').forEach((tr) => tr.addEventListener('click', (e) => {

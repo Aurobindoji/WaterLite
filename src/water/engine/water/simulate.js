@@ -402,6 +402,7 @@
       else {
         const low = fire ? 0 : minP;
         const n = Object.values((c.res && c.res.nodeResults) || {}).filter((r) => r.tankLevel == null && (r.connected === false ? num(r.demand, 0) > 0 : num(r.pressure, 0) < low - 0.05)).length;
+        ((c.res && c.res.valvesShort) || []).forEach((v) => reasons.push({ hi: `${caseHi(c.name)}: ${Solver.tightValveText(v, true)}`, en: `${c.name}: ${Solver.tightValveText(v, false)}` }));
         if (c.minP < 0) reasons.push({ hi: `${caseHi(c.name)}: दबाव ${c.minP} m — ${n || 'कुछ'} जंक्शन पर पानी नहीं पहुँचेगा या सीमा से कम है`, en: `${c.name}: pressure ${c.minP} m, water does not reach or is short at ${n || 'some'} junction(s)` });
         else if (c.minP < low - 0.05) reasons.push({ hi: `${caseHi(c.name)}: सबसे कम दबाव ${c.minP} m, चाहिए ${low} m${n ? ` (${n} जंक्शन)` : ''}`, en: `${c.name}: lowest pressure ${c.minP} m, ${low} m needed${n ? ` (${n} junctions)` : ''}` });
         if (c.res && c.res.converged === false) reasons.push({ hi: `${caseHi(c.name)}: हल पूरा नहीं हुआ, इसलिए इसके दबाव और बहाव पर भरोसा न करें`, en: `${c.name}: the solution is not complete, so its pressures and flows cannot be relied on` });

@@ -68,6 +68,12 @@ def certify_network(canonical):
     n_links = max(len(links), 1)
 
     anomalies = _Anomalies()
+    if metrics.get("fileRepaired"):
+        anomalies.append({
+            "gate": "G1", "severity": "warn", "kind": "file_damaged", "entityId": "", "label": "",
+            "x": nodes[0]["x"] if nodes else 0.0, "y": nodes[0]["y"] if nodes else 0.0,
+            "message": "The PDF file is damaged or was cut short. What could be read is here; parts of the drawing may be missing",
+        })
 
     # -------------------------------------------------------------------------
     # GATE 1: Topology Purity (Connectivity, Orphans, Self-Loops, Tree Check)

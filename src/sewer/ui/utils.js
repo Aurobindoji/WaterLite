@@ -158,6 +158,8 @@
    * The number typed into a field. An empty field or one outside min..max gives null, says so and shows the old value
    * again, so that a cleared field never turns into a 0. opts.empty: what an empty field stands for, where that has a meaning.
    */
+  // What a typed level (m), invert level (m), size (mm) or length (m) can be; more is a slip of the hand
+  const RANGE = { elevation: { min: -500, max: 9000 }, il: { min: -600, max: 9000 }, diameter: { min: 10, max: 5000 }, length: { min: 0.1, max: 100000 } };
   function readNumber(el, old, opts) {
     const o = opts || {}, raw = String(el.value).trim(), v = Number(raw);
     if (raw === '' && o.empty !== undefined) return o.empty;
@@ -263,6 +265,7 @@
     openModal,
     closeModal,
     readNumber,
+    RANGE,
     safeSlug,
     showBusy,
     offerBusyCancel,

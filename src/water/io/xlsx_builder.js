@@ -13,9 +13,7 @@
 })(typeof self !== 'undefined' ? self : this, function (Spatial) {
   'use strict';
 
-  const escXml = Spatial && Spatial.escXml
-    ? Spatial.escXml
-    : (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const { escXml } = Spatial;
 
   const CRC_TABLE = (() => {
     const t = new Uint32Array(256);

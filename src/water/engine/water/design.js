@@ -513,6 +513,12 @@
    */
   function runWaterDesign(network, criteria, popForecast, opts) {
     if (!network || !Solver) return { ok: false, error: 'Solver or network missing.' };
+    const undo = Spatial.fixOrder(network); // the sizes do not depend on the order in which a file lists the town
+    try { return designNetwork(network, criteria, popForecast, opts, undo); } finally { undo(); }
+  }
+
+  /** undoOrder: puts the network back in the order the user knows; called once the sizes stand, before they are checked. */
+  function designNetwork(network, criteria, popForecast, opts, undoOrder) {
     const cr = criteria || {};
     const loadStage = (opts && opts.loadStage) || 'ult';
     const pfMult = Math.max(1.0, above0(cr.peakFactor, 2.5));
@@ -611,8 +617,10 @@
     const freeSupplies = supplies.filter((s) => s.tanks.length && !s.reservoirs.length && s.juncs.length && !s.tanks.some(keepsHeight));
     // Run again with nothing changed, the design goes on from its own result
     const heightKey = [pfMult, wantP, maxP, maxStagingM, baseDemands.reduce((a, b) => a + b, 0).toFixed(3), pipes.length].join('|');
+    let raised = false;
     freeSupplies.forEach((s) => {
       if (s.tanks.every((t) => t.designedHeight === `${heightKey}|${usualDepth(t)}|${num(t.stagingM, 18)}`)) return;
+      raised = true;
       const lowestGl = s.juncs.reduce((a, j) => Math.min(a, num(j.elevation, 0)), Infinity);
       s.tanks.forEach((t) => setStaging(t, Math.floor((lowestGl + maxP - usualDepth(t) - (num(t.elevation, 100) - num(t.stagingM, 18))) * 2 + 1e-6) / 2));
     });
@@ -710,7 +718,6 @@
       }
     };
     const sizeAtStart = new Map(pipes.map((p) => [p, p.diameter])), upsizedAtStart = upsized;
-    runUpsizePass(32, false);
 
     // Pass 1b: PRV-Free Per-OHT Independent Staging Auto-Tuner!
     // Tunes EACH hydraulically isolated OHT's staging up (for < minP) OR down (for > maxP) independently without PRVs!
@@ -796,32 +803,13 @@
       saved.p.forEach(([p, v]) => { if (which(supplyOf.get(p.from))) Object.assign(p, v); });
       saved.t.forEach(([k, v]) => { if (which(supplyOf.get(k.id))) Object.assign(k, v); });
     };
-    const start = keep();
+    let start = keep();
     const sizeAll = (nightSafeFirst) => {
       tuneStaging(nightSafeFirst);
       runUpsizePass(40, true);
       tuneStaging(false);
       runUpsizePass(40, true);
     };
-    sizeAll(true);
-    // Supplies still short of pressure: try again with the tank raised freely first, and keep the better result of each
-    const first = res.ok ? scoreSupplies() : [];
-    const retry = first.map((s, i) => s.low > 0 && supplies[i].tanks.length > 0 && !supplies[i].tanks.some(keepsHeight) && !supplies[i].reservoirs.length);
-    if (retry.some(Boolean)) {
-      const firstState = keep(), firstRes = res;
-      putBack(start, (i) => retry[i]);
-      res = solveAtFactor(pfMult);
-      if (res.ok) sizeAll(false);
-      const second = res.ok ? scoreSupplies() : null;
-      const worse = first.map((a, i) => !second || compare(second[i], a) >= 0);
-      if (worse.some(Boolean)) {
-        putBack(firstState, (i) => worse[i]);
-        res = worse.every(Boolean) ? firstRes : solveAtFactor(pfMult);
-      }
-    }
-    upsized = upsizedAtStart + pipes.filter((p) => p.diameter > sizeAtStart.get(p)).length;
-    stagingAdjusted = start.t.filter(([k, v]) => k.elevation !== v.elevation).length;
-
     // To the least height, in steps of 0.5 m, that gives every junction of the supply minP at the peak: down as far as it goes,
     // up as far as it must: the least pressure comes first; pressures that are then too great at night are reported
     const toLeastHeight = (upOnly = false) => {
@@ -837,132 +825,177 @@
       const worse = before.map((a, i) => !after || compare(after[i], a) > 0);
       if (worse.some(Boolean)) { putBack(state, (i) => worse[i]); res = worse.every(Boolean) ? was : solveAtFactor(pfMult); }
     };
-    if (res.ok) toLeastHeight(true); // before the savings, so that they use what the raised tank gives
 
-    // Pass 2: Fast Zone-Safe Non-Worsening Batch Economiser —
-    // Downsizes oversized >Ø110mm pipes (including Ø140–Ø600mm low-velocity pipes!) even when a single high-GL hilltop
-    // in another zone is below minP, while strictly guaranteeing NO passing zone drops below minP and global minP never worsens!
-    if (res.ok) {
-      // Per supply: lowest pressure, number of junctions short of minP, highest velocity
-      const getSupplyState = (solveObj) => {
-        const st = supplies.map(() => ({ min: Infinity, low: 0, v: 0 }));
-        junctions.forEach((nd) => {
-          const nr = solveObj.nodeResults[nd.id], s = st[supplyOf.get(nd.id)];
-          if (!nr || !nr.connected) return;
-          if (nr.pressure < s.min) s.min = nr.pressure;
-          if (nr.pressure < wantP) s.low++;
-        });
-        pipes.forEach((p) => {
-          const lr = solveObj.linkResults[p.id], s = st[supplyOf.get(p.from)];
-          if (lr && lr.active && lr.velocity > s.v) s.v = lr.velocity;
-        });
-        return st;
-      };
-      const share = supplies.map(() => 1); // part of the candidates still tried in each supply; halved after a refusal
-
-      const tryBatchDownsize = (maxVelThreshold, maxPredVel, allowIdleLowP) => {
-        const before = getSupplyState(res);
-        let cands = [];
-        for (let i = 0; i < pipes.length; i++) {
-          const p = pipes[i];
-          const dn = nextDown(p.diameter);
-          if (!dn) continue;
-          const lr = res.linkResults[p.id];
-          if (!lr || !lr.active) continue;
-          const v = num(lr.velocity, 99);
-          const hl = Math.abs(num(lr.headloss, 0));
-          const hlPerKm = (hl / Math.max(1, num(p.length, 50))) * 1000;
-          const predV = v * Math.pow(boreAt(p, p.diameter) / boreAt(p, dn), 2);
-          if (!(v < maxVelThreshold && predV <= maxPredVel && hlPerKm < maxHlPerKm * 0.45)) continue;
-          const nrf = res.nodeResults && res.nodeResults[p.from];
-          const nrt = res.nodeResults && res.nodeResults[p.to];
-          const pMinEnd = Math.min(nrf ? num(nrf.pressure, 99) : 99, nrt ? num(nrt.pressure, 99) : 99);
-          // Protect pipes feeding active low-pressure nodes unless the pipe itself is virtually idle (v < 0.22 & hl < 0.15m)
-          if (pMinEnd < wantP + 0.35 && !(allowIdleLowP && v < 0.22 && hl < 0.15)) continue;
-          cands.push({ p, dn, v, s: supplyOf.get(p.from), oldD: p.diameter, oldMat: p.material, oldR: p.roughness });
+    const sizeRound = () => {
+      runUpsizePass(32, false);
+      start = keep();
+      sizeAll(true);
+      // Supplies still short of pressure: try again with the tank raised freely first, and keep the better result of each
+      const first = res.ok ? scoreSupplies() : [];
+      const retry = first.map((s, i) => s.low > 0 && supplies[i].tanks.length > 0 && !supplies[i].tanks.some(keepsHeight) && !supplies[i].reservoirs.length);
+      if (retry.some(Boolean)) {
+        const firstState = keep(), firstRes = res;
+        putBack(start, (i) => retry[i]);
+        res = solveAtFactor(pfMult);
+        if (res.ok) sizeAll(false);
+        const second = res.ok ? scoreSupplies() : null;
+        const worse = first.map((a, i) => !second || compare(second[i], a) >= 0);
+        if (worse.some(Boolean)) {
+          putBack(firstState, (i) => worse[i]);
+          res = worse.every(Boolean) ? firstRes : solveAtFactor(pfMult);
         }
-        const perSupply = supplies.map(() => []);
-        cands.sort((a, b) => a.v - b.v).forEach((c) => perSupply[c.s].push(c));
-        cands = perSupply.flatMap((a, s) => (share[s] < 0.03 ? [] : a.slice(0, Math.ceil(a.length * share[s]))));
-        if (!cands.length) return 0;
-        for (let i = 0; i < cands.length; i++) {
-          const c = cands[i];
-          c.p.diameter = c.dn;
-          Object.assign(c.p, materialAfterResize(c.p, c.dn, maxHdpe));
-        }
-        const trial = solveAtFactor(pfMult);
-        const after = trial.ok ? getSupplyState(trial) : null;
-        const refused = supplies.map((_, s) => !after || after[s].v > Math.max(maxV, before[s].v) || after[s].low > before[s].low
-          || (before[s].min < wantP && after[s].min < before[s].min - 0.15));
-        const back = cands.filter((c) => refused[c.s]);
-        back.forEach((c) => { c.p.diameter = c.oldD; c.p.material = c.oldMat; c.p.roughness = c.oldR; });
-        new Set(back.map((c) => c.s)).forEach((s) => { share[s] /= 2; });
-        if (back.length < cands.length) res = back.length ? solveAtFactor(pfMult) : trial;
-        downsized += cands.length - back.length;
-        return cands.length;
-      };
-
-      // Fast batch passes: each supply keeps its own accepted reductions
-      for (let b = 0; b < 16; b++) {
-        let moved = tryBatchDownsize(0.45, Math.min(maxV * 0.72, 1.5), true);
-        if (!moved) moved = tryBatchDownsize(0.30, Math.min(maxV * 0.65, 1.15), true);
-        if (!moved) moved = tryBatchDownsize(0.18, Math.min(maxV * 0.50, 0.85), true);
-        if (!moved) break;
       }
 
-      // Fine single-pipe polish on remaining slowest pipes (skip on massive >4k networks if batch already succeeded)
-      const polishLimit = pipes.length > 4000 ? 0 : 12;
-      if (polishLimit > 0) {
-        const slowPipes = pipes
-          .map((p) => ({ p, v: res.linkResults[p.id] ? res.linkResults[p.id].velocity : 99 }))
-          .filter((x) => x.v < 0.45 && nextDown(x.p.diameter))
-          .sort((a, b) => a.v - b.v)
-          .slice(0, polishLimit);
-        for (let i = 0; i < slowPipes.length; i++) {
-          const p = slowPipes[i].p;
-          const oldD = p.diameter, oldMat = p.material, oldR = p.roughness;
-          const dn = nextDown(oldD);
-          if (!dn) continue;
-          const s = supplyOf.get(p.from), before = getSupplyState(res)[s];
-          p.diameter = dn;
-          Object.assign(p, materialAfterResize(p, dn, maxHdpe));
+      if (res.ok) toLeastHeight(true); // before the savings, so that they use what the raised tank gives
+
+      // Pass 2: Fast Zone-Safe Non-Worsening Batch Economiser —
+      // Downsizes oversized >Ø110mm pipes (including Ø140–Ø600mm low-velocity pipes!) even when a single high-GL hilltop
+      // in another zone is below minP, while strictly guaranteeing NO passing zone drops below minP and global minP never worsens!
+      if (res.ok) {
+        // Per supply: lowest pressure, number of junctions short of minP, highest velocity
+        const getSupplyState = (solveObj) => {
+          const st = supplies.map(() => ({ min: Infinity, low: 0, v: 0 }));
+          junctions.forEach((nd) => {
+            const nr = solveObj.nodeResults[nd.id], s = st[supplyOf.get(nd.id)];
+            if (!nr || !nr.connected) return;
+            if (nr.pressure < s.min) s.min = nr.pressure;
+            if (nr.pressure < wantP) s.low++;
+          });
+          pipes.forEach((p) => {
+            const lr = solveObj.linkResults[p.id], s = st[supplyOf.get(p.from)];
+            if (lr && lr.active && lr.velocity > s.v) s.v = lr.velocity;
+          });
+          return st;
+        };
+        const share = supplies.map(() => 1); // part of the candidates still tried in each supply; halved after a refusal
+
+        const tryBatchDownsize = (maxVelThreshold, maxPredVel, allowIdleLowP) => {
+          const before = getSupplyState(res);
+          let cands = [];
+          for (let i = 0; i < pipes.length; i++) {
+            const p = pipes[i];
+            const dn = nextDown(p.diameter);
+            if (!dn) continue;
+            const lr = res.linkResults[p.id];
+            if (!lr || !lr.active) continue;
+            const v = num(lr.velocity, 99);
+            const hl = Math.abs(num(lr.headloss, 0));
+            const hlPerKm = (hl / Math.max(1, num(p.length, 50))) * 1000;
+            const predV = v * Math.pow(boreAt(p, p.diameter) / boreAt(p, dn), 2);
+            if (!(v < maxVelThreshold && predV <= maxPredVel && hlPerKm < maxHlPerKm * 0.45)) continue;
+            const nrf = res.nodeResults && res.nodeResults[p.from];
+            const nrt = res.nodeResults && res.nodeResults[p.to];
+            const pMinEnd = Math.min(nrf ? num(nrf.pressure, 99) : 99, nrt ? num(nrt.pressure, 99) : 99);
+            // Protect pipes feeding active low-pressure nodes unless the pipe itself is virtually idle (v < 0.22 & hl < 0.15m)
+            if (pMinEnd < wantP + 0.35 && !(allowIdleLowP && v < 0.22 && hl < 0.15)) continue;
+            cands.push({ p, dn, v, s: supplyOf.get(p.from), oldD: p.diameter, oldMat: p.material, oldR: p.roughness });
+          }
+          const perSupply = supplies.map(() => []);
+          cands.sort((a, b) => a.v - b.v).forEach((c) => perSupply[c.s].push(c));
+          cands = perSupply.flatMap((a, s) => (share[s] < 0.03 ? [] : a.slice(0, Math.ceil(a.length * share[s]))));
+          if (!cands.length) return 0;
+          for (let i = 0; i < cands.length; i++) {
+            const c = cands[i];
+            c.p.diameter = c.dn;
+            Object.assign(c.p, materialAfterResize(c.p, c.dn, maxHdpe));
+          }
           const trial = solveAtFactor(pfMult);
-          const hlPerKm = trial.linkResults[p.id] ? (Math.abs(trial.linkResults[p.id].headloss) / Math.max(1, num(p.length, 50))) * 1000 : 0;
-          // Judged by its own supply: another zone that is short anyway must not hide that this one gets short
-          const after = trial.ok ? getSupplyState(trial)[s] : null;
-          const minOk = after && after.low <= before.low && (before.min >= wantP || after.min >= before.min - 0.02);
-          if (trial.ok && minOk && trial.summary.maxVelocity <= maxV && hlPerKm <= maxHlPerKm) {
-            res = trial;
-            downsized++;
-          } else {
-            p.diameter = oldD; p.material = oldMat; p.roughness = oldR;
+          const after = trial.ok ? getSupplyState(trial) : null;
+          const refused = supplies.map((_, s) => !after || after[s].v > Math.max(maxV, before[s].v) || after[s].low > before[s].low
+            || (before[s].min < wantP && after[s].min < before[s].min - 0.15));
+          const back = cands.filter((c) => refused[c.s]);
+          back.forEach((c) => { c.p.diameter = c.oldD; c.p.material = c.oldMat; c.p.roughness = c.oldR; });
+          new Set(back.map((c) => c.s)).forEach((s) => { share[s] /= 2; });
+          if (back.length < cands.length) res = back.length ? solveAtFactor(pfMult) : trial;
+          downsized += cands.length - back.length;
+          return cands.length;
+        };
+
+        // Fast batch passes: each supply keeps its own accepted reductions
+        for (let b = 0; b < 16; b++) {
+          let moved = tryBatchDownsize(0.45, Math.min(maxV * 0.72, 1.5), true);
+          if (!moved) moved = tryBatchDownsize(0.30, Math.min(maxV * 0.65, 1.15), true);
+          if (!moved) moved = tryBatchDownsize(0.18, Math.min(maxV * 0.50, 0.85), true);
+          if (!moved) break;
+        }
+
+        // Fine single-pipe polish on remaining slowest pipes (skip on massive >4k networks if batch already succeeded)
+        const polishLimit = pipes.length > 4000 ? 0 : 12;
+        if (polishLimit > 0) {
+          const slowPipes = pipes
+            .map((p) => ({ p, v: res.linkResults[p.id] ? res.linkResults[p.id].velocity : 99 }))
+            .filter((x) => x.v < 0.45 && nextDown(x.p.diameter))
+            .sort((a, b) => a.v - b.v)
+            .slice(0, polishLimit);
+          for (let i = 0; i < slowPipes.length; i++) {
+            const p = slowPipes[i].p;
+            const oldD = p.diameter, oldMat = p.material, oldR = p.roughness;
+            const dn = nextDown(oldD);
+            if (!dn) continue;
+            const s = supplyOf.get(p.from), before = getSupplyState(res)[s];
+            p.diameter = dn;
+            Object.assign(p, materialAfterResize(p, dn, maxHdpe));
+            const trial = solveAtFactor(pfMult);
+            const hlPerKm = trial.linkResults[p.id] ? (Math.abs(trial.linkResults[p.id].headloss) / Math.max(1, num(p.length, 50))) * 1000 : 0;
+            // Judged by its own supply: another zone that is short anyway must not hide that this one gets short
+            const after = trial.ok ? getSupplyState(trial)[s] : null;
+            const minOk = after && after.low <= before.low && (before.min >= wantP || after.min >= before.min - 0.02);
+            if (trial.ok && minOk && trial.summary.maxVelocity <= maxV && hlPerKm <= maxHlPerKm) {
+              res = trial;
+              downsized++;
+            } else {
+              p.diameter = oldD; p.material = oldMat; p.roughness = oldR;
+            }
           }
         }
       }
-    }
 
-    // Whatever is still a little short after the savings gets one more round, and the round is kept only where it helps
-    if (res.ok) {
-      const before = scoreSupplies();
-      if (before.some((s) => s.low > 0 || s.thin > 0)) {
-        const state = keep(), was = res, n = upsized;
-        tuneStaging(false);
-        runUpsizePass(12, true);
-        const after = res.ok ? scoreSupplies() : null;
-        const worse = before.map((a, i) => !after || compare(after[i], a) >= 0);
-        if (worse.some(Boolean)) {
-          putBack(state, (i) => worse[i]);
-          res = worse.every(Boolean) ? was : solveAtFactor(pfMult);
-          if (worse.every(Boolean)) upsized = n;
+      // Whatever is still a little short after the savings gets one more round, and the round is kept only where it helps
+      if (res.ok) {
+        const before = scoreSupplies();
+        if (before.some((s) => s.low > 0 || s.thin > 0)) {
+          const state = keep(), was = res;
+          tuneStaging(false);
+          runUpsizePass(12, true);
+          const after = res.ok ? scoreSupplies() : null;
+          const worse = before.map((a, i) => !after || compare(after[i], a) >= 0);
+          if (worse.some(Boolean)) {
+            putBack(state, (i) => worse[i]);
+            res = worse.every(Boolean) ? was : solveAtFactor(pfMult);
+          }
         }
-        stagingAdjusted = start.t.filter(([k, v]) => k.elevation !== v.elevation).length;
       }
+
+      // No pipe is left above the headloss or speed limit while the catalogue still has a larger one
+      if (res.ok) runUpsizePass(12, false);
+      if (res.ok) toLeastHeight();
+    };
+
+    // One round goes on from the sizes the one before it left, and may find a little more to save. So rounds are made until one changes
+    // nothing, and the best of them is kept: a second run of the design, with nothing touched, then gives the same sizes again.
+    // Better: fewer junctions outside their limits, fewer pipes above theirs, less pipe, lower tanks.
+    const rate = () => {
+      const sc = scoreSupplies(), sum = (k) => sc.reduce((a, x) => a + x[k], 0);
+      const over = pipes.filter((p) => { const lr = res.linkResults[p.id]; return lr && lr.active && nextUp(p.diameter) && (lr.velocity > maxV || Math.abs(lr.headloss) / Math.max(1, num(p.length, 50)) * 1000 > maxHlPerKm); }).length;
+      return [sum('low'), sum('high'), over, sum('thin'), Math.round(pipes.reduce((a, p) => a + num(p.length, 50) * relCost(p.diameter), 0)), allTanks.reduce((a, t) => a + num(t.stagingM, 0), 0)];
+    };
+    const better = (a, b) => { const k = a.findIndex((v, i) => Math.abs(v - b[i]) > 1e-6); return k >= 0 && a[k] < b[k]; };
+    const looks = () => pipes.map((p) => p.diameter).concat(allTanks.map((t) => t.elevation)).join();
+    if (res.ok) {
+      const seen = new Set([looks()]), rounds = opts && opts.oneRound ? 1 : pipes.length > 4000 ? 3 : 8;
+      let best = raised || rounds === 1 ? null : { mark: rate(), state: keep(), res, no: 0 };
+      for (let no = 1; no <= rounds; no++) {
+        sizeRound();
+        if (!res.ok) break;
+        const mark = rate();
+        if (!best || better(mark, best.mark)) best = { mark, state: keep(), res, no };
+        if (seen.has(looks())) break;
+        seen.add(looks());
+      }
+      if (best && best.res !== res) { putBack(best.state, () => true); res = solveAtFactor(pfMult); }
     }
-
-    // No pipe is left above the headloss or speed limit while the catalogue still has a larger one
-    if (res.ok) runUpsizePass(12, false);
-
-    if (res.ok) toLeastHeight();
+    upsized = upsizedAtStart + pipes.filter((p) => p.diameter > sizeAtStart.get(p)).length;
+    downsized = pipes.filter((p) => p.diameter < sizeAtStart.get(p)).length;
     freeSupplies.forEach((s) => s.tanks.forEach((t) => { t.designedHeight = `${heightKey}|${usualDepth(t)}|${num(t.stagingM, 18)}`; }));
     // What the design made of the heights that were entered
     const stagingChanges = [...enteredStaging].filter(([t, v]) => Math.abs(num(t.stagingM, 18) - num(v.stagingM, 18)) >= 0.05)
@@ -1072,6 +1105,9 @@
       if (upsizedForBreak) settleSurge(true); // larger pipes carry other flows
     }
 
+    undoOrder();
+    if (res.ok) res = solveAtFactor(pfMult);
+
     // W-DES-1: Every junction below residual head target carries its explicit diagnostic reason!
     const shortfallReasons = [];
     if (res.ok && res.nodeResults) {
@@ -1092,9 +1128,13 @@
           const maxSrcHead = srcHeads[supplyOf.get(j.id)];
           const inc = pipeByNode.get(j.id) || [];
           const allMax = inc.length > 0 && inc.every((p) => p.diameter >= catalog[catalog.length - 1]);
+          const valve = nr.pressure < 0 && (res.valvesShort || [])[0];
           let code = 'high-headloss-path';
           let reason = `Peak friction headloss leaves ${nr.pressure.toFixed(2)} m < ${minP} m (raise staging or add feeder)`;
-          if (maxSrcHead - gl < minP + 0.3) {
+          if (valve) {
+            code = 'flow-valve-too-low';
+            reason = Solver.tightValveText(valve, false);
+          } else if (maxSrcHead - gl < minP + 0.3) {
             code = 'low-staging-vs-high-gl';
             reason = `Static head (${(maxSrcHead - gl).toFixed(1)} m) < target ${minP} m at GL ${gl.toFixed(1)} m (raise OHT staging or booster)`;
           } else if (allMax) {
@@ -1157,7 +1197,7 @@
         minPressureM: sr.ok ? fx2(sr.summary.minPressure) : 0,
         maxPressureM: top.ok ? fx2(top.summary.maxPressure) : 0,
         maxVelocityMs: sr.ok ? Number(sr.summary.maxVelocity.toFixed(2)) : 0,
-        pass: sr.ok && cutOffCount === 0 && sr.summary.minPressure >= minP && sr.summary.maxVelocity <= maxV
+        pass: sr.ok && cutOffCount === 0 && sr.summary.minPressure >= minP && sr.summary.maxVelocity <= maxV && top.ok && top.summary.maxPressure <= maxP
       };
     };
 

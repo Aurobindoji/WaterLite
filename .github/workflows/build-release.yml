@@ -86,6 +86,8 @@ jobs:
           Copy-Item "src-tauri/target/release/waterlite.exe" "$portRoot/WaterLite.exe" -Force
           Copy-Item "src-tauri/target/release/waterlite-sewer.exe" "$portRoot/WaterLite-Sewer.exe" -Force
           Copy-Item "src-tauri/sidecar/universal_extractor" "$portRoot/sidecar/universal_extractor" -Recurse -Force
+          Copy-Item "LICENSE" "$portRoot/LICENSE.txt" -Force
+          Copy-Item "THIRD_PARTY_LICENSES.md" "$portRoot/THIRD_PARTY_LICENSES.md" -Force
 
           $portSidecar = "$portRoot/sidecar/universal_extractor/universal_extractor.exe"
           if (-not (Test-Path $portSidecar)) { throw "Portable sidecar missing at $portSidecar" }

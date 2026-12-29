@@ -418,6 +418,13 @@
     return out;
   }
 
+  /** What is said about a flow control valve that lets less water through than is needed behind it: one of a result's `valvesShort`. */
+  function tightValveText(v, isHi) {
+    const set = v.settingLps.toFixed(2), need = v.needLps.toFixed(2);
+    return isHi ? `वॉल्व ${v.label} ${set} L/s ही जाने देता है, पर उसके पीछे ${need} L/s चाहिए: उसकी सेटिंग बढ़ाएँ या उस हिस्से को कहीं और से भी पानी दें`
+      : `Valve ${v.label} lets only ${set} L/s through, but ${need} L/s are needed behind it: raise its setting or feed that part from elsewhere too`;
+  }
+
   /**
    * Solve single steady-state snapshot (with PRV/FCV outer status loop)
    * @param {Object} network
@@ -947,6 +954,7 @@
     let maxVelocity = 0;
     let totalPumpPowerKw = 0;
     let highVelCount = 0;
+    const valvesShort = [];
     const maxVelThreshold = (network.settings && network.settings.maxVelocity) ?? 2.5;
 
     links.forEach((l) => {
@@ -1002,6 +1010,9 @@
         } else if (l.valveType === 'FCV') {
           const Qset = (Number(l.setting) || 20);
           valveState = flowLps >= Qset - 0.05 ? 'active' : 'open';
+          // The solver gives every junction its demand: where a valve is set too low for that, more than the setting is pressed through it
+          // (0.01 L/s stands for 50 m of head) and the pressure behind it falls below zero
+          if (flowLps > Qset + 0.01 && Hj < Number(nodeMap.get(l.to).elevation || 0)) valvesShort.push({ id: l.id, label: l.label || l.id, settingLps: Qset, needLps: flowLps });
         }
         linkResults[l.id] = {
           active: true,
@@ -1046,6 +1057,8 @@
       warnings.push(`${highVelCount} pipe(s) exceed maximum velocity (${maxVelThreshold} m/s).`);
     }
 
+    valvesShort.forEach((v) => warnings.unshift(`${tightValveText(v, false)}.`));
+
     return {
       ok: true,
       converged,
@@ -1064,7 +1077,8 @@
         totalPumpPowerKw
       },
       nodeResults,
-      linkResults
+      linkResults,
+      valvesShort
     };
   }
 
@@ -1141,6 +1155,7 @@
   return {
     solveNetwork,
     solveEPS,
+    tightValveText,
     evaluateLink,
     pipeLossFactor,
     darcyFrictionFactor,

@@ -135,3 +135,6 @@ npm run build:tauri
 ## License
 
 **100% Free & Open-Source Software** — free to download, use offline, study, and adapt for engineering projects.
+
+- WaterLite's own code: MIT License (`LICENSE`).
+- The installer and the portable folder also carry other programs under their own licences, listed in `THIRD_PARTY_LICENSES.md`. One of them, the PDF library **PyMuPDF**, is under the **GNU AGPL 3.0**: using WaterLite asks nothing of you, but whoever passes on or builds on the packed program has to keep to its terms.
