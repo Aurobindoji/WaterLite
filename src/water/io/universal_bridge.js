@@ -452,6 +452,7 @@
     ['gl_il_depth_mismatch', 'GL, IL और गहराई का मेल नहीं', 'GL, IL and depth do not agree', (a) => a.label, (a) => a.label],
     ['adverse_slope', 'उल्टी ढलान वाले पाइप', 'Pipes sloping the wrong way', (a) => a.label, (a) => a.label],
     ['missing_gl', 'बिना GL वाले जंक्शन', 'Junctions without a ground level', (a) => a.label, (a) => a.label],
+    ['missing_dia', 'पाइप जिनका व्यास नहीं मिला', 'Pipes without a diameter', (a) => a.label, (a) => a.label],
     ['auto_join', 'app के खुद जोड़े हुए जोड़', 'Gaps the reader closed',
       (a) => `${a.label} के पास ${m1(a.value)} m का गैप`, (a) => `${m1(a.value)} m gap near ${a.label}`]
   ];
@@ -507,8 +508,8 @@
     return `
       <div class="dxf-scale-note">
         <span>📏 <b>${isHi ? 'स्केल अज्ञात है।' : 'The scale is unknown.'}</b> ${isHi
-          ? 'नक्शे में पाइप की लंबाई नहीं लिखी है, इसलिए अभी दिख रही लंबाइयाँ ग़लत हो सकती हैं। ऐसे दो बिंदु चुनें जिनके बीच की असली दूरी आपको पता हो।'
-          : 'No pipe length is printed in the drawing, so the lengths shown may be wrong. Pick two points whose real distance you know.'}</span>
+          ? 'नक्शे में इतने पाइप की लंबाई नहीं मिली कि स्केल पक्का हो, इसलिए अभी दिख रही लंबाइयाँ ग़लत हो सकती हैं। ऐसे दो बिंदु चुनें जिनके बीच की असली दूरी आपको पता हो।'
+          : 'Too few pipe lengths are printed in the drawing to prove its scale, so the lengths shown may be wrong. Pick two points whose real distance you know.'}</span>
         <button type="button" id="dxfSetScaleBtn" class="dxf-preset-btn active">${isHi ? 'दो बिंदुओं से स्केल दें' : 'Set scale from two points'}</button>
       </div>`;
   }
@@ -552,6 +553,19 @@
     // Files written by the reader still have the old size: the app's own exporters take over
     if (ext._u4Artifacts) ['epanetPath', 'swmmPath', 'cleanDxfPath', 'geojsonPath'].forEach((k) => { ext._u4Artifacts[k] = null; });
     return f;
+  }
+
+  /** Pipes that come into the project with the default size, since the drawing gave none. */
+  function renderDiaNotice(ext, isHi) {
+    const links = (ext && ext.links) || [], n = links.filter((l) => l._rawDia === null || l._rawDia === undefined).length;
+    if (!n) return '';
+    return `
+      <div class="dxf-scale-note">
+        <span>⌀ <b>${n === links.length ? (isHi ? 'नक्शे में पाइप के व्यास नहीं मिले।' : 'No pipe diameter was found in the drawing.')
+          : (isHi ? `${links.length} में से ${n} पाइप का व्यास नहीं मिला।` : `No diameter was found at ${n} of ${links.length} pipes.`)}</b> ${isHi
+          ? 'इन पर नीचे दिया डिफ़ॉल्ट व्यास लगेगा। नया डिज़ाइन चलाने पर app खुद व्यास चुनता है; बने हुए नेटवर्क में इन्हें भरें।'
+          : 'They get the default size set below. A new design chooses its own sizes; for a network that exists already, enter them.'}</span>
+      </div>`;
   }
 
   function renderCertificationBanner(ext, isHi) {
@@ -700,6 +714,7 @@
           <span style="background:${badgeBg};color:#fff;padding:2px 9px;border-radius:99px;font-weight:700;font-size:11px">${escHtml(cert.grade)} (${Number(cert.overallScore) || 0}/100)</span>
         </div>
         ${renderScaleNotice(ext, isHi)}
+        ${renderDiaNotice(ext, isHi)}
         <div style="margin-top:5px">${gatesHtml}</div>
         ${renderReviewList(ext, isHi)}
         ${qrBadge}

@@ -1333,9 +1333,46 @@ def test_case_p_label_lines_and_leaders(tmp_dir):
     print("  [PASS] Adv Case P (Several Facts on a Line, Sizes from Layers, Leader Lines, the App's Own Plan): OK")
 
 
+def test_case_q_missing_sizes_and_scale(tmp_dir):
+    """Case Q: pipes whose diameter was not found are told and keep the drawing from an A; one printed length proves no scale."""
+    path = os.path.join(tmp_dir, "case_q.dxf")
+
+    def drawing(sizes, lengths=7):
+        doc = ezdxf.new("R2010")
+        doc.header["$INSUNITS"] = 6
+        msp = doc.modelspace()
+        for i in range(8):
+            msp.add_circle((i * 100, 0), 1.0, dxfattribs={"layer": "NODE"})
+            for dy, t in ((4, f"J-{i + 1}"), (7, f"GL {78 + i * 0.1:.3f}")):
+                msp.add_text(t, height=2, dxfattribs={"layer": "TXT", "insert": (i * 100 + 2, dy)})
+        for i in range(7):
+            msp.add_line((i * 100, 0), (i * 100 + 100, 0), dxfattribs={"layer": "PIPE"})
+            for x, y, t, on in ((50, 2, f"P-{i + 1}", True), (50, -3, "110 mm", i < sizes), (56, 2, "L=100.00 m", i < lengths)):
+                if on:
+                    msp.add_text(t, height=2, dxfattribs={"layer": "TXT", "insert": (i * 100 + x, y)})
+        doc.saveas(path)
+        cert = extract_network(path)["certification"]
+        return cert, [a["label"] for a in cert["anomalies"] if a["kind"] == "missing_dia"]
+
+    cert, bare = drawing(7)
+    assert cert["grade"] == "CERTIFIED A+" and not bare, f"Case Q all: {cert['grade']} {bare}"
+    cert, bare = drawing(1)
+    assert cert["grade"] == "REVIEW B" and bare == [f"P-{i}" for i in range(2, 8)], f"Case Q one size: {cert['grade']} {bare}"
+    assert not cert["gates"][1]["passed"] and cert["summary"]["diaCoveragePct"] < 15, cert["gates"][1]
+    cert, bare = drawing(6)
+    assert cert["grade"] == "CERTIFIED A" and bare == ["P-7"], f"Case Q one missing: {cert['grade']} {bare}"
+    cert, bare = drawing(0)  # a layout still to be designed
+    assert cert["grade"] == "CERTIFIED A" and not bare and "no diameter in the drawing" in cert["gates"][1]["detail"], f"Case Q layout: {cert}"
+    for n, known in ((3, True), (2, False), (1, False)):
+        cert, _ = drawing(7, n)
+        assert cert["scaleKnown"] is known and (cert["grade"] == "CERTIFIED A+") is known, f"Case Q {n} lengths: {cert['grade']}"
+    assert "only 1 of 7" in cert["gates"][2]["detail"] and cert["whenScaleSet"]["grade"] == "CERTIFIED A+", cert["gates"][2]
+    print("  [PASS] Adv Case Q (Pipes Without a Diameter Are Told, One Printed Length Proves No Scale): OK")
+
+
 def run_all():
     print("=" * 96)
-    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 16-CASE ADVERSARIAL & SECURITY SUITE")
+    print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 17-CASE ADVERSARIAL & SECURITY SUITE")
     print("=" * 96)
     with tempfile.TemporaryDirectory() as tmp:
         test_case_a_no_circle_and_parallel_roads(tmp)
@@ -1354,8 +1391,9 @@ def run_all():
         test_case_n_tank_texts(tmp)
         test_case_o_pages_strays_crowds(tmp)
         test_case_p_label_lines_and_leaders(tmp)
+        test_case_q_missing_sizes_and_scale(tmp)
     print("=" * 96)
-    print("ALL 16/16 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 17/17 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

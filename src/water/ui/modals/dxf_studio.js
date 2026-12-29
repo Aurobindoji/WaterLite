@@ -2327,8 +2327,8 @@
     window.WL.UI.openModal(
       isHi ? '📏 स्केल अज्ञात है' : '📏 The scale is unknown',
       `<div style="font-size:13px;line-height:1.55">${isHi
-        ? 'नक्शे में पाइप की लंबाई नहीं लिखी है। स्केल दिए बिना लोड करने पर लंबाई, दबाव और लागत ग़लत आ सकती हैं। बाद में Tab ② में किसी एक पाइप की असली लंबाई लिखकर भी स्केल दे सकते हैं।'
-        : 'No pipe length is printed in the drawing. Loaded without a scale, lengths, pressures and costs may be wrong. You can also give the scale later in Tab ②, by the real length of one pipe.'}</div>`,
+        ? 'नक्शे में इतने पाइप की लंबाई नहीं मिली कि स्केल पक्का हो। स्केल दिए बिना लोड करने पर लंबाई, दबाव और लागत ग़लत आ सकती हैं। बाद में Tab ② में किसी एक पाइप की असली लंबाई लिखकर भी स्केल दे सकते हैं।'
+        : 'Too few pipe lengths are printed in the drawing to prove its scale. Loaded without a scale, lengths, pressures and costs may be wrong. You can also give the scale later in Tab ②, by the real length of one pipe.'}</div>`,
       [
         { label: isHi ? 'बिना स्केल लोड करें' : 'Load without scale', cls: 'btn', onClick: () => { window.WL.UI.closeModal(); next(); } },
         { label: isHi ? 'स्केल दें' : 'Set scale', cls: 'btn-primary', onClick: () => { window.WL.UI.closeModal(); startScalePick(); } }

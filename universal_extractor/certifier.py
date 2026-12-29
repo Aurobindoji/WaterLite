@@ -4,13 +4,16 @@ Evaluates every extracted network against 5 strict engineering gates and returns
 a structured Certification Report + clickable Anomaly Audit list.
 
 A drawing is graded A+ or A only when its scale is proven by printed lengths and no label or pipe line was left out.
-A+ also needs every junction name to belong to one junction beyond doubt.
+A+ also needs every junction name to belong to one junction beyond doubt, and a printed diameter at the pipes. A layout
+without any diameter can be an A; one that has diameters, but at too few of its pipes, must be reviewed.
 """
 from collections import Counter, defaultdict
 import numpy as np
 
 MAX_PER_KIND = 150  # places listed for one kind of problem; the counts always cover all of them
 TOP_WHEN_UNPROVEN = 91.0  # score limit of a drawing that must be reviewed (A starts at 92)
+LENGTHS_FOR_SCALE = 3  # printed pipe lengths that prove a scale; one alone always agrees with the scale taken from it
+DIA_FOR_A = 80.0  # percent of the pipes with a diameter, in a drawing that prints them
 
 
 class _Anomalies(list):
@@ -117,6 +120,8 @@ def certify_network(canonical):
     node_lbl_pct = min(100.0, 100.0 * labeled_nodes / min(n_nodes, in_n_toks))
     gl_pct = 100.0 * direct_gl_nodes / n_nodes
     pipe_attr_pct = min(100.0, 100.0 * max(labeled_pipes, tlen_pipes, dia_pipes) / min(n_links, in_p_toks))
+    dia_pct = 100.0 * dia_pipes / n_links
+    dia_lost = 0 < dia_pct < DIA_FOR_A  # the others would get the default size without a word
 
     for n in nodes:
         if n.get("gl") is None:
@@ -130,6 +135,16 @@ def certify_network(canonical):
                 "y": n["y"],
                 "message": f"Node {n['label']} missing direct Ground Level (GL)",
             })
+
+    if dia_pipes:
+        for l in links:
+            if l.get("dia_mm") is None:
+                mid = l["pts"][len(l["pts"]) // 2]
+                anomalies.append({
+                    "gate": "G2", "severity": "warn", "kind": "missing_dia", "entityId": l["id"],
+                    "label": l["label"], "x": mid[0], "y": mid[1],
+                    "message": f"No diameter was found at pipe {l['label']}",
+                })
 
     # Labels and pipe lines of the drawing that did not get into the network, and joins the reader made itself
     unused = metrics.get("unusedLabels") or []
@@ -200,9 +215,11 @@ def certify_network(canonical):
             "message": f"Pipes do not touch in the drawing near {u['near']} (gap {u['sizeM']:.1f} m); the reader joined them",
         })
 
-    g2_score = round(0.45 * gl_pct + 0.30 * pipe_attr_pct + 0.25 * node_lbl_pct, 2)
-    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0 and not unused and not doubtful and not strays
+    g2_score = round(0.45 * gl_pct + 0.30 * (min(pipe_attr_pct, dia_pct) if dia_pipes else pipe_attr_pct) + 0.25 * node_lbl_pct, 2)
+    g2_pass = gl_pct >= 95.0 and pipe_attr_pct >= 95.0 and dia_pct >= 95.0 and not unused and not doubtful and not strays
     g2_detail = f"Direct GL {direct_gl_nodes}/{len(nodes)} ({gl_pct:.2f}%), Node IDs {labeled_nodes} ({node_lbl_pct:.2f}%), Pipe Dia {dia_pipes}/{len(links)}, Pipe Len {tlen_pipes}/{len(links)}"
+    if not dia_pipes:
+        g2_detail += ", no diameter in the drawing"
     if unused:
         g2_detail += f", {len(unused)} drawing label(s) not used"
     if doubtful:
@@ -247,10 +264,10 @@ def certify_network(canonical):
                 })
 
     # Without printed lengths nothing proves the scale: sizes come from the DXF units, or are plain page units in a PDF
-    # (a scan counts as known when its "1:1000" was read from the sheet)
+    # (a scan counts as known when its "1:1000" was read from the sheet). One or two may be a road width or a misread label.
     scan_diag = metrics.get("scannedDiagnostics") if isinstance(metrics, dict) else None
     is_scan = isinstance(scan_diag, dict) and bool(scan_diag.get("isScanned"))
-    scale_known = checked_len > 0 or bool(is_scan and scan_diag.get("detectedScale"))
+    scale_known = checked_len >= min(LENGTHS_FOR_SCALE, n_links) or bool(is_scan and scan_diag.get("detectedScale"))
     unit = metrics.get("drawingUnit")
     pct15 = (100.0 * within15 / checked_len) if checked_len > 0 else 100.0 if scale_known else 0.0
     drift_pct = (100.0 * abs(printed_geom - tot_text) / max(tot_text, 1.0)) if tot_text > 0 else 0.0
@@ -263,7 +280,8 @@ def certify_network(canonical):
     if abstract_m:
         g3_detail += f", Abstract={abstract_m:.0f}m"
     if not scale_known:
-        g3_detail = "Scale unknown: no pipe length is printed in the drawing" + (f" (sizes taken from its unit, {unit})" if unit else "")
+        g3_detail = (f"Scale unknown: only {checked_len} of {len(links)} pipes have a printed length" if checked_len
+                     else "Scale unknown: no pipe length is printed in the drawing") + (f" (sizes taken from its unit, {unit})" if unit else "")
 
     # -------------------------------------------------------------------------
     # GATE 4: Hydraulic & Gravity Sewer Physics Verification
@@ -369,7 +387,7 @@ def certify_network(canonical):
 
     def rate(g3_ok, g3):
         score = round(0.25 * g1_score + 0.25 * g2_score + 0.20 * g3 + 0.20 * g4_score + 0.10 * g5_score, 2)
-        if not (g1_pass and g3_ok) or unused or lost_lines:
+        if not (g1_pass and g3_ok) or unused or lost_lines or dia_lost:
             score = min(score, TOP_WHEN_UNPROVEN)
         if score >= 97.5 and g2_pass and g5_pass:
             return "CERTIFIED A+", score
