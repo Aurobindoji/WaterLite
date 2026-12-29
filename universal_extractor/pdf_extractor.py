@@ -1793,6 +1793,10 @@ def extract_pdf_network(
         metrics["unusedPipeLabels"] = sorted(b["label"] for b in spare_pipes.values() if b["label"])
     metrics["splitPipeLabels"] = _spread_lengths_over_split_pipes(edges, scale_m_per_pt)
 
+    # Before the OCR: it would give such a line the size written on the pipe it is drawn along, and the line would stay
+    edges, doubled = _without_doubles(edges, max(0.6, 0.9 * main_font_sz))
+    metrics["pipeEdgesDropped"] = doubled
+
     # Surgical RapidOCR recovery on any residual missing nodes/pipes (when OCR is installed & enabled)
     if ocr_mode in ("auto", "on") and ocr_status["available"]:
         miss_n = sum(1 for n in nodes if n["gl"] is None)
@@ -1800,9 +1804,6 @@ def extract_pdf_network(
         if (ocr_mode == "on" and (miss_n + miss_e) > 0) or (ocr_mode == "auto" and 0 < (miss_n + miss_e) <= 120):
             s_info = surgical_node_pipe_ocr(page, nodes, edges, domain=domain, main_font_sz=main_font_sz, scale_m_per_pt=scale_m_per_pt)
             ocr_info.update(s_info)
-
-    edges, doubled = _without_doubles(edges, max(0.6, 0.9 * main_font_sz))
-    metrics["pipeEdgesDropped"] = doubled
 
     # =========================================================================
     # STAGE 7: CONVERT TO NORTH-UP CARTESIAN METERS, ZONE-TAG, & FINALIZE

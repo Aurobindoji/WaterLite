@@ -292,7 +292,7 @@
       ${secHdr('④', 'भंडारण (ESR/OHT, CWR, MBR) व पंपिंग स्टेशन (Storage & Pumping)', '4. Storage Reservoirs (ESR/CWR/MBR) & Pumping')}
       ${mkTable([
         [isHi ? 'ESR/OHT क्षमता व Max SWD' : 'ESR Capacity & Max SWD',
-          isHi ? 'शहरी: <b>max(Mass Balance, 33% Ultimate OZ माँग)</b> + 1/3 Fire (ग्रामीण: 50%), <b>अधिकतम SWD:</b> ≤100 KL → <b>3 m</b>, ≤1,000 KL → <b>4 m</b>, &gt;1,000 KL → <b>5 m</b>' : 'Urban: <b>max(Mass Balance, 33% Ultimate OZ demand)</b> + 1/3 Fire (Rural: 50%), <b>Max SWD:</b> ≤100 KL → <b>3 m</b>, ≤1,000 KL → <b>4 m</b>, &gt;1,000 KL → <b>5 m</b>',
+          isHi ? 'शहरी: <b>max(Mass Balance, 33% Ultimate OZ माँग, आग के पानी के बिना)</b> + 1/3 Fire (ग्रामीण: 50%), <b>अधिकतम SWD:</b> ≤100 KL → <b>3 m</b>, ≤1,000 KL → <b>4 m</b>, &gt;1,000 KL → <b>5 m</b>' : 'Urban: <b>max(Mass Balance, 33% Ultimate OZ demand without fire)</b> + 1/3 Fire (Rural: 50%), <b>Max SWD:</b> ≤100 KL → <b>3 m</b>, ≤1,000 KL → <b>4 m</b>, &gt;1,000 KL → <b>5 m</b>',
           'Table 2.7 S.No. 12, Sec. 12.4.2 (p. 79–80, 683)'],
         [isHi ? 'LSL, इनलेट/आउटलेट व फ़ायर ब्रिगेड' : 'ESR LSL, Pipes & Fire Outlet',
           isHi ? 'LSL ≈ Max GL + मिनिमम रेज़िडुअल हेड + घर्षण हानि (≈5 m)। इनलेट/आउटलेट धातु पाइप <b>v = 1.0 m/s</b> पर, आउटलेट फ़्लोर से 15 cm ऊपर, <b>150 mm</b> फ़ायर ब्रिगेड फ़िलिंग ऑफ़सेट, इनलेट पर लेवल कंट्रोल FCV।' : 'LSL ≈ Max GL + min residual + friction (~5 m). Metallic inlet/outlet at <b>v = 1.0 m/s</b>, outlet 15 cm above floor, <b>150 mm</b> fire brigade offset, inlet level-control FCV.',

@@ -59,6 +59,13 @@
     }
     return Number((maxC - minC).toFixed(3));
   }
+  /**
+   * KL a tank has to hold for a day: the balancing storage of the water used, without the fire water, and one third of the fire
+   * water (CPHEEO March 2024 Table 2.7 S.No. 12-13). fireInside: the fire water is part of `demandKld`, as in a demand made from
+   * the population; demands typed on the junctions or read from a file have none in them.
+   */
+  const storageNeedKl = (demandKld, fireKld, share, fireInside) => Math.max(0, demandKld - (fireInside === false ? 0 : fireKld)) * share + fireKld / 3;
+
   const computeMassBalanceShare = (fillWindowStr, pattern24) => Math.max(0.33, massBalanceShare(fillWindowStr, pattern24)); // CPHEEO Table 2.7 min 33%
 
   // Standby tubewells per CPHEEO 5.7.5 or user custom threshold table
@@ -909,7 +916,8 @@
     const cityPop = Math.max(totalPop, num(o.cityPop, 0)); // the entire city: its fire demand is shared out by population
 
     let effTotalMld;
-    if (Number.isFinite(Number(o.totalDemandMld)) && Number(o.totalDemandMld) > 0) {
+    const demandGiven = Number.isFinite(Number(o.totalDemandMld)) && Number(o.totalDemandMld) > 0, fireInside = demandGiven && o.fireInside !== false;
+    if (demandGiven) {
       effTotalMld = Number(o.totalDemandMld);
     } else if (explicitPop > 0) {
       const expectedMld = (totalPop * lpcd * (1 + lossPct / 100)) / 1e6;
@@ -2414,11 +2422,10 @@
 
       // W-OHT-1 (CPHEEO March 2024 Table 2.7 S.No. 12–13, p. 79-81):
       // Cities >50k: 100*sqrt(P_k) m3/d; Towns <50k: compute for 50k (707.1 m3/d) & scale proportionately!
-      // 1/3 fire reserve added to max(33%, massBalance) balancing storage, rounded UP to 50 KL!
+      // rounded UP to 50 KL (storageNeedKl)
       const fireKld = getPart('Population', '../common/population.js').fireKld(cityPop) * (zPop / Math.max(1, cityPop));
-      const balKl = zMld * 1000 * storageShare;
-      const ohtRoundKl = Math.max(25, num(o.ohtCapacityRoundKl, 50));
-      const ohtKl = Math.max(50, Math.ceil((balKl + fireKld / 3) / ohtRoundKl) * ohtRoundKl);
+      const ohtRoundKl = Math.max(25, num(o.ohtCapacityRoundKl, 50)), needKl = storageNeedKl(zMld * 1000, fireKld, storageShare, fireInside);
+      const ohtKl = Math.max(50, Math.ceil(needKl / ohtRoundKl) * ohtRoundKl);
       const maxRes = Math.max(minRes + 4, num(o.maxPressureM, 28));
       const maxStg = Math.max(12, num(o.maxStagingM, 25));
       // Tank floor: high enough for minRes at the lowest supply level, low enough for maxRes at the usual one
@@ -2588,7 +2595,7 @@
       let extraOhtKl = 0;
       const old = explicitExistSrcs.find((t) => num(t.stagingM, 0) > 0);
       // (a zone that was cut to its tank already has the people the tank can serve)
-      const short = useTankMode && builtWaterLevel(zoneSources) !== null ? balKl > existingOhtKl * 1.08 : requiredOhtKl > existingOhtKl * 1.08;
+      const short = useTankMode && builtWaterLevel(zoneSources) !== null ? zMld * 1000 * storageShare > existingOhtKl * 1.08 : requiredOhtKl > existingOhtKl * 1.08;
       if (old && !srcNotJoined && short) {
         extraOhtKl = Math.max(50, Math.ceil((requiredOhtKl - existingOhtKl) / ohtRoundKl) * ohtRoundKl);
         const floor = old.type === 'tank' ? num(old.elevation, 100) : num(old.head, num(old.elevation, 100)) - tankLevels(old.ohtCapKl).usual;
@@ -2649,7 +2656,7 @@
       if (useTankMode && !manualZoneSet.has(zId) && !manualEditZones.has(zId)) {
         const level = builtWaterLevel(zoneSources);
         if (level !== null) {
-          const used = isExistingEsr ? Math.round(100 * zMld * 1000 * storageShare / existingOhtKl) : 0;
+          const used = isExistingEsr ? Math.round(100 * needKl / existingOhtKl) : 0;
           whyHiParts.push(`पुरानी टंकी (सबसे नीचे का पानी, LSL ${level.toFixed(1)} m) का ज़ोन पहले तय हुआ: नए पाइपों से जहाँ तक ${minRes} m दबाव मिले और क्षमता साथ दे (CPHEEO 2024 Sec. 12.11.3, p. 704)${used ? `; क्षमता का ${used}% काम में` : ''}; ΔGL ${zSpread} m`);
           whyEnParts.push(`The existing tank's zone (lowest supply level ${level.toFixed(1)} m) comes first: as far as it gives ${minRes} m through new pipes and its capacity lasts (CPHEEO 2024 Sec. 12.11.3, p. 704)${used ? `; ${used}% of its capacity used` : ''}; ΔGL ${zSpread} m`);
         } else {
@@ -2889,6 +2896,7 @@
       basis: o.basis || null, // { lpcd, floatingPct, lossPct, mld, midPop (people of the town in 15 years), year }: what the demand was made from, for the capacity statement
       balanceShare: massBalanceShare(fillHours, o.pattern24),
       storageShare,
+      fireInside, // is the fire water part of the zones' demand?
       ohtRoundKl: Math.max(25, num(o.ohtCapacityRoundKl, 50)),
       totalDemandMld: Number(effTotalMld.toFixed(2)),
       storageSharePct: Math.round(storageShare * 100),
@@ -2957,7 +2965,7 @@
    * A capacity between the two is enough.
    */
   function shortOfNeed(plan, z, kl) {
-    const asked = num(z.requiredOhtKl, num(z.ohtKl)), exact = Number.isFinite(z.demandKld) && Number.isFinite(z.fireKld) && plan.storageShare > 0 ? z.demandKld * plan.storageShare + z.fireKld / 3 : asked;
+    const asked = num(z.requiredOhtKl, num(z.ohtKl)), exact = Number.isFinite(z.demandKld) && Number.isFinite(z.fireKld) && plan.storageShare > 0 ? storageNeedKl(z.demandKld, z.fireKld, plan.storageShare, plan.fireInside) : asked;
     return kl < Math.min(asked, exact) - 0.5 ? Math.round(asked - kl) : 0;
   }
 
@@ -3042,7 +3050,8 @@
       if (!total) return 0;
       const pop = Math.max(0, num(opt.totalPop)), city = Math.max(1, pop, num(opt.cityPop));
       const fireKld = getPart('Population', '../common/population.js').fireKld(city) * (pop / city);
-      const need = total * 86.4 * computeMassBalanceShare(opt.fillHours, opt.pattern24) + fireKld / 3 - held(all);
+      const typed = network.nodes.some((j) => j.type === 'junction' && j.demandOwn);
+      const need = storageNeedKl(total * 86.4, fireKld, computeMassBalanceShare(opt.fillHours, opt.pattern24), !typed) - held(all);
       rest.forEach((t) => set(t, need, lps.get(t) / total));
     }
     return auto.length;
@@ -3066,16 +3075,16 @@
     if (!b || !Number.isFinite(z.demandKld)) return { missing: 'basis' };
     const P = getPart('Population', '../common/population.js'), n = (v, d = 0) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: d });
     const home = z.pop * b.lpcd / 1000, visitors = z.pop * b.floatingPct / 100 * 45 / 1000, lost = (home + visitors) * b.lossPct / 100;
-    const cityFire = P.fireKld(plan.cityPop), fire = cityFire * z.pop / Math.max(1, plan.cityPop), total = home + visitors + lost + fire;
-    const share = plan.storageShare, balance = total * share, third = fire / 3, need = balance + third;
+    const cityFire = P.fireKld(plan.cityPop), fire = cityFire * z.pop / Math.max(1, plan.cityPop), used = home + visitors + lost, total = used + fire;
+    const share = plan.storageShare, balance = used * share, third = fire / 3, need = storageNeedKl(total, fire, share);
     const steps = [
       { key: 'people', hi: `ज़ोन की ${b.floatingIn ? 'स्थायी ' : ''}आबादी, वर्ष ${b.year}`, en: `${b.floatingIn ? 'Resident people' : 'People'} of the zone, ${b.year}`, calc: b.floatingIn ? `${n(z.pop * (1 + b.floatingPct / 100))} ÷ ${n(1 + b.floatingPct / 100, 2)}` : '', value: z.pop, unit: '' },
       { key: 'home', hi: 'घरेलू मांग', en: 'Domestic demand', calc: `${n(z.pop)} × ${n(b.lpcd, 1)} ÷ 1000`, value: home, unit: 'KL/d' },
       { key: 'visitors', hi: `बाहर से आने वाले (${n(b.floatingPct, 1)}%)`, en: `Floating population (${n(b.floatingPct, 1)}%)`, calc: `${n(z.pop)} × ${n(b.floatingPct, 1)}% × 45 ÷ 1000`, value: visitors, unit: 'KL/d' },
       { key: 'lost', hi: `वितरण की हानि (${n(b.lossPct, 1)}%)`, en: `Losses in distribution (${n(b.lossPct, 1)}%)`, calc: `(${n(home)} + ${n(visitors)}) × ${n(b.lossPct, 1)}%`, value: lost, unit: 'KL/d' },
+      { key: 'used', hi: 'रोज़ की मांग, आग के पानी के बिना', en: 'Demand of a day without the fire water', calc: '', value: used, unit: 'KL/d', sum: true },
+      { key: 'balance', hi: 'संतुलन का पानी', en: 'Balancing storage', calc: `${n(used)} × ${n(share * 100, 1)}%`, value: balance, unit: 'KL' },
       { key: 'fire', hi: 'आग का पानी, ज़ोन का हिस्सा', en: "Fire demand, the zone's share", calc: `${n(cityFire)} × ${n(z.pop)} ÷ ${n(plan.cityPop)}`, value: fire, unit: 'KL/d' },
-      { key: 'total', hi: 'रोज़ की कुल मांग', en: 'Total demand of a day', calc: '', value: total, unit: 'KL/d', sum: true },
-      { key: 'balance', hi: 'संतुलन का पानी', en: 'Balancing storage', calc: `${n(total)} × ${n(share * 100, 1)}%`, value: balance, unit: 'KL' },
       { key: 'third', hi: 'आग का भंडार, एक-तिहाई', en: 'Fire storage, one third', calc: `${n(fire)} ÷ 3`, value: third, unit: 'KL' },
       { key: 'need', hi: 'ज़रूरत', en: 'Needed', calc: `${n(balance)} + ${n(third)}`, value: need, unit: 'KL', sum: true },
       { key: 'round', hi: `ज़ोन की क्षमता, ${plan.ohtRoundKl} KL के ऊपरी गुणक में`, en: `Capacity of the zone, rounded up to ${plan.ohtRoundKl} KL`, calc: '', value: num(z.requiredOhtKl), unit: 'KL', sum: true }
@@ -3094,7 +3103,9 @@
       zone: id, steps, required: num(z.requiredOhtKl), need, left, mine, given, short: Math.max(0, Math.round(due - given)), due,
       entered: Boolean(node && !node.capAuto && !node.isSuggested && node.isExisting !== true),
       balancePct: plan.balanceShare * 100, sharePct: share * 100,
-      outdated: Math.abs(total - z.demandKld) > Math.max(1, 0.005 * total) // other people or rates than the zoning was made with
+      outdated: Math.abs(total - z.demandKld) > Math.max(1, 0.005 * total), // other people or rates than the zoning was made with
+      // Zones made before the fire water was left out of the balancing storage: their capacity is larger than the need
+      oldRule: Math.ceil(need / plan.ohtRoundKl) * plan.ohtRoundKl < num(z.requiredOhtKl) && Math.abs(total * share + third - num(z.requiredOhtKl)) <= plan.ohtRoundKl
     };
   }
 
@@ -3378,7 +3389,8 @@
       cityPop: (opts && opts.cityPop) || prevPlan.cityPop,
       loads: (opts && opts.loads) || prevPlan.loads,
       basis: (opts && opts.basis) || prevPlan.basis,
-      totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
+      totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld,
+      fireInside: opts && opts.totalDemandMld ? undefined : prevPlan.fireInside
     }));
     if (res.ok) res.editedZoneId = destZone;
     return res;
@@ -3405,7 +3417,8 @@
       cityPop: (opts && opts.cityPop) || prevPlan.cityPop,
       loads: (opts && opts.loads) || prevPlan.loads,
       basis: (opts && opts.basis) || prevPlan.basis,
-      totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld
+      totalDemandMld: (opts && opts.totalDemandMld) || prevPlan.totalDemandMld,
+      fireInside: opts && opts.totalDemandMld ? undefined : prevPlan.fireInside
     }));
   }
 
@@ -3722,6 +3735,7 @@
     parseFillingWindows,
     fillingWindowsOk,
     computeMassBalanceShare,
+    storageNeedKl,
     computeStandbyTubewells,
     groundSpan,
     runWaterZoning,

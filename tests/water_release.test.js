@@ -124,7 +124,7 @@ const tests = {
     const job = Full.build(st, 'current'), made = write(job, 'one-head').out;
     const got = cells(made, `import water_dpr.adapt as a
 job=json.load(open(sys.argv[1][:-5]+'.json',encoding='utf8'))
-heads={r[1]:(r[2],r[6],r[9],r[10]) for r in wb['T15 Rising Main'].iter_rows(values_only=True) if isinstance(r[0],int) and isinstance(r[10],float)}
+heads={r[1]:(r[2],r[6],r[9],r[10]) for r in wb['T15 Rising Main'].iter_rows(values_only=True) if isinstance(r[0],int) and isinstance(r[10],(int,float))}
 t14={n[7:]:[wb[n]['F%d'%i].value for i in range(46,53)]+[wb[n]['F39'].value] for n in wb.sheetnames if n.startswith('T14-')}
 t20=[[c for c in r if isinstance(c,str) and ' to ' in c] for r in wb['T20 Static Head'].iter_rows(values_only=True) if r[0]=='S.NO']
 print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in a.info(job)[0]['zones']]}))`);
@@ -261,7 +261,7 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
     assert(/locked at/.test(said) && /330 KL short/.test(said) && /लॉक है/.test(said) && !/prices what is needed/.test(said), said);
     const at = cells(out, `print(json.dumps([[s.title,s['F33'].value,s['B34'].value] for s in wb if s.title.startswith('T14-')]))`), rows = at.filter((r) => /locked/.test(r[2]));
     assert(rows.length === 1 && rows[0][1] === `=MAX(0,${kl}-F32)` && at.filter((r) => /CEILING/.test(r[1])).length === at.length - 1, JSON.stringify(at));
-    const exact = z.demandKld * st.zoning.storageShare + z.fireKld / 3; assert(exact > z.requiredOhtKl - 50 && exact <= z.requiredOhtKl, `${exact}`);
+    const exact = (z.demandKld - z.fireKld) * st.zoning.storageShare + z.fireKld / 3; assert(exact > z.requiredOhtKl - 50 && exact <= z.requiredOhtKl, `${exact}`);
     assert(Z.shortOfNeed(st.zoning, z, Math.ceil(exact)) === 0 && Z.shortOfNeed(st.zoning, z, Math.floor(exact) - 1) > 0, 'only what is less than the need itself is short');
     Z.setTankCapacity(t, z.requiredOhtKl + 170); assert.strictEqual(short(), before + 170, 'a larger one is paid for too, though the other zones have none of their own');
     project = null;
@@ -289,6 +289,29 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
     assert(cells(w.out, `print(json.dumps([c.value for row in wb['T2 Zone Demand' if 'T2 Zone Demand' in wb.sheetnames else 'T1'].iter_rows() for c in row if 'SQRT' in str(c.value)][:1] if any(n in wb.sheetnames for n in ('T2 Zone Demand','T1')) else [c.value for s in wb for row in s.iter_rows() for c in row if 'MAX(5449977' in str(c.value)][:1]))`)[0].includes('MAX(5449977'));
     project = null;
   },
+  'the fire water is kept once in a tank: a third of it, and none in the balancing storage'() {
+    project = null; madeProject();
+    const Z = require('../src/water/engine/water/zoning.js'), P = require('../src/water/engine/common/population.js'), st = State.store, pf = P.forecastForState(st), net = JSON.parse(JSON.stringify(st.network));
+    assert(Math.abs(Z.storageNeedKl(7368.02, 621.74, 0.33) - 2433.5) < 0.2 && Math.abs(Z.storageNeedKl(1000, 90, 0.4, false) - 430) < 1e-9);
+    const o = Object.assign({}, st.waterCriteria, { totalPop: pf.designPopUlt, totalDemandMld: pf.ultMld, cityPop: pf.cityPop.ult, pattern24: st.sim.pattern, basis: { lpcd: pf.lpcd, floatingPct: pf.floatingPct, floatingIn: pf.floatingIn, lossPct: pf.lossPct, year: pf.ultYear } });
+    const plan = Z.runWaterZoning(net, o), up = (kl) => Math.ceil(kl / 50 - 1e-9) * 50, share = plan.storageShare; assert(plan.ok && plan.fireInside === true && plan.zones.length > 1);
+    plan.zones.forEach((z) => {
+      const need = z.pop * (pf.lpcd + pf.floatingPct / 100 * 45) / 1000 * (1 + pf.lossPct / 100) * share + z.fireKld / 3; // as the full DPR has it: people, losses, a third of the fire water
+      assert(z.fireKld > 10 && Math.abs(z.requiredOhtKl - up(need)) <= (Math.abs(need / 50 - Math.round(need / 50)) < 0.03 ? 50 : 0), `${z.zoneId}: ${z.requiredOhtKl} for ${need}`);
+      assert(Z.shortOfNeed(plan, z, Math.ceil(need) + 1) === 0 && Z.shortOfNeed(plan, z, Math.floor(need) - 2) > 0, 'a tank that holds this is not short');
+    });
+    // Demands without fire water in them are not made smaller by it: none given for the whole, or typed on the junctions
+    const raw = Z.runWaterZoning(net, Object.assign({}, o, { totalDemandMld: undefined })); assert(raw.ok && raw.fireInside === false);
+    raw.zones.forEach((z) => assert(Math.abs(z.requiredOhtKl - up(z.demandMld * 1000 * share + z.fireKld / 3)) <= 50));
+    const two = plan.zones.slice(0, 2).map((z) => z.zoneId), again = Z.mergeZones(net, raw, raw.zones[0].zoneId, raw.zones[1].zoneId, st.waterCriteria); assert(again.ok && again.fireInside === false && Z.mergeZones(net, plan, two[0], two[1], st.waterCriteria).fireInside === true);
+    const one = (typed) => { const n = JSON.parse(JSON.stringify(net)); n.nodes = n.nodes.filter((x) => x.type === 'junction'); if (typed) n.nodes[0].demandOwn = true; const t = { id: 'T', type: 'tank', x: 0, y: 0, capAuto: true, isExisting: false }; n.nodes.push(t);
+      Z.sizeAutoTanks(n, null, { totalPop: pf.designPopUlt, cityPop: pf.cityPop.ult, fillHours: st.waterCriteria.ohtFillHours, pattern24: st.sim.pattern, roundKl: 50, scale: 1 }); return t.ohtCapKl; };
+    const fire = P.fireKld(pf.cityPop.ult) * pf.designPopUlt / pf.cityPop.ult; assert(Math.abs(one(true) - one(false) - fire * share) <= 50, `${one(true)} ${one(false)} ${fire * share}`);
+    // Zones of an older version keep their capacity until they are made again, and that is told
+    const old = JSON.parse(JSON.stringify(plan)), z = old.zones[0]; z.requiredOhtKl = up(z.demandKld * share + z.fireKld / 3); assert(z.requiredOhtKl > plan.zones[0].requiredOhtKl);
+    const told = Z.capacityStatement({ nodes: [], links: [] }, old, { zone: z.zoneId }), now = Z.capacityStatement({ nodes: [], links: [] }, plan, { zone: z.zoneId }); assert(told.oldRule && !told.outdated && !now.oldRule);
+    project = null;
+  },
   'the capacity of a tank is shown step by step and comes out as the zoning has it'() {
     const Z = WATER ? require('../src/water/engine/water/zoning.js') : null, P = require(`../src/${APP}/engine/common/population.js`);
     for (const builtKl of [0, 650]) {
@@ -301,7 +324,7 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
       news.forEach((t) => {
         const r = Z.capacityStatement(st.network, plan, t), at = (k) => r.steps.find((s) => s.key === k);
         assert(!r.missing && !r.outdated && r.given === t.ohtCapKl && r.mine === t.ohtCapKl && r.short === 0, JSON.stringify([r.given, r.mine, t.ohtCapKl, r.short]));
-        assert(Math.ceil(r.need / 50 - 1e-6) * 50 === r.required && Math.abs(at('home').value + at('visitors').value + at('lost').value + at('fire').value - at('total').value) < 0.01);
+        assert(Math.ceil(r.need / 50 - 1e-6) * 50 === r.required && Math.abs(at('home').value + at('visitors').value + at('lost').value - at('used').value) < 0.01 && Math.abs(at('used').value * plan.storageShare + at('fire').value / 3 - r.need) < 0.01 && !r.oldRule);
         if (builtKl && t.zone === plan.zones.find((q) => q.isExistingEsr).zoneId) assert(at('other').value === -650 && r.left === r.required - 650);
       });
       const own = Object.assign(news[0], { isSuggested: false, isExisting: false, capAuto: false }), full = Z.capacityStatement(st.network, plan, own).due;

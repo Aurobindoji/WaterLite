@@ -4,6 +4,7 @@ import sys
 import tempfile
 
 import ezdxf
+import pymupdf
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from universal_extractor.dxf_extractor import extract_dxf_network
@@ -129,4 +130,46 @@ assert joined(two) == [90], "a pipe in several lines was cut short"
 assert joined(two[:1]) == [30], "a line that leads to no junction was taken"
 assert joined(two, "#ff0000") == [30], "a line of another colour was taken"
 assert joined(two + [[(200.0, 60.0), (230.0, 60.0)]]) == [30], "a joint of three loose lines is not one pipe"
+
+
+def with_ocr(double, sized=True):
+    """
+    Nine named pipes in a row, read with an OCR that finds "HDPE 110" wherever it looks, as beside a named pipe. `double`: a line
+    without a name drawn along the 3rd and 4th from end to end. Without `sized` the 7th pipe has its name but no size as text.
+    """
+    from universal_extractor import ocr_fallback, pdf_extractor
+    from universal_extractor.cli import extract_network
+    looked, seen = [], (ocr_fallback._run_ocr_on_rgb, ocr_fallback.check_ocr_status, pdf_extractor.check_ocr_status)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "double.pdf")
+        doc = pymupdf.open()
+        page = doc.new_page(width=1000, height=300)
+        for i in range(10):
+            page.draw_circle((50 + i * 90, 150), 1.5, color=(1, 0, 0), fill=(1, 0, 0))
+            page.insert_text((52 + i * 90, 142), f"J-{i + 1}", fontsize=4)
+            page.insert_text((52 + i * 90, 160), f"GL {78 + i * 0.1:.2f}", fontsize=4)
+        for i in range(9):
+            page.draw_line((50 + i * 90, 150), (140 + i * 90, 150), color=(0, 0, 1), width=1)
+            page.insert_text((76 + i * 90, 147), f"P-{i + 1}" + ("" if i == 6 and not sized else " HDPE-110") + " L-90 m", fontsize=4)
+        if double:
+            page.draw_polyline([(230, 150), (232, 152), (408, 152), (410, 150)], color=(0, 0, 1), width=1)
+        doc.save(path)
+        doc.close()
+        try:
+            ocr_fallback._run_ocr_on_rgb = lambda _: looked.append(1) or [("HDPE 110", 0.9, None)]
+            ocr_fallback.check_ocr_status = pdf_extractor.check_ocr_status = lambda: {"available": True, "backend": "test"}
+            net = extract_network(path, ocr_mode="auto")
+        finally:
+            ocr_fallback._run_ocr_on_rgb, ocr_fallback.check_ocr_status, pdf_extractor.check_ocr_status = seen
+    return [(l["label"], l["dia_mm"]) for l in net["links"]], len(looked), net["metrics"]["pipeEdgesDropped"]
+
+
+nine = [(f"P-{i + 1}", 110) for i in range(9)]
+links, looked, dropped = with_ocr(double=False)
+assert sorted(links) == nine and not looked and not dropped, links
+links, looked, dropped = with_ocr(double=True)
+assert dropped == 1 and sorted(links) == nine, f"a line drawn along named pipes became a pipe, as the OCR gave it their size: {links}"
+assert not looked, "no OCR is needed for it"
+links, looked, dropped = with_ocr(double=True, sized=False)
+assert dropped == 1 and looked and sorted(links) == nine, f"a named pipe without a size still gets the one the OCR reads: {links}"
 print("REAL DRAWING FAULTS: ALL PASSED")
