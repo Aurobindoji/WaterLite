@@ -42,6 +42,51 @@ both['a hamlet gets the water of its people, no more'] = () => {
     near(got, mld * 1e6 / 86400, mld * 1e6 / 86400 * 0.003 + 1e-9, `${people} people, ${method}`);
   }));
 };
+// The method of the nearest land (Thiessen): what falls to a junction against the land counted out square by square, apart from the app
+const byLand = (net, more) => Pop.allocateNodalDemands(net, Object.assign({ method: 'thiessen', totalDemandMld: 8.64 }, more)).demands; // 100 L/s
+const crooked = (n, step, seed) => { // n x n junctions, each up to 0.45 of a street away from its corner
+  const rnd = Town.rng(seed), nodes = [], links = [], add = (a, b) => links.push({ id: `${a.id}_${b.id}`, type: 'pipe', from: a.id, to: b.id, length: Math.hypot(a.x - b.x, a.y - b.y) });
+  for (let i = 0; i < n * n; i++) {
+    nodes.push({ id: `j${i}`, type: 'junction', x: 5e5 + (i % n + 0.5 + (rnd() - 0.5) * 0.9) * step, y: 2.8e6 + (Math.floor(i / n) + 0.5 + (rnd() - 0.5) * 0.9) * step, elevation: 80 });
+    if (i % n) add(nodes[i - 1], nodes[i]); if (i >= n) add(nodes[i - n], nodes[i]);
+  }
+  return { nodes, links };
+};
+both['the nearest land: even streets give even shares, two junctions in one place share theirs'] = () => {
+  const net = { nodes: [], links: [] }, at = (i, j) => `n${i}_${j}`;
+  for (let i = 0; i < 40; i++) for (let j = 0; j < 30; j++) {
+    net.nodes.push({ id: at(i, j), type: 'junction', x: i * 60, y: j * 60 });
+    if (i) net.links.push({ id: `h${i}_${j}`, type: 'pipe', from: at(i - 1, j), to: at(i, j), length: 60 });
+    if (j) net.links.push({ id: `v${i}_${j}`, type: 'pipe', from: at(i, j - 1), to: at(i, j), length: 60 });
+  }
+  const q = Object.values(byLand(net)); near(Math.min(...q), 100 / 1200, 0.0002, 'least'); near(Math.max(...q), 100 / 1200, 0.0002, 'most');
+  net.nodes.push({ id: 'twin', type: 'junction', x: 1200, y: 600 });
+  const d = byLand(net); near(d.twin, 50 / 1200, 0.0002, 'the second of two in one place'); near(d.n20_10, d.twin, 1e-9, 'and the first');
+};
+both['the nearest land: every junction inside a town gets the land counted out square by square'] = () => {
+  const side = 1200, net = crooked(24, 50, 91), d = byLand(net), land = net.nodes.map(() => 0), step = 2;
+  for (let x = step / 2; x < side; x += step) for (let y = step / 2; y < side; y += step) {
+    let best = 0, least = Infinity;
+    for (let k = 0; k < net.nodes.length; k++) { const dx = net.nodes[k].x - 5e5 - x, dy = net.nodes[k].y - 2.8e6 - y, m = dx * dx + dy * dy; if (m < least) { least = m; best = k; } }
+    land[best] += step * step;
+  }
+  const inner = net.nodes.map((n, k) => k).filter((k) => { const x = net.nodes[k].x - 5e5, y = net.nodes[k].y - 2.8e6; return Math.min(x, y, side - x, side - y) > 150; });
+  const perM2 = inner.reduce((a, k) => a + d[net.nodes[k].id], 0) / inner.reduce((a, k) => a + land[k], 0);
+  inner.forEach((k) => near(d[net.nodes[k].id], land[k] * perM2, 0.0002 + land[k] * perM2 * 0.04, `junction ${k} with ${land[k]} m²`));
+  assert(inner.length > 300);
+  near(Object.values(d).reduce((a, v) => a + v, 0), 100, 0.05, 'the total');
+};
+both['the nearest land: empty land around a town falls to nobody, a ward keeps its people'] = () => {
+  // A town like an L: the hollow is not handed to the junctions beside it
+  const net = { nodes: [], links: [] }, add = (id, x, y, from) => { net.nodes.push({ id, type: 'junction', x, y }); if (from) { const a = net.nodes.find((n) => n.id === from); net.links.push({ id: `${from}>${id}`, type: 'pipe', from, to: id, length: Math.hypot(a.x - x, a.y - y) }); } };
+  for (let i = 0; i < 40; i++) for (let j = 0; j < (i < 8 ? 40 : 8); j++) add(`${i}_${j}`, i * 50, j * 50, j ? `${i}_${j - 1}` : i ? `${i - 1}_0` : null);
+  const d = byLand(net), q = Object.values(d), mean = 100 / q.length;
+  assert(Math.max(...q) < 4 * mean, `one junction takes ${(Math.max(...q) / mean).toFixed(1)} times its share`); assert(Math.min(...q) > 0.6 * mean, `one gets ${(Math.min(...q) / mean).toFixed(2)}`);
+  net.wardsPoly = [{ id: 'A', name: 'A', pop: 3000, points: [{ x: -25, y: -25 }, { x: 375, y: -25 }, { x: 375, y: 375 }, { x: -25, y: 375 }] }, { id: 'B', name: 'B', pop: 1000, points: [{ x: 375, y: -25 }, { x: 2000, y: -25 }, { x: 2000, y: 375 }, { x: 375, y: 375 }] }];
+  net.nodes = net.nodes.filter((n) => n.y < 375); const w = byLand(net), sum = (f) => net.nodes.filter(f).reduce((a, n) => a + w[n.id], 0);
+  near(sum((n) => n.x < 375), 75, 0.05, 'ward A'); near(sum((n) => n.x > 375), 25, 0.05, 'ward B');
+  near(w['3_3'], 75 / 64, 0.002, 'even land inside a ward, even shares'); near(w['0_0'], 75 / 64, 0.002, 'at its corner too');
+};
 both['the methods of projection agree with arithmetic done apart'] = () => {
   const rnd = Town.rng(71), mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, diffs = (a) => a.slice(1).map((v, i) => v - a[i]);
   const line = (t, v) => { const mt = mean(t), mv = mean(v), m = t.reduce((s, x, i) => s + (x - mt) * (v[i] - mv), 0) / t.reduce((s, x) => s + (x - mt) ** 2, 0); return (x) => mv + m * (x - mt); };

@@ -468,7 +468,7 @@
   function loadsFor(network, pop, pf, totalDemandMld) {
     const people = drawnWardPeople(network, pf, pop.stageUse);
     return {
-      key: `${pop.allocMethod}:${pop.stageUse}:${totalDemandMld.toFixed(4)}:${((network && network.nodes) || []).filter((n) => !n.cutOf).length}:${people.map(Math.round).join(',')}`,
+      key: `${pop.allocMethod === 'thiessen' ? 'thiessen-land' : pop.allocMethod}:${pop.stageUse}:${totalDemandMld.toFixed(4)}:${((network && network.nodes) || []).filter((n) => !n.cutOf).length}:${people.map(Math.round).join(',')}`,
       make: () => allocateNodalDemands(network, { method: pop.allocMethod, totalDemandMld, wardPeople: people })
     };
   }
@@ -557,33 +557,21 @@
     if (!junctions.length) return { junctionCount: 0, totalLps: 0, method, demands: {}, minLps: 0, maxLps: 0 };
     const digits = totalLps / junctions.length < 0.01 ? 7 : 4; // a hamlet's junctions take so little that four digits would lose a part of it
 
+    // Thiessen: the land nearest to a junction. Land farther away than a long pipe of this town (95 of 100 are shorter), or
+    // farther outside the town than half a usual pipe, is empty: it is not handed to the junctions beside it.
+    const landOf = (nodes, outline) => {
+      const at = new Map(junctions.map((j) => [j.id, j])), long = [];
+      (network.links || []).forEach((l) => { const a = at.get(l.from), b = at.get(l.to), d = a && b ? Math.hypot(num(a.x, 0) - num(b.x, 0), num(a.y, 0) - num(b.y, 0)) : 0; if (d > 0) long.push(d); });
+      long.sort((a, b) => a - b);
+      const usual = long[long.length >> 1] || 50, land = Spatial.nearestLand(nodes, { reach: long[Math.floor(long.length * 0.95)] || 50, margin: usual / 2, outline });
+      const least = land.reduce((m, v) => m + v, 0) / nodes.length * 1e-3 || 1;
+      return new Map(nodes.map((n, i) => [n.id, Math.max(least, land[i])]));
+    };
     const weights = new Map();
     if (method === 'equal') {
       junctions.forEach((j) => weights.set(j.id, 1));
     } else if (method === 'thiessen') {
-      // Grid-sampled Voronoi influence area per junction
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      junctions.forEach((j) => {
-        if (j.x < minX) minX = j.x; if (j.x > maxX) maxX = j.x;
-        if (j.y < minY) minY = j.y; if (j.y > maxY) maxY = j.y;
-      });
-      const padX = Math.max(20, (maxX - minX) * 0.1), padY = Math.max(20, (maxY - minY) * 0.1);
-      minX -= padX; maxX += padX; minY -= padY; maxY += padY;
-      junctions.forEach((j) => weights.set(j.id, 0.25));
-      const G = 28;
-      for (let gx = 0; gx < G; gx++) {
-        const px = minX + ((gx + 0.5) / G) * (maxX - minX);
-        for (let gy = 0; gy < G; gy++) {
-          const py = minY + ((gy + 0.5) / G) * (maxY - minY);
-          let bestId = junctions[0].id, bestD = Infinity;
-          for (let k = 0; k < junctions.length; k++) {
-            const dx = junctions[k].x - px, dy = junctions[k].y - py;
-            const d2 = dx * dx + dy * dy;
-            if (d2 < bestD) { bestD = d2; bestId = junctions[k].id; }
-          }
-          weights.set(bestId, (weights.get(bestId) || 0) + 1);
-        }
-      }
+      landOf(junctions).forEach((v, id) => weights.set(id, v));
     } else {
       // Pipe-Length Weighted (each connected pipe contributes half its length to each endpoint)
       junctions.forEach((j) => weights.set(j.id, 1));
@@ -644,8 +632,9 @@
 
         activeGroups.forEach((g) => {
           const wLps = wardPoolLps * (g.pop / Math.max(1, activeWardPop));
+          const own = method === 'thiessen' ? landOf(g.nodes, g.wp.points) : weights, sum = own === weights ? g.wSum : Array.from(own.values()).reduce((m, v) => m + v, 0); // of its land inside the ward
           g.nodes.forEach((j) => {
-            const q = wLps * ((weights.get(j.id) || 1) / Math.max(1e-9, g.wSum));
+            const q = wLps * ((own.get(j.id) || 1) / Math.max(1e-9, sum));
             const qRound = Number(q.toFixed(digits));
             demands[j.id] = qRound;
             if (qRound < minLps) minLps = qRound;

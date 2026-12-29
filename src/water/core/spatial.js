@@ -209,6 +209,65 @@
     });
   }
 
+  /** The part of an outline where nx * x + ny * y <= c. */
+  function cutAlong(poly, nx, ny, c) {
+    const out = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[j], b = poly[i], da = nx * a.x + ny * a.y - c, db = nx * b.x + ny * b.y - c;
+      if ((da > 0) !== (db > 0)) { const t = da / (da - db); out.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }); }
+      if (db <= 0) out.push(b);
+    }
+    return out;
+  }
+
+  /**
+   * The land (m²) that lies nearer to each of the points than to any other (Thiessen / Voronoi), from its corners, not from samples.
+   * Land farther than `reach` from every point is nobody's. It ends at `outline` if there is one, else `margin` outside the points
+   * on the edge. Points in the same place share theirs.
+   */
+  function nearestLand(points, o) {
+    const reach = o.reach, places = new Map(), placeOf = points.map((p) => {
+      const x = num(p.x, 0), y = num(p.y, 0), key = `${x.toFixed(2)},${y.toFixed(2)}`;
+      if (!places.has(key)) places.set(key, { x, y, count: 0, land: 0 });
+      const at = places.get(key); at.count++;
+      return at;
+    });
+    const list = Array.from(places.values()).sort((a, b) => a.x - b.x || a.y - b.y);
+    if (!list.length || !(reach > 0)) return points.map(() => 0);
+
+    // How far the land goes outside the points on the edge: straight lines, each keeping one side
+    const edges = [];
+    if (!o.outline) {
+      const margin = Math.max(0, num(o.margin, 0)), turn = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+      const half = (pts) => { const h = []; pts.forEach((p) => { while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); }); h.pop(); return h; };
+      const hull = half(list).concat(half(list.slice().reverse())), side = (nx, ny) => edges.push({ nx, ny, c: list.reduce((m, p) => Math.max(m, nx * p.x + ny * p.y), -Infinity) + margin });
+      hull.forEach((a, i) => { const b = hull[(i + 1) % hull.length], len = Math.hypot(b.x - a.x, b.y - a.y); if (len > 0) { const nx = (b.y - a.y) / len, ny = (a.x - b.x) / len; edges.push({ nx, ny, c: nx * a.x + ny * a.y + margin }); } });
+      side(1, 0); side(-1, 0); side(0, 1); side(0, -1);
+    }
+
+    const box = reach / 4, x0 = list[0].x, y0 = list.reduce((m, p) => Math.min(m, p.y), Infinity), boxes = new Map(), keyOf = (i, j) => i * 1e7 + j;
+    list.forEach((p) => { p.i = Math.floor((p.x - x0) / box); p.j = Math.floor((p.y - y0) / box); const k = keyOf(p.i, p.j); if (boxes.has(k)) boxes.get(k).push(p); else boxes.set(k, [p]); });
+    const round = Array.from({ length: 24 }, (_, k) => ({ x: reach * Math.cos(k * Math.PI / 12), y: reach * Math.sin(k * Math.PI / 12) }));
+    list.forEach((p) => {
+      let cell = round, far = reach; // the corners as seen from the point, and the farthest of them
+      const cut = (nx, ny, c) => { cell = cutAlong(cell, nx, ny, c); far = cell.reduce((m, q) => Math.max(m, Math.hypot(q.x, q.y)), 0); };
+      for (let r = 0; (r - 1) * box < 2 * far; r++) {
+        const near = [];
+        for (let i = p.i - r; i <= p.i + r; i++) for (let j = p.j - r; j <= p.j + r; j += (i === p.i - r || i === p.i + r || r === 0) ? 1 : 2 * r) (boxes.get(keyOf(i, j)) || []).forEach((q) => { if (q !== p) near.push({ dx: q.x - p.x, dy: q.y - p.y }); });
+        near.forEach((q) => { q.d2 = q.dx * q.dx + q.dy * q.dy; });
+        near.sort((a, b) => a.d2 - b.d2).forEach((q) => { if (q.d2 < 4 * far * far) cut(q.dx, q.dy, q.d2 / 2); });
+      }
+      edges.forEach((e) => { const c = e.c - e.nx * p.x - e.ny * p.y; if (c < far) cut(e.nx, e.ny, c); });
+      if (o.outline) {
+        let part = o.outline.map((q) => ({ x: num(q.x, 0) - p.x, y: num(q.y, 0) - p.y }));
+        for (let k = 0; k < cell.length && part.length; k++) { const a = cell[k], b = cell[(k + 1) % cell.length]; part = cutAlong(part, b.y - a.y, a.x - b.x, (b.y - a.y) * a.x + (a.x - b.x) * a.y); }
+        cell = part;
+      }
+      p.land = polygonArea(cell);
+    });
+    return placeOf.map((at) => at.land / at.count);
+  }
+
   function polygonCentroid(poly) {
     if (!Array.isArray(poly) || !poly.length) return { x: 0, y: 0 };
     let cx = 0, cy = 0;
@@ -602,6 +661,7 @@
     pointInPolygon,
     polygonArea,
     computePaddedHull,
+    nearestLand,
     polygonCentroid,
     polygonVisualCenter,
     interpolateGL,
