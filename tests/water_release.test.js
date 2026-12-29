@@ -97,7 +97,7 @@ const tests = {
     st.module = 'water'; st.projectName = 'Mock Town'; st.network = State.ensureNetworkArrays(net); State.resetPopulation('sample'); State.resetCriteria();
     Object.assign(st.population, { directUltPop: 70000, cityUltPop: 70000, lastForecast: null }); st.waterCriteria.maxOzPop = 50000;
     const cr = st.waterCriteria, pf = Pop.forecastForState(st);
-    Pop.applyNodalDemands(net, Pop.loadsFor(net, st.population, pf, pf.ultMld).make());
+    Pop.applyNodalDemands(net, Pop.loadsFor(net, st.population, pf).make());
     State.setZoning(Z.runWaterZoning(net, Object.assign({}, cr, { totalPop: pf.designPopUlt, totalDemandMld: pf.ultMld, cityPop: 70000, basis: { lpcd: pf.lpcd, floatingPct: pf.floatingPct, lossPct: pf.lossPct, mld: pf.ultMld, midPop: pf.designPopInter } })));
     Z.applyZoningToNetwork(net, st.zoning, true); Z.placeTubewellsAndRisingMains(net, st.zoning, {});
     const D = need('water/design.js').runWaterDesign(net, cr, pf); State.setDesign(D);
@@ -304,12 +304,33 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
     const raw = Z.runWaterZoning(net, Object.assign({}, o, { totalDemandMld: undefined })); assert(raw.ok && raw.fireInside === false);
     raw.zones.forEach((z) => assert(Math.abs(z.requiredOhtKl - up(z.demandMld * 1000 * share + z.fireKld / 3)) <= 50));
     const two = plan.zones.slice(0, 2).map((z) => z.zoneId), again = Z.mergeZones(net, raw, raw.zones[0].zoneId, raw.zones[1].zoneId, st.waterCriteria); assert(again.ok && again.fireInside === false && Z.mergeZones(net, plan, two[0], two[1], st.waterCriteria).fireInside === true);
-    const one = (typed) => { const n = JSON.parse(JSON.stringify(net)); n.nodes = n.nodes.filter((x) => x.type === 'junction'); if (typed) n.nodes[0].demandOwn = true; const t = { id: 'T', type: 'tank', x: 0, y: 0, capAuto: true, isExisting: false }; n.nodes.push(t);
+    const one = () => { const n = JSON.parse(JSON.stringify(net)); n.nodes = n.nodes.filter((x) => x.type === 'junction'); const t = { id: 'T', type: 'tank', x: 0, y: 0, capAuto: true, isExisting: false }; n.nodes.push(t);
       Z.sizeAutoTanks(n, null, { totalPop: pf.designPopUlt, cityPop: pf.cityPop.ult, fillHours: st.waterCriteria.ohtFillHours, pattern24: st.sim.pattern, roundKl: 50, scale: 1 }); return t.ohtCapKl; };
-    const fire = P.fireKld(pf.cityPop.ult) * pf.designPopUlt / pf.cityPop.ult; assert(Math.abs(one(true) - one(false) - fire * share) <= 50, `${one(true)} ${one(false)} ${fire * share}`);
+    const fire = P.fireKld(pf.cityPop.ult) * pf.designPopUlt / pf.cityPop.ult, all = pf.networkMld.ult * 1000 * share + fire / 3; assert(Math.abs(one() - all) <= 50, `${one()} for ${all}: the junctions carry no fire water`);
     // Zones of an older version keep their capacity until they are made again, and that is told
     const old = JSON.parse(JSON.stringify(plan)), z = old.zones[0]; z.requiredOhtKl = up(z.demandKld * share + z.fireKld / 3); assert(z.requiredOhtKl > plan.zones[0].requiredOhtKl);
     const told = Z.capacityStatement({ nodes: [], links: [] }, old, { zone: z.zoneId }), now = Z.capacityStatement({ nodes: [], links: [] }, plan, { zone: z.zoneId }); assert(told.oldRule && !told.outdated && !now.oldRule);
+    project = null;
+  },
+  'the fire water is in no pipe: not in the demands of the junctions, not in the peak flow, not in the flows of the zoning'() {
+    project = null; madeProject();
+    const Z = require('../src/water/engine/water/zoning.js'), P = require('../src/water/engine/common/population.js'), st = State.store, pf = P.forecastForState(st), net = st.network, near = (a, b, by, m) => assert(Math.abs(a - b) <= by, `${m || ''} ${a} for ${b}`);
+    const people = { base: pf.designPopBase, inter: pf.designPopInter, ult: pf.designPopUlt }, gross = { base: pf.baseMld, inter: pf.interMld, ult: pf.ultMld }, sum = (n) => n.nodes.reduce((q, j) => q + (j.type === 'junction' ? j.demand : 0), 0);
+    Object.keys(people).forEach((k) => { // people and visitors with the losses go into the pipes, the fire water only into the total
+      const used = people[k] * (pf.lpcd + pf.floatingPct / 100 * 45) / 1e6 * (1 + pf.lossPct / 100), fire = P.fireKld(pf.cityPop[k]) * people[k] / pf.cityPop[k] / 1000; assert(fire > 0.02);
+      near(pf.networkMld[k], used, 1e-9, k); near(gross[k], used + fire, 1e-9, k); near(P.stageNetworkMld({ stageUse: k }, pf), used, 1e-9, k);
+      const n = JSON.parse(JSON.stringify(net)); P.applyNodalDemands(n, P.loadsFor(n, Object.assign({}, st.population, { stageUse: k }), pf).make()); near(sum(n), used / 0.0864, 0.05, `${k} on the junctions`);
+    });
+    near(sum(net), pf.networkMld.ult / 0.0864, 0.05); near(pf.ultPeakLps, 2.5 * pf.networkMld.ult / 0.0864, 1e-6);
+    // The whole city entered: the total and the tanks change, the pipes do not
+    const city = P.computeForecast({ directUltPop: 43964, cityUltPop: 5449977, censusSeries: [] }), alone = P.computeForecast({ directUltPop: 43964, censusSeries: [] }); assert(alone.ultMld - city.ultMld > 0.5 && alone.networkMld.ult === city.networkMld.ult);
+    // The zoning keeps the fire water in a zone's demand, for the tank, and leaves it out of every flow
+    const o = Object.assign({}, st.waterCriteria, { totalPop: pf.designPopUlt, totalDemandMld: pf.ultMld, cityPop: pf.cityPop.ult, pattern24: st.sim.pattern }), plan = Z.runWaterZoning(net, o); assert(plan.ok && plan.zones.length > 1);
+    plan.zones.forEach((z) => near(z.demandLps, (z.demandKld - z.fireKld) / 86.4, 0.02, z.zoneId)); near(plan.zones.reduce((q, z) => q + z.demandKld, 0), pf.ultMld * 1000, 2);
+    plan.suggestedOhts.forEach((t) => near(t.demandLps, plan.zones.find((z) => z.zoneId === t.zoneId).demandLps, 0.02, t.label));
+    // The design: what leaves the tanks at the peak is 2.5 times the water used
+    const D = require('../src/water/engine/water/design.js').runWaterDesign(net, st.waterCriteria, pf, { loadStage: 'ult' }), tanks = new Set(net.nodes.filter((n) => n.type !== 'junction').map((n) => n.id));
+    const out = net.links.reduce((q, l) => q + (tanks.has(l.from) ? 1 : tanks.has(l.to) ? -1 : 0) * D.results.linkResults[l.id].flowLps, 0); near(out, D.peakFactor * pf.networkMld.ult / 0.0864, 0.2, 'peak outflow');
     project = null;
   },
   'the capacity of a tank is shown step by step and comes out as the zoning has it'() {

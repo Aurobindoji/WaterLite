@@ -380,8 +380,8 @@
       const n = cityPop[2].toLocaleString();
       if (!cityKnown) warnings.push({
         code: 'city_unknown',
-        en: `The population of the entire city is not available: the fire demand is worked out as if these ${n} people were the whole city. For a part of a larger city it comes out too high, and so do the demand and the tank. Enter the city's census or its population of ${ultYear}.`,
-        hi: `पूरे शहर की आबादी उपलब्ध नहीं है: आग का पानी इन ${n} लोगों को ही पूरा शहर मानकर निकला है। यह बड़े शहर का हिस्सा हो, तो आग का पानी, मांग और टंकी ज़रूरत से बड़ी आएँगी। शहर की जनगणना या ${ultYear} की आबादी भरें।`
+        en: `The population of the entire city is not available: the fire demand is worked out as if these ${n} people were the whole city. For a part of a larger city it comes out too high, and so do the total demand and the tank (not the pipes). Enter the city's census or its population of ${ultYear}.`,
+        hi: `पूरे शहर की आबादी उपलब्ध नहीं है: आग का पानी इन ${n} लोगों को ही पूरा शहर मानकर निकला है। यह बड़े शहर का हिस्सा हो, तो आग का पानी, कुल मांग और टंकी ज़रूरत से बड़ी आएँगी (पाइप नहीं)। शहर की जनगणना या ${ultYear} की आबादी भरें।`
       });
       if (lossPct > 10) warnings.push({
         code: 'high_loss',
@@ -394,12 +394,11 @@
         hi: `शहर की ${ultYear} की आबादी ${n} है: 10 लाख या उससे बड़े शहर के लिए 150 LPCD रखा जाता है, यहाँ ${lpcd} है।`
       });
     }
+    const toUse = (pop) => (pop * lpcd + pop * (floatingPct / 100) * 45) / 1e6 * (1 + lossPct / 100); // the losses are added to the water used
     const toMld = (pop, city) => {
-      const floatPop = pop * (floatingPct / 100);
-      const net = (pop * lpcd + floatPop * 45) / 1e6;
       // CPHEEO March 2024 Table 2.7 S.No. 13 (p. 80-81): >=50k -> 100*sqrt(P_k); <50k -> compute for 50k & scale down!
       const fire = pop <= 0 ? 0 : fireKld(city) * (pop / city) / 1000;
-      return net * (1 + lossPct / 100) + fire; // the losses are added to the water used
+      return toUse(pop) + fire;
     };
 
     if (!isDirectPop && !noPopulationData && cap && chosen.projectUlt > saturationPop) {
@@ -412,6 +411,8 @@
     const baseMld = toMld(designPopBase, cityPop[0]);
     const interMld = toMld(designPopInter, cityPop[1]);
     const ultMld = toMld(designPopUlt, cityPop[2]);
+    // What the pipes carry, and at the peak its multiple: the water used, with the losses. The fire water stands ready in the tanks.
+    const networkMld = { base: toUse(designPopBase), inter: toUse(designPopInter), ult: toUse(designPopUlt) };
 
     return {
       series, baseYear, interYear, ultYear, areaHa, maxDensityPpha, saturationPop,
@@ -421,9 +422,9 @@
       warnings, recommendedKey, selectedKey, chosen, methods, noPopulationData, censusRowCount,
       designPopBase, designPopInter, designPopUlt, isDirectPop, enteredPop, floatingIn,
       cityPop: { base: cityPop[0], inter: cityPop[1], ult: cityPop[2] }, cityKnown,
-      baseMld, interMld, ultMld,
-      ultAvgLps: ultMld * MLD_TO_LPS,
-      ultPeakLps: ultMld * MLD_TO_LPS * peakFactor,
+      baseMld, interMld, ultMld, networkMld,
+      ultAvgLps: networkMld.ult * MLD_TO_LPS,
+      ultPeakLps: networkMld.ult * MLD_TO_LPS * peakFactor,
       saturationTriggered: chosen.projectUlt > saturationPop
     };
   }
@@ -448,6 +449,9 @@
     const known = pop && pop.lastForecast && pop.lastForecast.noPopulationData ? '' : pop && pop.loadStage;
     return known === 'base' || known === 'inter' ? known : 'ult';
   }
+
+  /** Water (MLD) that the network has to carry in the stage chosen for the loads: with the losses, without the fire water. */
+  const stageNetworkMld = (pop, pf) => pf.networkMld[pop.stageUse === 'base' || pop.stageUse === 'inter' ? pop.stageUse : 'ult'];
 
   /** Forecast for the open project (cached on the population state, same inputs as Tab 3). */
   function forecastForState(st) {
@@ -492,7 +496,8 @@
   }
 
   /** The population's loads for the junctions, and a key that changes when they do. */
-  function loadsFor(network, pop, pf, totalDemandMld) {
+  function loadsFor(network, pop, pf) {
+    const totalDemandMld = stageNetworkMld(pop, pf);
     const people = drawnWardPeople(network, pf, pop.stageUse);
     return {
       key: `${pop.allocMethod}:${pop.stageUse}:${totalDemandMld.toFixed(4)}:${((network && network.nodes) || []).filter((n) => !n.cutOf).length}:${people.map(Math.round).join(',')}`,
@@ -718,6 +723,7 @@
 
   return {
     fireKld,
+    stageNetworkMld,
     WARD_CHARACTERS,
     autoClassifyWardsByDensity,
     computeWardModel,

@@ -49,9 +49,9 @@
     const st = S(), pop = st.population, P = root.WL.Population;
     if (!P || !pop) return { pf: null, stageMld: 0, alloc: null, loadKey: '' };
     const pf = P.forecastForState(st);
-    const stageMld = pop.stageUse === 'base' ? pf.baseMld : pop.stageUse === 'inter' ? pf.interMld : pf.ultMld;
+    const stageMld = P.stageNetworkMld(pop, pf);
     // No population entered: keep the demands already in the network (e.g. from an EPANET file) instead of zeroing them
-    const loads = P.loadsFor(st.network, pop, pf, stageMld), alloc = pf.noPopulationData ? null : loads.make(), loadKey = loads.key;
+    const loads = P.loadsFor(st.network, pop, pf), alloc = pf.noPopulationData ? null : loads.make(), loadKey = loads.key;
     return { pf, stageMld, alloc, loadKey };
   }
 
@@ -104,7 +104,7 @@
           <span>📍 ${isHi ? 'नोडल लोड वितरण (Nodal Load Allocation)' : 'Nodal Load Allocation'}</span>
         </div>
         <div style="font-size:11.5px;font-weight:600;color:var(--accent-hi,var(--accent));background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.24);border-radius:6px;padding:4px 8px;margin-bottom:6px">
-          ${loadInfo.stageMld.toFixed(2)} MLD ${stageDemandLabel} • ${jCount.toLocaleString()} Junctions${loadInfo.alloc && loadInfo.alloc.usedWardPolygons ? ' • Ward' : ''}
+          ${loadInfo.stageMld.toFixed(2)} MLD ${stageDemandLabel} (${isHi ? 'आग के पानी के बिना' : 'without fire water'}) • ${jCount.toLocaleString()} Junctions${loadInfo.alloc && loadInfo.alloc.usedWardPolygons ? ' • Ward' : ''}
         </div>
         <div class="field-row" style="align-items:flex-end;gap:6px">
           <label class="field" style="flex:1;margin:0">

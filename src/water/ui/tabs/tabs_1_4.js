@@ -969,7 +969,7 @@
             <span>🏙️ ${say(`पूरे शहर की ${pf.ultYear} की आबादी (आग के पानी के लिए)`, `Population of the entire city in ${pf.ultYear} (for the fire demand)`)}</span>
             <input id="t3CityPop" type="number" min="0" step="1000" value="${Number(pop.cityUltPop) > 0 ? Math.round(Number(pop.cityUltPop)) : ''}" placeholder="${pf.cityKnown === 'census' ? say(`जनगणना से: ${pf.cityPop.ult.toLocaleString()}`, `from the census: ${pf.cityPop.ult.toLocaleString()}`) : say('उपलब्ध नहीं — भरें', 'not available — enter it')}"/>
           </label>
-          ${pf.noPopulationData ? '' : `<div style="grid-column:1 / -1;font-size:11px;color:var(--text-dim)">🔥 ${say(`आग का पानी: शहर के ${pf.cityPop.ult.toLocaleString()} लोगों का ${Math.round(P.fireKld(pf.cityPop.ult)).toLocaleString()} KL/दिन; इस प्रोजेक्ट का हिस्सा ${Math.round(fireShare).toLocaleString()} KL/दिन`, `Fire demand: ${Math.round(P.fireKld(pf.cityPop.ult)).toLocaleString()} KLD for the city's ${pf.cityPop.ult.toLocaleString()} people; this project's share ${Math.round(fireShare).toLocaleString()} KLD`)}</div>`}
+          ${pf.noPopulationData ? '' : `<div style="grid-column:1 / -1;font-size:11px;color:var(--text-dim)">🔥 ${say(`आग का पानी: शहर के ${pf.cityPop.ult.toLocaleString()} लोगों का ${Math.round(P.fireKld(pf.cityPop.ult)).toLocaleString()} KL/दिन; इस प्रोजेक्ट का हिस्सा ${Math.round(fireShare).toLocaleString()} KL/दिन। इसका एक-तिहाई टंकी में रखा जाता है; पाइपों के बहाव में यह नहीं जुड़ता`, `Fire demand: ${Math.round(P.fireKld(pf.cityPop.ult)).toLocaleString()} KLD for the city's ${pf.cityPop.ult.toLocaleString()} people; this project's share ${Math.round(fireShare).toLocaleString()} KLD. A third of it is kept in the tanks; the flow in the pipes leaves it out`)}</div>`}
           ${cityWarns.length ? `<div id="t3CityWarn" class="callout warn" style="grid-column:1 / -1">${cityWarns.map((w) => `⚠ ${esc(isHi ? w.hi : w.en)}`).join('<br/>')}</div>` : ''}`}
           <label class="field"><span>${say('आधार वर्ष', 'Base year')}</span><input id="t3BaseYr" type="number" value="${pop.baseYear}"/></label>
           <label class="field"><span>${say('पानी, लीटर/व्यक्ति/दिन', 'LPCD')}</span><input id="t3Lpcd" type="number" value="${pop.lpcd}"/></label>
@@ -1475,7 +1475,7 @@
           : undefined;
         root.WL.State.snapshotNetwork({ kind: 'zoning', labelHi: 'ज़ोनिंग', labelEn: 'Zoning' });
         // The zones share out the people of Tab 3 by themselves. The demands on the junctions are the design's business and stay as they are.
-        const given = P && pf && totalDemandMld > 0 ? P.loadsFor(st.network, pop, pf, totalDemandMld).make() : null;
+        const given = P && pf && totalDemandMld > 0 ? P.loadsFor(st.network, pop, pf).make() : null;
         const zoned = st.network;
         const res = await ctxApi.runEngine('zone_water', Object.assign({}, cr, {
           totalPop,

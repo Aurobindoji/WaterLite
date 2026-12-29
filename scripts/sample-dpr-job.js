@@ -8,7 +8,7 @@ function sampleJob({ builtKl = 0 } = {}) {
   const st = State.store;
   st.module = 'water'; st.projectName = 'Mock Town'; st.network = State.ensureNetworkArrays(Samples.getSample('water_gravity')); State.resetPopulation('sample'); State.resetCriteria();
   const pf = Pop.forecastForState(st), cr = st.waterCriteria;
-  Pop.applyNodalDemands(st.network, Pop.loadsFor(st.network, st.population, pf, pf.ultMld).make());
+  Pop.applyNodalDemands(st.network, Pop.loadsFor(st.network, st.population, pf).make());
   if (builtKl) {
     const t = st.network.nodes.find((n) => n.type !== 'junction');
     Object.assign(t, { type: 'tank', isExisting: true, stagingM: 18, elevation: 118 });

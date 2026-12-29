@@ -268,7 +268,7 @@
           isHi ? '<b>Surface Water (WTP सहित): अधिकतम 15%</b> (HW→WTP ≤1%, WTP ≤3%, WTP→ESR ≤1% [>20 km पर 1%/10km], वितरण ≤10%)। <b>Groundwater (बिना WTP): अधिकतम 11%</b> (वितरण ≤10% + 1%)।' : '<b>Surface (with WTP): ≤15%</b> (HW→WTP ≤1%, WTP ≤3%, WTP→ESR ≤1%, Dist ≤10%). <b>Groundwater (no WTP): ≤11%</b> (Dist ≤10% + 1%).',
           'Sec. 2.8.1.17, 2.8.2.5(v), Table 2.7 S.No. 6 (p. 31, 42, 75–76)'],
         [isHi ? 'अग्निशमन माँग (Fire Demand)' : 'Fire Fighting Demand',
-          isHi ? '<b>&gt;50,000 शहर:</b> 100√P (m³/day, P हज़ार में) • <b>&lt;50,000 कस्बे:</b> पहले 50,000 (707.1 m³/d) निकालकर Pop/50,000 से अनुपातिक घटाएँ। प्रत्येक OZ का <b>1/3 फ़ायर रिज़र्व</b> ESR में।' : '<b>&gt;50k cities:</b> 100√P (m³/d, P in thousands) • <b>&lt;50k towns:</b> compute for 50k (707.1 m³/d) & scale by Pop/50k. <b>1/3 of OZ fire demand</b> stored in ESR.',
+          isHi ? '<b>&gt;50,000 शहर:</b> 100√P (m³/day, P हज़ार में) • <b>&lt;50,000 कस्बे:</b> पहले 50,000 (707.1 m³/d) निकालकर Pop/50,000 से अनुपातिक घटाएँ। प्रत्येक OZ का <b>1/3 फ़ायर रिज़र्व</b> ESR में; पाइपों के पीक बहाव में नहीं जुड़ता।' : '<b>&gt;50k cities:</b> 100√P (m³/d, P in thousands) • <b>&lt;50k towns:</b> compute for 50k (707.1 m³/d) & scale by Pop/50k. <b>1/3 of OZ fire demand</b> stored in ESR; not part of the peak flow of the pipes.',
           'Sec. 2.8.2.5(iv) Eq. 2.1, Table 2.7 S.No. 13 (p. 41, 80–81)']
       ])}
       ${secHdr('③', 'ऑपरेशनल ज़ोन (OZ), प्रेशर ज़ोन व DMA विभाजन (Zoning & DMAs)', '3. Operational Zones (OZ), Pressure Zones & DMAs')}

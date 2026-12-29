@@ -61,8 +61,8 @@
   }
   /**
    * KL a tank has to hold for a day: the balancing storage of the water used, without the fire water, and one third of the fire
-   * water (CPHEEO March 2024 Table 2.7 S.No. 12-13). fireInside: the fire water is part of `demandKld`, as in a demand made from
-   * the population; demands typed on the junctions or read from a file have none in them.
+   * water (CPHEEO March 2024 Table 2.7 S.No. 12-13). fireInside: the fire water is part of `demandKld`, as in the total demand
+   * of the population; the demands on the junctions have none in them.
    */
   const storageNeedKl = (demandKld, fireKld, share, fireInside) => Math.max(0, demandKld - (fireInside === false ? 0 : fireKld)) * share + fireKld / 3;
 
@@ -928,6 +928,10 @@
     } else {
       effTotalMld = rawTotalMld;
     }
+
+    // The pipes are not sized for the fire water: of the demand of a zone this part flows, the rest is only for the tank to hold
+    const fireAllKld = fireInside ? getPart('Population', '../common/population.js').fireKld(cityPop) * totalPop / Math.max(1, cityPop) : 0;
+    const flowPart = effTotalMld > 0 ? Math.max(0, 1 - fireAllKld / (effTotalMld * 1000)) : 1, flowLps = (id) => (nodeMld.get(id) || 0) * flowPart * MLD_TO_LPS;
 
     const useRawWeights = rawTotalLps > 1e-6;
     const totalWeight = useRawWeights ? rawTotalLps : junctions.length;
@@ -2407,7 +2411,7 @@
         zMld += (nodeMld.get(jList[i].id) || 0);
       }
       const zPop = popOfZones[zIdx - 1];
-      const zLps = zMld * MLD_TO_LPS;
+      const zLps = zMld * flowPart * MLD_TO_LPS; // what flows out of the tank on average
       const hsc = Math.max(1, hscOfZones[zIdx - 1]);
       let minGl = Infinity, maxGl = -Infinity, sumGl = 0, sumX = 0, sumY = 0;
       for (let i = 0; i < jList.length; i++) {
@@ -2793,7 +2797,7 @@
       const inside = new Set(jList.map((j) => j.id)), gl = num(at.elevation, 100), maxStg = Math.max(12, num(o.maxStagingM, 25)), plan = { ok: true, zones: [z], nodeZone: {}, nodeDma: {} };
       jList.forEach((j) => { plan.nodeZone[j.id] = so.zoneId; });
       const part = {
-        settings: {}, nodes: jList.map((j) => Object.assign({}, j, { demand: (nodeMld.get(j.id) || 0) * MLD_TO_LPS })),
+        settings: {}, nodes: jList.map((j) => Object.assign({}, j, { demand: flowLps(j.id) })),
         links: (network.links || []).filter((l) => inside.has(l.from) && inside.has(l.to)).map((l) => Object.assign({}, l))
       };
       plan.suggestedOhts = [Object.assign({}, so, { x: at.x + 6, y: at.y - 6, elevation: gl, stagingM: staging || Math.max(12, Math.min(maxStg, Math.round(z.cmdLsl - gl))) })];
@@ -2827,7 +2831,7 @@
           .filter(({ t, at }) => at.n && !(network.nodes || []).some((n) => n.type === 'junction' && nodeZone.get(n.id) !== so.zoneId && (n.x - t.x) ** 2 + (n.y - t.y) ** 2 < at.d))
           .map(({ t, at }) => ({ id: at.n.id, lps: Math.max(5, num(t.dischargeLpm, 1500) / 60) }));
         const site = chooseTankSite({
-          wells, js: jList, adj, byId: nodeMap, inZone: (id) => nodeZone.get(id) === so.zoneId, lps: (id) => (nodeMld.get(id) || 0) * MLD_TO_LPS, centre: nearJ, kl: so.ohtCapKl,
+          wells, js: jList, adj, byId: nodeMap, inZone: (id) => nodeZone.get(id) === so.zoneId, lps: flowLps, centre: nearJ, kl: so.ohtCapKl,
           minP: minRes, maxP: Math.max(minRes + 4, num(o.maxPressureM, 28)), maxStaging: Math.max(12, num(o.maxStagingM, 25)), peakFactor: num(o.peakFactor, 0) >= 1 ? num(o.peakFactor) : 2.5,
           rates: pipeRates, ratePerKl: num(o.sor && o.sor.ohtRatePerKl, 24500), design: (at, staging) => designZone(so, z, jList, at, staging)
         });
@@ -3050,8 +3054,7 @@
       if (!total) return 0;
       const pop = Math.max(0, num(opt.totalPop)), city = Math.max(1, pop, num(opt.cityPop));
       const fireKld = getPart('Population', '../common/population.js').fireKld(city) * (pop / city);
-      const typed = network.nodes.some((j) => j.type === 'junction' && j.demandOwn);
-      const need = storageNeedKl(total * 86.4, fireKld, computeMassBalanceShare(opt.fillHours, opt.pattern24), !typed) - held(all);
+      const need = storageNeedKl(total * 86.4, fireKld, computeMassBalanceShare(opt.fillHours, opt.pattern24), false) - held(all);
       rest.forEach((t) => set(t, need, lps.get(t) / total));
     }
     return auto.length;

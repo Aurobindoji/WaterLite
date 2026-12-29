@@ -322,7 +322,7 @@ tests['a ward grows by its character and the whole town adds up to the projectio
   // The loads on the map follow the grown people of the ward drawn there
   const pf = forecast(['Old Bazar', 'New Fields'], { wardGrowth: 'character' }), sq = (x) => [{ x, y: 0 }, { x: x + 100, y: 0 }, { x: x + 100, y: 100 }, { x, y: 100 }];
   const net = { nodes: [{ id: 'A', type: 'junction', x: 50, y: 50 }, { id: 'B', type: 'junction', x: 250, y: 50 }], links: [], wardsPoly: [{ id: 'p1', name: 'x', pop: 0, points: sq(0) }, { id: 'p2', name: 'New Fields', pop: 0, points: sq(200) }] };
-  st.population.wards[0].poly = 'p1'; const again = P.projectForecast(st), d = P.loadsFor(net, st.population, again, 8.64).make().demands;
+  st.population.wards[0].poly = 'p1'; const again = P.projectForecast(st), d = P.loadsFor(net, st.population, Object.assign({}, again, { networkMld: { base: 8.64, inter: 8.64, ult: 8.64 } }), 8.64).make().demands; // the water app takes the first, the sewer app the second
   near(d.B / d.A, again.wards.rows[1].ultPop / again.wards.rows[0].ultPop, 0.01); assert(pf.designPopUlt === again.designPopUlt);
 };
 tests['a ward list is found by number and name, and nothing is filled on a number alone'] = () => {
