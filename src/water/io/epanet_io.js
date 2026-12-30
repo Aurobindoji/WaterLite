@@ -810,8 +810,9 @@
     if (!(network.nodes || []).some((n) => n.type === 'tank')) return { list: [], changes: [] };
     const hours = getZoning().parseFillingWindows(fillHours || '5-12, 13-22'), count = hours.filter(Boolean).length;
     const avg = getSolver().solveNetwork(JSON.parse(JSON.stringify(network))), days = getSim().tankFilling(network, pattern, 1, avg.ok ? avg : null);
-    const list = network.nodes.filter((n) => n.type === 'tank' && days.get(n.id).own && days.get(n.id).dailyOutM3 > 0.01)
-      .map((tank, i) => Object.assign({ tank, lps: days.get(tank.id).dailyOutM3 / count / 3.6 }, ...['R', 'A', 'B', 'P', 'V', 'Q'].map((k) => ({ [k.toLowerCase()]: `WLFILL_${i + 1}${k}` }))));
+    const rate = (n) => days.get(n.id).dailyOutM3 / count / 3.6;
+    const list = network.nodes.filter((n) => n.type === 'tank' && days.get(n.id).own && rate(n) >= 1e-6)
+      .map((tank, i) => Object.assign({ tank, lps: rate(tank) }, ...['R', 'A', 'B', 'P', 'V', 'Q'].map((k) => ({ [k.toLowerCase()]: `WLFILL_${i + 1}${k}` }))));
     return { list, open: hours[0], changes: hours.map((on, h) => [h, on]).filter(([h, on]) => h > 0 && on !== hours[h - 1]) };
   }
 

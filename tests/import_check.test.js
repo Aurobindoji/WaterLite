@@ -354,6 +354,55 @@ tests['a tank with a small area is filled with what it gives itself, not with a 
   assert.deepStrictEqual(r.tankSummary.map((t) => [Math.round(t.inflowPerFillHrM3 * 1e4), t.overflowHrs]), [[144, 0], [36000, 0]]);
 };
 
+/** Two networks in one file that have no pipe between them; the second far away, with names of its own. */
+const beside = (first, second) => {
+  const far = copy(second); far.nodes.forEach((n) => Object.assign(n, { id: `${n.id}2`, label: `${n.label}2`, x: n.x + 5000 })); far.links.forEach((l) => Object.assign(l, { id: `${l.id}2`, label: `${l.label}2`, from: `${l.from}2`, to: `${l.to}2` }));
+  return Object.assign(copy(first), { nodes: [...copy(first).nodes, ...far.nodes], links: [...copy(first).links, ...far.links] });
+};
+const flows = (net, demand) => { net.nodes.filter((n) => n.type === 'junction').forEach((n) => { n.demand = demand; }); return net; };
+const hours = (net, pattern, fillHours, o) => src('engine/water/simulate.js').runSimulation(State.ensureNetworkArrays(copy(net)), Object.assign({ mode: 'eps', epsHours: 24, peakFactor: 2.5, fillHours, pattern }, o));
+
+tests['another network in the same file changes nothing for the first tank: its filling, its shortage and its verdict'] = () => {
+  const Sim = src('engine/water/simulate.js'), pattern = Array(24).fill(1).map((v, h) => ({ 5: 2.5, 6: 0.5, 7: 0.5, 8: 0.5 })[h] || v), zoned = (net, z) => { const n = copy(net); n.nodes.forEach((x) => { x.zone = z; }); return n; };
+  const small = flows(single({ minLevel: 0.3, maxLevel: 2, initialLevel: 0.55, diameter: 1 }), 0.01), big = (q) => flows(single({ minLevel: 0.3, maxLevel: 5, initialLevel: 4, diameter: 20 }), q);
+  const valve = (net) => (/^WLFILL_1V .*FCV +(\S+)/m.exec(Epanet.exportToEPANET(State.ensureNetworkArrays(copy(net)), pattern, '5-24')) || [])[1];
+  const alone = hours(small, pattern, '5-24'), t = alone.tankSummary[0]; assert(Math.abs(t.inflowPerFillHrM3 * 19 - 0.864) < 1e-6 && Math.abs(t.shortM3 * 1000 - 28.1768) < 1e-3, JSON.stringify(t)); assert.strictEqual(valve(small), '0.012632');
+  [0, 0.002, 3, 15, 40, 300].forEach((q) => [['', ''], ['OZ-1', 'OZ-2'], ['OZ-1', 'OZ-1'], ['OZ-1', '']].forEach(([za, zb]) => {
+    const net = beside(zoned(small, za), zoned(big(q), zb)), r = hours(net, pattern, '5-24'), [a, b] = r.tankSummary, what = `beside ${q} L/s, zones "${za}" and "${zb}"`;
+    ['inflowPerFillHrM3', 'shortM3', 'emptyAt', 'minObs', 'maxObs'].forEach((k) => assert(Math.abs(a[k] - t[k]) < 1e-5, `${what}: ${k} ${a[k]}, alone ${t[k]}`)); assert.deepStrictEqual([a.shortageHrs, a.overflowHrs], [t.shortageHrs, t.overflowHrs], what);
+    assert(!Sim.verdict(r, { minP: 1, maxP: 90 }).pass, `${what} passes`); assert(Math.abs(b.inflowPerFillHrM3 * 19 - q * 86.4) < 1e-4 * (q + 1), `${what}: the second is filled with ${b.inflowPerFillHrM3 * 19} m3`); assert.strictEqual(valve(net), '0.012632', what);
+  }));
+  assert(!/^WLFILL_2V/m.test(Epanet.exportToEPANET(State.ensureNetworkArrays(beside(small, big(0))), pattern, '5-24')), 'a tank that gives nothing needs no filling');
+};
+
+tests['the time at which a tank runs out counts what flows in within the same hour'] = () => {
+  const Sim = src('engine/water/simulate.js'), pattern = [2, 0.5, 0.5, ...Array(21).fill(1)], at = (initialLevel) => { const r = hours(flows(single({ minLevel: 0.3, maxLevel: 2, initialLevel, diameter: 4 }), 1), pattern, '0-24'); return [r.tankSummary[0].emptyAt, Sim.verdict(r, { minP: 1, maxP: 90 }).reasons.map((x) => x.en).join()]; };
+  assert.strictEqual(at(0.3)[0], 0); assert(/at 00:00/.test(at(0.3)[1])); assert.strictEqual(at(0.6)[0], null);
+  // 1,759 litres at hand and 1 L/s more out than in: 29 minutes and 19 seconds
+  const [when, why] = at(0.44); assert(Math.abs(when * 3600 - Math.PI * 4 * 140) < 0.01, `${when * 3600} s`); assert(/at 00:29, 1\.8 KL missing/.test(why), why);
+};
+
+tests['joined tanks are filled in a day with what their own network takes, and no water is lost between them'] = () => {
+  const make = (e2, q, more) => { const J = (id, x) => ({ id, label: id, type: 'junction', x, y: 0, elevation: 100, demand: q }), L = (id, from, to) => ({ id, label: id, type: 'pipe', from, to, length: 200, diameter: 200, material: 'DI', roughness: 130, status: 'open' });
+    const T = (id, x, y, elevation, o) => Object.assign({ id, label: id, type: 'tank', x, y, elevation, groundGl: 100, minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 12, isExisting: true }, o);
+    return { name: 'two tanks', settings: { formula: 'HW' }, nodes: [T('T1', 0, 0, 125), J('a', 200), J('b', 400), J('m', 600), T('T2', more ? 20 : 800, 0, e2)], links: [L('1', 'T1', 'a'), L('2', 'a', 'b'), L('3', 'b', 'm'), L('4', more ? 'T1' : 'm', 'T2')] }; };
+  [[125, 5], [124.98, 5], [124.95, 5, true], [124.9, 5], [124.5, 5], [122, 5], [122, 0.02], [124.95, 0.02, true]].forEach(([e2, q, near]) => [Array(24).fill(1), PATTERN].forEach((pattern) => {
+    const r = hours(make(e2, q, near), pattern, '5-12, 13-22', { epsHours: 48 }), what = `125 and ${e2} m, ${q} L/s${near ? ', side by side' : ''}`, sum = pattern.reduce((x, y) => x + y, 0), day = 3 * q * sum * 3.6;
+    const fill = r.tankSummary.reduce((x, t) => x + t.inflowPerFillHrM3 * 16, 0); assert(Math.abs(fill / day - 1) < 1e-4, `${what}: filled with ${fill.toFixed(2)} m3 for ${day.toFixed(2)}`);
+    const water = (s) => r.tankSummary.reduce((x, t) => x + s.res.nodeResults[t.id].tankLevel * t.areaM2, 0), on = (h) => (h % 24 >= 5 && h % 24 < 12) || (h % 24 >= 13 && h % 24 < 22);
+    for (let h = 0; h < 47 && r.dryHours === 0; h++) {
+      const want = water(r.steps[h]) + (on(h) ? fill / 16 : 0) - 3 * q * pattern[h % 24] * 3.6, room = r.tankSummary.reduce((x, t) => x + t.areaM2 * t.maxLvl, 0), got = water(r.steps[h + 1]);
+      if (want <= room - 1) assert(Math.abs(got - want) < 0.01 || r.steps[h].tanks.some((t) => t.level >= 4.995 && on(h)), `${what}, hour ${h}: ${got.toFixed(2)} m3 in the tanks, not ${want.toFixed(2)}`);
+    }
+    assert.strictEqual(r.dryHours, 0, `${what}: ${r.dryHours} dry hours`);
+  }));
+};
+
+tests['an extra demand flows all day at the same rate, and that is what is filled'] = () => {
+  const pattern = PATTERN.map((v) => v * 0.8), net = flows(single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 12 }), 1), r = hours(net, pattern, '5-12, 13-22', { extraLoads: [{ nodeId: 'A', label: 'J-1', lps: 3 }] });
+  const day = pattern.reduce((x, y) => x + y, 0) * 3.6 + 3 * 86.4, fill = r.tankSummary[0].inflowPerFillHrM3 * 16; assert(Math.abs(fill - day) < 1e-3, `${fill} m3 filled, ${day} taken`);
+};
+
 tests['a tank without its least or greatest depth or its diameter is told; steady, hourly and EPANET file have the same water'] = () => {
   // given: least, greatest, first, diameter; wanted the same four
   [[[0.8, null, 8, 20], [0.8, 8, 8, 20], 'greatest depth'], [[null, 2, 0.5, 20], [0.32, 2, 0.5, 20], 'least depth'], [[null, 5, 3.5, 12], [0.8, 5, 3.5, 12], 'least depth'], [[0.8, 5, 3.5, null], [0.8, 5, 3.5, 12], 'diameter'],

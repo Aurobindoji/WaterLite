@@ -410,8 +410,8 @@
     const shortHtml = shortTanks.slice(0, 5).map((t) => {
       const kl = (v) => (v < 10 ? Number(v.toFixed(1)) : Math.round(v)).toLocaleString(), holds = kl((t.maxLvl - t.minLvl) * t.areaM2), daily = kl(t.dailyOutM3);
       return isHi
-        ? `<b>${esc(tankName(t))}</b>: ${t.shortageHrs} ${t.shortageHrs > 1 ? 'घंटों' : 'घंटे'} में पानी कम${runsOut(t)} • टंकी में काम का पानी ${holds} KL, उसके इलाके की दिन की माँग ${daily} KL`
-        : `<b>${esc(tankName(t))}</b>: short of water in ${t.shortageHrs} h${runsOut(t)} • holds ${holds} KL of usable water, its area takes ${daily} KL a day`;
+        ? `<b>${esc(tankName(t))}</b>: ${t.shortageHrs} ${t.shortageHrs > 1 ? 'घंटों' : 'घंटे'} में पानी कम${runsOut(t)} • टंकी में काम का पानी ${holds} KL${t.dailyOutM3 > 0 ? `, उसके इलाके की दिन की माँग ${daily} KL` : ''}`
+        : `<b>${esc(tankName(t))}</b>: short of water in ${t.shortageHrs} h${runsOut(t)} • holds ${holds} KL of usable water${t.dailyOutM3 > 0 ? `, its area takes ${daily} KL a day` : ''}`;
     }).join('<br/>') + (shortTanks.length > 5 ? '<br/>…' : '');
     const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${esc(w.gl)}m</td></tr>`).join('') : '';
 

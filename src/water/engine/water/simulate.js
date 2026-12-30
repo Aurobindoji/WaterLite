@@ -133,34 +133,48 @@
     return { ok: true, fireLps: qFire, zones, worstOverall };
   }
 
+  /** The parts of the network that open links join: [{ ids, junctions, tanks, reservoirs }]. Water of one part never reaches another. */
+  function joinedParts(network) {
+    const nodes = network.nodes || [], byId = new Map(nodes.map((n) => [n.id, n])), next = new Map(nodes.map((n) => [n.id, []])), seen = new Set();
+    (network.links || []).forEach((l) => { if (l.status !== 'closed' && next.has(l.from) && next.has(l.to)) { next.get(l.from).push(l.to); next.get(l.to).push(l.from); } });
+    return nodes.filter((n) => !seen.has(n.id)).map((first) => {
+      if (seen.has(first.id)) return null;
+      const ids = [first.id]; seen.add(first.id);
+      for (let i = 0; i < ids.length; i++) next.get(ids[i]).forEach((id) => { if (!seen.has(id)) { seen.add(id); ids.push(id); } });
+      const of = (type) => ids.map((id) => byId.get(id)).filter((n) => n.type === type);
+      return { ids: new Set(ids), junctions: of('junction'), tanks: of('tank'), reservoirs: of('reservoir') };
+    }).filter(Boolean);
+  }
+
   /**
    * What each tank gives in a day, and whether a rising main of its own has to bring it back in the filling hours:
    * Map id -> { dailyOutM3, own }. Tanks that a reservoir (with or without a pump) or another tank feeds through the pipes get
-   * their water from the network; the rising mains of the others are not part of it. avgRes: the network at the average demand.
+   * their water from the network; the rising mains of the others are not part of it. The tanks of a joined part are filled with
+   * what its junctions take, neither more nor less, whatever else is in the file. avgRes: the network at the average demand;
+   * extraLoads: demands that flow all day at the same rate (they are in avgRes too).
    */
-  function tankFilling(network, pattern, stageScale, avgRes) {
-    const nodes = network.nodes || [], tanks = nodes.filter((n) => n.type === 'tank');
-    const daily = 86.4 * (pattern.reduce((s, v) => s + Math.max(0, num(v, 1)), 0) / 24 || 1);
-    const byZone = new Map();
-    let total = 0;
-    nodes.forEach((n) => {
-      if (n.type !== 'junction') return;
-      const m3 = num(n.demand, 0) * stageScale * daily;
-      total += m3;
-      if (zoneOf(n)) byZone.set(zoneOf(n), (byZone.get(zoneOf(n)) || 0) + m3);
+  function tankFilling(network, pattern, stageScale, avgRes, extraLoads) {
+    const daily = 86.4 * (pattern.reduce((s, v) => s + Math.max(0, num(v, 1)), 0) / 24 || 1), extra = new Map(), filling = new Map();
+    (extraLoads || []).forEach((x) => extra.set(x.nodeId, (extra.get(x.nodeId) || 0) + Math.max(0, num(x.lps, 0))));
+    joinedParts(network).filter((p) => p.tanks.length).forEach(({ junctions, tanks, reservoirs }) => {
+      const byZone = new Map();
+      let mean = 0, day = 0; // L/s and m3
+      junctions.forEach((n) => {
+        const own = num(n.demand, 0) * stageScale, more = extra.get(n.id) || 0;
+        mean += own + more; day += own * daily + more * 86.4;
+        if (zoneOf(n)) byZone.set(zoneOf(n), (byZone.get(zoneOf(n)) || 0) + own + more);
+      });
+      const flow = tanks.map((t) => { const nr = avgRes && avgRes.nodeResults ? avgRes.nodeResults[t.id] : null; return nr && nr.connected ? -num(nr.demand, 0) : 0; });
+      const solved = flow.some((q) => q > 0), share = (t) => (byZone.get(zoneOf(t)) > 0 ? byZone.get(zoneOf(t)) : mean / tanks.length);
+      // With no solution to go by, or for a tank that the pipes fill: the demand of its zone, or an even share of this part
+      const list = tanks.map((t, i) => {
+        const own = !reservoirs.length && flow[i] >= -Math.min(0.05, mean / 1000);
+        return { t, own, gives: own && solved ? Math.max(0, flow[i]) : flow[i] > 0 ? flow[i] : share(t) };
+      });
+      const all = list.reduce((q, x) => q + (x.own ? x.gives : 0), 0);
+      list.forEach(({ t, own, gives }) => filling.set(t.id, { own, dailyOutM3: own ? (all > 0 ? day * gives / all : 0) : mean > 0 ? day * gives / mean : 0 }));
     });
-    const next = new Map(), queue = nodes.filter((n) => n.type === 'reservoir').map((n) => n.id), fedByPipes = new Set(queue);
-    (network.links || []).forEach((l) => {
-      if (l.status === 'closed') return;
-      [[l.from, l.to], [l.to, l.from]].forEach(([a, b]) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); });
-    });
-    for (let i = 0; i < queue.length; i++) (next.get(queue[i]) || []).forEach((id) => { if (!fedByPipes.has(id)) { fedByPipes.add(id); queue.push(id); } });
-    return new Map(tanks.map((t) => {
-      // Each by the draw-off of its own zone, never the town's divided by the number of tanks unless nothing else is known
-      const nr = avgRes && avgRes.nodeResults ? avgRes.nodeResults[t.id] : null, outLps = nr && nr.connected ? Math.max(0, -num(nr.demand, 0)) : 0;
-      const dailyOutM3 = outLps > Math.min(0.05, total / 86400) ? outLps * daily : (byZone.get(zoneOf(t)) > 0 ? byZone.get(zoneOf(t)) : total / tanks.length);
-      return [t.id, { dailyOutM3, own: !fedByPipes.has(t.id) && !(nr && nr.connected && num(nr.demand, 0) > 0.05) }];
-    }));
+    return filling;
   }
 
   /**
@@ -264,7 +278,7 @@
     const baseClone = JSON.parse(JSON.stringify(network));
     const avgRes = loadCases[0] && loadCases[0].res && loadCases[0].res.ok ? loadCases[0].res : null;
     const tanks = (baseClone.nodes || []).filter((n) => n.type === 'tank');
-    const filling = tankFilling(baseClone, pattern, stageScale, avgRes);
+    const filling = tankFilling(baseClone, pattern, stageScale, avgRes, extraLoads);
     const joined = (a, b) => {
       const next = new Map(), seen = new Set([a]), todo = [a];
       (baseClone.links || []).forEach((l) => {
@@ -304,6 +318,8 @@
       of.forEach((ts) => { ts.level = ts.minObs = ts.maxObs = level; });
     });
 
+    const parts = joinedParts(baseClone).map((p) => ({ groups: groups.map((g) => g.of).filter((of) => p.ids.has(of[0].id)), reservoirs: p.reservoirs })).filter((p) => p.groups.length);
+
     // Fire is tested in the worst (highest-demand) hour of day 1 unless a start hour is given
     const peakHour = pattern.reduce((b, v, i) => (num(v, 0) > num(pattern[b], 0) ? i : b), 0);
     const fireHour = Number.isFinite(o.fireStartHour) ? Math.max(0, Math.min(totalHours - 1, Math.round(o.fireStartHour))) : peakHour;
@@ -330,30 +346,48 @@
       };
       // Water that comes back into the tank through the pipes
       const returnM3 = (r, ts) => { const nr = r.ok && r.nodeResults[ts.id]; return nr ? Math.max(0, nr.demand) * 3.6 : 0; };
+      const total = (of, f) => of.reduce((q, ts) => q + f(ts), 0);
+      // What the tanks of a group give into the pipes in this hour, in m3 (minus: they take it). A full tank takes no more: what
+      // finds no room stays in the tanks it comes from.
+      const given = (r) => {
+        const net = new Map(groups.map(({ of }) => [of, total(of, (ts) => outflowM3(r, ts) - returnM3(r, ts))]));
+        parts.forEach((p) => {
+          let back = 0;
+          p.groups.filter((of) => net.get(of) < 0).forEach((of) => {
+            const room = Math.max(0, total(of, (ts) => (ts.maxLvl - ts.level) * ts.areaM2 - inflowM3(ts))), over = Math.max(0, -net.get(of) - room);
+            net.set(of, net.get(of) + over); back += over;
+          });
+          if (!back) return;
+          const givers = p.groups.filter((of) => net.get(of) > 0), all = total(givers, (of) => net.get(of)) + total(p.reservoirs, (n) => outflowM3(r, n));
+          givers.forEach((of) => net.set(of, net.get(of) * Math.max(0, 1 - back / all)));
+        });
+        return net;
+      };
       const dry = new Set();
       let res = solveStep(dry);
       for (let pass = 0; pass < tankState.length && res.ok; pass++) {
         // No tank gives more than it has: the allowance is what the solution itself leaves open (1 ml, or a millionth)
+        const net = given(res);
         const emptied = tankState.filter((ts) => !dry.has(ts.id)).map((ts) => {
-          const of = groupOf.get(ts.id), sum = (f) => of.reduce((q, x) => q + f(x), 0);
-          const has = sum((x) => Math.max(0, (x.level - x.minLvl) * x.areaM2) + inflowM3(x) + (of.length > 1 ? returnM3(res, x) : 0));
-          return { ts, has, asked: sum((x) => outflowM3(res, x)), part: ts.areaM2 / sum((x) => x.areaM2) };
-        }).filter((x) => x.asked > x.has * (1 + 1e-6) + 1e-6);
+          const of = groupOf.get(ts.id);
+          return { ts, stored: total(of, (x) => Math.max(0, (x.level - x.minLvl) * x.areaM2)), fills: total(of, inflowM3), asked: net.get(of), part: ts.areaM2 / total(of, (x) => x.areaM2) };
+        }).filter((x) => x.asked > (x.stored + x.fills) * (1 + 1e-6) + 1e-6);
         if (!emptied.length) break;
-        emptied.forEach(({ ts, has, asked, part }) => {
+        emptied.forEach(({ ts, stored, fills, asked, part }) => {
           dry.add(ts.id);
-          ts.shortM3 += (asked - has) * part;
-          if (ts.emptyAt === null) ts.emptyAt = h + has / asked;
+          ts.shortM3 += (asked - stored - fills) * part;
+          if (ts.emptyAt === null) ts.emptyAt = h + stored / (asked - fills); // it is filled while it empties
         });
         res = solveStep(dry);
       }
 
-      const rise = new Map(groups.map((g) => [g.of, g.of.reduce((q, ts) => q + inflowM3(ts) + returnM3(res, ts) - outflowM3(res, ts), 0) / g.of.reduce((q, ts) => q + ts.areaM2, 0)]));
+      const net = given(res), rise = new Map(groups.map(({ of }) => [of, (total(of, inflowM3) - net.get(of)) / total(of, (ts) => ts.areaM2)]));
       const snapTanks = tankState.map((ts) => {
         const isDry = dry.has(ts.id);
         let nextLvl = isDry ? ts.minLvl : ts.level + rise.get(groupOf.get(ts.id));
         if (isDry) ts.shortageHrs++;
-        if (nextLvl > ts.maxLvl) { ts.overflowHrs++; nextLvl = ts.maxLvl; }
+        if (nextLvl > ts.maxLvl + 1e-9) ts.overflowHrs++;
+        nextLvl = Math.min(nextLvl, ts.maxLvl);
         if (nextLvl < ts.minLvl) nextLvl = ts.minLvl;
         ts.level = nextLvl;
         if (nextLvl < ts.minObs) ts.minObs = nextLvl;
