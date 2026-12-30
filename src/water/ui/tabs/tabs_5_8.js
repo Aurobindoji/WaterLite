@@ -255,6 +255,14 @@
       if (el) el.addEventListener('change', () => {
         const v = root.WL.UI.readNumber(el, cr[key], lim);
         if (v === null) return;
+        // The least must not go above the greatest: the design would leave both limits aside without a word
+        const pair = [['minPressureM', 'maxPressureM', 'm'], ['minPipeMm', 'maxPipeMm', 'mm']].find((p) => p.includes(key)), low = pair && pair[0] === key;
+        if (pair && (low ? v > cr[pair[1]] : v < cr[pair[0]])) {
+          const other = `${cr[pair[low ? 1 : 0]]} ${pair[2]}`;
+          el.value = String(cr[key]);
+          root.WL.UI.toast(isHi ? `⚠ यह मान ${low ? `सबसे ज़्यादा वाले मान (${other}) से ऊपर` : `सबसे कम वाले मान (${other}) से नीचे`} है — पुराना मान रखा गया है। पहले दूसरा मान बदलें।` : `⚠ This is ${low ? `above the greatest value (${other})` : `below the least value (${other})`} — the old value was kept. Change the other one first.`, 6000);
+          return;
+        }
         cr[key] = v;
         if (refresh) {
           ctxApi.renderCanvasAndDrawer();

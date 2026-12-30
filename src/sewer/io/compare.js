@@ -403,16 +403,29 @@
     ['label', /^(pipe|link|label|line|id\b|पाइप|लिंक)/i]
   ];
 
+  // Units as people write them in a heading or beside a number, in metres
+  const UNITS = [[0.001, /^(?:mms?|millimet(?:re|er)s?|मिमी|मिलीमीटर)$/i], [0.01, /^(?:cms?|centimet(?:re|er)s?|सेमी|सेंटीमीटर)$/i], [1000, /^(?:kms?|kilomet(?:re|er)s?|किमी|किलोमीटर)$/i],
+    [1, /^(?:m|mts?|mtrs?|met(?:re|er)s?|rmt?|मी|मीटर)$/i], [0.0254, /^(?:in|inch(?:es)?|"|\u2033|''|इंच)$/i], [0.3048, /^(?:ft|feet|foot|'|\u2032|फुट|फ़ुट|फीट)$/i]];
+  const unitOf = (word) => { const u = UNITS.find(([, re]) => re.test(word)); return u ? u[0] : null; };
+  const undot = (t) => t.replace(/\b([a-z])\.\s?([a-z])\b\.?/gi, '$1$2').replace(/(मि|से|कि)\.\s?मी/g, '$1मी'); // M.M., मि.मी.
+
+  /** The unit a heading states, in metres, or null. "in" before another unit is only a word: "Dia in mm". */
+  function headingUnit(text) {
+    const words = undot(text).split(/[^\p{L}\p{M}"'\u2032\u2033]+/u).filter(Boolean).slice(1), sure = words.filter((w) => !/^in$/i.test(w) && unitOf(w) !== null);
+    if (sure.length) return unitOf(sure[0]);
+    return /^in$/i.test(words[words.length - 1] || '') || /\(\s*in\.?\s*\)/i.test(text) ? 0.0254 : null;
+  }
+
   /** Which column holds what: { from: 2, … } for a row of headings; at least an end pair or a name, and a value, are needed. */
   function readHeader(row) {
     const cols = {}, unit = {};
     row.forEach((cell, i) => {
-      const text = String(cell || '').trim();
+      const text = String(cell || '').replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim(); // dia_mm, DiaMM
       if (!text || text.length > 60) return;
       const hit = COLUMNS.find(([k, re]) => cols[k] === undefined && re.test(text));
       if (!hit) return;
       cols[hit[0]] = i;
-      unit[hit[0]] = /\bkm\b|किमी/i.test(text) ? 1000 : /inch|\bin\b|"/i.test(text) ? 25.4 : 1;
+      unit[hit[0]] = headingUnit(text);
     });
     const named = cols.label !== undefined || (cols.from !== undefined && cols.to !== undefined);
     const says = ['length', 'diameter', 'material'].some((k) => cols[k] !== undefined);
@@ -420,11 +433,22 @@
   }
 
   const EMPTY = /^(?:[-\u2013\u2014.\s]*|n\.?\/?a\.?|nil|none)$/i; // how a table writes that it has no value
+  // Words that may stand before a size, and what may follow a number after a space; anything else and the cell is no plain number
+  const BEFORE = /^(?:(?:dn|nb|od|id|dia\.?|diameter|hdpe|pe|di|ci|gi|ms|u?pvc|rcc|dwc|approx\.?|say|about|लगभग|व्यास)(?![\p{L}\p{M}])[\s:=-]*|[\u00d8\u00f8\u2300\u2205\u03c6\u03a6~]\s*)+/iu;
+  const RANGE_WORD = /^(?:to|or|and|upto|से|या|और)(?![\p{L}\p{M}])/iu;
+  /** The number of a cell with the unit written beside it, in metres: { n, unit }; null when the cell is empty or holds no plain number ("16O", "100-200", "12,5"). */
   function number(v) {
-    const whole = String(v == null ? '' : v).trim();
-    if (whole !== '' && Number.isFinite(Number(whole))) return Number(whole); // 1.2E-3 too
-    const m = String(v == null ? '' : v).replace(/,(?=\d{3}(\D|$))/g, '').match(/-?\d+(\.\d+)?/);
-    return m ? Number(m[0]) : null;
+    let t = String(v == null ? '' : v).replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[\u2010-\u2015\u2212\uff0d]/g, '-').trim();
+    if (t === '') return null;
+    if (Number.isFinite(Number(t))) return { n: Number(t), unit: null };
+    t = undot(t).replace(BEFORE, '');
+    const m = /^(-?(?:\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(?:\.\d+)?(?:e[+-]?\d+)?|-?\.\d+)(.*)$/i.exec(t.slice(0, 80));
+    if (!m) return null;
+    const n = Number(m[1].replace(/,/g, '')), word = /^\s*([\p{L}\p{M}]+|"|''|['\u2032\u2033])/u.exec(m[2]), unit = word ? unitOf(word[1]) : null;
+    const tail = unit === null ? m[2] : m[2].slice(word[0].length), rest = tail.trim();
+    const times = /^[x\u00d7*]\s*(\d+(?:\.\d+)?)/i.exec(rest); // 160 x 6.2 is a size with its wall, 2 x 160 are two pipes
+    if (rest && !/^[.*#;,)\]]+$/.test(rest) && !(/^[\s(]/.test(tail) && /^[\p{L}(*\u00d7]/u.test(rest) && !RANGE_WORD.test(rest))) return null;
+    return Number.isFinite(n) && !(times && Number(times[1]) > n) ? { n, unit } : null;
   }
 
   /**
@@ -436,19 +460,21 @@
     for (let i = 0; i < Math.min(sheet.length, 40) && !head; i++) { head = readHeader(sheet[i]); start = i + 1; }
     if (!head) return null;
     const { cols, unit } = head, cell = (r, k) => (cols[k] === undefined ? '' : String(r[cols[k]] == null ? '' : r[cols[k]]).trim());
-    const rows = [], said = [];
+    const rows = [], said = [], bare = []; // bare: diameters without a unit, neither in the heading nor beside them
     for (let i = start; i < sheet.length && rows.length < 200000; i++) {
       const r = sheet[i], label = cell(r, 'label'), from = cell(r, 'from'), to = cell(r, 'to');
-      const length = number(cell(r, 'length')), diameter = number(cell(r, 'diameter'));
+      const len = number(cell(r, 'length')), dia = number(cell(r, 'diameter')), length = len && len.n * (len.unit || unit.length || 1), inM = dia && (dia.unit || unit.diameter);
+      const diameter = dia && (inM ? Number((dia.n * inM * 1000).toFixed(2)) : dia.n), c = number(cell(r, 'roughness'));
       const given = { length: cell(r, 'length'), diameter: cell(r, 'diameter') }, text = [length === null && given.length, diameter === null && given.diameter].some((c) => c && !EMPTY.test(c));
       if ((!label && !(from && to)) || (length === null && diameter === null && !cell(r, 'material') && !text) || (text && readHeader(r))) continue;
       if (/^(total|sum|कुल|योग)/i.test(label || from)) continue;
       said.push(given);
-      rows.push({ label, from, to, length: length === null ? null : length * unit.length, diameter: diameter === null ? null : diameter * unit.diameter, material: cell(r, 'material'), roughness: number(cell(r, 'roughness')), line: i + 1 });
+      rows.push({ label, from, to, length: length === null ? null : Number(length.toFixed(3)), diameter, material: cell(r, 'material'), roughness: c && c.n, line: i + 1 });
+      if (diameter !== null && !inM) bare.push(rows[rows.length - 1]);
     }
-    // Diameters in metres
-    const sizes = rows.map((r) => r.diameter).filter((d) => d > 0);
-    if (sizes.length && Math.max(...sizes.slice(0, 5000)) < 3) rows.forEach((r) => { if (r.diameter) r.diameter = Number((r.diameter * 1000).toFixed(1)); });
+    // No unit given and all of them small: metres
+    const sizes = bare.map((r) => r.diameter).filter((d) => d > 0);
+    if (sizes.length && Math.max(...sizes.slice(0, 5000)) < 3) bare.forEach((r) => { if (r.diameter) r.diameter = Number((r.diameter * 1000).toFixed(1)); });
     return rows.length ? { rows, has: Object.keys(cols), bad: sift(rows, said) } : null;
   }
 

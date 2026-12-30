@@ -268,6 +268,20 @@ tests['a start depth beyond the greatest depth is told'] = () => {
   assert.deepStrictEqual(look({ startDepthM: 0.9, maxDepthM: 5 })[0], []);
 };
 
+tests['a table: units of the heading and of the cell, signs, commas; half a number is told and never taken'] = async () => {
+  const Xlsx = src('io/xlsx_builder.js'), wrong = [];
+  for (const [l, d, a, b, length, diameter] of require('./table_cells.js')) for (const kind of ['csv', 'xlsx']) {
+    const rows = [['Pipe', 'From', 'To', l, d], ['P-1', 'A', 'B', a, b]];
+    const t = await Cmp.readPipeTable(`t.${kind}`, kind === 'csv' ? new Uint8Array(Buffer.from(rows.map((r) => r.join('\t')).join('\n'))) : Xlsx.buildWorkbook([{ name: 'Pipes', rows }]));
+    const got = t.ok ? [t.rows[0].length, t.rows[0].diameter, t.bad.map((x) => x.what).join()] : [t.error], want = [length, diameter, [length === null && 'length', diameter === null && 'diameter'].filter(Boolean).join()];
+    if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${kind} ${l} | ${d}: ${a} | ${b} -> ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+  }
+  assert.deepStrictEqual(wrong, []);
+  // One bad row spoils no other, and a table without units is judged as a whole
+  const two = async (head, list) => { const t = await Cmp.readPipeTable('t.csv', new Uint8Array(Buffer.from(`Pipe,From,To,Length (m),${head}\n${list.map((v, i) => `P-${i},A${i},B${i},100,${v}`).join('\n')}\n`))); return t.rows.map((r) => r.diameter); };
+  assert.deepStrictEqual(await two('Dia (mm)', ['2', '110']), [null, 110]); assert.deepStrictEqual(await two('Dia', ['0.11', '0.16', '1.2']), [110, 160, 1200]); assert.deepStrictEqual(await two('Dia', ['110', '0.16 m', '2']), [110, 160, null]);
+};
+
 tests['the notes speak of manholes and sewers, not of a water network'] = () => {
   const all = [taken((n) => { n.nodes.forEach((x) => { Object.assign(x, { elevation: 'a', il: 'b', demand: 'c', depth: 'd', head: 'e' }); }); n.links.forEach((l) => Object.assign(l, { length: 'a', diameter: 'b', manningN: 'c', slope: 'd', dropM: 'e', status: 'f', vertices: 7 })); n.links[0].to = 'gone'; n.nodes[2].type = 'x'; }),
     taken((n) => { n.nodes.forEach((x) => { delete x.elevation; delete x.x; }); n.links.forEach((l) => { delete l.length; delete l.diameter; }); n.tubewells = [{ x: 'a' }]; }, { fresh: true })];

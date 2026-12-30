@@ -613,9 +613,11 @@
     'valveType', 'setting', 'designHead', 'designFlow', 'shutoffHead', 'checkValve'];
   function designStamp() {
     const net = store.network || {}, pick = (keys) => (x) => keys.map((k) => (x[k] === undefined || (k === 'isExisting' && x.ownByLock) ? null : x[k]));
-    return fingerprint([APP, null, (net.settings || {}).minorLossPct || 0,
-      (net.settings || {}).formula || net.formula || 'HW',
-      (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), (net.links || []).map(pick(DESIGN_LINK_KEYS))]);
+    const formula = (net.settings || {}).formula || net.formula || 'HW', links = net.links || [];
+    const all = [APP, null, (net.settings || {}).minorLossPct || 0, formula, (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), links.map(pick(DESIGN_LINK_KEYS))];
+    // What only some networks have: bores given by a file, and the roughness that Darcy-Weisbach takes. Without them the stamp is that of older projects
+    const more = links.map((l) => [l.id, Number(l.innerDia) > 0 && Number(l.innerDiaOf) === Number(l.diameter) ? Number(l.innerDia) : null, formula === 'DW' && l.type === 'pipe' && Number(l.roughnessDW ?? 0.1) !== 0.1 ? Number(l.roughnessDW) : null]).filter((x) => x[1] !== null || x[2] !== null);
+    return fingerprint(more.length ? all.concat([more]) : all);
   }
 
   // --- Whose are the demands on the junctions: given out from the population, or the user's own (typed, or from an EPANET file)? ---
@@ -907,7 +909,6 @@
 
   // { size: rate } and [{ nodeId, label, lps }] of a file, without what is no number
   const numbersOf = (o) => Object.fromEntries(Object.entries(o).filter(([d, v]) => Number(d) > 0 && v !== null && v !== '' && Number.isFinite(Number(v))).map(([d, v]) => [d, Number(v)]));
-  const loadsOf = (list) => (Array.isArray(list) ? list.filter((x) => isObj(x) && Number.isFinite(x.lps)).map((x) => ({ nodeId: x.nodeId, label: String(x.label || ''), lps: x.lps })) : []);
 
   function populationOf(given) {
     const out = Object.assign({ wards: [], census: [] }, fitting(defaultPopulation(), given)), g = isObj(given) ? given : {};
@@ -944,6 +945,7 @@
     const pattern = Array.isArray(p.pattern) && p.pattern.length === 24 && p.pattern.every((v) => C.numberOf(v, 0, 24) !== null) ? p.pattern.map(Number) : null;
     if (!pattern && !C.absent(p.pattern)) notes.push(C.note('pattern', '', p.pattern, null, '24 घंटे का मांग-पैटर्न ठीक नहीं है। उसकी जगह ऐप का पैटर्न लिया गया।', 'The demand pattern of 24 hours cannot be right. That of the app was taken in its place.'));
     if (!zoning && !C.absent(p.zoning)) notes.push(C.note('zoning', '', null, null, 'फ़ाइल की ज़ोनिंग पढ़ी नहीं जा सकी। ज़ोनिंग दोबारा चलाएँ।', 'The zoning of the file could not be read. Run the zoning again.'));
+    const ids = new Set(network.nodes.filter(isObj).map((x) => x.id)), loadsOf = (list, words) => { const got = C.loads(list, ids, words); notes.push(...got.notes); return got.list; };
     const done = openRecord({
       projectName: String(p.projectName || name),
       module: APP,
@@ -952,8 +954,8 @@
       waterCriteria: numbers(defaultWaterCriteria(), p.waterCriteria, fitting(defaultWaterCriteria(), p.waterCriteria)),
       intze: numbers(defaultIntzeInputs(), p.intze, fitting(defaultIntzeInputs(), p.intze)),
       sor,
-      extraLoads: loadsOf(p.extraLoads),
-      fireNodes: loadsOf(p.fireNodes),
+      extraLoads: loadsOf(p.extraLoads, ['अतिरिक्त मांग', 'Extra demand']),
+      fireNodes: loadsOf(p.fireNodes, ['आग का पानी', 'Fire water']),
       tanks: isObj(p.tanks) ? p.tanks : null,
       pattern,
       zoning,

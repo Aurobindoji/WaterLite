@@ -229,6 +229,71 @@ tests['a pipe table: values that cannot be are listed with their row and never p
   const km = await Cmp.readPipeTable('t.csv', enc('ID\tLength (km)\tDiameter (m)\nP-2\t0.08\t0.11\n')); assert.deepStrictEqual([km.rows[0].length, km.rows[0].diameter, km.bad], [80, 110, []]);
 };
 
+tests['a table: units of the heading and of the cell, signs, commas; half a number is told and never taken'] = async () => {
+  const Xlsx = src('io/xlsx_builder.js'), wrong = [];
+  for (const [l, d, a, b, length, diameter] of require('./table_cells.js')) for (const kind of ['csv', 'xlsx']) {
+    const rows = [['Pipe', 'From', 'To', l, d], ['P-1', 'A', 'B', a, b]];
+    const t = await Cmp.readPipeTable(`t.${kind}`, kind === 'csv' ? new Uint8Array(Buffer.from(rows.map((r) => r.join('\t')).join('\n'))) : Xlsx.buildWorkbook([{ name: 'Pipes', rows }]));
+    const got = t.ok ? [t.rows[0].length, t.rows[0].diameter, t.bad.map((x) => x.what).join()] : [t.error], want = [length, diameter, [length === null && 'length', diameter === null && 'diameter'].filter(Boolean).join()];
+    if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`${kind} ${l} | ${d}: ${a} | ${b} -> ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+  }
+  assert.deepStrictEqual(wrong, []);
+  // One bad row spoils no other, and a table without units is judged as a whole
+  const two = async (head, list) => { const t = await Cmp.readPipeTable('t.csv', new Uint8Array(Buffer.from(`Pipe,From,To,Length (m),${head}\n${list.map((v, i) => `P-${i},A${i},B${i},100,${v}`).join('\n')}\n`))); return t.rows.map((r) => r.diameter); };
+  assert.deepStrictEqual(await two('Dia (mm)', ['2', '110']), [null, 110]); assert.deepStrictEqual(await two('Dia', ['0.11', '0.16', '1.2']), [110, 160, 1200]); assert.deepStrictEqual(await two('Dia', ['110', '0.16 m', '2']), [110, 160, null]);
+};
+
+tests['a bore that was changed makes the design out of date; one wider than its pipe is told'] = () => {
+  const t = Town.water({ w: 10, h: 8, pop: 15000, seed: 2 }), good = copy(State.projectFile()), pipe = good.links.find((l) => l.material === 'HDPE' && l.diameter === 110);
+  const open = (change) => { const f = copy(good); change(f, f.links.find((l) => l.id === pipe.id)); assert(State.openProjectFile(f, 'x')); return [State.waterDesignState(), S.importNotes.length]; };
+  assert(t.design.allPass); assert.deepStrictEqual(open(() => {}), ['current', 0]);
+  assert.deepStrictEqual(open((f, l) => { l.innerDia = 90; l.innerDiaOf = 110; }), ['outdated', 0]);
+  assert.deepStrictEqual(open((f) => { f.links.forEach((l) => { if (l.diameter === 110) { l.innerDia = 90; l.innerDiaOf = 110; } }); }), ['outdated', 0]);
+  assert.deepStrictEqual(open((f, l) => { l.innerDia = 90; l.innerDiaOf = 160; }), ['current', 0], 'a bore of another size is not used');
+  assert.deepStrictEqual(open((f, l) => { l.roughnessDW = 2; }), ['current', 0], 'not used by Hazen-Williams');
+  const [, n] = open((f, l) => { l.innerDia = 400; l.innerDiaOf = 110; }), l = S.network.links.find((x) => x.id === pipe.id);
+  assert.strictEqual(n, 1); bothLanguages(S.importNotes); assert(/inner diameter "400"/.test(S.importNotes[0].en), S.importNotes[0].en); assert(Solver.effectivePipeInnerDiaMm(l) < 110);
+  // The same with a design made for that bore: it stays the design of that network
+  assert(State.openProjectFile(copy(good), 'x')); Object.assign(S.network.links.find((x) => x.id === pipe.id), { innerDia: 90, innerDiaOf: 110 }); State.setDesign(S.design); const own = copy(State.projectFile());
+  assert(State.openProjectFile(copy(own), 'x')); assert.strictEqual(State.waterDesignState(), 'current');
+  own.links.find((x) => x.id === pipe.id).innerDia = 80; assert(State.openProjectFile(own, 'x')); assert.strictEqual(State.waterDesignState(), 'outdated');
+  assert(State.openProjectFile(copy(good), 'x')); S.network.settings.formula = 'DW'; State.setDesign(S.design); S.network.links[3].roughnessDW = 3; assert.strictEqual(State.waterDesignState(), 'outdated', 'the roughness of Darcy-Weisbach counts');
+};
+
+tests['the water in a tank stands between its least and its greatest depth'] = () => {
+  [[20, 0.8, 7.11, 4.98], [100, 0.8, 2, 1.4], [0.1, 0.8, 5, 3.5], [6, 0.8, 5, 3.5]].forEach(([initialLevel, minLevel, maxLevel, want]) => {
+    const r = taken((n) => { Object.assign(node(n, 'T'), { initialLevel, minLevel, maxLevel }); });
+    assert.strictEqual(r.notes.length, 1, r.en); told(r, 'T-1', `"${initialLevel}"`, String(want)); bothLanguages(r.notes); assert.strictEqual(node(r.net, 'T').initialLevel, want); solves(r.net);
+  });
+  [[5, 0.8, 5], [0.8, 0.8, 5], [3.5, undefined, undefined], [0, 0, 5]].forEach(([initialLevel, minLevel, maxLevel]) => assert.deepStrictEqual(taken((n) => { Object.assign(node(n, 'T'), { initialLevel, minLevel, maxLevel }); }).notes, []));
+};
+
+tests['extra demands and fire water of a project: a flow that cannot be, or no such junction, is told'] = () => {
+  Town.water({ w: 10, h: 8, pop: 15000, seed: 2, noDesign: true }); const good = copy(State.projectFile()), [a, b] = good.nodes.filter((n) => n.type === 'junction'), own = good.waterliteProject;
+  own.extraLoads = [{ nodeId: a.id, label: a.label, lps: 5 }]; own.fireNodes = [{ nodeId: b.id, label: b.label, lps: '15' }];
+  assert(State.openProjectFile(copy(good), 'x')); assert.deepStrictEqual([S.importNotes, S.sim.extraLoads, S.sim.fireNodes], [[], [{ nodeId: a.id, label: a.label, lps: 5 }], [{ nodeId: b.id, label: b.label, lps: 15 }]]);
+  const open = (k, list) => { const f = copy(good); f.waterliteProject[k] = list; assert(State.openProjectFile(f, 'x')); return S.importNotes.map((n) => n.en).join('\n'); };
+  ['extraLoads', 'fireNodes'].forEach((k) => {
+    [1e9, 'abc', -5, null].forEach((lps) => { const en = open(k, [{ nodeId: a.id, label: a.label, lps }, { nodeId: b.id, label: b.label, lps: 7 }]); assert(S.importNotes.length === 1 && en.includes(a.label), `${k} ${lps}: ${en}`); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k].map((x) => x.lps), [7]); });
+    const gone = open(k, [{ nodeId: 'old', label: 'J-old', lps: 15 }]); assert(S.importNotes.length === 1 && /J-old/.test(gone), gone); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k], []);
+    open(k, 'none'); assert.strictEqual(S.importNotes.length, 1); open(k, [null, 7]); assert.strictEqual(S.importNotes.length, 1);
+  });
+};
+
+tests['a least value above the greatest is told; the least pressure asked for is never lowered'] = () => {
+  const own = State.defaultWaterCriteria ? State.defaultWaterCriteria() : (State.resetCriteria(), copy(S.waterCriteria));
+  const look = (g) => { const f = Object.assign({}, own, g); return [Check.settings(own, g, f), f]; };
+  const [p, cr] = look({ minPressureM: 30, maxPressureM: 20 }); assert.strictEqual(p.length, 1); bothLanguages(p); assert.deepStrictEqual([cr.minPressureM, cr.maxPressureM], [30, 41]);
+  const [q, half] = look({ minPressureM: 30 }); assert.strictEqual(q.length, 1, 'the greatest is the app\u2019s own'); assert.strictEqual(half.maxPressureM, 41);
+  const [d, pipes] = look({ minPipeMm: 450, maxPipeMm: 160 }); assert.strictEqual(d.length, 1); bothLanguages(d); assert.deepStrictEqual([pipes.minPipeMm, pipes.maxPipeMm], [own.minPipeMm, own.maxPipeMm]);
+  assert.deepStrictEqual([look({ minPressureM: 20, maxPressureM: 20 })[0], look({ minPipeMm: 160, maxPipeMm: 160 })[0]], [[], []]);
+};
+
+tests['the efficiency of a pump is 0.76 or 76, and both give the same power'] = () => {
+  const kw = (efficiency) => { const net = line(); Object.assign(link(net, 'P2'), { type: 'pump', designHead: 20, designFlow: 5, efficiency }); return solves(State.ensureNetworkArrays(net)).linkResults.P2.powerKw; };
+  assert(kw(0.76) > 0 && Math.abs(kw(76) - kw(0.76)) < 1e-9, `${kw(76)} and ${kw(0.76)}`); assert(kw(50) > kw(76));
+};
+
 tests['an EPANET file: what its reader takes is looked at as well'] = () => {
   const inp = Epanet.exportToEPANET(State.ensureNetworkArrays(line()), null), good = Epanet.parseEPANET(inp, 'a.inp');
   assert(good.ok); const before = JSON.stringify(State.ensureNetworkArrays(good.network)); State.checkedNetwork(good.network, { fresh: true });

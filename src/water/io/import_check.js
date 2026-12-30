@@ -187,7 +187,9 @@
         value(n, 'minLevel', ['सबसे कम पानी', 'least depth of water'], 0, 50, () => 0.8, { unit: 'm' });
         value(n, 'maxLevel', ['सबसे ज़्यादा पानी', 'greatest depth of water'], 0.1, 50, () => 5, { unit: 'm' });
         if (!absent(n.minLevel) && !absent(n.maxLevel) && n.minLevel >= n.maxLevel) { const given = `${n.minLevel} – ${n.maxLevel}`; n.minLevel = Number((n.maxLevel * 0.16).toFixed(2)); bad(n, 'minLevel', ['सबसे कम और सबसे ज़्यादा पानी', 'least and greatest depth of water'], given, `${n.minLevel} – ${n.maxLevel}`, 'm'); }
-        value(n, 'initialLevel', ['शुरू का पानी', 'first depth of water'], 0, 50, () => 3.5, { unit: 'm' });
+        // The usual depth is 70 % of the greatest; the calculation would take more water than the tank holds as it stands
+        const least = absent(n.minLevel) ? 0 : n.minLevel, most = absent(n.maxLevel) ? 50 : n.maxLevel;
+        value(n, 'initialLevel', ['शुरू का पानी', 'first depth of water'], least - 0.001, most + 0.001, () => Number(Math.max(least, absent(n.maxLevel) ? 3.5 : most * 0.7).toFixed(2)), { unit: 'm' });
         value(n, 'diameter', ['व्यास', 'diameter'], 0.5, 200, () => 12, { unit: 'm' });
       } else {
         if (absent(n.elevation) && absent(n.head)) { n.elevation = local(n); lacks(n, 'elevation', ['लेवल', 'level'], ['बगल के जंक्शनों का लेवल माना गया', 'the level of the junctions beside it was taken']); }
@@ -226,7 +228,7 @@
         value(l, 'roughness', ['C (खुरदरापन)', 'roughness C'], 20, 200, () => cOf(l), { must: !isDW, how: ['सामग्री के हिसाब से', 'by the material'], tail: ['सामग्री के हिसाब से माना गया', 'that of the material was taken'] });
         value(l, 'roughnessDW', ['खुरदरापन (mm)', 'roughness (mm)'], 0, 20, () => 0.1, { unit: 'mm' });
         value(l, 'minorLoss', ['मोड़-वाल्व का घाटा K', 'minor loss K'], 0, 10000, () => 0);
-        value(l, 'innerDia', ['भीतरी व्यास', 'inner diameter'], 5, 5000, () => null, { unit: 'mm' });
+        value(l, 'innerDia', ['भीतरी व्यास', 'inner diameter'], 5, Number(l.innerDiaOf) === l.diameter ? l.diameter : 5000, () => null, { unit: 'mm' }); // never wider than the pipe it belongs to
       } else if (l.type === 'pump') {
         value(l, 'designHead', ['हेड', 'head'], 0.1, 2000, () => 20, { unit: 'm' });
         value(l, 'designFlow', ['बहाव', 'flow'], 0.001, RANGE.demand.max, () => 20, { unit: 'L/s' });
@@ -287,7 +289,42 @@
       fitted[k] = model[k];
       notes.push(setting(s, given[k], model[k]));
     });
+    // A least value above the greatest. The least pressure asked for is kept and the greatest raised above it; for pipes the app's own two are taken
+    const has = (k) => (fitted[k] === undefined ? model[k] : fitted[k]), turned = (a, b) => has(a) > has(b);
+    const both = (a, b, hi, en) => notes.push(note('setting', `${SETTINGS[a][3]}, ${SETTINGS[b][3]}`, null, null, hi, en));
+    if (turned('minPressureM', 'maxPressureM')) {
+      const was = has('maxPressureM'); fitted.maxPressureM = has('minPressureM') + model.maxPressureM - model.minPressureM;
+      both('minPressureM', 'maxPressureM', `न्यूनतम दबाव ${has('minPressureM')} m अधिकतम दबाव ${was} m से ज़्यादा है। न्यूनतम वही रखा गया और अधिकतम ${fitted.maxPressureM} m माना गया।`,
+        `The least pressure ${has('minPressureM')} m is above the greatest, ${was} m. The least was kept and ${fitted.maxPressureM} m was taken as the greatest.`);
+    }
+    if (turned('minPipeMm', 'maxPipeMm')) {
+      const was = [has('minPipeMm'), has('maxPipeMm')]; ['minPipeMm', 'maxPipeMm'].forEach((k) => { fitted[k] = model[k]; });
+      both('minPipeMm', 'maxPipeMm', `सबसे छोटा पाइप ${was[0]} mm सबसे बड़े पाइप ${was[1]} mm से बड़ा है। उनकी जगह ${model.minPipeMm} और ${model.maxPipeMm} mm माने गए।`,
+        `The smallest pipe, ${was[0]} mm, is larger than the largest, ${was[1]} mm. ${model.minPipeMm} and ${model.maxPipeMm} mm were taken in their place.`);
+    }
     return notes;
+  }
+
+  /**
+   * Extra demands or fire water of a project file. ids: the nodes of its network; words: what they are, in both languages.
+   * Returns { list: those that can be, notes }.
+   */
+  const LOAD_MAX = 500; // L/s, as in the field on the screen
+  function loads(given, ids, words) {
+    const notes = [], tell = (name, value, hi, en) => notes.push(note('load', name, value, null, hi, en));
+    if (absent(given)) return { list: [], notes };
+    if (!Array.isArray(given)) { tell('', given, `${words[0]}: सूची पढ़ी नहीं जा सकी और छोड़ दी गई।`, `${words[1]}: the list could not be read and was left out.`); return { list: [], notes }; }
+    const rows = given.filter(isObj), lost = [], cut = given.length - rows.length;
+    if (cut) tell('', cut, `${words[0]}: ${cut} प्रविष्टि पढ़ी नहीं जा सकी और छोड़ दी गई।`, `${words[1]}: ${cut} entry(ies) could not be read and were left out.`);
+    const list = rows.filter((x) => {
+      const name = absent(x.label) ? x.nodeId ?? '?' : x.label;
+      if (!ids.has(x.nodeId)) { lost.push(name); return false; }
+      if (numberOf(x.lps, 0, LOAD_MAX) !== null) return true;
+      tell(name, x.lps, `${words[0]}, जंक्शन ${shown(name)}: "${shown(x.lps ?? '')}" L/s ठीक नहीं है। उसे छोड़ दिया गया।`, `${words[1]}, junction ${shown(name)}: "${shown(x.lps ?? '')}" L/s cannot be right. It was left out.`);
+      return false;
+    }).map((x) => ({ nodeId: x.nodeId, label: String(x.label || ''), lps: Number(x.lps) }));
+    if (lost.length) tell(listed(lost), null, `${words[0]}: ${lost.length} जंक्शन (${listed(lost)}) नेटवर्क में नहीं है, इसलिए वहाँ का पानी छोड़ दिया गया।`, `${words[1]}: ${lost.length} junction(s) (${listed(lost)}) are not in the network, so the water there was left out.`);
+    return { list, notes };
   }
   const setting = (s, given, taken) => note('setting', s[3], given, taken, `${s[2]}: "${shown(given)}" ठीक नहीं है। ${taken === null ? 'उसे छोड़ दिया गया।' : `उसकी जगह ${taken} माना गया।`}`, `The ${s[3]} "${shown(given)}" cannot be right. ${taken === null ? 'It was left out.' : `${taken} was taken in its place.`}`);
 
@@ -332,5 +369,5 @@
     return `<ul style="font-size:12.5px;line-height:1.5;margin:0;padding-left:18px;max-height:50vh;overflow:auto">${notes.slice(0, SHOWN).map((n) => `<li>${esc(typeof n === 'string' ? n : isHi ? n.hi : n.en)}</li>`).join('')}${more > 0 ? `<li>+ ${more}</li>` : ''}</ul>`;
   }
 
-  return { RANGE, SETTINGS, network, settings, rates, people, note, shown, listed, absent, numberOf, listHtml };
+  return { RANGE, SETTINGS, network, settings, loads, rates, people, note, shown, listed, absent, numberOf, listHtml };
 });

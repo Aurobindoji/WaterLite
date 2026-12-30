@@ -992,7 +992,7 @@
         const pumpHead = Hj - Hi;
         const qPos = Math.max(qM3s, 0);
         const hydKw = (WATER_DENSITY * GRAVITY * qPos * Math.max(pumpHead, 0)) / 1000.0;
-        const eff = Math.min(Math.max(Number(l.efficiency || DEFAULT_PUMP_EFF), 0.1), 1.0);
+        const given = Number(l.efficiency || DEFAULT_PUMP_EFF), eff = Math.min(Math.max(given > 1 ? given / 100 : given, 0.1), 1.0); // 0.76 or 76 %
         const powerKw = hydKw / eff;
         totalPumpPowerKw += powerKw;
         if (qM3s <= 1e-6) warnings.push(`Pump ${l.label} is at shutoff / zero flow.`);

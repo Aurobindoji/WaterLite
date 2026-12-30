@@ -138,7 +138,7 @@
     if (S().network !== net) return;
     const res = Object.assign(root.WL.Compare.compareTable(net, table.rows), { bad: table.bad || [] }), groups = tableGroups(res, say), n = (k) => res.pairs.filter((p) => p.diff[k]).length;
     const pick = (k, hi, en) => (n(k) ? `<label class="field-row"><input type="checkbox" data-take="${k}" style="width:auto"/> ${say(hi, en)} (${n(k)})</label>` : '');
-    const same = res.pairs.filter((p) => !Object.keys(p.diff).length).length;
+    const spoilt = new Set(res.bad.map((b) => b.line)), same = res.pairs.filter((p) => !Object.keys(p.diff).length && !spoilt.has(p.row.line)).length; // a value that cannot be agrees with nothing
     const buttons = [{ label: '⬇ CSV', cls: 'btn', onClick: () => saveCsv(`${root.WL.UI.safeSlug(S().projectName)}-table-check.csv`, tableGroups(res, english)) }, { label: say('बंद करें', 'Close'), cls: 'btn', onClick: root.WL.UI.closeModal }];
     if (n('length') + n('diameter') + n('material')) {
       buttons.push({
