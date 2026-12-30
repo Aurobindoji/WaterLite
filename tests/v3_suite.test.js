@@ -7,6 +7,7 @@ const WATER = APP === 'water', SEWER = !WATER;
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const cpuTime = require('./cpu_time.js');
 
 const Spatial = require(`../src/${APP}/core/spatial.js`);
 const Geo = require(`../src/${APP}/core/geo.js`);
@@ -351,9 +352,9 @@ const stressNet = { nodes: stressNodes, links: stressLinks, spots: [], barriers:
 // The best of three runs: a single one also measures what else the machine is doing.
 let qa16k, qaMs = Infinity;
 for (let i = 0; i < 3; i++) {
-  const t0 = Date.now();
+  const time = cpuTime();
   qa16k = Layout.inspectProblems(stressNet, 50);
-  qaMs = Math.min(qaMs, Date.now() - t0);
+  qaMs = Math.min(qaMs, time());
 }
 assert(stressNodes.length >= 16490 && qa16k.componentCount === 170, `Expected 170 components on ${stressNodes.length} nodes, got ${qa16k.componentCount}`);
 assert(qa16k.nearGaps.length >= 100, `Spatial-grid QA detected ${qa16k.nearGaps.length} nearby component gaps`);
@@ -512,9 +513,9 @@ console.log(`  [PASS] Test 15: Strict CPHEEO <=50k Auto-Split (${wzAuto.zoneCoun
 // The best of three runs: a single one also measures what else the machine is doing.
 let ct16k, ct16Ms = Infinity;
 for (let i = 0; i < 3; i++) {
-  const t0 = Date.now();
+  const time = cpuTime();
   ct16k = Contours.extractContours(stressNet);
-  ct16Ms = Math.min(ct16Ms, Date.now() - t0);
+  ct16Ms = Math.min(ct16Ms, time());
 }
 assert(ct16k.ok && ct16k.lines.length >= 10 && ct16Ms < 200, `16.5k-node Marching-Squares contours extracted ${ct16k.lines.length} lines in ${ct16Ms}ms`);
 const slopedNodes = [], slopedLinks = [];
@@ -3707,7 +3708,7 @@ if (SEWER) {
       nodes.push({ id: `D${i}_${j}`, type: 'junction', label: `J-${j * NX + i + 1}`, x: i * 15 + (j % 3), y: j * 15 + (i % 4), elevation: 80, demand: 0.1 });
       if (i) links.push({ id: `e${i}_${j}`, type: 'pipe', label: `P-${j * NX + i}`, from: `D${i - 1}_${j}`, to: `D${i}_${j}`, length: 33, diameter: 110, material: 'HDPE PN6', status: 'open' });
     }
-    const t = Date.now(), dxf = DxfWriter.exportPlanDXF({ nodes, links }, null), ms = Date.now() - t;
+    const time = cpuTime(), dxf = DxfWriter.exportPlanDXF({ nodes, links }, null), ms = time();
     assert(ms < 5000, `${nodes.length} nodes took ${ms} ms`);
     // Every label is there, and none was given up because of the crowd
     const rows = dxf.split('\nTEXT\n8\nWL_LABELS\n').length - 1;
@@ -3826,8 +3827,8 @@ if (SEWER) {
     const good = Kml.parseKML(`<kml><!-- <Placemark> --><Document><Folder><name>ROAD</name>${pm('82.92,25.32')}</Folder></Document></kml>`, null, { preserveAll: true });
     assert(good.ok && good.roads.length === 1 && good.roads[0].name === 'P & Q' && good.roads[0].points.length === 3, JSON.stringify(good.roads));
     for (const bad of ['<Placemark>', '<Placemark ', '<!--', '<Folder>', '<name>', '<Style id="a">', '<']) {
-      const t = Date.now(), r = Kml.parseKML(pm('') + bad.repeat(Math.ceil(1e6 / bad.length)), null, {});
-      assert(r.ok && Date.now() - t < 3000, `${bad} a million letters long: ${Date.now() - t} ms`);
+      const time = cpuTime(), r = Kml.parseKML(pm('') + bad.repeat(Math.ceil(1e6 / bad.length)), null, {}), ms = time();
+      assert(r.ok && ms < 3000, `${bad} a million letters long: ${ms} ms`);
     }
     console.log('  [PASS] Test 77: EPANET multiplier, minor losses, Chezy-Manning, pattern steps, UTM plan; damaged KML read at once');
   }
@@ -4136,10 +4137,11 @@ if (SEWER) {
     assert(inp.ok && again.pairs.length === g.links.filter((l) => l.type === 'pipe').length && again.pairs.every((p) => !p.diff.length && !p.diff.diameter && !p.diff.ends), `the network's own .inp agrees with it: ${again.pairs.length}`);
     }
     // Broken files of a few MB must not hold the app
-    const t0 = Date.now();
+    const time = cpuTime();
     Cmp.pipesOfSheet([['Pipe', 'Length']].concat(Array.from({ length: 50000 }, (_, i) => [`P${i}`, `${'1,'.repeat(20)}`])));
     await Cmp.readXlsx(Xlsx.buildZip([{ name: 'xl/worksheets/sheet1.xml', data: enc('<worksheet><row r="1"><c r="A1"><v>'.repeat(40000)) }])).catch(() => null);
-    assert(Date.now() - t0 < 2500, `${Date.now() - t0} ms`);
+    const ms = time();
+    assert(ms < 2500, `${ms} ms`);
     console.log('  [PASS] Test 86: Pipe tables from CSV, Excel and .inp compared with the network, chosen values taken over');
   }
 
@@ -4258,9 +4260,10 @@ if (SEWER) {
     // A password, a loop in the table of sectors, and a file cut short are told, not waited for
     assert.deepStrictEqual(await Cmp.readPipeTable('t.xls', pack(Buffer.concat([bof(5), rec(0x2f, u16(1, 1, 1)), eof]))), { ok: false, error: 'password' });
     const loop = pack(book); new DataView(loop.buffer).setUint32(512 + 4 * 4, 3, true);
-    const t0 = Date.now();
+    const time = cpuTime();
     for (const bad of [loop, pack(book).subarray(0, 900), new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0])]) assert.deepStrictEqual(await Cmp.readPipeTable('t.xls', bad), { ok: false, error: 'xls' });
-    assert(Date.now() - t0 < 1000);
+    const ms = time();
+    assert(ms < 1000, `${ms} ms`);
     console.log('  [PASS] Test 89: Pipe tables in .xls files of Excel 95 to 2003; damaged and locked ones are told');
   }
 

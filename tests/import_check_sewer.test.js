@@ -1,5 +1,6 @@
 /* What comes in from a file: a value that cannot be is told by the name of its sewer or manhole, in both languages, and never taken in silence. A good file comes in exactly as it is. Sewer only. */
 const assert = require('assert'), fs = require('fs'), path = require('path');
+const cpuTime = require('./cpu_time.js');
 const ROOT = path.join(__dirname, '..'), src = (p) => require(`../src/sewer/${p}`);
 const State = src('core/state.js'), Check = src('io/import_check.js'), Kml = src('io/kml_io.js'), Cmp = src('io/compare.js'), Layout = src('engine/common/layout.js');
 const Projects = src('core/projects.js'), Solver = src('engine/sewer/hydraulics.js'), Design = src('engine/sewer/design.js'), Samples = src('core/samples.js'), Town = require('./mock_town.js');
@@ -235,7 +236,7 @@ tests['a CSV of levels tells every row it leaves out; levels of another place ar
 
 tests['a large file of levels is read as fast as before'] = () => {
   const n = 100000, w = 400, rows = Array.from({ length: n }, (_, i) => `${(i % w) * 2},${Math.floor(i / w) * 2},${i === n - 5 ? 900 : 80 + (i % 7)}`);
-  const t0 = Date.now(), r = Layout.importSpotLevelsCSV(csvNet(), `x,y,gl\n${rows.join('\n')}\n600000,2800000,82`, { applyToNodes: true }), ms = Date.now() - t0;
+  const time = cpuTime(), r = Layout.importSpotLevelsCSV(csvNet(), `x,y,gl\n${rows.join('\n')}\n600000,2800000,82`, { applyToNodes: true }), ms = time();
   assert(r.ok && r.importedSpots === n - 1 && r.notes.length === 2, JSON.stringify(r.notes)); assert(ms < 1500, `${ms} ms`);
 };
 
@@ -301,7 +302,7 @@ tests['16,000 manholes are looked at well within a second'] = () => {
   const n = 16000, w = 130, net = State.ensureNetworkArrays({ nodes: Array.from({ length: n }, (_, i) => ({ id: `M${i}`, label: `MH-${i}`, type: 'junction', x: (i % w) * 30, y: Math.floor(i / w) * 30, elevation: 80 + (i % 7), il: 78 + (i % 7), demand: 0.2 })), links: [] });
   for (let i = 0; i < n; i++) { if (i % w) net.links.push({ id: `A${i}`, type: 'pipe', from: `M${i - 1}`, to: `M${i}`, length: 30, diameter: 200, material: 'RCC NP3', manningN: 0.013, status: 'open' }); if (i >= w) net.links.push({ id: `B${i}`, type: 'pipe', from: `M${i - w}`, to: `M${i}`, length: 30, diameter: 200, material: 'RCC NP3', status: 'open' }); }
   const worst = copy(net); worst.nodes.forEach((x, i) => { if (i % 3) x.elevation = 'abc'; if (i % 5 === 0) x.x = null; if (i % 2) x.il = 5000; }); worst.links.forEach((l, i) => { if (i % 2) l.length = -1; });
-  [net, worst].forEach((x) => { const t0 = process.hrtime.bigint(); Check.network(x, { fresh: true }); const ms = Number(process.hrtime.bigint() - t0) / 1e6; assert(ms < 1500, `${ms.toFixed(0)} ms`); });
+  [net, worst].forEach((x) => { const time = cpuTime(); Check.network(x, { fresh: true }); const ms = time(); assert(ms < 1500, `${ms} ms`); });
 };
 
 (async () => {

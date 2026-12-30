@@ -1,5 +1,6 @@
 /* What comes in from a file: a value that cannot be is told by the name of its pipe or junction, in both languages, and never taken in silence. A good file comes in exactly as it is. Water only. */
 const assert = require('assert'), fs = require('fs'), path = require('path');
+const cpuTime = require('./cpu_time.js');
 const ROOT = path.join(__dirname, '..'), src = (p) => require(`../src/water/${p}`);
 const State = src('core/state.js'), Check = src('io/import_check.js'), Kml = src('io/kml_io.js'), Cmp = src('io/compare.js'), Layout = src('engine/common/layout.js'), Epanet = src('io/epanet_io.js');
 const Projects = src('core/projects.js'), Solver = src('engine/water/hydraulics.js'), Samples = src('core/samples.js'), Town = require('./mock_town.js');
@@ -214,7 +215,7 @@ tests['levels of another place are not put on this network'] = () => {
 
 tests['a large file of levels is read as fast as before'] = () => {
   const n = 100000, w = 400, rows = Array.from({ length: n }, (_, i) => `${(i % w) * 2},${Math.floor(i / w) * 2},${i === n - 5 ? 900 : 80 + (i % 7)}`);
-  const t0 = Date.now(), r = Layout.importSpotLevelsCSV(csvNet(), `x,y,gl\n${rows.join('\n')}\n600000,2800000,82`, { applyToNodes: true }), ms = Date.now() - t0;
+  const time = cpuTime(), r = Layout.importSpotLevelsCSV(csvNet(), `x,y,gl\n${rows.join('\n')}\n600000,2800000,82`, { applyToNodes: true }), ms = time();
   assert(r.ok && r.importedSpots === n - 1 && r.notes.length === 2, JSON.stringify(r.notes)); assert(ms < 1500, `${ms} ms`);
 };
 
@@ -315,7 +316,7 @@ tests['16,000 junctions are looked at well within a second'] = () => {
   const n = 16000, w = 130, net = State.ensureNetworkArrays({ nodes: Array.from({ length: n }, (_, i) => ({ id: `J${i}`, label: `J-${i}`, type: 'junction', x: (i % w) * 50, y: Math.floor(i / w) * 50, elevation: 80 + (i % 7), demand: 0.2 })), links: [] });
   for (let i = 0; i < n; i++) { if (i % w) net.links.push({ id: `A${i}`, type: 'pipe', from: `J${i - 1}`, to: `J${i}`, length: 50, diameter: 110, material: 'HDPE', roughness: 140, status: 'open' }); if (i >= w) net.links.push({ id: `B${i}`, type: 'pipe', from: `J${i - w}`, to: `J${i}`, length: 50, diameter: 110, material: 'HDPE', roughness: 140, status: 'open' }); }
   const worst = copy(net); worst.nodes.forEach((x, i) => { if (i % 3) x.elevation = 'abc'; if (i % 5 === 0) x.x = null; }); worst.links.forEach((l, i) => { if (i % 2) l.length = -1; });
-  [net, worst].forEach((x) => { const t0 = process.hrtime.bigint(); Check.network(x, { fresh: true }); const ms = Number(process.hrtime.bigint() - t0) / 1e6; assert(ms < 1500, `${ms.toFixed(0)} ms`); });
+  [net, worst].forEach((x) => { const time = cpuTime(); Check.network(x, { fresh: true }); const ms = time(); assert(ms < 1500, `${ms} ms`); });
 };
 
 const [part, of] = (process.env.WL_PART || '0/1').split('/').map(Number);
