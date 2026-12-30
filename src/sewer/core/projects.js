@@ -108,7 +108,8 @@
   const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   /** Is this parsed JSON a network or project of WaterLite? */
   function isNetwork(net) {
-    return isObj(net) && Array.isArray(net.nodes) && net.nodes.every(isObj) && (net.links === undefined || (Array.isArray(net.links) && net.links.every(isObj)));
+    const list = (v) => Array.isArray(v) && (!v.length || v.some(isObj)); // an entry that is none is told by the check of the file
+    return isObj(net) && list(net.nodes) && (net.links === undefined || list(net.links));
   }
 
   async function rename(name, to) {

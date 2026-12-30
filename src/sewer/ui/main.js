@@ -406,13 +406,21 @@
     if (tip) tip.classList.add('hidden');
   }
 
+  /** What the check of the last file has found, in one window; `more`: notes of its reader. */
+  function showImportNotes(more) {
+    const st = S(), isHi = st.lang === 'hi', notes = (more || []).concat(st.importNotes || []);
+    st.importNotes = [];
+    if (notes.length) root.WL.UI.openModal(isHi ? `⚠️ फ़ाइल की ये बातें जाँच लें (${notes.length})` : `⚠️ Check these points of the file (${notes.length})`, root.WL.ImportCheck.listHtml(notes, isHi),
+      [{ label: isHi ? 'बंद करें' : 'Close', cls: 'btn', onClick: root.WL.UI.closeModal }]);
+  }
+
   /**
    * A network out of a file becomes the project. The limits of the project that was open do not go over to it; what was
    * entered before the first drawing was read does.
    */
   function takeNetwork(net, name) {
     const st = S(), hadNetwork = Boolean(st.network && (st.network.nodes || []).length);
-    st.network = root.WL.State.ensureNetworkArrays(net);
+    st.network = root.WL.State.checkedNetwork(net, { fresh: true });
     if (name) st.projectName = name;
     const sampleGone = root.WL.State.dropSamplePopulation();
     if (hadNetwork) root.WL.State.resetCriteria();
@@ -508,6 +516,7 @@
       renderStepTabs();
       root.WL.State.markWorkClean();
       root.WL.UI.toast(S().lang === 'hi' ? `"${name}" खुल गया` : `Opened "${name}"`);
+      showImportNotes();
     });
   }
 
@@ -533,6 +542,7 @@
     fullRefresh(true);
     root.WL.State.markWorkClean();
     root.WL.UI.toast(`Opened JSON: ${S().projectName}`);
+    showImportNotes();
   }
 
   function newEmptyProjectNow() {
@@ -823,6 +833,7 @@
           root.WL.UI.toast(S().lang === 'hi'
             ? `🌍 KML/KMZ साफ़ इम्पोर्ट (${parsed.count.toLocaleString()}): ${parts.join(', ')}${cleanedNoteHi}`
             : `🌍 Clean KML/KMZ (${parsed.count.toLocaleString()}): ${parsed.roads.length} lines, ${(parsed.zonePolys || []).length} zones, ${parsed.wardsPoly.length} wards, ${parsed.boundaries.length} bounds, ${parsed.barriers.length} barriers, ${parsed.sources.length} sources${cleanedNoteEn}`);
+          showImportNotes(parsed.notes);
         } catch (err) {
           root.WL.UI.toast(`KML/KMZ Error: ${err && err.message ? err.message : err}`);
         }
@@ -859,10 +870,11 @@
           root.WL.UI.withBusy(isHi ? 'स्पॉट-लेवल CSV से GL अपडेट हो रहा है…' : 'Updating node GLs from Spot-Level CSV…', () => {
             root.WL.State.snapshotNetwork();
             const res = root.WL.Layout.importSpotLevelsCSV(st.network, String(r.result || ''), { applyToNodes: true });
-            if (!res.ok) { root.WL.UI.toast(res.error || 'CSV import failed'); return; }
+            if (!res.ok) { if (res.notes && res.notes.length) showImportNotes(res.notes); else root.WL.UI.toast(res.error || 'CSV import failed'); return; }
             root.WL.UI.toast(isHi
               ? `GL CSV लागू: ${res.importedSpots.toLocaleString()} स्पॉट्स → ${res.updatedNodes.toLocaleString()} नोड्स अपडेट (${res.minGl}–${res.maxGl} m)`
               : `GL CSV applied: ${res.importedSpots.toLocaleString()} spots → ${res.updatedNodes.toLocaleString()} nodes updated (${res.minGl}–${res.maxGl} m)`);
+            showImportNotes(res.notes);
             fullRefresh(false, { skipSolve: st.viewMode === 'layout' || !st.results });
           });
         };
@@ -893,6 +905,7 @@
     renderStepTabs();
     root.WL.State.markWorkClean(copy.unsaved ? 'unsaved' : undefined);
     document.getElementById('homeSplash').classList.add('hidden');
+    showImportNotes();
   }
 
   /** Work left by an update is opened again by itself; that of a window that ended unexpectedly is offered. */
@@ -1015,7 +1028,7 @@
       reviseNetwork: (net, sheet) => {
         const st = S(), isHi = st.lang !== 'en';
         root.WL.State.snapshotNetwork(sheet ? { labelHi: 'जोड़ी हुई शीट', labelEn: 'Joined sheet' } : { labelHi: 'सुधरा हुआ नक्शा', labelEn: 'Revised drawing' });
-        st.network = root.WL.State.ensureNetworkArrays(net);
+        st.network = root.WL.State.checkedNetwork(net, { fresh: true });
         st.population._lastAppliedKey = ''; // the demand is given out again to the junctions there are now
         root.WL.State.clearSelection();
         fullRefresh(true, { skipSolve: st.viewMode === 'layout' || !st.results });
@@ -1026,6 +1039,7 @@
         else root.WL.UI.toast(isHi
           ? '✅ नए नक्शे के बदलाव इसी प्रोजेक्ट में आ गए। अब ज़ोनिंग और डिज़ाइन दोबारा चलाएँ।'
           : '✅ The changes of the new drawing are in this project. Now run zoning and design again.', 7000);
+        showImportNotes();
       },
       loadExternalNetwork: (extNet) => {
         if (!extNet) return;
@@ -1045,6 +1059,7 @@
         root.WL.UI.toast(st.lang === 'hi'
           ? `नया नेटवर्क लोड: ${(extNet.nodes || []).length.toLocaleString()} नोड्स, ${(extNet.links || []).length.toLocaleString()} पाइप (लेआउट व्यू • पुराने डिज़ाइन डेटा साफ़)`
           : `Loaded Network: ${(extNet.nodes || []).length.toLocaleString()} nodes, ${(extNet.links || []).length.toLocaleString()} pipes (Layout view • prior design cleared)`);
+        showImportNotes();
       },
       switchTab: (tabId) => {
         S().activeTab = tabId;

@@ -109,6 +109,7 @@
     const net = say('नेटवर्क में', 'In the network'), tab = say('सारणी में', 'In the table'), ends = (l) => `${names.get(l.from) || '?'} – ${names.get(l.to) || '?'}`;
     const by = (k, d) => res.pairs.filter((p) => p.diff[k]).map((p) => [p.link.label || p.link.id, ends(p.link), d === undefined ? p.link[k] : num(p.link[k], d), d === undefined ? p.row[k] : num(p.row[k], d)]);
     return [
+      [say('मान जो ठीक नहीं हो सकते (नहीं लिए जाएँगे)', 'Values that cannot be right (not taken)'), [say('पंक्ति', 'Row'), P, say('क्या', 'What'), tab], (res.bad || []).map((b) => [b.line, b.label, b.what === 'length' ? say('लंबाई', 'Length') : say('व्यास', 'Diameter'), b.given])],
       [say('अलग लंबाई (m)', 'Length differs (m)'), [P, E, net, tab], by('length', 1)],
       [say('अलग व्यास (mm)', 'Diameter differs (mm)'), [P, E, net, tab], by('diameter', 1)],
       [say('अलग सामग्री', 'Material differs'), [P, E, net, tab], by('material')],
@@ -135,7 +136,7 @@
       return;
     }
     if (S().network !== net) return;
-    const res = root.WL.Compare.compareTable(net, table.rows), groups = tableGroups(res, say), n = (k) => res.pairs.filter((p) => p.diff[k]).length;
+    const res = Object.assign(root.WL.Compare.compareTable(net, table.rows), { bad: table.bad || [] }), groups = tableGroups(res, say), n = (k) => res.pairs.filter((p) => p.diff[k]).length;
     const pick = (k, hi, en) => (n(k) ? `<label class="field-row"><input type="checkbox" data-take="${k}" style="width:auto"/> ${say(hi, en)} (${n(k)})</label>` : '');
     const same = res.pairs.filter((p) => !Object.keys(p.diff).length).length;
     const buttons = [{ label: '⬇ CSV', cls: 'btn', onClick: () => saveCsv(`${root.WL.UI.safeSlug(S().projectName)}-table-check.csv`, tableGroups(res, english)) }, { label: say('बंद करें', 'Close'), cls: 'btn', onClick: root.WL.UI.closeModal }];
@@ -160,6 +161,7 @@
       `<p style="margin:0 0 8px;line-height:1.55">${say(
         `<b>${esc(file.name)}</b> के ${table.rows.length.toLocaleString()} पाइप में से <b>${res.pairs.length.toLocaleString()}</b> नेटवर्क में मिले, जिनमें ${same.toLocaleString()} पूरे मेल खाते हैं।`,
         `<b>${res.pairs.length.toLocaleString()}</b> of the ${table.rows.length.toLocaleString()} pipes in <b>${esc(file.name)}</b> were found in the network; ${same.toLocaleString()} agree fully.`)}</p>
+       ${res.bad.length ? `<p style="margin:0 0 8px">⚠ ${say(`सारणी के <b>${res.bad.length.toLocaleString()}</b> मान ठीक नहीं हो सकते। वे नेटवर्क में नहीं लगेंगे।`, `<b>${res.bad.length.toLocaleString()}</b> values of the table cannot be right. They are not put into the network.`)}</p>` : ''}
        ${groups.map((g) => list(...g)).join('')}
        ${buttons.length > 2 ? `<div style="margin-top:8px"><b>${say('सारणी से लें:', 'Take from the table:')}</b>${pick('length', 'लंबाई', 'Lengths')}${pick('diameter', 'व्यास', 'Diameters')}${pick('material', 'सामग्री', 'Materials')}</div>` : ''}
        <div class="muted" style="margin-top:6px">${say('लंबाई में 5% (कम से कम 1 m) तक का फ़र्क नहीं गिना जाता।', 'Lengths within 5% (at least 1 m) count as equal.')}</div>`,

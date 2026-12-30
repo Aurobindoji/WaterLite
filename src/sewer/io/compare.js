@@ -419,29 +419,49 @@
     return named && says ? { cols, unit } : null;
   }
 
+  const EMPTY = /^(?:[-\u2013\u2014.\s]*|n\.?\/?a\.?|nil|none)$/i; // how a table writes that it has no value
   function number(v) {
+    const whole = String(v == null ? '' : v).trim();
+    if (whole !== '' && Number.isFinite(Number(whole))) return Number(whole); // 1.2E-3 too
     const m = String(v == null ? '' : v).replace(/,(?=\d{3}(\D|$))/g, '').match(/-?\d+(\.\d+)?/);
     return m ? Number(m[0]) : null;
   }
 
-  /** Pipes of a sheet given as rows of cells: { rows: [{ label, from, to, length, diameter, material, roughness, line }], has } or null. */
+  /**
+   * Pipes of a sheet given as rows of cells: { rows: [{ label, from, to, length, diameter, material, roughness, line }], has, bad } or
+   * null. bad: values that cannot be, [{ line, label, what, given }]; the row has none in their place.
+   */
   function pipesOfSheet(sheet) {
     let head = null, start = 0;
     for (let i = 0; i < Math.min(sheet.length, 40) && !head; i++) { head = readHeader(sheet[i]); start = i + 1; }
     if (!head) return null;
     const { cols, unit } = head, cell = (r, k) => (cols[k] === undefined ? '' : String(r[cols[k]] == null ? '' : r[cols[k]]).trim());
-    const rows = [];
+    const rows = [], said = [];
     for (let i = start; i < sheet.length && rows.length < 200000; i++) {
       const r = sheet[i], label = cell(r, 'label'), from = cell(r, 'from'), to = cell(r, 'to');
       const length = number(cell(r, 'length')), diameter = number(cell(r, 'diameter'));
-      if ((!label && !(from && to)) || (length === null && diameter === null && !cell(r, 'material'))) continue;
+      const given = { length: cell(r, 'length'), diameter: cell(r, 'diameter') }, text = [length === null && given.length, diameter === null && given.diameter].some((c) => c && !EMPTY.test(c));
+      if ((!label && !(from && to)) || (length === null && diameter === null && !cell(r, 'material') && !text) || (text && readHeader(r))) continue;
       if (/^(total|sum|कुल|योग)/i.test(label || from)) continue;
+      said.push(given);
       rows.push({ label, from, to, length: length === null ? null : length * unit.length, diameter: diameter === null ? null : diameter * unit.diameter, material: cell(r, 'material'), roughness: number(cell(r, 'roughness')), line: i + 1 });
     }
     // Diameters in metres
     const sizes = rows.map((r) => r.diameter).filter((d) => d > 0);
     if (sizes.length && Math.max(...sizes.slice(0, 5000)) < 3) rows.forEach((r) => { if (r.diameter) r.diameter = Number((r.diameter * 1000).toFixed(1)); });
-    return rows.length ? { rows, has: Object.keys(cols) } : null;
+    return rows.length ? { rows, has: Object.keys(cols), bad: sift(rows, said) } : null;
+  }
+
+  /** Take the values that cannot be out of the rows of a table and return them. said: the cells as they stand in the file. */
+  function sift(rows, said) {
+    const { length, diameter } = need('ImportCheck', './import_check.js').RANGE, bad = [];
+    rows.forEach((r, i) => [['length', Number.MIN_VALUE, length.max], ['diameter', diameter.min, diameter.max]].forEach(([k, min, max]) => {
+      const given = said ? said[i][k] : String(r[k] == null ? '' : r[k]);
+      if (r[k] === null ? EMPTY.test(given) : r[k] >= min && r[k] <= max) return;
+      bad.push({ line: r.line, label: r.label || `${r.from} – ${r.to}`, what: k, given });
+      r[k] = null;
+    }));
+    return bad;
   }
 
   function unXml(s) {
@@ -505,7 +525,7 @@
     return [splitTable(text, sep)];
   }
 
-  /** The pipes of a file: { ok, rows, has } or { ok: false, error: 'xls' | 'password' | 'header' }. */
+  /** The pipes of a file: { ok, rows, has, bad } or { ok: false, error: 'xls' | 'password' | 'header' }. */
   async function readPipeTable(name, bytes) {
     let sheets;
     try { sheets = await readSheets(bytes); } catch (e) { return { ok: false, error: e.message === 'password' ? 'password' : 'xls' }; }

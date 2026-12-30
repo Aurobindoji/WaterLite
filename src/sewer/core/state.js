@@ -255,6 +255,7 @@
       zoning: false, design: false, outputs: false
     },
     problems: [],
+    importNotes: [], // what the check of the last file found, until it is shown
     activePin: null,
     pendingPts: [],
     pendingFrom: null,
@@ -487,6 +488,14 @@
     return net;
   }
 
+  const Check = () => (globalThis.WL && globalThis.WL.ImportCheck) || require('../io/import_check.js');
+  /** The network of a file: its lists complete, its values looked at. What was found stands in store.importNotes until it is shown. */
+  function checkedNetwork(net, o) {
+    ensureNetworkArrays(net);
+    store.importNotes = Check().network(net, o);
+    return net;
+  }
+
   function listSavedProjects() {
     const raw = safeStorageGet(STORAGE_KEYS.projects, {});
     const safe = Object.create(null);
@@ -705,7 +714,7 @@
   function openRecord(rec, name) {
     if (rec.module && rec.module !== APP) return false;
     store.projectName = rec.projectName || name;
-    store.network = ensureNetworkArrays(JSON.parse(JSON.stringify(rec.network)));
+    store.network = checkedNetwork(JSON.parse(JSON.stringify(rec.network)));
     // Start from defaults so nothing from the previously open project leaks in
     const copy = (v) => JSON.parse(JSON.stringify(v));
     resetPopulation('sample');
@@ -798,20 +807,28 @@
     const network = Object.assign({}, file);
     delete network[PROJECT_KEY];
     delete network[MODULE_KEY];
-    const names = new Set(network.nodes.concat(network.links || []).map((x) => x.id));
-    const p = plainText(given, names);
+    const names = new Set(network.nodes.concat(network.links || []).filter(isObj).map((x) => x.id));
+    const p = plainText(given, names), C = Check(), notes = [];
     const zoning = isObj(p.zoning) && ['subzones', 'options'].some((k) => Array.isArray(p.zoning[k])) ? p.zoning : null;
-    return openRecord({
+    // Numbers that cannot be are told and replaced by the app's own; `fitting` alone would drop a text and take any number
+    const numbers = (model, part, fitted) => { notes.push(...C.settings(model, part, fitted)); return fitted; };
+    const population = numbers(defaultPopulation(), p.population, populationOf(p.population)), rates = isObj(p.sor) ? ratesOfProject(p.sor) : null;
+    const sor = rates ? Object.assign(fitting(defaultSor(), rates), { sewerRates: ownPipeRates(numbersOf(isObj(p.sor.sewerRates) ? p.sor.sewerRates : {})) }) : null;
+    notes.push(...C.people(p.population, population), ...(sor ? C.rates(defaultSor(), rates, sor) : []));
+    if (!zoning && !C.absent(p.zoning)) notes.push(C.note('zoning', '', null, null, 'फ़ाइल की ज़ोनिंग पढ़ी नहीं जा सकी। ज़ोनिंग दोबारा चलाएँ।', 'The zoning of the file could not be read. Run the zoning again.'));
+    const done = openRecord({
       projectName: String(p.projectName || name),
       module: APP,
       network,
-      population: populationOf(p.population),
-      sewerCriteria: fitting(defaultSewerCriteria(), p.sewerCriteria),
-      sor: isObj(p.sor) ? Object.assign(fitting(defaultSor(), ratesOfProject(p.sor)), { sewerRates: ownPipeRates(numbersOf(isObj(p.sor.sewerRates) ? p.sor.sewerRates : {})) }) : null,
+      population,
+      sewerCriteria: numbers(defaultSewerCriteria(), p.sewerCriteria, fitting(defaultSewerCriteria(), p.sewerCriteria)),
+      sor,
       zoning,
       sewerSelectedOpt: typeof p.sewerSelectedOpt === 'string' ? p.sewerSelectedOpt : null,
       design: isObj(p.design) && Array.isArray(p.design.stages) ? p.design : null
     }, name);
+    if (done) store.importNotes = store.importNotes.concat(notes);
+    return done;
   }
 
   // --- Rates: every project has its own; those kept in the app's storage are for the next new project ---
@@ -938,6 +955,7 @@
     undo,
     redo,
     ensureNetworkArrays,
+    checkedNetwork,
     listSavedProjects,
     saveCurrentProject,
     loadSavedProject,

@@ -812,7 +812,10 @@
   function importSpotLevelsCSV(network, csvText, opts) {
     const o = opts || {};
     const applyToNodes = o.applyToNodes !== false;
-    const rawLines = String(csvText || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+    const rows = String(csvText || '').split(/\r?\n/).map((l, i) => ({ t: l.trim(), at: i + 1 })).filter((l) => l.t && !l.t.startsWith('#')), rawLines = rows.map((l) => l.t);
+    const Check = (globalThis.WL && globalThis.WL.ImportCheck) || require('../../io/import_check.js'), notes = [], L = Check.RANGE.elevation;
+    const leftOut = (list, hi, en) => { if (list.length) notes.push(Check.note('row', Check.listed(list), null, null, `${list.length} पंक्ति छोड़ दी गई, ${hi}: ${Check.listed(list).replace(/line (?=\d)/g, 'पंक्ति ')}।`, `${list.length} row(s) left out, ${en}: ${Check.listed(list)}.`)); };
+    const unread = [], beyond = [];
     if (!rawLines.length) return { ok: false, error: 'CSV file is empty.' };
 
     const splitCols = (line) => (line.includes(',') ? line.split(',') : line.includes(';') ? line.split(';') : line.includes('\t') ? line.split('\t') : line.split(/\s+/)).map((s) => s.trim().replace(/^["']|["']$/g, ''));
@@ -834,7 +837,7 @@
     const rawPts = [];
     for (let i = startRow; i < rawLines.length; i++) {
       const cols = splitCols(rawLines[i]);
-      if (cols.length < 3) continue;
+      if (cols.length < 3) { unread.push(`line ${rows[i].at}`); continue; }
       let vx, vy, vz;
       if (idxX >= 0 && idxY >= 0 && idxZ >= 0) {
         vx = parseFloat(cols[idxX]); vy = parseFloat(cols[idxY]); vz = parseFloat(cols[idxZ]);
@@ -844,11 +847,13 @@
       } else {
         vx = parseFloat(cols[0]); vy = parseFloat(cols[1]); vz = parseFloat(cols[2]);
       }
-      if (Number.isFinite(vx) && Number.isFinite(vy) && Number.isFinite(vz)) {
-        rawPts.push({ x: vx, y: vy, gl: vz });
-      }
+      if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) unread.push(`line ${rows[i].at}`);
+      else if (Check.numberOf(vz, L.min, L.max) === null) beyond.push(`line ${rows[i].at} = ${vz} m`);
+      else rawPts.push({ x: vx, y: vy, gl: vz, at: rows[i].at });
     }
-    if (!rawPts.length) return { ok: false, error: 'No valid (X, Y, GL) numeric rows found in CSV.' };
+    leftOut(unread, 'क्योंकि उनमें X, Y और GL के अंक नहीं हैं', 'as they have no numbers for X, Y and GL');
+    leftOut(beyond, 'क्योंकि ऐसा लेवल नहीं हो सकता', 'as such a level cannot be');
+    if (!rawPts.length) return { ok: false, error: 'No valid (X, Y, GL) numeric rows found in CSV.', notes };
 
     // Elevation IQR outlier filter (keeps real slopes, drops typo spikes)
     let pts = rawPts;
@@ -858,7 +863,7 @@
       const spread = Math.max(q3 - q1, 10);
       const lo = q1 - 4 * spread, hi = q3 + 4 * spread;
       const clean = rawPts.filter((p) => p.gl >= lo && p.gl <= hi);
-      if (clean.length >= 3) pts = clean;
+      if (clean.length >= 3) { leftOut(rawPts.filter((p) => !(p.gl >= lo && p.gl <= hi)).map((p) => `line ${p.at} = ${p.gl} m`), 'क्योंकि उनका लेवल बाकी सबसे बहुत अलग है', 'as their level is far from all the others'); pts = clean; }
     }
 
     // Auto-align coordinate system: worldX/worldY (DXF) -> canvas, or geo lat/lon -> canvas, or direct canvas
@@ -909,7 +914,19 @@
       };
     }
 
-    const mapped = pts.map((p, idx) => Object.assign({ id: `SP_CSV_${Date.now()}_${idx}` }, mapPt(p)));
+    let mapped = pts.map((p, idx) => Object.assign({ id: `SP_CSV_${Date.now()}_${idx}` }, mapPt(p)));
+    // Points of another place, or in other coordinates, say nothing about this network
+    if (nodes.length) {
+      const range = (k) => nodes.reduce((r, n) => [Math.min(r[0], n[k]), Math.max(r[1], n[k])], [Infinity, -Infinity]), [x0, x1] = range('x'), [y0, y1] = range('y');
+      const off = (s) => Math.hypot(Math.max(x0 - s.x, 0, s.x - x1), Math.max(y0 - s.y, 0, s.y - y1)), room = 5 * Math.max(Math.hypot(x1 - x0, y1 - y0), 1000);
+      const near = mapped.filter((s) => off(s) <= room), away = near.length < mapped.length ? pts.filter((_, i) => off(mapped[i]) > room) : [];
+      if (!near.length) {
+        const km = Math.round(mapped.reduce((d, s) => Math.min(d, off(s)), Infinity) / 1000).toLocaleString('en-US');
+        notes.push(Check.note('place', '', km, null, `CSV के सारे बिंदु इस नेटवर्क से करीब ${km} km दूर पड़ते हैं, इसलिए कोई लेवल नहीं लगाया गया। CSV के X, Y उसी नक्शे के होने चाहिए।`, `All points of the CSV lie about ${km} km away from this network, so no level was put on it. X and Y of the CSV have to be those of the same map.`));
+        return { ok: false, error: 'The points of the CSV lie far away from this network.', notes };
+      }
+      if (away.length) { leftOut(away.map((p) => `line ${p.at}`), 'क्योंकि वे इस नेटवर्क से बहुत दूर हैं', 'as they lie far away from this network'); mapped = near; }
+    }
     network.spots = Array.isArray(network.spots) ? network.spots.concat(mapped) : mapped.slice();
 
     let updatedNodes = 0;
@@ -989,6 +1006,7 @@
     return {
       ok: true,
       importedSpots: mapped.length,
+      notes,
       updatedNodes,
       coordMode,
       minGl: Number(Math.min(...gls).toFixed(2)),

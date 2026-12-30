@@ -243,13 +243,16 @@
     return i < bytes.length && bytes[i] === 0x3c; // '<'
   }
 
-  function parseCoordStr(raw) {
-    return String(raw || '').trim().split(/\s+/).map((tok) => {
+  /** The points of a <coordinates> text; `unread` is told how many of them cannot be read. */
+  function parseCoordStr(raw, unread) {
+    const all = String(raw || '').trim().split(/\s+/), pts = all.map((tok) => {
       const parts = tok.split(',').map(Number);
       return parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])
         ? { lng: parts[0], lat: parts[1], z: Number.isFinite(parts[2]) ? parts[2] : 0 }
         : null;
     }).filter(Boolean);
+    if (unread && all[0] !== '' && pts.length < all.length) unread(all.length - pts.length);
+    return pts;
   }
 
   /**
@@ -349,6 +352,10 @@
     let pmSeq = 0;
     const MAX_DEPTH = 60; // folders inside folders; no real file comes near it
     let deeper = 0, morePlacemarks = true;
+    const Check = (globalThis.WL && globalThis.WL.ImportCheck) || require('./import_check.js'), notes = []; // what the file has and could not be taken
+    const tell = (what, names, hi, en) => { if (names.length) notes.push(Check.note(what, Check.listed(names), null, null, hi(names.length, Check.listed(names)), en(names.length, Check.listed(names)))); };
+    const unreadIn = new Map();
+    let cutAt = /<kml\b/i.test(text) && !/<\/kml\s*>/i.test(text) ? '' : null; // the file ends before its own end
     const tokRe = /<(Document|Folder)\b[^<>]*>|<\/(Document|Folder)>|<Placemark\b[^<>]*>/gi, pmEndRe = /<\/Placemark>/gi;
     let m;
     while ((m = tokRe.exec(text)) !== null) {
@@ -380,7 +387,7 @@
       if (!morePlacemarks) continue;
       pmEndRe.lastIndex = tokRe.lastIndex;
       const pmEnd = pmEndRe.exec(text);
-      if (!pmEnd) { morePlacemarks = false; continue; } // cut off: nothing after it is a whole one either
+      if (!pmEnd) { morePlacemarks = false; cutAt = cleanTagText(inside(text.slice(tokRe.lastIndex, tokRe.lastIndex + 2000), 'name')) || '?'; continue; } // cut off: nothing after it is a whole one either
       const body = text.slice(tokRe.lastIndex, pmEnd.index);
       tokRe.lastIndex = pmEndRe.lastIndex;
       const name = cleanTagText(inside(body, 'name'));
@@ -393,7 +400,7 @@
       const folderName = folderParts.length ? folderParts[folderParts.length - 1] : docPart;
       const parentPath = folderParts.length > 1 ? folderParts.slice(0, -1).join(' / ') : (folderParts.length === 1 && docPart && docPart !== folderName ? docPart : '');
       const folderKey = folderParts.length ? folderParts.join(' / ') : docPart;
-      const pmKey = ++pmSeq;
+      const pmKey = ++pmSeq, unread = (n) => unreadIn.set(pmKey, { name: name || `#${pmKey}`, n: ((unreadIn.get(pmKey) || {}).n || 0) + n });
 
       let foundAny = false;
       // 1. All Polygons (including inside MultiGeometry)
@@ -401,14 +408,14 @@
         const outer = inside(inner, 'outerBoundaryIs');
         const cm = inside(outer === null ? inner : outer, 'coordinates');
         if (cm === null) continue;
-        const ptsLL = parseCoordStr(cm);
+        const ptsLL = parseCoordStr(cm, unread);
         if (ptsLL.length >= 3) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'polygon', ptsLL }); foundAny = true; }
       }
       // 2. All LineStrings (including inside MultiGeometry)
       for (const { inner } of elements(body, 'LineString')) {
         const cm = inside(inner, 'coordinates');
         if (cm === null) continue;
-        const ptsLL = parseCoordStr(cm);
+        const ptsLL = parseCoordStr(cm, unread);
         if (ptsLL.length >= 2) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'line', ptsLL }); foundAny = true; }
       }
       // 3. All gx:Tracks (Google Earth GPS tracks)
@@ -426,14 +433,14 @@
       for (const { inner } of elements(body, 'Point')) {
         const cm = inside(inner, 'coordinates');
         if (cm === null) continue;
-        const ptsLL = parseCoordStr(cm);
+        const ptsLL = parseCoordStr(cm, unread);
         if (ptsLL.length >= 1) { placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: 'point', ptsLL }); foundAny = true; }
       }
       // 5. Fallback for bare <LinearRing> or unclassified <coordinates>
       if (!foundAny) {
         const cm = inside(body, 'coordinates');
         if (cm !== null) {
-          const ptsLL = parseCoordStr(cm);
+          const ptsLL = parseCoordStr(cm, unreadIn.has(pmKey) ? null : unread);
           if (ptsLL.length) {
             const gType = /<LinearRing\b/i.test(body) && ptsLL.length >= 3 ? 'polygon' : ptsLL.length >= 2 ? 'line' : 'point';
             placemarks.push({ pmKey, folderKey, folderName, parentPath, name, desc, styleHex, geomType: gType, ptsLL });
@@ -442,6 +449,12 @@
       }
     }
 
+    if (cutAt !== null) notes.push(Check.note('cut', cutAt, null, null, `फ़ाइल अधूरी है${cutAt ? `: वह "${Check.shown(cutAt)}" के बीच में कट गई है` : ' (आख़िरी हिस्सा नहीं है)'}। उसके आगे का कुछ नहीं आया।`,
+      `The file is cut off${cutAt ? ` in the middle of "${Check.shown(cutAt)}"` : ' before its end'}. Nothing after that has come in.`));
+    if (unreadIn.size) {
+      const all = Array.from(unreadIn.values()), n = all.reduce((s, x) => s + x.n, 0), who = Check.listed(all.map((x) => x.name));
+      notes.push(Check.note('points', who, n, null, `${n} बिंदु पढ़े नहीं जा सके और छोड़ दिए गए। वे इनमें थे: ${who}।`, `${n} point(s) could not be read and were left out. They stood in: ${who}.`));
+    }
     if (!placemarks.length) {
       return {
         ok: false,
@@ -482,6 +495,7 @@
     const isInlierLL = (p) => validLL(p) && Math.abs(p.lat - medLat) <= maxDistDeg && Math.abs(p.lng - medLng) <= maxDistDeg;
 
     let droppedOutliers = 0;
+    const away = [], turned = [], parts = [], turnedFits = (p) => isInlierLL({ lat: p.lng, lng: p.lat });
     const cleanPlacemarks = [];
     for (let i = 0; i < placemarks.length; i++) {
       const pm = placemarks[i];
@@ -489,11 +503,17 @@
       const minNeed = pm.geomType === 'polygon' ? 3 : (pm.geomType === 'line' ? 2 : 1);
       if (kept.length >= minNeed) {
         cleanPlacemarks.push(kept.length === pm.ptsLL.length ? pm : Object.assign({}, pm, { ptsLL: kept }));
+        if (kept.length < pm.ptsLL.length) parts.push(pm.name || `#${pm.pmKey}`);
       } else {
         droppedOutliers++;
+        (pm.ptsLL.every(turnedFits) ? turned : away).push(pm.name || `#${pm.pmKey}`);
       }
     }
     const activePMs = cleanPlacemarks.length ? cleanPlacemarks : placemarks;
+    tell('turned', turned, (n, who) => `${n} आकृति (${who}) छोड़ दी गई: उसमें latitude और longitude की जगह आपस में बदली हुई लगती है।`, (n, who) => `${n} shape(s) (${who}) left out: latitude and longitude seem to be swapped in them.`);
+    tell('away', away, (n, who) => `${n} आकृति (${who}) छोड़ दी गई: वह बाकी नक्शे से बहुत दूर है या उसकी जगह हो ही नहीं सकती।`, (n, who) => `${n} shape(s) (${who}) left out: far from the rest of the map, or at a place that cannot be.`);
+    tell('parts', parts, (n, who) => `${n} आकृति (${who}) के कुछ बिंदु बाकी नक्शे से बहुत दूर थे और छोड़ दिए गए।`, (n, who) => `Some points of ${n} shape(s) (${who}) lay far from the rest of the map and were left out.`);
+    if (Math.abs(medLat) > 66.5) notes.push(Check.note('turned', '', medLat, null, `नक्शा latitude ${medLat.toFixed(2)}° पर पड़ता है, जहाँ शहर नहीं होते। फ़ाइल में latitude और longitude शायद आपस में बदल गए हैं।`, `The map lies at latitude ${medLat.toFixed(2)}°, where there are no towns. Latitude and longitude are perhaps swapped in the file.`));
     const avgLat = medLat;
     const avgLng = medLng;
     const autoUtmZone = Math.max(1, Math.min(60, Math.floor((avgLng + 180) / 6) + 1));
@@ -683,6 +703,7 @@
       return (ax < bx || (ax === bx && ay <= by)) ? `${ax},${ay}|${bx},${by}` : `${bx},${by}|${ax},${ay}`;
     };
 
+    const noLevel = [], fromName = [], noSpot = [], badSpot = [], isLevel = (z) => Check.numberOf(z, Check.RANGE.elevation.min, Check.RANGE.elevation.max) !== null;
     rawProjected.forEach((rp, idx) => {
       const pm = rp.pm;
       const lname = (pm.name || '').toLowerCase();
@@ -738,6 +759,8 @@
           || /\b(oht|esr|tank|reservoir|stp)\b/.test(lfolder);
         if (isSource) {
           const sName = pm.name || `OHT-${sources.length + 1}`;
+          if (p0.z > 1 && !isLevel(p0.z)) p0.z = 0;
+          if (!(p0.z > 1)) noLevel.push(sName);
           const tags = registerLayerFeature(pm, sName, pm.styleHex || '#0284c7', 'point', [p0]);
           sources.push(Object.assign({
             id: `SRC-${batchId}-${idx + 1}`,
@@ -759,12 +782,19 @@
             || (pm.name + ' ' + pm.desc).match(/(-?\d+(?:\.\d+)?)/);
           const glVal = p0.z > 1 ? p0.z : (glM ? parseFloat(glM[1]) : 100);
           const spName = pm.name || `GL ${glVal}`;
+          if (!isLevel(glVal)) { badSpot.push(`${spName} = ${glVal} m`); return; }
+          if (!(p0.z > 1) && !glM) noSpot.push(spName);
+          else if (!(p0.z > 1) && !/gl|rl|elev/i.test(glM[0]) && !/^-?[\d.]+\s*m?$/i.test(`${pm.name} ${pm.desc}`.trim())) fromName.push(`${spName} = ${glVal} m`);
           const tags = registerLayerFeature(pm, spName, pm.styleHex || '#0d9488', 'point', [p0]);
           spots.push(Object.assign({ id: `SP-${batchId}-${idx + 1}`, label: spName, x: p0.x, y: p0.y, gl: Number(glVal.toFixed(2)) }, tags));
         }
       }
     });
 
+    tell('level', noLevel, (n, who) => `${n} आउटफ़ॉल/STP (${who}) का लेवल फ़ाइल में नहीं है। 100 m माना गया है; सही लेवल भरें।`, (n, who) => `${n} outfall(s) or STP(s) (${who}) have no level in the file. 100 m was taken: enter the right one.`);
+    tell('level', noSpot, (n, who) => `${n} बिंदु (${who}) का लेवल फ़ाइल में नहीं है। 100 m माना गया है; सही लेवल भरें या उन्हें हटा दें।`, (n, who) => `${n} spot(s) (${who}) have no level in the file. 100 m was taken: enter the right one or remove them.`);
+    tell('level', fromName, (n, who) => `${n} बिंदु का लेवल उसके नाम के अंक से लिया गया है: ${who}। जाँच लें कि वह सच में लेवल है।`, (n, who) => `The level of ${n} spot(s) was taken from the number in the name: ${who}. Check that it is a level.`);
+    tell('level', badSpot, (n, who) => `${n} बिंदु का लेवल ठीक नहीं है और उन्हें छोड़ दिया गया: ${who}।`, (n, who) => `${n} spot(s) left out, their level cannot be right: ${who}.`);
     const kmlLayers = Array.from(layerMap.values());
     if (kmlLayers.length > 5) kmlLayers.forEach((l) => { l.expanded = false; });
     const keptCount = roads.length + boundaries.length + wardsPoly.length + zonePolys.length + barriers.length + sources.length + spots.length;
@@ -784,7 +814,7 @@
         droppedPoints,
         droppedTotal: droppedOutliers + droppedClutter + droppedMicro + droppedDupes + droppedPoints
       },
-      roads, boundaries, wardsPoly, zonePolys, spots, barriers, sources, kmlLayers
+      roads, boundaries, wardsPoly, zonePolys, spots, barriers, sources, kmlLayers, notes
     };
   }
 
