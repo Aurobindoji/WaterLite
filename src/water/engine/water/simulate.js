@@ -158,7 +158,7 @@
     return new Map(tanks.map((t) => {
       // Each by the draw-off of its own zone, never the town's divided by the number of tanks unless nothing else is known
       const nr = avgRes && avgRes.nodeResults ? avgRes.nodeResults[t.id] : null, outLps = nr && nr.connected ? Math.max(0, -num(nr.demand, 0)) : 0;
-      const dailyOutM3 = outLps > 0.05 ? outLps * daily : (byZone.get(zoneOf(t)) > 0 ? byZone.get(zoneOf(t)) : total / tanks.length);
+      const dailyOutM3 = outLps > Math.min(0.05, total / 86400) ? outLps * daily : (byZone.get(zoneOf(t)) > 0 ? byZone.get(zoneOf(t)) : total / tanks.length);
       return [t.id, { dailyOutM3, own: !fedByPipes.has(t.id) && !(nr && nr.connected && num(nr.demand, 0) > 0.05) }];
     }));
   }
@@ -285,7 +285,7 @@
         dailyOutM3: Number(dailyOutM3.toFixed(1)),
         inflowPerFillHrM3,
         level: initLvl, minObs: initLvl, maxObs: initLvl,
-        overflowHrs: 0, shortageHrs: 0, historyPct: []
+        overflowHrs: 0, shortageHrs: 0, shortM3: 0, emptyAt: null, historyPct: [] // emptyAt: hours from the start of the run
       };
     });
 
@@ -317,7 +317,7 @@
         const stepNet = JSON.parse(JSON.stringify(network));
         tankState.forEach((ts) => {
           const tn = stepNet.nodes.find((n) => n.id === ts.id);
-          if (tn) tn.initialLevel = Number(ts.level.toFixed(2));
+          if (tn) tn.initialLevel = ts.level;
         });
         if (dryIds.size) stepNet.links.forEach((l) => { if (dryIds.has(l.from) || dryIds.has(l.to)) l.status = 'closed'; });
         applyExtraAndFire(stepNet, mult * stageScale, extraLoads, h === fireHour ? fireNodes : []);
@@ -333,18 +333,22 @@
       const dry = new Set();
       let res = solveStep(dry);
       for (let pass = 0; pass < tankState.length && res.ok; pass++) {
-        const emptied = tankState.filter((ts) => {
-          if (dry.has(ts.id)) return false;
+        // No tank gives more than it has: the allowance is what the solution itself leaves open (1 ml, or a millionth)
+        const emptied = tankState.filter((ts) => !dry.has(ts.id)).map((ts) => {
           const of = groupOf.get(ts.id), sum = (f) => of.reduce((q, x) => q + f(x), 0);
-          const availM3 = sum((x) => Math.max(0, (x.level - x.minLvl) * x.areaM2) + inflowM3(x) + (of.length > 1 ? returnM3(res, x) : 0));
-          return sum((x) => outflowM3(res, x)) > availM3 * 1.01 + 0.01;
-        });
+          const has = sum((x) => Math.max(0, (x.level - x.minLvl) * x.areaM2) + inflowM3(x) + (of.length > 1 ? returnM3(res, x) : 0));
+          return { ts, has, asked: sum((x) => outflowM3(res, x)), part: ts.areaM2 / sum((x) => x.areaM2) };
+        }).filter((x) => x.asked > x.has * (1 + 1e-6) + 1e-6);
         if (!emptied.length) break;
-        emptied.forEach((ts) => dry.add(ts.id));
+        emptied.forEach(({ ts, has, asked, part }) => {
+          dry.add(ts.id);
+          ts.shortM3 += (asked - has) * part;
+          if (ts.emptyAt === null) ts.emptyAt = h + has / asked;
+        });
         res = solveStep(dry);
       }
 
-      const rise = new Map(groups.map((g) => [g.of, g.of.reduce((q, ts) => q + inflowM3(ts) + returnM3(res, ts) - outflowM3(res, ts), 0) / Math.max(1, g.of.reduce((q, ts) => q + ts.areaM2, 0))]));
+      const rise = new Map(groups.map((g) => [g.of, g.of.reduce((q, ts) => q + inflowM3(ts) + returnM3(res, ts) - outflowM3(res, ts), 0) / g.of.reduce((q, ts) => q + ts.areaM2, 0)]));
       const snapTanks = tankState.map((ts) => {
         const isDry = dry.has(ts.id);
         let nextLvl = isDry ? ts.minLvl : ts.level + rise.get(groupOf.get(ts.id));
@@ -401,6 +405,17 @@
   }
 
   const LEAST = 1e-6; // m, what a solution leaves open; no slack on the least pressure
+  /** Which tank of the list runs out first and when, and the water missing in all of them: 'T-1 runs out at 04:59, 31 L missing'. */
+  function shortOfWater(tanks, isHi) {
+    const out = (tanks || []).filter((t) => Number.isFinite(t.emptyAt)).sort((a, b) => a.emptyAt - b.emptyAt);
+    if (!out.length) return '';
+    const min = Math.floor(out[0].emptyAt * 60 + 1e-6), day = Math.floor(min / 1440) + 1, two = (v) => String(v).padStart(2, '0');
+    const at = `${two(Math.floor(min / 60) % 24)}:${two(min % 60)}`, m3 = out.reduce((q, t) => q + t.shortM3, 0);
+    const water = m3 < 1 ? `${Math.max(1, Math.round(m3 * 1000))} L` : `${m3 < 100 ? Number(m3.toFixed(1)) : Math.round(m3).toLocaleString()} KL`;
+    return isHi ? `${out[0].label} का पानी ${at} बजे${day > 1 ? ` (दिन ${day})` : ''} ख़त्म, ${out.length > 1 ? 'सब टंकियों में ' : ''}कुल ${water} कम`
+      : `${out[0].label} runs out at ${at}${day > 1 ? ` (day ${day})` : ''}, ${water} missing${out.length > 1 ? ' in all tanks' : ''}`;
+  }
+
   /** A pressure below `need` as it is shown: never rounded up to what is needed. */
   const short = (p, need) => (fx2(p) < need ? fx2(p) : Math.floor(p * 1000) / 1000);
 
@@ -429,7 +444,10 @@
         if (over) (over === 'fail' ? reasons : warnings).push({ hi: `${caseHi(c.name)}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
       }
     });
-    if (run.dryHours) reasons.push({ hi: `टंकी ${run.dryHours} घंटे खाली रही`, en: `a tank is empty for ${run.dryHours} h` });
+    if (run.dryHours) {
+      const [hi, en] = [true, false].map((x) => shortOfWater(run.tankSummary, x));
+      reasons.push({ hi: `${run.dryHours} घंटों में टंकी में पानी कम पड़ा${hi && `: ${hi}`}`, en: `a tank is short of water in ${run.dryHours} h${en && `: ${en}`}` });
+    }
     if (run.failedHours) reasons.push({ hi: `${run.failedHours} घंटों की गणना नहीं हो सकी`, en: `${run.failedHours} hour(s) could not be solved` });
     const open = (run.steps || []).filter((s) => s.res && s.res.ok && s.res.converged === false).length;
     if (open) {
@@ -507,7 +525,7 @@
     tankFilling,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
-    caseHi, verdict,
+    caseHi, verdict, shortOfWater,
     extractWeakSpots
   };
 });

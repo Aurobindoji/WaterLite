@@ -296,13 +296,62 @@ tests['a small or shallow tank keeps its own size through the hours'] = () => {
     const r = day(net), area = Math.PI * diameter * diameter / 4, what = JSON.stringify([minLevel, maxLevel, initialLevel, diameter]); let level = initialLevel, first = null;
     for (let h = 0; h < 5; h++) {
       const shown = r.steps[h].res.nodeResults.T.tankLevel, out = PATTERN[h] * 3.6;
-      assert(Math.abs(shown - level) <= 0.0051, `${what}, hour ${h}: ${shown} m of water, not ${level.toFixed(3)}`);
+      assert(Math.abs(shown - level) <= 1e-6, `${what}, hour ${h}: ${shown} m of water, not ${level.toFixed(3)}`);
       if (out > (level - minLevel) * area && first === null) first = h;
       level = Math.max(minLevel, level - out / area);
     }
     assert.strictEqual(first, dry, what); if (dry !== null) { assert(r.steps[dry].tanks[0].dry, `${what}: hour ${dry} is not dry`); assert(!Sim.verdict(r, { minP: 1, maxP: 90 }).pass, `${what} passes`); }
     r.steps.forEach((s) => s.tanks.forEach((t) => assert(t.level <= maxLevel + 1e-9 && t.level >= minLevel - 1e-9 && t.pct <= 100, `${what}: ${t.level} m, ${t.pct} %`)));
   });
+};
+
+tests['no hour passes that takes more water than the tank has, however little is missing'] = () => {
+  const Sim = src('engine/water/simulate.js'), flat = Array(24).fill(1), litres = (q, m) => Math.PI * q.diameter * q.diameter / 4 * (m - q.minLevel) * 1000;
+  const run = (net) => Sim.runSimulation(net, { mode: 'eps', epsHours: 24, peakFactor: 1, fillHours: '5-24', pattern: flat });
+  // [demand L/s, first depth, diameter]: the filling begins at 5, so the water at hand has to last for five hours
+  [[0.002, 0.3, 4], [0.003, 0.3, 4], [0.002, 0.301, 4], [1, 1.73, 4], [1, 1.74, 4], [1, 1.7185, 4], [0.002, 1.4, 4], [0.05, 1.9, 0.6], [0.05, 1.9, 1], [0.01, 1.9, 0.6]].forEach(([demand, initialLevel, diameter]) => {
+    const tank = { minLevel: 0.3, maxLevel: 2, initialLevel, diameter }, raw = single(tank); raw.nodes[1].demand = demand;
+    const r = run(State.ensureNetworkArrays(raw)), v = Sim.verdict(r, { minP: 1, maxP: 90 }), has = litres(tank, initialLevel), asked = demand * 18000, what = `${demand} L/s, ${initialLevel} m in ${diameter} m`;
+    const given = r.steps.slice(0, 5).reduce((q, x) => q - x.res.nodeResults.T.demand * 3600, 0), t = r.tankSummary[0], enough = asked <= has;
+    assert(given <= has + 0.01, `${what}: gives ${given.toFixed(2)} L and has ${has.toFixed(2)} L`); assert.strictEqual(v.pass, enough, `${what}: ${JSON.stringify(v.reasons)}`);
+    if (enough) { assert.strictEqual(r.dryHours, 0); return; }
+    // When it first runs out, and what is missing in all the hours
+    const end = has / demand / 3600, clock = `0${Math.floor(end)}:${String(Math.floor(end % 1 * 60 + 1e-9)).padStart(2, '0')}`;
+    assert(v.reasons.length === 1 && v.reasons[0].en.includes(clock) && v.reasons[0].hi.includes(clock), `${what}: ${clock} is not in ${v.reasons[0].en}`); bothLanguages(v.reasons);
+    assert(Math.abs(t.shortM3 * 1000 - (asked - has)) < 0.01, `${what}: ${t.shortM3 * 1000} L short, not ${asked - has}`);
+  });
+  // What flows in all day is what flows out: nothing is missing, though the tank stands at its least depth
+  const even = single({ minLevel: 0.3, maxLevel: 2, initialLevel: 0.3, diameter: 4 }), r = Sim.runSimulation(State.ensureNetworkArrays(even), { mode: 'eps', epsHours: 72, peakFactor: 1, fillHours: '0-24', pattern: flat });
+  assert.deepStrictEqual([r.dryHours, r.tankSummary[0].shortM3], [0, 0]);
+};
+
+tests['two tanks on one level run short together, and the water that is missing is counted once'] = () => {
+  const Sim = src('engine/water/simulate.js'), raw = single({ minLevel: 0.3, maxLevel: 2, initialLevel: 1, diameter: 4 });
+  raw.nodes.push(Object.assign({}, raw.nodes[0], { id: 'T2', label: 'T-2', x: 20, y: 5 })); raw.links.push(Object.assign({}, raw.links[0], { id: 'P2', label: 'P-2', from: 'T2' }));
+  const r = Sim.runSimulation(State.ensureNetworkArrays(raw), { mode: 'eps', epsHours: 24, peakFactor: 1, fillHours: '5-24', pattern: Array(24).fill(1) }), has = 2 * Math.PI * 4 * 0.7;
+  const short = r.tankSummary.reduce((q, x) => q + x.shortM3, 0); assert(Math.abs(short - (18 - has)) < 1e-4, `${short} m3 short, not ${18 - has}`); assert(r.tankSummary.every((x) => x.shortageHrs === 1), JSON.stringify(r.tankSummary));
+};
+
+tests['the EPANET file keeps small flows, and fills in a day what the tanks give'] = () => {
+  const flat = Array(24).fill(1), read = (text, part) => text.split(`[${part}]`)[1].split('\n[')[0].split('\n').filter((x) => x.trim() && !x.startsWith(';')).map((x) => x.split(';')[0].trim().split(/\s+/));
+  [[0.002, flat], [0.0004, flat], [0.0833, flat], [1.23456, PATTERN], [57.1234, PATTERN.map((v) => v * 1.00209)]].forEach(([demand, pattern]) => {
+    const raw = single({ minLevel: 0.305, maxLevel: 2.125, initialLevel: 1.4025, diameter: 4.005 }); raw.nodes[1].demand = demand;
+    const text = Epanet.exportToEPANET(State.ensureNetworkArrays(raw), pattern, '5-12, 13-22'), out = Number(read(text, 'JUNCTIONS')[0][2]), sum = read(text, 'PATTERNS').flatMap((x) => x.slice(1).map(Number)).reduce((q, v) => q + v, 0);
+    const valve = read(text, 'VALVES').find((x) => x[0] === 'WLFILL_1V'), opens = read(text, 'CONTROLS').filter((x) => x[1] === 'WLFILL_1V' && x[2] !== 'CLOSED').map((x) => Number(x[2]));
+    assert(Math.abs(out / demand - 1) < 1e-3, `${demand} L/s is written as ${out}`); assert.deepStrictEqual(opens, [Number(valve[5]), Number(valve[5])]);
+    assert(Math.abs(Number(valve[5]) * 16 / (out * sum) - 1) < 1e-3, `${demand} L/s: filled ${Number(valve[5]) * 16}, given ${out * sum}`);
+    assert.deepStrictEqual(read(text, 'TANKS')[0].slice(2, 6).map(Number), [1.4025, 0.305, 2.125, 4.005]);
+  });
+  // Values with two decimals look as they did
+  const plain = Epanet.exportToEPANET(State.ensureNetworkArrays(single({ minLevel: 0.3, maxLevel: 2, initialLevel: 1.4, diameter: 4 })), flat, '5-24'); assert(/1\.40 +0\.30 +2\.00 +4\.00 /.test(plain) && /1\.00 {2}1\.00 {2}1\.00/.test(plain));
+};
+
+tests['a tank with a small area is filled with what it gives itself, not with a share of the other tanks'] = () => {
+  const Sim = src('engine/water/simulate.js'), raw = single({ minLevel: 0.3, maxLevel: 2, initialLevel: 1.4, diameter: 4 }), far = single({ minLevel: 0.3, maxLevel: 5, initialLevel: 3.5, diameter: 12 });
+  raw.nodes[1].demand = 0.004; far.nodes.forEach((n) => { n.id += '2'; n.label += '2'; n.x += 5000; }); far.links.forEach((l) => { Object.assign(l, { id: 'P2', label: 'P-2', from: 'T2', to: 'A2' }); });
+  raw.nodes.push(...far.nodes); raw.links.push(...far.links);
+  const r = Sim.runSimulation(State.ensureNetworkArrays(raw), { mode: 'eps', epsHours: 24, peakFactor: 1, fillHours: '0-24', pattern: Array(24).fill(1) });
+  assert.deepStrictEqual(r.tankSummary.map((t) => [Math.round(t.inflowPerFillHrM3 * 1e4), t.overflowHrs]), [[144, 0], [36000, 0]]);
 };
 
 tests['a tank without its least or greatest depth or its diameter is told; steady, hourly and EPANET file have the same water'] = () => {
