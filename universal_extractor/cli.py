@@ -390,7 +390,7 @@ def main(argv=None):
     p_ext.add_argument("--scan-mode", dest="scan_mode", choices=["auto", "off"], default="auto", help="Enable built-in scanned raster PDF tracer when 0 CAD vectors exist")
     p_ext.add_argument("--vision-pack-dir", dest="vision_pack_dir", help="Optional Heavy Vision AI Pack folder")
     p_ext.add_argument("--use-vision-ai", action="store_true", dest="use_vision_ai", help="Run optional local Qwen2.5-VL-3B Vision AI on scanned drawings")
-    p_ext.add_argument("--blind", action="store_true", help="100% blind layerless/block-name-blind test mode")
+    p_ext.add_argument("--blind", action="store_true", help="100%% blind layerless/block-name-blind test mode")
     p_ext.add_argument("--out-json", dest="out_json", help="Write full canonical JSON")
     p_ext.add_argument("--waterlite-json", dest="waterlite_json", help="Write WaterLite Studio extracted JSON")
     p_ext.add_argument("--epanet", help="Write EPANET 2.2 .inp")

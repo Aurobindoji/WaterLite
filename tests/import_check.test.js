@@ -269,6 +269,35 @@ tests['the water in a tank stands between its least and its greatest depth'] = (
   [[5, 0.8, 5], [0.8, 0.8, 5], [3.5, undefined, undefined], [0, 0, 5]].forEach(([initialLevel, minLevel, maxLevel]) => assert.deepStrictEqual(taken((n) => { Object.assign(node(n, 'T'), { initialLevel, minLevel, maxLevel }); }).notes, []));
 };
 
+tests['a tank without a first depth is given one and told; every calculation then has the same water'] = () => {
+  const Sim = src('engine/water/simulate.js');
+  [[0.8, 2, 1.4], [0.8, 7.11, 4.98], [undefined, undefined, 3.5], [1.8, 2, 1.8]].forEach(([minLevel, maxLevel, want]) => {
+    const r = taken((n) => { const t = node(n, 'T'); Object.assign(t, { minLevel, maxLevel }); delete t.initialLevel; });
+    assert.strictEqual(r.notes.length, 1, r.en); told(r, 'T-1', 'first depth'); bothLanguages(r.notes); assert.strictEqual(node(r.net, 'T').initialLevel, want);
+    const first = (mode) => { const run = Sim.runSimulation(copy(r.net), { mode, ssaLoad: 'night', pattern: Array(24).fill(0.35), epsHours: 24 }); return run.steps[0].res.nodeResults.T.tankLevel; };
+    assert(Math.abs(first('ssa') - want) < 1e-9 && Math.abs(first('eps') - want) < 1e-9, `${first('ssa')} and ${first('eps')}, not ${want}`);
+  });
+};
+
+tests['fire water or extra demand on a tank is told and left out; one that finds no junction never passes in silence'] = () => {
+  const Sim = src('engine/water/simulate.js'), lim = { minP: 1, maxP: 90 };
+  Town.water({ w: 8, h: 6, pop: 9000, seed: 5 }); const good = copy(State.projectFile()), tank = good.nodes.find((n) => n.type === 'tank'), a = good.nodes.find((n) => n.type === 'junction');
+  ['extraLoads', 'fireNodes'].forEach((k) => {
+    const f = copy(good); f.waterliteProject[k] = [{ nodeId: tank.id, label: tank.label, lps: 15 }, { nodeId: a.id, label: a.label, lps: 2 }];
+    assert(State.openProjectFile(f, 'x')); assert.strictEqual(S.importNotes.length, 1); assert(S.importNotes[0].en.includes(tank.label) && /no junction/.test(S.importNotes[0].en), S.importNotes[0].en); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k].map((x) => x.nodeId), [a.id]);
+  });
+  // On the screen: the junction is deleted, or a file of before holds such a load
+  assert(State.openProjectFile(copy(good), 'x'));
+  ['eps', 'ssa'].forEach((mode) => {
+    const run = (o) => Sim.runSimulation(S.network, Object.assign({}, S.sim, { mode, epsHours: 24, peakFactor: 2.5 }, o)), says = (o) => { const v = Sim.verdict(run(o), lim); v.reasons.length && bothLanguages(v.reasons); return [v.pass, v.reasons.map((x) => x.en).join(' ')]; };
+    assert.strictEqual(says({})[0], true); assert.strictEqual(says({ fireNodes: [{ nodeId: a.id, label: a.label, lps: 1 }] })[0], true);
+    [['fireNodes', { nodeId: 'gone', label: 'J-old', lps: 15 }], ['extraLoads', { nodeId: tank.id, label: tank.label, lps: 15 }]].forEach(([k, x]) => { const [pass, why] = says({ [k]: [x] }); assert(!pass && why.includes(x.label) && why.includes('15 L/s'), `${mode} ${k}: ${pass} ${why}`); });
+  });
+  // The hour of a fire that is not there is held to the least pressure of every other hour
+  const r = Sim.runSimulation(S.network, Object.assign({}, S.sim, { mode: 'eps', epsHours: 24, fireNodes: [{ nodeId: 'gone', lps: 15 }] })); assert(r.steps.every((s) => !s.fire));
+  assert(/data-loadlost/.test(fs.readFileSync(path.join(ROOT, 'src/water/ui/tabs/tabs_5_8.js'), 'utf8')), 'the list on the screen marks it');
+};
+
 tests['extra demands and fire water of a project: a flow that cannot be, or no such junction, is told'] = () => {
   Town.water({ w: 10, h: 8, pop: 15000, seed: 2, noDesign: true }); const good = copy(State.projectFile()), [a, b] = good.nodes.filter((n) => n.type === 'junction'), own = good.waterliteProject;
   own.extraLoads = [{ nodeId: a.id, label: a.label, lps: 5 }]; own.fireNodes = [{ nodeId: b.id, label: b.label, lps: '15' }];

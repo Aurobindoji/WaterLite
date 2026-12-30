@@ -433,12 +433,13 @@
   }
 
   const EMPTY = /^(?:[-\u2013\u2014.\s]*|n\.?\/?a\.?|nil|none)$/i; // how a table writes that it has no value
-  // Words that may stand before a size, and what may follow a number after a space; anything else and the cell is no plain number
-  const BEFORE = /^(?:(?:dn|nb|od|id|dia\.?|diameter|hdpe|pe|di|ci|gi|ms|u?pvc|rcc|dwc|approx\.?|say|about|लगभग|व्यास)(?![\p{L}\p{M}])[\s:=-]*|[\u00d8\u00f8\u2300\u2205\u03c6\u03a6~]\s*)+/iu;
+  // Words that may stand before a size, and what may follow a number after a space; anything else and the cell is no plain number.
+  // A dash belongs to the word in "DN-250", "Dia- 250", "Dia - 250" and "Dia:- 250"; right before the number it is a sign: "Dia = -250", "DN -250"
+  const BEFORE = /^(?:(?:dn|nb|od|id|dia\.?|diameter|hdpe|pe|di|ci|gi|ms|u?pvc|rcc|dwc|approx\.?|say|about|लगभग|व्यास)(?![\p{L}\p{M}])(?:-(?=[\s\d\p{L}])|\s+-(?=\s)|\s*:-(?=\s)|\s*[:=]+)?\s*|[\u00d8\u00f8\u2300\u2205\u03c6\u03a6~]\s*)+/iu;
   const RANGE_WORD = /^(?:to|or|and|upto|से|या|और)(?![\p{L}\p{M}])/iu;
   /** The number of a cell with the unit written beside it, in metres: { n, unit }; null when the cell is empty or holds no plain number ("16O", "100-200", "12,5"). */
   function number(v) {
-    let t = String(v == null ? '' : v).replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[\u2010-\u2015\u2212\uff0d]/g, '-').trim();
+    let t = String(v == null ? '' : v).replace(/[\u0966-\u096f]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/(?<![\d.]e)\s*\u2212\s*/gi, ' -').replace(/[\u2010-\u2015\u2212\uff0d]/g, '-').trim(); // U+2212 is a minus, never a dash
     if (t === '') return null;
     if (Number.isFinite(Number(t))) return { n: Number(t), unit: null };
     t = undot(t).replace(BEFORE, '');

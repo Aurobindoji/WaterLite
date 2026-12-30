@@ -49,7 +49,7 @@
 
   /** The results of the app for the hour the design was made for: demands multiplied by the factor, tanks at their lowest level. */
   function peakHour(network, factor) {
-    const depth = (t) => Math.min(num(t.minLevel, 0.8), num(t.initialLevel, 3.5));
+    const depth = (t) => Math.min(num(t.minLevel, 0.8), Solver.firstDepth(t));
     return Solver.solveNetwork(Object.assign({}, network, { nodes: (network.nodes || []).map((n) => (n.type === 'tank' ? Object.assign({}, n, { initialLevel: depth(n) }) : n.type === 'junction' ? Object.assign({}, n, { demand: num(n.demand) * factor }) : n)) }));
   }
 

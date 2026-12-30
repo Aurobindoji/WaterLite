@@ -187,9 +187,9 @@
         value(n, 'minLevel', ['सबसे कम पानी', 'least depth of water'], 0, 50, () => 0.8, { unit: 'm' });
         value(n, 'maxLevel', ['सबसे ज़्यादा पानी', 'greatest depth of water'], 0.1, 50, () => 5, { unit: 'm' });
         if (!absent(n.minLevel) && !absent(n.maxLevel) && n.minLevel >= n.maxLevel) { const given = `${n.minLevel} – ${n.maxLevel}`; n.minLevel = Number((n.maxLevel * 0.16).toFixed(2)); bad(n, 'minLevel', ['सबसे कम और सबसे ज़्यादा पानी', 'least and greatest depth of water'], given, `${n.minLevel} – ${n.maxLevel}`, 'm'); }
-        // The usual depth is 70 % of the greatest; the calculation would take more water than the tank holds as it stands
+        // Without a first depth the parts of the app would each have to assume one; more than the tank holds cannot be
         const least = absent(n.minLevel) ? 0 : n.minLevel, most = absent(n.maxLevel) ? 50 : n.maxLevel;
-        value(n, 'initialLevel', ['शुरू का पानी', 'first depth of water'], least - 0.001, most + 0.001, () => Number(Math.max(least, absent(n.maxLevel) ? 3.5 : most * 0.7).toFixed(2)), { unit: 'm' });
+        value(n, 'initialLevel', ['शुरुआती जलस्तर', 'first depth of water'], least - 0.001, most + 0.001, () => need('WaterSolver', '../engine/water/hydraulics.js').firstDepth(Object.assign({}, n, { initialLevel: null })), { unit: 'm', must: true, tail: ['पूरी गहराई का 70 % माना गया', '70 % of the full depth was taken'] });
         value(n, 'diameter', ['व्यास', 'diameter'], 0.5, 200, () => 12, { unit: 'm' });
       } else {
         if (absent(n.elevation) && absent(n.head)) { n.elevation = local(n); lacks(n, 'elevation', ['लेवल', 'level'], ['बगल के जंक्शनों का लेवल माना गया', 'the level of the junctions beside it was taken']); }
@@ -306,7 +306,7 @@
   }
 
   /**
-   * Extra demands or fire water of a project file. ids: the nodes of its network; words: what they are, in both languages.
+   * Extra demands or fire water of a project file. ids: the junctions of its network; words: what they are, in both languages.
    * Returns { list: those that can be, notes }.
    */
   const LOAD_MAX = 500; // L/s, as in the field on the screen
@@ -323,7 +323,7 @@
       tell(name, x.lps, `${words[0]}, जंक्शन ${shown(name)}: "${shown(x.lps ?? '')}" L/s ठीक नहीं है। उसे छोड़ दिया गया।`, `${words[1]}, junction ${shown(name)}: "${shown(x.lps ?? '')}" L/s cannot be right. It was left out.`);
       return false;
     }).map((x) => ({ nodeId: x.nodeId, label: String(x.label || ''), lps: Number(x.lps) }));
-    if (lost.length) tell(listed(lost), null, `${words[0]}: ${lost.length} जंक्शन (${listed(lost)}) नेटवर्क में नहीं है, इसलिए वहाँ का पानी छोड़ दिया गया।`, `${words[1]}: ${lost.length} junction(s) (${listed(lost)}) are not in the network, so the water there was left out.`);
+    if (lost.length) tell(listed(lost), null, `${words[0]}: ${listed(lost)} नेटवर्क का जंक्शन नहीं है, इसलिए वहाँ का पानी छोड़ दिया गया।`, `${words[1]}: ${listed(lost)} is no junction of the network, so the water there was left out.`);
     return { list, notes };
   }
   const setting = (s, given, taken) => note('setting', s[3], given, taken, `${s[2]}: "${shown(given)}" ठीक नहीं है। ${taken === null ? 'उसे छोड़ दिया गया।' : `उसकी जगह ${taken} माना गया।`}`, `The ${s[3]} "${shown(given)}" cannot be right. ${taken === null ? 'It was left out.' : `${taken} was taken in its place.`}`);

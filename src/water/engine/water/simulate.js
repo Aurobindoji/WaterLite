@@ -181,8 +181,10 @@
     const pattern = Array.isArray(o.pattern) && o.pattern.length === 24 ? o.pattern : Array(24).fill(1.0);
     const fillHrs = Zoning ? Zoning.parseFillingWindows(o.fillHours || '5-12, 13-22') : Array(24).fill(true);
     const fillCount = Math.max(1, fillHrs.filter(Boolean).length);
-    const extraLoads = o.extraLoads || [];
-    const fireNodes = o.fireNodes || [];
+    const onJunction = new Set(network.nodes.filter((n) => n.type === 'junction').map((n) => n.id)), lostLoads = [];
+    // Water asked for where there is no junction (deleted, or a tank) is in no calculation: the verdict has to say so
+    const placed = (list, fire) => (list || []).filter((x) => onJunction.has(x.nodeId) || (lostLoads.push({ fire, label: String(x.label || x.nodeId), lps: num(x.lps, 0) }), false));
+    const extraLoads = placed(o.extraLoads, false), fireNodes = placed(o.fireNodes, true);
 
     // The peak of the design, unless the pattern goes higher
     const peakMult = Math.max(...pattern, num(o.peakFactor, 0) >= 1 ? num(o.peakFactor) : 1.8);
@@ -191,7 +193,7 @@
     // lowest supply level, as in the design; the others are run at the usual level.
     const runCase = (name, mult, addFire, lowest) => {
       const cl = JSON.parse(JSON.stringify(network));
-      if (lowest) cl.nodes.forEach((n) => { if (n.type === 'tank') n.initialLevel = Math.min(num(n.minLevel, 0.8), num(n.initialLevel, 3.5)); });
+      if (lowest) cl.nodes.forEach((n) => { if (n.type === 'tank') n.initialLevel = Math.min(num(n.minLevel, 0.8), Solver.firstDepth(n)); });
       applyExtraAndFire(cl, mult * stageScale, extraLoads, addFire ? fireNodes : []);
       const r = Solver.solveNetwork(cl);
       return {
@@ -250,6 +252,7 @@
         mult,
         steps: [{ hour: 0, mult, res, tanks: [], fire: fireNodes.length > 0 }],
         loadCases,
+        lostLoads,
         labels: labelsOf(network),
         weakSpots: extractWeakSpots(network, res),
         tankSummary: []
@@ -277,7 +280,7 @@
       const dia = Math.max(4, num(t.diameter, 12));
       const areaM2 = Math.PI * dia * dia * 0.25;
       const capM3 = areaM2 * maxLvl;
-      const initLvl = Math.min(maxLvl, Math.max(minLvl, num(t.initialLevel, maxLvl * 0.7)));
+      const initLvl = Math.min(maxLvl, Math.max(minLvl, Solver.firstDepth(t)));
       const { dailyOutM3, own } = filling.get(t.id), inflowPerFillHrM3 = own ? dailyOutM3 / fillCount : 0;
       return {
         id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,
@@ -378,6 +381,7 @@
       totalHours,
       steps,
       loadCases,
+      lostLoads,
       labels: labelsOf(network),
       fireScreening,
       weakSpots: extractWeakSpots(network, worstStep.res, { cutAsZero: worstStep.cutOff }),
@@ -409,6 +413,8 @@
    */
   function verdict(run, limits) {
     const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), reasons = [], warnings = [];
+    (run.lostLoads || []).forEach((x) => reasons.push({ hi: `${x.fire ? 'आग का पानी' : 'अतिरिक्त मांग'} ${x.lps} L/s (${x.label}) हिसाब में नहीं है: वहाँ कोई जंक्शन नहीं है। उसे किसी जंक्शन पर लगाएँ या सूची से हटाएँ`,
+      en: `${x.fire ? 'fire water' : 'extra demand'} of ${x.lps} L/s (${x.label}) is not in the calculation: there is no junction there. Put it on a junction or take it off the list` }));
     (run.loadCases || []).forEach((c) => {
       const fire = /fire/i.test(c.name);
       if (!c.ok) reasons.push({ hi: `${caseHi(c.name)}: गणना नहीं हो सकी`, en: `${c.name}: could not be solved` });

@@ -415,7 +415,9 @@
     const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${esc(w.gl)}m</td></tr>`).join('') : '';
 
     // Extra and fire demands: each with its own figure, changed or removed here
-    const loadRow = (kind, icon) => (x, i) => `<tr><td>${icon} <b>${esc(x.label || x.nodeId)}</b></td><td><input data-load="${kind}" data-i="${i}" type="number" min="0.1" max="500" step="0.5" value="${Number(x.lps)}" style="width:70px"/> L/s</td><td><button class="btn-tiny" data-loaddel="${kind}" data-i="${i}">✕</button></td></tr>`;
+    const junctionIds = new Set((st.network.nodes || []).filter((n) => n.type === 'junction').map((n) => n.id));
+    const lostMark = (x) => (junctionIds.has(x.nodeId) ? '' : ` <span class="badge err" data-loadlost>${isHi ? 'जंक्शन नहीं है' : 'no junction'}</span>`);
+    const loadRow = (kind, icon) => (x, i) => `<tr><td>${icon} <b>${esc(x.label || x.nodeId)}</b>${lostMark(x)}</td><td><input data-load="${kind}" data-i="${i}" type="number" min="0.1" max="500" step="0.5" value="${Number(x.lps)}" style="width:70px"/> L/s</td><td><button class="btn-tiny" data-loaddel="${kind}" data-i="${i}">✕</button></td></tr>`;
     const loadRows = sim.extraLoads.map(loadRow('extraLoads', '+')).concat(sim.fireNodes.map(loadRow('fireNodes', '🔥'))).join('');
 
     host.innerHTML = `

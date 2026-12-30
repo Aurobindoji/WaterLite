@@ -844,8 +844,7 @@
     if (rec.sor) takeSor(copy(rec.sor)); // a project saved before it had its own rates takes those of the app
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
     clearProjectWork();
-    const here = new Set(store.network.nodes.map((n) => n.id));
-    ['extraLoads', 'fireNodes'].forEach((k) => { if (Array.isArray(rec[k])) store.sim[k] = copy(rec[k]).filter((x) => x && here.has(x.nodeId)); });
+    ['extraLoads', 'fireNodes'].forEach((k) => { if (Array.isArray(rec[k])) store.sim[k] = copy(rec[k]).filter(Boolean); }); // one without its junction is marked in the list, and the simulation tells it
     if (rec.zoning) store.zoning = copy(rec.zoning);
     store.design = rec.design ? copy(rec.design) : null; // with its own stamp: a design saved out of date stays out of date
     // The ticks of this project, not those of the one that was open before
@@ -945,7 +944,7 @@
     const pattern = Array.isArray(p.pattern) && p.pattern.length === 24 && p.pattern.every((v) => C.numberOf(v, 0, 24) !== null) ? p.pattern.map(Number) : null;
     if (!pattern && !C.absent(p.pattern)) notes.push(C.note('pattern', '', p.pattern, null, '24 घंटे का मांग-पैटर्न ठीक नहीं है। उसकी जगह ऐप का पैटर्न लिया गया।', 'The demand pattern of 24 hours cannot be right. That of the app was taken in its place.'));
     if (!zoning && !C.absent(p.zoning)) notes.push(C.note('zoning', '', null, null, 'फ़ाइल की ज़ोनिंग पढ़ी नहीं जा सकी। ज़ोनिंग दोबारा चलाएँ।', 'The zoning of the file could not be read. Run the zoning again.'));
-    const ids = new Set(network.nodes.filter(isObj).map((x) => x.id)), loadsOf = (list, words) => { const got = C.loads(list, ids, words); notes.push(...got.notes); return got.list; };
+    const ids = new Set(network.nodes.filter((x) => isObj(x) && x.type === 'junction').map((x) => x.id)), loadsOf = (list, words) => { const got = C.loads(list, ids, words); notes.push(...got.notes); return got.list; };
     const done = openRecord({
       projectName: String(p.projectName || name),
       module: APP,

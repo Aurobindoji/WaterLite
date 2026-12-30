@@ -860,7 +860,7 @@
     fill.list.forEach((f) => out.push(`${f.r.padEnd(16)} ${fmt(Number(f.tank.elevation || 0) + Number(f.tank.maxLevel ?? 5) + 30, 2).padEnd(11)} ;filling of ${nodeId.get(f.tank.id)}: the tube wells`));
     out.push('', '[TANKS]', ';ID              Elevation   InitLevel   MinLevel    MaxLevel    Diameter    MinVol');
     nodes.filter((n) => n.type === 'tank').forEach((n) => {
-      out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.elevation, 2).padEnd(11)} ${fmt(n.initialLevel ?? 3.5, 2).padEnd(11)} ${fmt(n.minLevel ?? 0.8, 2).padEnd(11)} ${fmt(n.maxLevel ?? 5.0, 2).padEnd(11)} ${fmt(n.diameter ?? 12, 2).padEnd(11)} 0 ;`);
+      out.push(`${nodeId.get(n.id).padEnd(16)} ${fmt(n.elevation, 2).padEnd(11)} ${fmt(getSolver().firstDepth(n), 2).padEnd(11)} ${fmt(n.minLevel ?? 0.8, 2).padEnd(11)} ${fmt(n.maxLevel ?? 5.0, 2).padEnd(11)} ${fmt(n.diameter ?? 12, 2).padEnd(11)} 0 ;`);
     });
     out.push('', '[PIPES]', ...lossNote, ';ID              Node1            Node2            Length      Diameter    Roughness   MinorLoss   Status');
     links.filter((l) => l.type === 'pipe').forEach((l) => {

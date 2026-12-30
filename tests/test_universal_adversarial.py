@@ -1486,6 +1486,24 @@ def test_case_s_damaged_pdf(tmp_dir):
     print("[OK] Case S PASSED: a PDF cut short is read and told apart from a whole one")
 
 
+def test_case_t_help_of_every_command():
+    """`extract -h` ended in an error: a bare percent sign in a help text."""
+    import argparse
+    import contextlib
+    import io
+    from universal_extractor import cli
+    seen, real = [], argparse.ArgumentParser.parse_args
+    argparse.ArgumentParser.parse_args = lambda self, *a, **k: (seen.append(self), (_ for _ in ()).throw(SystemExit(0)))[0]
+    try:
+        with contextlib.suppress(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            cli.main()
+    finally:
+        argparse.ArgumentParser.parse_args = real
+    subs = [p for a in seen[0]._actions if isinstance(a, argparse._SubParsersAction) for p in a.choices.values()]
+    assert subs and all(len(p.format_help()) > 40 for p in [seen[0], *subs])
+    print(f"[PASS] Case T: the help of all {len(subs)} commands can be shown")
+
+
 def run_all():
     print("=" * 96)
     print("WATERLITE UNIVERSAL EXTRACTOR v4.6 — 18-CASE ADVERSARIAL & SECURITY SUITE")
@@ -1510,8 +1528,9 @@ def run_all():
         test_case_q_missing_sizes_and_scale(tmp)
         test_case_r_ways_to_write_a_size(tmp)
         test_case_s_damaged_pdf(tmp)
+        test_case_t_help_of_every_command()
     print("=" * 96)
-    print("ALL 19/19 ADVERSARIAL & SECURITY CASES PASSED!")
+    print("ALL 20/20 ADVERSARIAL & SECURITY CASES PASSED!")
 
 
 if __name__ == "__main__":

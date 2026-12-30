@@ -16,6 +16,14 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  /** Depth of water a tank starts with, m; without one of its own 70 % of its full depth. One rule for every calculation. */
+  function firstDepth(t) {
+    const own = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+    if (own(t.initialLevel)) return Number(t.initialLevel);
+    const full = own(t.maxLevel) ? Number(t.maxLevel) : 5;
+    return Number(Math.max(own(t.minLevel) ? Math.min(Number(t.minLevel), full) : 0, full * 0.7).toFixed(2));
+  }
+
   const GRAVITY = 9.80665;          // m/s^2
   const WATER_DENSITY = 1000.0;     // kg/m^3
   const KINEMATIC_VISC = 1.004e-6;  // m^2/s at 20 C
@@ -464,7 +472,7 @@
         const elev = Number(n.elevation ?? 0);
         const lvl = tankLevelsOverride && tankLevelsOverride.has(n.id)
           ? tankLevelsOverride.get(n.id)
-          : Number(n.initialLevel ?? 5);
+          : firstDepth(n);
         currentTankLevels[n.id] = lvl;
         fixedNodes.set(n.id, elev + lvl);
       }
@@ -1100,7 +1108,7 @@
 
     const tankLevels = new Map();
     const tanks = (network.nodes || []).filter((n) => n.type === 'tank');
-    tanks.forEach((t) => tankLevels.set(t.id, Number(t.initialLevel ?? 5)));
+    tanks.forEach((t) => tankLevels.set(t.id, firstDepth(t)));
 
     const steps = [];
     const globalWarnings = [];
@@ -1161,6 +1169,7 @@
 
   return {
     solveNetwork,
+    firstDepth,
     solveEPS,
     tightValveText,
     OVER_LIMIT_OK_M,

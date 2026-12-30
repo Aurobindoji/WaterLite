@@ -4,13 +4,14 @@
  */
 (function (root, factory) {
   const Spatial = (root.WL && root.WL.Spatial) || (typeof require === 'function' ? require('../../core/spatial.js') : null);
+  const Solver = root.WaterLiteSolver || (typeof require === 'function' ? require('./hydraulics.js') : null);
   const Layout = (root.WL && root.WL.Layout) || (typeof require === 'function' ? require('../common/layout.js') : null);
   const ZoneGeom = (root.WL && root.WL.ZoneGeom) || (typeof require === 'function' ? require('../common/zone_geom.js') : null);
-  const api = factory(Spatial, Layout, ZoneGeom);
+  const api = factory(Spatial, Layout, ZoneGeom, Solver);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.WaterZoning = api;
-})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, Layout, ZoneGeom) {
+})(typeof self !== 'undefined' ? self : (typeof globalThis !== 'undefined' ? globalThis : this), function (Spatial, Layout, ZoneGeom, Solver) {
   'use strict';
 
   const MLD_TO_LPS = 1000 / 86.4;
@@ -211,7 +212,7 @@
    * campus. With `usual` the water level it normally has.
    */
   function builtWaterLevel(roots, usual) {
-    const depth = (s) => (usual ? num(s.initialLevel, DEPTH.usual) : Math.min(num(s.minLevel, DEPTH.lowest), num(s.initialLevel, DEPTH.usual)));
+    const depth = (s) => (usual ? Solver.firstDepth(s) : Math.min(num(s.minLevel, DEPTH.lowest), Solver.firstDepth(s)));
     const levels = roots.filter((s) => s.isExisting === true && s.type !== 'junction')
       .map((s) => (s.type === 'reservoir' ? num(s.head, num(s.elevation, 100)) : num(s.elevation, 100) + depth(s)));
     return levels.length ? Math.min(...levels) : null;
@@ -3314,7 +3315,7 @@
           if (isSrc) {
             const hgl = n.type === 'reservoir'
               ? num(n.head, num(n.elevation, 100) + 20)
-              : num(n.elevation, 100) + num(n.initialLevel, 3.5);
+              : num(n.elevation, 100) + Solver.firstDepth(n);
             compSrcHgl.set(n.id, hgl);
           } else {
             compGlSum.set(n.id, num(n.elevation, 100));

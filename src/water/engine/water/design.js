@@ -549,7 +549,7 @@
     // at night: with hardly any flow the pipes take no pressure away, so that is when it is highest.
     const nightMult = Math.min(pfMult, above0(cr.nightFactor, 0.35)); // least hour of the draw-off pattern
     const allTanks = (network.nodes || []).filter((n) => n.type === 'tank');
-    const usualDepth = (t) => num(t.initialLevel, 3.5);
+    const usualDepth = Solver.firstDepth;
     const lowestDepth = (t) => Math.min(num(t.minLevel, 0.8), usualDepth(t));
     const fullDepth = (t) => Math.max(num(t.maxLevel, 5), usualDepth(t));
     const solveAtFactor = (factor, usualLevel = false) => {
