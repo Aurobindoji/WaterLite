@@ -406,11 +406,11 @@
     const tankRows = last && last.tankSummary.length ? last.tankSummary.map((t, i) => `<tr class="clickable" data-simtank="${i}"><td>📍 <b>${esc(tankName(t))}</b></td><td>${t.minObs.toFixed(1)}–${t.maxObs.toFixed(1)}m</td><td>${t.shortageHrs ? `<span class="badge err">${t.shortageHrs}h</span>` : '0h'}</td><td>${t.overflowHrs}h</td></tr>`).join('') : '';
     // Tanks that run empty: what they can give against what their people take in a day
     const shortTanks = last && last.mode === 'eps' ? last.tankSummary.filter((t) => t.shortageHrs > 0).sort((a, b) => b.shortageHrs - a.shortageHrs) : [];
-    const runsOut = (t) => { const s = root.WL.WaterSim.shortOfWater([t], isHi); return s && ` (${esc(s)})`; };
+    const runsOut = (t) => { const s = root.WL.WaterSim.shortOfWater([t], isHi, false); return s && `, ${esc(s)}`; };
     const shortHtml = shortTanks.slice(0, 5).map((t) => {
       const kl = (v) => (v < 10 ? Number(v.toFixed(1)) : Math.round(v)).toLocaleString(), holds = kl((t.maxLvl - t.minLvl) * t.areaM2), daily = kl(t.dailyOutM3);
       return isHi
-        ? `<b>${esc(tankName(t))}</b>: ${t.shortageHrs} घंटों में पानी कम${runsOut(t)} • टंकी में काम का पानी ${holds} KL, उसके इलाके की दिन की माँग ${daily} KL`
+        ? `<b>${esc(tankName(t))}</b>: ${t.shortageHrs} ${t.shortageHrs > 1 ? 'घंटों' : 'घंटे'} में पानी कम${runsOut(t)} • टंकी में काम का पानी ${holds} KL, उसके इलाके की दिन की माँग ${daily} KL`
         : `<b>${esc(tankName(t))}</b>: short of water in ${t.shortageHrs} h${runsOut(t)} • holds ${holds} KL of usable water, its area takes ${daily} KL a day`;
     }).join('<br/>') + (shortTanks.length > 5 ? '<br/>…' : '');
     const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${esc(w.gl)}m</td></tr>`).join('') : '';
@@ -584,7 +584,7 @@
         if (chip) { chip.className = `badge ${!v.pass ? 'err' : v.warnings.length ? 'warn' : 'ok'}`; chip.title = v.pass && v.warnings.length ? (isHi ? v.warnings[0].hi : v.warnings[0].en) : ''; chip.textContent = v.pass ? (v.warnings.length ? (isHi ? 'सिमुलेशन पास • ⚠ दबाव ज़्यादा' : 'Simulation passes • ⚠ high pressure') : isHi ? 'सिमुलेशन पास' : 'Simulation passes') : (isHi ? 'सिमुलेशन फ़ेल' : 'Simulation fails'); }
         root.WL.UI.toast((v.pass ? (isHi ? '✔ सिमुलेशन पास' : '✔ Simulation passes') + (v.warnings.length ? ` • ⚠ ${isHi ? v.warnings[0].hi : v.warnings[0].en}` : '') : (isHi ? `✖ सिमुलेशन फ़ेल: ${v.reasons[0].hi}` : `✖ Simulation fails: ${v.reasons[0].en}`)) + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
           + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे (पीक)` : ` • 🔥 fire at ${res.fireHour}:00 (peak)`) : '')
-          + (res.dryHours ? (isHi ? ` • ⚠ ${res.dryHours} घंटों में टंकी में पानी कम पड़ा, उन घंटों में आपूर्ति बंद मानी गई` : ` • ⚠ OHT short of water in ${res.dryHours} h — supply is cut in those hours`) : '')
+          + (res.dryHours ? (isHi ? ' • ⚠ टंकी में पानी कम पड़े, तो उस पूरे घंटे की आपूर्ति बंद मानी गई है' : ' • ⚠ supply is cut for the whole hour in which a tank is short of water') : '')
           + (res.failedHours ? (isHi ? ` • ⚠ ${res.failedHours} घंटों की गणना नहीं हो सकी` : ` • ⚠ ${res.failedHours} hour(s) could not be solved`) : ''), !v.pass || v.warnings.length ? 8000 : 3200);
       });
     });

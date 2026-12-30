@@ -405,15 +405,15 @@
   }
 
   const LEAST = 1e-6; // m, what a solution leaves open; no slack on the least pressure
-  /** Which tank of the list runs out first and when, and the water missing in all of them: 'T-1 runs out at 04:59, 31 L missing'. */
-  function shortOfWater(tanks, isHi) {
+  /** Which tank of the list runs out first and when, and the water missing in all of them: 'T-1 runs out at 04:59, 31 L missing'; named: false leaves the name out. */
+  function shortOfWater(tanks, isHi, named = true) {
     const out = (tanks || []).filter((t) => Number.isFinite(t.emptyAt)).sort((a, b) => a.emptyAt - b.emptyAt);
     if (!out.length) return '';
     const min = Math.floor(out[0].emptyAt * 60 + 1e-6), day = Math.floor(min / 1440) + 1, two = (v) => String(v).padStart(2, '0');
     const at = `${two(Math.floor(min / 60) % 24)}:${two(min % 60)}`, m3 = out.reduce((q, t) => q + t.shortM3, 0);
     const water = m3 < 1 ? `${Math.max(1, Math.round(m3 * 1000))} L` : `${m3 < 100 ? Number(m3.toFixed(1)) : Math.round(m3).toLocaleString()} KL`;
-    return isHi ? `${out[0].label} का पानी ${at} बजे${day > 1 ? ` (दिन ${day})` : ''} ख़त्म, ${out.length > 1 ? 'सब टंकियों में ' : ''}कुल ${water} कम`
-      : `${out[0].label} runs out at ${at}${day > 1 ? ` (day ${day})` : ''}, ${water} missing${out.length > 1 ? ' in all tanks' : ''}`;
+    return isHi ? `${named ? `${out[0].label} का ` : ''}पानी ${at} बजे${day > 1 ? ` (दिन ${day})` : ''} ख़त्म, ${out.length > 1 ? 'सब टंकियों में ' : ''}कुल ${water} कम`
+      : `${named ? `${out[0].label} ` : ''}runs out at ${at}${day > 1 ? ` (day ${day})` : ''}, ${water} missing${out.length > 1 ? ' in all tanks' : ''}`;
   }
 
   /** A pressure below `need` as it is shown: never rounded up to what is needed. */
@@ -446,7 +446,7 @@
     });
     if (run.dryHours) {
       const [hi, en] = [true, false].map((x) => shortOfWater(run.tankSummary, x));
-      reasons.push({ hi: `${run.dryHours} घंटों में टंकी में पानी कम पड़ा${hi && `: ${hi}`}`, en: `a tank is short of water in ${run.dryHours} h${en && `: ${en}`}` });
+      reasons.push({ hi: `${run.dryHours} ${run.dryHours > 1 ? 'घंटों' : 'घंटे'} में टंकी में पानी कम पड़ा${hi && `: ${hi}`}`, en: `a tank is short of water in ${run.dryHours} h${en && `: ${en}`}` });
     }
     if (run.failedHours) reasons.push({ hi: `${run.failedHours} घंटों की गणना नहीं हो सकी`, en: `${run.failedHours} hour(s) could not be solved` });
     const open = (run.steps || []).filter((s) => s.res && s.res.ok && s.res.converged === false).length;
