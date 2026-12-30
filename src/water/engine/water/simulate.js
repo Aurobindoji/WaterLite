@@ -146,6 +146,15 @@
     }).filter(Boolean);
   }
 
+  /** x of a small system of equations m x = b (the matrix of the joined tanks is always regular) */
+  function solveSmall(m, b) {
+    const a = m.map((row, i) => [...row, b[i]]), n = a.length;
+    for (let i = 0; i < n; i++) for (let k = i + 1; k < n; k++) { const f = a[k][i] / a[i][i]; for (let c = i; c <= n; c++) a[k][c] -= f * a[i][c]; }
+    const x = Array(n).fill(0);
+    for (let i = n - 1; i >= 0; i--) x[i] = (a[i][n] - x.reduce((q, v, k) => q + (k > i ? a[i][k] * v : 0), 0)) / a[i][i];
+    return x;
+  }
+
   /**
    * What each tank gives in a day, and whether a rising main of its own has to bring it back in the filling hours:
    * Map id -> { dailyOutM3, own }. Tanks that a reservoir (with or without a pump) or another tank feeds through the pipes get
@@ -312,13 +321,17 @@
         && Math.abs(q.of[0].maxLvl - ts.maxLvl) < 0.1 && Math.abs(q.of[0].minLvl - ts.minLvl) < 0.1);
       if (g) g.of.push(ts); else groups.push({ t, floor, of: [ts] });
     });
-    const groupOf = new Map(groups.flatMap((g) => g.of.map((ts) => [ts.id, g.of])));
     groups.filter((g) => g.of.length > 1).forEach(({ of }) => {
       const level = of.reduce((q, ts) => q + ts.level * ts.areaM2, 0) / of.reduce((q, ts) => q + ts.areaM2, 0);
       of.forEach((ts) => { ts.level = ts.minObs = ts.maxObs = level; });
     });
 
-    const parts = joinedParts(baseClone).map((p) => ({ groups: groups.map((g) => g.of).filter((of) => p.ids.has(of[0].id)), reservoirs: p.reservoirs })).filter((p) => p.groups.length);
+    // Where pipes join tanks, or a tank and a reservoir, what a tank gives changes as the levels move: `net` is such a part of
+    // the network, to be followed through the hour in short steps. Everywhere else the hour is one step.
+    const parts = joinedParts(baseClone).map((p) => {
+      const own = groups.map((g) => g.of).filter((of) => p.ids.has(of[0].id)), linked = own.length + p.reservoirs.length > 1;
+      return { groups: own, closed: !p.reservoirs.length, net: linked && own.length ? Object.assign({}, network, { nodes: network.nodes.filter((n) => p.ids.has(n.id)), links: network.links.filter((l) => p.ids.has(l.from) && p.ids.has(l.to)) }) : null };
+    }).filter((p) => p.groups.length);
 
     // Fire is tested in the worst (highest-demand) hour of day 1 unless a start hour is given
     const peakHour = pattern.reduce((b, v, i) => (num(v, 0) > num(pattern[b], 0) ? i : b), 0);
@@ -329,8 +342,8 @@
       const h24 = h % 24;
       const mult = pattern[h24] ?? 1.0;
       // An OHT that runs down to its minimum level stops supplying, as in EPANET
-      const solveStep = (dryIds) => {
-        const stepNet = JSON.parse(JSON.stringify(network));
+      const solveStep = (dryIds, of) => {
+        const stepNet = JSON.parse(JSON.stringify(of || network));
         tankState.forEach((ts) => {
           const tn = stepNet.nodes.find((n) => n.id === ts.id);
           if (tn) tn.initialLevel = ts.level;
@@ -347,54 +360,107 @@
       // Water that comes back into the tank through the pipes
       const returnM3 = (r, ts) => { const nr = r.ok && r.nodeResults[ts.id]; return nr ? Math.max(0, nr.demand) * 3.6 : 0; };
       const total = (of, f) => of.reduce((q, ts) => q + f(ts), 0);
-      // What the tanks of a group give into the pipes in this hour, in m3 (minus: they take it). A full tank takes no more: what
-      // finds no room stays in the tanks it comes from.
-      const given = (r) => {
-        const net = new Map(groups.map(({ of }) => [of, total(of, (ts) => outflowM3(r, ts) - returnM3(r, ts))]));
-        parts.forEach((p) => {
-          let back = 0;
-          p.groups.filter((of) => net.get(of) < 0).forEach((of) => {
-            const room = Math.max(0, total(of, (ts) => (ts.maxLvl - ts.level) * ts.areaM2 - inflowM3(ts))), over = Math.max(0, -net.get(of) - room);
-            net.set(of, net.get(of) + over); back += over;
-          });
-          if (!back) return;
-          const givers = p.groups.filter((of) => net.get(of) > 0), all = total(givers, (of) => net.get(of)) + total(p.reservoirs, (n) => outflowM3(r, n));
-          givers.forEach((of) => net.set(of, net.get(of) * Math.max(0, 1 - back / all)));
-        });
-        return net;
-      };
-      const dry = new Set();
+      // What a group of tanks gives into the pipes in an hour, in m3 (minus: it takes water)
+      const gives = (r, of) => total(of, (ts) => outflowM3(r, ts) - returnM3(r, ts));
+      const areaOf = (of) => total(of, (ts) => ts.areaM2);
+      const dry = new Set(), spilt = new Set();
       let res = solveStep(dry);
-      for (let pass = 0; pass < tankState.length && res.ok; pass++) {
-        // No tank gives more than it has: the allowance is what the solution itself leaves open (1 ml, or a millionth)
-        const net = given(res);
-        const emptied = tankState.filter((ts) => !dry.has(ts.id)).map((ts) => {
-          const of = groupOf.get(ts.id);
-          return { ts, stored: total(of, (x) => Math.max(0, (x.level - x.minLvl) * x.areaM2)), fills: total(of, inflowM3), asked: net.get(of), part: ts.areaM2 / total(of, (x) => x.areaM2) };
-        }).filter((x) => x.asked > (x.stored + x.fills) * (1 + 1e-6) + 1e-6);
-        if (!emptied.length) break;
-        emptied.forEach(({ ts, stored, fills, asked, part }) => {
-          dry.add(ts.id);
-          ts.shortM3 += (asked - stored - fills) * part;
-          if (ts.emptyAt === null) ts.emptyAt = h + stored / (asked - fills); // it is filled while it empties
-        });
-        res = solveStep(dry);
-      }
 
-      const net = given(res), rise = new Map(groups.map(({ of }) => [of, (total(of, inflowM3) - net.get(of)) / total(of, (ts) => ts.areaM2)]));
+      /**
+       * Joined tanks through this hour, in steps of a quarter: moves ts.level. A tank that runs out goes into `dry` and is cut off
+       * until the hour ends; the others go on. Only this part is solved, so nothing else in the file has a say in it.
+       */
+      const follow = (p) => {
+        let r = solveStep(dry, p.net);
+        const of = p.groups, n = of.length, areas = of.map(areaOf), out = (i) => dry.has(of[i][0].id), lift = (i, dh) => of[i].forEach((ts) => { ts.level += dh; });
+        let q = of.map((g) => gives(r, g)), slope = null, at = [], left = 1, lacking = 0, passed = 0; // m3/h; m3/h for each metre of level; h; m3/h
+        while (left > 1e-9) {
+          // How the flows answer to the levels. Without it two tanks would hand the same water to and fro from step to step.
+          if (!slope || of.some(([ts], i) => Math.abs(ts.level - at[i]) > 0.1)) {
+            at = of.map(([ts]) => ts.level); slope = of.map(() => Array(n).fill(0));
+            for (let k = 0; k < (p.closed ? n - 1 : n); k++) {
+              if (out(k)) continue;
+              const dh = of[k][0].level + 0.05 > of[k][0].maxLvl ? -0.05 : 0.05;
+              lift(k, dh); const moved = solveStep(dry, p.net); lift(k, -dh);
+              if (moved.ok) of.forEach((g, i) => { if (!out(i)) slope[i][k] = (gives(moved, g) - q[i]) / dh; });
+            }
+            if (p.closed) slope.forEach((row, i) => { if (!out(n - 1) && !out(i)) row[n - 1] = -row.slice(0, n - 1).reduce((x, v) => x + v, 0); });
+          }
+          // A tank that is empty passes its filling on: the others have that much less to give
+          const fills = of.map((g, i) => (out(i) ? 0 : total(g, inflowM3))), draw = q.map((v, i) => (out(i) ? 0 : Math.max(0, v))), sum = draw.reduce((x, v) => x + v, 0);
+          let dt = Math.min(left, 0.25), first = -1;
+          const rises = (held) => solveSmall(slope.map((row, i) => row.map((v, k) => (held[i] ? 0 : v) + (i === k ? areas[i] / dt : 0))), of.map((g, i) => (out(i) || held[i] ? 0 : fills[i] - q[i] + (sum > 0 ? (passed * draw[i]) / sum : 0))));
+          let rise = rises([]);
+          const full = of.map(([ts], i) => !out(i) && rise[i] > 0 && ts.level > ts.maxLvl - 1e-9); // full and still coming: it stays where it is
+          if (full.some(Boolean)) rise = rises(full);
+          let part = Math.min(1, 0.25 / Math.max(...rise.map(Math.abs))); // no level moves by more than 0.25 m in a step
+          of.forEach(([ts], i) => {
+            const has = ts.level - ts.minLvl;
+            if (out(i) || (has + rise[i] * part) * areas[i] > -1e-6) return;
+            const f = Math.max(0, has) / -rise[i];
+            if (f < part) { part = f; first = i; }
+          });
+          dt *= part; left -= dt;
+          of.forEach((g, i) => lift(i, rise[i] * part));
+          // A full tank takes no more: what the pipes brought stays in the tanks it came from, what its own filling brought runs over
+          of.forEach((g, i) => {
+            const draws = q[i] + slope[i].reduce((x, v, k) => x + v * rise[k], 0); // what a full tank gives in this step, the others having moved
+            const much = full[i] ? (fills[i] - draws) * dt : (g[0].level - g[0].maxLvl) * areas[i];
+            if (full[i] && much < 0) lift(i, much / areas[i]);
+            if (!(much > 0)) return;
+            const back = Math.min(much, Math.max(0, full[i] ? -draws * dt : rise[i] * part * areas[i] - fills[i] * dt)), from = of.map((x, k) => (k === i || out(k) ? 0 : Math.max(0, q[k]))), all = from.reduce((x, v) => x + v, 0);
+            if (!full[i]) lift(i, -much / areas[i]);
+            if (much - back > 1e-6) g.forEach((ts) => spilt.add(ts.id));
+            if (all > 0 && p.closed) from.forEach((v, k) => {
+              const dh = (back * v) / all / areas[k], room = Math.max(0, of[k][0].maxLvl - of[k][0].level);
+              lift(k, Math.min(dh, room));
+              if ((dh - room) * areas[k] > 1e-6) of[k].forEach((ts) => spilt.add(ts.id)); // it was full itself: its own filling runs over
+            });
+          });
+          if (first < 0) { if (left > 1e-9) { r = solveStep(dry, p.net); q = of.map((g) => gives(r, g)); } continue; }
+          of[first].forEach((ts) => { ts.level = ts.minLvl; dry.add(ts.id); if (ts.emptyAt === null) ts.emptyAt = h + 1 - left; });
+          r = solveStep(dry, p.net); q = of.map((g) => gives(r, g)); slope = null;
+          // What the junctions lack from now on, less the filling of the tanks that are empty
+          const load = { nodes: JSON.parse(JSON.stringify(p.net.nodes)) }; applyExtraAndFire(load, mult * stageScale, extraLoads, h === fireHour ? fireNodes : []);
+          const without = load.nodes.filter((x) => x.type === 'junction' && !(r.ok && r.nodeResults[x.id] && r.nodeResults[x.id].connected));
+          const cut = without.reduce((x, v) => x + num(v.demand, 0) * 3.6, 0), comes = of.reduce((x, g, i) => x + (out(i) ? total(g, inflowM3) : 0), 0), lack = Math.max(0, cut - comes);
+          passed = Math.max(0, comes - cut);
+          if (lack > lacking) { of[first].forEach((ts) => { ts.shortM3 += (lack - lacking) * left * ts.areaM2 / areas[first]; }); lacking = lack; }
+          if (of.every((g, i) => out(i))) break;
+        }
+      };
+
+      const start = tankState.map((ts) => ts.level), next = new Map();
+      parts.filter((p) => p.net).forEach(follow);
+      parts.filter((p) => p.net).forEach((p) => p.groups.forEach((g) => g.forEach((ts) => next.set(ts.id, ts.level))));
+      tankState.forEach((ts, i) => { ts.level = start[i]; });
+      // A tank that is alone in its network gives what the junctions take, whatever its level
+      parts.filter((p) => !p.net).forEach(({ groups: [of] }) => {
+        const area = areaOf(of), stored = Math.max(0, of[0].level - of[0].minLvl) * area, fills = total(of, inflowM3), asked = gives(res, of), short = asked > (stored + fills) * (1 + 1e-6) + 1e-6; // m3; 1 ml or a millionth is what the solution leaves open
+        of.forEach((ts) => {
+          if (short) {
+            dry.add(ts.id);
+            ts.shortM3 += ((asked - stored - fills) * ts.areaM2) / area;
+            if (ts.emptyAt === null) ts.emptyAt = h + stored / (asked - fills); // it is filled while it empties
+          }
+          const level = short ? ts.minLvl : ts.level + (fills - asked) / area;
+          if (level > ts.maxLvl + 1e-9) spilt.add(ts.id);
+          next.set(ts.id, level);
+        });
+      });
+      if (dry.size) res = solveStep(dry);
+
       const snapTanks = tankState.map((ts) => {
         const isDry = dry.has(ts.id);
-        let nextLvl = isDry ? ts.minLvl : ts.level + rise.get(groupOf.get(ts.id));
+        const nextLvl = Math.max(ts.minLvl, Math.min(ts.maxLvl, next.get(ts.id)));
         if (isDry) ts.shortageHrs++;
-        if (nextLvl > ts.maxLvl + 1e-9) ts.overflowHrs++;
-        nextLvl = Math.min(nextLvl, ts.maxLvl);
-        if (nextLvl < ts.minLvl) nextLvl = ts.minLvl;
+        if (spilt.has(ts.id)) ts.overflowHrs++;
         ts.level = nextLvl;
-        if (nextLvl < ts.minObs) ts.minObs = nextLvl;
+        ts.minObs = Math.min(ts.minObs, isDry ? ts.minLvl : nextLvl);
         if (nextLvl > ts.maxObs) ts.maxObs = nextLvl;
         const pct = Math.round((nextLvl / ts.maxLvl) * 100);
         ts.historyPct.push(pct);
-        return { id: ts.id, label: ts.label, level: Number(nextLvl.toFixed(2)), pct, filling: fillHrs[h24], dry: isDry };
+        return { id: ts.id, label: ts.label, level: Number(nextLvl.toFixed(2)), pct, filling: fillHrs[h24], dry: isDry, over: spilt.has(ts.id) };
       });
 
       // Lowest pressure of the hour; 0 when an empty OHT leaves junctions without water
@@ -445,9 +511,9 @@
     if (!out.length) return '';
     const min = Math.floor(out[0].emptyAt * 60 + 1e-6), day = Math.floor(min / 1440) + 1, two = (v) => String(v).padStart(2, '0');
     const at = `${two(Math.floor(min / 60) % 24)}:${two(min % 60)}`, m3 = out.reduce((q, t) => q + t.shortM3, 0);
-    const water = m3 < 1 ? `${Math.max(1, Math.round(m3 * 1000))} L` : `${m3 < 100 ? Number(m3.toFixed(1)) : Math.round(m3).toLocaleString()} KL`;
-    return isHi ? `${named ? `${out[0].label} का ` : ''}पानी ${at} बजे${day > 1 ? ` (दिन ${day})` : ''} ख़त्म, ${out.length > 1 ? 'सब टंकियों में ' : ''}कुल ${water} कम`
-      : `${named ? `${out[0].label} ` : ''}runs out at ${at}${day > 1 ? ` (day ${day})` : ''}, ${water} missing${out.length > 1 ? ' in all tanks' : ''}`;
+    const water = m3 < 5e-4 ? '' : m3 < 1 ? `${Math.max(1, Math.round(m3 * 1000))} L` : `${m3 < 100 ? Number(m3.toFixed(1)) : Math.round(m3).toLocaleString()} KL`;
+    return isHi ? `${named ? `${out[0].label} का ` : ''}पानी ${at} बजे${day > 1 ? ` (दिन ${day})` : ''} ख़त्म${water && `, ${out.length > 1 ? 'सब टंकियों में ' : ''}कुल ${water} कम`}`
+      : `${named ? `${out[0].label} ` : ''}runs out at ${at}${day > 1 ? ` (day ${day})` : ''}${water && `, ${water} missing${out.length > 1 ? ' in all tanks' : ''}`}`;
   }
 
   /** A pressure below `need` as it is shown: never rounded up to what is needed. */
@@ -556,7 +622,7 @@
 
   return {
     runSimulation,
-    tankFilling,
+    joinedParts, tankFilling,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
     caseHi, verdict, shortOfWater,

@@ -908,7 +908,7 @@
     });
     out.push('', '[PATTERNS]', ';ID              Multipliers');
     for (let i = 0; i < 24; i += 6) out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fine(v)).join('  ')}`);
-    out.push('', '[TIMES]', 'Duration           24:00', 'Hydraulic Timestep 1:00', 'Pattern Timestep   1:00');
+    out.push('', '[TIMES]', 'Duration           24:00', `Hydraulic Timestep ${getSim().joinedParts(network).some((p) => p.tanks.length && p.tanks.length + p.reservoirs.length > 1) ? '0:05' : '1:00'}` /* joined tanks answer to each other */, 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
     // A network whose place on earth is known goes out in UTM metres, any other as it lies on the canvas
     const geo = Geo && network ? Geo.geoOf(network) : null;

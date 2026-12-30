@@ -398,6 +398,29 @@ tests['joined tanks are filled in a day with what their own network takes, and n
   }));
 };
 
+tests['joined tanks of unequal size or height move together, as in a count in steps of a minute, and do not swing from hour to hour'] = () => {
+  const Solver = src('engine/water/hydraulics.js'), Sim = src('engine/water/simulate.js'), on = (h) => (h >= 5 && h < 12) || (h >= 13 && h < 22);
+  const make = (d1, d2, gap, q) => { const T = (id, x, elevation, diameter) => ({ id, label: id, type: 'tank', x, y: 0, elevation, groundGl: 100, minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter, isExisting: true }), J = (id, x) => ({ id, label: id, type: 'junction', x, y: 0, elevation: 100, demand: q / 2 });
+    const L = (id, from, to) => ({ id, label: id, type: 'pipe', from, to, length: 200, diameter: 300, material: 'DI', roughness: 130, status: 'open' }); return { name: 'joined', settings: { formula: 'HW' }, nodes: [T('T1', 0, 125, d1), J('a', 200), J('b', 400), T('T2', 600, 125 - gap, d2)], links: [L('1', 'T1', 'a'), L('2', 'a', 'b'), L('3', 'b', 'T2')] }; };
+  [[8, 8, 0, 9], [6, 12, 0, 12], [3, 12, 0, 8], [3, 12, 1, 8], [8, 14, 1, 16], [12, 14, 0.5, 20]].forEach(([d1, d2, gap, q]) => {
+    const net = make(d1, d2, gap, q), what = `${d1} and ${d2} m wide, ${gap} m apart`, r = hours(net, PATTERN, '5-12, 13-22'), area = [d1, d2].map((d) => Math.PI * d * d / 4), ids = ['T1', 'T2'];
+    assert.strictEqual(r.dryHours, 0, `${what}: ${r.dryHours} dry hours`); assert(!r.tankSummary.some((t) => t.shortM3 > 0 || t.emptyAt !== null), what);
+    const level = [3.5, 3.5], fill = r.tankSummary.map((t) => t.inflowPerFillHrM3);
+    for (let h = 0; h < 24; h++) {
+      ids.forEach((id, i) => { const shown = r.steps[h].res.nodeResults[id].tankLevel; assert(Math.abs(shown - level[i]) < 0.12, `${what}, hour ${h}: ${id} ${shown.toFixed(3)} m, not ${level[i].toFixed(3)}`); });
+      for (let k = 0; k < 60; k++) {
+        const now = copy(net); now.nodes.forEach((n) => { if (n.type === 'junction') n.demand *= PATTERN[h]; else n.initialLevel = level[ids.indexOf(n.id)]; });
+        const s = Solver.solveNetwork(now); ids.forEach((id, i) => { level[i] = Math.min(5, level[i] + ((on(h) ? fill[i] : 0) + s.nodeResults[id].demand * 3.6) / 60 / area[i]); });
+      }
+    }
+    assert(/Hydraulic Timestep 0:05/.test(Epanet.exportToEPANET(State.ensureNetworkArrays(copy(net)), PATTERN, '5-12, 13-22')), what);
+  });
+  assert(/Hydraulic Timestep 1:00/.test(Epanet.exportToEPANET(State.ensureNetworkArrays(beside(single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 12 }), single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 6 }))), PATTERN, '5-12, 13-22')), 'separate networks need no short step');
+  // The higher of two joined tanks runs empty while the other still gives: the tank is told, but no water is missing at the junctions
+  const r = hours(make(12, 14, 2, 30), Array(24).fill(1), '5-12, 13-22'), t = r.tankSummary[0], why = Sim.verdict(r, { minP: 1, maxP: 90 });
+  assert(t.emptyAt > 3 && t.emptyAt < 4.5 && r.tankSummary[1].emptyAt === null, JSON.stringify(r.tankSummary)); assert.strictEqual(t.shortM3, 0); assert(!why.pass && /T1 runs out at 03:\d\d$/.test(why.reasons.map((x) => x.en).join()), JSON.stringify(why.reasons));
+};
+
 tests['an extra demand flows all day at the same rate, and that is what is filled'] = () => {
   const pattern = PATTERN.map((v) => v * 0.8), net = flows(single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 12 }), 1), r = hours(net, pattern, '5-12, 13-22', { extraLoads: [{ nodeId: 'A', label: 'J-1', lps: 3 }] });
   const day = pattern.reduce((x, y) => x + y, 0) * 3.6 + 3 * 86.4, fill = r.tankSummary[0].inflowPerFillHrM3 * 16; assert(Math.abs(fill - day) < 1e-3, `${fill} m3 filled, ${day} taken`);
