@@ -266,25 +266,80 @@ tests['the water in a tank stands between its least and its greatest depth'] = (
     const r = taken((n) => { Object.assign(node(n, 'T'), { initialLevel, minLevel, maxLevel }); });
     assert.strictEqual(r.notes.length, 1, r.en); told(r, 'T-1', `"${initialLevel}"`, String(want)); bothLanguages(r.notes); assert.strictEqual(node(r.net, 'T').initialLevel, want); solves(r.net);
   });
-  [[5, 0.8, 5], [0.8, 0.8, 5], [3.5, undefined, undefined], [0, 0, 5]].forEach(([initialLevel, minLevel, maxLevel]) => assert.deepStrictEqual(taken((n) => { Object.assign(node(n, 'T'), { initialLevel, minLevel, maxLevel }); }).notes, []));
+  [[5, 0.8, 5], [0.8, 0.8, 5], [0, 0, 5], [0.95, 0.3, 1]].forEach(([initialLevel, minLevel, maxLevel]) => assert.deepStrictEqual(taken((n) => { Object.assign(node(n, 'T'), { initialLevel, minLevel, maxLevel }); }).notes, []));
 };
 
 tests['a tank without a first depth is given one and told; every calculation then has the same water'] = () => {
   const Sim = src('engine/water/simulate.js');
-  [[0.8, 2, 1.4], [0.8, 7.11, 4.98], [undefined, undefined, 3.5], [1.8, 2, 1.8]].forEach(([minLevel, maxLevel, want]) => {
+  [[0.8, 2, 1.4], [0.8, 7.11, 4.98], [1.8, 2, 1.8], [0.2, 0.5, 0.35]].forEach(([minLevel, maxLevel, want]) => {
     const r = taken((n) => { const t = node(n, 'T'); Object.assign(t, { minLevel, maxLevel }); delete t.initialLevel; });
-    assert.strictEqual(r.notes.length, 1, r.en); told(r, 'T-1', 'first depth'); bothLanguages(r.notes); assert.strictEqual(node(r.net, 'T').initialLevel, want);
+    assert.strictEqual(r.notes.length, 1, r.en); told(r, '(T-1)', `${want} m was taken`, 'first depth'); bothLanguages(r.notes); assert.strictEqual(node(r.net, 'T').initialLevel, want);
     const first = (mode) => { const run = Sim.runSimulation(copy(r.net), { mode, ssaLoad: 'night', pattern: Array(24).fill(0.35), epsHours: 24 }); return run.steps[0].res.nodeResults.T.tankLevel; };
     assert(Math.abs(first('ssa') - want) < 1e-9 && Math.abs(first('eps') - want) < 1e-9, `${first('ssa')} and ${first('eps')}, not ${want}`);
   });
 };
 
-tests['fire water or extra demand on a tank is told and left out; one that finds no junction never passes in silence'] = () => {
+/** One tank, 100 m of pipe, one junction at 1 L/s. */
+const single = (depths) => ({ name: 'one tank', formula: 'HW', settings: { formula: 'HW' },
+  nodes: [Object.assign({ id: 'T', label: 'T-1', type: 'tank', x: 0, y: 0, elevation: 125, groundGl: 100, stagingM: 25, isExisting: true, demand: 0 }, depths), { id: 'A', label: 'J-1', type: 'junction', x: 100, y: 0, elevation: 100, demand: 1 }],
+  links: [{ id: 'P', label: 'P-1', type: 'pipe', from: 'T', to: 'A', length: 100, diameter: 160, material: 'DI', roughness: 130, status: 'open' }] });
+const PATTERN = [0.45, 0.35, 0.35, 0.4, 0.65, 1.15, 1.6, 1.8, 1.6, 1.3, 1.1, 1, 0.95, 0.9, 0.9, 1, 1.2, 1.45, 1.6, 1.4, 1.1, 0.8, 0.55, 0.4];
+const day = (net, o) => src('engine/water/simulate.js').runSimulation(copy(net), Object.assign({ mode: 'eps', epsHours: 24, pattern: PATTERN, fillHours: '5-12, 13-22', peakFactor: 2.5 }, o));
+/** Depths of the first tank in an INP file: first, least, greatest, diameter. */
+const inpTank = (net) => Epanet.exportToEPANET(net, PATTERN, '5-12, 13-22').split(/\r?\n/).filter((x, i, all) => i > all.indexOf('[TANKS]') + 1)[0].split(/\s+/).slice(2, 6).map(Number);
+
+tests['a small or shallow tank keeps its own size through the hours'] = () => {
+  const Sim = src('engine/water/simulate.js');
+  // [least, greatest, first, diameter, hour in which it runs dry before the filling begins at 5]
+  [[0.3, 2, 1.4, 2, 2], [0.3, 1, 0.95, 4, null], [0.1, 2, 0.2, 20, null], [0, 0.6, 0.5, 6, null], [0.8, 5, 3.5, 12, null], [0.2, 1.5, 1, 1, 0]].forEach(([minLevel, maxLevel, initialLevel, diameter, dry]) => {
+    const net = State.ensureNetworkArrays(single({ minLevel, maxLevel, initialLevel, diameter })); assert.deepStrictEqual(Check.network(net), []);
+    const r = day(net), area = Math.PI * diameter * diameter / 4, what = JSON.stringify([minLevel, maxLevel, initialLevel, diameter]); let level = initialLevel, first = null;
+    for (let h = 0; h < 5; h++) {
+      const shown = r.steps[h].res.nodeResults.T.tankLevel, out = PATTERN[h] * 3.6;
+      assert(Math.abs(shown - level) <= 0.0051, `${what}, hour ${h}: ${shown} m of water, not ${level.toFixed(3)}`);
+      if (out > (level - minLevel) * area && first === null) first = h;
+      level = Math.max(minLevel, level - out / area);
+    }
+    assert.strictEqual(first, dry, what); if (dry !== null) { assert(r.steps[dry].tanks[0].dry, `${what}: hour ${dry} is not dry`); assert(!Sim.verdict(r, { minP: 1, maxP: 90 }).pass, `${what} passes`); }
+    r.steps.forEach((s) => s.tanks.forEach((t) => assert(t.level <= maxLevel + 1e-9 && t.level >= minLevel - 1e-9 && t.pct <= 100, `${what}: ${t.level} m, ${t.pct} %`)));
+  });
+};
+
+tests['a tank without its least or greatest depth or its diameter is told; steady, hourly and EPANET file have the same water'] = () => {
+  // given: least, greatest, first, diameter; wanted the same four
+  [[[0.8, null, 8, 20], [0.8, 8, 8, 20], 'greatest depth'], [[null, 2, 0.5, 20], [0.32, 2, 0.5, 20], 'least depth'], [[null, 5, 3.5, 12], [0.8, 5, 3.5, 12], 'least depth'], [[0.8, 5, 3.5, null], [0.8, 5, 3.5, 12], 'diameter'],
+    [[null, null, 10, 20], [0.8, 10, 10, 20], 'greatest depth', 'least depth'], [[null, null, null, null], [0.8, 5, 3.5, 12], 'greatest depth', 'least depth', 'first depth', 'diameter'], [[6, null, null, 20], [6, 7, 6, 20], 'greatest depth', 'first depth']].forEach(([given, want, ...words]) => {
+    const [minLevel, maxLevel, initialLevel, diameter] = given, t = {}; Object.entries({ minLevel, maxLevel, initialLevel, diameter }).forEach(([k, v]) => { if (v !== null) t[k] = v; });
+    const raw = State.ensureNetworkArrays(single(t)), net = copy(raw), notes = Check.network(net), n = net.nodes[0], what = JSON.stringify(given);
+    assert.deepStrictEqual([n.minLevel, n.maxLevel, n.initialLevel, n.diameter], want, what); assert.strictEqual(notes.length, 1, notes.map((x) => x.en).join('\n')); bothLanguages(notes);
+    const en = notes[0].en, taken = want.filter((v, i) => given[i] === null); assert(words.length === taken.length && words.every((w) => en.includes(w)), `${what}: ${en}`);
+    assert.deepStrictEqual(en.split('): ')[1].match(/[\d.]+(?= m)/g).map(Number).sort(), taken.sort(), `${what}: ${en}`);
+    [net, raw].forEach((x) => { // also a network that did not come through the check
+      const [first, least, full, dia] = inpTank(x); assert.deepStrictEqual([least, full, first, dia], want, `${what} in the EPANET file`);
+      assert.strictEqual(Solver.solveNetwork(copy(x)).nodeResults.T.tankLevel, want[2]); assert(Math.abs(day(x).steps[0].res.nodeResults.T.tankLevel - want[2]) < 1e-9, `${what} through the hours`);
+    });
+  });
+  // Several tanks: one line, with each value where they differ
+  const two = single({ minLevel: 0.8, maxLevel: 5, diameter: 12 }); two.nodes.push(Object.assign({}, two.nodes[0], { id: 'T2', label: 'T-2', x: 200, maxLevel: 2 })); two.links.push(Object.assign({}, two.links[0], { id: 'P2', label: 'P-2', from: 'T2' }));
+  const both = Check.network(State.ensureNetworkArrays(two)); assert.strictEqual(both.length, 1); assert(both[0].en.includes('T-1: 3.5 m, T-2: 1.4 m'), both[0].en); bothLanguages(both);
+  // Whatever a file says: least, first and greatest stand in order
+  const values = [undefined, null, '', 'abc', -1, 0, 0.1, 0.5, 0.8, 3, 5, 8, 49, 1e9]; let k = 0;
+  values.forEach((minLevel) => values.forEach((maxLevel) => values.forEach((initialLevel) => {
+    const net = State.ensureNetworkArrays(single({ minLevel, maxLevel, initialLevel, diameter: 10 })); Check.network(net); const n = net.nodes[0], d = Solver.tankDepths(n), all = [n.minLevel, n.initialLevel, n.maxLevel];
+    assert(all.every(Number.isFinite) && n.minLevel >= 0 && n.minLevel < n.maxLevel && n.minLevel <= n.initialLevel && n.initialLevel <= n.maxLevel && n.maxLevel <= 50, JSON.stringify([minLevel, maxLevel, initialLevel, all]));
+    assert.deepStrictEqual([d.least, d.first, d.full], all); k++;
+  })));
+  assert.strictEqual(k, 14 ** 3);
+};
+
+tests['fire water or extra demand on a tank is told and stays in the list; the simulation does not pass until it is put right'] = () => {
   const Sim = src('engine/water/simulate.js'), lim = { minP: 1, maxP: 90 };
   Town.water({ w: 8, h: 6, pop: 9000, seed: 5 }); const good = copy(State.projectFile()), tank = good.nodes.find((n) => n.type === 'tank'), a = good.nodes.find((n) => n.type === 'junction');
   ['extraLoads', 'fireNodes'].forEach((k) => {
     const f = copy(good); f.waterliteProject[k] = [{ nodeId: tank.id, label: tank.label, lps: 15 }, { nodeId: a.id, label: a.label, lps: 2 }];
-    assert(State.openProjectFile(f, 'x')); assert.strictEqual(S.importNotes.length, 1); assert(S.importNotes[0].en.includes(tank.label) && /no junction/.test(S.importNotes[0].en), S.importNotes[0].en); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k].map((x) => x.nodeId), [a.id]);
+    assert(State.openProjectFile(f, 'x')); assert.strictEqual(S.importNotes.length, 1); assert(S.importNotes[0].en.includes(tank.label) && /no junction/.test(S.importNotes[0].en), S.importNotes[0].en); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k].map((x) => x.nodeId), [tank.id, a.id]);
+    // Saved and opened again it is still there and still told
+    const again = copy(State.projectFile()); assert(State.openProjectFile(again, 'x')); assert.strictEqual(S.importNotes.length, 1); assert.deepStrictEqual(S.sim[k].map((x) => x.nodeId), [tank.id, a.id]);
   });
   // On the screen: the junction is deleted, or a file of before holds such a load
   assert(State.openProjectFile(copy(good), 'x'));
@@ -305,9 +360,29 @@ tests['extra demands and fire water of a project: a flow that cannot be, or no s
   const open = (k, list) => { const f = copy(good); f.waterliteProject[k] = list; assert(State.openProjectFile(f, 'x')); return S.importNotes.map((n) => n.en).join('\n'); };
   ['extraLoads', 'fireNodes'].forEach((k) => {
     [1e9, 'abc', -5, null].forEach((lps) => { const en = open(k, [{ nodeId: a.id, label: a.label, lps }, { nodeId: b.id, label: b.label, lps: 7 }]); assert(S.importNotes.length === 1 && en.includes(a.label), `${k} ${lps}: ${en}`); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k].map((x) => x.lps), [7]); });
-    const gone = open(k, [{ nodeId: 'old', label: 'J-old', lps: 15 }]); assert(S.importNotes.length === 1 && /J-old/.test(gone), gone); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k], []);
+    const gone = open(k, [{ nodeId: 'old', label: 'J-old', lps: 15 }]); assert(S.importNotes.length === 1 && /J-old/.test(gone), gone); bothLanguages(S.importNotes); assert.deepStrictEqual(S.sim[k], [{ nodeId: 'old', label: 'J-old', lps: 15 }]);
     open(k, 'none'); assert.strictEqual(S.importNotes.length, 1); open(k, [null, 7]); assert.strictEqual(S.importNotes.length, 1);
   });
+};
+
+tests['persons per connection are counted as they are entered, also 1 or 2'] = () => {
+  const Zoning = src('engine/water/zoning.js'); Town.water({ w: 8, h: 6, pop: 9000, seed: 5 });
+  [1, 2, 3, 6].forEach((personsPerConn) => {
+    const z = Zoning.runWaterZoning(copy(S.network), Object.assign({}, S.waterCriteria, { personsPerConn, totalPop: 9000, totalDemandMld: 1.6, cityPop: 9000 })), all = z.zones.reduce((n, x) => n + x.hsc, 0);
+    assert(z.ok && Math.abs(all - 9000 / personsPerConn) <= z.zones.length + 9000 / personsPerConn * 0.01, `${personsPerConn} persons per connection: ${all} connections for 9,000 people`);
+  });
+  assert.strictEqual(Check.settings({ ohtCapacityRoundKl: 50 }, { ohtCapacityRoundKl: 10 }, {}).length, 1, 'a rounding below the 25 KL of the calculation is told');
+};
+
+tests['tube wells and rising mains: a discharge, level, length or size that cannot be is told by name'] = () => {
+  Town.water({ w: 8, h: 6, pop: 9000, seed: 5 }); const good = copy(State.projectFile()); assert(good.tubewells.length && good.risingMains.length);
+  assert(State.openProjectFile(copy(good), 'x')); assert.deepStrictEqual(S.importNotes, []);
+  [['tubewells', 'dischargeLpm', -1500, 1500], ['tubewells', 'dischargeLpm', 'abc', 1500], ['tubewells', 'dischargeLpm', 50, 1500], ['tubewells', 'gl', 9999, undefined], ['risingMains', 'diameterMm', -200, 200], ['risingMains', 'lengthM', 1e9, null]].forEach(([list, k, v, want]) => {
+    const f = copy(good); f[list][0][k] = v; assert(State.openProjectFile(f, 'x')); const what = `${list} ${k} ${v}`, x = S.network[list][0];
+    assert.strictEqual(S.importNotes.length, 1, what); assert(S.importNotes[0].en.includes(x.label) && S.importNotes[0].en.includes(`"${v}"`), S.importNotes[0].en); bothLanguages(S.importNotes);
+    if (want === null) assert(Math.abs(x[k] - good[list][0][k]) < 12, `${what}: ${x[k]}, drawn ${good[list][0][k]}`); else assert.strictEqual(x[k], want, what);
+  });
+  const f = copy(good); Object.assign(f.risingMains[0], { lengthM: 'x', points: [null, 7] }); assert(State.openProjectFile(f, 'x')); assert.strictEqual(S.network.risingMains[0].lengthM, 200);
 };
 
 tests['a least value above the greatest is told; the least pressure asked for is never lowered'] = () => {

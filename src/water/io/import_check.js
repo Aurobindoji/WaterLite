@@ -25,13 +25,14 @@
     maxElevSpreadM: [1, 500, 'ज़ोन में GL का फ़र्क (m)', 'difference of levels in a zone (m)'], minPressureM: [1, 100, 'न्यूनतम दबाव (m)', 'least pressure (m)'], maxPressureM: [5, 200, 'अधिकतम दबाव (m)', 'greatest pressure (m)'],
     minPipeMm: [20, 3000, 'सबसे छोटा पाइप (mm)', 'smallest pipe (mm)'], maxPipeMm: [20, 3000, 'सबसे बड़ा पाइप (mm)', 'largest pipe (mm)'], maxHdpeMm: [0, 3000, 'सबसे बड़ा HDPE (mm)', 'largest HDPE pipe (mm)'],
     maxHeadlossPerKm: [0.1, 100, 'घर्षण घाटा (m/km)', 'head loss (m/km)'], minorLossPct: [0, 50, 'मोड़-वाल्व का घाटा %', 'minor losses %'], maxStagingM: [12, 60, 'अधिकतम स्टेजिंग (m)', 'greatest staging (m)'], mainOutMinHeadM: [0, 200, 'मुख्य पाइप का न्यूनतम हेड (m)', 'least head of the main (m)'],
-    ohtCapacityRoundKl: [1, 5000, 'क्षमता की गोलाई (KL)', 'rounding of capacities (KL)'], ohtMarginPct: [0, 200, 'टंकी का मार्जिन %', 'margin of tanks %'], twSpacingM: [30, 100000, 'ट्यूबवेल की दूरी (m)', 'spacing of tube wells (m)'],
+    ohtCapacityRoundKl: [25, 5000, 'क्षमता की गोलाई (KL)', 'rounding of capacities (KL)'], ohtMarginPct: [0, 200, 'टंकी का मार्जिन %', 'margin of tanks %'], twSpacingM: [30, 100000, 'ट्यूबवेल की दूरी (m)', 'spacing of tube wells (m)'],
     baseYear: [1900, 2200, 'आधार वर्ष', 'base year'], wardYear: [0, 2200, 'वार्ड का वर्ष', 'year of the wards'], satDensity: [50, 1e6, 'संतृप्त घनत्व', 'saturation density'], areaHa: [0, 1e7, 'क्षेत्रफल (ha)', 'area (ha)'],
     directUltPop: [0, PEOPLE, 'अंतिम आबादी', 'design population'], cityUltPop: [0, PEOPLE, 'पूरे शहर की आबादी', 'population of the whole city'],
     sbcKpa: [20, 2000, 'मिट्टी की क्षमता (kPa)', 'bearing capacity (kPa)'], windSpeedMs: [10, 100, 'हवा की गति (m/s)', 'wind speed (m/s)'], foundingDepthM: [0.5, 20, 'नींव की गहराई (m)', 'founding depth (m)']
   };
 
-  const THING = { pipe: ['पाइप', 'Pipe'], pump: ['पंप', 'Pump'], valve: ['वाल्व', 'Valve'], junction: ['जंक्शन', 'Junction'], tank: ['टंकी', 'Tank'], reservoir: ['स्रोत', 'Source'] };
+  const THING = { pipe: ['पाइप', 'Pipe'], pump: ['पंप', 'Pump'], valve: ['वाल्व', 'Valve'], junction: ['जंक्शन', 'Junction'], tank: ['टंकी', 'Tank'], reservoir: ['स्रोत', 'Source'],
+    tubewells: ['ट्यूबवेल', 'Tube well'], risingMains: ['राइज़िंग मेन', 'Rising main'] };
   const NODE_TYPES = new Set(['junction', 'tank', 'reservoir']), LINK_TYPES = new Set(['pipe', 'pump', 'valve']);
 
   const absent = (v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
@@ -48,7 +49,7 @@
    */
   function network(net, o) {
     const notes = [], none = new Map();
-    const nameOf = (x) => (absent(x.label) ? (absent(x.id) ? '?' : x.id) : x.label), kind = (x) => THING[x.type] || THING.pipe;
+    const nameOf = (x) => (absent(x.label) ? (absent(x.id) ? '?' : x.id) : x.label), kind = (x) => THING[partOf.get(x) || x.type] || THING.pipe, partOf = new Map();
     // One value of one thing: what the file says cannot be, and what was taken
     const bad = (x, what, words, given, taken, unit, how) => {
       const t = kind(x), val = `${taken}${unit ? ` ${unit}` : ''}`;
@@ -56,12 +57,12 @@
         `${t[0]} ${shown(nameOf(x))}: ${words[0]} "${shown(given)}" ठीक नहीं है। ${taken === null ? 'उसे खाली छोड़ा गया है।' : `उसकी जगह ${val}${how ? ` (${how[0]})` : ''} माना गया।`}`,
         `${t[1]} ${shown(nameOf(x))}: the ${words[1]} "${shown(given)}" cannot be right. ${taken === null ? 'It was left empty.' : `${val}${how ? ` (${how[1]})` : ''} was taken in its place.`}`));
     };
-    // The same thing missing in many: told once, with the count
-    const lacks = (x, what, words, tail) => { const k = `${x.type}|${what}`; if (!none.has(k)) none.set(k, { what, words, tail, kind: kind(x), names: [] }); none.get(k).names.push(nameOf(x)); };
-    /** A value that has to be a number between min and max; `instead` gives what is taken otherwise. o: { unit, how, must, tail } */
+    // The same thing missing in many: told once, with the count. as: the value taken in its place, told where there is no tail of its own
+    const lacks = (x, what, words, tail, as) => { const k = `${x.type}|${what}`; if (!none.has(k)) none.set(k, { what, words, tail, kind: kind(x), names: [], values: [] }); none.get(k).names.push(nameOf(x)); none.get(k).values.push(as); };
+    /** A value that has to be a number between min and max; `instead` gives what is taken otherwise. o: { unit, how, must, tail, later: a list that is told together } */
     const value = (x, key, words, min, max, instead, p) => {
       const v = x[key], q = p || {};
-      if (absent(v)) { if (q.must) { x[key] = instead(); lacks(x, key, words, q.tail); } return; }
+      if (absent(v)) { if (q.must) { x[key] = instead(); const as = `${x[key]}${q.unit ? ` ${q.unit}` : ''}`; if (q.later) q.later.push([words, as]); else lacks(x, key, words, q.tail, as); } return; }
       const n = numberOf(v, min, max);
       if (n !== null) { if (n !== v) x[key] = n; return; } // "160" is 160
       const taken = instead();
@@ -184,13 +185,15 @@
       const ground = absent(n.groundGl) ? null : n.groundGl;
       if (n.type === 'tank') {
         value(n, 'elevation', ['तल का लेवल', 'floor level'], L0, L1, () => Number(((ground ?? local(n)) + (absent(n.stagingM) ? 15 : n.stagingM)).toFixed(2)), { unit: 'm', must: true, tail: ['ज़मीन के लेवल में स्टेजिंग जोड़कर माना गया', 'the ground level plus the staging was taken'] });
-        value(n, 'minLevel', ['सबसे कम पानी', 'least depth of water'], 0, 50, () => 0.8, { unit: 'm' });
-        value(n, 'maxLevel', ['सबसे ज़्यादा पानी', 'greatest depth of water'], 0.1, 50, () => 5, { unit: 'm' });
-        if (!absent(n.minLevel) && !absent(n.maxLevel) && n.minLevel >= n.maxLevel) { const given = `${n.minLevel} – ${n.maxLevel}`; n.minLevel = Number((n.maxLevel * 0.16).toFixed(2)); bad(n, 'minLevel', ['सबसे कम और सबसे ज़्यादा पानी', 'least and greatest depth of water'], given, `${n.minLevel} – ${n.maxLevel}`, 'm'); }
-        // Without a first depth the parts of the app would each have to assume one; more than the tank holds cannot be
-        const least = absent(n.minLevel) ? 0 : n.minLevel, most = absent(n.maxLevel) ? 50 : n.maxLevel;
-        value(n, 'initialLevel', ['शुरुआती जलस्तर', 'first depth of water'], least - 0.001, most + 0.001, () => need('WaterSolver', '../engine/water/hydraulics.js').firstDepth(Object.assign({}, n, { initialLevel: null })), { unit: 'm', must: true, tail: ['पूरी गहराई का 70 % माना गया', '70 % of the full depth was taken'] });
-        value(n, 'diameter', ['व्यास', 'diameter'], 0.5, 200, () => 12, { unit: 'm' });
+        // A depth or a diameter the file does not have is taken by the rule of the calculations and told with its value, all of a tank in one line
+        const later = [], known = {}; [['minLevel', 0], ['maxLevel', 0.1], ['initialLevel', 0]].forEach(([k, min]) => { known[k] = numberOf(n[k], min, 50); });
+        const depth = (part, but) => need('WaterSolver', '../engine/water/hydraulics.js').tankDepths(Object.assign({}, known, but))[part];
+        value(n, 'minLevel', ['सबसे कम पानी', 'least depth of water'], 0, 50, () => depth('least'), { unit: 'm', must: true, later });
+        value(n, 'maxLevel', ['सबसे ज़्यादा पानी', 'greatest depth of water'], 0.1, 50, () => depth('full'), { unit: 'm', must: true, later });
+        if (n.minLevel >= n.maxLevel) { const given = `${n.minLevel} – ${n.maxLevel}`; n.minLevel = Number((n.maxLevel * 0.16).toFixed(2)); bad(n, 'minLevel', ['सबसे कम और सबसे ज़्यादा पानी', 'least and greatest depth of water'], given, `${n.minLevel} – ${n.maxLevel}`, 'm'); }
+        value(n, 'initialLevel', ['शुरुआती जलस्तर', 'first depth of water'], n.minLevel - 0.001, n.maxLevel + 0.001, () => depth('first', { minLevel: n.minLevel, maxLevel: n.maxLevel, initialLevel: null }), { unit: 'm', must: true, later });
+        value(n, 'diameter', ['व्यास', 'diameter'], 0.5, 200, () => 12, { unit: 'm', must: true, later });
+        if (later.length) lacks(n, later.map((x) => x[0][1]).join(), [0, 1].map((i) => later.map((x) => x[0][i]).join(', ')), null, later.map((x) => x[1]).join(', '));
       } else {
         if (absent(n.elevation) && absent(n.head)) { n.elevation = local(n); lacks(n, 'elevation', ['लेवल', 'level'], ['बगल के जंक्शनों का लेवल माना गया', 'the level of the junctions beside it was taken']); }
         value(n, 'head', ['पानी का लेवल', 'water level'], L0, L1 + 500, () => Number((Number(n.elevation ?? local(n)) + 22).toFixed(2)), { unit: 'm' });
@@ -261,7 +264,28 @@
       notes.push(note(k, listed(gone), null, null, `${gone.length} ${hi} (${listed(gone)}): जगह या लेवल ठीक नहीं है, इसलिए छोड़ दिए गए।`, `${gone.length} ${en} (${listed(gone)}): left out, their place or level cannot be right.`));
     });
 
-    none.forEach((m) => notes.push(note(m.what, listed(m.names), null, null, `बिना ${m.words[0]} के ${m.names.length} ${m.kind[0]} (${listed(m.names)}): ${m.tail[0]}।`, `${m.names.length} ${m.kind[1].toLowerCase()}(s) without ${m.words[1]} (${listed(m.names)}): ${m.tail[1]}.`)));
+    // --- Tube wells and their rising mains: the numbers the mains, the pumps and the DPR are worked out with
+    ['tubewells', 'risingMains'].forEach((k) => net[k].forEach((x) => partOf.set(x, k)));
+    net.tubewells.forEach((w) => {
+      value(w, 'dischargeLpm', ['डिस्चार्ज', 'discharge'], 300, 60000, () => 1500, { unit: 'LPM' }); // the least of the field on the screen
+      value(w, 'gl', LEVEL, L0, L1, () => null);
+    });
+    net.risingMains.forEach((m) => {
+      const line = Array.isArray(m.points) ? m.points.filter((p) => isObj(p) && placed(p)) : [];
+      if (Array.isArray(m.points) && line.length < m.points.length) m.points = line;
+      value(m, 'lengthM', ['लंबाई', 'length'], 0, RANGE.length.max, () => (line.length > 1 ? Number(measured({ vertices: line }).toFixed(1)) : 200), { unit: 'm' });
+      value(m, 'diameterMm', DIA, 50, RANGE.diameter.max, () => 200, { unit: 'mm' });
+    });
+
+    none.forEach((m) => {
+      let names = m.names, tail = m.tail;
+      if (!tail) { // the value taken: after the names when it is the same for all of them, else beside each
+        const one = m.values.every((v) => v === m.values[0]), many = /,/.test(m.values[0]);
+        if (!one) names = names.map((x, i) => `${shown(x)}: ${m.values[i]}`);
+        tail = one ? [`${m.values[0]} ${many ? 'माने गए' : 'माना गया'}`, `${m.values[0]} ${many ? 'were' : 'was'} taken`] : ['नाम के साथ लिखा मान माना गया', 'what stands beside the name was taken'];
+      }
+      notes.push(note(m.what, listed(names), null, null, `बिना ${m.words[0]} के ${names.length} ${m.kind[0]} (${listed(names)}): ${tail[0]}।`, `${names.length} ${m.kind[1].toLowerCase()}(s) without ${m.words[1]} (${listed(names)}): ${tail[1]}.`));
+    });
 
     // --- Possible, but far from all the others: told and kept
     if (o && o.fresh) {
@@ -307,7 +331,7 @@
 
   /**
    * Extra demands or fire water of a project file. ids: the junctions of its network; words: what they are, in both languages.
-   * Returns { list: those that can be, notes }.
+   * Returns { list: those with a flow that can be, notes }. One that is on no junction stays, so that it is not lost in silence.
    */
   const LOAD_MAX = 500; // L/s, as in the field on the screen
   function loads(given, ids, words) {
@@ -318,12 +342,11 @@
     if (cut) tell('', cut, `${words[0]}: ${cut} प्रविष्टि पढ़ी नहीं जा सकी और छोड़ दी गई।`, `${words[1]}: ${cut} entry(ies) could not be read and were left out.`);
     const list = rows.filter((x) => {
       const name = absent(x.label) ? x.nodeId ?? '?' : x.label;
-      if (!ids.has(x.nodeId)) { lost.push(name); return false; }
-      if (numberOf(x.lps, 0, LOAD_MAX) !== null) return true;
+      if (numberOf(x.lps, 0, LOAD_MAX) !== null) { if (!ids.has(x.nodeId)) lost.push(name); return true; }
       tell(name, x.lps, `${words[0]}, जंक्शन ${shown(name)}: "${shown(x.lps ?? '')}" L/s ठीक नहीं है। उसे छोड़ दिया गया।`, `${words[1]}, junction ${shown(name)}: "${shown(x.lps ?? '')}" L/s cannot be right. It was left out.`);
       return false;
-    }).map((x) => ({ nodeId: x.nodeId, label: String(x.label || ''), lps: Number(x.lps) }));
-    if (lost.length) tell(listed(lost), null, `${words[0]}: ${listed(lost)} नेटवर्क का जंक्शन नहीं है, इसलिए वहाँ का पानी छोड़ दिया गया।`, `${words[1]}: ${listed(lost)} is no junction of the network, so the water there was left out.`);
+    }).map((x) => ({ nodeId: x.nodeId ?? '', label: String(x.label || (ids.has(x.nodeId) ? '' : x.nodeId ?? '?')), lps: Number(x.lps) }));
+    if (lost.length) tell(listed(lost), null, `${words[0]}: ${listed(lost)} नेटवर्क का जंक्शन नहीं है, इसलिए वहाँ का पानी हिसाब में नहीं आता। वह सिमुलेशन की सूची में निशान के साथ रहेगा और उसे वहाँ से हटाने तक सिमुलेशन पास नहीं होगा। पानी चाहिए, तो उसे किसी जंक्शन पर लगाएँ।`, `${words[1]}: ${listed(lost)} is no junction of the network, so the water there is not counted. It stays in the list of the simulation, marked, and the simulation does not pass until it is removed there. If the water is needed, put it on a junction.`);
     return { list, notes };
   }
   const setting = (s, given, taken) => note('setting', s[3], given, taken, `${s[2]}: "${shown(given)}" ठीक नहीं है। ${taken === null ? 'उसे छोड़ दिया गया।' : `उसकी जगह ${taken} माना गया।`}`, `The ${s[3]} "${shown(given)}" cannot be right. ${taken === null ? 'It was left out.' : `${taken} was taken in its place.`}`);

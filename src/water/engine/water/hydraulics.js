@@ -16,13 +16,19 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  /** Depth of water a tank starts with, m; without one of its own 70 % of its full depth. One rule for every calculation. */
-  function firstDepth(t) {
-    const own = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
-    if (own(t.initialLevel)) return Number(t.initialLevel);
-    const full = own(t.maxLevel) ? Number(t.maxLevel) : 5;
-    return Number(Math.max(own(t.minLevel) ? Math.min(Number(t.minLevel), full) : 0, full * 0.7).toFixed(2));
+  /**
+   * Depths of water in a tank, m: { least, first, full }, always in this order. One rule for every calculation and every file.
+   * What a tank has of its own is kept, however small. What it does not have: 5 m when full (more if the others stand higher),
+   * 70 % of that at the start, 0.8 m at the least (16 % of the full depth in a tank too shallow for it).
+   */
+  function tankDepths(t) {
+    const own = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null), r2 = (v) => Number(v.toFixed(2));
+    const min = own(t.minLevel), max = own(t.maxLevel), start = own(t.initialLevel);
+    const full = max ?? Math.max(5, start ?? 0, min === null ? 0 : min + 1);
+    const first = start ?? r2(Math.max(min === null ? 0 : Math.min(min, full), full * 0.7));
+    return { least: Math.min(min ?? (first > 0.8 ? 0.8 : r2(full * 0.16)), first), first, full: Math.max(full, first) };
   }
+  const firstDepth = (t) => tankDepths(t).first;
 
   const GRAVITY = 9.80665;          // m/s^2
   const WATER_DENSITY = 1000.0;     // kg/m^3
@@ -1138,11 +1144,10 @@
       tanks.forEach((t) => {
         const nr = stepRes.nodeResults[t.id];
         if (!nr || !nr.connected) return;
-        const D = Math.max(Number(t.diameter) || 12, 0.5);
+        const D = Number(t.diameter) > 0 ? Number(t.diameter) : 12;
         const area = (Math.PI * D * D) / 4;
         const qInM3s = (nr.demand || 0) / 1000.0; // positive = filling tank, negative = draining tank
-        const minL = Number(t.minLevel ?? 0.5);
-        const maxL = Number(t.maxLevel ?? 8);
+        const { least: minL, full: maxL } = tankDepths(t);
         let nextLvl = tankLevels.get(t.id) + (qInM3s * dt) / area;
 
         if (nextLvl <= minL) {
@@ -1170,6 +1175,7 @@
   return {
     solveNetwork,
     firstDepth,
+    tankDepths,
     solveEPS,
     tightValveText,
     OVER_LIMIT_OK_M,

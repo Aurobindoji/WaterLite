@@ -550,8 +550,8 @@
     const nightMult = Math.min(pfMult, above0(cr.nightFactor, 0.35)); // least hour of the draw-off pattern
     const allTanks = (network.nodes || []).filter((n) => n.type === 'tank');
     const usualDepth = Solver.firstDepth;
-    const lowestDepth = (t) => Math.min(num(t.minLevel, 0.8), usualDepth(t));
-    const fullDepth = (t) => Math.max(num(t.maxLevel, 5), usualDepth(t));
+    const lowestDepth = (t) => Solver.tankDepths(t).least;
+    const fullDepth = (t) => Solver.tankDepths(t).full;
     const solveAtFactor = (factor, usualLevel = false) => {
       const levels = allTanks.map((t) => t.initialLevel), depths = allTanks.map(usualLevel === 'full' ? fullDepth : usualLevel ? usualDepth : lowestDepth);
       for (let i = 0; i < junctions.length; i++) junctions[i].demand = baseDemands[i] * factor;

@@ -193,7 +193,7 @@
     // lowest supply level, as in the design; the others are run at the usual level.
     const runCase = (name, mult, addFire, lowest) => {
       const cl = JSON.parse(JSON.stringify(network));
-      if (lowest) cl.nodes.forEach((n) => { if (n.type === 'tank') n.initialLevel = Math.min(num(n.minLevel, 0.8), Solver.firstDepth(n)); });
+      if (lowest) cl.nodes.forEach((n) => { if (n.type === 'tank') n.initialLevel = Solver.tankDepths(n).least; });
       applyExtraAndFire(cl, mult * stageScale, extraLoads, addFire ? fireNodes : []);
       const r = Solver.solveNetwork(cl);
       return {
@@ -275,12 +275,10 @@
       return seen.has(b);
     };
     const tankState = tanks.map((t) => {
-      const maxLvl = Math.max(2, num(t.maxLevel, 5.0));
-      const minLvl = Math.max(0.3, num(t.minLevel, 0.8));
-      const dia = Math.max(4, num(t.diameter, 12));
+      // The tank as it is: a larger one taken in its place would hold water that is not there
+      const { least: minLvl, first: initLvl, full: maxLvl } = Solver.tankDepths(t), dia = num(t.diameter, 0) > 0 ? num(t.diameter) : 12;
       const areaM2 = Math.PI * dia * dia * 0.25;
       const capM3 = areaM2 * maxLvl;
-      const initLvl = Math.min(maxLvl, Math.max(minLvl, Solver.firstDepth(t)));
       const { dailyOutM3, own } = filling.get(t.id), inflowPerFillHrM3 = own ? dailyOutM3 / fillCount : 0;
       return {
         id: t.id, label: t.label, dia, areaM2, capM3, minLvl, maxLvl,

@@ -212,7 +212,7 @@
    * campus. With `usual` the water level it normally has.
    */
   function builtWaterLevel(roots, usual) {
-    const depth = (s) => (usual ? Solver.firstDepth(s) : Math.min(num(s.minLevel, DEPTH.lowest), Solver.firstDepth(s)));
+    const depth = (s) => Solver.tankDepths(s)[usual ? 'first' : 'least'];
     const levels = roots.filter((s) => s.isExisting === true && s.type !== 'junction')
       .map((s) => (s.type === 'reservoir' ? num(s.head, num(s.elevation, 100)) : num(s.elevation, 100) + depth(s)));
     return levels.length ? Math.min(...levels) : null;
@@ -817,7 +817,7 @@
     const lossPct = Math.max(0, num(o.lossPct, 10));
     const isHilly = o.terrain === 'hilly';
     const isGroundwater = o.sourceType === 'groundwater';
-    const pph = Math.max(3, num(o.personsPerConn, 6));
+    const pph = Math.max(1, num(o.personsPerConn, 6));
     const maxElevSpread = Math.max(1, num(o.maxElevSpreadM, 5)); // CPHEEO 2024 Table 2.7 S.No. 18 (p. 84): 5m warning
     // CPHEEO 2024 Sec. 2.8.1.9 & Table 2.7 S.No. 20-21 (p. 28, 84-85): Plains <=50k/10k HSC & 500-3k/DMA; Hilly <=30k/6k HSC & 300-1.5k/DMA
     // User-configurable Max Pop / OZ (default 50,000 plain / 30,000 hilly) + Tolerance % (default 0%)
