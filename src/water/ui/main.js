@@ -606,7 +606,7 @@
     if (lost) notes.push({ hi: `⚠ ${lost} अतिरिक्त मांग/आग के बिंदु इसमें नहीं हैं: वहाँ कोई जंक्शन नहीं है।`, en: `⚠ ${lost} point(s) of extra demand or fire water are not in it: there is no junction there.` });
     if (Math.abs(scale - 1) > 1e-3) notes.push({ hi: '⚠ इसमें जंक्शनों पर लिखी मांग है; सिमुलेशन दूसरे वर्ष पर चुना है।', en: '⚠ It has the demand written on the junctions; the simulation is set to another year.' });
     const left = { hi: notes.map((n) => ` ${n.hi}`).join(''), en: notes.map((n) => ` ${n.en}`).join('') };
-    root.WL.State.registerOutput({ id: 'watergems', kind: 'WTG', title: 'WaterGEMS model (.wtg)', detail: r.path, path: r.path, notes: (same && same.ok ? [] : [said]).concat(sameDay && sameDay.ok && sameDay.empty === null ? [] : [saidDay], notes.filter((n) => n.en.startsWith('⚠'))) }); // the list marks every note as a warning
+    root.WL.State.registerOutput({ id: 'watergems', kind: 'WTG', title: 'WaterGEMS model (.wtg)', detail: r.path, path: r.path, notes: (same && same.ok && !same.cut.nodes ? [] : [said]).concat(sameDay && sameDay.ok && sameDay.empty === null ? [] : [saidDay], notes.filter((n) => n.en.startsWith('⚠'))) }); // the list marks every note as a warning
     if (st.activeTab === 'outputs') renderActiveTab();
     tell({ hi: `✔ ${r.path} बनी (साथ की .sqlite फ़ाइल उसी फ़ोल्डर में रखें)। ${said.hi} ${saidDay.hi}${left.hi}`, en: `✔ Written: ${r.path} (keep the .sqlite file beside it). ${said.en} ${saidDay.en}${left.en}` }, 20000);
   }

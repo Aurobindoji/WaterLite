@@ -123,6 +123,9 @@ const tests = {
     const good = W.compare(net, results, said);
     assert(good.ok && good.nodes === 3, 'J-4 is behind a closed pipe and has no pressure to compare');
     assert(/Both agree at the peak hour \(×2.5\)/.test(W.reportOf(good, said, 2.5).en) && /no peak factor/.test(W.reportOf(good, said, null).en));
+    assert(good.cut.nodes === 0 && !/no way/.test(W.reportOf(good, said, 2.5).en), 'J-4 draws nothing');
+    const thirsty = copy(net); thirsty.nodes[4].demand = 3;
+    assert(/⚠ 1 junction\(s\) with demand have no way to a source \(J-4, 3\.00 L\/s/.test(W.reportOf(W.compare(thirsty, results, said), said, 2.5).en));
     const off = copy(said); off.head.b -= 0.4;
     const bad = W.compare(net, results, off);
     assert(!bad.ok && bad.at === 'J-2' && /⚠.*0\.40 m \(J-2\)/.test(W.reportOf(bad, off, 2.5).en));
@@ -161,6 +164,25 @@ const tests = {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
 };
-let failed = 0;
-Object.entries(tests).forEach(([name, f]) => { try { f(); console.log(`[PASS] ${name}`); } catch (e) { failed++; console.log(`[FAIL] ${name}\n${e.stack}`); } });
-process.exit(failed ? 1 : 0);
+// Their tanks stand 20 m apart: WaterGEMS once gave one the heads of the other
+tests['two exports at the same time each get their own results (where WaterGEMS is installed)'] = async () => {
+  if (!fs.existsSync(EXE) || !run(['find']).ok) { console.log('       (no wtg_writer.exe or no WaterGEMS here: left out)'); return; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-wtg-'));
+  try {
+    await Promise.all([90, 110, 130].map((level) => new Promise((done, fail) => {
+      const net = loop(), own = path.join(dir, String(level)), day = { pattern: DAY.pattern, fillHours: DAY.fillHours }; net.nodes[0].elevation = level;
+      const { job, results } = W.jobOf(net, 2, day), inp = path.join(own, 'job.json'); fs.mkdirSync(own); fs.writeFileSync(inp, JSON.stringify(job));
+      cp.execFile(EXE, ['write', inp, path.join(own, 'net.wtg')], { encoding: 'utf8', maxBuffer: 1 << 28 }, (err, out) => {
+        try {
+          const said = JSON.parse(out.trim().split('\n').pop()), c = W.compare(net, results, said), d = W.compareDay(net, src('engine/water/simulate.js').runSimulation(net, Object.assign({ mode: 'eps', epsHours: 24 }, day)), said);
+          assert(c && c.ok && d && d.ok, `${level} m: ${JSON.stringify([c, d, said.error])}`); done();
+        } catch (e) { fail(e); }
+      });
+    })));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+(async () => {
+  let failed = 0;
+  for (const [name, f] of Object.entries(tests)) { try { await f(); console.log(`[PASS] ${name}`); } catch (e) { failed++; console.log(`[FAIL] ${name}\n${e.stack}`); } }
+  process.exit(failed ? 1 : 0);
+})();

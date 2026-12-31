@@ -779,7 +779,8 @@
       loads[load].push({ nodeId: nid, label: nid, lps });
       if (load === 'extraLoads') { if (raw.some((v) => Math.abs(v - top) > 1e-6)) tell(`Pattern ${pattern} changes through the day. WaterLite takes extra demand all day at the same rate: the highest of the pattern was taken.`); return; }
       const day = network.settings.pattern, most = Math.max(...day), peak = day.indexOf(most);
-      if (on.length > 1 || day[on[0]] < most - 1e-4) tell(`The file has the fire water (pattern ${pattern}) at ${on.map(clock).join(', ')}. WaterLite tests it in the hour in which most water is drawn, ${clock(peak)}.`);
+      // Another hour with the same draw is another hour all the same
+      if (on.length > 1 || on[0] !== peak) tell(`The file has the fire water (pattern ${pattern}) at ${on.map(clock).join(', ')}. WaterLite tests it in the hour in which most water is drawn, ${clock(peak)}.`);
     });
 
     // Attach automatic georeferencing if UTM or Lat/Lng coordinates were detected

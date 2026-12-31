@@ -42,7 +42,23 @@ static class WtgWriter
                 string job = Path.GetFullPath(args[1]), outFile = Path.GetFullPath(args[2]);
                 dir = Find();
                 Prepare();
-                said = Write(job, outFile);
+                // One at a time, each with a temporary folder of its own: WaterGEMS keeps its working copies and results there by the
+                // name of the file, and two at once were seen to give back the heads of the other
+                string temp = Path.Combine(Path.GetDirectoryName(outFile), "temp" + Process.GetCurrentProcess().Id);
+                Directory.CreateDirectory(temp);
+                Environment.SetEnvironmentVariable("TEMP", temp);
+                Environment.SetEnvironmentVariable("TMP", temp);
+                using (var turn = new System.Threading.Mutex(false, @"Local\WaterLite.wtg_writer"))
+                {
+                    bool mine = false;
+                    try { mine = turn.WaitOne(TimeSpan.FromMinutes(3)); }
+                    catch (System.Threading.AbandonedMutexException) { mine = true; } // the one before was stopped
+                    if (!mine) throw new Stop("failed", "Another export to WaterGEMS is still running. Try again when it has ended");
+                    said = Write(job, outFile);
+                    // What is still open goes with the work folder of the app
+                    try { Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    turn.ReleaseMutex();
+                }
             }
             else throw new Stop("failed", "usage: wtg_writer find | write <job.json> <out.wtg>");
         }
@@ -175,27 +191,9 @@ static class WtgWriter
 
     /// An empty model. The programming interface can open a model but not make one; the project manager behind an open model can. So a
     /// bare project with the prototype database of the installation is opened, closed again, and the new one made by WaterGEMS itself.
-    /// The temporary copies of this run, and of earlier ones that ended early. Only names given here; what is in use stays.
-    static void Sweep()
-    {
-        string temp = Path.Combine(Path.GetTempPath(), "Bentley", "OpenFlows.Water");
-        if (!Directory.Exists(temp)) return;
-        foreach (string f in Directory.GetFiles(temp, "wl*"))
-        {
-            string name = Path.GetFileName(f);
-            if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^wl\d+_(seed|model)\.wtg")) continue;
-            try { if (name.StartsWith(Own) || File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-1)) File.Delete(f); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
-
-    /// WaterGEMS keeps its own temporary copy by the name of the file, so two exports at a time need two names
-    static readonly string Own = "wl" + System.Diagnostics.Process.GetCurrentProcess().Id + "_";
-
     static object Empty(string work)
     {
-        string seed = Path.Combine(work, Own + "seed.wtg"), prototype = Path.Combine(dir, "WaterPrototype.Sqlite.db");
+        string seed = Path.Combine(work, "seed.wtg"), prototype = Path.Combine(dir, "WaterPrototype.Sqlite.db");
         if (!File.Exists(prototype)) throw new Stop("unsupported", "This version of WaterGEMS has no WaterPrototype.Sqlite.db");
         File.Copy(prototype, seed + ".sqlite", true);
         File.SetAttributes(seed + ".sqlite", FileAttributes.Normal);
@@ -204,7 +202,7 @@ static class WtgWriter
             + "\" RegistrationNumberLastModified=\"\" TotalNumberOfOpens=\"0\" />\r\n</StorageFile>\r\n", new UTF8Encoding(false));
         object first = Static("Open", seed, false), projects = Get(first, "ProjectManager");
         Call(first, "Close");
-        Call(projects, "CreateProject", Path.Combine(work, Own + "model.wtg"));
+        Call(projects, "CreateProject", Path.Combine(work, "model.wtg"));
         return Get(projects, "CurrentProject");
     }
 
@@ -451,7 +449,7 @@ static class WtgWriter
         }
         catch (Exception e) { said["note"] = Inner(e).GetType().Name + ": " + FirstLine(Inner(e).Message); }
         // Saving writes the database only. The .wtg itself holds the settings of the screen; WaterGEMS writes its units there and adds the rest
-        string model0 = Path.Combine(work, Own + "model.wtg");
+        string model0 = Path.Combine(work, "model.wtg");
         Call(Get(model, "NumericPresentationManager"), "SaveAs", model0, Get(model, "ProjectManager.StorageWriteContext"));
         Call(model, "Save");
         Call(model, "Close");
@@ -460,7 +458,6 @@ static class WtgWriter
             if (!File.Exists(model0 + end)) throw new Stop("failed", "WaterGEMS did not save the model");
             File.Copy(model0 + end, outFile + end, true);
         }
-        Sweep();
         return said;
     }
 

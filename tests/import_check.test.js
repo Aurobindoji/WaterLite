@@ -555,6 +555,12 @@ tests['extra demand and fire water of an EPANET file that was changed elsewhere 
     assert(Math.abs(r.network.nodes.find((n) => n.label === 'J-1').demand - own) < 1e-4, `${what}: ${r.network.nodes.find((n) => n.label === 'J-1').demand}`);
     if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
   });
+  // Two hours with the same highest draw: the app takes the first, so fire water in the second is moved and has to be told
+  const twin = pattern.slice(), later = peak + 5; twin[later] = twin[peak];
+  const both = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), twin, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }] });
+  assert.deepStrictEqual(Epanet.parseEPANET(both, 'x.inp').warnings, []);
+  const moved = Epanet.parseEPANET(line('WLFIRE', at([later]))(both), 'x.inp').warnings;
+  assert(moved.length === 1 && moved[0].includes(`at ${clock(later)}.`) && moved[0].endsWith(`${clock(peak)}.`), moved.join(' | '));
   // Patterns that start later, or a run that does not start at midnight: the hours of the app are those of the clock
   [['Pattern Start 3:00', 3], ['Start ClockTime 6 am', 18], ['Start ClockTime 12 am', 0], ['Start ClockTime 1:00 PM', 11], ['Pattern Start 2:00\nStart ClockTime 2:00 AM', 0]].forEach(([row, shift]) => {
     const r = Epanet.parseEPANET(time(row)(text), 'x.inp'); assert.deepStrictEqual(r.pattern.map((v) => +v.toFixed(3)), pattern.map((_, h) => +pattern[(h + shift) % 24].toFixed(3)), row); assert.deepStrictEqual(r.warnings, [], row);

@@ -118,9 +118,10 @@
    */
   function compare(network, results, said) {
     if (!said || !said.computed || !results || !results.ok) return null;
-    const out = { nodes: 0, dHead: 0, at: '', dFlow: 0, in: '', missing: 0, least: null };
+    const out = { nodes: 0, dHead: 0, at: '', dFlow: 0, in: '', missing: 0, least: null, cut: { nodes: 0, lps: 0, at: '' } };
     network.nodes.filter((n) => n.type === 'junction').forEach((n) => {
       const mine = results.nodeResults[n.id], theirs = said.head[n.id], h = theirs === null || theirs === undefined ? null : Number(theirs);
+      if (mine && !mine.connected && num(n.demand) > 0) { out.cut.nodes++; out.cut.lps += num(n.demand); out.cut.at = out.cut.at || String(n.label || n.id); }
       if (!mine || !mine.connected || mine.head === null) return;
       if (h === null) { out.missing++; return; }
       const d = Math.abs(mine.head - h), p = h - num(n.elevation);
@@ -180,9 +181,11 @@
   function reportOf(c, said, factor) {
     const peak = num(factor) >= 1, hour = peak ? { hi: `पीक घंटे (×${factor}) में`, en: `at the peak hour (×${factor})` } : { hi: 'जंक्शनों पर लिखी मांग पर (डिज़ाइन नहीं चला है या बाद में कुछ बदला है, इसलिए पीक फ़ैक्टर नहीं लगा)', en: 'at the demand written on the junctions (no peak factor: the design has not been run, or something changed after it)' };
     if (!c) return { hi: '⚠ WaterGEMS में मॉडल हल नहीं हुआ, इसलिए मिलान नहीं हुआ। मॉडल WaterGEMS में खोलकर Compute करें और संदेश देखें।', en: `⚠ WaterGEMS did not compute the model, so nothing was compared. Open it in WaterGEMS, press Compute and read its messages.${said && said.note ? ` (${said.note})` : ''}` };
+    // WaterGEMS lets such a demand flow from the source all the same, WaterLite does not
+    const cut = c.cut && c.cut.nodes ? { hi: ` ⚠ ${c.cut.nodes} जंक्शनों तक पानी का कोई रास्ता नहीं है (${c.cut.at}, कुल ${c.cut.lps.toFixed(2)} L/s मांग): बंद पाइप या टूटा जोड़ देखें।`, en: ` ⚠ ${c.cut.nodes} junction(s) with demand have no way to a source (${c.cut.at}, ${c.cut.lps.toFixed(2)} L/s in all): look for a closed pipe or a gap.` } : { hi: '', en: '' };
     const m = (v) => v.toFixed(2), big = `${m(c.dHead)} m`, q = `${m(c.dFlow)} L/s`;
-    if (c.ok) return { hi: `${hour.hi} दोनों मेल खाते हैं: सबसे कम दाब WaterGEMS ${m(c.least.theirs)} मी, WaterLite ${m(c.least.mine)} मी (${c.least.at})।`, en: `Both agree ${hour.en}: least pressure ${m(c.least.theirs)} m in WaterGEMS, ${m(c.least.mine)} m in WaterLite (${c.least.at}).` };
-    return { hi: `⚠ ${hour.hi} मिलान में फ़र्क है: दाब ${big} तक (${c.at || '—'}), प्रवाह ${q} तक (${c.in || '—'})${c.missing ? `, ${c.missing} जंक्शनों का नतीजा WaterGEMS ने नहीं दिया` : ''}।`, en: `⚠ The two differ ${hour.en}: pressure by up to ${big} (${c.at || '—'}), flow by up to ${q} (${c.in || '—'})${c.missing ? `, ${c.missing} junction(s) without a result in WaterGEMS` : ''}.` };
+    if (c.ok) return { hi: `${hour.hi} दोनों मेल खाते हैं: सबसे कम दाब WaterGEMS ${m(c.least.theirs)} मी, WaterLite ${m(c.least.mine)} मी (${c.least.at})।${cut.hi}`, en: `Both agree ${hour.en}: least pressure ${m(c.least.theirs)} m in WaterGEMS, ${m(c.least.mine)} m in WaterLite (${c.least.at}).${cut.en}` };
+    return { hi: `⚠ ${hour.hi} मिलान में फ़र्क है: दाब ${big} तक (${c.at || '—'}), प्रवाह ${q} तक (${c.in || '—'})${c.missing ? `, ${c.missing} जंक्शनों का नतीजा WaterGEMS ने नहीं दिया` : ''}।${cut.hi}`, en: `⚠ The two differ ${hour.en}: pressure by up to ${big} (${c.at || '—'}), flow by up to ${q} (${c.in || '—'})${c.missing ? `, ${c.missing} junction(s) without a result in WaterGEMS` : ''}.${cut.en}` };
   }
 
   /** The words for a failure of wtg_writer, by its code. */
