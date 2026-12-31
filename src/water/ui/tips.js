@@ -34,6 +34,7 @@
     'data-act=exportDxf': ['डिज़ाइन का नक्शा DXF में निकालें', 'Save the design plan as DXF'],
     'data-act=exportKml': ['Google Earth में देखने की file बनाएँ', 'Make a file for Google Earth'],
     'data-act=exportInp': ['EPANET में खोलने की .inp file बनाएँ', 'Make an .inp file for EPANET'],
+    'data-act=exportWtg': ['WaterGEMS का मॉडल (.wtg) बनाएँ और दोनों के नतीजे मिलाएँ। इस PC पर WaterGEMS होना चाहिए', 'Make a WaterGEMS model (.wtg) and compare the results of both. WaterGEMS has to be on this PC'],
     'data-act=exportDpr': ['मात्रा और लागत की Excel बनाएँ', 'Make the Excel file of quantities and cost'],
     'data-act=undo': ['पिछला बदलाव वापस लें (Ctrl+Z)', 'Undo the last change (Ctrl+Z)'],
     'data-act=redo': ['वापस लिया बदलाव फिर से करें (Ctrl+Y)', 'Do the undone change again (Ctrl+Y)'],

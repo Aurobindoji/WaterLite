@@ -3382,13 +3382,73 @@ async fn write_water_dpr(app: tauri::AppHandle, job: String, filename: String, r
     .unwrap_or_else(|e| WorkbookResponse { ok: false, path: None, info: None, error: Some(format!("Workbook worker failed: {e}")) })
 }
 
+/// The writer of WaterGEMS models lies beside the drawing reader (scripts/build-wtg-writer.ps1).
+fn find_wtg_writer() -> Option<std::path::PathBuf> {
+    let (_, dir) = find_bundled_u4_binary()?;
+    let exe = dir.join("wtg_writer.exe");
+    exe.is_file().then_some(exe)
+}
+
+/// Has the WaterGEMS of this PC write the network `job` as a model and puts it, with its .sqlite, in a folder of its own in Downloads.
+/// `info`: the answer of wtg_writer, with the results of WaterGEMS or the code of a failure.
+#[tauri::command]
+async fn write_watergems(app: tauri::AppHandle, job: String, filename: String) -> WorkbookResponse {
+    let fail = |msg: String, info: Option<String>| WorkbookResponse { ok: false, path: None, info, error: Some(msg) };
+    let safe_name = sanitize_filename(&filename, "network.wtg");
+    if !safe_name.to_ascii_lowercase().ends_with(".wtg") || job.len() > MAX_EXPORT_BYTES {
+        return fail("Only a .wtg of a project of ordinary size can be written".into(), None);
+    }
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().desktop_dir())
+        .or_else(|_| app.path().home_dir())
+        .unwrap_or_else(|_| std::env::temp_dir());
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(writer) = find_wtg_writer() else { return fail("wtg_writer.exe is missing: install the app again".into(), None) };
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let work = u4_session_root().join(format!("g_{ts}_{}", SESSION_SEQ.fetch_add(1, Ordering::Relaxed)));
+        if let Err(e) = std::fs::create_dir_all(&work) {
+            return fail(format!("Failed creating temp folder: {e}"), None);
+        }
+        let made = (|| -> Result<(String, String), (String, Option<String>)> {
+            let plain = |e: std::io::Error| (e.to_string(), None);
+            let (input, output) = (work.join("network.json"), work.join(&safe_name));
+            std::fs::write(&input, job.as_bytes()).map_err(plain)?;
+            let mut cmd = configure_u4_cmd(&writer.to_string_lossy(), &["write".into()], &Some(work.clone()), true);
+            cmd.arg(&input).arg(&output);
+            let out = run_cmd_limited(&mut cmd, WORKBOOK_TIMEOUT, None).map_err(plain)?;
+            let info = extract_last_json_line(&String::from_utf8_lossy(&out.stdout));
+            let data = work.join(format!("{safe_name}.sqlite"));
+            if !out.status.success() || !output.is_file() || !data.is_file() {
+                let said = serde_json::from_str::<serde_json::Value>(&info).ok().and_then(|v| v.get("error").and_then(|e| e.as_str()).map(String::from));
+                return Err((said.unwrap_or_else(|| "WaterGEMS did not answer".into()), Some(info)));
+            }
+            let stem = safe_name[..safe_name.len() - 4].to_string();
+            let folder = unique_dest_path(&dir, &format!("{stem}-WaterGEMS"));
+            std::fs::create_dir_all(&folder).map_err(plain)?;
+            std::fs::copy(&data, folder.join(format!("{safe_name}.sqlite"))).map_err(plain)?;
+            let dest = folder.join(&safe_name);
+            std::fs::copy(&output, &dest).map_err(plain)?;
+            Ok((dest.to_string_lossy().to_string(), info))
+        })();
+        let _ = std::fs::remove_dir_all(&work);
+        match made {
+            Ok((path, info)) => WorkbookResponse { ok: true, path: Some(path), info: Some(info), error: None },
+            Err((e, info)) => fail(e, info),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| WorkbookResponse { ok: false, path: None, info: None, error: Some(format!("WaterGEMS worker failed: {e}")) })
+}
+
 /// Opens a file the app wrote (a workbook, drawing or PDF in Downloads, Desktop or home) in the program Windows has for it.
 #[tauri::command]
 fn open_written_file(app: tauri::AppHandle, path: String) -> SaveFileResponse {
     let no = |m: &str| SaveFileResponse { ok: false, path: None, error: Some(m.into()) };
     let Ok(file) = std::path::PathBuf::from(&path).canonicalize() else { return no("The file is no longer there") };
     let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    if !file.is_file() || !["xlsx", "dxf", "pdf", "kml", "kmz", "inp"].contains(&ext.as_str()) {
+    if !file.is_file() || !["xlsx", "dxf", "pdf", "kml", "kmz", "inp", "wtg"].contains(&ext.as_str()) {
         return no("This kind of file is not opened from here");
     }
     let own = [app.path().download_dir(), app.path().desktop_dir()];
@@ -3480,6 +3540,7 @@ pub fn run(this: App) {
             open_local_qa_report,
             save_session_artifact,
             write_water_dpr,
+            write_watergems,
             open_written_file,
             check_vision_pack_status,
             download_vision_pack,

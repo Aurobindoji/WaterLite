@@ -57,7 +57,7 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 
 ### 5. Precision Georeferencing & Industry-Standard Exports
 - Interactive **1-Pin Translate**, **2-Pin Helmert/Rigid**, **3-Pin Affine**, and **4+-Pin Thin-Plate Spline (TPS)** alignment with automatic 1:1 true-scale pipe-length lock and multi-folder **KML / KMZ Layer Panel**.
-- Direct offline exports: **EPANET 2.2 `.inp`**, **EPA SWMM 5 `.inp`**, **AutoCAD Plan & L-Section `.dxf`**, **ISO 32000-1 Vector GeoPDF**, **KML / KMZ**, **GeoJSON**, **Nodes/Pipes/FlexTables `.csv`**, and **Live-Formula `.xlsx`**.
+- Direct offline exports: **EPANET 2.2 `.inp`**, **WaterGEMS `.wtg`** (needs WaterGEMS on the same PC), **EPA SWMM 5 `.inp`**, **AutoCAD Plan & L-Section `.dxf`**, **ISO 32000-1 Vector GeoPDF**, **KML / KMZ**, **GeoJSON**, **Nodes/Pipes/FlexTables `.csv`**, and **Live-Formula `.xlsx`**.
 
 ---
 

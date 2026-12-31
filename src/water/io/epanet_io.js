@@ -823,6 +823,17 @@
     };
   }
 
+  /** Where a point of the network lies in a file: in UTM metres when its place on earth is known, else as on the canvas. */
+  function placer(network) {
+    const nodes = (network && network.nodes) || [], geo = Geo && network ? Geo.geoOf(network) : null;
+    const first = nodes.length && geo && Geo.placeKnown(geo) ? Geo.canvasToGeo(nodes[0].x, nodes[0].y, geo) : null;
+    const zone = first ? Number(geo.zone) || Math.floor((first.lng + 180) / 6) + 1 : 0;
+    return Object.assign((p) => {
+      const at = first ? Geo.canvasToGeo(p.x, p.y, geo) : null, u = at ? Geo.latLngToUtm(at.lat, at.lng, zone) : null;
+      return u ? { x: u.easting, y: u.northing } : { x: Number(p.x) || 0, y: -(Number(p.y) || 0) };
+    }, { first, zone });
+  }
+
   /**
    * How the tanks are filled in the file. The rising mains of the tube wells are not part of the network, and without them the
    * tanks of an EPANET run only empty. So each such tank gets a source beside it with a flow control valve that brings, in the
@@ -962,13 +973,7 @@
     out.push('', '[TIMES]', 'Duration           24:00', `Hydraulic Timestep ${fill.step === 60 ? '1:00' : `0:0${fill.step}`}`, 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
     // A network whose place on earth is known goes out in UTM metres, any other as it lies on the canvas
-    const geo = Geo && network ? Geo.geoOf(network) : null;
-    const first = nodes.length && geo && Geo.placeKnown(geo) ? Geo.canvasToGeo(nodes[0].x, nodes[0].y, geo) : null;
-    const zone = first ? Number(geo.zone) || Math.floor((first.lng + 180) / 6) + 1 : 0;
-    const place = (p) => {
-      const at = first ? Geo.canvasToGeo(p.x, p.y, geo) : null, u = at ? Geo.latLngToUtm(at.lat, at.lng, zone) : null;
-      return u ? { x: u.easting, y: u.northing } : { x: Number(p.x) || 0, y: -(Number(p.y) || 0) };
-    };
+    const place = placer(network), first = place.first, zone = place.zone;
     const spot = (id, q) => out.push(`${id.padEnd(16)} ${fmt(q.x, 3).padEnd(16)} ${fmt(q.y, 3)}`);
     out.push('', '[COORDINATES]', ...(first ? [`;WaterLite UTM zone ${zone}${first.lat < 0 ? 'S' : 'N'}`] : []), ';Node            X-Coord          Y-Coord');
     nodes.forEach((n) => spot(nodeId.get(n.id), place(n)));
@@ -988,6 +993,7 @@
   return {
     parseEPANET,
     exportToEPANET,
+    placer,
     FLOW_TO_LPS
   };
 });

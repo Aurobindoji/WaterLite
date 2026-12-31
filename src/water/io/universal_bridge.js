@@ -170,6 +170,20 @@
     }
   }
 
+  /** A WaterGEMS model, written by the WaterGEMS of this PC: { ok, path, said } or { ok: false, code, error }. */
+  async function writeWaterGems(job, filename) {
+    const invoke = getTauriInvoke();
+    if (!invoke) return { ok: false, error: 'desktop' };
+    try {
+      const r = await invoke('write_watergems', { job: JSON.stringify(job), filename });
+      let said = {};
+      try { said = JSON.parse(r.info) || {}; } catch (_) { /* told by r.error */ }
+      return r.ok ? { ok: true, path: r.path, said } : { ok: false, code: said.code || '', error: r.error || said.error || 'unknown' };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+
   async function openWritten(path) {
     const invoke = getTauriInvoke();
     if (!invoke || !path) return { ok: false, error: 'desktop' };
@@ -751,6 +765,7 @@
     openQaOverlay,
     saveSessionArtifact,
     writeWorkbook,
+    writeWaterGems,
     openWritten,
     renderPdfTile,
     checkVisionPack,

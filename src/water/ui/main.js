@@ -585,6 +585,22 @@
     UI.toast(r.notes.length ? `✔ ${isHi ? 'DPR बनी। ध्यान दें:' : 'DPR written. Note:'} ${isHi ? r.notes[0].hi : r.notes[0].en}` : `✔ ${isHi ? 'DPR बनी' : 'DPR written'}: ${r.path}`, 9000);
   }
 
+  /** The network as a WaterGEMS model, made and computed by the WaterGEMS of this PC; says how far the two solutions agree. */
+  async function downloadWtg() {
+    const st = S(), isHi = st.lang === 'hi', UI = root.WL.UI, W = root.WL.WaterGems, tell = (m, ms = 12000) => UI.toast(isHi ? m.hi : m.en, ms);
+    const stop = W.stopOf(st.network);
+    if (stop) { tell({ hi: `⚠ ${stop.hi}`, en: `⚠ ${stop.en}` }); return; }
+    const network = JSON.parse(JSON.stringify(st.network)), peak = root.WL.State.waterDesignState() === 'current' ? st.design.peakFactor : null, { job, results } = W.jobOf(Object.assign(network, { name: st.projectName }), peak);
+    const r = await UI.withBusy(isHi ? 'WaterGEMS मॉडल बना रहा है…' : 'WaterGEMS is making the model…', () => root.WL.Universal.writeWaterGems(job, `${UI.safeSlug(st.projectName)}.wtg`));
+    if (!r) return; // withBusy has told what went wrong
+    if (!r.ok) { const f = W.failureOf(r); tell({ hi: `⚠ ${f.hi}`, en: `⚠ ${f.en}` }); return; }
+    const same = W.compare(network, results, r.said), said = W.reportOf(same, r.said, peak), sim = st.sim || {}, more = (sim.extraLoads || []).length + (sim.fireNodes || []).length;
+    const left = more ? { hi: ' सिमुलेशन की अतिरिक्त मांग और आग का पानी इसमें नहीं है।', en: ' The extra demand and fire water of the simulation are not in it.' } : { hi: '', en: '' };
+    root.WL.State.registerOutput({ id: 'watergems', kind: 'WTG', title: 'WaterGEMS model (.wtg)', detail: r.path, path: r.path, notes: (same && same.ok ? [] : [said]).concat(more ? [left] : []) }); // the list marks every note as a warning
+    if (st.activeTab === 'outputs') renderActiveTab();
+    tell({ hi: `✔ ${r.path} बनी (साथ की .sqlite फ़ाइल उसी फ़ोल्डर में रखें)। ${said.hi}${left.hi}`, en: `✔ Written: ${r.path} (keep the .sqlite file beside it). ${said.en}${left.en}` }, 15000);
+  }
+
   function downloadDpr() {
     const st = S();
     const slug = root.WL.UI.safeSlug(st.projectName);
@@ -749,6 +765,7 @@
       exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { zoning: S().zoning }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
       exportKml: () => root.WL.Modals.openKmlExportModal(),
       exportInp: () => root.WL.Modals.downloadInp(),
+      exportWtg: () => downloadWtg(),
       exportDpr: downloadDpr,
       undo: () => performUndo(),
       redo: () => performRedo(),

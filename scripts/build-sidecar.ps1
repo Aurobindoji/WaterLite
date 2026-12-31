@@ -111,4 +111,7 @@ try {
 Write-Host "==> Reading a vector PDF, a scan and a DXF with the packed reader and with its source..."
 python (Join-Path $PSScriptRoot "check-sidecar.py") $OutExe
 if ($LASTEXITCODE -ne 0) { throw "The packed reader does not read as its source does" }
+Write-Host "==> Building the writer of WaterGEMS models beside it..."
+& (Join-Path $PSScriptRoot "build-wtg-writer.ps1")
+if ($LASTEXITCODE -ne 0) { throw "wtg_writer.exe was not built" }
 Write-Host "==> SUCCESS! Self-contained sidecar verified (${sizeMb} MB)"
