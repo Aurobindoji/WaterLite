@@ -451,6 +451,8 @@
    * pipes into a full tank. Without that the water of a higher source would go on running into it and hold the pressure down. For
    * the solution the pipes that bring water into such a tank end at a point of their own, which takes what the tank passes on
    * through its other pipes (often nothing). `fullTanks` in the result: the ids of the tanks whose inlets are throttled.
+   * Only a pipe that leads to another source can bring water into a tank. In all others the flow towards it is what the solution
+   * leaves open (at no demand, say); they stay on the tank, which holds up the pressure there.
    */
   function solveNetwork(network, options = {}) {
     const open = solveOnce(network, options), levels = options.tankLevels;
@@ -462,21 +464,31 @@
     // ends: pipe -> where it ends instead of in the tank: '' the common point, its own id: a dead end, as it would carry water away
     }).map((tank) => ({ tank, links: network.links.filter((l) => (l.from === tank.id) !== (l.to === tank.id)), ends: new Map(), lps: 0 }));
     const pointOf = (t, l) => `${t.tank.id}\u0000${t.ends.get(l)}`;
-    let r = open;
+    // The pipes of a tank that lead to another source: a tank, a reservoir or a junction that gives water, not by way of this tank
+    const fedPipes = ({ tank, links }) => {
+      const next = new Map(), mult = options.demandMultiplier !== undefined ? options.demandMultiplier : 1, seen = new Set([tank.id]), join = (a, b) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); };
+      network.links.forEach((l) => { if (l.status !== 'closed') { join(l.from, l.to); join(l.to, l.from); } });
+      const queue = network.nodes.filter((n) => n.id !== tank.id && (n.type === 'tank' || n.type === 'reservoir' || Number(n.demand) * mult < 0)).map((n) => n.id);
+      queue.forEach((id) => seen.add(id));
+      for (let i = 0; i < queue.length; i++) (next.get(queue[i]) || []).forEach((id) => { if (!seen.has(id)) { seen.add(id); queue.push(id); } });
+      return new Set(links.filter((l) => { const far = l.from === tank.id ? l.to : l.from; return seen.has(far); }));
+    };
+    let r = open, released = false;
     for (let round = 0, changed = full.length > 0; changed && round < 150; round++) {
-      changed = false;
+      changed = released; released = false;
       full.forEach((t) => {
-        if (changed && round > 15) return; // they go round in a circle: one tank and one pipe at a time
+        if (t.free || (changed && round > 15)) return; // they go round in a circle: one tank and one pipe at a time
         const level = r.nodeResults[t.tank.id].head, into = (l) => (l.to === t.tank.id ? 1 : -1) * r.linkResults[l.id].flowLps, sum = (list) => list.reduce((q, l) => q + into(l), 0), common = t.links.find((l) => t.ends.get(l) === '');
         if (common) {
           const head = r.nodeResults[pointOf(t, common)].head;
           if (head !== null && head < level - 1e-6) { t.ends.clear(); changed = true; return; } // the pipes no longer reach the level of the tank: it gives through them again
         } else if (sum(t.links) <= 1e-6) return;
+        if (!t.fed) t.fed = fedPipes(t);
         t.links.forEach((l) => {
           if (changed && round > 15) return;
           const was = t.ends.get(l);
           let end = was;
-          if (was === undefined) { if (into(l) > 1e-6) end = ''; }
+          if (was === undefined) { if (into(l) > 1e-6 && t.fed.has(l)) end = ''; }
           else if (was === '') { if (into(l) < -1e-6) end = l.id; }
           else { const head = r.nodeResults[pointOf(t, l)].head; if (head !== null && head < level - 1e-6) end = undefined; } // the tank gives through this one
           if (end === was) return;
@@ -501,6 +513,13 @@
       const next = points.size ? solveOnce(Object.assign({}, network, { nodes: network.nodes.concat(...points.values()), links }), options) : open;
       if (!next.ok) return open;
       r = next;
+      // Two full tanks on one network without demand: one of them, the higher, has to hold up the pressure
+      const cut = new Set(network.nodes.filter((n) => open.nodeResults[n.id].connected && !r.nodeResults[n.id].connected).map((n) => n.id));
+      if (!cut.size) continue;
+      const by = full.filter((t) => [...t.ends.keys()].some((l) => cut.has(l.from) || cut.has(l.to)));
+      if (!by.length) return open;
+      const top = by.reduce((a, b) => (r.nodeResults[b.tank.id].head > r.nodeResults[a.tank.id].head ? b : a));
+      top.free = true; top.ends.clear(); changed = released = true;
     }
     const held = full.filter((t) => t.ends.size);
     held.forEach((t) => {

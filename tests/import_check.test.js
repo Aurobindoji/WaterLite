@@ -485,6 +485,26 @@ tests['a full tank takes in no more than it gives, so the pressure of the higher
   assert(throttled > 100, `${throttled}`);
 };
 
+tests['a full tank holds up the pressure of still water: without demand no junction loses it, in any order of the lists'] = () => {
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = (a) => a[Math.floor(rnd() * a.length)];
+  // Looped networks with two or three pipes at the tank, in which the solution leaves a trace of flow round the loops
+  for (let c = 0; c < 120; c++) {
+    const w = 4 + Math.floor(rnd() * 8), nodes = [tankAt('T', 0, 0, { elevation: 120, initialLevel: 2 })], links = [], join = (a, b) => links.push(pipeOf(`l${links.length}`, ...(rnd() < 0.5 ? [a, b] : [b, a]), 20 + rnd() * 400, pick([80, 100, 150, 250, 400])));
+    for (let i = 0; i < w; i++) for (let j = 0; j < w; j++) { nodes.push(Object.assign(junctionAt(`J${i}_${j}`, i * 100, rnd() * 2), { elevation: 90 + rnd() * 8 })); if (i) join(`J${i - 1}_${j}`, `J${i}_${j}`); if (j) join(`J${i}_${j - 1}`, `J${i}_${j}`); }
+    ['J0_0', `J0_${w - 1}`, `J${w - 1}_0`].slice(0, 2 + (c % 2)).forEach((id) => join('T', id));
+    // Sometimes a second full tank, of the same height or lower, also on a network without demand
+    const two = c % 3 === 2; if (two) { nodes.push(tankAt('U', 900, 0, { elevation: 120 - pick([0, 0, 3]), initialLevel: 2 })); join('U', `J${w - 1}_${w - 1}`); if (rnd() < 0.5) join('U', `J${w - 1}_1`); }
+    [[0, 0], [1, 0], [0, 1]].forEach(([a, b]) => [0, 1e-7].forEach((demandMultiplier) => {
+      const net = { settings: { formula: 'HW' }, nodes: a ? nodes.slice().reverse() : nodes, links: b ? links.slice().reverse() : links }, s = Solver.solveNetwork(net, { demandMultiplier });
+      nodes.forEach((n) => { if (n.type !== 'junction') return; const p = s.nodeResults[n.id].pressure; assert(p !== null && Math.abs(p - (122 - n.elevation)) < 0.01, `network ${c}, demand x${demandMultiplier}, ${n.id}: ${p} m, still water ${122 - n.elevation}`); });
+      assert(s.ok && !s.warnings.some((x) => /disconnected/.test(x)), s.warnings.join()); assert(two || !s.fullTanks, 'the only source is never throttled');
+    }));
+  }
+  // A dead branch beside the inlet of a full tank stays at the level of the tank, not at that of the higher source
+  const net = { settings: { formula: 'HW' }, nodes: [tankAt('T', 0, 0, { initialLevel: 2 }), junctionAt('A', 100, 1), junctionAt('B', -100, 0), junctionAt('C', -200, 0), { id: 'R', label: 'R', type: 'reservoir', x: 1100, y: 0, head: 134, elevation: 134 }], links: [pipeOf('P', 'T', 'A', 100, 160), pipeOf('Q', 'R', 'A', 1000, 160), pipeOf('S', 'B', 'T', 100, 160), pipeOf('U', 'B', 'C', 100, 160), pipeOf('V', 'C', 'T', 100, 160)] }, r = Solver.solveNetwork(net).nodeResults;
+  assert(Math.abs(r.A.pressure - 33.973) < 0.01 && Math.abs(r.B.pressure - 27) < 1e-3 && Math.abs(r.C.pressure - 27) < 1e-3, JSON.stringify([r.A.pressure, r.B.pressure, r.C.pressure]));
+};
+
 tests['small networks with several tanks and a reservoir agree with a count in short steps, in which the pipes into a full tank are shut'] = () => {
   const Sim = src('engine/water/simulate.js'), on = (h) => (h >= 5 && h < 12) || (h >= 13 && h < 22);
   [[132, 5, 4.2, 10, 8, 200], [129, 3, 1, 5, 14, 150], [140, 5, 5, 8, 20, 100], [126.5, 4, 3, 10, 10, 200], [null, 5, 5, 6, 14, 150], [null, 3, 4.5, 10, 5, 100]].forEach(([head, first1, first2, d1, d2, dia]) => {
@@ -515,6 +535,34 @@ tests['the EPANET file has the extra demand and the fire water of the simulation
   back.loads.extraLoads.concat(back.loads.fireNodes).forEach((x) => assert(back.network.nodes.some((n) => n.id === x.nodeId && n.type === 'junction'), x.nodeId)); back.pattern.forEach((v, h) => assert(Math.abs(v - pattern[h]) < 1e-9));
   // Without such loads the file is as it was
   const plain = Epanet.exportToEPANET(net, pattern, '5-12, 13-22'); assert.strictEqual(plain, Epanet.exportToEPANET(net, pattern, '5-12, 13-22', { extraLoads: [], fireNodes: [], scale: 1 })); assert(!/DEMANDS|WLEXTRA|WLFIRE/.test(plain)); assert(/x0\.820 of these demands/.test(Epanet.exportToEPANET(net, pattern, '5-24', { scale: 0.82 })));
+};
+
+tests['extra demand and fire water of an EPANET file that was changed elsewhere are read with its units, factors and times'] = () => {
+  const raw = flows(single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 14 }), 1); raw.nodes.push(Object.assign({}, raw.nodes[1], { id: 'B', label: 'J-2', x: 900, demand: 0.5 })); raw.links.push(Object.assign({}, raw.links[0], { id: 'P2', label: 'P-2', from: 'A', to: 'B' }));
+  const pattern = PATTERN.slice(), peak = pattern.indexOf(Math.max(...pattern)), text = Epanet.exportToEPANET(State.ensureNetworkArrays(raw), pattern, '5-12, 13-22', { extraLoads: [{ nodeId: 'A', lps: 3.5 }], fireNodes: [{ nodeId: 'B', lps: 7 }] });
+  const part = (t, name, f) => { const i = t.indexOf(`[${name}]`), j = t.indexOf('\n[', i + 1); return t.slice(0, i) + f(t.slice(i, j < 0 ? undefined : j)) + (j < 0 ? '' : t.slice(j)); };
+  const column = (name, k, by) => (t) => part(t, name, (b) => b.split('\n').map((l) => { if (/^[;[]|^\s*$/.test(l)) return l; const c = l.split(/\s+/); c[k] = String(Number(c[k]) * by); return c.join('  '); }).join('\n'));
+  const units = (name, by) => (t) => [column('JUNCTIONS', 2, by), column('DEMANDS', 1, by), column('VALVES', 5, by)].reduce((x, f) => f(x), t).replace(/(Units\s+)LPS/i, `$1${name}`);
+  const line = (id, values) => (t) => part(t, 'PATTERNS', (b) => `${b.split('\n').filter((l) => !l.startsWith(id)).join('\n').trimEnd()}\n${id}  ${values.join(' ')}\n`), at = (list, f = 1) => Array.from({ length: 24 }, (_, h) => (list.includes(h) ? f : 0));
+  const option = (row) => (t) => t.replace('[OPTIONS]', `[OPTIONS]\n${row}`), time = (row) => (t) => t.replace('[TIMES]', `[TIMES]\n${row}`), clock = (h) => `${String(h).padStart(2, '0')}:00`;
+  // [what was changed, how, extra L/s, fire L/s, demand of A, what is told]
+  [['nothing', (t) => t, 3.5, 7, 1, null], ['L/min', units('LPM', 60), 3.5, 7, 1, null], ['m3/h', units('CMH', 3.6), 3.5, 7, 1, null], ['demand multiplier', option('Demand Multiplier 2.0'), 7, 14, 2, /All demands were multiplied by 2/],
+    ['rate of the extra demand', line('WLEXTRA', [0.5]), 1.75, 7, 1, null], ['changing extra demand', line('WLEXTRA', [1, 0.2]), 3.5, 7, 1, /WLEXTRA changes through the day.*highest/], ['no extra demand', line('WLEXTRA', [0]), 0, 7, 1, /WLEXTRA is 0 all day/],
+    ['fire at another hour', line('WLFIRE', at([3])), 3.5, 7, 1, new RegExp(`fire water \\(pattern WLFIRE\\) at 03:00\\..*${clock(peak)}`)], ['fire of two hours', line('WLFIRE', at([peak, peak + 1])), 3.5, 7, 1, new RegExp(`at ${clock(peak)}, ${clock(peak + 1)}`)], ['half the fire', line('WLFIRE', at([peak], 0.5)), 3.5, 3.5, 1, null], ['no fire', line('WLFIRE', at([])), 3.5, 0, 1, /WLFIRE is 0 all day/],
+    ['no line for its own demand', (t) => t.replace(/^J-1\s+\S+\s+PAT1.*\n(?=J-1)/m, ''), 3.5, 7, 0, null]].forEach(([what, change, extra, fire, own, says]) => {
+    const file = change(text), r = Epanet.parseEPANET(file, 'x.inp'), sum = (list) => list.reduce((q, x) => q + x.lps, 0); assert(what === 'nothing' || file !== text, `${what}: nothing was changed`);
+    assert(r.ok && Math.abs(sum(r.loads.extraLoads) - extra) < 1e-4 && Math.abs(sum(r.loads.fireNodes) - fire) < 1e-4, `${what}: ${JSON.stringify(r.loads)}`);
+    assert(Math.abs(r.network.nodes.find((n) => n.label === 'J-1').demand - own) < 1e-4, `${what}: ${r.network.nodes.find((n) => n.label === 'J-1').demand}`);
+    if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
+  });
+  // Patterns that start later, or a run that does not start at midnight: the hours of the app are those of the clock
+  [['Pattern Start 3:00', 3], ['Start ClockTime 6 am', 18], ['Start ClockTime 12 am', 0], ['Start ClockTime 1:00 PM', 11], ['Pattern Start 2:00\nStart ClockTime 2:00 AM', 0]].forEach(([row, shift]) => {
+    const r = Epanet.parseEPANET(time(row)(text), 'x.inp'); assert.deepStrictEqual(r.pattern.map((v) => +v.toFixed(3)), pattern.map((_, h) => +pattern[(h + shift) % 24].toFixed(3)), row); assert.deepStrictEqual(r.warnings, [], row);
+  });
+  // A file without any demand pattern, and what cannot be right: told like in a project file
+  assert(Epanet.parseEPANET(part(text, 'PATTERNS', () => '[PATTERNS]\n').replace(/PAT1/g, ''), 'x.inp').ok);
+  const back = Epanet.parseEPANET(text.replace(/^J-1(\s+)3\.50/m, 'J-1$1-9000'), 'x.inp'); State.store.network = State.checkedNetwork(back.network, { fresh: true }); State.takeLoads(back.loads);
+  assert.deepStrictEqual([State.store.sim.extraLoads.length, State.store.sim.fireNodes.map((x) => x.lps)], [0, [7]]); assert(State.store.importNotes.some((n) => /Extra demand, junction J-1: "-9000" L\/s cannot be right/.test(n.en)), JSON.stringify(State.store.importNotes)); State.takeLoads(null); assert.deepStrictEqual(State.store.sim.fireNodes, []); State.store.importNotes = [];
 };
 
 tests['an extra demand flows all day at the same rate, and that is what is filled'] = () => {

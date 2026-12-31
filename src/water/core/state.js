@@ -926,6 +926,15 @@
     return kind === 'water' || kind === 'sewer' ? kind : '';
   }
 
+  /** Extra demand and fire water of a file beside a network that has been taken, looked at like those of a project file */
+  function takeLoads(loads) {
+    const ids = new Set(store.network.nodes.filter((x) => x.type === 'junction').map((x) => x.id));
+    [['extraLoads', ['अतिरिक्त मांग', 'Extra demand']], ['fireNodes', ['आग का पानी', 'Fire water']]].forEach(([key, words]) => {
+      const got = Check().loads((loads && loads[key]) || [], ids, words);
+      store.sim[key] = got.list; store.importNotes = store.importNotes.concat(got.notes);
+    });
+  }
+
   /** Open the project of a JSON file. False when the file holds a network only, or a project of the other app (kindOf). */
   function openProjectFile(file, name) {
     const given = file && file[PROJECT_KEY];
@@ -1061,6 +1070,7 @@
     resetCriteria,
     projectFile,
     openProjectFile,
+    takeLoads,
     designStamp,
     setDesign,
     setSimulation,

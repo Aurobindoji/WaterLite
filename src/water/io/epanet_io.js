@@ -89,7 +89,8 @@
   }
 
   // 24 hourly multipliers out of a pattern whose steps are stepMin long; hours with several steps get their mean
-  function normalizePatternTo24(arr, stepMin = 60) {
+  // startMin: time in the pattern at midnight
+  function normalizePatternTo24(arr, stepMin = 60, startMin = 0) {
     if (!Array.isArray(arr) || arr.length === 0) return null;
     const nums = arr.map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0);
     if (nums.length === 0) return null;
@@ -98,7 +99,7 @@
       const end = (i + 1) * 60;
       let sum = 0;
       for (let t = i * 60; t < end - 1e-6;) {
-        const k = Math.floor(t / step + 1e-9), until = Math.min(end, (k + 1) * step);
+        const k = Math.floor((t + startMin) / step + 1e-9), until = Math.min(end, (k + 1) * step - startMin);
         sum += nums[k % nums.length] * (until - t);
         t = until;
       }
@@ -174,13 +175,15 @@
       headloss: 'H-W',
       pattern: '',
       demandMult: 1,
-      patternStepMin: 60
+      patternStepMin: 60,
+      patternStartMin: 0, // time in the patterns when the run starts
+      clockMin: 0         // time of day when the run starts
     };
     const left = { controls: 0, rules: 0, emitters: 0, headPatterns: 0, pumpPatterns: 0 }; // what WaterLite has no place for
     const settingMap = new Map();   // linkId -> number given in [STATUS]: speed of a pump, setting of a valve
     const demandPattern = new Map(); // nodeId -> pattern of its first line in [DEMANDS]
     const otherUse = new Set(Object.keys(LOAD_PATTERN)); // patterns that belong to pumps and reservoirs, not to demands
-    const loads = { extraLoads: [], fireNodes: [] };     // of a simulation
+    const loads = { extraLoads: [], fireNodes: [] }, loadLines = []; // of a simulation
 
     const rawJunctions = [];
     const rawReservoirs = [];
@@ -240,6 +243,8 @@
         }
         case 'TIMES':
           if (/^PATTERN$/i.test(tok[0]) && /^TIMESTEP$/i.test(tok[1] || '')) options.patternStepMin = timeToMin(tok.slice(2)) || 60;
+          else if (/^PATTERN$/i.test(tok[0]) && /^START$/i.test(tok[1] || '')) options.patternStartMin = timeToMin(tok.slice(2)) || 0;
+          else if (/^START$/i.test(tok[0]) && /^CLOCKTIME$/i.test(tok[1] || '')) { const min = timeToMin(tok.slice(2, 3)) || 0; options.clockMin = /^[AP]M$/i.test(tok[3] || '') ? (min % 720) + (/^P/i.test(tok[3]) ? 720 : 0) : min; }
           break;
         case 'CONTROLS':
           left.controls++;
@@ -262,7 +267,7 @@
         case 'DEMANDS': {
           if (tok.length < 2) break;
           const nid = tok[0], load = LOAD_PATTERN[String(tok[2] || '').toUpperCase()];
-          if (load) { loads[load].push({ nodeId: nid, label: nid, lps: given(tok[1], `Junction ${nid}`, 'demand', 0) }); break; }
+          if (load) { loadLines.push({ nid, load, flow: given(tok[1], `Junction ${nid}`, 'demand', 0), pattern: tok[2] }); if (!demandsMap.has(nid)) demandsMap.set(nid, 0); break; } // the lines here stand in place of the demand in [JUNCTIONS]
           demandsMap.set(nid, (demandsMap.get(nid) || 0) + given(tok[1], `Junction ${nid}`, 'demand', 0));
           if (tok[2] && !demandPattern.has(nid)) demandPattern.set(nid, tok[2]);
           break;
@@ -735,7 +740,8 @@
     });
     const patternId = Array.from(demandBy.keys()).sort((a, b) => demandBy.get(b) - demandBy.get(a))[0]
       || defaultPattern || Array.from(patterns.keys()).find((id) => !otherUse.has(id));
-    const chosenPattern = patternId ? normalizePatternTo24(patterns.get(patternId), options.patternStepMin) : null;
+    const midnight = (((options.patternStartMin - options.clockMin) % 1440) + 1440) % 1440; // where the patterns stand at midnight
+    const chosenPattern = patternId ? normalizePatternTo24(patterns.get(patternId), options.patternStepMin, midnight) : null;
     const elsewhere = Array.from(nodesBy.entries()).reduce((s, [id, n]) => s + (id === patternId ? 0 : n), 0);
     if (elsewhere) warnings.push(`${elsewhere} junction(s) follow another demand pattern than "${patternId}". WaterLite has one pattern for the whole network, so "${patternId}" is used for them too.`);
 
@@ -763,6 +769,18 @@
       links
     };
     if (minorLossPct > 0) network.settings.minorLossPct = minorLossPct;
+    // Extra demand and fire water of a simulation. The app has the one all day and the other in the hour of the peak: a file changed elsewhere can say something else
+    const clock = (h) => `${String(h).padStart(2, '0')}:00`, told = new Set(), tell = (text) => { if (!told.has(text)) { told.add(text); warnings.push(text); } };
+    loadLines.forEach(({ nid, load, flow, pattern }) => {
+      const raw = (patterns.get(pattern) || [1]).filter((v) => v >= 0), top = Math.max(0, ...raw), hours = normalizePatternTo24(raw, options.patternStepMin, midnight) || Array(24).fill(0), on = hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0);
+      const lps = +(flow * top * options.demandMult * flowToLps).toFixed(6);
+      if (flow && !(top > 0)) tell(`Pattern ${pattern} is 0 all day, so its water was left out.`);
+      if (!flow || !(top > 0)) return;
+      loads[load].push({ nodeId: nid, label: nid, lps });
+      if (load === 'extraLoads') { if (raw.some((v) => Math.abs(v - top) > 1e-6)) tell(`Pattern ${pattern} changes through the day. WaterLite takes extra demand all day at the same rate: the highest of the pattern was taken.`); return; }
+      const day = network.settings.pattern, most = Math.max(...day), peak = day.indexOf(most);
+      if (on.length > 1 || day[on[0]] < most - 1e-4) tell(`The file has the fire water (pattern ${pattern}) at ${on.map(clock).join(', ')}. WaterLite tests it in the hour in which most water is drawn, ${clock(peak)}.`);
+    });
 
     // Attach automatic georeferencing if UTM or Lat/Lng coordinates were detected
     if (hasCoords && (isUtmLike || isLatLng)) {

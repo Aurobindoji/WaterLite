@@ -812,7 +812,7 @@
         guardUnsaved(() => {
           takeNetwork(res.network, f.name.replace(/\.inp$/i, ''));
           if (res.pattern) S().sim.pattern = res.pattern.slice();
-          Object.assign(S().sim, res.loads); // extra demand and fire water of a file of this app
+          root.WL.State.takeLoads(res.loads); // extra demand and fire water of a file of this app
           updateHeader();
           renderStepTabs();
           fullRefresh(true);
