@@ -1,5 +1,7 @@
 # WaterLite v3.9.33 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
 
+> **⚠ Early version:** WaterLite is still under active development and testing, so mistakes are possible. Check its results by another method before you use them in a design, an estimate or construction.
+
 **WaterLite** is a **100% free**, standalone **Windows Desktop** engineering workbench (built on **Tauri v2** + a self-contained **Universal v4.6** Python/OCR sidecar) for municipal **Water Supply**, **Gravity Sewer**, and **Overhead Tank (Intze)** network extraction, zoning, hydraulic design, simulation, and CAD/GIS/DPR delivery — with full bilingual **Hindi / English (`हिन्दी / EN`)** support and Light/Dark themes.
 
 > **100% Free & Local Forever:** No subscriptions, no license keys, no sign-in, no cloud uploads, no telemetry, and no external Python installation required. All drawings, hydraulic models, and optional local Vision AI inference run strictly on your own Windows PC. The internet is used only to look for updates (can be switched off), for the online background map and for downloading the optional AI models; **Strict Offline** shuts all three.
