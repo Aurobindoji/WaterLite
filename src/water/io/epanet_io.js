@@ -994,6 +994,7 @@
     parseEPANET,
     exportToEPANET,
     placer,
+    fillings,
     FLOW_TO_LPS
   };
 });

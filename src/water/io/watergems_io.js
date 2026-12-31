@@ -15,20 +15,14 @@
   const num = (v, or = 0) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : or);
   const G = 9.80665;
 
-  /** Why this network cannot go to WaterGEMS yet: { hi, en }, or null. A model without its pumps or valves would be a wrong one. */
+  /** Why this network cannot go to WaterGEMS yet: { hi, en }, or null. */
   function stopOf(network) {
-    const nodes = (network && network.nodes) || [], links = (network && network.links) || [], count = (f) => links.filter(f).length;
+    const nodes = (network && network.nodes) || [], links = (network && network.links) || [];
     if (!links.some((l) => l.type === 'pipe') || !nodes.some((n) => n.type === 'junction')) return { hi: 'नेटवर्क में पाइप या जंक्शन नहीं है।', en: 'The network has no pipes or no junctions.' };
     if (!nodes.some((n) => n.type === 'tank' || n.type === 'reservoir')) return { hi: 'नेटवर्क में टंकी या स्रोत नहीं है।', en: 'The network has no tank or source.' };
     const formula = (network.settings && network.settings.formula) || network.formula || 'HW';
-    const pumps = count((l) => l.type === 'pump'), valves = count((l) => l.type === 'valve'), oneWay = count((l) => l.type === 'pipe' && l.checkValve);
-    const hi = [], en = [];
-    if (pumps) { hi.push(`${pumps} पंप`); en.push(`${pumps} pump(s)`); }
-    if (valves) { hi.push(`${valves} वाल्व (PRV/FCV…)`); en.push(`${valves} valve(s) (PRV/FCV…)`); }
-    if (oneWay) { hi.push(`${oneWay} चेक वाल्व वाले पाइप`); en.push(`${oneWay} pipe(s) with a check valve`); }
-    if (formula === 'DW') { hi.push('Darcy-Weisbach सूत्र'); en.push('the Darcy-Weisbach formula'); }
-    if (!hi.length) return null;
-    return { hi: `इस नेटवर्क में ${hi.join(', ')} है, जो .wtg में अभी नहीं जाता। EPANET .INP एक्सपोर्ट करके WaterGEMS में खोलें।`, en: `This network has ${en.join(', ')}, which cannot go into a .wtg yet. Export the EPANET .INP and open that in WaterGEMS.` };
+    if (formula === 'DW') return { hi: 'इस नेटवर्क में Darcy-Weisbach सूत्र है, जो .wtg में अभी नहीं जाता। EPANET .INP एक्सपोर्ट करके WaterGEMS में खोलें।', en: 'This network uses the Darcy-Weisbach formula, which cannot go into a .wtg yet. Export the EPANET .INP and open that in WaterGEMS.' };
+    return null;
   }
 
   /**
@@ -36,8 +30,9 @@
    * them, tanks at their lowest level); null where no design stands: demands and levels as written, as the screen shows them then.
    * results: WaterLite's own solution of the same hour. Losses at bends and valves, a share of the friction in WaterLite, become
    * a coefficient K of each pipe, taken at the flow of that hour; so length and C stay as they are.
+   * day: { pattern, fillHours, extraLoads, fireNodes } of the simulation, for a second scenario of 24 hours; without it there is none.
    */
-  function jobOf(network, factor) {
+  function jobOf(network, factor, day) {
     const Solver = parts.solver(), peak = num(factor) >= 1, peakFactor = peak ? num(factor) : 1, results = peak ? parts.hand().peakHour(network, peakFactor) : Solver.solveNetwork(network);
     const share = Solver.pipeLossFactor(network) - 1, place = parts.epanet().placer(network), xy = (p) => { const q = place(p); return [Number(q.x.toFixed(3)), Number(q.y.toFixed(3))]; };
     const byId = new Map(network.nodes.map((n) => [n.id, n])), LR = (results.ok && results.linkResults) || {};
@@ -52,17 +47,69 @@
       return o;
     });
     const there = new Set(nodes.map((n) => n.id));
+    const bendsOf = (l) => {
+      const a = byId.get(l.from), far = (p) => Math.hypot(p.x - a.x, p.y - a.y), bends = Array.isArray(l.vertices) && l.vertices.length > 2 ? l.vertices.slice(1, -1) : []; // its ends are the nodes
+      if (bends.length && far(l.vertices[0]) > far(l.vertices[l.vertices.length - 1])) bends.reverse(); // drawn from the other end
+      return bends;
+    };
     const pipes = network.links.filter((l) => l.type === 'pipe' && there.has(String(l.from)) && there.has(String(l.to)) && l.from !== l.to).map((l) => {
       const inner = Solver.effectivePipeInnerDiaMm(l), D = inner / 1000, area = Math.PI * D * D / 4, C = Math.max(num(l.roughness, 130), 10), length = Math.max(num(l.length, 100), 0.01);
       const q = Math.max(Math.abs(num(LR[l.id] && LR[l.id].flowLps)) / 1000, 0.01 * area), v = q / area; // hardly any flow: K for 0.01 m/s
       const k = Math.max(0, num(l.minorLoss)) + share * 10.67 * length * q ** 1.852 / (C ** 1.852 * D ** 4.8704) * 2 * G / (v * v);
-      const a = byId.get(l.from), b = byId.get(l.to), far = (p) => Math.hypot(p.x - a.x, p.y - a.y), bends = Array.isArray(l.vertices) && l.vertices.length > 2 ? l.vertices.slice(1, -1) : []; // its ends are the nodes
-      if (bends.length && far(l.vertices[0]) > far(l.vertices[l.vertices.length - 1])) bends.reverse(); // drawn from the other end
       const hdpe = Solver.isHdpePipe(l);
-      return { id: String(l.id), label: String(l.label || l.id), from: String(l.from), to: String(l.to), points: [a, ...bends, b].map(xy), length, inner, c: C, k: Number(k.toFixed(6)), closed: l.status === 'closed',
+      return { id: String(l.id), label: String(l.label || l.id), from: String(l.from), to: String(l.to), points: [byId.get(l.from), ...bendsOf(l), byId.get(l.to)].map(xy), length, inner, c: C, k: Number(k.toFixed(6)), closed: l.status === 'closed', oneWay: Boolean(l.checkValve),
         material: String(l.material || (hdpe ? 'HDPE' : 'DI')), note: `${hdpe ? 'OD' : 'DN'} ${num(l.diameter, 110)} mm, ${share > 0 ? `minor losses ${Number((share * 100).toFixed(2))} % of friction at the computed flow` : 'no minor losses added'}` };
     });
-    return { job: { title: String(network.name || 'WaterLite'), peakFactor, nodes, pipes }, results };
+    // WaterGEMS has a pump or a valve as a node: it stands between two pipes of 1 m that lose next to nothing
+    const devices = [], join = (key, label, from, to, before, after, name) => ['enters', 'leaves'].forEach((side, i) => pipes.push({ id: `${key}/${i ? 'out' : 'in'}`, label: `${label} ${i ? 'out' : 'in'}`, from: i ? key : from, to: i ? to : key,
+      points: i ? after : before, length: 1, inner: 600, c: 140, k: 0, closed: false, oneWay: false, material: 'DI', note: `Connection of ${name}, 1 m, not a pipe of the network`, [side]: key }));
+    network.links.filter((l) => (l.type === 'pump' || l.type === 'valve') && there.has(String(l.from)) && there.has(String(l.to)) && l.from !== l.to).forEach((l) => {
+      const a = byId.get(l.from), b = byId.get(l.to), bends = bendsOf(l), m = bends.length >> 1, mid = bends[m] || { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, [x, y] = xy(mid);
+      const key = `device ${l.id}`, label = String(l.label || l.id), o = { id: String(l.id), key, label, x, y, elev: num(b.elevation), closed: l.status === 'closed', note: '' };
+      if (l.type === 'pump') { // the curve of WaterLite, H = H0 - a Q^2, by three of its points
+        const h1 = Math.max(num(l.designHead, 20) || 20, 0.1), q1 = Math.max(num(l.designFlow, 20) || 20, 0.01), h0 = num(l.shutoffHead) > h1 ? num(l.shutoffHead) : h1 * 4 / 3, fall = (h0 - h1) / (q1 * q1);
+        const q2 = (q1 + Math.sqrt(h0 / fall)) / 2, eff = num(l.efficiency) || 0.75;
+        Object.assign(o, { type: 'pump', h0, h1, q1, q2, h2: h0 - fall * q2 * q2, efficiency: Math.min(Math.max(eff > 1 ? eff : eff * 100, 10), 100) });
+      } else {
+        const type = l.valveType === 'FCV' ? 'FCV' : l.valveType === 'PRV' ? 'PRV' : 'open';
+        // The PRV holds a level: that of the junction behind it and the pressure set for it
+        Object.assign(o, { type, dia: num(l.diameter, 150), k: 0.2, setting: type === 'FCV' ? num(l.setting, 20) || 20 : num(b.elevation) + num(l.setting, 25), note: type === 'PRV' ? `Set to ${num(l.setting, 25)} m of pressure at ${b.label || b.id}` : '' });
+      }
+      devices.push(o);
+      join(key, label, String(l.from), String(l.to), [a, ...bends.slice(0, m), mid].map(xy), [mid, ...bends.slice(m + 1), b].map(xy), label);
+    });
+    const job = { title: String(network.name || 'WaterLite'), scenario: peak ? 'Peak Hour' : 'Demand as Written', peakFactor, nodes, devices, pipes };
+    if (day) job.day = dayOf(job, network, day);
+    return { job, results };
+  }
+
+  /** The scenario of 24 hours, as the EPANET file has it: adds to the job the sources that fill the tanks and gives back the rest. */
+  function dayOf(job, network, day) {
+    const Solver = parts.solver(), pattern = Array.isArray(day.pattern) && day.pattern.length === 24 ? day.pattern.map((v) => Math.max(0, num(v))) : Array(24).fill(1);
+    const adds = (list) => (list || []).filter((x) => num(x.lps) > 0), extra = adds(day.extraLoads), fire = adds(day.fireNodes);
+    const fill = parts.epanet().fillings(network, pattern, day.fillHours, extra), at = new Map(job.nodes.map((n) => [n.id, n])), peak = pattern.indexOf(Math.max(...pattern));
+    fill.list.forEach((f, i) => {
+      const t = at.get(String(f.tank.id)), id = `fill ${i + 1}`, label = `${t.label} filling`, key = `device ${id}`, spot = (d) => [t.x + d, t.y + d];
+      job.nodes.push({ id: `${id} source`, type: 'reservoir', label: `${label} source`, x: spot(30)[0], y: spot(30)[1], elev: t.elev + t.full + 30, note: `Stands for the tube wells that fill ${t.label} in the 24-hour scenario` });
+      job.devices.push({ id, key, type: 'FCV', label, x: spot(15)[0], y: spot(15)[1], elev: t.elev, closed: true, dia: 600, k: 0, setting: f.lps, note: `Opened in the filling hours of the 24-hour scenario` });
+      [[`${id} source`, key, spot(30), spot(15), 'enters', 'in'], [key, t.id, spot(15), spot(0), 'leaves', 'out']].forEach(([from, to, p, q, side, end]) => job.pipes.push({ id: `${key}/${end}`, label: `${label} ${end}`, from, to, points: [p, q],
+        length: 1, inner: 600, c: 140, k: 0, closed: false, oneWay: false, material: 'DI', note: `Connection of ${label}, 1 m, not a pipe of the network`, [side]: key }));
+    });
+    const keys = fill.list.map((f, i) => ({ id: `device fill ${i + 1}`, lps: f.lps, label: `${at.get(String(f.tank.id)).label} filling` })), of = (list, id) => list.filter((x) => String(x.nodeId) === id).map((x) => num(x.lps));
+    return {
+      step: fill.step / 60,
+      tanks: network.nodes.filter((n) => n.type === 'tank').map((n) => { const d = Solver.tankDepths(n), t = at.get(String(n.id)); return { id: t.id, level: t.elev + Math.min(t.full, Math.max(d.first, t.least + 0.001)) }; }),
+      patterns: [{ name: 'Daily demand', factors: pattern }].concat(fire.length ? [{ name: 'Fire', factors: pattern.map((_, h) => (h === peak ? 1 : 0)) }] : []),
+      demands: job.nodes.filter((n) => n.type === 'junction').map((n) => ({ id: n.id, list: (n.demand ? [{ lps: n.demand, pattern: 'Daily demand' }] : []).concat(of(extra, n.id).map((lps) => ({ lps, pattern: '' })), of(fire, n.id).map((lps) => ({ lps, pattern: 'Fire' }))) })).filter((x) => x.list.length),
+      openAtStart: fill.open ? keys.map((k) => k.id) : [],
+      changes: fill.changes.flatMap(([hour, open]) => keys.map((k) => ({ id: k.id, hour, open, lps: k.lps, name: `${k.label} ${open ? 'on' : 'off'} ${String(hour).padStart(2, '0')}:00` })))
+    };
+  }
+
+  /** How far two heads may lie apart: from, or two in a thousand of the most that is lost on the way (the friction factor of the two formulas differs by one in a thousand). */
+  function near(network, results, from) {
+    const heads = network.nodes.map((n) => results.nodeResults[n.id]).filter((r) => r && r.connected && r.head !== null).map((r) => r.head).sort((a, b) => a - b);
+    return Math.max(from, heads.length ? (heads[heads.length - 1] - heads[0]) * 0.002 : 0);
   }
 
   /**
@@ -81,17 +128,52 @@
       if (d > out.dHead) { out.dHead = d; out.at = String(n.label || n.id); }
       if (!out.least || p < out.least.theirs) out.least = { theirs: p, mine: mine.head - num(n.elevation), at: String(n.label || n.id) };
     });
-    network.links.filter((l) => l.type === 'pipe').forEach((l) => {
+    network.links.forEach((l) => {
       const mine = results.linkResults[l.id], theirs = said.flow[l.id];
       if (!mine || theirs === null || theirs === undefined) return;
       const d = Math.abs(num(mine.flowLps) - Number(theirs));
       if (d > out.dFlow) { out.dFlow = d; out.in = String(l.label || l.id); }
     });
     if (!out.nodes) return null;
-    // 5 cm, or 1 L/s in a thousand: what the two ways of ending an iteration leave open is far below
+    // The flow: 0.05 L/s, or 1 L/s in a thousand
     const most = Math.max(...Object.values(said.flow).map((q) => Math.abs(Number(q) || 0)), 1);
-    out.ok = !out.missing && out.dHead <= 0.05 && out.dFlow <= Math.max(0.05, most / 1000);
+    out.ok = !out.missing && out.dHead <= near(network, results, 0.05) && out.dFlow <= Math.max(0.05, most / 1000);
     return out;
+  }
+
+  /**
+   * The same for the 24 hours: the head at the start of each hour. run: the simulation of WaterLite for the same day.
+   * empty: the hour in which a tank runs out; WaterLite then shows that whole hour without its water, so it is compared up to there.
+   */
+  function compareDay(network, run, said) {
+    if (!said || !said.dayHead || !run || !run.ok || !run.steps) return null;
+    const out = { values: 0, dHead: 0, at: '', hour: 0, missing: 0, empty: null }, dry = run.steps.findIndex((s) => s.cutOff || (s.tanks || []).some((t) => t.dry));
+    if (dry >= 0) out.empty = dry;
+    let most = 0.15; // levels that move through the day add their roundings up
+    run.steps.slice(0, dry >= 0 ? dry : 24).filter((s) => s.res && s.res.ok).forEach((s) => { most = Math.max(most, near(network, s.res, 0)); });
+    run.steps.slice(0, dry >= 0 ? dry : 24).forEach((s, h) => network.nodes.forEach((n) => {
+      if ((n.type !== 'junction' && n.type !== 'tank') || !s.res || !s.res.ok) return;
+      const mine = s.res.nodeResults[n.id], theirs = (said.dayHead[n.id] || [])[h];
+      if (!mine || !mine.connected || mine.head === null) return;
+      if (theirs === null || theirs === undefined) { out.missing++; return; }
+      const d = Math.abs(mine.head - Number(theirs));
+      out.values++;
+      if (d > out.dHead) { out.dHead = d; out.at = String(n.label || n.id); out.hour = h; }
+    }));
+    if (!out.values && !out.missing && out.empty === null) return null;
+    out.ok = out.values > 0 && !out.missing && out.dHead <= most;
+    return out;
+  }
+
+  /** What to say about the day: { hi, en }. */
+  function reportDay(c, said) {
+    if (!c) return { hi: '⚠ 24 घंटे वाला scenario WaterGEMS में हल नहीं हुआ या WaterLite का सिमुलेशन नहीं चला, इसलिए उसका मिलान नहीं हुआ।', en: `⚠ The 24-hour scenario was not computed by WaterGEMS, or the simulation of WaterLite did not run, so the day was not compared.${said && said.dayNote ? ` (${said.dayNote})` : ''}` };
+    const clock = (h) => `${String(h).padStart(2, '0')}:00`, d = c.dHead.toFixed(2), left = c.empty === null ? { hi: '', en: '' } : { hi: ` एक टंकी ${clock(c.empty)} वाले घंटे में ख़ाली हो जाती है; मिलान वहीं तक है।`, en: ` A tank runs empty in the hour from ${clock(c.empty)}; compared up to there.` };
+    if (c.missing) return { hi: `⚠ 24 घंटे: ${c.missing} नतीजे WaterGEMS ने नहीं दिए।${left.hi}`, en: `⚠ 24 hours: WaterGEMS gave no result for ${c.missing} value(s).${left.en}` };
+    if (!c.values) return { hi: `⚠ 24 घंटे का मिलान नहीं हुआ: एक टंकी ${clock(c.empty || 0)} वाले घंटे में ही ख़ाली हो जाती है।`, en: `⚠ The 24 hours were not compared: a tank runs empty in the hour from ${clock(c.empty || 0)}.` };
+    if (c.ok && c.empty !== null) return { hi: `⚠ एक टंकी ${clock(c.empty)} वाले घंटे में ख़ाली हो जाती है। उससे पहले के घंटे मेल खाते हैं (फ़र्क ${d} मी तक), बाद के नहीं मिलाए गए।`, en: `⚠ A tank runs empty in the hour from ${clock(c.empty)}. The hours before it agree (within ${d} m), the later ones were not compared.` };
+    if (c.ok) return { hi: `24 घंटे भी मेल खाते हैं (फ़र्क ${d} मी तक)।`, en: `The 24 hours agree too (within ${d} m).` };
+    return { hi: `⚠ 24 घंटे में फ़र्क है: ${d} मी तक (${c.at}, ${clock(c.hour)})।${left.hi}`, en: `⚠ The 24 hours differ by up to ${d} m (${c.at}, ${clock(c.hour)}).${left.en}` };
   }
 
   /** What to say about it: { hi, en }. factor: as given to jobOf. */
@@ -113,5 +195,5 @@
     return { hi: `.wtg नहीं बनी: ${e}`, en: `The .wtg was not written: ${e}` };
   }
 
-  return { stopOf, jobOf, compare, reportOf, failureOf };
+  return { stopOf, jobOf, compare, reportOf, compareDay, reportDay, failureOf };
 });

@@ -13,6 +13,18 @@ const loop = () => ({
   { id: 'p3', type: 'pipe', label: 'P-3', from: 'b', to: 'c', length: 100, diameter: 110, material: 'HDPE', roughness: 145 }, { id: 'p4', type: 'pipe', label: 'P-4', from: 'a', to: 'c', length: 150, diameter: 110, material: 'HDPE', roughness: 145 },
   { id: 'p5', type: 'pipe', label: 'P-5', from: 'c', to: 'd', length: 100, diameter: 110, material: 'HDPE', roughness: 145, status: 'closed' }]
 });
+// Source, pump, tank, PRV to a low part, FCV and a check valve in it
+const devices = () => ({
+  name: 'Devices', settings: { formula: 'HW' },
+  nodes: [{ id: 'r', type: 'reservoir', label: 'CWR', x: 0, y: 0, head: 90 }, { id: 'a', type: 'junction', label: 'J-1', x: 100, y: 0, elevation: 90, demand: 5 },
+    { id: 't', type: 'tank', label: 'OHT', x: 200, y: 100, elevation: 110, minLevel: 0.5, maxLevel: 5, initialLevel: 2, diameter: 15 }, { id: 'b', type: 'junction', label: 'J-2', x: 300, y: 0, elevation: 60, demand: 4 },
+    { id: 'c', type: 'junction', label: 'J-3', x: 400, y: 0, elevation: 58, demand: 6 }, { id: 'd', type: 'junction', label: 'J-4', x: 500, y: 0, elevation: 57, demand: 3 }],
+  links: [{ id: 'pu', type: 'pump', label: 'PMP-1', from: 'r', to: 'a', designFlow: 25, designHead: 30, efficiency: 0.7 }, { id: 'p1', type: 'pipe', label: 'P-1', from: 'a', to: 't', length: 200, diameter: 200, roughness: 140 },
+    { id: 'v1', type: 'valve', valveType: 'PRV', label: 'PRV-1', from: 'a', to: 'b', diameter: 150, setting: 25, vertices: [{ x: 100, y: 0 }, { x: 150, y: 20 }, { x: 250, y: 20 }, { x: 300, y: 0 }] },
+    { id: 'p2', type: 'pipe', label: 'P-2', from: 'b', to: 'c', length: 300, diameter: 150, roughness: 140 }, { id: 'v2', type: 'valve', valveType: 'FCV', label: 'FCV-1', from: 'b', to: 'd', diameter: 100, setting: 2 },
+    { id: 'p3', type: 'pipe', label: 'P-3', from: 'c', to: 'd', length: 300, diameter: 100, roughness: 140 }, { id: 'p4', type: 'pipe', label: 'P-4', from: 'd', to: 'c', length: 350, diameter: 100, roughness: 140, checkValve: true }]
+});
+const DAY = { pattern: src('core/state.js').defaultDrawOffPattern(), fillHours: '5-12, 13-22', extraLoads: [{ nodeId: 'c', lps: 1 }], fireNodes: [{ nodeId: 'd', lps: 4 }] };
 const EXE = path.join(__dirname, '../src-tauri/sidecar/universal_extractor/wtg_writer.exe');
 const run = (args) => { const r = cp.spawnSync(EXE, args, { encoding: 'utf8', maxBuffer: 1 << 28 }); return JSON.parse(r.stdout.trim().split('\n').pop()); };
 const tests = {
@@ -55,14 +67,54 @@ const tests = {
   },
   'what a .wtg cannot take yet is refused and named'() {
     assert.strictEqual(W.stopOf(loop()), null);
-    assert(/1 pump/.test(W.stopOf(copy(Samples.WATER_PUMPED_OHT)).en));
+    assert.strictEqual(W.stopOf(copy(Samples.WATER_PUMPED_OHT)), null, 'pumps go');
+    assert.strictEqual(W.stopOf(devices()), null, 'valves go');
     const change = (f) => { const n = loop(); f(n); return W.stopOf(n); };
-    assert(/1 valve/.test(change((n) => n.links.push({ id: 'v', type: 'valve', valveType: 'PRV', from: 'a', to: 'b' })).en));
-    assert(/check valve/.test(change((n) => { n.links[0].checkValve = true; }).en));
     assert(/Darcy/.test(change((n) => { n.settings.formula = 'DW'; }).en));
     assert(/no tank/.test(change((n) => { n.nodes.shift(); n.links.shift(); }).en));
     assert(/no pipes/.test(change((n) => { n.links = []; }).en));
     assert(/no pipes/.test(W.stopOf({ nodes: [], links: [] }).en));
+  },
+  'pumps and valves stand between two short pipes, the pump on the curve of WaterLite'() {
+    const net = devices(), before = copy(net), { job } = W.jobOf(net, 2), d = (id) => job.devices.find((x) => x.id === id), [pump, prv, fcv] = ['pu', 'v1', 'v2'].map(d);
+    assert.deepStrictEqual(net, before);
+    job.devices.forEach((x) => assert.deepStrictEqual(job.pipes.filter((p) => p.from === x.key || p.to === x.key).map((p) => [p.length, p.k, p.leaves || p.enters]), [[1, 0, x.key], [1, 0, x.key]]));
+    [[pump.q1, pump.h1], [pump.q2, pump.h2]].forEach(([q, h]) => assert(Math.abs(h - (pump.h0 - (pump.h0 - 30) * (q / 25) ** 2)) < 1e-9 && h > 0));
+    assert(pump.h0 === 40 && pump.efficiency === 70 && pump.q2 > pump.q1);
+    assert.deepStrictEqual([prv.type, prv.setting, fcv.type, fcv.setting], ['PRV', 85, 'FCV', 2], 'the PRV holds a level, the FCV a flow');
+    assert.deepStrictEqual(job.pipes.filter((p) => p.enters === prv.key || p.leaves === prv.key).map((p) => p.points.map((q) => q[0])), [[100, 150, 250], [250, 300]], 'the bends stay');
+    assert.deepStrictEqual(job.pipes.filter((p) => p.oneWay).map((p) => p.id), ['p4']);
+    net.links[0].status = 'closed'; net.links[2].valveType = 'GATE';
+    const { job: other } = W.jobOf(net, null);
+    assert(other.devices[0].closed && other.devices[1].type === 'open' && other.scenario === 'Demand as Written' && !other.day);
+  },
+  'the day has pattern, extra demand, fire water and the filling of the tank'() {
+    const net = loop(), { job } = W.jobOf(net, 2.5, { pattern: DAY.pattern, fillHours: '5-12, 13-22', extraLoads: [{ nodeId: 'b', lps: 1 }], fireNodes: [{ nodeId: 'd', lps: 4 }] }), day = job.day, list = (id) => day.demands.find((x) => x.id === id).list;
+    assert.deepStrictEqual(list('b'), [{ lps: 3, pattern: 'Daily demand' }, { lps: 1, pattern: '' }]);
+    assert.deepStrictEqual(list('d'), [{ lps: 4, pattern: 'Fire' }]);
+    assert.deepStrictEqual(day.tanks, [{ id: 't', level: 104 }], 'the level the simulation starts at, not that of the peak hour');
+    assert.deepStrictEqual(day.changes.map((c) => [c.hour, c.open]), [[5, true], [12, false], [13, true], [22, false]]);
+    const fire = day.patterns.find((p) => p.name === 'Fire').factors;
+    assert(fire.filter(Boolean).length === 1 && DAY.pattern[fire.indexOf(1)] === Math.max(...DAY.pattern));
+    const valve = job.devices.find((x) => x.id === 'fill 1'), given = DAY.pattern.reduce((q, f) => q + 6 * f, 0) + 24;
+    assert(valve.closed && valve.type === 'FCV' && Math.abs(valve.setting * 16 - given) < 0.01 * given, `filled in 16 hours: what is drawn in 24 (${valve.setting})`);
+    assert(W.jobOf(devices(), 2, DAY).job.day.changes.length === 0, 'a tank that the pump fills has no other source');
+  },
+  'the day is compared hour by hour, up to an empty tank'() {
+    const net = loop(), run = src('engine/water/simulate.js').runSimulation(net, { mode: 'eps', epsHours: 24, pattern: DAY.pattern, fillHours: DAY.fillHours }), said = { dayHead: {} };
+    net.nodes.forEach((n) => { said.dayHead[n.id] = run.steps.map((s) => s.res.nodeResults[n.id].head).concat(0); });
+    const good = W.compareDay(net, run, said);
+    assert(good.ok && good.values === 96 && /24 hours agree/.test(W.reportDay(good, said).en));
+    const off = copy(said); off.dayHead.b[7] += 1;
+    assert(/⚠.*1\.00 m \(J-2, 07:00\)/.test(W.reportDay(W.compareDay(net, run, off), off).en));
+    const none = copy(said); none.dayHead.b[7] = null;
+    assert(!W.compareDay(net, run, none).ok);
+    const dry = copy(run); dry.steps[6].tanks[0].dry = true;
+    const cut = W.compareDay(net, dry, off);
+    assert(cut.ok && cut.empty === 6 && /empty in the hour from 06:00/.test(W.reportDay(cut, off).en));
+    dry.steps[0].tanks[0].dry = true;
+    assert(/not compared: a tank runs empty in the hour from 00:00/.test(W.reportDay(W.compareDay(net, dry, off), off).en));
+    assert(/not compared.*\(oops\)/.test(W.reportDay(W.compareDay(net, run, { dayNote: 'oops' }), { dayNote: 'oops' }).en));
   },
   'the comparison finds a difference and says where'() {
     const net = loop(), { results } = W.jobOf(net, 2.5), said = { computed: true, head: {}, flow: {} };
@@ -96,13 +148,16 @@ const tests = {
     if (!fs.existsSync(EXE) || !run(['find']).ok) { console.log('       (no wtg_writer.exe or no WaterGEMS here: left out)'); return; }
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-wtg-'));
     try {
-      const net = loop(), { job, results } = W.jobOf(net, 2.5), inp = path.join(dir, 'job.json'), out = path.join(dir, 'लूप.wtg');
-      fs.writeFileSync(inp, JSON.stringify(job));
-      const said = run(['write', inp, out]);
-      assert(said.ok && said.computed, JSON.stringify(said));
-      assert(fs.statSync(out).size > 1000 && fs.statSync(`${out}.sqlite`).size > 1e6);
-      const c = W.compare(net, results, said);
-      assert(c.ok, JSON.stringify(c));
+      [[loop(), {}], [devices(), DAY]].forEach(([net, more], k) => {
+        const day = Object.assign({ pattern: DAY.pattern, fillHours: DAY.fillHours }, more), { job, results } = W.jobOf(net, 2, day), inp = path.join(dir, `job${k}.json`), out = path.join(dir, `लूप${k}.wtg`);
+        fs.writeFileSync(inp, JSON.stringify(job));
+        const said = run(['write', inp, out]);
+        assert(said.ok && said.computed, JSON.stringify(said));
+        assert(fs.statSync(out).size > 1000 && fs.statSync(`${out}.sqlite`).size > 1e6);
+        const c = W.compare(net, results, said), d = W.compareDay(net, src('engine/water/simulate.js').runSimulation(net, Object.assign({ mode: 'eps', epsHours: 24 }, day)), said);
+        assert(c && c.ok, JSON.stringify(c) + JSON.stringify(said.flow));
+        assert(d && d.ok, JSON.stringify(d) + (said.dayNote || ''));
+      });
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
 };

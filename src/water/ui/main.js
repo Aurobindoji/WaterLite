@@ -590,15 +590,25 @@
     const st = S(), isHi = st.lang === 'hi', UI = root.WL.UI, W = root.WL.WaterGems, tell = (m, ms = 12000) => UI.toast(isHi ? m.hi : m.en, ms);
     const stop = W.stopOf(st.network);
     if (stop) { tell({ hi: `⚠ ${stop.hi}`, en: `⚠ ${stop.en}` }); return; }
-    const network = JSON.parse(JSON.stringify(st.network)), peak = root.WL.State.waterDesignState() === 'current' ? st.design.peakFactor : null, { job, results } = W.jobOf(Object.assign(network, { name: st.projectName }), peak);
+    const network = JSON.parse(JSON.stringify(st.network)), peak = root.WL.State.waterDesignState() === 'current' ? st.design.peakFactor : null, sim = st.sim || {};
+    // The 24 hours as the EPANET file has them: pattern, filling hours, extra demand and fire water of the simulation, the demand of the junctions
+    const at = new Set(network.nodes.filter((n) => n.type === 'junction').map((n) => n.id)), all = (sim.extraLoads || []).concat(sim.fireNodes || []), there = (list) => (list || []).filter((x) => at.has(x.nodeId));
+    const day = { pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours, extraLoads: there(sim.extraLoads), fireNodes: there(sim.fireNodes) }, { job, results } = W.jobOf(Object.assign(network, { name: st.projectName }), peak, day);
     const r = await UI.withBusy(isHi ? 'WaterGEMS मॉडल बना रहा है…' : 'WaterGEMS is making the model…', () => root.WL.Universal.writeWaterGems(job, `${UI.safeSlug(st.projectName)}.wtg`));
     if (!r) return; // withBusy has told what went wrong
     if (!r.ok) { const f = W.failureOf(r); tell({ hi: `⚠ ${f.hi}`, en: `⚠ ${f.en}` }); return; }
-    const same = W.compare(network, results, r.said), said = W.reportOf(same, r.said, peak), sim = st.sim || {}, more = (sim.extraLoads || []).length + (sim.fireNodes || []).length;
-    const left = more ? { hi: ' सिमुलेशन की अतिरिक्त मांग और आग का पानी इसमें नहीं है।', en: ' The extra demand and fire water of the simulation are not in it.' } : { hi: '', en: '' };
-    root.WL.State.registerOutput({ id: 'watergems', kind: 'WTG', title: 'WaterGEMS model (.wtg)', detail: r.path, path: r.path, notes: (same && same.ok ? [] : [said]).concat(more ? [left] : []) }); // the list marks every note as a warning
+    const same = W.compare(network, results, r.said), said = W.reportOf(same, r.said, peak);
+    let run = null;
+    try { run = await runEngine('simulate_water', Object.assign({ mode: 'eps', epsHours: 24, stageScale: 1 }, day)); } catch (err) { /* the report says that the day was not compared */ }
+    const sameDay = W.compareDay(network, run, r.said), saidDay = W.reportDay(sameDay, r.said), lost = all.length - there(all).length;
+    const scale = root.WL.Population.stageRatios(st.population.lastForecast, root.WL.Population.loadedStage(st.population), { base: 0.65, inter: 0.82 })[sim.stage] || 1, notes = [];
+    if (all.length > lost) notes.push({ hi: 'अतिरिक्त मांग और आग का पानी केवल 24 घंटे वाले scenario में है।', en: 'The extra demand and fire water are in the 24-hour scenario only.' });
+    if (lost) notes.push({ hi: `⚠ ${lost} अतिरिक्त मांग/आग के बिंदु इसमें नहीं हैं: वहाँ कोई जंक्शन नहीं है।`, en: `⚠ ${lost} point(s) of extra demand or fire water are not in it: there is no junction there.` });
+    if (Math.abs(scale - 1) > 1e-3) notes.push({ hi: '⚠ इसमें जंक्शनों पर लिखी मांग है; सिमुलेशन दूसरे वर्ष पर चुना है।', en: '⚠ It has the demand written on the junctions; the simulation is set to another year.' });
+    const left = { hi: notes.map((n) => ` ${n.hi}`).join(''), en: notes.map((n) => ` ${n.en}`).join('') };
+    root.WL.State.registerOutput({ id: 'watergems', kind: 'WTG', title: 'WaterGEMS model (.wtg)', detail: r.path, path: r.path, notes: (same && same.ok ? [] : [said]).concat(sameDay && sameDay.ok && sameDay.empty === null ? [] : [saidDay], notes.filter((n) => n.en.startsWith('⚠'))) }); // the list marks every note as a warning
     if (st.activeTab === 'outputs') renderActiveTab();
-    tell({ hi: `✔ ${r.path} बनी (साथ की .sqlite फ़ाइल उसी फ़ोल्डर में रखें)। ${said.hi}${left.hi}`, en: `✔ Written: ${r.path} (keep the .sqlite file beside it). ${said.en}${left.en}` }, 15000);
+    tell({ hi: `✔ ${r.path} बनी (साथ की .sqlite फ़ाइल उसी फ़ोल्डर में रखें)। ${said.hi} ${saidDay.hi}${left.hi}`, en: `✔ Written: ${r.path} (keep the .sqlite file beside it). ${said.en} ${saidDay.en}${left.en}` }, 20000);
   }
 
   function downloadDpr() {

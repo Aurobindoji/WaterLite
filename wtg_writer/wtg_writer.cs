@@ -175,9 +175,27 @@ static class WtgWriter
 
     /// An empty model. The programming interface can open a model but not make one; the project manager behind an open model can. So a
     /// bare project with the prototype database of the installation is opened, closed again, and the new one made by WaterGEMS itself.
+    /// The temporary copies of this run, and of earlier ones that ended early. Only names given here; what is in use stays.
+    static void Sweep()
+    {
+        string temp = Path.Combine(Path.GetTempPath(), "Bentley", "OpenFlows.Water");
+        if (!Directory.Exists(temp)) return;
+        foreach (string f in Directory.GetFiles(temp, "wl*"))
+        {
+            string name = Path.GetFileName(f);
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"^wl\d+_(seed|model)\.wtg")) continue;
+            try { if (name.StartsWith(Own) || File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-1)) File.Delete(f); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// WaterGEMS keeps its own temporary copy by the name of the file, so two exports at a time need two names
+    static readonly string Own = "wl" + System.Diagnostics.Process.GetCurrentProcess().Id + "_";
+
     static object Empty(string work)
     {
-        string seed = Path.Combine(work, "seed.wtg"), prototype = Path.Combine(dir, "WaterPrototype.Sqlite.db");
+        string seed = Path.Combine(work, Own + "seed.wtg"), prototype = Path.Combine(dir, "WaterPrototype.Sqlite.db");
         if (!File.Exists(prototype)) throw new Stop("unsupported", "This version of WaterGEMS has no WaterPrototype.Sqlite.db");
         File.Copy(prototype, seed + ".sqlite", true);
         File.SetAttributes(seed + ".sqlite", FileAttributes.Normal);
@@ -186,9 +204,34 @@ static class WtgWriter
             + "\" RegistrationNumberLastModified=\"\" TotalNumberOfOpens=\"0\" />\r\n</StorageFile>\r\n", new UTF8Encoding(false));
         object first = Static("Open", seed, false), projects = Get(first, "ProjectManager");
         Call(first, "Close");
-        Call(projects, "CreateProject", Path.Combine(work, "model.wtg"));
+        Call(projects, "CreateProject", Path.Combine(work, Own + "model.wtg"));
         return Get(projects, "CurrentProject");
     }
+
+    /// The label of a scenario can be set by one of its interfaces only.
+    static void Label(object o, string text) { Set(o, "Label", text); }
+
+    static void Demands(object input, IEnumerable<KeyValuePair<double, object>> list)
+    {
+        object all = Get(input, "DemandCollection"), now = Call(all, "Get");
+        Call(now, "Clear");
+        foreach (var d in list) Call(now, "Add", d.Key, d.Value);
+        Call(all, "Set", now);
+    }
+
+    /// A factor for each hour of the day. WaterGEMS wants the first one apart and at the end again.
+    static object Pattern(object model, string label, double[] f)
+    {
+        object p = Call(Get(model, "Components.Patterns"), "Create", label), curve = Get(p, "PatternCurve"), points = Call(curve, "Get");
+        Set(p, "PatternFormat", "Stepwise");
+        Set(p, "PatternStartingMultiplier", f[0]);
+        Call(points, "Clear");
+        for (int h = 1; h <= f.Length; h++) Call(points, "Add", (double)h, f[h % f.Length]);
+        Call(curve, "Set", points);
+        return p;
+    }
+
+    static double[] Numbers(object list) { return ((IEnumerable)list).Cast<object>().Select(v => Convert.ToDouble(v, CultureInfo.InvariantCulture)).ToArray(); }
 
     static Dictionary<string, object> Write(string jobFile, string outFile)
     {
@@ -240,8 +283,49 @@ static class WtgWriter
             if (Str(n, "note") != "") Set(e, "Notes", Str(n, "note"));
             made[id] = e;
         }
+        // Pumps and valves are nodes in WaterGEMS, links in WaterLite: the job has two short pipes to each
+        var devices = new List<KeyValuePair<string, object>>();
+        foreach (var d in List(job, "devices"))
+        {
+            string type = Str(d, "type"), id = Str(d, "id");
+            object e = Call(Get(net, type == "pump" ? "Pumps" : type == "FCV" ? "FCVs" : "PRVs"), "Create", Str(d, "label")), i = Get(e, "Input");
+            Call(i, "SetPoint", at(d["x"], d["y"]));
+            Set(i, "IsActive", true);
+            Set(i, "Elevation", Num(d, "elev"));
+            if (type == "pump")
+            {
+                object pump = Call(Get(model, "Components.PumpDefinitions"), "Create", Str(d, "label")), head = Get(pump, "Head"), eff = Get(pump, "Efficiency");
+                Set(head, "PumpDefinitionType", "Standard");
+                Set(head, "ShutoffHead", Num(d, "h0"));
+                Set(head, "DesignFlow", Num(d, "q1"));
+                Set(head, "DesignHead", Num(d, "h1"));
+                Set(head, "MaxOperatingFlow", Num(d, "q2"));
+                Set(head, "MaxOperatingHead", Num(d, "h2"));
+                Set(eff, "PumpEfficiencyType", "ConstantEfficiencyType");
+                Set(eff, "ConstantEfficiency", Num(d, "efficiency"));
+                Set(i, "PumpDefinition", pump);
+                Set(i, "InitialStatus", true.Equals(d["closed"]) ? 1 : 0); // 0: on
+            }
+            else
+            {
+                Set(i, "ValveDiameter", Num(d, "dia"));
+                Set(i, "SpecifyLocalMinorLoss", true);
+                Set(i, "LocalMinorLossCoefficient", Num(d, "k"));
+                if (type == "FCV") Set(i, "InitialFlowSetting", Num(d, "setting"));
+                else
+                {
+                    Set(i, "PressureValveSetting", "ValveHGL");
+                    Set(i, "InitialSetting", Num(d, "setting"));
+                }
+                Set(i, "InitialStatus", true.Equals(d["closed"]) ? "Closed" : type == "open" ? "Inactive" : "Active");
+            }
+            if (Str(d, "note") != "") Set(e, "Notes", Str(d, "note"));
+            made[Str(d, "key")] = e;
+            devices.Add(new KeyValuePair<string, object>(id, e));
+        }
         var pipes = new List<KeyValuePair<string, object>>();
         object pipeList = Get(net, "Pipes");
+        var oneWay = new List<int>();
         foreach (var p in List(job, "pipes"))
         {
             object e = Call(pipeList, "Create", Str(p, "label")), i = Get(e, "Input");
@@ -259,12 +343,76 @@ static class WtgWriter
             if (Num(p, "k") > 0) { Set(i, "SpecifyLocalMinorLoss", true); Set(i, "LocalMinorLossCoefficient", Num(p, "k")); }
             if (true.Equals(p["closed"])) Set(i, "InitialStatus", "Closed");
             if (Str(p, "note") != "") Set(e, "Notes", Str(p, "note"));
-            pipes.Add(new KeyValuePair<string, object>(Str(p, "id"), e));
+            if (Str(p, "leaves") != "") Set(Get(made[Str(p, "leaves")], "Input"), "DownstreamLink", e); // of a pump or valve
+            else if (Str(p, "enters") == "") pipes.Add(new KeyValuePair<string, object>(Str(p, "id"), e));
+            if (true.Equals(p["oneWay"])) oneWay.Add((int)Get(e, "Id"));
+        }
+        object data = Get(model, "DomainDataSet"), scenarios = Get(model, "ScenarioManager"), basis = Get(model, "ActiveScenario");
+        object basisCore = Call(scenarios, "Element", Get(basis, "Id"));
+        if (oneWay.Count > 0)
+        {
+            int kind = (int)Get(Get(net, "Pipes"), "ElementTypeID"), physical = (int)Call(basisCore, "AlternativeID", "Physical");
+            object field = Call(Call(data, "AlternativeManager", "Physical"), "AlternativeField", "Physical_HasCheckValve", kind, physical);
+            foreach (int id in oneWay) Call(field, "SetValue", id, true);
+        }
+        Label(basis, Str(job, "scenario"));
+
+        // The engine of 2026 lets water into a full tank for ever, that of EPANET 2.00.12 shuts it as WaterLite does
+        object engine = Call(Call(scenarios, "CalculationOptionsManager", "EpaNetEngine"), "CalculationOptionsField", "EngineCompatibility");
+        Call(engine, "SetValue", Convert.ToInt32(Call(basisCore, "CalculationOptionsID", "EpaNetEngine")), 2);
+
+        // The day: a scenario of its own under the first, with its own levels, demands and calculation options
+        var day = job.ContainsKey("day") ? (Dictionary<string, object>)job["day"] : null;
+        object daily = null;
+        if (day != null)
+        {
+            daily = Call(Get(model, "Scenarios"), "Create", (int)Get(basis, "Id"));
+            Label(daily, "24 Hours");
+            object core = Call(scenarios, "Element", Get(daily, "Id"));
+            foreach (string name in new[] { "InitialSettings", "Demand" })
+            {
+                object own = Call(Call(data, "AlternativeManager", name), "Add", (int)Call(core, "AlternativeID", name));
+                Label(Call(Call(data, "AlternativeManager", name), "Element", own), "24 Hours");
+                Call(core, "AlternativeID", name, own);
+            }
+            object kinds = Call(scenarios, "CalculationOptionsManager", "EpaNetEngine"), set = Call(kinds, "Copy", Call(core, "CalculationOptionsID", "EpaNetEngine"));
+            Label(Call(kinds, "Element", set), "24 Hours");
+            Call(core, "CalculationOptionsID", "EpaNetEngine", set);
+            Call(daily, "MakeCurrent");
+            object o = Get(daily, "Options");
+            Set(o, "TimeAnalysisType", "EpsType");
+            Set(o, "Duration", 24.0);
+            Set(o, "HydraulicTimeStep", Num(day, "step"));
+            foreach (var t in List(day, "tanks")) Set(Get(made[Str(t, "id")], "Input"), "InitialElevation", Num(t, "level"));
+            var patterns = new Dictionary<string, object> { { "", null } };
+            foreach (var p in List(day, "patterns")) patterns[Str(p, "name")] = Pattern(model, Str(p, "name"), Numbers(p["factors"]));
+            foreach (var d in List(day, "demands"))
+                Demands(Get(made[Str(d, "id")], "Input"), List(d, "list").Select(x => new KeyValuePair<double, object>(Num(x, "lps"), patterns[Str(x, "pattern")])));
+            // The filling of the tanks: opened and shut by the clock
+            foreach (var c in List(day, "changes"))
+            {
+                object valve = made[Str(c, "id")];
+                string name = Str(c, "name");
+                bool open = true.Equals(c["open"]);
+                object act = Call(Get(model, "Components.ControlActions"), "Create", name), when = Call(Get(model, "Components.ControlConditions"), "Create", name), control = Call(Get(model, "Components.Controls"), "Create", name);
+                Set(act, "Element", valve);
+                object how = Get(act, "FCV"), clock;
+                Set(how, "FCVAttribute", open ? "FCVSetting" : "FCVStatus");
+                if (open) Set(how, "Discharge", Num(c, "lps")); else Set(how, "FCVStatus", "Closed");
+                Set(when, "SimpleConditionType", "ClockTime");
+                clock = Get(when, "ClockTimeCondition");
+                Set(clock, "Comparison", "Equals");
+                Set(clock, "ClockTime", new DateTime(2000, 1, 1, (int)Num(c, "hour"), 0, 0));
+                Set(control, "ControlType", "SimpleType");
+                Set(control, "Condition", when);
+                Set(control, "Action", act);
+            }
+            foreach (object id in (IEnumerable)day["openAtStart"]) Set(Get(made[Convert.ToString(id)], "Input"), "InitialStatus", "Active");
         }
         // The junctions keep their mean demand; the hour of the peak is a factor of the calculation options
         if (Num(job, "peakFactor") != 1)
         {
-            object options = Get(model, "ActiveScenario.Options");
+            object options = Get(basis, "Options");
             Set(options, "DemandAdjustments", "Active");
             object adjust = Get(options, "ActiveDemandAdjustments"), changes = Call(adjust, "Get");
             Call(changes, "Clear");
@@ -275,26 +423,35 @@ static class WtgWriter
         }
 
         var said = new Dictionary<string, object> { { "ok", true }, { "version", Version() }, { "nodes", made.Count }, { "pipes", pipes.Count }, { "computed", false } };
+        if (daily != null)
+        {
+            try
+            {
+                Compute(daily);
+                // The hours among the steps: there is one more wherever a control or a full tank changes something
+                double[] times = Numbers(Get(daily, "TimeStepsInSeconds"));
+                int[] hours = Enumerable.Range(0, 25).Select(h => Array.FindIndex(times, t => Math.Abs(t - h * 3600) < 1)).ToArray();
+                Func<object, object> each = values => { object[] all = ((IEnumerable)values).Cast<object>().ToArray(); return hours.Select(k => k < 0 || k >= all.Length || all[k] == null ? null : Round(all[k])).ToArray(); };
+                var heads = new Dictionary<string, object>();
+                foreach (var j in junctions) heads[j.Key] = each(Call(Get(j.Value, "Results"), "HydraulicGrades"));
+                foreach (var t in List(day, "tanks")) heads[Str(t, "id")] = each(Call(Get(made[Str(t, "id")], "Results"), "HydraulicGrades"));
+                said["dayHead"] = heads;
+            }
+            catch (Exception e) { said["dayNote"] = Inner(e).GetType().Name + ": " + FirstLine(Inner(e).Message); }
+        }
         try
         {
-            string note = "";
-            try { Call(model, "RunActiveScenario"); }
-            catch (Exception e)
-            {
-                Exception x = Inner(e);
-                if (!x.GetType().Name.Contains("EngineWarnings")) throw; // warnings: computed all the same
-                note = "warnings";
-            }
+            string note = Compute(basis);
             // Read by the head and the level, both in m: the pressure has a unit of its own
             var head = new Dictionary<string, object>();
             foreach (var j in junctions) head[j.Key] = Round(Call(Get(j.Value, "Results"), "HydraulicGrade"));
             var flow = new Dictionary<string, object>();
-            foreach (var p in pipes) flow[p.Key] = Round(Call(Get(p.Value, "Results"), "Flow"));
+            foreach (var p in pipes.Concat(devices)) flow[p.Key] = Round(Call(Get(p.Value, "Results"), "Flow"));
             said["head"] = head; said["flow"] = flow; said["computed"] = true; said["note"] = note;
         }
         catch (Exception e) { said["note"] = Inner(e).GetType().Name + ": " + FirstLine(Inner(e).Message); }
         // Saving writes the database only. The .wtg itself holds the settings of the screen; WaterGEMS writes its units there and adds the rest
-        string model0 = Path.Combine(work, "model.wtg");
+        string model0 = Path.Combine(work, Own + "model.wtg");
         Call(Get(model, "NumericPresentationManager"), "SaveAs", model0, Get(model, "ProjectManager.StorageWriteContext"));
         Call(model, "Save");
         Call(model, "Close");
@@ -303,7 +460,20 @@ static class WtgWriter
             if (!File.Exists(model0 + end)) throw new Stop("failed", "WaterGEMS did not save the model");
             File.Copy(model0 + end, outFile + end, true);
         }
+        Sweep();
         return said;
+    }
+
+    /// Computes a scenario, which stays the one shown.
+    static string Compute(object scenario)
+    {
+        Call(scenario, "MakeCurrent");
+        try { Call(scenario, "Run"); return ""; }
+        catch (Exception e)
+        {
+            if (!Inner(e).GetType().Name.Contains("EngineWarnings")) throw; // warnings: computed all the same
+            return "warnings";
+        }
     }
 
     static object Round(object v)
