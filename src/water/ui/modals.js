@@ -164,6 +164,21 @@
       : 'The real place of this network is not known. To have it at its true place, first put it on the map with "🌐 Georef".';
   }
 
+  /** The network as an EPANET file, with the extra demand and the fire water of the simulation; says what is in it beside the network. */
+  function downloadInp() {
+    const st = S(), isHi = st.lang === 'hi', sim = st.sim, at = new Set((st.network.nodes || []).filter((n) => n.type === 'junction').map((n) => n.id));
+    const sum = (list, there) => Number((list || []).filter((x) => at.has(x.nodeId) === there).reduce((q, x) => q + (Number(x.lps) || 0), 0).toFixed(3));
+    const extra = sum(sim.extraLoads, true), fire = sum(sim.fireNodes, true), lost = sum((sim.extraLoads || []).concat(sim.fireNodes || []), false);
+    const scale = root.WL.Population.stageRatios(st.population.lastForecast, root.WL.Population.loadedStage(st.population), { base: 0.65, inter: 0.82 })[sim.stage] || 1;
+    const says = [], tell = (hi, en) => says.push(isHi ? hi : en);
+    if (extra > 0) tell(`इसमें सिमुलेशन की अतिरिक्त मांग ${extra} L/s भी है।`, `It has the extra demand of the simulation too, ${extra} L/s.`);
+    if (fire > 0) tell(`इसमें आग का पानी ${fire} L/s भी है (सबसे ज़्यादा मांग वाले घंटे में)।`, `It has the fire water too, ${fire} L/s in the hour of the peak.`);
+    if (lost > 0) tell(`⚠ ${lost} L/s इसमें नहीं है: वहाँ कोई जंक्शन नहीं है।`, `⚠ ${lost} L/s are not in it: there is no junction there.`);
+    if (Math.abs(scale - 1) > 1e-3) tell('⚠ इसमें जंक्शनों पर लिखी मांग है; सिमुलेशन दूसरे वर्ष पर चुना है।', '⚠ It has the demand written on the junctions; the simulation is set to another year.');
+    const text = root.WaterLiteEpanet.exportToEPANET(st.network, sim.pattern, st.waterCriteria.ohtFillHours, { extraLoads: sim.extraLoads, fireNodes: sim.fireNodes, scale });
+    root.WL.UI.downloadText(text, `${root.WL.UI.safeSlug(st.projectName)}.inp`, 'text/plain', says.join(' '));
+  }
+
   function downloadMapPdf() {
     const st = S(), isHi = st.lang === 'hi', warn = placeWarning();
     const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning });
@@ -1394,6 +1409,7 @@
     openHandSolutionModal,
     openKmlExportModal,
     placeWarning,
+    downloadInp,
     downloadMapPdf,
     openHelpModal,
     openCpheeoModal,

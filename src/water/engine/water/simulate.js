@@ -32,6 +32,9 @@
     });
   }
 
+  /** The hour in which most water is drawn: fire is tested in it */
+  const peakHour = (pattern) => pattern.reduce((b, v, i) => (num(v, 0) > num(pattern[b], 0) ? i : b), 0);
+
   const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
   // The solver's own reason, so a run that cannot be solved is never shown as finished with 0 m everywhere
@@ -288,15 +291,6 @@
     const avgRes = loadCases[0] && loadCases[0].res && loadCases[0].res.ok ? loadCases[0].res : null;
     const tanks = (baseClone.nodes || []).filter((n) => n.type === 'tank');
     const filling = tankFilling(baseClone, pattern, stageScale, avgRes, extraLoads);
-    const joined = (a, b) => {
-      const next = new Map(), seen = new Set([a]), todo = [a];
-      (baseClone.links || []).forEach((l) => {
-        if (l.status === 'closed' || l.type !== 'pipe') return;
-        [[l.from, l.to], [l.to, l.from]].forEach(([x, y]) => { if (!next.has(x)) next.set(x, []); next.get(x).push(y); });
-      });
-      while (todo.length) (next.get(todo.pop()) || []).forEach((id) => { if (!seen.has(id)) { seen.add(id); todo.push(id); } });
-      return seen.has(b);
-    };
     const tankState = tanks.map((t) => {
       // The tank as it is: a larger one taken in its place would hold water that is not there
       const { least: minLvl, first: initLvl, full: maxLvl } = Solver.tankDepths(t), dia = num(t.diameter, 0) > 0 ? num(t.diameter) : 12;
@@ -312,30 +306,16 @@
       };
     });
 
-    // Tanks side by side on the same pipes and at the same height keep one water level: what flows from one to the other within
-    // the hour evens them out. Taken alone, hour by hour, their levels would swing to and fro.
-    const groups = [];
-    tankState.forEach((ts, i) => {
-      const t = tanks[i], floor = num(t.elevation, 100);
-      const g = groups.find((q) => Math.abs(q.floor - floor) < 0.1 && Math.hypot(num(q.t.x) - num(t.x), num(q.t.y) - num(t.y)) <= 50 && joined(q.t.id, t.id)
-        && Math.abs(q.of[0].maxLvl - ts.maxLvl) < 0.1 && Math.abs(q.of[0].minLvl - ts.minLvl) < 0.1);
-      if (g) g.of.push(ts); else groups.push({ t, floor, of: [ts] });
-    });
-    groups.filter((g) => g.of.length > 1).forEach(({ of }) => {
-      const level = of.reduce((q, ts) => q + ts.level * ts.areaM2, 0) / of.reduce((q, ts) => q + ts.areaM2, 0);
-      of.forEach((ts) => { ts.level = ts.minObs = ts.maxObs = level; });
-    });
-
     // Where pipes join tanks, or a tank and a reservoir, what a tank gives changes as the levels move: `net` is such a part of
     // the network, to be followed through the hour in short steps. Everywhere else the hour is one step.
-    const parts = joinedParts(baseClone).map((p) => {
-      const own = groups.map((g) => g.of).filter((of) => p.ids.has(of[0].id)), linked = own.length + p.reservoirs.length > 1;
-      return { groups: own, closed: !p.reservoirs.length, net: linked && own.length ? Object.assign({}, network, { nodes: network.nodes.filter((n) => p.ids.has(n.id)), links: network.links.filter((l) => p.ids.has(l.from) && p.ids.has(l.to)) }) : null };
-    }).filter((p) => p.groups.length);
+    const parts = joinedParts(baseClone).filter((p) => p.tanks.length).map((p) => ({
+      tanks: tankState.filter((ts) => p.ids.has(ts.id)), closed: !p.reservoirs.length,
+      net: p.tanks.length + p.reservoirs.length < 2 ? null
+        : Object.assign({}, network, { nodes: network.nodes.filter((n) => p.ids.has(n.id)), links: network.links.filter((l) => p.ids.has(l.from) && p.ids.has(l.to)) })
+    }));
 
     // Fire is tested in the worst (highest-demand) hour of day 1 unless a start hour is given
-    const peakHour = pattern.reduce((b, v, i) => (num(v, 0) > num(pattern[b], 0) ? i : b), 0);
-    const fireHour = Number.isFinite(o.fireStartHour) ? Math.max(0, Math.min(totalHours - 1, Math.round(o.fireStartHour))) : peakHour;
+    const fireHour = Number.isFinite(o.fireStartHour) ? Math.max(0, Math.min(totalHours - 1, Math.round(o.fireStartHour))) : peakHour(pattern);
 
     const steps = [];
     for (let h = 0; h < totalHours; h++) {
@@ -359,94 +339,106 @@
       };
       // Water that comes back into the tank through the pipes
       const returnM3 = (r, ts) => { const nr = r.ok && r.nodeResults[ts.id]; return nr ? Math.max(0, nr.demand) * 3.6 : 0; };
-      const total = (of, f) => of.reduce((q, ts) => q + f(ts), 0);
-      // What a group of tanks gives into the pipes in an hour, in m3 (minus: it takes water)
-      const gives = (r, of) => total(of, (ts) => outflowM3(r, ts) - returnM3(r, ts));
-      const areaOf = (of) => total(of, (ts) => ts.areaM2);
+      const gives = (r, ts) => outflowM3(r, ts) - returnM3(r, ts); // into the pipes in an hour, m3 (minus: it takes water)
       const dry = new Set(), spilt = new Set();
-      let res = solveStep(dry);
+      let res = solveStep(dry), highest = null; // highest: { p, id } within the hour, where levels move in it
 
       /**
-       * Joined tanks through this hour, in steps of a quarter: moves ts.level. A tank that runs out goes into `dry` and is cut off
-       * until the hour ends; the others go on. Only this part is solved, so nothing else in the file has a say in it.
+       * Joined tanks through this hour, in steps of a quarter or less: moves ts.level. A tank that runs out goes into `dry` and is
+       * cut off until the hour ends; the others go on. One that gets full takes no more than it gives (solveNetwork sees to that).
+       * Only this part is solved, so nothing else in the file has a say in it.
        */
-      const follow = (p) => {
-        let r = solveStep(dry, p.net);
-        const of = p.groups, n = of.length, areas = of.map(areaOf), out = (i) => dry.has(of[i][0].id), lift = (i, dh) => of[i].forEach((ts) => { ts.level += dh; });
-        let q = of.map((g) => gives(r, g)), slope = null, at = [], left = 1, lacking = 0, passed = 0; // m3/h; m3/h for each metre of level; h; m3/h
+      const follow = ({ tanks: of, net, closed }) => {
+        const n = of.length, out = (i) => dry.has(of[i].id);
+        const state = () => {
+          const r = solveStep(dry, net);
+          if (r.ok) onJunction.forEach((id) => { const nr = r.nodeResults[id]; if (nr && nr.connected && (!highest || nr.pressure > highest.p)) highest = { p: nr.pressure, id }; });
+          return { r, q: of.map((ts) => gives(r, ts)), still: of.map((ts, i) => out(i) || (r.fullTanks || []).includes(ts.id)) }; // still: full and throttled, or cut off
+        };
+        let { r, q, still } = state(), slope = null, at = [], left = 1, lacking = 0, passed = 0; // q: m3/h; slope: m3/h for each metre of level; left: h; passed: m3/h
         while (left > 1e-9) {
           // How the flows answer to the levels. Without it two tanks would hand the same water to and fro from step to step.
-          if (!slope || of.some(([ts], i) => Math.abs(ts.level - at[i]) > 0.1)) {
-            at = of.map(([ts]) => ts.level); slope = of.map(() => Array(n).fill(0));
-            for (let k = 0; k < (p.closed ? n - 1 : n); k++) {
-              if (out(k)) continue;
-              const dh = of[k][0].level + 0.05 > of[k][0].maxLvl ? -0.05 : 0.05;
-              lift(k, dh); const moved = solveStep(dry, p.net); lift(k, -dh);
-              if (moved.ok) of.forEach((g, i) => { if (!out(i)) slope[i][k] = (gives(moved, g) - q[i]) / dh; });
+          if (!slope || of.some((ts, i) => Math.abs(ts.level - at[i].level) > 0.1 || still[i] !== at[i].still)) {
+            at = of.map((ts, i) => ({ level: ts.level, still: still[i] })); slope = of.map(() => Array(n).fill(0));
+            for (let k = 0; k < (closed && !still[n - 1] ? n - 1 : n); k++) {
+              if (still[k]) continue;
+              const dh = of[k].level + 0.05 > of[k].maxLvl ? -0.05 : 0.05;
+              of[k].level += dh; const moved = solveStep(dry, net); of[k].level -= dh;
+              if (moved.ok) of.forEach((ts, i) => { if (!still[i]) slope[i][k] = (gives(moved, ts) - q[i]) / dh; });
             }
-            if (p.closed) slope.forEach((row, i) => { if (!out(n - 1) && !out(i)) row[n - 1] = -row.slice(0, n - 1).reduce((x, v) => x + v, 0); });
+            if (closed && !still[n - 1]) slope.forEach((row, i) => { if (!still[i]) row[n - 1] = -row.slice(0, n - 1).reduce((x, v) => x + v, 0); }); // all levels up by a metre: the same flows
           }
           // A tank that is empty passes its filling on: the others have that much less to give
-          const fills = of.map((g, i) => (out(i) ? 0 : total(g, inflowM3))), draw = q.map((v, i) => (out(i) ? 0 : Math.max(0, v))), sum = draw.reduce((x, v) => x + v, 0);
-          let dt = Math.min(left, 0.25), first = -1;
-          const rises = (held) => solveSmall(slope.map((row, i) => row.map((v, k) => (held[i] ? 0 : v) + (i === k ? areas[i] / dt : 0))), of.map((g, i) => (out(i) || held[i] ? 0 : fills[i] - q[i] + (sum > 0 ? (passed * draw[i]) / sum : 0))));
-          let rise = rises([]);
-          const full = of.map(([ts], i) => !out(i) && rise[i] > 0 && ts.level > ts.maxLvl - 1e-9); // full and still coming: it stays where it is
-          if (full.some(Boolean)) rise = rises(full);
-          let part = Math.min(1, 0.25 / Math.max(...rise.map(Math.abs))); // no level moves by more than 0.25 m in a step
-          of.forEach(([ts], i) => {
-            const has = ts.level - ts.minLvl;
-            if (out(i) || (has + rise[i] * part) * areas[i] > -1e-6) return;
+          const fills = of.map((ts, i) => (out(i) ? 0 : inflowM3(ts))), draw = q.map((v, i) => (out(i) ? 0 : Math.max(0, v))), sum = draw.reduce((x, v) => x + v, 0);
+          const come = of.map((ts, i) => (out(i) ? 0 : fills[i] - q[i] + (sum > 0 ? (passed * draw[i]) / sum : 0)));
+          const stepOf = (dt) => {
+            // The flows are taken at the middle of the step, or nearer to its end where a level settles within the step: exact for a level that settles evenly
+            const z = Math.max(...of.map((ts, i) => (slope[i][i] * dt) / ts.areaM2)), theta = z > 0.01 ? 1 / (1 - Math.exp(-z)) - 1 / z : 0.5, bends = slope.map((row) => row.map((v) => v * theta));
+            const full = of.map(() => false); // full and more is coming: the level stays where it is
+            const rises = () => solveSmall(bends.map((row, i) => row.map((v, k) => (full[i] ? 0 : v) + (i === k ? of[i].areaM2 / dt : 0))), come.map((v, i) => (full[i] ? 0 : v)));
+            let rise = rises();
+            for (let more = true; more;) {
+              more = false;
+              of.forEach((ts, i) => { if (!full[i] && !out(i) && rise[i] > 0 && ts.level > ts.maxLvl - 1e-9) full[i] = more = true; });
+              if (more) rise = rises();
+            }
+            return { dt, full, rise, gave: (i) => q[i] + bends[i].reduce((x, v, k) => x + v * rise[k], 0) }; // gave: in this step, the others having moved
+          };
+          let step = stepOf(Math.min(left, 0.25));
+          const most = Math.max(...step.rise.map(Math.abs));
+          if (most > 0.25) step = stepOf((step.dt * 0.25) / most); // no level moves by much more than 0.25 m in a step
+          const { rise, full } = step;
+          let part = 1, first = -1;
+          of.forEach((ts, i) => {
+            const has = ts.level - ts.minLvl, room = ts.maxLvl - ts.level;
+            if (rise[i] * part > room) { part = room / rise[i]; first = -1; } // the step ends when a tank is full ...
+            if (out(i) || (has + rise[i] * part) * ts.areaM2 > -1e-6) return;
             const f = Math.max(0, has) / -rise[i];
-            if (f < part) { part = f; first = i; }
+            if (f < part) { part = f; first = i; } // ... or empty
           });
-          dt *= part; left -= dt;
-          of.forEach((g, i) => lift(i, rise[i] * part));
-          // A full tank takes no more: what the pipes brought stays in the tanks it came from, what its own filling brought runs over
-          of.forEach((g, i) => {
-            const draws = q[i] + slope[i].reduce((x, v, k) => x + v * rise[k], 0); // what a full tank gives in this step, the others having moved
-            const much = full[i] ? (fills[i] - draws) * dt : (g[0].level - g[0].maxLvl) * areas[i];
-            if (full[i] && much < 0) lift(i, much / areas[i]);
-            if (!(much > 0)) return;
-            const back = Math.min(much, Math.max(0, full[i] ? -draws * dt : rise[i] * part * areas[i] - fills[i] * dt)), from = of.map((x, k) => (k === i || out(k) ? 0 : Math.max(0, q[k]))), all = from.reduce((x, v) => x + v, 0);
-            if (!full[i]) lift(i, -much / areas[i]);
-            if (much - back > 1e-6) g.forEach((ts) => spilt.add(ts.id));
-            if (all > 0 && p.closed) from.forEach((v, k) => {
-              const dh = (back * v) / all / areas[k], room = Math.max(0, of[k][0].maxLvl - of[k][0].level);
-              lift(k, Math.min(dh, room));
-              if ((dh - room) * areas[k] > 1e-6) of[k].forEach((ts) => spilt.add(ts.id)); // it was full itself: its own filling runs over
+          const dt = step.dt * part; left -= dt;
+          of.forEach((ts, i) => { ts.level += rise[i] * part; if (ts.level > ts.maxLvl - 1e-9) ts.level = ts.maxLvl; });
+          of.forEach((ts, i) => {
+            if (!full[i]) return;
+            const draws = step.gave(i), over = (fills[i] - draws) * dt;
+            if (over < 0) { ts.level += over / ts.areaM2; return; }
+            const back = Math.min(over, Math.max(0, -draws * dt)), from = of.map((x, k) => (k === i || out(k) ? 0 : Math.max(0, q[k]))), all = from.reduce((x, v) => x + v, 0);
+            if (over - back > 1e-6) spilt.add(ts.id); // what its own filling brought runs over
+            // What the pipes would still have brought within the step stays in the tanks it came from
+            if (all > 0 && closed) from.forEach((v, k) => {
+              const dh = (back * v) / all / of[k].areaM2, room = Math.max(0, of[k].maxLvl - of[k].level);
+              of[k].level += Math.min(dh, room);
+              if ((dh - room) * of[k].areaM2 > 1e-6) spilt.add(of[k].id); // it was full itself: its own filling runs over
             });
           });
-          if (first < 0) { if (left > 1e-9) { r = solveStep(dry, p.net); q = of.map((g) => gives(r, g)); } continue; }
-          of[first].forEach((ts) => { ts.level = ts.minLvl; dry.add(ts.id); if (ts.emptyAt === null) ts.emptyAt = h + 1 - left; });
-          r = solveStep(dry, p.net); q = of.map((g) => gives(r, g)); slope = null;
+          if (first < 0) { if (left > 1e-9) ({ r, q, still } = state()); continue; }
+          const empty = of[first];
+          empty.level = empty.minLvl; dry.add(empty.id); if (empty.emptyAt === null) empty.emptyAt = h + 1 - left;
+          ({ r, q, still } = state()); slope = null;
           // What the junctions lack from now on, less the filling of the tanks that are empty
-          const load = { nodes: JSON.parse(JSON.stringify(p.net.nodes)) }; applyExtraAndFire(load, mult * stageScale, extraLoads, h === fireHour ? fireNodes : []);
+          const load = { nodes: JSON.parse(JSON.stringify(net.nodes)) }; applyExtraAndFire(load, mult * stageScale, extraLoads, h === fireHour ? fireNodes : []);
           const without = load.nodes.filter((x) => x.type === 'junction' && !(r.ok && r.nodeResults[x.id] && r.nodeResults[x.id].connected));
-          const cut = without.reduce((x, v) => x + num(v.demand, 0) * 3.6, 0), comes = of.reduce((x, g, i) => x + (out(i) ? total(g, inflowM3) : 0), 0), lack = Math.max(0, cut - comes);
+          const cut = without.reduce((x, v) => x + num(v.demand, 0) * 3.6, 0), comes = of.reduce((x, ts, i) => x + (out(i) ? inflowM3(ts) : 0), 0), lack = Math.max(0, cut - comes);
           passed = Math.max(0, comes - cut);
-          if (lack > lacking) { of[first].forEach((ts) => { ts.shortM3 += (lack - lacking) * left * ts.areaM2 / areas[first]; }); lacking = lack; }
-          if (of.every((g, i) => out(i))) break;
+          if (lack > lacking) { empty.shortM3 += (lack - lacking) * left; lacking = lack; }
+          if (of.every((ts, i) => out(i))) break;
         }
       };
 
       const start = tankState.map((ts) => ts.level), next = new Map();
-      parts.filter((p) => p.net).forEach(follow);
-      parts.filter((p) => p.net).forEach((p) => p.groups.forEach((g) => g.forEach((ts) => next.set(ts.id, ts.level))));
+      parts.filter((p) => p.net).forEach((p) => { follow(p); p.tanks.forEach((ts) => next.set(ts.id, ts.level)); });
       tankState.forEach((ts, i) => { ts.level = start[i]; });
       // A tank that is alone in its network gives what the junctions take, whatever its level
-      parts.filter((p) => !p.net).forEach(({ groups: [of] }) => {
-        const area = areaOf(of), stored = Math.max(0, of[0].level - of[0].minLvl) * area, fills = total(of, inflowM3), asked = gives(res, of), short = asked > (stored + fills) * (1 + 1e-6) + 1e-6; // m3; 1 ml or a millionth is what the solution leaves open
-        of.forEach((ts) => {
-          if (short) {
-            dry.add(ts.id);
-            ts.shortM3 += ((asked - stored - fills) * ts.areaM2) / area;
-            if (ts.emptyAt === null) ts.emptyAt = h + stored / (asked - fills); // it is filled while it empties
-          }
-          const level = short ? ts.minLvl : ts.level + (fills - asked) / area;
-          if (level > ts.maxLvl + 1e-9) spilt.add(ts.id);
-          next.set(ts.id, level);
-        });
+      parts.filter((p) => !p.net).forEach(({ tanks: [ts] }) => {
+        const stored = Math.max(0, ts.level - ts.minLvl) * ts.areaM2, fills = inflowM3(ts), asked = gives(res, ts), short = asked > (stored + fills) * (1 + 1e-6) + 1e-6; // m3; 1 ml or a millionth is what the solution leaves open
+        if (short) {
+          dry.add(ts.id);
+          ts.shortM3 += asked - stored - fills;
+          if (ts.emptyAt === null) ts.emptyAt = h + stored / (asked - fills); // it is filled while it empties
+        }
+        const level = short ? ts.minLvl : ts.level + (fills - asked) / ts.areaM2;
+        if (level > ts.maxLvl + 1e-9) spilt.add(ts.id);
+        next.set(ts.id, level);
       });
       if (dry.size) res = solveStep(dry);
 
@@ -466,7 +458,8 @@
       // Lowest pressure of the hour; 0 when an empty OHT leaves junctions without water
       const cutOff = dry.size > 0 && res.ok && Object.keys(res.nodeResults).some((id) => !res.nodeResults[id].connected);
       const minPressureM = res.ok && !cutOff ? fx2(res.summary.minPressure) : 0;
-      steps.push({ hour: h, hour24: h24, mult, res, tanks: snapTanks, cutOff, minPressureM, fire: h === fireHour && fireNodes.length > 0 });
+      steps.push({ hour: h, hour24: h24, mult, res, tanks: snapTanks, cutOff, minPressureM, fire: h === fireHour && fireNodes.length > 0,
+        highest: highest && res.ok && highest.p > num(res.summary.maxPressure, 0) + 0.005 ? highest : null }); // when it is above that at the start of the hour
     }
 
     const failedHours = steps.filter((s) => !s.res.ok).length;
@@ -567,12 +560,13 @@
         if (r.tankLevel != null || r.head == null || r.connected === false || !Number.isFinite(r.pressure) || !(id in labelOf)) return;
         if (!at || sign * r.pressure > sign * at.p) at = { p: r.pressure, id, s };
       });
+      if (at && sign > 0 && s.highest && s.highest.p > at.p) at = { p: s.highest.p, id: s.highest.id, s, within: true }; // a tank got full in this hour, say
       return at;
     };
     const known = (run.steps || []).filter((s) => s.res && s.res.ok && s.res.converged !== false && s.res.nodeResults);
     const tell = (list, need, hi, en) => {
       const top = need === null;
-      const at = list.reduce((a, b) => ((top ? b.p > a.p : b.p < a.p) ? b : a)), hour = `${String(num(at.s.hour24, 0)).padStart(2, '0')}:00`, day = Math.floor(num(at.s.hour, 0) / 24) + 1, p = top || at.p.toFixed(2) < need ? at.p.toFixed(2) : short(at.p, need);
+      const at = list.reduce((a, b) => ((top ? b.p > a.p : b.p < a.p) ? b : a)), two = (v) => `${String(v).padStart(2, '0')}:00`, hour = two(num(at.s.hour24, 0)) + (at.within ? `-${two((num(at.s.hour24, 0) + 1) % 24)}` : ''), day = Math.floor(num(at.s.hour, 0) / 24) + 1, p = top || at.p.toFixed(2) < need ? at.p.toFixed(2) : short(at.p, need);
       return { hi: once ? `चलाई गई स्थिति में ${hi} ${p} m, जंक्शन ${labelOf[at.id]} पर`
         : `${run.steps.length} में से ${list.length} घंटों में ${hi} ${p} m, जंक्शन ${labelOf[at.id]} पर, ${hour} बजे${day > 1 ? ` (दिन ${day})` : ''}`,
       en: once ? `the load you ran: ${en} ${p} m, at junction ${labelOf[at.id]}`
@@ -622,7 +616,7 @@
 
   return {
     runSimulation,
-    joinedParts, tankFilling,
+    joinedParts, tankFilling, applyExtraAndFire, peakHour,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
     caseHi, verdict, shortOfWater,

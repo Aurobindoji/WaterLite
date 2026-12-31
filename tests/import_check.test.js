@@ -398,27 +398,123 @@ tests['joined tanks are filled in a day with what their own network takes, and n
   }));
 };
 
-tests['joined tanks of unequal size or height move together, as in a count in steps of a minute, and do not swing from hour to hour'] = () => {
+tests['joined tanks of unequal size or height move together, as in a count in the steps of the EPANET file, and do not swing from hour to hour'] = () => {
   const Solver = src('engine/water/hydraulics.js'), Sim = src('engine/water/simulate.js'), on = (h) => (h >= 5 && h < 12) || (h >= 13 && h < 22);
   const make = (d1, d2, gap, q) => { const T = (id, x, elevation, diameter) => ({ id, label: id, type: 'tank', x, y: 0, elevation, groundGl: 100, minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter, isExisting: true }), J = (id, x) => ({ id, label: id, type: 'junction', x, y: 0, elevation: 100, demand: q / 2 });
     const L = (id, from, to) => ({ id, label: id, type: 'pipe', from, to, length: 200, diameter: 300, material: 'DI', roughness: 130, status: 'open' }); return { name: 'joined', settings: { formula: 'HW' }, nodes: [T('T1', 0, 125, d1), J('a', 200), J('b', 400), T('T2', 600, 125 - gap, d2)], links: [L('1', 'T1', 'a'), L('2', 'a', 'b'), L('3', 'b', 'T2')] }; };
   [[8, 8, 0, 9], [6, 12, 0, 12], [3, 12, 0, 8], [3, 12, 1, 8], [8, 14, 1, 16], [12, 14, 0.5, 20]].forEach(([d1, d2, gap, q]) => {
     const net = make(d1, d2, gap, q), what = `${d1} and ${d2} m wide, ${gap} m apart`, r = hours(net, PATTERN, '5-12, 13-22'), area = [d1, d2].map((d) => Math.PI * d * d / 4), ids = ['T1', 'T2'];
     assert.strictEqual(r.dryHours, 0, `${what}: ${r.dryHours} dry hours`); assert(!r.tankSummary.some((t) => t.shortM3 > 0 || t.emptyAt !== null), what);
-    const level = [3.5, 3.5], fill = r.tankSummary.map((t) => t.inflowPerFillHrM3);
+    const level = [3.5, 3.5], fill = r.tankSummary.map((t) => t.inflowPerFillHrM3), step = Number(/Hydraulic Timestep 0:0(\d)/.exec(Epanet.exportToEPANET(State.ensureNetworkArrays(copy(net)), PATTERN, '5-12, 13-22'))[1]); // minutes, shorter for a narrow tank
+    assert(d1 === 3 ? step === 1 : d1 < 8 || gap > 0 ? step <= 5 : step === 5, `${what}: ${step}`);
     for (let h = 0; h < 24; h++) {
       ids.forEach((id, i) => { const shown = r.steps[h].res.nodeResults[id].tankLevel; assert(Math.abs(shown - level[i]) < 0.12, `${what}, hour ${h}: ${id} ${shown.toFixed(3)} m, not ${level[i].toFixed(3)}`); });
-      for (let k = 0; k < 60; k++) {
+      for (let k = 0; k < 60; k += step) {
         const now = copy(net); now.nodes.forEach((n) => { if (n.type === 'junction') n.demand *= PATTERN[h]; else n.initialLevel = level[ids.indexOf(n.id)]; });
-        const s = Solver.solveNetwork(now); ids.forEach((id, i) => { level[i] = Math.min(5, level[i] + ((on(h) ? fill[i] : 0) + s.nodeResults[id].demand * 3.6) / 60 / area[i]); });
+        const s = Solver.solveNetwork(now); ids.forEach((id, i) => { level[i] = Math.min(5, level[i] + ((on(h) ? fill[i] : 0) + s.nodeResults[id].demand * 3.6) * step / 60 / area[i]); });
       }
     }
-    assert(/Hydraulic Timestep 0:05/.test(Epanet.exportToEPANET(State.ensureNetworkArrays(copy(net)), PATTERN, '5-12, 13-22')), what);
   });
   assert(/Hydraulic Timestep 1:00/.test(Epanet.exportToEPANET(State.ensureNetworkArrays(beside(single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 12 }), single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 6 }))), PATTERN, '5-12, 13-22')), 'separate networks need no short step');
   // The higher of two joined tanks runs empty while the other still gives: the tank is told, but no water is missing at the junctions
   const r = hours(make(12, 14, 2, 30), Array(24).fill(1), '5-12, 13-22'), t = r.tankSummary[0], why = Sim.verdict(r, { minP: 1, maxP: 90 });
   assert(t.emptyAt > 3 && t.emptyAt < 4.5 && r.tankSummary[1].emptyAt === null, JSON.stringify(r.tankSummary)); assert.strictEqual(t.shortM3, 0); assert(!why.pass && /T1 runs out at 03:\d\d$/.test(why.reasons.map((x) => x.en).join()), JSON.stringify(why.reasons));
+};
+
+/** Flow in L/s through a pipe of DI (C = 130) at a head difference, by hand */
+const byHand = (head, length, diameter) => Math.sign(head) * 1000 * Math.pow(Math.abs(head) * Math.pow(130, 1.852) * Math.pow(diameter / 1000, 4.871) / (10.667 * length), 1 / 1.852);
+const tankAt = (id, x, y, o) => Object.assign({ id, label: id, type: 'tank', x, y, elevation: 125, groundGl: 100, minLevel: 0.3, maxLevel: 2, initialLevel: 1.15, diameter: 10, isExisting: true }, o);
+const junctionAt = (id, x, demand) => ({ id, label: id, type: 'junction', x, y: 0, elevation: 100, demand });
+const pipeOf = (id, from, to, length, diameter, o) => Object.assign({ id, label: id, type: 'pipe', from, to, length, diameter, material: 'DI', roughness: 130, status: 'open' }, o);
+
+tests['tanks that stand close together, each on its own pipe, keep their own levels: the distance on the map changes nothing'] = () => {
+  const Sim = src('engine/water/simulate.js'), flat = Array(24).fill(1);
+  [[10, 26, 1.15, 1.15, 80], [20, 20, 0.35, 1.95, 80], [10, 26, 1.15, 1.15, 200]].forEach(([d1, d2, first1, first2, second]) => {
+    // Counted in steps of 5 seconds until the first tank is at its least depth
+    const level = [first1, first2], area = [d1, d2].map((d) => Math.PI * d * d / 4), at = []; let empty = null;
+    for (let t = 0; t <= 4 * 3600 && empty === null; t += 5) {
+      let lo = 80, hi = 127; const flow = (h) => [byHand(125 + level[0] - h, 200, 200), byHand(125 + level[1] - h, 200, second)];
+      for (let i = 0; i < 45; i++) { const mid = (lo + hi) / 2, q = flow(mid); if (q[0] + q[1] > 10) lo = mid; else hi = mid; }
+      if (t % 3600 === 0) at.push(lo - 100); flow(lo).forEach((q, i) => { level[i] -= q * 0.005 / area[i]; }); if (level[0] <= 0.3) empty = t / 3600;
+    }
+    let one = null;
+    [5, 30, 50, 51, 400].forEach((far) => [false, true].forEach((turned) => {
+      const net = { name: 'near', settings: { formula: 'HW' }, nodes: [tankAt('T', 0, 0, { diameter: d1, initialLevel: first1 }), tankAt('U', 0, far, { diameter: d2, initialLevel: first2 }), junctionAt('A', 200, 10)], links: [pipeOf('P', 'T', 'A', 200, 200), pipeOf('Q', 'U', 'A', 200, second)] };
+      if (turned) { net.nodes.reverse(); net.links.reverse(); }
+      const r = hours(net, flat, '5-24'), t = r.tankSummary.find((x) => x.id === 'T'), what = `${d1} and ${d2} m, second pipe ${second} mm, ${far} apart${turned ? ', listed the other way round' : ''}`;
+      assert(empty === null ? t.emptyAt === null : Math.abs(t.emptyAt - empty) < 0.03, `${what}: runs out after ${t.emptyAt} h, counted ${empty}`);
+      at.forEach((p, h) => { if (empty === null || h + 1 < empty) { const got = r.steps[h].res.nodeResults.A.pressure; assert(Math.abs(got - p) < 0.03, `${what}, ${h}:00: ${got.toFixed(3)} m, counted ${p.toFixed(3)}`); } });
+      assert.strictEqual(Sim.verdict(r, { minP: 17, maxP: 28 }).pass, empty === null, what);
+      const all = [t.emptyAt, ...r.steps.map((x) => x.res.nodeResults.A.pressure)]; if (one) all.forEach((v, i) => assert(v === one[i] || Math.abs(v - one[i]) < 5e-3, `${what}: ${v}, not ${one[i]}`)); else one = all;
+    }));
+  });
+};
+
+tests['a full tank takes in no more than it gives, so the pressure of the higher source shows'] = () => {
+  const Sim = src('engine/water/simulate.js'), flat = Array(24).fill(1), lim = { minP: 17, maxP: 28 }, reservoir = (head) => ({ id: 'R', label: 'R', type: 'reservoir', x: 1100, y: 0, head, elevation: head });
+  const make = (head, first, o) => ({ name: 'full', settings: { formula: 'HW' }, nodes: [tankAt('T', 0, 0, { diameter: 4, initialLevel: first }), junctionAt('A', 100, 1), reservoir(head)], links: [pipeOf('P', 'T', 'A', 100, 160, o), pipeOf('Q', 'R', 'A', 1000, 160)] });
+  const lost = 10.667 * 1000 * Math.pow(0.001 / 130, 1.852) / Math.pow(0.16, 4.871), want = 34 - lost, high = (v) => v.reasons.concat(v.warnings).map((x) => x.en).join(' ; ');
+  const r = hours(make(134, 2), flat, '5-24'), v = Sim.verdict(r, lim); assert.strictEqual(r.steps.length, 24);
+  r.steps.forEach((s, h) => { const { nodeResults: n, linkResults: l } = s.res; assert(Math.abs(n.A.pressure - want) < 1e-3, `${h}:00 ${n.A.pressure} m, not ${want}`); assert(Math.abs(l.Q.flowLps - 1) < 1e-5 && Math.abs(l.P.flowLps) < 1e-5 && Math.abs(n.T.demand) < 1e-5 && n.T.tankLevel === 2, JSON.stringify([l.Q.flowLps, l.P.flowLps, n.T])); assert.deepStrictEqual(Object.keys(n).sort(), ['A', 'R', 'T']); assert(l.P.active, 'the pipe holds water'); });
+  assert(!v.pass && /24 of 24 hours: pressure above the limit of 28 m; highest 33\.97 m/.test(high(v)), high(v)); bothLanguages(v.reasons.concat(v.warnings));
+  assert.strictEqual(r.tankSummary[0].overflowHrs, 0); assert(Math.abs(r.loadCases[0].maxP - 33.97) < 0.006 && Math.abs(r.loadCases[2].maxP - 34) < 0.006, JSON.stringify(r.loadCases.map((c) => c.maxP)));
+  // It fills within the first hour: told for that hour too, with the hour it lies in
+  const part = hours(make(134, 1), flat, '5-24'), w = Sim.verdict(part, lim); assert(part.steps[0].res.nodeResults.A.pressure < 27 && Math.abs(part.steps[0].highest.p - want) < 1e-3 && Math.abs(part.steps[1].res.nodeResults.A.pressure - want) < 1e-3);
+  assert(/24 of 24 hours: pressure above the limit of 28 m; highest 33\.97 m, at junction A, 00:00-01:00/.test(high(w)), high(w)); bothLanguages(w.warnings);
+  // A source that is no higher than the tank: nothing to hold back
+  const even = hours(make(127, 2), flat, '5-24'); assert(!even.steps[0].res.fullTanks && even.steps.every((s) => s.res.nodeResults.A.pressure < 27.01));
+  // The tank stands between source and town: it stays full and the main brings what the town takes; a pump can feed it too
+  [{}, { type: 'pump', designHead: 12, designFlow: 30 }].forEach((kind) => {
+    const net = { settings: { formula: 'HW' }, nodes: [reservoir(kind.type ? 120 : 134), junctionAt('M', 500, 0), tankAt('T', 600, 0, { initialLevel: 2 }), junctionAt('A', 700, 5)], links: [pipeOf('1', 'R', 'M', 500, 200, kind), pipeOf('2', 'M', 'T', 100, 200), pipeOf('3', 'T', 'A', 100, 200)] }, before = JSON.stringify(net), s = Solver.solveNetwork(net);
+    assert.strictEqual(JSON.stringify(net), before); assert.deepStrictEqual(s.fullTanks, ['T']); ['1', '2', '3'].forEach((k) => assert(Math.abs(s.linkResults[k].flowLps - 5) < 1e-4, `pipe ${k}: ${s.linkResults[k].flowLps}`));
+    assert(Math.abs(s.nodeResults.T.demand) < 1e-4 && Math.abs(s.summary.totalDemandLps - 5) < 1e-9 && Math.abs(s.summary.totalSupplyLps - 5) < 1e-4, JSON.stringify(s.summary)); assert(s.nodeResults.A.pressure < 27 && s.nodeResults.M.pressure > 27.5, `${s.nodeResults.A.pressure} ${s.nodeResults.M.pressure}`);
+    assert.strictEqual(s.summary.maxPressure, s.nodeResults.M.pressure); assert(!s.warnings.some((x) => /disconnected/.test(x)), s.warnings.join());
+    net.nodes[2].initialLevel = 1.5; const t = Solver.solveNetwork(net); assert(!t.fullTanks && t.nodeResults.T.demand > 5, 'below its brim it fills');
+  });
+  // Any layout: what comes to a junction leaves it, nothing stays in a full tank, and a throttled pipe never lies below the level of the tank
+  let seed = 7, throttled = 0; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = (a) => a[Math.floor(rnd() * a.length)];
+  for (let c = 0; c < 300; c++) {
+    const m = 3 + Math.floor(rnd() * 7), nodes = [], links = [], join = (a, b) => links.push(pipeOf(`l${links.length}`, a, b, 20 + rnd() * 900, pick([100, 150, 200, 300])));
+    for (let i = 0; i < m; i++) { nodes.push(junctionAt(`J${i}`, i * 100, rnd() < 0.2 ? 0 : rnd() * 20)); if (i) join(`J${Math.floor(rnd() * i)}`, `J${i}`); }
+    for (let i = 0; i < 1 + Math.floor(rnd() * 3); i++) { nodes.push(tankAt(`T${i}`, i * 100, 300, { elevation: pick([118, 120, 122, 125]), initialLevel: rnd() < 0.8 ? 2 : 1.2 })); join(`T${i}`, `J${Math.floor(rnd() * m)}`); if (rnd() < 0.6) join(`J${Math.floor(rnd() * m)}`, `T${i}`); }
+    if (rnd() < 0.7) { nodes.push(reservoir(pick([116, 124, 130, 140]))); join('R', 'J0'); }
+    const s = Solver.solveNetwork({ settings: { formula: 'HW' }, nodes, links }), into = (id) => links.reduce((q, l) => q + (l.to === id ? 1 : l.from === id ? -1 : 0) * s.linkResults[l.id].flowLps, 0), full = s.fullTanks || []; assert(s.ok && s.converged); throttled += full.length;
+    nodes.forEach((n) => { if (n.type === 'junction') assert(Math.abs(into(n.id) - n.demand) < 2e-3, `layout ${c}, ${n.id}: ${into(n.id)} for ${n.demand}`); if (n.type === 'tank' && n.initialLevel === 2) assert(into(n.id) < 5e-3, `layout ${c}: ${into(n.id)} L/s into the full ${n.id}`); });
+    links.forEach((l) => { const q = s.linkResults[l.id].flowLps, h = s.nodeResults, way = full.includes(l.to) && q > -1e-6 ? 1 : full.includes(l.from) && q < 1e-6 ? -1 : 0; if (way) assert(way * (h[l.from].head - h[l.to].head) > -0.01, `layout ${c}, ${l.id}: ${h[l.from].head} to ${h[l.to].head}`); });
+  }
+  assert(throttled > 100, `${throttled}`);
+};
+
+tests['small networks with several tanks and a reservoir agree with a count in short steps, in which the pipes into a full tank are shut'] = () => {
+  const Sim = src('engine/water/simulate.js'), on = (h) => (h >= 5 && h < 12) || (h >= 13 && h < 22);
+  [[132, 5, 4.2, 10, 8, 200], [129, 3, 1, 5, 14, 150], [140, 5, 5, 8, 20, 100], [126.5, 4, 3, 10, 10, 200], [null, 5, 5, 6, 14, 150], [null, 3, 4.5, 10, 5, 100]].forEach(([head, first1, first2, d1, d2, dia]) => {
+    const net = { name: 'count', settings: { formula: 'HW' }, nodes: [tankAt('T', 0, 0, { minLevel: 0.5, maxLevel: 5, initialLevel: first1, diameter: d1 }), tankAt('U', 0, 20, { minLevel: 0.5, maxLevel: 5, initialLevel: first2, diameter: d2 }), junctionAt('A', 200, 6)], links: [pipeOf('P', 'T', 'A', 200, 200), pipeOf('Q', 'U', 'A', 150, dia)] };
+    if (head) { net.nodes.push({ id: 'R', label: 'R', type: 'reservoir', x: 900, y: 0, head, elevation: head }); net.links.push(pipeOf('M', 'R', 'A', 600, 150)); }
+    const r = hours(net, PATTERN, '5-12, 13-22'), level = [first1, first2], area = [d1, d2].map((d) => Math.PI * d * d / 4), fill = r.tankSummary.map((t) => t.inflowPerFillHrM3 / 3600), what = `reservoir ${head}, ${d1} and ${d2} m`;
+    assert.strictEqual(r.dryHours, 0, what);
+    for (let k = 0; k < 24 * 180; k++) { // steps of 20 s
+      const h = Math.floor(k / 180); let lo = 60, hi = 145, q;
+      // The head at A by halving: at full a tank gives but does not take
+      for (let i = 0; i < 45; i++) { const mid = (lo + hi) / 2; q = [[200, 200], [150, dia]].map(([len, d], j) => { const x = byHand(125 + level[j] - mid, len, d); return x < 0 && level[j] >= 5 ? 0 : x; }); if (q[0] + q[1] + (head ? byHand(head - mid, 600, 150) : 0) > 6 * PATTERN[h]) lo = mid; else hi = mid; }
+      if (k % 180 === 0) { const n = r.steps[h].res.nodeResults; [n.T, n.U].forEach((x, j) => assert(Math.abs(x.tankLevel - level[j]) < 0.05, `${what}, ${h}:00: ${x.tankLevel.toFixed(3)} m, counted ${level[j].toFixed(3)}`)); assert(Math.abs(n.A.pressure - (lo - 100)) < 0.06, `${what}, ${h}:00: ${n.A.pressure.toFixed(3)} m at A, counted ${(lo - 100).toFixed(3)}`); }
+      q.forEach((x, j) => { level[j] = Math.min(5, level[j] + ((on(h) ? fill[j] : 0) - x / 1000) * 20 / area[j]); });
+    }
+  });
+};
+
+tests['the EPANET file has the extra demand and the fire water of the simulation, hour by hour, and gives them back'] = () => {
+  const Sim = src('engine/water/simulate.js'), raw = flows(single({ minLevel: 0.8, maxLevel: 5, initialLevel: 3.5, diameter: 14 }), 1); raw.nodes.push(Object.assign({}, raw.nodes[1], { id: 'B', label: 'J-2', x: 900, demand: 0.25 })); raw.links.push(Object.assign({}, raw.links[0], { id: 'P2', label: 'P-2', from: 'A', to: 'B' }));
+  const pattern = [0.5, 1.5, ...Array(5).fill(0.75), 2, ...Array(16).fill(0.8)], loads = { extraLoads: [{ nodeId: 'A', label: 'J-1', lps: 3 }, { nodeId: 'A', label: 'J-1', lps: 0.5 }, { nodeId: 'T', label: 'T-1', lps: 15 }], fireNodes: [{ nodeId: 'B', label: 'J-2', lps: 7 }] };
+  const net = State.ensureNetworkArrays(raw), text = Epanet.exportToEPANET(net, pattern, '5-12, 13-22', loads), rows = (part) => ((text.split(`[${part}]`)[1] || '').split('\n[')[0]).split('\n').map((x) => x.split(';')[0].trim()).filter(Boolean).map((x) => x.split(/\s+/));
+  const pats = {}; rows('PATTERNS').forEach(([id, ...v]) => { (pats[id] = pats[id] || []).push(...v.map(Number)); });
+  const inDemands = new Set(rows('DEMANDS').map((x) => x[0])), all = rows('JUNCTIONS').filter((x) => !inDemands.has(x[0])).map((x) => [x[0], Number(x[2]), x[3]]).concat(rows('DEMANDS').map((x) => [x[0], Number(x[1]), x[2]])); // as EPANET reads it
+  const r = Sim.runSimulation(net, Object.assign({ mode: 'eps', epsHours: 24, peakFactor: 2.5, fillHours: '5-12, 13-22', pattern }, loads)), label = Object.fromEntries(net.nodes.map((n) => [n.id, n.label]));
+  r.steps.forEach((s, h) => ['A', 'B'].forEach((id) => { const got = all.filter((x) => x[0] === label[id]).reduce((q, x) => q + x[1] * pats[x[2]][h % pats[x[2]].length], 0); assert(Math.abs(got - s.res.nodeResults[id].demand) < 1e-6, `${id} at ${h}:00: ${got} L/s in the file, ${s.res.nodeResults[id].demand} in the app`); }));
+  assert(Math.abs(Number(rows('VALVES')[0][5]) - r.tankSummary[0].inflowPerFillHrM3 / 3.6) < 2e-6, `${rows('VALVES')[0][5]}`); assert(/NOT in this file.*extra demand of 15\.00 L\/s \(T-1\)/.test(text)); assert(!/[^\x00-\x7f]/.test(text), 'English only');
+  const back = Epanet.parseEPANET(text, 'x.inp'), sums = (list) => list.reduce((q, x) => q + x.lps, 0); assert.deepStrictEqual([sums(back.loads.extraLoads), sums(back.loads.fireNodes), back.warnings.length], [3.5, 7, 0]); assert.deepStrictEqual(back.network.nodes.filter((n) => n.type === 'junction').map((n) => n.demand), [1, 0.25]);
+  back.loads.extraLoads.concat(back.loads.fireNodes).forEach((x) => assert(back.network.nodes.some((n) => n.id === x.nodeId && n.type === 'junction'), x.nodeId)); back.pattern.forEach((v, h) => assert(Math.abs(v - pattern[h]) < 1e-9));
+  // Without such loads the file is as it was
+  const plain = Epanet.exportToEPANET(net, pattern, '5-12, 13-22'); assert.strictEqual(plain, Epanet.exportToEPANET(net, pattern, '5-12, 13-22', { extraLoads: [], fireNodes: [], scale: 1 })); assert(!/DEMANDS|WLEXTRA|WLFIRE/.test(plain)); assert(/x0\.820 of these demands/.test(Epanet.exportToEPANET(net, pattern, '5-24', { scale: 0.82 })));
 };
 
 tests['an extra demand flows all day at the same rate, and that is what is filled'] = () => {

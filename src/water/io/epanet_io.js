@@ -23,6 +23,8 @@
 
   // Names of what exportToEPANET puts beside a tank to fill it; they are left out again when the file is read
   const FILL_ID = /^WLFILL_\d+[RABPVQ]$/i;
+  // Patterns of what a simulation adds to the demand of the junctions; read back as such, not as demand of the people
+  const LOAD_PATTERN = { WLEXTRA: 'extraLoads', WLFIRE: 'fireNodes' };
 
   const GRID_PX = 40;
 
@@ -177,7 +179,8 @@
     const left = { controls: 0, rules: 0, emitters: 0, headPatterns: 0, pumpPatterns: 0 }; // what WaterLite has no place for
     const settingMap = new Map();   // linkId -> number given in [STATUS]: speed of a pump, setting of a valve
     const demandPattern = new Map(); // nodeId -> pattern of its first line in [DEMANDS]
-    const otherUse = new Set();     // patterns that belong to pumps and reservoirs, not to demands
+    const otherUse = new Set(Object.keys(LOAD_PATTERN)); // patterns that belong to pumps and reservoirs, not to demands
+    const loads = { extraLoads: [], fireNodes: [] };     // of a simulation
 
     const rawJunctions = [];
     const rawReservoirs = [];
@@ -258,7 +261,8 @@
         }
         case 'DEMANDS': {
           if (tok.length < 2) break;
-          const nid = tok[0];
+          const nid = tok[0], load = LOAD_PATTERN[String(tok[2] || '').toUpperCase()];
+          if (load) { loads[load].push({ nodeId: nid, label: nid, lps: given(tok[1], `Junction ${nid}`, 'demand', 0) }); break; }
           demandsMap.set(nid, (demandsMap.get(nid) || 0) + given(tok[1], `Junction ${nid}`, 'demand', 0));
           if (tok[2] && !demandPattern.has(nid)) demandPattern.set(nid, tok[2]);
           break;
@@ -786,6 +790,7 @@
       network,
       warnings,
       pattern: chosenPattern, // null when the file has none
+      loads,
       stats: {
         junctions: rawJunctions.length,
         reservoirs: rawReservoirs.length,
@@ -804,19 +809,32 @@
    * How the tanks are filled in the file. The rising mains of the tube wells are not part of the network, and without them the
    * tanks of an EPANET run only empty. So each such tank gets a source beside it with a flow control valve that brings, in the
    * filling hours, what the tank gives in a day: [{ tank, lps, r, a, b, p, v, q }] (names of nodes and links); valve: is it
-   * open at midnight; changes: [[hour, open]].
+   * open at midnight; changes: [[hour, open]]. extraLoads: demands that flow all day. step: minutes in which no level of joined
+   * tanks, which answer to each other, moves by more than 0.2 m; 60 where each tank stands alone.
    */
-  function fillings(network, pattern, fillHours) {
-    if (!(network.nodes || []).some((n) => n.type === 'tank')) return { list: [], changes: [] };
+  function fillings(network, pattern, fillHours, extraLoads) {
+    if (!(network.nodes || []).some((n) => n.type === 'tank')) return { list: [], changes: [], step: 60 };
     const hours = getZoning().parseFillingWindows(fillHours || '5-12, 13-22'), count = hours.filter(Boolean).length;
-    const avg = getSolver().solveNetwork(JSON.parse(JSON.stringify(network))), days = getSim().tankFilling(network, pattern, 1, avg.ok ? avg : null);
+    const loaded = JSON.parse(JSON.stringify(network)); getSim().applyExtraAndFire(loaded, 1, extraLoads, []);
+    const avg = getSolver().solveNetwork(loaded), days = getSim().tankFilling(network, pattern, 1, avg.ok ? avg : null, extraLoads);
     const rate = (n) => days.get(n.id).dailyOutM3 / count / 3.6;
     const list = network.nodes.filter((n) => n.type === 'tank' && days.get(n.id).own && rate(n) >= 1e-6)
       .map((tank, i) => Object.assign({ tank, lps: rate(tank) }, ...['R', 'A', 'B', 'P', 'V', 'Q'].map((k) => ({ [k.toLowerCase()]: `WLFILL_${i + 1}${k}` }))));
-    return { list, open: hours[0], changes: hours.map((on, h) => [h, on]).filter(([h, on]) => h > 0 && on !== hours[h - 1]) };
+    const demand = new Map(loaded.nodes.map((n) => [n.id, n.type === 'junction' ? Number(n.demand) || 0 : 0])), most = Math.max(1, ...pattern.map((v) => Number(v) || 0));
+    const rises = getSim().joinedParts(network).filter((p) => p.tanks.length && p.tanks.length + p.reservoirs.length > 1).flatMap((p) => {
+      const drawn = p.junctions.reduce((q, n) => q + demand.get(n.id), 0) * most; // L/s
+      return p.tanks.map((t) => (Math.max(drawn, avg.ok ? Math.abs(avg.nodeResults[t.id].demand) : 0) * 0.06) / (Math.PI / 4 * (Number(t.diameter) || 12) ** 2)); // m in a minute
+    });
+    const step = rises.length ? [5, 2].find((m) => m * Math.max(...rises) <= 0.2) || 1 : 60;
+    return { list, step, open: hours[0], changes: hours.map((on, h) => [h, on]).filter(([h, on]) => h > 0 && on !== hours[h - 1]) };
   }
 
-  function exportToEPANET(network, pattern24, fillHours) {
+  /**
+   * loads: of the simulation: { extraLoads, fireNodes: [{ nodeId, label, lps }], scale }. The file has them as the app does: extra
+   * demand all day, fire water in the hour of the peak. scale: the share of the demand the simulation is set to (another year);
+   * the file keeps the demand of the junctions and says so.
+   */
+  function exportToEPANET(network, pattern24, fillHours, loads) {
     const nodes = (network && network.nodes) || [];
     const links = (network && network.links) || [];
     const isDW = Boolean(network && (((network.settings && network.settings.formula) || network.formula) === 'DW'));
@@ -849,8 +867,13 @@
     const cFactor = isDW ? 1 : Math.pow(lossF, -1 / 1.852), lenFactor = isDW ? lossF : 1;
     const lossNote = lossF > 1 ? [`;WaterLite minor losses +${Number(((lossF - 1) * 100).toFixed(3))} % of the pipe friction, given here by ${isDW ? 'longer pipes' : 'a lower C'}`] : [];
     const pat = Array.isArray(pattern24) && pattern24.length === 24 ? pattern24 : Array(24).fill(1);
-    const fill = fillings(network || {}, pat, fillHours), windows = String(fillHours || '5-12, 13-22').replace(/[^\d,\- ]/g, '');
+    const junctions = new Map(nodes.filter((n) => n.type === 'junction').map((n) => [n.id, n])), added = [], lost = [];
+    [['extraLoads', 'WLEXTRA', 'extra demand'], ['fireNodes', 'WLFIRE', 'fire water']].forEach(([key, pattern, what]) => ((loads && loads[key]) || []).forEach((x) => {
+      if (Number(x.lps) > 0) (junctions.has(x.nodeId) ? added : lost).push({ nodeId: x.nodeId, label: String(x.label || x.nodeId).replace(/[\r\n;]+/g, ' '), lps: Number(x.lps), pattern, what });
+    }));
+    const fill = fillings(network || {}, pat, fillHours, added.filter((x) => x.pattern === 'WLEXTRA')), windows = String(fillHours || '5-12, 13-22').replace(/[^\d,\- ]/g, '');
     const out = ['[TITLE]', String((network && network.name) || 'WaterLite v3.0 Network').replace(/[\r\n\[\]]+/g, ' '), 'Exported from WaterLite v3.0', fill.list.length ? `Tanks are filled in the hours ${windows} through the valves WLFILL_1V, WLFILL_2V ... beside them` : '', ''];
+    if (loads && Math.abs(Number(loads.scale || 1) - 1) > 1e-3) out.push(`;The simulation in the app is set to another year: x${Number(loads.scale).toFixed(3)} of these demands`);
     out.push('[JUNCTIONS]', ';ID              Elev        Demand      Pattern');
     nodes.filter((n) => n.type === 'junction').forEach((n) => {
       out.push(`${nodeId.get(n.id).padEnd(16)} ${fine(n.elevation).padEnd(11)} ${fine(n.demand).padEnd(11)} PAT1 ;`);
@@ -897,6 +920,14 @@
       out.push('', '[CONTROLS]');
       fill.changes.forEach(([h, on]) => fill.list.forEach((f) => out.push(`LINK ${f.v} ${on ? fine(f.lps) : 'CLOSED'} AT CLOCKTIME ${h}:00`)));
     }
+    if (added.length || lost.length) {
+      // EPANET takes the lines of this section in place of the demand under [JUNCTIONS], so that one stands here too
+      out.push('', '[DEMANDS]', ';Added by the simulation: extra demand all day, fire water in the hour of the peak', ...lost.map((x) => `;NOT in this file, as there is no junction there: ${x.what} of ${fine(x.lps)} L/s (${x.label})`), ';Junction        Demand      Pattern');
+      [...new Set(added.map((x) => x.nodeId))].forEach((id) => {
+        out.push(`${nodeId.get(id).padEnd(16)} ${fine(junctions.get(id).demand).padEnd(11)} PAT1`);
+        added.filter((x) => x.nodeId === id).forEach((x) => out.push(`${nodeId.get(id).padEnd(16)} ${fine(x.lps).padEnd(11)} ${x.pattern} ;${x.what}`));
+      });
+    }
     out.push('', '[CURVES]', ';ID              X-Value     Y-Value');
     pumps.forEach((l, i) => {
       // Same curve as the WaterLite solver: H = H0 - (H0 - Hd)(Q / Qd)^2
@@ -908,7 +939,9 @@
     });
     out.push('', '[PATTERNS]', ';ID              Multipliers');
     for (let i = 0; i < 24; i += 6) out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fine(v)).join('  ')}`);
-    out.push('', '[TIMES]', 'Duration           24:00', `Hydraulic Timestep ${getSim().joinedParts(network).some((p) => p.tanks.length && p.tanks.length + p.reservoirs.length > 1) ? '0:05' : '1:00'}` /* joined tanks answer to each other */, 'Pattern Timestep   1:00');
+    if (added.some((x) => x.pattern === 'WLEXTRA')) out.push('WLEXTRA          1.00');
+    if (added.some((x) => x.pattern === 'WLFIRE')) { const at = getSim().peakHour(pat); for (let i = 0; i < 24; i += 6) out.push(`WLFIRE           ${pat.slice(i, i + 6).map((_, k) => fine(i + k === at ? 1 : 0)).join('  ')}`); }
+    out.push('', '[TIMES]', 'Duration           24:00', `Hydraulic Timestep ${fill.step === 60 ? '1:00' : `0:0${fill.step}`}`, 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
     // A network whose place on earth is known goes out in UTM metres, any other as it lies on the canvas
     const geo = Geo && network ? Geo.geoOf(network) : null;

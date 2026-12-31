@@ -748,7 +748,7 @@
       openMatLib: () => root.WL.Modals.openMaterialLibraryModal(ctxApi),
       exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { zoning: S().zoning }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
       exportKml: () => root.WL.Modals.openKmlExportModal(),
-      exportInp: () => root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(S().network, S().sim.pattern, S().waterCriteria.ohtFillHours), `${root.WL.UI.safeSlug(S().projectName)}.inp`),
+      exportInp: () => root.WL.Modals.downloadInp(),
       exportDpr: downloadDpr,
       undo: () => performUndo(),
       redo: () => performRedo(),
@@ -812,6 +812,7 @@
         guardUnsaved(() => {
           takeNetwork(res.network, f.name.replace(/\.inp$/i, ''));
           if (res.pattern) S().sim.pattern = res.pattern.slice();
+          Object.assign(S().sim, res.loads); // extra demand and fire water of a file of this app
           updateHeader();
           renderStepTabs();
           fullRefresh(true);

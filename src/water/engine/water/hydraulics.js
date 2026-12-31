@@ -447,15 +447,81 @@
   }
 
   /**
+   * One moment of the network. A tank that is full takes in no more than it gives: its inlet valves throttle, as EPANET shuts the
+   * pipes into a full tank. Without that the water of a higher source would go on running into it and hold the pressure down. For
+   * the solution the pipes that bring water into such a tank end at a point of their own, which takes what the tank passes on
+   * through its other pipes (often nothing). `fullTanks` in the result: the ids of the tanks whose inlets are throttled.
+   */
+  function solveNetwork(network, options = {}) {
+    const open = solveOnce(network, options), levels = options.tankLevels;
+    if (!open.ok) return open;
+    const full = network.nodes.filter((n) => {
+      if (n.type !== 'tank') return false;
+      const d = tankDepths(n);
+      return (levels && levels.has(n.id) ? levels.get(n.id) : d.first) > d.full - 1e-9;
+    // ends: pipe -> where it ends instead of in the tank: '' the common point, its own id: a dead end, as it would carry water away
+    }).map((tank) => ({ tank, links: network.links.filter((l) => (l.from === tank.id) !== (l.to === tank.id)), ends: new Map(), lps: 0 }));
+    const pointOf = (t, l) => `${t.tank.id}\u0000${t.ends.get(l)}`;
+    let r = open;
+    for (let round = 0, changed = full.length > 0; changed && round < 150; round++) {
+      changed = false;
+      full.forEach((t) => {
+        if (changed && round > 15) return; // they go round in a circle: one tank and one pipe at a time
+        const level = r.nodeResults[t.tank.id].head, into = (l) => (l.to === t.tank.id ? 1 : -1) * r.linkResults[l.id].flowLps, sum = (list) => list.reduce((q, l) => q + into(l), 0), common = t.links.find((l) => t.ends.get(l) === '');
+        if (common) {
+          const head = r.nodeResults[pointOf(t, common)].head;
+          if (head !== null && head < level - 1e-6) { t.ends.clear(); changed = true; return; } // the pipes no longer reach the level of the tank: it gives through them again
+        } else if (sum(t.links) <= 1e-6) return;
+        t.links.forEach((l) => {
+          if (changed && round > 15) return;
+          const was = t.ends.get(l);
+          let end = was;
+          if (was === undefined) { if (into(l) > 1e-6) end = ''; }
+          else if (was === '') { if (into(l) < -1e-6) end = l.id; }
+          else { const head = r.nodeResults[pointOf(t, l)].head; if (head !== null && head < level - 1e-6) end = undefined; } // the tank gives through this one
+          if (end === was) return;
+          changed = true;
+          if (end === undefined) t.ends.delete(l); else t.ends.set(l, end);
+        });
+        const lps = Math.max(0, -sum(t.links.filter((l) => !t.ends.has(l))));
+        if (Math.abs(lps - t.lps) > (round > 30 ? 1e-3 : 1e-6) * Math.max(1, lps)) { t.lps = lps; changed = true; }
+      });
+      if (!changed) break;
+      const points = new Map(), links = network.links.map((l) => {
+        const at = full.filter((t) => t.ends.has(l));
+        if (!at.length) return l;
+        const moved = Object.assign({}, l);
+        at.forEach((t) => {
+          const id = pointOf(t, l);
+          points.set(id, { id, label: t.tank.label, type: 'junction', elevation: t.tank.elevation, demand: t.ends.get(l) === '' ? t.lps : 0, inlet: true });
+          moved[l.to === t.tank.id ? 'to' : 'from'] = id;
+        });
+        return moved;
+      });
+      const next = points.size ? solveOnce(Object.assign({}, network, { nodes: network.nodes.concat(...points.values()), links }), options) : open;
+      if (!next.ok) return open;
+      r = next;
+    }
+    const held = full.filter((t) => t.ends.size);
+    held.forEach((t) => {
+      t.ends.forEach((_, l) => { delete r.nodeResults[pointOf(t, l)]; });
+      r.nodeResults[t.tank.id].demand += t.lps;
+      r.summary.totalSupplyLps -= t.lps;
+    });
+    if (held.length) r.fullTanks = held.map((t) => t.tank.id);
+    return r;
+  }
+
+  /**
    * Solve single steady-state snapshot (with PRV/FCV outer status loop)
    * @param {Object} network
    * @param {Object} [options] - { demandMultiplier: 1.0, tankLevels: Map<id, level> }
    */
-  function solveNetwork(network, options = {}) {
+  function solveOnce(network, options = {}) {
     const nodes = network.nodes || [];
     const links = network.links || [];
     const formula = (network.settings && network.settings.formula) || network.formula || 'HW';
-    const demandMult = options.demandMultiplier !== undefined ? options.demandMultiplier : 1.0;
+    const demandMult = options.demandMultiplier !== undefined ? options.demandMultiplier : 1.0, demandOf = (n) => (Number(n.demand) || 0) * (n.inlet ? 1 : demandMult);
     const tankLevelsOverride = options.tankLevels || null;
     const linkOpts = Object.assign({}, options, { lossFactor: pipeLossFactor(network) });
     const warnings = [];
@@ -661,7 +727,7 @@
         };
 
         for (let u = 0; u < nu; u++) {
-          const demandLps = (Number(unknownNodes[u].demand) || 0) * demandMult;
+          const demandLps = demandOf(unknownNodes[u]);
           b[u] = -(demandLps / 1000.0);
         }
 
@@ -784,7 +850,7 @@
         }
         maxBalanceErr = 0;
         for (let u = 0; u < nu; u++) {
-          const demand = ((Number(unknownNodes[u].demand) || 0) * demandMult) / 1000.0;
+          const demand = demandOf(unknownNodes[u]) / 1000.0;
           maxBalanceErr = Math.max(maxBalanceErr, Math.abs(netFlow[u] - demand));
         }
 
@@ -874,7 +940,7 @@
     const { reachable, solvableLinks, Q, H, unknownIndex, iterations, maxBalanceErr } = finalSolve;
     const converged = finalSolve.converged && !unsettled.length; // a result with a valve in the wrong state is no solution
 
-    const disconnectedNodes = nodes.filter((n) => !reachable.has(n.id));
+    const disconnectedNodes = nodes.filter((n) => !reachable.has(n.id) && !n.inlet);
     if (disconnectedNodes.length > 0) {
       warnings.push(
         `${disconnectedNodes.length} node(s) disconnected from water source: ${disconnectedNodes.map((n) => n.label).join(', ')}`
@@ -915,7 +981,7 @@
           head: null,
           pressure: null,
           pressureKpa: null,
-          demand: (Number(n.demand || 0)) * demandMult,
+          demand: demandOf(n),
           tankLevel: n.type === 'tank' ? currentTankLevels[n.id] : null,
           status: 'disconnected'
         };
@@ -931,14 +997,14 @@
         if (supplyLps > 0) totalSupplyLps += supplyLps;
       } else {
         head = H[unknownIndex.get(n.id)];
-        demandLps = (Number(n.demand || 0)) * demandMult;
-        totalDemandLps += demandLps;
+        demandLps = demandOf(n);
+        if (!n.inlet) totalDemandLps += demandLps;
       }
 
       const pressure = head - elev;
       const pressureKpa = (pressure * WATER_DENSITY * GRAVITY) / 1000.0;
       let status = 'ok';
-      if (n.type === 'junction') {
+      if (n.type === 'junction' && !n.inlet) {
         minPressure = Math.min(minPressure, pressure);
         maxPressure = Math.max(maxPressure, pressure);
         if (pressure < 0) {

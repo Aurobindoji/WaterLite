@@ -1198,7 +1198,7 @@
     host.querySelector('#t8KmlBtn').addEventListener('click', () => root.WL.Modals.openKmlExportModal());
     const inp = host.querySelector('#t8InpBtn');
     if (inp) inp.addEventListener('click', () => {
-      root.WL.UI.downloadText(root.WaterLiteEpanet.exportToEPANET(st.network, st.sim.pattern, st.waterCriteria.ohtFillHours), `${root.WL.UI.safeSlug(st.projectName)}.inp`, 'text/plain');
+      root.WL.Modals.downloadInp();
       root.WL.State.registerOutput({ id: 'epanet_inp', kind: 'INP', title: 'EPANET 2.2 Network (.inp)', detail: `${(st.network.nodes || []).length} nodes` });
       renderTabOutputs(host, ctxApi);
     });
