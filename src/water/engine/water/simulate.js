@@ -191,6 +191,15 @@
     return filling;
   }
 
+  /** The speed of each VFD pump in the 24 hours of the day, as a share of its full speed: Map id -> [24]. Full speed where the hour has none. */
+  function vfdSpeeds(network, opts) {
+    const pumps = (network.links || []).filter((l) => l.type === 'pump' && l.vfd === true && l.status !== 'closed');
+    if (!pumps.length) return new Map();
+    const run = runSimulation(network, Object.assign({}, opts, { mode: 'eps', epsHours: 24, stageScale: 1 }));
+    // Not quite nothing: at speed 0 EPANET shuts the pump
+    return new Map(pumps.map((l) => [l.id, Array.from({ length: 24 }, (_, h) => { const r = run.ok && run.steps[h] && run.steps[h].res.ok && run.steps[h].res.linkResults[l.id]; return r && r.speed !== undefined ? Math.max(0.01, r.speed) : 1; })]));
+  }
+
   /**
    * Run SSA or Multi-Day EPS (24 / 48 / 72 hours) without mutating design network
    */
@@ -618,6 +627,7 @@
 
   return {
     runSimulation,
+    vfdSpeeds,
     joinedParts, tankFilling, applyExtraAndFire, peakHour, fireHourOf,
     screenFireWeakestPerOZ,
     buildSimChartSVG,

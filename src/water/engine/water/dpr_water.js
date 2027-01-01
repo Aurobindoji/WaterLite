@@ -468,6 +468,11 @@
         hi: `मौजूदा टंकियाँ (${existingOhtKl} KL) काम में ली गई हैं, उनकी लागत नहीं जोड़ी गई; दर सिर्फ़ ${newOhtKl} KL नई टंकी पर लगी है।`
       });
     }
+    const pumpsIn = ((network && network.links) || []).filter((l) => l.type === 'pump' && l.status !== 'closed');
+    if (pumpsIn.length) notes.push({
+      en: `${pumpsIn.length} pump(s) in the network (${pumpsIn.slice(0, 5).map((l) => l.label || l.id).join(', ')}) are NOT in this cost: add the pump sets with a standby, panel, drive and room at the sanctioned rates.`,
+      hi: `नेटवर्क के ${pumpsIn.length} पंप (${pumpsIn.slice(0, 5).map((l) => l.label || l.id).join(', ')}) इस लागत में नहीं हैं: स्टैंडबाय समेत पंप सेट, पैनल, ड्राइव और कमरा स्वीकृत दरों पर जोड़ें।`
+    });
     if (unzonedPipeM > 0) {
       notes.push({
         en: `${unzonedPipeM} m of pipe lies in no zone: it is in the cost, but not in the zone table (sheet T2).`,

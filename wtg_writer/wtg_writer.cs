@@ -309,6 +309,7 @@ static class WtgWriter
                 Set(eff, "ConstantEfficiency", Num(d, "efficiency"));
                 Set(i, "PumpDefinition", pump);
                 Set(i, "InitialStatus", true.Equals(d["closed"]) ? 1 : 0); // 0: on
+                Set(i, "InitialRelativeSpeedFactor", Num(d, "speed"));
             }
             else
             {
@@ -410,6 +411,30 @@ static class WtgWriter
                 Set(control, "ControlType", "SimpleType");
                 Set(control, "Condition", when);
                 Set(control, "Action", act);
+            }
+            // A VFD pump: WaterLite has worked out its speed for each hour, the clock sets it
+            foreach (var s in List(day, "speeds"))
+            {
+                object pump = made[Str(s, "id")];
+                double[] list = Numbers(s["list"]);
+                Set(Get(pump, "Input"), "InitialRelativeSpeedFactor", list[0]);
+                for (int h = 1; h < list.Length; h++)
+                {
+                    if (Math.Abs(list[h] - list[h - 1]) < 1e-6) continue;
+                    string name = Str(s, "label") + " speed " + h.ToString("00") + ":00";
+                    object act = Call(Get(model, "Components.ControlActions"), "Create", name), when = Call(Get(model, "Components.ControlConditions"), "Create", name), control = Call(Get(model, "Components.Controls"), "Create", name);
+                    Set(act, "Element", pump);
+                    object how = Get(act, "Pump");
+                    Set(how, "PumpAttribute", "PumpSetting");
+                    Set(how, "RelativeSpeedFactor", list[h]);
+                    Set(when, "SimpleConditionType", "ClockTime");
+                    object clock = Get(when, "ClockTimeCondition");
+                    Set(clock, "Comparison", "Equals");
+                    Set(clock, "ClockTime", new DateTime(2000, 1, 1, h, 0, 0));
+                    Set(control, "ControlType", "SimpleType");
+                    Set(control, "Condition", when);
+                    Set(control, "Action", act);
+                }
             }
             foreach (object id in (IEnumerable)day["openAtStart"]) Set(Get(made[Convert.ToString(id)], "Input"), "InitialStatus", "Active");
         }

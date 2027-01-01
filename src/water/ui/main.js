@@ -181,7 +181,7 @@
       length: l.length, diameter: l.diameter, roughness: l.roughness, roughnessDW: l.roughnessDW, checkValve: l.checkValve,
       pressureClass: l.pressureClass, innerDia: l.innerDia, innerDiaOf: l.innerDiaOf,
       manningN: l.manningN, material: l.material, status: l.status,
-      designFlow: l.designFlow, designHead: l.designHead, shutoffHead: l.shutoffHead, efficiency: l.efficiency,
+      designFlow: l.designFlow, designHead: l.designHead, shutoffHead: l.shutoffHead, efficiency: l.efficiency, vfd: l.vfd, vfdTarget: l.vfdTarget,
       valveType: l.valveType, setting: l.setting, slope: l.slope, dropM: l.dropM, minorLoss: l.minorLoss
     }));
     return { formula: net.formula, settings: net.settings, nodes, links };

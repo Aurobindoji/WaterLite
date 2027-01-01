@@ -619,7 +619,8 @@
     const all = [APP, null, (net.settings || {}).minorLossPct || 0, formula, (net.nodes || []).map(pick(DESIGN_NODE_KEYS)), links.map(pick(DESIGN_LINK_KEYS))];
     // What only some networks have: bores given by a file, and the roughness that Darcy-Weisbach takes. Without them the stamp is that of older projects
     const more = links.map((l) => [l.id, Number(l.innerDia) > 0 && Number(l.innerDiaOf) === Number(l.diameter) ? Number(l.innerDia) : null, formula === 'DW' && l.type === 'pipe' && Number(l.roughnessDW ?? 0.1) !== 0.1 ? Number(l.roughnessDW) : null]).filter((x) => x[1] !== null || x[2] !== null);
-    return fingerprint(more.length ? all.concat([more]) : all);
+    const drives = links.filter((l) => l.type === 'pump' && l.vfd === true).map((l) => [l.id, 'vfd', Number(l.vfdTarget) || null]);
+    return fingerprint(more.length || drives.length ? all.concat([more.concat(drives)]) : all);
   }
 
   // --- Whose are the demands on the junctions: given out from the population, or the user's own (typed, or from an EPANET file)? ---

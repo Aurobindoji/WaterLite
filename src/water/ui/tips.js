@@ -11,7 +11,7 @@
 })(typeof self !== 'undefined' ? self : this, function (root) {
   'use strict';
 
-  const ATTRS = ['data-act', 'data-tab', 'data-menu', 'data-settool', 'data-ptab', 'data-ish', 'data-msh', 'data-pipecol', 'data-cdel', 'data-fit', 'data-addprv', 'data-load', 'data-loaddel', 'data-designtk', 'data-captk', 'data-open', 'data-cat', 'data-vp-act', 'data-vp-del', 'data-vp-dl', 'data-aci', 'data-csidx', 'data-klexp'];
+  const ATTRS = ['data-act', 'data-tab', 'data-menu', 'data-settool', 'data-ptab', 'data-ish', 'data-msh', 'data-pipecol', 'data-cdel', 'data-fit', 'data-addprv', 'data-addvfd', 'data-load', 'data-loaddel', 'data-designtk', 'data-captk', 'data-open', 'data-cat', 'data-vp-act', 'data-vp-del', 'data-vp-dl', 'data-aci', 'data-csidx', 'data-klexp'];
 
   // id, or attribute=value, or attribute alone: [Hindi, English]
   const TIPS = {
@@ -140,6 +140,7 @@
     t5ApplyBtn: ['आबादी से निकली मांग जंक्शनों पर बाँटें; पुरानी मांग बदल जाएगी', 'Share the demand of the people over the junctions; earlier demands are replaced'],
     t5RunSewerDes: ['सीवर के व्यास, ढलान और गहराई तय करें', 'Choose sizes, slopes and depths of the sewers'], t5RunWaterDes: ['दबाव और वेग की सीमा में सबसे किफ़ायती व्यास चुनें', 'Choose the most economical sizes within the limits of pressure and velocity'], t5OpenFlex: ['हर पाइप और जंक्शन की तालिका खोलें', 'Open the tables of pipes and junctions'],
     t5SwPlanDxf: ['सीवर का नक्शा DXF में निकालें', 'Save the sewer plan as DXF'], t5SwLsec: ['सीवर का लंबा काट देखें और निकालें', 'See and save the long section'], t5SwDpr: ['सीवर की मात्रा और लागत की Excel बनाएँ', 'Make the Excel file of sewer quantities and cost'],
+    'data-addvfd': ['सुझाई जगह पर VFD बूस्टर पंप लगाएँ; फिर डिज़ाइन दोबारा चलाएँ', 'Put the VFD booster pump in at the proposed place; then run the design again'],
     'data-addprv': ['इस पाइप में दबाव घटाने वाला वाल्व लगाएँ', 'Put a pressure reducing valve into this pipe'],
     // Simulation
     t6FireHour: ['आग का पानी इसी एक घंटे में लिया जाएगा', 'The fire water is taken in this one hour'], t6ResetPat: ['24 घंटे का app वाला पैटर्न वापस लाएँ', 'Go back to the usual 24-hour pattern'], t6PickExtra: ['किसी जंक्शन पर अलग से मांग जोड़ें, जैसे कोई फ़ैक्टरी', 'Add a separate demand at a junction, such as a factory'], t6PickFire: ['वह जंक्शन चुनें जहाँ से आग बुझाने का पानी लिया जाए', 'Choose the junction where fire water is taken'], t6ClearLoads: ['सारी अतिरिक्त और आग वाली मांग हटाएँ', 'Remove all extra and fire demands'],

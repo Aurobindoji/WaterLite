@@ -1105,6 +1105,21 @@
       if (upsizedForBreak) settleSurge(true); // larger pipes carry other flows
     }
 
+    // The booster the app has put in takes the duty these pipes ask for: thinner pipes may have used up what it held over the limit
+    const boosters = (network.links || []).filter((l) => l.type === 'pump' && l.vfd === true && l.dutyAuto === true && l.status !== 'closed');
+    for (let round = 0; boosters.length && round < 4; round++) {
+      const at = solveAtFactor(pfMult);
+      if (!at.ok) break;
+      let changed = false;
+      boosters.forEach((l) => {
+        const r = at.linkResults[l.id];
+        if (!r || !r.active || r.least === null || r.least === undefined || !(r.flowLps > 0)) return;
+        const head = Math.max(1, Math.ceil((r.pumpHead + r.target - r.least) * 2 - 1e-6) / 2), flow = Number(r.flowLps.toFixed(2));
+        if (head !== l.designHead || flow !== l.designFlow) { l.designHead = head; l.designFlow = flow; changed = true; }
+      });
+      if (!changed) break;
+    }
+
     undoOrder();
     if (res.ok) res = solveAtFactor(pfMult);
 

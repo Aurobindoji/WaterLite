@@ -222,6 +222,28 @@
     return `${boxes}<div style="font-size:11px;margin-top:3px;line-height:1.5">${said.join('<br/>')}</div>`;
   }
 
+  const pumpEfficiency = (l) => { const e = Number(l.efficiency) || 0.75; return Number((e > 1 ? e : e * 100).toFixed(1)); };
+
+  /** A pump in the panel of the chosen thing: its duty, and the drive that holds a pressure. */
+  function pumpHtml(net, l, isHi) {
+    const tr = (hi, en) => (isHi ? hi : en), flow = Number(l.designFlow) || 20, head = Number(l.designHead) || 20, eff = pumpEfficiency(l), wrong = root.WL.Booster.wrongTanks(net, l), may = Boolean(wrong && !wrong.length);
+    const why = wrong === null ? tr('VFD मौजूदा टंकी, या लॉक स्टेजिंग वाली नई टंकी के बाद लगता है। इस पंप तक किसी टंकी का पानी नहीं आता।', 'A VFD goes behind an existing tank or a new one of locked staging. No tank feeds this pump.')
+      : tr(`VFD केवल मौजूदा टंकी, या लॉक स्टेजिंग वाली नई टंकी के लिए है। ${esc(wrong.map((t) => t.label).join(', '))} नई है: उसकी ऊँचाई डिज़ाइन से बढ़ने दें।`, `A VFD is for an existing tank, or a new one of locked staging. ${esc(wrong.map((t) => t.label).join(', '))} is new: let the design raise it.`);
+    return `<div class="grid-3">
+        <label class="field"><span>${tr('नाम', 'Label')}</span><input id="selLLabel" type="text" value="${esc(l.label)}" /></label>
+        <label class="field"><span>${tr('प्रवाह (L/s)', 'Flow (L/s)')}</span><input id="selPFlow" type="number" step="0.5" min="0.1" value="${flow}" /></label>
+        <label class="field"><span>${tr('हेड (m)', 'Head (m)')}</span><input id="selPHead" type="number" step="0.5" min="0.5" value="${head}" /></label>
+      </div>
+      <div class="grid-3" style="margin-top:4px">
+        <label class="field"><span>${tr('दक्षता (%)', 'Efficiency (%)')}</span><input id="selPEff" type="number" step="1" min="10" max="100" value="${eff}" /></label>
+        ${l.vfd === true ? `<label class="field"><span>${tr('रखने का दाब (m)', 'Pressure held (m)')}</span><input id="selPHold" type="number" step="0.5" min="1" value="${root.WaterLiteSolver.vfdTarget(l)}" /></label>` : ''}
+        <div style="font-size:11px;color:var(--text-muted);align-self:end">${(9.81 * flow * head / 10 / eff).toFixed(1)} kW</div>
+      </div>
+      <label class="field-row" style="font-size:11px;margin-top:4px"><input id="selPVfd" type="checkbox" style="width:auto" ${l.vfd === true ? 'checked' : ''} ${may || l.vfd === true ? '' : 'disabled'}/> ${tr('VFD: गति बदलकर सबसे कम दाब वाले जंक्शन पर तय दाब रखे', 'VFD: changes its speed to hold the pressure at the lowest junction')}</label>
+      ${may ? '' : `<div class="callout ${l.vfd === true ? 'warn' : ''}" style="margin-top:4px">${l.vfd === true ? '⚠ ' : ''}${why}</div>`}
+      <div class="field-row" style="margin-top:4px"><button id="selElDel" class="btn-danger btn-tiny">🗑️ ${tr('पंप हटाएँ (Del)', 'Delete Pump (Del)')}</button></div>`;
+  }
+
   function renderTabNetwork(host, ctxApi) {
     const st = S();
     const net = st.network || {};
@@ -290,7 +312,8 @@
         }
       } else if (st.selected.kind === 'link') {
         const lk = (net.links || []).find((l) => l.id === st.selected.id);
-        if (lk) {
+        if (lk && lk.type === 'pump') selHtml = pumpHtml(net, lk, isHi);
+        else if (lk) {
           selHtml = `<div class="grid-3">
             <label class="field"><span>${isHi ? 'नाम' : 'Label'}</span><input id="selLLabel" type="text" value="${esc(lk.label)}" /></label>
             <label class="field"><span>${isHi ? 'व्यास' : 'Dia'} (mm)${lk.type === 'pipe' && root.WaterLiteSolver.isHdpePipe(lk) ? ` • ${isHi ? 'अंदर' : 'inside'} ${root.WaterLiteSolver.effectivePipeInnerDiaMm(lk)}` : ''}</span><input id="selLDia" type="number" step="10" value="${lk.diameter ?? (lk.type === 'valve' ? 150 : 110)}" /></label>
@@ -636,6 +659,20 @@
       const lk = (net.links || []).find((l) => l.id === st.selected.id);
       if (lk) {
         wireSel('#selLLabel', (v) => { lk.label = v; });
+        if (lk.type === 'pump') {
+          const own = () => { delete lk.dutyAuto; }; // a duty the user enters stays
+          wireNum('#selPFlow', () => lk.designFlow ?? 20, (v) => { lk.designFlow = v; own(); }, { min: 0.1, max: 5000 });
+          wireNum('#selPHead', () => lk.designHead ?? 20, (v) => { lk.designHead = v; if (!(Number(lk.shutoffHead) > v)) delete lk.shutoffHead; own(); }, { min: 0.5, max: 500 });
+          wireNum('#selPEff', () => pumpEfficiency(lk), (v) => { lk.efficiency = v; }, { min: 10, max: 100 });
+          wireNum('#selPHold', () => root.WaterLiteSolver.vfdTarget(lk), (v) => { lk.vfdTarget = v; }, { min: 1, max: 200 });
+          const drive = host.querySelector('#selPVfd');
+          if (drive) drive.addEventListener('change', () => {
+            root.WL.State.snapshotNetwork();
+            if (drive.checked) { lk.vfd = true; lk.vfdTarget = Number(lk.vfdTarget) > 0 ? lk.vfdTarget : (Number(st.waterCriteria && st.waterCriteria.minPressureM) || 17) + 2; }
+            else { delete lk.vfd; delete lk.vfdTarget; own(); }
+            renderTabNetwork(host, ctxApi); ctxApi.renderCanvasAndDrawer(); ctxApi.refreshResultState();
+          });
+        }
         wireNum('#selLDia', () => lk.diameter, (v) => { lk.diameter = v; }, root.WL.UI.RANGE.diameter);
         wireNum('#selLLen', () => lk.length, (v) => { lk.length = v; }, root.WL.UI.RANGE.length);
       }

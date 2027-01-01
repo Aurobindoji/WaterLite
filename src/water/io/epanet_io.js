@@ -66,6 +66,9 @@
     return tokens;
   }
 
+  /** The pressure that the VFD pump of a WaterLite file holds, from its comment; 0 for any other pump. */
+  const vfdOf = (p) => { const m = /WaterLite VFD: holds (\d+(?:\.\d+)?) m/.exec(p.comment || ''); return m ? Number(m[1]) : 0; };
+
   function extractMaterialFromComment(comment, diaMm) {
     if (comment) {
       const m = /\b(HDPE|uPVC|PVC|DI|CI|GI|MS|RCC|AC|SW|PE|STEEL)\b/i.exec(comment);
@@ -327,13 +330,13 @@
         case 'PUMPS': {
           if (tooShort(tok, 3, 'Pump')) break;
           let curveId = '';
-          let power = null, speed = 1;
+          let power = null, speed = 1, speedPattern = '';
           for (let k = 3; k < tok.length - 1; k++) {
             const key = tok[k].toUpperCase();
             if (key === 'HEAD') { curveId = tok[k + 1]; k++; }
             else if (key === 'POWER') { power = parseFloat(tok[k + 1]); k++; }
             else if (key === 'SPEED') { speed = numOr(tok[k + 1], 1); k++; }
-            else if (key === 'PATTERN') { left.pumpPatterns++; otherUse.add(tok[k + 1]); k++; }
+            else if (key === 'PATTERN') { speedPattern = tok[k + 1]; otherUse.add(tok[k + 1]); k++; }
           }
           rawPumps.push({
             id: tok[0],
@@ -341,7 +344,9 @@
             to: tok[2],
             curveId,
             power,
-            speed
+            speed,
+            speedPattern,
+            comment
           });
           break;
         }
@@ -449,6 +454,7 @@
     if (left.controls || left.rules) warnings.push(`${left.controls} control(s) and ${left.rules} rule(s) were not taken over: WaterLite has none. Pumps, valves and pipes keep the state they have at the start.`);
     if (left.emitters) warnings.push(`${left.emitters} emitter(s) (sprinklers, leaks) were not taken over. Add their flow to the demand of the junctions.`);
     if (left.headPatterns) warnings.push(`${left.headPatterns} reservoir(s) have a level that changes with time. WaterLite keeps it at the value given in [RESERVOIRS].`);
+    left.pumpPatterns = rawPumps.filter((p) => p.speedPattern && !vfdOf(p)).length;
     if (left.pumpPatterns) warnings.push(`${left.pumpPatterns} pump(s) have a speed that changes with time. WaterLite runs them at one speed.`);
     // Minor losses that exportToEPANET folded into C (or, with Darcy-Weisbach, into the lengths)
     const lossMark = /^;WaterLite minor losses \+([\d.]+) %/m.exec(inpText);
@@ -661,6 +667,7 @@
     if (hdpeAtOd) warnings.push(`${hdpeAtOd} HDPE pipe(s) have an outside size (such as 110 mm) as their diameter. EPANET treats it as the inside diameter, so it was used as written; the real bore is smaller (110 mm PN6 = 99.4 mm) and real pressures would be lower.`);
 
     rawPumps.forEach((pmp) => {
+      const target = vfdOf(pmp), vfd = target ? { vfd: true, vfdTarget: target } : null;
       const n1 = nodeById.get(pmp.from);
       const n2 = nodeById.get(pmp.to);
       if (!n1 || !n2) {
@@ -695,6 +702,7 @@
         designFlow: spec.designFlow,
         shutoffHead: spec.shutoffHead,
         efficiency: 0.75,
+        ...vfd,
         status: statusMap.has(pmp.id) ? statusMap.get(pmp.id) : speed > 0 ? 'open' : 'closed'
       });
     });
@@ -956,10 +964,13 @@
       out.push(`${id.padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} ${fmt(1, 2).padEnd(11)} ${fmt(600, 1).padEnd(11)} ${fmt(isDW ? 0.1 : 140, 3).padEnd(11)} ${'0'.padEnd(11)} Open ;filling of ${nodeId.get(f.tank.id)}`);
     }));
     const pumps = links.filter((l) => l.type === 'pump');
+    // EPANET has no pump that holds a pressure: the speeds of the day stand in a pattern for each
+    const speeds = new Map(), day = Object.assign({ pattern: pat, fillHours }, loads && { extraLoads: loads.extraLoads, fireNodes: loads.fireNodes, fireStartHour: loads.fireHour });
+    if (pumps.some((l) => l.vfd === true)) [...getSim().vfdSpeeds(network, day)].forEach(([id, list], i) => speeds.set(id, { name: `WLVFD_${i + 1}`, list }));
     out.push('', '[PUMPS]', ';ID              Node1            Node2            Parameters');
     pumps.forEach((l, i) => {
       const n1 = nodeId.get(l.from), n2 = nodeId.get(l.to);
-      if (n1 && n2) out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} HEAD PC_${i + 1} ;`);
+      if (n1 && n2) out.push(`${linkIds.get(l).padEnd(16)} ${n1.padEnd(16)} ${n2.padEnd(16)} HEAD PC_${i + 1}${speeds.has(l.id) ? ` PATTERN ${speeds.get(l.id).name}` : ''} ;${l.vfd === true ? `WaterLite VFD: holds ${getSolver().vfdTarget(l)} m` : ''}`);
     });
     out.push('', '[VALVES]', ';ID              Node1            Node2            Diameter    Type        Setting     MinorLoss');
     links.filter((l) => l.type === 'valve').forEach((l) => {
@@ -998,6 +1009,7 @@
     for (let i = 0; i < 24; i += 6) out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fine(v)).join('  ')}`);
     if (added.some((x) => x.pattern === 'WLEXTRA')) out.push('WLEXTRA          1.00');
     if (added.some((x) => x.pattern === 'WLFIRE')) { const at = getSim().fireHourOf(pat, loads.fireHour); out.push(`;WaterLite fire hour: ${loads.fireHour === at ? 'chosen' : 'when most water is drawn'}`, ';The app has this fire on the first day only; EPANET repeats it on every day of a longer run'); for (let i = 0; i < 24; i += 6) out.push(`WLFIRE           ${pat.slice(i, i + 6).map((_, k) => fine(i + k === at ? 1 : 0)).join('  ')}`); }
+    speeds.forEach(({ name, list }) => { out.push(`;${name}: speed of a VFD pump in each hour, worked out by WaterLite for the demands in this file`); for (let i = 0; i < 24; i += 6) out.push(`${name.padEnd(16)} ${list.slice(i, i + 6).map((v) => v.toFixed(6)).join('  ')}`); });
     out.push('', '[TIMES]', 'Duration           24:00', `Hydraulic Timestep ${fill.step === 60 ? '1:00' : `0:0${fill.step}`}`, 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
     // A network whose place on earth is known goes out in UTM metres, any other as it lies on the canvas

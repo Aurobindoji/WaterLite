@@ -1,6 +1,6 @@
 // Every JS suite for both copies of the code, side by side. One that fails is printed in full.
 const { spawn } = require('child_process'), path = require('path');
-const jobs = [['split.test.js', ''], ['watergems.test.js', 'water'], ['import_check.test.js', 'water'], ['import_check_sewer.test.js', 'sewer']].concat(['water', 'sewer'].flatMap((app) => ['v3_suite.test.js', 'silent_results.test.js', 'limits_and_outputs.test.js'].map((t) => [t, app])))
+const jobs = [['split.test.js', ''], ['watergems.test.js', 'water'], ['booster.test.js', 'water'], ['import_check.test.js', 'water'], ['import_check_sewer.test.js', 'sewer']].concat(['water', 'sewer'].flatMap((app) => ['v3_suite.test.js', 'silent_results.test.js', 'limits_and_outputs.test.js'].map((t) => [t, app])))
   .concat([0, 1, 2, 3].map((i) => ['water_release.test.js', 'water', `${i}/4`]), [['water_release.test.js', 'sewer']])
   .concat([0, 1, 2, 3].map((i) => ['whole_town.test.js', 'water', `${i}/4`]), [['whole_town.test.js', 'sewer']]); // the DPR tests start Python often: in four parts
 Promise.all(jobs.map(([file, app, part]) => new Promise((done) => {

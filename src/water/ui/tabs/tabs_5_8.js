@@ -71,6 +71,30 @@
       [{ label: isHi ? 'टंकियाँ लगाकर चलाएँ' : 'Place them and run', value: 'place', cls: 'btn-primary' }, { label: isHi ? 'बिना लगाए चलाएँ' : 'Run without them', value: 'no' }, { label: isHi ? 'रुकें' : 'Cancel', value: null }]);
   }
 
+  /** The boosters proposed for a design that stands; worked out once for each. */
+  const boosterMemo = new WeakMap();
+  function boostersOf(st, wd) {
+    if (!wd || !wd.ok || root.WL.State.waterDesignState() !== 'current' || !(wd.builtTankLimits || []).some((t) => t.low)) return [];
+    if (!boosterMemo.has(wd)) boosterMemo.set(wd, root.WL.Booster.suggest(st.network, Object.assign({}, st.waterCriteria, { peakFactor: wd.peakFactor })));
+    return boosterMemo.get(wd);
+  }
+
+  function boosterHtml(st, wd, isHi) {
+    const tr = (hi, en) => (isHi ? hi : en), f = (v) => Number(v).toFixed(1);
+    const wrong = ((st.network && st.network.links) || []).filter((l) => l.type === 'pump' && l.vfd === true).map((l) => ({ l, tanks: root.WL.Booster.wrongTanks(st.network, l) })).filter((x) => !x.tanks || x.tanks.length);
+    return boostersOf(st, wd).map((s, i) => {
+      const t = st.network.nodes.find((n) => n.id === s.tankId), fresh = !root.WL.WaterDesign.isBuiltTank(t), lim = (wd.builtTankLimits || []).find((x) => x.id === s.tankId);
+      if (s.why) return `<div class="callout warn">⚙️ <b>${esc(s.tank)}</b>: ${s.why === 'shared' ? tr('इन पाइपों में दूसरी टंकी या स्रोत का पानी भी आता है, इसलिए एक बूस्टर दाब नहीं रख सकता। पहले ज़ोन अलग करें।', 'Another tank or source feeds the same pipes, so one booster cannot hold the pressure. Separate the zones first.')
+        : tr('यहाँ VFD बूस्टर लगा है, फिर भी दाब कम है: उसका हेड या रखने का दाब बढ़ाएँ।', 'A VFD booster stands here and the pressure is still short: raise its head or the pressure it holds.')}</div>`;
+      const first = fresh ? `<br/>🔓 ${tr(`यह टंकी नई है, स्टेजिंग ${t.stagingM} m पर लॉक है। अगर यह भूल से है तो लॉक हटाना बेहतर है${lim && lim.needM ? ` (${lim.needM} m चाहिए)` : ''}; बूस्टर पर रोज़ बिजली लगेगी।`, `This tank is new and its staging is locked at ${t.stagingM} m. If that is a mistake, unlock it${lim && lim.needM ? ` (${lim.needM} m is needed)` : ''}: a booster takes power every day.`)}` : '';
+      const a = s.after, left = !a.ok ? '' : tr(` लगाने के बाद पीक पर सबसे कम दाब ${f(a.least)} m, रात में सबसे ज़्यादा ${f(a.most)} m।`, ` With it: least pressure at the peak ${f(a.least)} m, most at night ${f(a.most)} m.`) + (a.low ? tr(` ⚠ ${a.low} जंक्शन फिर भी कम रहेंगे।`, ` ⚠ ${a.low} junction(s) stay short.`) : '') + (a.high ? tr(` ⚠ ${a.high} जंक्शन सीमा से ऊपर जाएँगे: PRV देखें।`, ` ⚠ ${a.high} junction(s) go above the limit: consider a PRV.`) : '');
+      return `<div class="callout">⚙️ ${tr('सुझाव', 'Proposal')}: <b>${esc(s.tank)}</b> ${s.place === 'outlet' ? tr('के निकास पर VFD बूस्टर', ': a VFD booster at the outlet') : tr(`की शाखा ${esc(s.pipe)} पर VFD बूस्टर`, `: a VFD booster on the branch ${esc(s.pipe)}`)}. ${s.low}/${s.of} ${tr('जंक्शन', 'junctions')} &lt; ${s.minP} m.
+        <br/><b>${s.flowLps} L/s × ${s.headM} m, ${s.kw} kW</b> ${tr(`(1 चालू + 1 स्टैंडबाय); सबसे कम दाब वाले जंक्शन पर ${s.target} m रखेगा।`, `(1 duty + 1 standby); holds ${s.target} m at the lowest junction.`)}${left}${first}
+        <div class="field-row" style="margin-top:4px"><button class="btn-sm" data-addvfd="${i}">⚙️ ${tr('VFD बूस्टर लगाएँ', 'Put in the VFD booster')}</button></div>
+        <div style="font-size:10.5px;color:var(--text-dim)">${tr('साथ में चाहिए: बाईपास और NRV, टंकी का पानी कम होने पर पंप बंद, सबसे कम दाब पर सेंसर, और सर्ज की जाँच।', 'Needed with it: a bypass with NRV, a stop when the tank runs low, a sensor at the lowest pressure, and a surge check.')}</div></div>`;
+    }).join('') + wrong.map(({ l, tanks }) => `<div class="callout warn">⚠ <b>${esc(l.label)}</b>: ${tanks ? tr(`VFD केवल मौजूदा टंकी, या लॉक स्टेजिंग वाली नई टंकी के लिए है; ${esc(tanks.map((t) => t.label).join(', '))} नई है, उसकी ऊँचाई बढ़ाएँ।`, `a VFD is for an existing tank or a new one of locked staging; ${esc(tanks.map((t) => t.label).join(', '))} is new: raise it instead.`) : tr('इस VFD पंप तक किसी टंकी का पानी नहीं आता।', 'no tank feeds this VFD pump.')}</div>`).join('');
+  }
+
   function renderTabDesign(host, ctxApi) {
     const st = S();
     const isHi = st.lang === 'hi';
@@ -227,6 +251,7 @@
             : `<b>${esc(t.label)}</b> was locked at ${t.stagingM} m, so the design left it there.${t.low ? ` ${t.low} junction(s) are below ${cr.minPressureM} m${t.needM ? `; through these pipes the height would have to be ${t.needM} m` : ''}.` : ''}${t.high ? ` ${t.high} junction(s) are above ${cr.maxPressureM} m: lower the tank or consider a PRV.` : ''}`}</div>` : `<div class="callout warn">🏛️ ${isHi
             ? `मौजूदा टंकी <b>${esc(t.label)}</b> की ऊँचाई ${t.stagingM} m ही रखी गई है।${t.low ? ` ${t.low} जंक्शन पर दबाव ${cr.minPressureM} m से कम है: booster या नई टंकी देखें।` : ''}${t.high ? ` ${t.high} जंक्शन पर ${cr.maxPressureM} m से ज़्यादा है: PRV देखें।` : ''}`
             : `Existing tank <b>${esc(t.label)}</b> keeps its height of ${t.stagingM} m.${t.low ? ` ${t.low} junction(s) are below ${cr.minPressureM} m: consider a booster or a new tank.` : ''}${t.high ? ` ${t.high} junction(s) are above ${cr.maxPressureM} m: consider a PRV.` : ''}`}</div>`).join('')}
+          ${boosterHtml(st, wd, isHi)}
           <div class="callout">${isHi ? 'राइज़िंग मेन (30 साल में सबसे सस्ती)' : 'Rising Main (30-yr Eco)'}${wd.risingMain.assumed ? (isHi ? ', 650 m मानकर अनुमान' : ', estimate for an assumed 650 m') : ''}: <b>Ø${wd.risingMain.diameterMm}mm ${wd.risingMain.recommendedClass}</b> • V=${wd.risingMain.velocityMs} m/s • ${isHi ? 'पंप अचानक रुकने पर झटका' : 'surge when the pump trips'} +${wd.risingMain.surgeHeadM} m, ${isHi ? 'कुल' : 'in all'} ${wd.risingMain.maxPressureHeadM} m <span title="${isHi ? 'दबाव की लहर की चाल, और वाल्व इससे धीरे बंद करने का समय' : 'Speed of the pressure wave, and the time a valve should take longer than to close'}">(a ${wd.risingMain.waveSpeedMs} m/s, Tc ${wd.risingMain.critTimeS ?? '—'} s)</span>${wd.risingMain.protectionDevice ? `<br/>🛡️ ${esc(wd.risingMain.protectionDevice)}` : ''}${wd.risingMain.outOfRange ? `<br/>⚠ ${isHi ? 'यह प्रवाह एक राइज़िंग मेन के लिए बहुत ज़्यादा है (गति 2 m/s से ऊपर) — समानांतर मेन लगाएँ।' : 'Flow is too large for one rising main (velocity above 2 m/s) — use parallel mains.'}` : ''}</div>
         </div>
         ${sr && sr.evaluatedMains > 0 ? `<div class="card">
@@ -368,6 +393,20 @@
       });
     }));
 
+    host.querySelectorAll('[data-addvfd]').forEach((btn) => btn.addEventListener('click', () => {
+      const s = boostersOf(st, wd)[Number(btn.getAttribute('data-addvfd'))];
+      if (!s) return;
+      root.WL.State.snapshotNetwork({ labelHi: 'VFD बूस्टर', labelEn: 'VFD booster' });
+      const pump = root.WL.Booster.place(st.network, s);
+      if (!pump) return;
+      root.WL.State.bumpNetworkVersion();
+      if (root.WL.Canvas && root.WL.Canvas.markSpatialDirty) root.WL.Canvas.markSpatialDirty();
+      root.WL.State.bus.emit('network:changed', { reason: 'add_link' });
+      root.WL.UI.toast(isHi ? `${pump.label} लगा (${s.flowLps} L/s, ${s.headM} m)। अब डिज़ाइन दोबारा चलाएँ।` : `${pump.label} put in (${s.flowLps} L/s, ${s.headM} m). Run the design again now.`, 7000);
+      ctxApi.quickSolve();
+      ctxApi.refreshResultState();
+    }));
+
     host.querySelectorAll('[data-addprv]').forEach((btn) => btn.addEventListener('click', () => {
       const sug = wd.prvSuggestions[Number(btn.getAttribute('data-addprv'))];
       if (!sug) return;
@@ -388,6 +427,20 @@
   // =========================================================================
   // TAB 6: SIMULATION (SSA & 24/48/72h EPS, 24h Draw-off Pattern, Extra Loads, Fire, Playback)
   // =========================================================================
+  /** The VFD pumps hour by hour: speed, flow, head and power, and the energy of a day. */
+  function vfdTable(last, network, isHi) {
+    if (!last || last.mode !== 'eps') return '';
+    const tr = (hi, en) => (isHi ? hi : en);
+    return (network.links || []).filter((l) => l.type === 'pump' && l.vfd === true).map((l) => {
+      const hours = last.steps.map((s) => (s.res && s.res.ok && s.res.linkResults[l.id]) || null);
+      if (!hours.some((r) => r && r.speed !== undefined)) return '';
+      const kwh = hours.reduce((q, r) => q + (r ? Number(r.powerKw) || 0 : 0), 0) / (last.steps.length / 24), state = { holds: tr('दाब रखा', 'holds'), full: tr('पूरी गति', 'full speed'), bypass: tr('बंद, बाईपास से', 'off, by the bypass') };
+      const rows = hours.map((r, h) => `<tr><td>${String(h).padStart(2, '0')}:00</td>${r && r.speed !== undefined ? `<td>${r.vfd === 'bypass' ? '—' : `${(r.speed * 100).toFixed(0)}%`}</td><td>${r.flowLps.toFixed(1)}</td><td>${r.vfd === 'bypass' ? '0.0' : r.pumpHead.toFixed(1)}</td><td>${r.powerKw.toFixed(2)}</td><td>${r.least === null ? '—' : r.least.toFixed(1)}</td><td>${state[r.vfd]}</td>` : `<td colspan="6">${tr('पानी नहीं', 'no water')}</td>`}</tr>`).join('');
+      return `<details class="card wl-details"><summary>⚙️ <b>${esc(l.label)}</b> (VFD): ${tr('हर घंटे की गति', 'speed in each hour')} • <b>${kwh.toFixed(1)} ${tr('यूनिट (kWh)', 'kWh')}</b>/${tr('दिन', 'day')}</summary>
+        <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${tr('घंटा', 'Hour')}</th><th>${tr('गति', 'Speed')}</th><th>L/s</th><th>${tr('हेड m', 'Head m')}</th><th>kW</th><th>${tr('सबसे कम दाब m', 'Least m')}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
+    }).join('');
+  }
+
   function renderTabSimulation(host, ctxApi) {
     const st = S();
     const sim = st.sim;
@@ -465,6 +518,7 @@
           ${shortHtml ? `<div class="callout warn">🚱 ${isHi ? 'खाली होने वाली टंकियाँ: क्षमता जाँचें/बढ़ाएँ, या भरने के घंटे बढ़ाएँ।' : 'Tanks that run empty: check or raise their capacity, or fill them for longer.'}<br/>${shortHtml}</div>` : ''}
           ${tankRows ? `<div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'टंकी' : 'OHT'}</th><th>${isHi ? 'जलस्तर' : 'Level Range'}</th><th>${isHi ? 'पानी कम' : 'Short'}</th><th>${isHi ? 'भरकर बही' : 'Overflow'}</th></tr></thead><tbody>${tankRows}</tbody></table></div>` : ''}
         </div>` : ''}
+        ${vfdTable(last, st.network, isHi)}
         <div class="card">
           <div class="card-head"><span>📋 ${isHi ? 'औसत, पीक और रात की जाँच' : 'Design Load Cases'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'स्थिति' : 'Case'}</th><th>${isHi ? 'बहाव' : 'Flow'}</th><th>${isHi ? 'न्यूनतम दबाव' : 'Min P'}</th><th>${isHi ? 'अधिकतम दबाव' : 'Max P'}</th><th>${isHi ? 'अधिकतम वेग' : 'Max V'}</th></tr></thead><tbody>${lcRows}</tbody></table></div>

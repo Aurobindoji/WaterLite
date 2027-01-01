@@ -69,7 +69,7 @@
       if (l.type === 'pump') { // the curve of WaterLite, H = H0 - a Q^2, by three of its points
         const h1 = Math.max(num(l.designHead, 20) || 20, 0.1), q1 = Math.max(num(l.designFlow, 20) || 20, 0.01), h0 = num(l.shutoffHead) > h1 ? num(l.shutoffHead) : h1 * 4 / 3, fall = (h0 - h1) / (q1 * q1);
         const q2 = (q1 + Math.sqrt(h0 / fall)) / 2, eff = num(l.efficiency) || 0.75;
-        Object.assign(o, { type: 'pump', h0, h1, q1, q2, h2: h0 - fall * q2 * q2, efficiency: Math.min(Math.max(eff > 1 ? eff : eff * 100, 10), 100) });
+        Object.assign(o, { type: 'pump', h0, h1, q1, q2, h2: h0 - fall * q2 * q2, speed: l.vfd === true && LR[l.id] && LR[l.id].speed !== undefined ? Math.max(0.01, LR[l.id].speed) : 1, note: l.vfd === true ? `VFD: its speed holds ${Solver.vfdTarget(l)} m at the lowest junction behind it` : '', efficiency: Math.min(Math.max(eff > 1 ? eff : eff * 100, 10), 100) });
       } else {
         const type = l.valveType === 'FCV' ? 'FCV' : l.valveType === 'PRV' ? 'PRV' : 'open';
         // The PRV holds a level: that of the junction behind it and the pressure set for it
@@ -96,7 +96,10 @@
         length: 1, inner: 600, c: 140, k: 0, closed: false, oneWay: false, material: 'DI', note: `Connection of ${label}, 1 m, not a pipe of the network`, [side]: key }));
     });
     const keys = fill.list.map((f, i) => ({ id: `device fill ${i + 1}`, lps: f.lps, label: `${at.get(String(f.tank.id)).label} filling` })), of = (list, id) => list.filter((x) => String(x.nodeId) === id).map((x) => num(x.lps));
+    // The speed of a VFD pump, hour by hour, set by the clock
+    const speeds = [...parts.sim().vfdSpeeds(network, day)].filter(([id]) => job.devices.some((d) => d.id === String(id))).map(([id, list]) => ({ id: `device ${id}`, label: job.devices.find((d) => d.id === String(id)).label, list: list.map((v) => Number(v.toFixed(6))) }));
     return {
+      speeds,
       step: fill.step / 60,
       tanks: network.nodes.filter((n) => n.type === 'tank').map((n) => { const d = Solver.tankDepths(n), t = at.get(String(n.id)); return { id: t.id, level: t.elev + Math.min(t.full, Math.max(d.first, t.least + 0.001)) }; }),
       patterns: [{ name: 'Daily demand', factors: pattern }].concat(fire.length ? [{ name: 'Fire', factors: pattern.map((_, h) => (h === fireAt ? 1 : 0)) }] : []),

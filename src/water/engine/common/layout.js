@@ -749,6 +749,9 @@
     return midNode;
   }
 
+  /** The ground at a node. The level of a tank is that of its floor, up on the staging. */
+  const groundAt = (n) => (n.type !== 'tank' ? num(n.elevation, 100) : Number.isFinite(Number(n.groundGl)) && n.groundGl !== null ? Number(n.groundGl) : num(n.elevation, 100) - num(n.stagingM, 0));
+
   /**
    * Put a PRV or a pump INTO a pipe: the pipe keeps its name and its whole length, so its quantity and cost stay.
    * A PRV stands at the end the water runs to (its setting is the pressure there), a pump at the end it comes from.
@@ -782,7 +785,7 @@
     const used = new Set(network.nodes.map((n) => n.label));
     let no = network.nodes.length + 1;
     while (used.has(`J-${no}`)) no++;
-    const node = { id: `N_${device.id}`, type: 'junction', label: `J-${no}`, x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), elevation: num(at.elevation, 100), demand: 0 };
+    const node = { id: `N_${device.id}`, type: 'junction', label: `J-${no}`, x: Number(x.toFixed(2)), y: Number(y.toFixed(2)), elevation: groundAt(at), demand: 0 };
     ['zone', 'dma'].forEach((k) => { if (at[k] !== undefined) node[k] = at[k]; });
     network.nodes.push(node);
     if (fromEnd) l.to = node.id; else l.from = node.id;
@@ -1359,6 +1362,7 @@
     mergeNodes,
     splitPipe,
     insertInPipe,
+    groundAt,
     shiftNetwork,
     importSpotLevelsCSV,
     prunePassThroughJunctions

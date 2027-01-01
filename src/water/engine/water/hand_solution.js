@@ -29,7 +29,7 @@
     const e = { id: l.id, label: String(l.label || l.id), from: l.from, to: l.to, type: l.type, link: l };
     const square = (k) => (q) => k * q * Math.abs(q), squareSlope = (k) => (q) => 2 * k * Math.abs(q);
     if (l.type === 'pump') {
-      const Hd = Math.max(num(l.designHead, 20), 0.1), Qd = Math.max(num(l.designFlow, 20), 0.01), H0 = num(l.shutoffHead) > Hd ? num(l.shutoffHead) : 4 / 3 * Hd, a = (H0 - Hd) / (Qd * Qd);
+      const Hd = Math.max(num(l.designHead, 20), 0.1), Qd = Math.max(num(l.designFlow, 20), 0.01), Hfull = num(l.shutoffHead) > Hd ? num(l.shutoffHead) : 4 / 3 * Hd, a = (Hfull - Hd) / (Qd * Qd), H0 = Hfull * num(l.speed2, 1);
       return Object.assign(e, { H0, a, Qd, loss: (q) => (q >= 0 ? a * q * q - H0 : -H0 + 1e4 * q), slope: (q) => (q >= 0 ? 2 * a * q : 1e4) });
     }
     if (l.type === 'valve') { // open: K = 0.2
@@ -79,7 +79,7 @@
     const holding = part.links.filter((l) => l.type === 'valve' && LR[l.id].valveState === 'active'), prv = holding.filter((l) => l.valveType !== 'FCV' && !level.has(l.to)), fcv = holding.filter((l) => l.valveType === 'FCV' && LR[l.id].flowLps >= settingOf(l)); // below its setting it is an open valve
     const behind = new Map(prv.map((l) => [l.to, num(byId.get(l.to).elevation) + settingOf(l)]));
     if (behind.size < prv.length) return { ok: false, reason: 'cut', lost: [] }; // two PRVs into one junction: how they share the flow is not known
-    const els = part.links.filter((l) => !prv.includes(l) && !fcv.includes(l)).map((l) => elementOf(l, o));
+    const els = part.links.filter((l) => !prv.includes(l) && !fcv.includes(l)).map((l) => elementOf(l.vfd === true && LR[l.id].speed !== undefined ? Object.assign({}, l, { speed2: LR[l.id].speed ** 2 }) : l, o));
     [...level, ...behind].forEach(([id, H]) => els.push({ id: `${DATUM}${id}`, from: DATUM, to: id, source: id, H, loss: () => -H, slope: () => 0 }));
 
     // The tree along which the water is first led: from the sources by the way of least resistance (Dijkstra on the constants)

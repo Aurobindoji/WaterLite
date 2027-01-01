@@ -114,10 +114,12 @@
     if (link.type === 'pump') {
       const Hd = Math.max(Number(link.designHead) || 20, 0.1);
       const Qd = Math.max((Number(link.designFlow) || 20) / 1000.0, 1e-5);
-      const H0 = link.shutoffHead && Number(link.shutoffHead) > Hd
+      const Hfull = link.shutoffHead && Number(link.shutoffHead) > Hd
         ? Number(link.shutoffHead)
         : (4.0 / 3.0) * Hd;
-      const a = (H0 - Hd) / (Qd * Qd);
+      const a = (Hfull - Hd) / (Qd * Qd);
+      // Another speed moves the curve: flow with the speed, head with its square, so H = s2 H0 - a Q2
+      const H0 = Hfull * (link.speed2 === undefined ? 1 : link.speed2);
 
       if (Q < 0) {
         const steep = 1e7;
@@ -455,6 +457,76 @@
    * leaves open (at no demand, say); they stay on the tank, which holds up the pressure there.
    */
   function solveNetwork(network, options = {}) {
+    const pumps = (network.links || []).filter((l) => l.type === 'pump' && l.vfd === true && l.status !== 'closed');
+    return pumps.length ? solveWithVfd(network, options, pumps) : solveAtFullSpeed(network, options);
+  }
+
+  /** The pressure a VFD pump holds, in m. */
+  const vfdTarget = (l) => (Number(l.vfdTarget) > 0 ? Number(l.vfdTarget) : 19);
+
+  /**
+   * The junctions that get their water through this pump alone: its speed follows the lowest pressure among them. What lies behind
+   * another VFD pump belongs to that one. null: a second way, a tank or a reservoir feeds them too, so this pump cannot hold their pressure.
+   */
+  function vfdArea(network, pump) {
+    const byId = new Map(network.nodes.map((n) => [n.id, n])), next = new Map(), seen = new Set([pump.to]), ids = [pump.to];
+    network.links.forEach((l) => {
+      if (l === pump || l.status === 'closed') return;
+      [[l.from, l.to], [l.to, l.from]].forEach(([a, b]) => { if (!next.has(a)) next.set(a, []); next.get(a).push({ to: b, l }); });
+    });
+    for (let i = 0; i < ids.length; i++) {
+      const n = byId.get(ids[i]);
+      if (!n || n.id === pump.from || n.type !== 'junction') return null;
+      (next.get(n.id) || []).forEach(({ to, l }) => {
+        if (seen.has(to) || (l.type === 'pump' && l.vfd === true && l.from === n.id)) return;
+        seen.add(to); ids.push(to);
+      });
+    }
+    return ids;
+  }
+
+  /**
+   * Pumps with a variable frequency drive: each runs at the speed at which the lowest pressure of its area is the one it is set to,
+   * never faster than its full speed. Where gravity alone gives that pressure it stands still and the water goes by its bypass:
+   * a speed at which the pump neither lifts nor holds back. linkResults of the pump: speed (of the full one), vfd: 'holds' | 'full' | 'bypass'.
+   */
+  function solveWithVfd(network, options, pumps) {
+    const at = pumps.map((l) => {
+      const Hd = Math.max(Number(l.designHead) || 20, 0.1), Qd = Math.max(Number(l.designFlow) || 20, 0.01), H0 = Number(l.shutoffHead) > Hd ? Number(l.shutoffHead) : 4 / 3 * Hd;
+      return { l, H0, a: (H0 - Hd) / (Qd * Qd), area: vfdArea(network, l), s2: 1, state: 'full', least: null };
+    });
+    let r = null;
+    for (let round = 0; round < 40; round++) {
+      const as = new Map(at.map((p) => [p.l, Object.assign({}, p.l, { speed2: p.s2 })]));
+      r = solveAtFullSpeed(Object.assign({}, network, { links: network.links.map((l) => as.get(l) || l) }), options);
+      if (!r.ok) return r;
+      let moved = false;
+      at.forEach((p) => {
+        const lr = r.linkResults[p.l.id];
+        if (!p.area || !lr || !lr.active) return;
+        const q = Math.max(0, lr.flowLps), lift = p.s2 * p.H0 - p.a * q * q;
+        p.least = null;
+        p.area.forEach((id) => { const n = r.nodeResults[id]; if (n && n.connected && n.pressure !== null && (p.least === null || n.pressure < p.least)) p.least = n.pressure; });
+        if (p.least === null) return;
+        const want = Math.max(0, lift + vfdTarget(p.l) - p.least), s2 = Math.min(1, (want + p.a * q * q) / p.H0);
+        p.state = s2 >= 1 ? 'full' : want > 0 ? 'holds' : 'bypass';
+        if (Math.abs(s2 - p.s2) * p.H0 > 1e-4) { p.s2 = s2; moved = true; }
+      });
+      if (!moved) break;
+    }
+    at.forEach((p) => {
+      const lr = r.linkResults[p.l.id];
+      if (!lr || !lr.active) return;
+      Object.assign(lr, { speed: Math.sqrt(p.s2), vfd: p.state, target: vfdTarget(p.l), least: p.least });
+      if (p.state === 'bypass') { r.summary.totalPumpPowerKw -= lr.powerKw; lr.powerKw = 0; }
+      if (!p.area) r.warnings.push(`Pump ${p.l.label || p.l.id}: its area is fed by another way too, so the VFD cannot hold the pressure there and runs at full speed.`);
+      else if (p.state === 'full' && p.least !== null && p.least < vfdTarget(p.l) - 0.05) r.warnings.push(`Pump ${p.l.label || p.l.id} runs at full speed and still gives only ${p.least.toFixed(1)} m of the ${vfdTarget(p.l)} m it is set to.`);
+    });
+    return r;
+  }
+
+  /** One state of the network, pumps at the speed they have. */
+  function solveAtFullSpeed(network, options = {}) {
     const open = solveOnce(network, options), levels = options.tankLevels;
     if (!open.ok) return open;
     const full = network.nodes.filter((n) => {
@@ -1259,6 +1331,8 @@
 
   return {
     solveNetwork,
+    vfdArea,
+    vfdTarget,
     firstDepth,
     tankDepths,
     solveEPS,

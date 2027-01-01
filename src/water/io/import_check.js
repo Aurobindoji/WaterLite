@@ -237,6 +237,8 @@
         value(l, 'designFlow', ['बहाव', 'flow'], 0.001, RANGE.demand.max, () => 20, { unit: 'L/s' });
         value(l, 'shutoffHead', ['बंद हेड', 'shut-off head'], 0.1, 3000, () => null, { unit: 'm' });
         value(l, 'efficiency', ['दक्षता', 'efficiency'], 0.05, 100, () => null); // 0.76 or 76 %
+        if (!absent(l.vfd)) l.vfd = l.vfd === true || /^(true|yes|1)$/i.test(String(l.vfd));
+        value(l, 'vfdTarget', ['VFD का दाब', 'VFD pressure'], 1, 200, () => 19, { unit: 'm' });
       } else {
         const flow = l.valveType === 'FCV';
         value(l, 'setting', ['सेटिंग', 'setting'], 0, flow ? RANGE.demand.max : 1000, () => (flow ? 20 : 25), { unit: flow ? 'L/s' : 'm' });
