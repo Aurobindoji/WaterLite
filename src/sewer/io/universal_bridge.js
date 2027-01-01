@@ -360,20 +360,37 @@
     });
   }
 
+  const isOutfall = (n) => n.domainType === 'outfall' || n.type === 'reservoir';
+  /**
+   * SWMM takes one pipe at an outfall, and only into it. Ids of the outfalls that do not fit: several pipes meet there, or the one pipe comes
+   * from another outfall. They are written as a manhole with a short pipe to an outfall of its own.
+   */
+  function crowdedOutfalls(nodes, links) {
+    const ends = new Map(nodes.filter(isOutfall).map((n) => [n.id, []])), known = new Set(nodes.map((n) => n.id)), out = new Set();
+    links.filter((l) => known.has(l.from) && known.has(l.to)).forEach((l) => [l.from, l.to].forEach((id) => ends.has(id) && ends.get(id).push(l)));
+    ends.forEach((ls, id) => { if (ls.length > 1 || (ls.length === 1 && ls[0].from === id && ends.has(ls[0].to))) out.add(id); });
+    return out;
+  }
+
   /** What the network file of a drawing lacks before it can be run as a model: told in the file and when it is saved. */
   function inpNotes(extracted, compIndex = 0) {
     const mine = (list) => (compIndex > 0 ? list.filter((x) => x.component === compIndex) : list), nodes = mine(extracted.nodes), links = mine(extracted.links);
     const unread = (list, raw, key) => list.filter((x) => (raw in x ? x[raw] : x[key]) == null).length, out = [];
     out.push({ hi: 'किसी मैनहोल पर बहाव नहीं दिया है', en: 'No inflow is given at any manhole' });
-    if (!nodes.some((n) => n.domainType === 'outfall' || n.type === 'reservoir')) out.push({ hi: 'कोई आउटफ़ॉल नहीं है, उसे जोड़े बिना SWMM नहीं चलेगा', en: 'No outfall: SWMM does not run it before one is added' });
+    if (!nodes.some(isOutfall)) out.push({ hi: 'कोई आउटफ़ॉल नहीं है, उसे जोड़े बिना SWMM नहीं चलेगा', en: 'No outfall: SWMM does not run it before one is added' });
     const il = nodes.filter((n) => n.il == null && (n.gl == null || n.depth == null)).length, dia = unread(links, '_rawDia', 'diameter');
     if (il) out.push({ hi: `${nodes.length} में से ${il} IL नक्शे में नहीं मिले, अनुमान से हैं`, en: `Invert levels of ${il} of ${nodes.length} not read: they are estimates` });
     if (dia) out.push({ hi: `${links.length} में से ${dia} व्यास नक्शे में नहीं मिले, अनुमान से हैं`, en: `Pipe diameters of ${dia} of ${links.length} not read: they are estimates` });
+    const many = crowdedOutfalls(nodes, links).size;
+    if (many) out.push({ hi: `${many} आउटफ़ॉल पर एक से ज़्यादा पाइप मिलते हैं; SWMM एक ही लेता है, इसलिए वहाँ 10 m का पाइप और "_OUT" नाम का आउटफ़ॉल जोड़ा गया`, en: `${many} outfall(s) where several pipes meet: SWMM takes one, so a pipe of 10 m to an outfall named "_OUT" was added there` });
     return out;
   }
   /** The [TITLE] of that file; a line with ; is a comment to the program that reads it. */
   const inpTitle = (extracted, compIndex) => ['[TITLE]', 'Network read from a drawing', 'NOT A FINISHED MODEL: complete what is listed below before running it',
     `; Reading of the drawing: ${String((extracted.certification || {}).grade || 'N/A').replace(/[\r\n]+/g, ' ')}`].concat(inpNotes(extracted, compIndex).map((x) => `; - ${x.en}`));
+
+  // Six hours on a day of no meaning: without an end SWMM stops at once
+  const RUN_TIMES = ['START_DATE 01/01/2026', 'START_TIME 00:00:00', 'REPORT_START_DATE 01/01/2026', 'REPORT_START_TIME 00:00:00', 'END_DATE 01/01/2026', 'END_TIME 06:00:00', 'REPORT_STEP 00:15:00', 'WET_STEP 00:05:00', 'DRY_STEP 01:00:00', 'ROUTING_STEP 5'];
 
   function exportSwmmInpJS(extracted, compIndex = 0) {
     const nodes = compIndex > 0 ? extracted.nodes.filter((n) => n.component === compIndex) : extracted.nodes;
@@ -384,36 +401,45 @@
     const idMap = new Map();
     nodes.forEach((n, i) => idMap.set(n.id, nIds[i]));
 
-    const out = inpTitle(extracted, compIndex).concat(['', '[OPTIONS]', 'FLOW_UNITS LPS', 'FLOW_ROUTING DYNWAVE', '', '[JUNCTIONS]', ';;Name Elev MaxDepth InitDepth SurDepth Aponded']);
-    const outfalls = [];
+    const out = inpTitle(extracted, compIndex).concat(['', '[OPTIONS]', 'FLOW_UNITS LPS', 'FLOW_ROUTING DYNWAVE', ...RUN_TIMES, '', '[JUNCTIONS]', ';;Name Elev MaxDepth InitDepth SurDepth Aponded']);
+    const outfalls = [], crowded = crowdedOutfalls(nodes, links), added = [], free = (base, used) => { let id = base, k = 2; while (used.includes(id)) id = `${base}_${k++}`; return id; };
     nodes.forEach((n, i) => {
       const gl = n.gl !== null && n.gl !== undefined ? Number(n.gl) : defGl;
       const il = n.il !== null && n.il !== undefined ? Number(n.il) : gl - (n.depth !== null && n.depth !== undefined ? Number(n.depth) : 1.5);
       const dep = Math.max(0.5, n.depth !== null && n.depth !== undefined ? Number(n.depth) : gl - il);
-      if (n.domainType === 'outfall' || n.type === 'reservoir') outfalls.push([nIds[i], il]);
+      if (crowded.has(n.id)) {
+        const own = links.filter((l) => l.from === n.id || l.to === n.id), id = free(`${nIds[i]}_OUT`, nIds.concat(added.map((a) => a.node)));
+        added.push({ node: id, pipe: free(id, lIds.concat(added.map((a) => a.pipe))), from: nIds[i], dia: Math.max(...own.map((l) => Number(l.diameter || 200))), x: Number(n.x) + 10, y: Number(n.y) });
+        outfalls.push([id, il - 0.05]);
+      }
+      if (isOutfall(n) && !crowded.has(n.id)) outfalls.push([nIds[i], il]);
       else out.push(`${nIds[i]} ${il.toFixed(3)} ${dep.toFixed(3)} 0 0 0`);
     });
     out.push('', '[OUTFALLS]', ';;Name Elev Type Stage Gated RouteTo');
     outfalls.forEach(([id, il]) => out.push(`${id} ${il.toFixed(3)} FREE NO`));
+    const into = new Set(nodes.filter((n) => isOutfall(n) && !crowded.has(n.id)).map((n) => n.id)), turned = (l) => into.has(l.from);
     out.push('', '[CONDUITS]', ';;Name From To Length Roughness InOff OutOff InitFlow MaxFlow');
     links.forEach((l, i) => {
-      const u = idMap.get(l.from), v = idMap.get(l.to);
+      let u = idMap.get(l.from), v = idMap.get(l.to);
       if (!u || !v) return;
+      if (turned(l)) [u, v] = [v, u]; // drawn from the outfall
       out.push(`${lIds[i]} ${u} ${v} ${Math.max(Number(l.length || 1), 0.5).toFixed(2)} 0.013 0 0 0 0`);
     });
+    added.forEach((a) => out.push(`${a.pipe} ${a.from} ${a.node} 10.00 0.013 0 0 0 0`));
     out.push('', '[XSECTIONS]', ';;Link Shape Geom1 Geom2 Geom3 Geom4 Barrels');
     links.forEach((l, i) => {
       if (!idMap.has(l.from) || !idMap.has(l.to)) return;
       out.push(`${lIds[i]} CIRCULAR ${(Number(l.diameter || 200) / 1000).toFixed(4)} 0 0 0 1`);
     });
+    added.forEach((a) => out.push(`${a.pipe} CIRCULAR ${(a.dia / 1000).toFixed(4)} 0 0 0 1`));
     out.push('', '[COORDINATES]', ';;Node X Y');
     nodes.forEach((n, i) => out.push(`${nIds[i]} ${Number(n.x).toFixed(3)} ${Number(n.y).toFixed(3)}`));
+    added.forEach((a) => out.push(`${a.node} ${a.x.toFixed(3)} ${a.y.toFixed(3)}`));
     out.push('', '[VERTICES]', ';;Link X Y');
     links.forEach((l, i) => {
       if (Array.isArray(l.pts) && l.pts.length > 2) {
-        for (let k = 1; k < l.pts.length - 1; k++) {
-          out.push(`${lIds[i]} ${Number(l.pts[k].x).toFixed(3)} ${Number(l.pts[k].y).toFixed(3)}`);
-        }
+        const bends = l.pts.slice(1, -1); if (turned(l)) bends.reverse();
+        bends.forEach((p) => out.push(`${lIds[i]} ${Number(p.x).toFixed(3)} ${Number(p.y).toFixed(3)}`));
       }
     });
     out.push('');

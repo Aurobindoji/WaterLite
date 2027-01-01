@@ -156,6 +156,24 @@ def export_epanet_inp(canonical):
     return "\n".join(lines)
 
 
+def _crowded_outfalls(nodes, links):
+    """SWMM takes one pipe at an outfall, and only into it. Indexes of the outfalls that do not fit: several pipes
+    meet there, or the one pipe comes from another outfall. They become a manhole with a short pipe to an outfall."""
+    ends = {i: [] for i, n in enumerate(nodes) if n["type"] == "outfall"}
+    for l in links:
+        for i in (l["u"], l["v"]):
+            if i in ends:
+                ends[i].append(l)
+    return {i for i, ls in ends.items() if len(ls) > 1 or (len(ls) == 1 and ls[0]["u"] == i and ls[0]["v"] in ends)}
+
+
+def _free_id(base, used):
+    name, k = base, 2
+    while name in used:
+        name, k = f"{base}_{k}", k + 1
+    return name
+
+
 def export_swmm_inp(canonical):
     """Export EPA SWMM 5 standard `.inp` file for Gravity Sewer / Stormwater design (SewerGEMS/SWMM ready)."""
     nodes = canonical["nodes"]
@@ -166,10 +184,12 @@ def export_swmm_inp(canonical):
     n_ids = _unique_ids(nodes, "MH")
     l_ids = _unique_ids(links, "CO")
 
+    crowded = _crowded_outfalls(nodes, links)
     levels = [{"il": n.get("il") if n.get("il") is not None else None if n.get("gl") is None else n.get("depth")} for n in nodes]
     lines = _inp_title(canonical, ["No inflow is given at any manhole"] + (
         [] if any(n["type"] == "outfall" for n in nodes) else ["No outfall: SWMM does not run it before one is added"])
-        + _not_read(levels, "il", "Invert levels", "1.5 m below the ground (or the usual level)") + _not_read(links, "dia_mm", "Pipe diameters", f"{def_dia:g} mm")) + [
+        + _not_read(levels, "il", "Invert levels", "1.5 m below the ground (or the usual level)") + _not_read(links, "dia_mm", "Pipe diameters", f"{def_dia:g} mm")
+        + ([f'{len(crowded)} outfall(s) where several pipes meet: SWMM takes one, so a pipe of 10 m to an outfall named "_OUT" was added there'] if crowded else [])) + [
         "",
         "[OPTIONS]",
         "FLOW_UNITS           LPS",
@@ -177,16 +197,32 @@ def export_swmm_inp(canonical):
         "FLOW_ROUTING         DYNWAVE",
         "LINK_OFFSETS         DEPTH",
         "ALLOW_PONDING        NO",
+        # Six hours on a day of no meaning: without an end SWMM stops at once
+        "START_DATE           01/01/2026",
+        "START_TIME           00:00:00",
+        "REPORT_START_DATE    01/01/2026",
+        "REPORT_START_TIME    00:00:00",
+        "END_DATE             01/01/2026",
+        "END_TIME             06:00:00",
+        "REPORT_STEP          00:15:00",
+        "WET_STEP             00:05:00",
+        "DRY_STEP             01:00:00",
+        "ROUTING_STEP         5",
         "",
         "[JUNCTIONS]",
         ";;Name           Elevation  MaxDepth   InitDepth  SurDepth   Aponded",
     ]
-    outfalls = []
+    outfalls, added = [], []
     for i, n in enumerate(nodes):
         gl = n["gl"] if n.get("gl") is not None else def_gl
         il = n["il"] if n.get("il") is not None else (gl - (n["depth"] if n.get("depth") is not None else 1.5))
         dep = max(0.5, n["depth"] if n.get("depth") is not None else (gl - il))
-        if n["type"] == "outfall":
+        if i in crowded:
+            name = _free_id(f"{n_ids[i]}_OUT", set(n_ids) | {a["node"] for a in added})
+            dia = max(float(l.get("dia_mm") or def_dia) for l in links if i in (l["u"], l["v"]))
+            added.append({"node": name, "pipe": _free_id(name, set(l_ids) | {a["pipe"] for a in added}), "from": n_ids[i], "dia": dia, "x": n["x"] + 10, "y": n["y"]})
+            outfalls.append((name, il - 0.05))
+        if n["type"] == "outfall" and i not in crowded:
             outfalls.append((n_ids[i], il))
         else:
             lines.append(f"{n_ids[i]:<16} {il:<10.3f} {dep:<10.3f} 0          0          0")
@@ -195,25 +231,35 @@ def export_swmm_inp(canonical):
     for oid, il in outfalls:
         lines.append(f"{oid:<16} {il:<10.3f} FREE                        NO")
 
+    def turned(l):
+        return nodes[l["u"]]["type"] == "outfall" and l["u"] not in crowded
+
     lines += ["", "[CONDUITS]", ";;Name           From Node        To Node          Length     Roughness  InOffset   OutOffset  InitFlow   MaxFlow"]
     for i, l in enumerate(links):
         L = max(float(l.get("length_m", 1.0)), 0.5)
-        lines.append(f"{l_ids[i]:<16} {n_ids[l['u']]:<16} {n_ids[l['v']]:<16} {L:<10.2f} 0.013      0          0          0          0")
+        u, v = (l["v"], l["u"]) if turned(l) else (l["u"], l["v"])  # drawn from the outfall
+        lines.append(f"{l_ids[i]:<16} {n_ids[u]:<16} {n_ids[v]:<16} {L:<10.2f} 0.013      0          0          0          0")
+    for a in added:
+        lines.append(f"{a['pipe']:<16} {a['from']:<16} {a['node']:<16} {10:<10.2f} 0.013      0          0          0          0")
 
     lines += ["", "[XSECTIONS]", ";;Link           Shape        Geom1            Geom2      Geom3      Geom4      Barrels"]
     for i, l in enumerate(links):
         dia_m = float(l.get("dia_mm") or def_dia) / 1000.0
         lines.append(f"{l_ids[i]:<16} CIRCULAR     {dia_m:<16.4f} 0          0          0          1")
+    for a in added:
+        lines.append(f"{a['pipe']:<16} CIRCULAR     {a['dia'] / 1000.0:<16.4f} 0          0          0          1")
 
     lines += ["", "[COORDINATES]", ";;Node           X-Coord            Y-Coord"]
     for i, n in enumerate(nodes):
         lines.append(f"{n_ids[i]:<16} {n['x']:<18.3f} {n['y']:<18.3f}")
+    for a in added:
+        lines.append(f"{a['node']:<16} {a['x']:<18.3f} {a['y']:<18.3f}")
 
     lines += ["", "[VERTICES]", ";;Link           X-Coord            Y-Coord"]
     for i, l in enumerate(links):
         pts = l.get("pts", [])
         if len(pts) > 2:
-            for vx, vy in pts[1:-1]:
+            for vx, vy in (pts[1:-1][::-1] if turned(l) else pts[1:-1]):
                 lines.append(f"{l_ids[i]:<16} {vx:<18.3f} {vy:<18.3f}")
 
     lines.append("")

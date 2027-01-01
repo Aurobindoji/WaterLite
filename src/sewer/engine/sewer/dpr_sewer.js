@@ -23,6 +23,52 @@
   const num = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
   const r2 = (v) => { const x = Number(v || 0); return Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-7) / 100; }; // halves upwards, as Excel rounds
   const r1 = (v) => Number(Number(v || 0).toFixed(1));
+  // As ROUND of Excel: halves away from zero, by the 15 digits it works with
+  const roundX = (v, d = 0) => { const x = Number(v) || 0, by = 10 ** d; return Math.sign(x) * Math.round(Number((Math.abs(x) * by).toPrecision(15))) / by; };
+
+  /**
+   * The value written beside every formula of the sheets is the one Excel gets when it works the book out again.
+   * Formulas: + - * /, SUM, ROUND, MIN, MAX, cells and ranges, also of other sheets.
+   */
+  function settleFormulas(sheets) {
+    const cellsOf = (row) => (Array.isArray(row) ? row : (row && row.cells) || []), byName = new Map(sheets.map((s) => [s.name, s.rows])), busy = new Set(), done = new Set();
+    const colOf = (letters) => letters.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    const valueAt = (sheet, col, row) => {
+      const rows = byName.get(sheet); if (!rows) throw new Error(`no sheet ${sheet}`);
+      const cell = cellsOf(rows[row - 1])[col];
+      if (!cell || typeof cell !== 'object') return cell;
+      const key = `${sheet}!${col}!${row}`;
+      if (cell.f && !done.has(key)) {
+        if (busy.has(key)) throw new Error(`${key} goes round in a circle`);
+        busy.add(key); cell.v = work(cell.f, sheet); busy.delete(key); done.add(key);
+      }
+      return cell.v;
+    };
+    const work = (formula, sheet) => {
+      const parts = formula.match(/'[^']+'!|\$?[A-Z]{1,2}\$?\d+|[A-Z]+(?=\()|\d+(?:\.\d+)?|[-+*/(),:]/g) || []; let i = 0;
+      if (parts.join('').replace(/\s+/g, '') !== formula.replace(/\s+/g, '')) throw new Error(`cannot work out ${formula}`);
+      const flat = (list) => list.flat().filter((v) => typeof v === 'number');
+      const call = { SUM: (a) => flat(a).reduce((s, v) => s + v, 0), ROUND: ([v, d]) => roundX(v, d), MIN: (a) => Math.min(...flat(a)), MAX: (a) => Math.max(...flat(a)) };
+      const ref = (t) => { const m = /^\$?([A-Z]+)\$?(\d+)$/.exec(t); return [colOf(m[1]), Number(m[2])]; };
+      const single = () => {
+        const t = parts[i++];
+        if (t === '-') return -single();
+        if (t === '(') { const v = sum(); i++; return v; }
+        if (call[t]) { const a = []; i++; while (parts[i - 1] !== ')') { a.push(sum()); i++; } return call[t](a); }
+        if (/^\d/.test(t)) return Number(t);
+        const of = t[0] === "'" ? t.slice(1, -2) : sheet, [c, r] = ref(t[0] === "'" ? parts[i++] : t);
+        if (parts[i] !== ':') { const v = valueAt(of, c, r); return v === '' || v == null ? 0 : v; }
+        const [c2, r2_] = ref(parts[i + 1]), out = []; i += 2;
+        for (let y = r; y <= r2_; y++) for (let x = c; x <= c2; x++) out.push(valueAt(of, x, y));
+        return out;
+      };
+      const product = () => { let v = single(); while (parts[i] === '*' || parts[i] === '/') v = parts[i++] === '*' ? v * single() : v / single(); return v; };
+      const sum = () => { let v = product(); while (parts[i] === '+' || parts[i] === '-') v = parts[i++] === '+' ? v + product() : v - product(); return v; };
+      return sum();
+    };
+    sheets.forEach((s) => s.rows.forEach((row, y) => cellsOf(row).forEach((c, x) => { if (c && c.f) valueAt(s.name, x, y + 1); })));
+    return sheets;
+  }
 
   const inr = (x) => Math.sign(x) * Math.round(Math.abs(x) + 1e-6); // whole rupees, halves upwards
   const TANKER_TRIP = 1200, REPAIR_CIVIL_PCT = 0.5, REPAIR_EM_PCT = 2.5, OM_RISE_PCT = 5;
@@ -406,7 +452,7 @@
     absSheet.push({ style: 3, cells: ['B', 'ELECTRO-MECHANICAL (E&M) WORKS', '', '', ''] });
     const emRow = head(1, `Sewage Pumping Stations — E&M (${dpr.psCount} Nos)`, 'Earthwork_MH', `F${spsEmRow}`, c.spsEmCost);
     absSheet.push({ style: 6, cells: ['', 'TOTAL WORKS (PART A + PART B)', '', { f: `D${civRow}+D${emRow}`, v: c.subTotal }, { f: `ROUND(E${civRow}+E${emRow},2)`, v: fj.subTotalWorkLakhs }] });
-    absSheet.push({ style: 6, cells: ['', 'GRAND TOTAL SEWER DPR (WITH CENTAGE, GST & 5-YR O&M)', 'Form_J_Sewer', { f: `'Form_J_Sewer'!E17*100000`, v: c.grandTotalInr }, { f: `'Form_J_Sewer'!E17`, v: fj.grandTotalLakhs }] });
+    absSheet.push({ style: 6, cells: ['', 'GRAND TOTAL SEWER DPR (WITH CENTAGE, GST & 5-YR O&M)', 'Form_J_Sewer', { f: `ROUND('Form_J_Sewer'!E17*100000,0)`, v: c.grandTotalInr }, { f: `'Form_J_Sewer'!E17`, v: fj.grandTotalLakhs }] });
 
     // Sheet 6: O&M of five years
     const omSheet = [
@@ -462,7 +508,7 @@
       ['Conduits Deeper than Project Limit (SPS Req.)', cs.overProjectDepthCount, 'No Lift Stations Rule']
     ];
 
-    return Xlsx.buildWorkbook([
+    return Xlsx.buildWorkbook(settleFormulas([
       { name: 'Form_J_Sewer',     colWidths: [7, 46, 15, 10, 15, 14, 14, 12], rows: formJSheet },
       { name: 'Abstract_Summary', colWidths: [6, 48, 16, 16, 16], rows: absSheet },
       { name: 'Conduit_BOQ',      colWidths: [10, 16, 12, 10, 14, 14, 14, 16], rows: pipeSheet },
@@ -470,7 +516,7 @@
       { name: 'Stage_Check',      colWidths: [38, 14, 24, 12, 14, 10, 10], rows: stageSheet },
       { name: 'OM_5yr',           colWidths: [6, 52, 16, 12, 26], rows: omSheet },
       { name: 'R_SOR_Rates',      colWidths: [12, 54, 8, 14, 9], rows: sorRows }
-    ]);
+    ]));
   }
 
   return { computeSewerDpr, buildSewerDprXlsx };

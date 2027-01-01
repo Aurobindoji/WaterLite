@@ -22,7 +22,53 @@
   'use strict';
 
   const num = (v, f = 0) => (Number.isFinite(Number(v)) ? Number(v) : f);
-  const r2 = (v) => Number(Number(v || 0).toFixed(2));
+  // As ROUND of Excel: halves away from zero, by the 15 digits it works with
+  const roundX = (v, d = 0) => { const x = Number(v) || 0, by = 10 ** d; return Math.sign(x) * Math.round(Number((Math.abs(x) * by).toPrecision(15))) / by; };
+  const r2 = (v) => roundX(v, 2);
+
+  /**
+   * The value written beside every formula of the sheets is the one Excel gets when it works the book out again.
+   * Formulas: + - * /, SUM, ROUND, MIN, MAX, cells and ranges, also of other sheets.
+   */
+  function settleFormulas(sheets) {
+    const cellsOf = (row) => (Array.isArray(row) ? row : (row && row.cells) || []), byName = new Map(sheets.map((s) => [s.name, s.rows])), busy = new Set(), done = new Set();
+    const colOf = (letters) => letters.split('').reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+    const valueAt = (sheet, col, row) => {
+      const rows = byName.get(sheet); if (!rows) throw new Error(`no sheet ${sheet}`);
+      const cell = cellsOf(rows[row - 1])[col];
+      if (!cell || typeof cell !== 'object') return cell;
+      const key = `${sheet}!${col}!${row}`;
+      if (cell.f && !done.has(key)) {
+        if (busy.has(key)) throw new Error(`${key} goes round in a circle`);
+        busy.add(key); cell.v = work(cell.f, sheet); busy.delete(key); done.add(key);
+      }
+      return cell.v;
+    };
+    const work = (formula, sheet) => {
+      const parts = formula.match(/'[^']+'!|\$?[A-Z]{1,2}\$?\d+|[A-Z]+(?=\()|\d+(?:\.\d+)?|[-+*/(),:]/g) || []; let i = 0;
+      if (parts.join('').replace(/\s+/g, '') !== formula.replace(/\s+/g, '')) throw new Error(`cannot work out ${formula}`);
+      const flat = (list) => list.flat().filter((v) => typeof v === 'number');
+      const call = { SUM: (a) => flat(a).reduce((s, v) => s + v, 0), ROUND: ([v, d]) => roundX(v, d), MIN: (a) => Math.min(...flat(a)), MAX: (a) => Math.max(...flat(a)) };
+      const ref = (t) => { const m = /^\$?([A-Z]+)\$?(\d+)$/.exec(t); return [colOf(m[1]), Number(m[2])]; };
+      const single = () => {
+        const t = parts[i++];
+        if (t === '-') return -single();
+        if (t === '(') { const v = sum(); i++; return v; }
+        if (call[t]) { const a = []; i++; while (parts[i - 1] !== ')') { a.push(sum()); i++; } return call[t](a); }
+        if (/^\d/.test(t)) return Number(t);
+        const of = t[0] === "'" ? t.slice(1, -2) : sheet, [c, r] = ref(t[0] === "'" ? parts[i++] : t);
+        if (parts[i] !== ':') { const v = valueAt(of, c, r); return v === '' || v == null ? 0 : v; }
+        const [c2, r2_] = ref(parts[i + 1]), out = []; i += 2;
+        for (let y = r; y <= r2_; y++) for (let x = c; x <= c2; x++) out.push(valueAt(of, x, y));
+        return out;
+      };
+      const product = () => { let v = single(); while (parts[i] === '*' || parts[i] === '/') v = parts[i++] === '*' ? v * single() : v / single(); return v; };
+      const sum = () => { let v = product(); while (parts[i] === '+' || parts[i] === '-') v = parts[i++] === '+' ? v + product() : v - product(); return v; };
+      return sum();
+    };
+    sheets.forEach((s) => s.rows.forEach((row, y) => cellsOf(row).forEach((c, x) => { if (c && c.f) valueAt(s.name, x, y + 1); })));
+    return sheets;
+  }
   const r1 = (v) => Number(Number(v || 0).toFixed(1));
 
   // The app's only list of water pipe rates (INR per metre): HDPE up to 160 mm, DI above. Supply + laying of 110 mm = 375,
@@ -263,9 +309,10 @@
     const placedKl = ((network && network.nodes) || []).reduce((s, n) => s + (n.isExisting === false && n.type !== 'junction' ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
     // A new tank entered larger than its zone asks for is paid for as entered; one with a locked capacity always is, also a smaller one
     const all = (network && network.nodes) || [], anyLocked = Spatial.lockedKlOf(all) !== null;
-    const placedIn = (z) => all.reduce((s, n) => s + (n.isExisting === false && n.type !== 'junction' && n.zone === z.zoneId ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
+    const placedIn = (z) => all.reduce((s, n) => s + (n.isExisting === false && n.type !== 'junction' && (n.zone === z.zoneId || zones.length === 1) ? Math.max(0, num(n.ohtCapKl)) : 0), 0);
+    zones.forEach((z) => { z.newKl = Spatial.lockedZoneKl(network, z) ?? Math.max(placedIn(z), z.isExistingEsr ? num(z.extraOhtKl) : num(z.ohtKl)); });
     const newOhtKl = zones.length
-      ? Math.max(anyLocked ? 0 : placedKl, zones.reduce((s, z) => s + (Spatial.lockedZoneKl(network, z) ?? Math.max(placedIn(z), z.isExistingEsr ? num(z.extraOhtKl) : num(z.ohtKl))), 0))
+      ? Math.max(anyLocked ? 0 : placedKl, zones.reduce((s, z) => s + z.newKl, 0))
       : Spatial.lockedKlOf(all) ?? Math.max(placedKl, neededKl - builtKl, 0);
     const totalOhtKl = existingOhtKl + newOhtKl;
     const totalCwrKl = zones.length ? zones.reduce((s, z) => s + z.cwrKl, 0) : 0;
@@ -350,7 +397,8 @@
     const powerLineCost = Math.round(totalTw * 350000);
 
     // Form-J Comprehensive Financial Computation (in ₹ Lakhs, matching official UPJN Form-J!)
-    const civilLakhs = r2(civilWorksInr / 1e5);
+    // The sum of its five parts, each rounded, as the abstract adds them
+    const civilLakhs = r2([pipeCost, excavCost + roadCost, valvesAndAppurtCost, hscCost, ohtCost + cwrCost + twCost + siteDevCost].reduce((s, v) => s + r2(v / 1e5), 0));
     const emLakhs = r2(emCost / 1e5);
     const subTotalWorkLakhs = r2(civilLakhs + emLakhs);
     const contingencyPct = num(sor.contingencyPct, 2); // UPJN Form-J standard 2%
@@ -757,7 +805,7 @@
       { style: 6, cells: ['', 'TOTAL WORKS COST (PART A + PART B)', '', { f: 'D9+D12', v: c.subTotal }, { f: 'ROUND(E9+E12,2)', v: fj.subTotalWorkLakhs }] },
       { style: 3, cells: ['C', 'DEDICATED POWER TRANSMISSION LINE', '', '', ''] },
       [1, 'HT/LT Power Transmission Line & Connection (Non-Centage)', 'S1_Structures_EM', { f: `'S1_Structures_EM'!F${s1PwrRow}`, v: c.powerLineCost }, { f: 'ROUND(D15/100000,2)', v: fj.powerLineLakhs }],
-      { style: 6, cells: ['', 'GRAND TOTAL PROJECT COST (WITH CENTAGE, GST & 5-YR O&M)', 'Form_J_Salient', { f: `'Form_J_Salient'!E23*100000`, v: c.grandTotalInr }, { f: `'Form_J_Salient'!E23`, v: fj.grandTotalLakhs }] },
+      { style: 6, cells: ['', 'GRAND TOTAL PROJECT COST (WITH CENTAGE, GST & 5-YR O&M)', 'Form_J_Salient', { f: `ROUND('Form_J_Salient'!E23*100000,0)`, v: c.grandTotalInr }, { f: `'Form_J_Salient'!E23`, v: fj.grandTotalLakhs }] },
       ['', 'Grand Total Project Cost (₹ Crores)', '', { f: 'ROUND(E16/100,2)', v: c.grandTotalCrores }, `Per Capita Capital: ₹${c.perCapitaInr}`]
     ];
 
@@ -890,10 +938,12 @@
       { style: 2, cells: ['Zone', 'Junctions', 'Population', 'FHTC', 'Demand (MLD)', 'Pipe Len (m)', 'OHT (KL)', 'Staging (m)', 'CWR (KL)', 'TW (W+S)', 'OHT Status'] }
     ];
     dpr.zones.forEach((z) => {
-      t2Rows.push([z.zoneId, z.junctions, z.pop, z.hsc, z.demandMld, z.pipeLenM, num(z.ohtKl) + num(z.extraOhtKl), z.stagingM, z.cwrKl, `${z.workingTw}+${z.standbyTw}`, z.isExistingEsr ? (z.extraOhtKl ? `Existing ${z.ohtKl} + new ${z.extraOhtKl} KL` : 'Existing') : 'New']);
+      t2Rows.push([z.zoneId, z.junctions, z.pop, z.hsc, z.demandMld, z.pipeLenM, (z.isExistingEsr ? num(z.ohtKl) : 0) + z.newKl, z.stagingM, z.cwrKl, `${z.workingTw}+${z.standbyTw}`, z.isExistingEsr ? (z.newKl ? `Existing ${z.ohtKl} + new ${z.newKl} KL` : 'Existing') : 'New']);
     });
     if (dpr.zones.length) {
-      const zEnd = 2 + dpr.zones.length;
+      const beyond = dpr.newOhtKl - dpr.zones.reduce((s, z) => s + z.newKl, 0);
+      if (beyond > 0) t2Rows.push(['Tanks as entered, beyond the zones', '', '', '', '', '', beyond, '', '', '', 'New']);
+      const zEnd = t2Rows.length;
       t2Rows.push({
         style: 6,
         cells: [
@@ -912,7 +962,7 @@
       });
     }
 
-    return Xlsx.buildWorkbook([
+    return Xlsx.buildWorkbook(settleFormulas([
       { name: 'Form_J_Salient',      colWidths: [7, 44, 15, 10, 15, 14, 14, 12], rows: formJ },
       { name: 'Abstract_Summary',    colWidths: [6, 48, 20, 16, 16], rows: absRows.concat(dpr.notes.slice(0, dpr.notFinal).map((n) => ['', `NOTE: ${n.en}`])) },
       { name: 'T1_Pop_Demand',       colWidths: [34, 14, 18, 16, 14, 12], rows: t1Rows },
@@ -922,11 +972,12 @@
       { name: 'S1_Structures_EM',    colWidths: [8, 52, 12, 8, 14, 16], rows: s1Rows },
       { name: 'OM_5Yr_Economics',    colWidths: [9, 46, 20, 18], rows: omRows },
       { name: 'R_SOR_Rates',         colWidths: [13, 52, 8, 14, 9], rows: sorRows }
-    ]);
+    ]));
   }
 
   return {
     computeWaterDpr,
-    buildWaterDprXlsx
+    buildWaterDprXlsx,
+    settleFormulas
   };
 });

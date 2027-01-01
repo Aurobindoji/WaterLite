@@ -12,7 +12,7 @@ const python = (code, ...args) => {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-outputs-'));
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const both = {}, water = {};
+const both = {}, water = {}, sewer = {};
 
 // ---------------------------------------------------------------- what the app writes is in English, whatever the language on its screens
 const HINDI = /[\u0900-\u097f]/, S = State.store;
@@ -105,6 +105,54 @@ print(json.dumps([getattr(e,sys.argv[1])(x) for x in json.loads(sys.argv[2])]))`
   });
   Bridge.inpNotes(plain, 0).forEach((n) => assert(HINDI.test(n.hi) && !HINDI.test(n.en)));
   if (WATER) { const back = src('io/epanet_io.js').parseEPANET(read[1], 'x'); assert(back.ok && back.network.nodes.length === 2, 'the notes do not stop the file from being read'); }
+};
+water['the short estimate adds up: the book, the screen and the tanks of the zones'] = () => {
+  const Short = src('engine/water/dpr_water.js'), Xlsx = src('io/xlsx_builder.js');
+  const sheetsOf = (dpr) => { const real = Xlsx.buildWorkbook; let got; Xlsx.buildWorkbook = (x) => { got = x; return real(x); }; try { Short.buildWaterDprXlsx(dpr); } finally { Xlsx.buildWorkbook = real; } return got; };
+  const at = (sheets, name, row, col) => { const r = sheets.find((x) => x.name === name).rows[row - 1], c = (r.cells || r)[col]; return c && typeof c === 'object' ? c.v : c; };
+  [[9000, 1], [36000, 2], [80000, 3]].forEach(([pop, seed]) => [null, 30, 50].forEach((more) => {
+    const t = require('./mock_town.js').water({ w: 8 + 2 * seed, h: 8, pop, seed }), st = t.st, tank = t.net.nodes.find((n) => n.type === 'tank');
+    if (more) Object.assign(tank, { isExisting: false, ohtCapKl: st.zoning.zones.reduce((q, z) => q + z.ohtKl, 0) + more, zone: more === 50 ? 'elsewhere' : tank.zone });
+    const dpr = Short.computeWaterDpr(t.net, st.population.lastForecast, st.zoning, Object.assign({}, st.sor, { ohtRatePerKl: 24513.37 }), 'Mock', 'current'), sheets = sheetsOf(dpr), t2 = sheets.find((x) => x.name === 'T2_Zones_OHT_CWR').rows, c = dpr.costs, what = `${pop} ${more}`;
+    assert.strictEqual(at(sheets, 'Abstract_Summary', 16, 3), c.grandTotalInr, `${what}: total`);
+    assert.strictEqual(at(sheets, 'Abstract_Summary', 9, 4), c.formJ ? c.formJ.civilLakhs : dpr.formJ.civilLakhs, `${what}: civil works`);
+    assert.strictEqual(at(sheets, 'T2_Zones_OHT_CWR', t2.length, 6), dpr.totalOhtKl, `${what}: tanks`);
+    const e = (row) => [5, 6, 7].reduce((q, k) => q + at(sheets, 'Form_J_Salient', row, k), 0); assert(Math.abs(e(23) - at(sheets, 'Form_J_Salient', 23, 4)) < 0.2, `${what}: the shares`);
+  }));
+  const work = (f) => Short.settleFormulas([{ name: 'A', rows: [[2, { f }, 1.005, '', 'x'], [3, 4]] }, { name: 'B 1', rows: [{ style: 1, cells: [7] }] }])[0].rows[0][1].v;
+  assert.deepStrictEqual(['ROUND(C1,2)', 'ROUND(-2.5,0)', 'SUM(A1:A2)*2-1', "'B 1'!$A$1/2", 'MAX(0,MIN(A1-5,9))', 'ROUND((A1+A2)*1.5,0)', 'SUM(D1:E1)+D1', '2-3-4'].map(work), [1.01, -3, 9, 3.5, 0, 8, 0, -5]);
+  assert.throws(() => work('B1+1'), /circle/); assert.throws(() => work('IF(A1,1,2)'));
+};
+sewer['the estimate book holds what its formulas give'] = () => {
+  const D = src('engine/sewer/dpr_sewer.js'), Xlsx = src('io/xlsx_builder.js'), cells = (r) => r.cells || r;
+  [1, 2, 4, 6].forEach((seed) => {
+    const t = require('./mock_town.js').sewer({ w: 8 + 2 * seed, h: 8, pop: 7000 * seed * seed, seed }), dpr = D.computeSewerDpr(t.net, t.design, null, t.st.sor, 'Mock'), real = Xlsx.buildWorkbook;
+    let got; Xlsx.buildWorkbook = (x) => { got = x; return real(x); }; try { D.buildSewerDprXlsx(dpr); } finally { Xlsx.buildWorkbook = real; }
+    const rows = (n) => got.find((x) => x.name === n).rows, v = (c) => (c && typeof c === 'object' ? c.v : c), last = cells(rows('Abstract_Summary').find((r) => /^GRAND TOTAL/.test(cells(r)[1])));
+    assert.strictEqual(v(last[3]), dpr.costs.grandTotalInr, `${seed}: total`);
+    // The shares of the capital add up from the rounded rows above them
+    const J = (r) => [5, 6, 7].map((k) => v(cells(rows('Form_J_Sewer')[r - 1])[k]) || 0), want = J(8).map((x, k) => Math.round((x + J(9)[k] + J(10)[k]) * 100) / 100);
+    assert.deepStrictEqual(J(15).slice(0, 1), want.slice(0, 1), `${seed}: share`);
+  });
+};
+sewer['the SWMM file of a drawing runs: it has an end, and one pipe into every outfall'] = () => {
+  const Bridge = src('io/universal_bridge.js'), O = { type: 'outfall', domainType: 'outfall' };
+  const N = (id, o) => Object.assign({ id, label: id, type: 'junction', x: 1, y: 2, component: 1, gl: 100, il: 98, depth: 2 }, o), L = (id, from, to, o) => Object.assign({ id, label: id, from, to, length: 50, diameter: 200, component: 1, pts: [{ x: 0, y: 0 }, { x: 1, y: 5 }, { x: 2, y: 9 }, { x: 3, y: 0 }] }, o);
+  const nets = { one: [[N('A'), N('O', O)], [L('P', 'A', 'O')]], away: [[N('A'), N('O', O)], [L('P', 'O', 'A')]], many: [[N('A'), N('B'), N('O', O), N('O_OUT', O)], [L('P', 'A', 'O'), L('Q', 'O', 'B', { diameter: 400 }), L('O_OUT', 'A', 'O_OUT')]], two: [[N('O1', O), N('O2', O)], [L('P', 'O1', 'O2')]], loose: [[N('A'), N('O', O), N('Z', O)], [L('P', 'A', 'O')]] };
+  const canon = ([nodes, links]) => ({ certification: { grade: 'X' }, nodes: nodes.map((n) => ({ id: n.id, label: n.label, type: n.type, gl: n.gl, il: n.il, depth: n.depth, x: n.x, y: n.y })), links: links.map((l) => ({ id: l.id, label: l.label, u: nodes.findIndex((n) => n.id === l.from), v: nodes.findIndex((n) => n.id === l.to), length_m: l.length, dia_mm: l.diameter, pts: l.pts.map((p) => [p.x, p.y]) })) });
+  const read = python(`import json,sys
+from universal_extractor import exporters as e
+print(json.dumps([e.export_swmm_inp(x) for x in json.loads(sys.argv[1])]))`, JSON.stringify(Object.values(nets).map(canon)));
+  const part = (t, name) => { const i = t.indexOf(`[${name}]`), j = t.indexOf('\n[', i); return t.slice(i, j < 0 ? undefined : j).split('\n').slice(1).filter((l) => l.trim() && l[0] !== ';').map((l) => l.trim().split(/\s+/)); };
+  Object.entries(nets).forEach(([name, [nodes, links]], k) => [Bridge.exportSwmmInpJS({ nodes, links, certification: {} }, 0), read[k]].forEach((t, from) => {
+    const what = `${name} ${from ? 'reader' : 'app'}`, out = part(t, 'OUTFALLS').map((r) => r[0]), pipes = part(t, 'CONDUITS'), all = out.concat(part(t, 'JUNCTIONS').map((r) => r[0])), opt = Object.fromEntries(part(t, 'OPTIONS'));
+    assert(opt.END_TIME === '06:00:00' && opt.START_DATE === opt.END_DATE, `${what}: times`);
+    assert(new Set(all).size === all.length && new Set(pipes.map((p) => p[0])).size === pipes.length && pipes.length === part(t, 'XSECTIONS').length && all.length === part(t, 'COORDINATES').length, `${what}: names`);
+    out.forEach((o) => assert(!pipes.some((p) => p[1] === o) && pipes.filter((p) => p[2] === o).length <= 1, `${what}: ${o}`));
+    assert.strictEqual(/several pipes meet/.test(t), ['many', 'two'].includes(name), what); assert.strictEqual(pipes.length, links.length + (['many', 'two'].includes(name) ? 1 : 0), what);
+    if (name === 'away') assert.deepStrictEqual([pipes[0].slice(1, 3).join(), part(t, 'VERTICES').map((r) => Number(r[1])).join()], ['A,O', '2,1'], `${what}: turned with its bends`);
+    if (name === 'many') assert.deepStrictEqual([part(t, 'XSECTIONS').find((r) => r[0] === 'O_OUT_2').slice(1, 3).join(), out.join()], ['CIRCULAR,0.4000', 'O_OUT_2,O_OUT'], what);
+  }));
 };
 water['the total length of a bar is rounded as its formula in Excel rounds it'] = () => {
   const Intze = src('engine/intze/intze.js'); let ties = 0;
@@ -240,7 +288,7 @@ if (WATER) {
   };
 }
 
-const all = Object.entries(Object.assign({}, both, WATER ? water : {}));
+const all = Object.entries(Object.assign({}, both, WATER ? water : sewer));
 (async () => {
   let failed = 0;
   for (const [name, run] of all) {
