@@ -548,7 +548,7 @@ tests['extra demand and fire water of an EPANET file that was changed elsewhere 
   // [what was changed, how, extra L/s, fire L/s, demand of A, what is told]
   [['nothing', (t) => t, 3.5, 7, 1, null], ['L/min', units('LPM', 60), 3.5, 7, 1, null], ['m3/h', units('CMH', 3.6), 3.5, 7, 1, null], ['demand multiplier', option('Demand Multiplier 2.0'), 7, 14, 2, /All demands were multiplied by 2/],
     ['rate of the extra demand', line('WLEXTRA', [0.5]), 1.75, 7, 1, null], ['changing extra demand', line('WLEXTRA', [1, 0.2]), 3.5, 7, 1, /WLEXTRA changes through the day.*highest/], ['no extra demand', line('WLEXTRA', [0]), 0, 7, 1, /WLEXTRA is 0 all day/],
-    ['fire at another hour', line('WLFIRE', at([3])), 3.5, 7, 1, null, 3], ['fire of two hours', line('WLFIRE', at([peak, peak + 1])), 3.5, 7, 1, new RegExp(`at ${clock(peak)}, ${clock(peak + 1)}`)], ['half the fire', line('WLFIRE', at([peak], 0.5)), 3.5, 3.5, 1, null], ['no fire', line('WLFIRE', at([])), 3.5, 0, 1, /WLFIRE is 0 all day/],
+    ['fire at another hour', line('WLFIRE', at([3])), 3.5, 7, 1, null, 3], ['fire of two hours', line('WLFIRE', at([peak, peak + 1])), 3.5, 7, 1, new RegExp(`at ${clock(peak)}-${clock(peak + 2)}, 50\\.4 m3 in a day.*${clock(peak)}-${clock(peak + 1)}.*: 25\\.2 m3`)], ['half the fire', line('WLFIRE', at([peak], 0.5)), 3.5, 3.5, 1, null], ['no fire', line('WLFIRE', at([])), 3.5, 0, 1, /WLFIRE is 0 all day/],
     ['no line for its own demand', (t) => t.replace(/^J-1\s+\S+\s+PAT1.*\n(?=J-1)/m, ''), 3.5, 7, 0, null]].forEach(([what, change, extra, fire, own, says, hour = null]) => {
     const file = change(text), r = Epanet.parseEPANET(file, 'x.inp'), sum = (list) => list.reduce((q, x) => q + x.lps, 0); assert(what === 'nothing' || file !== text, `${what}: nothing was changed`);
     assert(r.ok && Math.abs(sum(r.loads.extraLoads) - extra) < 1e-4 && Math.abs(sum(r.loads.fireNodes) - fire) < 1e-4, `${what}: ${JSON.stringify(r.loads)}`);
@@ -556,6 +556,14 @@ tests['extra demand and fire water of an EPANET file that was changed elsewhere 
     assert.strictEqual(r.loads.fireHour, hour, `${what}: hour ${r.loads.fireHour}`);
     if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
   });
+  // Fire of less than an hour: the hour and the rate are taken, and the water of the file and of the app told
+  const steps = (min, fires) => (t) => time(`Pattern Timestep 0:${min}`)(part(t, 'PATTERNS', (b) => b.split('\n').filter((l) => !l.startsWith('WLFIRE') && !l.startsWith('PAT1')).join('\n').trimEnd() + `\nPAT1 ${pattern.map((v) => Array(60 / min).fill(v).join(' ')).join(' ')}\nWLFIRE ${Array.from({ length: 1440 / min }, (_, i) => (fires.includes(i * min) ? 1 : 0)).join(' ')}\n`).replace(/Pattern Timestep   1:00\n/, ''));
+  [[30, [720, 750], null], [30, [750], /at 12:30-13:00, 12\.6 m3 in a day.*12:00-13:00.*: 25\.2 m3/], [15, [735], /at 12:15-12:30, 6\.3 m3.*: 25\.2 m3/], [30, [750, 780], /at 12:30-13:30, 25\.2 m3.*12:00-13:00/], [30, [0, 1410], /at 00:00-00:30, 23:30-24:00/]].forEach(([min, fires, says]) => {
+    const r = Epanet.parseEPANET(steps(min, fires)(text), 'x.inp'), what = `${min} ${fires}`; assert(r.loads.fireHour === Math.floor(fires[0] / 60) && r.loads.fireNodes[0].lps === 7, `${what}: ${JSON.stringify(r.loads)}`);
+    if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
+  });
+  // An hour the user chose stays chosen through the file, also when it is that of the peak
+  [[peak, peak], [null, null], [3, 3]].forEach(([set, back]) => { const t = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), pattern, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }], fireHour: set }); assert.strictEqual(Epanet.parseEPANET(t, 'x.inp').loads.fireHour, back); assert(t.includes(`Exported from WaterLite ${require('../src/water/core/updater.js').CURRENT_VERSION}\n`)); });
   // Two hours with the same highest draw: fire water in the second stays there
   const twin = pattern.slice(), later = peak + 5; twin[later] = twin[peak];
   const both = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), twin, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }] });

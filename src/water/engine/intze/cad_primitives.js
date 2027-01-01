@@ -333,7 +333,7 @@
       const x0 = SW - 10 - 192, y0 = 10, w = 192;
       this.rect(x0, y0, x0 + w, y0 + 62, 'FRAME');
       [50, 38, 26, 14].forEach((dy) => this.line([x0, y0 + dy], [x0 + w, y0 + dy], 'THIN'));
-      this.text('WATER SUPPLY SCHEME — WATERLITE v3.0', [x0 + w / 2, y0 + 56], 2.9, 'MC', 'TEXT', 0, true);
+      this.text('WATER SUPPLY SCHEME — WATERLITE', [x0 + w / 2, y0 + 56], 2.9, 'MC', 'TEXT', 0, true);
       this.text(`${des.tankName}: R.C.C. INTZE TANK ${inp.capKl} KL ON ${g.stagingM} m STAGING`, [x0 + w / 2, y0 + 44], 2.4, 'MC');
       this.text(this.title, [x0 + w / 2, y0 + 32], 3.0, 'MC', 'TEXT', 0, true);
       this.text(`DRG. NO. ${this.drgNo}`, [x0 + 3, y0 + 20], 2.3, 'ML', 'TEXT', 0, true);

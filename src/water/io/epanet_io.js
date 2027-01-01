@@ -12,13 +12,14 @@
   const getSolver = () => root.WaterLiteSolver || (typeof require === 'function' ? require('../engine/water/hydraulics.js') : null);
   const getSim = () => (root.WL && root.WL.WaterSim) || (typeof require === 'function' ? require('../engine/water/simulate.js') : null);
   const getZoning = () => (root.WL && root.WL.WaterZoning) || (typeof require === 'function' ? require('../engine/water/zoning.js') : null);
-  const api = factory(Geo, getSolver, getSim, getZoning);
+  const getVersion = () => ((root.WL && root.WL.Updater) || (typeof require === 'function' ? require('../core/updater.js') : {})).CURRENT_VERSION || '';
+  const api = factory(Geo, getSolver, getSim, getZoning, getVersion);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.Epanet = api;
   root.WaterLiteEpanetImport = api;
   root.WaterLiteEpanet = api;
-})(typeof self !== 'undefined' ? self : this, function (Geo, getSolver, getSim, getZoning) {
+})(typeof self !== 'undefined' ? self : this, function (Geo, getSolver, getSim, getZoning, getVersion) {
   'use strict';
 
   // Names of what exportToEPANET puts beside a tank to fill it; they are left out again when the file is read
@@ -104,6 +105,17 @@
         t = until;
       }
       out.push(+(sum / 60).toFixed(4));
+    }
+    return out;
+  }
+
+  // When a pattern is above 0: [[from, to]] in minutes of the day
+  function spellsOf(values, stepMin, startMin) {
+    const step = Math.max(1, stepMin), out = [];
+    for (let t = 0; t < 1440 - 1e-6;) {
+      const k = Math.floor((t + startMin) / step + 1e-9), until = Math.min(1440, (k + 1) * step - startMin), last = out[out.length - 1];
+      if (values[k % values.length] > 0) { if (last && Math.abs(last[1] - t) < 1e-6) last[1] = until; else out.push([t, until]); }
+      t = until;
     }
     return out;
   }
@@ -771,6 +783,8 @@
     if (minorLossPct > 0) network.settings.minorLossPct = minorLossPct;
     // Extra demand and fire water of a simulation. The app has the one all day and the other in one hour: a file changed elsewhere can say something else
     const clock = (h) => `${String(h).padStart(2, '0')}:00`, told = new Set(), tell = (text) => { if (!told.has(text)) { told.add(text); warnings.push(text); } };
+    const chosen = /^;WaterLite fire hour: chosen\b/m.test(inpText); // written by exportToEPANET: the peak was not left to the app
+    let inFile = 0, tested = 0, fireAt = null; // fire water, m3
     loadLines.forEach(({ nid, load, flow, pattern }) => {
       const raw = (patterns.get(pattern) || [1]).filter((v) => v >= 0), top = Math.max(0, ...raw), hours = normalizePatternTo24(raw, options.patternStepMin, midnight) || Array(24).fill(0), on = hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0);
       const lps = +(flow * top * options.demandMult * flowToLps).toFixed(6);
@@ -781,9 +795,15 @@
       const day = network.settings.pattern, most = Math.max(...day), peak = day.indexOf(most);
       // The hour of the file is kept; null stands for the peak, which moves with the demand pattern
       const at = on.reduce((b, h) => (hours[h] > hours[b] ? h : b), on[0]);
-      loads.fireHour = at === peak ? null : at;
-      if (on.length > 1) tell(`The file has the fire water (pattern ${pattern}) at ${on.map(clock).join(', ')}. WaterLite tests it in one hour, ${clock(at)}.`);
+      loads.fireHour = at === peak && !chosen ? null : at;
+      inFile += lps / top * hours.reduce((s, v) => s + v, 0) * 3.6; tested += lps * 3.6;
+      fireAt = fireAt || { pattern, at, spells: spellsOf(raw, options.patternStepMin, midnight), whole: on.length === 1 && hours[at] > top * 0.999 };
     });
+    // The app tests the highest rate for one whole hour: it gives the right pressure, but another amount of water where the file has a shorter or longer fire
+    if (fireAt && !fireAt.whole) {
+      const time = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(Math.round(min % 60)).padStart(2, '0')}`, s = fireAt.spells, kl = (v) => `${+v.toFixed(1)} m3`;
+      warnings.push(`The file has the fire water (pattern ${fireAt.pattern}) at ${s.slice(0, 6).map(([a, b]) => `${time(a)}-${time(b)}`).join(', ')}${s.length > 6 ? ' ...' : ''}, ${kl(inFile)} in a day. WaterLite tests it for one whole hour, ${time(fireAt.at * 60)}-${time(fireAt.at * 60 + 60)}, at the highest rate of the file: ${kl(tested)}. Check the water in the tanks with the amount you need.`);
+    }
 
     // Attach automatic georeferencing if UTM or Lat/Lng coordinates were detected
     if (hasCoords && (isUtmLike || isLatLng)) {
@@ -904,7 +924,7 @@
       if (Number(x.lps) > 0) (junctions.has(x.nodeId) ? added : lost).push({ nodeId: x.nodeId, label: String(x.label || x.nodeId).replace(/[\r\n;]+/g, ' '), lps: Number(x.lps), pattern, what });
     }));
     const fill = fillings(network || {}, pat, fillHours, added.filter((x) => x.pattern === 'WLEXTRA')), windows = String(fillHours || '5-12, 13-22').replace(/[^\d,\- ]/g, '');
-    const out = ['[TITLE]', String((network && network.name) || 'WaterLite v3.0 Network').replace(/[\r\n\[\]]+/g, ' '), 'Exported from WaterLite v3.0', fill.list.length ? `Tanks are filled in the hours ${windows} through the valves WLFILL_1V, WLFILL_2V ... beside them` : '', ''];
+    const out = ['[TITLE]', String((network && network.name) || 'WaterLite Network').replace(/[\r\n\[\]]+/g, ' '), `Exported from WaterLite ${getVersion()}`.trim(), fill.list.length ? `Tanks are filled in the hours ${windows} through the valves WLFILL_1V, WLFILL_2V ... beside them` : '', ''];
     if (loads && Math.abs(Number(loads.scale || 1) - 1) > 1e-3) out.push(`;The simulation in the app is set to another year: x${Number(loads.scale).toFixed(3)} of these demands`);
     out.push('[JUNCTIONS]', ';ID              Elev        Demand      Pattern');
     nodes.filter((n) => n.type === 'junction').forEach((n) => {
@@ -972,7 +992,7 @@
     out.push('', '[PATTERNS]', ';ID              Multipliers');
     for (let i = 0; i < 24; i += 6) out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fine(v)).join('  ')}`);
     if (added.some((x) => x.pattern === 'WLEXTRA')) out.push('WLEXTRA          1.00');
-    if (added.some((x) => x.pattern === 'WLFIRE')) { const at = getSim().fireHourOf(pat, loads.fireHour); for (let i = 0; i < 24; i += 6) out.push(`WLFIRE           ${pat.slice(i, i + 6).map((_, k) => fine(i + k === at ? 1 : 0)).join('  ')}`); }
+    if (added.some((x) => x.pattern === 'WLFIRE')) { const at = getSim().fireHourOf(pat, loads.fireHour); out.push(`;WaterLite fire hour: ${loads.fireHour === at ? 'chosen' : 'when most water is drawn'}`, ';The app has this fire on the first day only; EPANET repeats it on every day of a longer run'); for (let i = 0; i < 24; i += 6) out.push(`WLFIRE           ${pat.slice(i, i + 6).map((_, k) => fine(i + k === at ? 1 : 0)).join('  ')}`); }
     out.push('', '[TIMES]', 'Duration           24:00', `Hydraulic Timestep ${fill.step === 60 ? '1:00' : `0:0${fill.step}`}`, 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
     // A network whose place on earth is known goes out in UTM metres, any other as it lies on the canvas

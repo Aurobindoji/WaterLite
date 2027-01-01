@@ -607,7 +607,7 @@
   function openTourModal() {
     const isHi = S().lang === 'hi';
     root.WL.UI.openModal(
-      isHi ? '▶ WaterLite v3.0 कार्यप्रवाह टूर' : '▶ WaterLite v3.0 Guided Tour',
+      isHi ? '▶ WaterLite कार्यप्रवाह टूर' : '▶ WaterLite Guided Tour',
       `<ol style="line-height:1.8;margin:0;padding-left:18px;font-size:12.5px">
         <li><b>① Project:</b> Load a built-in CPHEEO sample or import DXF / EPANET .INP / KML-KMZ.</li>
         <li><b>② Network:</b> Draw Roads, Spots, Wards &amp; Barriers → Build Layout, Auto-Join (50m) &amp; Auto-Repair.</li>

@@ -55,7 +55,7 @@
     out.push('<?xml version="1.0" encoding="UTF-8"?>');
     out.push('<kml xmlns="http://www.opengis.net/kml/2.2">');
     out.push('<Document>');
-    out.push(`  <name>${escXml(network.name || 'WaterLite v3 Network')}${known ? '' : ' (PLACE NOT KNOWN)'}</name>`);
+    out.push(`  <name>${escXml(network.name || 'WaterLite Network')}${known ? '' : ' (PLACE NOT KNOWN)'}</name>`);
     if (!known) out.push('  <description>The network has no coordinates of its own. It stands here at an assumed place, not where the town is. Give its place in WaterLite (Georef) and make this file again.</description>');
 
     // Styles
