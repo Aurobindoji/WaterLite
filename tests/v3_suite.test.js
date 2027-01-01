@@ -3766,7 +3766,7 @@ if (SEWER) {
     assert(maxP.pass && maxP.warn && d.allPass && Math.abs(parseFloat(maxP.val) - at(0.35)) < 0.01, `${maxP.val} at night: a warning`);
     const sim = (o) => WaterSim.runSimulation(net(), Object.assign({ mode: 'ssa', pattern: State.defaultDrawOffPattern(), peakFactor: 2.5 }, o));
     assert(/×2\.5/.test(sim().loadCases[1].name) && Math.abs(sim().loadCases[1].totalLps - 9) < 0.01, JSON.stringify(sim().loadCases[1]));
-    assert(/×1\.85/.test(sim({ peakFactor: 1 }).loadCases[1].name), 'never below the pattern');
+    assert(/×2\.5/.test(sim({ peakFactor: 1 }).loadCases[1].name) && /×1\.85/.test(sim({ peakFactor: 1, pattern: State.earlierDrawOffPattern() }).loadCases[1].name), 'never below the pattern');
     // A reservoir on a hill feeds the tank: its water arrives through the pipe, so nothing is added on top, and the levels follow the flows
     const fed = { settings: {}, nodes: [{ id: 'R', type: 'reservoir', label: 'R', x: -500, y: 0, elevation: 105, head: 112, demand: 0 }, tank({ diameter: 14 }), J(1, 80, 4), J(2, 79, 4)], links: [P('R', 'T', 200, 500), P('T', 'J1', 160), P('J1', 'J2', 160)] };
     const r = WaterSim.runSimulation(fed, { mode: 'eps', epsHours: 6, pattern: Array(24).fill(1), fillHours: '' }), area = Math.PI * 49;
@@ -3848,7 +3848,7 @@ if (SEWER) {
       assert(Array.isArray(file.nodes) && Array.isArray(file.links), 'still a network file for 3.9.7 and earlier');
       // Into an app in which something else was open
       st.network = State.ensureNetworkArrays({ nodes: [], links: [] }); st.zoning = null; st.design = null; State.resetPopulation('blank'); State.resetCriteria();
-      assert(st.waterCriteria.minPressureM === 17 && st.intze.sbcKpa === 120 && st.sim.pattern[3] === 0.4, 'the limits of the last project are gone');
+      assert(st.waterCriteria.minPressureM === 17 && st.intze.sbcKpa === 120 && st.sim.pattern[3] === 0.2, 'the limits of the last project are gone');
       assert(State.openProjectFile(file, 'x') === true);
       assert(st.projectName === 'Town ”A”' && st.waterCriteria.minPressureM === 21 && st.waterCriteria.zoningMode === 'tank' && st.sim.pattern[3] === 0.77 && st.intze.sbcKpa === 95 && st.zoning.zones.length === zones, st.projectName);
       assert(JSON.stringify(State.projectFile().waterliteProject.population) === inputs && st.network.waterliteProject === undefined && st.design && !State.designIsStale(), 'the design is still that of the network');

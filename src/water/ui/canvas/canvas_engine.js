@@ -966,12 +966,12 @@
       const cr = st.waterCriteria || {};
       const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 17;
       const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
-      const maxV = Number.isFinite(Number(cr.maxVelocityMs)) ? Number(cr.maxVelocityMs) : 3;
+      const { min: minV, max: maxV } = root.WaterLiteSolver.velocityLimits(cr);
       const dot = (col) => `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${col};vertical-align:middle;margin:0 2px"></span>`;
       const ln = (col) => `<span style="display:inline-block;width:12px;height:3px;border-radius:2px;background:${col};vertical-align:middle;margin:0 2px"></span>`;
       html = `<strong>${isHi ? 'दाब व वेग (CPHEEO)' : 'Pressure & Velocity (CPHEEO)'}</strong>` +
         `<div><b>${isHi ? 'जंक्शन (दाब):' : 'Junctions (P):'}</b> ${dot('#16a34a')}${minP}–${maxP}m • ${dot('#f59e0b')}&lt;${minP}m • ${dot('#dc2626')}&lt;0m • ${dot('#9333ea')}&gt;${maxP}m</div>` +
-        `<div><b>${isHi ? 'पाइप (वेग):' : 'Pipes (V):'}</b> ${ln('#16a34a')}0.3–${maxV}m/s • ${ln('#38bdf8')}≤Ø110(${isHi ? 'सामान्य' : 'Min OK'}) • ${ln('#f59e0b')}&gt;Ø110 &lt;0.3 • ${ln('#dc2626')}&gt;${maxV} • ${ln('#94a3b8')}${isHi ? 'बंद' : 'Closed'}</div>` +
+        `<div><b>${isHi ? 'पाइप (वेग):' : 'Pipes (V):'}</b> ${ln('#16a34a')}${minV}–${maxV}m/s • ${ln('#38bdf8')}≤Ø110(${isHi ? 'सामान्य' : 'Min OK'}) • ${ln('#f59e0b')}&gt;Ø110 &lt;${minV} • ${ln('#dc2626')}&gt;${maxV} • ${ln('#94a3b8')}${isHi ? 'बंद' : 'Closed'}</div>` +
         `<div>${dot('#64748b')}${ln('#64748b')}${isHi ? 'पानी नहीं पहुँचता (टंकी खाली या वॉल्व बंद)' : 'No water (empty tank or closed valve)'}</div>`;
     }
     if (st.viewMode !== 'zones' && root.WL.OldNetworkUI) html += root.WL.OldNetworkUI.legendHtml();

@@ -530,7 +530,7 @@
     const maxHlPerKm = above0(cr.maxHeadlossPerKm, 10);
     // Kept with the network, so that solving, simulating and exporting the designed network use the same losses
     const minorPct = Math.max(0, num(cr.minorLossPct, 10));
-    network.settings = Object.assign(network.settings || {}, { minorLossPct: minorPct });
+    network.settings = Object.assign(network.settings || {}, { minorLossPct: minorPct, minPressure: minP, maxVelocity: maxV });
     const maxHdpe = num(cr.maxHdpeMm, 160);
     const maxStagingM = Math.max(12, above0(cr.maxStagingM, 25));
     const catalog = pipeCatalog(cr);
@@ -547,7 +547,7 @@
     // The least pressure has to hold with the tank down to its lowest supply level (CPHEEO 2024 Sec. 12.3.1, p. 681 and
     // 12.11.3, p. 704), so everything is sized at that level. Only the upper pressure limit is checked at the usual level, and
     // at night: with hardly any flow the pipes take no pressure away, so that is when it is highest.
-    const nightMult = Math.min(pfMult, above0(cr.nightFactor, 0.35)); // least hour of the draw-off pattern
+    const nightMult = Math.min(pfMult, above0(cr.nightFactor, 0.35)); // a quiet hour at night
     const allTanks = (network.nodes || []).filter((n) => n.type === 'tank');
     const usualDepth = Solver.firstDepth;
     const lowestDepth = (t) => Solver.tankDepths(t).least;

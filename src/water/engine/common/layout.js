@@ -1234,6 +1234,32 @@
       };
     }
 
+    const atHi = p.at ? ` ${p.at} बजे` : '', atEn = p.at ? ` at ${p.at}` : ''; // the hour of the day in which it is so
+    if (kind === 'high_velocity' || kind === 'low_velocity') {
+      const high = kind === 'high_velocity', v = `${Number(p.velocity).toFixed(2)} m/s`, lim = `${Number(p.limitMs)} m/s`;
+      return {
+        severity: 'warn',
+        badge: kind,
+        title: isHi ? `${high ? 'तेज़' : 'धीमा'} बहाव (${lbl}: ${v})` : `${high ? 'High' : 'Low'} Velocity (${lbl}: ${v})`,
+        problemText: high
+          ? (isHi ? `पाइप ${lbl} में बहाव${atHi} ${v} तक जाता है, जो अधिकतम सीमा (${lim}) से तेज़ है।` : `The velocity in pipe ${lbl} goes up to ${v}${atEn}, above the highest allowed (${lim}).`)
+          : (isHi ? `पाइप ${lbl} में बहाव ज़्यादा से ज़्यादा ${v} है${p.at ? ` (${p.at} बजे)` : ''}, जो ${lim} से कम है।` : `The velocity in pipe ${lbl} reaches only ${v}${p.at ? ` (at ${p.at})` : ''}, below ${lim}.`),
+        fixText: high ? (isHi ? 'इस पाइप का व्यास बढ़ाएँ।' : 'Enlarge this pipe.')
+          : (isHi ? 'दबाव ठीक रहे तो व्यास घटाएँ; नहीं तो पाइप के सिरे पर scour valve रखें।' : 'Reduce the size if the pressure allows it; otherwise provide a scour valve at the end of the pipe.')
+      };
+    }
+
+    if (kind === 'high_pressure') {
+      const pVal = `${Number(p.pressure).toFixed(2)} m`, maxP = `${Number(p.maxPressureM)} m`;
+      return {
+        severity: p.severity || 'warn',
+        badge: 'high_pressure',
+        title: isHi ? `ज़्यादा प्रेशर (${lbl}: ${pVal})` : `High Pressure (${lbl}: ${pVal})`,
+        problemText: isHi ? `जंक्शन ${lbl} पर प्रेशर${atHi} ${pVal} तक जाता है, जो अधिकतम सीमा (${maxP}) से ज़्यादा है।` : `The pressure at ${lbl} goes up to ${pVal}${atEn}, above the highest allowed (${maxP}).`,
+        fixText: isHi ? 'OHT की स्टेजिंग ऊँचाई घटाएँ (न्यूनतम प्रेशर जाँचते हुए), या इस हिस्से में PRV लगाएँ।' : 'Lower the OHT staging (keeping the least pressure in view), or put a PRV on this part.'
+      };
+    }
+
     if (kind === 'low_pressure') {
       const pVal = Number.isFinite(Number(p.pressure)) ? `${Number(p.pressure).toFixed(2)} m` : '';
       const minP = Number.isFinite(Number(p.minPressureM)) ? `${Number(p.minPressureM)} m` : '17 m';
@@ -1242,8 +1268,8 @@
         badge: 'low_pressure',
         title: isHi ? `कम प्रेशर (${lbl}: ${pVal})` : `Low Pressure (${lbl}: ${pVal})`,
         problemText: isHi
-          ? `जंक्शन ${lbl} पर रेज़िडुअल प्रेशर ${pVal} है, जो न्यूनतम लक्ष्य (${minP}) से कम है${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}।`
-          : `Residual pressure at ${lbl} is ${pVal}, below the minimum target (${minP})${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}.`,
+          ? `जंक्शन ${lbl} पर रेज़िडुअल प्रेशर${atHi} ${pVal} है, जो न्यूनतम लक्ष्य (${minP}) से कम है${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}।`
+          : `Residual pressure at ${lbl} is ${pVal}${atEn}, below the minimum target (${minP})${Number.isFinite(Number(p.gl)) ? ` (GL ${Number(p.gl).toFixed(2)} m)` : ''}.`,
         fixText: isHi
           ? `टैब ⑤ में CPHEEO डिज़ाइन चलाएँ, इस हिस्से के फ़ीडर पाइप का व्यास बढ़ाएँ, या OHT की स्टेजिंग ऊँचाई / ज़ोन विभाजन जाँचें।`
           : `Run CPHEEO Auto-Design in Tab ⑤, upsize the upstream feeder pipe, or increase OHT staging / check zone split.`

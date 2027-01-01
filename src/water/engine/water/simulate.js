@@ -43,6 +43,9 @@
   const solveError = (res) => (res && Array.isArray(res.errors) && res.errors[0])
     || 'The network could not be solved. Check closed pipes, valves and the link to the OHT.';
 
+  /** The pipes of the run as they were in it: { id: { label, diameter, status } }. */
+  const pipesOf = (network) => Object.fromEntries((network.links || []).filter((l) => !l.type || l.type === 'pipe').map((l) => [l.id, { label: l.label || l.id, diameter: l.diameter, status: l.status }]));
+
   function extractWeakSpots(network, res, opts) {
     const cutAsZero = Boolean(opts && opts.cutAsZero); // hour with an empty OHT: nodes it fed have 0 m, not "no data"
     if (!res || !res.ok) return { lowestHead: [], highestHead: [], fastestPipes: [] };
@@ -210,6 +213,8 @@
    */
   function runSimulation(network, opts) {
     if (!network || !Solver) return { ok: false, error: 'Network or solver missing.' };
+    // The warnings of the solver go by the limits of the project, not by those an old file brought along
+    if (opts && opts.criteria) network = Object.assign({}, network, { settings: Solver.withLimits(network.settings, opts.criteria) });
     const hasSrc = (network.nodes || []).some((n) => n.type === 'tank' || n.type === 'reservoir');
     if (!hasSrc) {
       return {
@@ -296,7 +301,8 @@
         loadCases,
         lostLoads,
         labels: labelsOf(network),
-        weakSpots: extractWeakSpots(network, res),
+        pipes: pipesOf(network),
+        weakSpots: Object.assign(extractWeakSpots(network, res), { fire: fireNodes.length > 0 }),
         tankSummary: []
       };
     }
@@ -494,8 +500,9 @@
       loadCases,
       lostLoads,
       labels: labelsOf(network),
+      pipes: pipesOf(network),
       fireScreening,
-      weakSpots: extractWeakSpots(network, worstStep.res, { cutAsZero: worstStep.cutOff }),
+      weakSpots: Object.assign(extractWeakSpots(network, worstStep.res, { cutAsZero: worstStep.cutOff }), { fire: Boolean(worstStep.fire) }),
       fireHour: fireNodes.length ? fireHour : null,
       dryHours: steps.filter((s) => s.tanks.some((t) => t.dry)).length,
       failedHours,
@@ -534,7 +541,7 @@
    * design. In the hours of the day the water stands above its usual level for a while: they only ever warn.
    */
   function verdict(run, limits) {
-    const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), reasons = [], warnings = [];
+    const minP = num(limits && limits.minP, 17), maxP = num(limits && limits.maxP, 28), speed = Solver.velocityLimits({ maxVelocityMs: limits && limits.maxV }), maxV = speed.max, reasons = [], warnings = [];
     (run.lostLoads || []).forEach((x) => reasons.push({ hi: `${x.fire ? 'आग का पानी' : 'अतिरिक्त मांग'} ${x.lps} L/s (${x.label}) हिसाब में नहीं है: वहाँ कोई जंक्शन नहीं है। उसे किसी जंक्शन पर लगाएँ या सूची से हटाएँ`,
       en: `${x.fire ? 'fire water' : 'extra demand'} of ${x.lps} L/s (${x.label}) is not in the calculation: there is no junction there. Put it on a junction or take it off the list` }));
     (run.loadCases || []).forEach((c) => {
@@ -551,6 +558,8 @@
         if (c.res && c.res.converged === false) reasons.push({ hi: `${caseHi(c.name)}: हल पूरा नहीं हुआ, इसलिए इसके दबाव और बहाव पर भरोसा न करें`, en: `${c.name}: the solution is not complete, so its pressures and flows cannot be relied on` });
         const over = fire ? '' : Solver.overLimit(c.maxP, maxP);
         if (over) (over === 'fail' ? reasons : warnings).push({ hi: `${caseHi(c.name)}: सबसे ज़्यादा दबाव ${c.maxP} m, सीमा ${maxP} m`, en: `${c.name}: highest pressure ${c.maxP} m, limit ${maxP} m` });
+        const v = fire || !c.res || !c.res.summary ? 0 : num(c.res.summary.maxVelocity, 0);
+        if (v > maxV) warnings.push({ velocity: true, hi: `${caseHi(c.name)}: सबसे तेज़ बहाव ${v.toFixed(2)} m/s, सीमा ${maxV} m/s`, en: `${c.name}: highest velocity ${v.toFixed(2)} m/s, limit ${maxV} m/s` });
       }
     });
     if (run.dryHours) {
@@ -564,6 +573,11 @@
         : { hi: `${open} घंटों का हल पूरा नहीं हुआ`, en: `the solution of ${open} hour(s) is not complete` });
     }
     hoursJudged(run, minP, maxP, reasons, warnings);
+    const fast = velocitySpots(run, speed).high;
+    if (fast.length) {
+      const top = fast[0], at = top.hour24 === null ? '' : `, ${String(top.hour24).padStart(2, '0')}:00`;
+      warnings.push({ velocity: true, hi: `${fast.length} पाइप में बहाव ${maxV} m/s की सीमा से तेज़; सबसे तेज़ ${top.velocity.toFixed(2)} m/s, पाइप ${top.label} में${at}`, en: `${fast.length} pipe(s) above the velocity limit of ${maxV} m/s; highest ${top.velocity.toFixed(2)} m/s, in pipe ${top.label}${at}` });
+    }
     return { pass: !reasons.length, reasons, warnings };
   }
 
@@ -595,6 +609,91 @@
       const low = known.filter((s) => Boolean(s.fire) === fire && !s.cutOff).map((s) => worst(s, -1)).filter((x) => x && x.p < need - LEAST);
       if (low.length) reasons.push(tell(low, need, `${fire ? 'आग के समय ' : ''}दबाव ${need} m से कम; सबसे कम`, `pressure below ${need} m${fire ? ' while fire water is drawn' : ''}; lowest`));
     });
+  }
+
+  /** 'low', 'high' or '' (within the limits). While fire water is drawn the pressure only has to stay above zero, as in verdict(). */
+  const pressureSide = (pressure, limits, fire) => Solver.pressureSide(pressure, { minP: num(limits && limits.minP, 17), maxP: num(limits && limits.maxP, 28) }, fire);
+
+  const solvedSteps = (run, part) => ((run && run.steps) || []).filter((s) => s.res && s.res.ok && s.res.converged !== false && s.res[part]);
+  /** The hour of a step: its clock time, and its place in the run (of 24, 48 or 72 hours). */
+  const hourOf = (run, s) => ({ hour24: run.mode === 'ssa' ? null : num(s.hour24, 0), step: num(s.hour, 0) });
+
+  /**
+   * The junctions with the least pressure, each at its worst hour: { below, lowest }, both [{ id, label, pressure, hour24, step, fire }].
+   * below: every one that is under the least pressure allowed in any hour (under zero while fire water is drawn). lowest: the five
+   * lowest of all, whether good or not; the hour of fire water has a limit of its own and is left out of these.
+   */
+  function lowPressureSpots(run, limits) {
+    const labelOf = (run && run.labels) || {}, below = new Map(), all = new Map();
+    const keep = (list, x) => { if (!list.has(x.id) || x.pressure < list.get(x.id).pressure - LEAST) list.set(x.id, x); }; // of equal hours the first
+    solvedSteps(run, 'nodeResults').forEach((s) => Object.entries(s.res.nodeResults).forEach(([id, r]) => {
+      if (!(id in labelOf) || r.tankLevel != null) return;
+      const pressure = r.connected !== false && r.head != null ? r.pressure : s.cutOff ? 0 : NaN; // an empty tank: no water there in this hour
+      if (!Number.isFinite(pressure)) return;
+      const x = Object.assign({ id, label: labelOf[id], pressure, fire: Boolean(s.fire) }, hourOf(run, s));
+      if (pressureSide(pressure, limits, x.fire) === 'low') keep(below, x);
+      if (!x.fire || run.mode === 'ssa') keep(all, x);
+    }));
+    const sorted = (m) => [...m.values()].sort((a, b) => a.pressure - b.pressure);
+    return { below: sorted(below), lowest: sorted(all).slice(0, 5) };
+  }
+
+  /** The clock time of a step, as written in a file: '07:00', 'day 2, 07:00'; within: reached in the course of that hour. */
+  function timeOf(run, s, within) {
+    if (run.mode === 'ssa') return 'the one load that was run';
+    const two = (h) => `${String(h % 24).padStart(2, '0')}:00`, h = num(s.hour24, 0), day = Math.floor(num(s.hour, 0) / 24) + 1;
+    return `${day > 1 ? `day ${day}, ` : ''}${two(h)}${within ? `-${two(h + 1)}` : ''}${s.fire ? ' (fire water)' : ''}`;
+  }
+
+  /**
+   * The least and the greatest of every junction's pressure and every pipe's velocity in a run of hours, with the time of each:
+   * { nodes, links }, both id -> { min, minAt, max, maxAt }. Where an empty tank leaves a junction or an open pipe without water it is 0.
+   */
+  function dayRange(run) {
+    const labelOf = (run && run.labels) || {}, pipes = (run && run.pipes) || {}, nodes = new Map(), links = new Map();
+    const take = (map, id, v, s, within) => {
+      if (!Number.isFinite(v)) return;
+      const x = map.get(id) || { min: Infinity, max: -Infinity };
+      if (v < x.min - LEAST && !within) Object.assign(x, { min: v, minAt: timeOf(run, s) });
+      if (v > x.max + LEAST) Object.assign(x, { max: v, maxAt: timeOf(run, s, within) });
+      map.set(id, x);
+    };
+    solvedSteps(run, 'nodeResults').forEach((s) => {
+      Object.entries(s.res.nodeResults).forEach(([id, r]) => { if (id in labelOf) take(nodes, id, r.connected !== false && r.head != null ? r.pressure : s.cutOff ? 0 : NaN, s); });
+      if (s.highest && s.highest.id in labelOf) take(nodes, s.highest.id, s.highest.p, s, true);
+      Object.entries(s.res.linkResults || {}).forEach(([id, r]) => { if (id in pipes && pipes[id].status !== 'closed') take(links, id, r.active === false ? 0 : r.velocity, s); });
+    });
+    return { nodes, links };
+  }
+
+  /** Junctions above the highest pressure allowed in any hour of the run, each with its highest: [{ id, label, pressure, hour24, step }], the worst first. */
+  function overPressureSpots(run, limits) {
+    const labelOf = (run && run.labels) || {}, top = new Map();
+    const take = (id, p, s, within = false) => { // within: reached in the course of that hour, as a tank got full
+      if (!(id in labelOf) || !Number.isFinite(p) || !Solver.overLimit(p, num(limits && limits.maxP, 28))) return;
+      if (!top.has(id) || p > top.get(id).pressure + LEAST) top.set(id, Object.assign({ id, label: labelOf[id], pressure: p, within }, hourOf(run, s)));
+    };
+    solvedSteps(run, 'nodeResults').forEach((s) => {
+      Object.entries(s.res.nodeResults).forEach(([id, r]) => { if (r.tankLevel == null && r.head != null && r.connected !== false) take(id, r.pressure, s); });
+      if (s.highest) take(s.highest.id, s.highest.p, s, true);
+    });
+    return [...top.values()].sort((a, b) => b.pressure - a.pressure);
+  }
+
+  /**
+   * Pipes outside the velocity limits { min, max }, each at its fastest hour (the hour of fire water left out): { high, low }.
+   * low: even then below the least velocity; slow flow in a quiet hour alone is no fault.
+   */
+  function velocitySpots(run, limits) {
+    const pipes = (run && run.pipes) || {}, top = new Map();
+    solvedSteps(run, 'linkResults').filter((s) => !s.fire).forEach((s) => {
+      Object.entries(s.res.linkResults).forEach(([id, r]) => {
+        if (!(id in pipes) || r.active === false || !Number.isFinite(r.velocity)) return;
+        if (!top.has(id) || r.velocity > top.get(id).velocity + LEAST) top.set(id, { id, label: pipes[id].label, dia: pipes[id].diameter, velocity: r.velocity, ...hourOf(run, s) });
+      });
+    });
+    const of = (side) => [...top.values()].filter((x) => Solver.velocitySide(pipes[x.id], x.velocity, true, limits) === side);
+    return { high: of('high').sort((a, b) => b.velocity - a.velocity), low: of('low').sort((a, b) => a.velocity - b.velocity) };
   }
 
   function buildSimChartSVG(simData, minPressureM) {
@@ -636,7 +735,7 @@
     joinedParts, tankFilling, applyExtraAndFire, peakHour, fireHourOf,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
-    caseHi, verdict, shortOfWater,
+    caseHi, verdict, shortOfWater, pressureSide, timeOf, dayRange, lowPressureSpots, overPressureSpots, velocitySpots,
     extractWeakSpots
   };
 });

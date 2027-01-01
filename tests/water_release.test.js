@@ -156,11 +156,14 @@ print(json.dumps({'heads':heads,'t14':t14,'t20':t20,'cwr':[z['cwr_kl'] for z in 
     const d = st.design.results.linkResults, given = (t) => st.network.links.filter((l) => l.from === t.id || l.to === t.id).reduce((s, l) => s + (l.from === t.id ? 1 : -1) * d[l.id].flowLps, 0);
     assert(given(old) > 0 && given(add) > 0, `both give water: ${given(old)}, ${given(add)}`);
     // Side by side they stay within a few centimetres of each other in the simulation; the level rises and falls with the day and does not swing every hour
-    const sim = require('../src/water/engine/water/simulate.js').runSimulation(st.network, { mode: 'eps', epsHours: 48, pattern: State.defaultDrawOffPattern(), fillHours: '5-12, 13-22' });
-    const lv = sim.steps.map((s) => [old, add].map((t) => s.tanks.find((x) => x.id === t.id).level));
-    assert(lv.every(([a, b]) => Math.abs(a - b) < 0.1), JSON.stringify(lv.slice(0, 5)));
-    const turns = lv.map((x, i) => (i > 1 ? Math.sign(x[0] - lv[i - 1][0]) * Math.sign(lv[i - 1][0] - lv[i - 2][0]) < 0 : false)).filter(Boolean).length;
-    assert(turns <= 16, `${turns} turns in 48 h`);
+    // (in the two hours of 2.5 times the average the longer pipe of one takes up to 15 cm more; they meet again in the hour after)
+    [[State.earlierDrawOffPattern(), 0.1], [State.defaultDrawOffPattern(), 0.15]].forEach(([pattern, apart]) => {
+      const sim = require('../src/water/engine/water/simulate.js').runSimulation(st.network, { mode: 'eps', epsHours: 48, pattern, fillHours: '5-12, 13-22' });
+      const lv = sim.steps.map((s) => [old, add].map((t) => s.tanks.find((x) => x.id === t.id).level));
+      assert(lv.every(([a, b]) => Math.abs(a - b) < apart) && lv.filter(([a, b]) => Math.abs(a - b) >= 0.1).length <= 4, JSON.stringify(lv));
+      const turns = lv.map((x, i) => (i > 1 ? Math.sign(x[0] - lv[i - 1][0]) * Math.sign(lv[i - 1][0] - lv[i - 2][0]) < 0 : false)).filter(Boolean).length;
+      assert(turns <= 16, `${turns} turns in 48 h`);
+    });
     const dpr = require('../src/water/engine/water/dpr_water.js').computeWaterDpr(st.network, st.population.lastForecast, st.zoning, st.sor, 'x', 'current');
     assert.strictEqual(dpr.newOhtKl, st.zoning.zones.reduce((s, q) => s + (q.isExistingEsr ? q.extraOhtKl : q.ohtKl), 0));
     // The full DPR buys the tanks the map has: the second one here, none where the zoning asks for none

@@ -159,6 +159,8 @@
       maxElevSpreadM: 5,
       minPressureM: 17, // at the tank's lowest supply level; CPHEEO 2024 Table 2.7 S.No. 10 (p. 77): 17-21 m, Class I and II cities
       maxPressureM: 28,
+      minVelocityMs: 0, // 0: left empty, the app's own limit holds (velocityLimits in hydraulics.js)
+      maxVelocityMs: 0,
       pipeLibrary: 'india', // 'india' | 'global' — pipe sizes automatic design may choose
       minPipeMm: 110,
       maxPipeMm: 600,
@@ -176,7 +178,18 @@
     };
   }
 
+  /** Hourly demand factors from midnight: the example of the CPHEEO Manual 2024, Part A, Annexure 12.1 (p. 1127). Highest 2.5, sum 24. */
   function defaultDrawOffPattern() {
+    return [
+      0.2, 0.2, 0.2, 0.2, 0.5, 1,
+      1.5, 2.5, 2.5, 1.5, 1, 1,
+      1, 0.5, 0.5, 1, 1, 1,
+      2, 2, 1, 1, 0.5, 0.2
+    ];
+  }
+
+  /** The factors that the app gave before; projects saved with them keep them. */
+  function earlierDrawOffPattern() {
     return [
       0.45, 0.35, 0.35, 0.40, 0.65, 1.15,
       1.65, 1.85, 1.55, 1.25, 1.05, 0.95,
@@ -648,7 +661,8 @@
     'maxVelocityMs', 'nightFactor', 'minorLossPct', 'maxStagingM', 'mainOutMinHeadM', 'designForLoadCases', 'ohtFillHours'];
   const ZONING_CRITERIA = ['zoningMode', 'maxOzPop', 'ozPopTolPct', 'targetZones', 'maxElevSpreadM', 'personsPerConn', 'ohtFillHours', 'twSpacingM',
     'useCustomStandbyTw', 'standbyTwTable', 'minPressureM', 'maxPressureM', 'maxStagingM', 'ohtCapacityRoundKl', 'lossPct'];
-  const criteriaStamp = (keys) => fingerprint(keys.map((k) => store.waterCriteria[k] ?? null)
+  // An empty velocity limit (0) counts as in the projects made before it had a field, so their designs stay current
+  const criteriaStamp = (keys) => fingerprint(keys.map((k) => (k === 'maxVelocityMs' ? store.waterCriteria[k] || null : store.waterCriteria[k] ?? null))
     .concat(keys === ZONING_CRITERIA ? [store.sim.pattern] : [])); // the hours of drawing off decide the size of the tanks
   function setZoning(plan) {
     store.zoning = plan || null;
@@ -1101,6 +1115,7 @@
     designForCost,
     defaultWaterCriteria,
     defaultDrawOffPattern,
+    earlierDrawOffPattern,
     defaultSor,
     defaultMaterialLibrary,
     savePrefs,

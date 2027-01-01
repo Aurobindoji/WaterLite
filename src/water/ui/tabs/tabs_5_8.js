@@ -193,6 +193,7 @@
       ? `<div class="callout warn" style="margin-top:5px"><b>🛡️ ${isHi ? 'राइज़िंग / पंपिंग मेन सर्ज सुरक्षा:' : 'Rising / Pumped Main Surge Protection:'}</b><ul style="margin:3px 0 0 15px;padding:0">${sr.devices.map((d) => `<li>${esc(isHi ? d.hi : d.en)}</li>`).join('')}</ul></div>`
       : '';
 
+    const speedStd = root.WaterLiteSolver.velocityLimits(null);
     host.innerHTML = `
       ${loadAllocHtml}
       <div class="card">
@@ -201,6 +202,10 @@
           <label class="field"><span>${isHi ? 'पीक फ़ैक्टर' : 'Peak Factor'}</span><input id="t5Pf" type="number" step="0.1" value="${cr.peakFactor}"/></label>
           <label class="field"><span title="${isHi ? 'टंकी में पानी सबसे नीचे (LSL) होने पर' : 'With the tank at its lowest supply level (LSL)'}">${isHi ? 'न्यूनतम दाब, LSL पर (m)' : 'Min Head at LSL (m)'}</span><input id="t5MinP" type="number" step="0.5" min="5" max="60" value="${cr.minPressureM}"/></label>
           <label class="field"><span title="${isHi ? `इससे ${root.WaterLiteSolver.OVER_LIMIT_OK_M} m ऊपर तक चेतावनी, उससे ज़्यादा पर फ़ेल` : `Up to ${root.WaterLiteSolver.OVER_LIMIT_OK_M} m above this is a warning, more fails`}">${isHi ? 'अधिकतम दाब (m)' : 'Max Head (m)'}</span><input id="t5MaxP" type="number" step="0.5" min="15" max="100" value="${cr.maxPressureM}"/></label>
+        </div>
+        <div class="grid-2" style="margin-top:6px">
+          <label class="field"><span title="${isHi ? `Ø${root.WaterLiteSolver.SMALL_PIPE_MM} से बड़े पाइप इससे धीमे हों तो चेतावनी; व्यास इससे नहीं बदलता। खाली छोड़ें तो ${speedStd.min} माना जाएगा` : `Pipes above Ø${root.WaterLiteSolver.SMALL_PIPE_MM} slower than this get a warning; no size changes by it. Left empty: ${speedStd.min}`}">${isHi ? 'न्यूनतम वेग (m/s)' : 'Min Velocity (m/s)'}</span><input id="t5MinV" type="number" step="0.1" min="0.05" max="10" placeholder="${speedStd.min} (${isHi ? 'डिफ़ॉल्ट' : 'default'})" value="${cr.minVelocityMs || ''}"/></label>
+          <label class="field"><span title="${isHi ? `डिज़ाइन पाइप इतने मोटे चुनता है कि पीक पर बहाव इससे तेज़ न हो। खाली छोड़ें तो ${speedStd.max} माना जाएगा` : `The design takes pipes large enough to stay within this at peak. Left empty: ${speedStd.max}`}">${isHi ? 'अधिकतम वेग (m/s)' : 'Max Velocity (m/s)'}</span><input id="t5MaxV" type="number" step="0.1" min="0.05" max="10" placeholder="${speedStd.max} (${isHi ? 'डिफ़ॉल्ट' : 'default'})" value="${cr.maxVelocityMs || ''}"/></label>
         </div>
         <label class="field" style="margin-top:6px"><span>${isHi ? 'पाइप साइज़ लाइब्रेरी' : 'Pipe size library'}</span>
           <select id="t5PipeLib">
@@ -278,13 +283,14 @@
     const bind = (id, key, refresh, lim) => {
       const el = host.querySelector(id);
       if (el) el.addEventListener('change', () => {
-        const v = root.WL.UI.readNumber(el, cr[key], lim);
+        const old = lim.empty === 0 ? cr[key] || null : cr[key], v = root.WL.UI.readNumber(el, old, lim);
         if (v === null) return;
+        const inForce = (k, x) => x || ({ minVelocityMs: speedStd.min, maxVelocityMs: speedStd.max })[k] || x; // an empty velocity is the app's own
         // The least must not go above the greatest: the design would leave both limits aside without a word
-        const pair = [['minPressureM', 'maxPressureM', 'm'], ['minPipeMm', 'maxPipeMm', 'mm']].find((p) => p.includes(key)), low = pair && pair[0] === key;
-        if (pair && (low ? v > cr[pair[1]] : v < cr[pair[0]])) {
-          const other = `${cr[pair[low ? 1 : 0]]} ${pair[2]}`;
-          el.value = String(cr[key]);
+        const pair = [['minPressureM', 'maxPressureM', 'm'], ['minPipeMm', 'maxPipeMm', 'mm'], ['minVelocityMs', 'maxVelocityMs', 'm/s']].find((p) => p.includes(key)), low = pair && pair[0] === key;
+        if (pair && (low ? inForce(key, v) > inForce(pair[1], cr[pair[1]]) : inForce(key, v) < inForce(pair[0], cr[pair[0]]))) {
+          const other = `${inForce(pair[low ? 1 : 0], cr[pair[low ? 1 : 0]])} ${pair[2]}`;
+          el.value = String(old ?? '');
           root.WL.UI.toast(isHi ? `⚠ यह मान ${low ? `सबसे ज़्यादा वाले मान (${other}) से ऊपर` : `सबसे कम वाले मान (${other}) से नीचे`} है — पुराना मान रखा गया है। पहले दूसरा मान बदलें।` : `⚠ This is ${low ? `above the greatest value (${other})` : `below the least value (${other})`} — the old value was kept. Change the other one first.`, 6000);
           return;
         }
@@ -298,6 +304,7 @@
     bind('#t5Pf', 'peakFactor', false, { min: 1, max: 10 });
     bind('#t5MinP', 'minPressureM', true, { min: 1, max: 100 });
     bind('#t5MaxP', 'maxPressureM', true, { min: 5, max: 200 });
+    bind('#t5MinV', 'minVelocityMs', true, { min: 0.05, max: 10, empty: 0 }); bind('#t5MaxV', 'maxVelocityMs', true, { min: 0.05, max: 10, empty: 0 });
     host.querySelector('#t5PipeLib').addEventListener('change', (e) => { cr.pipeLibrary = e.target.value; renderTabDesign(host, ctxApi); });
     bind('#t5MinD', 'minPipeMm', true, { min: 20, max: 3000 }); bind('#t5MaxD', 'maxPipeMm', true, { min: 20, max: 3000 });
     bind('#t5Hdpe', 'maxHdpeMm', true, { min: 0, max: 3000 }); bind('#t5HlKm', 'maxHeadlossPerKm', false, { min: 0.1, max: 100 });
@@ -446,12 +453,14 @@
     const sim = st.sim;
     const isHi = st.lang === 'hi';
     const last = sim.lastRun;
-    const judge = (run) => root.WL.WaterSim.verdict(run, { minP: st.waterCriteria.minPressureM, maxP: st.waterCriteria.maxPressureM });
+    const speedLimits = root.WaterLiteSolver.velocityLimits(st.waterCriteria);
+    const limitsNow = () => ({ minP: st.waterCriteria.minPressureM, maxP: st.waterCriteria.maxPressureM, maxV: speedLimits.max }), pressureLimits = limitsNow();
+    const judge = (run) => root.WL.WaterSim.verdict(run, limitsNow());
     const judged = last ? judge(last) : null;
     const sumPat = sim.pattern.reduce((a, b) => a + b, 0);
 
     const patInputs = sim.pattern.map((v, i) => `<label style="font-size:9.5px;display:flex;flex-direction:column">${String(i).padStart(2, '0')}h<input data-pat="${i}" type="number" step="0.05" value="${v}" style="padding:2px;font-size:10px"/></label>`).join('');
-    const lcRows = last ? last.loadCases.map((c) => `<tr><td>${esc(isHi ? root.WL.WaterSim.caseHi(c.name) : c.name)}</td><td>${c.totalLps} L/s</td><td>${c.minP}m</td><td>${c.maxP}m</td><td>${c.maxV}m/s</td></tr>`).join('') : '';
+    const lcRows = last ? last.loadCases.map((c) => `<tr><td>${esc(isHi ? root.WL.WaterSim.caseHi(c.name) : c.name)}</td><td>${c.totalLps} L/s</td><td>${c.minP}m</td><td>${c.maxP}m</td><td>${c.maxV}m/s${!/fire/i.test(c.name) && c.maxV > pressureLimits.maxV ? ' ⚠' : ''}</td></tr>`).join('') : '';
     // Drawings often call every tank "T-1": the zone tells them apart, and a click shows the tank on the map
     const nodeOf = new Map(((st.network && st.network.nodes) || []).map((n) => [n.id, n]));
     const zoneOfTank = (id) => { const n = nodeOf.get(id); return n && (n.zone || n.zoneId) ? String(n.zone || n.zoneId) : ''; };
@@ -466,7 +475,35 @@
         ? `<b>${esc(tankName(t))}</b>: ${t.shortageHrs} ${t.shortageHrs > 1 ? 'घंटों' : 'घंटे'} में पानी कम${runsOut(t)} • टंकी में काम का पानी ${holds} KL${t.dailyOutM3 > 0 ? `, उसके इलाके की दिन की माँग ${daily} KL` : ''}`
         : `<b>${esc(tankName(t))}</b>: short of water in ${t.shortageHrs} h${runsOut(t)} • holds ${holds} KL of usable water${t.dailyOutM3 > 0 ? `, its area takes ${daily} KL a day` : ''}`;
     }).join('<br/>') + (shortTanks.length > 5 ? '<br/>…' : '');
-    const weakRows = last && last.weakSpots ? last.weakSpots.lowestHead.map((w, idx) => `<tr class="clickable" data-weakidx="${idx}"><td>📍 ${esc(w.label)}</td><td><b>${w.pressure.toFixed(2)} m</b></td><td>GL ${esc(w.gl)}m</td></tr>`).join('') : '';
+    // Each row stands at its own hour: a click takes the map and the tables to that hour. The first five are shown, the rest with a button
+    const atText = (w) => { if (w.hour24 === null) return ''; const two = (h) => `${String(h % 24).padStart(2, '0')}:00`, day = Math.floor(w.step / 24) + 1; return `${day > 1 ? `${isHi ? 'दिन' : 'day'} ${day}, ` : ''}${two(w.hour24)}${w.within ? `-${two(w.hour24 + 1)}` : ''}`; };
+    const stepText = (h) => atText({ hour24: h % 24, step: h }), FIRST_SPOTS = 5;
+    const spotCard = (title, key, list, cells, note) => (!list.length ? '' : `<div class="card"><div class="card-head"><span>${title}</span></div>${note ? `<div style="font-size:11px;color:var(--text-dim);margin-bottom:4px">${note}</div>` : ''}<div class="tbl-wrap" style="max-height:320px;overflow:auto"><table class="wl-tbl"><tbody>${
+      list.map((w, i) => `<tr class="clickable${i >= FIRST_SPOTS ? ' hidden' : ''}" data-spot="${key}" data-i="${i}"><td>📍 ${esc(w.label)}</td>${cells(w)}<td>${atText(w)}</td></tr>`).join('')}</tbody></table></div>${
+      list.length > FIRST_SPOTS ? `<button class="btn-tiny" data-allspots="${key}" style="margin-top:5px" title="${isHi ? 'इस सूची की सभी पंक्तियाँ दिखाएँ' : 'Show every row of this list'}">${isHi ? `सभी ${list.length} दिखाएँ` : `Show all ${list.length}`}</button>` : ''}</div>`);
+    const badge = (kind, hi, en) => ` <span class="badge ${kind}">${isHi ? hi : en}</span>`;
+    // "Weak" only for junctions that are really below the least pressure allowed (0 with fire water running)
+    const lowSpots = last ? root.WL.WaterSim.lowPressureSpots(last, pressureLimits) : { below: [], lowest: [] }, isWeak = lowSpots.below.length > 0;
+    const onlyFire = isWeak ? lowSpots.below.every((w) => w.fire) : Boolean(last && last.mode === 'ssa' && last.steps[0].fire), leastP = onlyFire ? 0 : pressureLimits.minP;
+    const weakTitle = isWeak ? (isHi ? `🔍 ${leastP} m से कम दबाव: ${lowSpots.below.length} जंक्शन (click पर नक्शे में)` : `🔍 Weak Spots (Below ${leastP} m): ${lowSpots.below.length} junction(s) (Click to Zoom)`)
+      : (isHi ? `🔍 सबसे कम दबाव वाले जंक्शन: सब ठीक, कोई ${leastP} m से कम नहीं (click पर नक्शे में)` : `🔍 Lowest Pressures: OK, none below ${leastP} m (Click to Zoom)`);
+    const weakSpots = isWeak ? lowSpots.below : lowSpots.lowest;
+    const weakCells = (w) => `<td><b>${w.pressure.toFixed(2)} m</b>${isWeak ? badge('err', 'कम', 'low') : ''}${w.fire ? ' 🔥' : ''}</td><td>GL ${esc((nodeOf.get(w.id) || {}).elevation ?? '—')}m</td>`;
+    const fastFlow = Boolean(judged) && judged.warnings.some((w) => w.velocity), highHead = Boolean(judged) && judged.warnings.some((w) => !w.velocity);
+    const overWhat = fastFlow && highHead ? { hi: 'दबाव और बहाव', en: 'pressure and velocity' } : fastFlow ? { hi: 'बहाव', en: 'velocity' } : { hi: 'दबाव', en: 'pressure' };
+    const pipeSpots = last ? root.WL.WaterSim.velocitySpots(last, speedLimits) : { high: [], low: [] };
+    const pipeCard = (side) => {
+      const list = pipeSpots[side], high = side === 'high', lim = high ? speedLimits.max : speedLimits.min, mm = root.WaterLiteSolver.SMALL_PIPE_MM;
+      if (!list.length) return '';
+      const title = high ? (isHi ? `${lim} m/s से तेज़ बहाव: ${list.length} पाइप (click पर नक्शे में)` : `Faster than ${lim} m/s: ${list.length} pipe(s) (Click to Zoom)`)
+        : (isHi ? `${last.mode === 'ssa' ? 'इस स्थिति में' : 'सबसे तेज़ घंटे में भी'} ${lim} m/s से धीमे: Ø${mm} से बड़े ${list.length} पाइप (click पर नक्शे में)` : `Slower than ${lim} m/s ${last.mode === 'ssa' ? 'in this load' : 'even at their fastest'}: ${list.length} pipe(s) above Ø${mm} (Click to Zoom)`);
+      const note = high ? '' : isHi ? `सिर्फ़ रात जैसे शांत घंटे में धीमा होना दोष नहीं गिना जाता। Ø${mm} तक के पाइप को छूट है, क्योंकि उससे छोटा पाइप नहीं बिछता।`
+        : `Slow flow in a quiet hour alone is not counted. Pipes up to Ø${mm} are exempt, as no smaller size is laid.`;
+      return spotCard(`⚠ ${title}`, `pipe-${side}`, list, (w) => `<td>Ø${esc(w.dia)}</td><td><b>${w.velocity.toFixed(2)} m/s</b></td>`, note);
+    };
+    const overSpots = last ? root.WL.WaterSim.overPressureSpots(last, pressureLimits) : [];
+    const overTitle = isHi ? `⚠ ${esc(pressureLimits.maxP)} m से ज़्यादा दबाव: ${overSpots.length} जंक्शन (click पर नक्शे में)` : `⚠ Above ${esc(pressureLimits.maxP)} m: ${overSpots.length} junction(s) (Click to Zoom)`;
+    const overCells = (w) => `<td><b>${w.pressure.toFixed(2)} m</b>${badge(root.WaterLiteSolver.overLimit(w.pressure, pressureLimits.maxP) === 'fail' ? 'err' : 'warn', 'ज़्यादा', 'high')}</td>`;
 
     // Extra and fire demands: each with its own figure, changed or removed here
     const junctionIds = new Set((st.network.nodes || []).filter((n) => n.type === 'junction').map((n) => n.id));
@@ -489,7 +526,8 @@
         <details class="wl-details adv-only">
           <summary>${isHi ? '24 घंटे में मांग का उतार-चढ़ाव (जोड़ = ' : '24h Draw-off Pattern (Sum = '}${sumPat.toFixed(2)} ${Math.abs(sumPat - 24) < 0.2 ? '✔' : '⚠'})</summary>
           <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin-top:6px">${patInputs}</div>
-          <button id="t6ResetPat" class="btn-tiny" style="margin-top:5px">↻ ${isHi ? 'app वाला पैटर्न' : 'Default pattern'}</button>
+          <button id="t6ResetPat" class="btn-tiny" style="margin-top:5px">↻ ${isHi ? 'CPHEEO डिफ़ॉल्ट' : 'CPHEEO default'}</button>
+          <button id="t6OpenPat" class="btn-tiny" style="margin-top:5px">🕐 ${isHi ? 'तालिका खोलें' : 'Open table'}</button>
         </details>
         <div class="field-row">
           <button id="t6PickExtra" class="btn-sm">+ ${isHi ? 'अतिरिक्त मांग' : 'Extra Load'} (${sim.extraLoads.length})</button>
@@ -501,7 +539,7 @@
         <button id="t6RunSim" class="btn-primary">▶ ${isHi ? 'सिमुलेशन चलाएँ' : 'Run Simulation'}</button>
       </div>
       ${last && !root.WL.State.simulationIsStale() ? `<div id="t6Verdict" class="callout ${!judged.pass ? 'err' : judged.warnings.length ? 'warn' : 'ok'}"><b>${!judged.pass ? (isHi ? '✖ फ़ेल' : '✖ Fails') : judged.warnings.length
-        ? (isHi ? '✔ पास, चेतावनी के साथ: कम से कम दबाव और टंकियाँ ठीक हैं, पर कहीं दबाव सीमा से ऊपर है।' : '✔ Passes with a warning: the least pressure and the tanks are right, but some pressure is above the limit.')
+        ? (isHi ? `✔ पास, चेतावनी के साथ: कम से कम दबाव और टंकियाँ ठीक हैं, पर कहीं ${overWhat.hi} सीमा से ऊपर है।` : `✔ Passes with a warning: the least pressure and the tanks are right, but some ${overWhat.en} is above the limit.`)
         : (isHi ? '✔ पास — दबाव और टंकियाँ सीमा में हैं।' : '✔ Passes: pressures and tanks are within the limits.')}</b>${judged.reasons.map((r) => `<br/>• ${esc(isHi ? r.hi : r.en)}`).join('')}${judged.warnings.map((r) => `<br/>⚠ ${esc(isHi ? r.hi : r.en)}`).join('')}</div>` : ''}
       ${last ? `
         <div id="t6Stale" class="callout warn hidden">⚠ ${isHi
@@ -511,7 +549,7 @@
           <div class="field-row">
             <button id="t6PlayBtn" class="btn-sm">${sim.playing ? (isHi ? '⏸ रोकें' : '⏸ Pause') : (isHi ? '▶ चलाएँ' : '▶ Play')}</button>
             <input id="t6Slider" type="range" min="0" max="${last.steps.length - 1}" value="${sim.currentHour}" style="flex:1"/>
-            <span id="t6HrLbl" class="badge info">${String(sim.currentHour).padStart(2, '0')}:00</span>
+            <span id="t6HrLbl" class="badge info">${stepText(sim.currentHour)}</span>
           </div>
           <div id="t6Dry" class="callout warn hidden"></div>
           ${root.WL.WaterSim.buildSimChartSVG(last, st.waterCriteria.minPressureM)}
@@ -523,10 +561,9 @@
           <div class="card-head"><span>📋 ${isHi ? 'औसत, पीक और रात की जाँच' : 'Design Load Cases'}</span></div>
           <div class="tbl-wrap"><table class="wl-tbl"><thead><tr><th>${isHi ? 'स्थिति' : 'Case'}</th><th>${isHi ? 'बहाव' : 'Flow'}</th><th>${isHi ? 'न्यूनतम दबाव' : 'Min P'}</th><th>${isHi ? 'अधिकतम दबाव' : 'Max P'}</th><th>${isHi ? 'अधिकतम वेग' : 'Max V'}</th></tr></thead><tbody>${lcRows}</tbody></table></div>
         </div>
-        <div class="card">
-          <div class="card-head"><span>🔍 ${isHi ? 'सबसे कम दबाव वाले जंक्शन (click पर नक्शे में)' : 'Weak Spots (Lowest Pressure — Click to Zoom)'}</span></div>
-          <div class="tbl-wrap"><table class="wl-tbl"><tbody>${weakRows}</tbody></table></div>
-        </div>` : ''}`;
+        ${spotCard(weakTitle, 'weak', weakSpots, weakCells)}
+        ${spotCard(overTitle, 'over', overSpots, overCells)}
+        ${pipeCard('high')}${pipeCard('low')}` : ''}`;
 
     // Hours of an old run belong to another network: they are not to be painted on this one. Without drawing the tab again,
     // so that typing the 24 hours of the pattern goes on undisturbed.
@@ -550,6 +587,7 @@
       if (v !== null) { sim.pattern[h] = v; const auto = host.querySelector('#t6FireHour option'); if (auto) auto.textContent = peakText(); syncStale(); }
     }));
     const fh = host.querySelector('#t6FireHour'); if (fh) fh.addEventListener('change', () => { sim.fireHour = fh.value === '' ? null : Number(fh.value); syncStale(); });
+    const op = host.querySelector('#t6OpenPat'); if (op) op.addEventListener('click', () => root.WL.PatternUI.open());
     const rp = host.querySelector('#t6ResetPat'); if (rp) rp.addEventListener('click', () => { sim.pattern = root.WL.State.defaultDrawOffPattern(); renderTabSimulation(host, ctxApi); });
     host.querySelector('#t6PickExtra').addEventListener('click', () => { st.tool = 'pickExtraLoad'; root.WL.UI.toast(isHi ? 'नक्शे पर वह जंक्शन चुनें जहाँ अतिरिक्त मांग है' : 'Click the junction on the map that has the extra demand'); });
     host.querySelector('#t6PickFire').addEventListener('click', () => { st.tool = 'pickFireNode'; root.WL.UI.toast(isHi ? 'नक्शे पर वह जंक्शन चुनें जहाँ आग बुझाने का पानी चाहिए' : 'Click the junction on the map where fire water is taken'); });
@@ -624,7 +662,7 @@
         const scale = root.WL.Population.stageRatios(lf, root.WL.Population.loadedStage(st.population), { base: 0.65, inter: 0.82 })[sim.stage] || 1.0;
         const res = await ctxApi.runEngine('simulate_water', {
           mode: sim.mode, stageScale: scale, peakFactor: st.waterCriteria.peakFactor, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
-          epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
+          epsHours: sim.epsHours, criteria: st.waterCriteria, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
           extraLoads: sim.extraLoads, fireNodes: sim.fireNodes, fireStartHour: sim.fireHour
         });
         if (!res.ok) {
@@ -639,7 +677,7 @@
         ctxApi.renderCanvasAndDrawer();
         renderTabSimulation(host, ctxApi);
         const v = judge(res), chip = document.getElementById('hudStatusPill');
-        if (chip) { chip.className = `badge ${!v.pass ? 'err' : v.warnings.length ? 'warn' : 'ok'}`; chip.title = v.pass && v.warnings.length ? (isHi ? v.warnings[0].hi : v.warnings[0].en) : ''; chip.textContent = v.pass ? (v.warnings.length ? (isHi ? 'सिमुलेशन पास • ⚠ दबाव ज़्यादा' : 'Simulation passes • ⚠ high pressure') : isHi ? 'सिमुलेशन पास' : 'Simulation passes') : (isHi ? 'सिमुलेशन फ़ेल' : 'Simulation fails'); }
+        if (chip) { chip.className = `badge ${!v.pass ? 'err' : v.warnings.length ? 'warn' : 'ok'}`; chip.title = v.pass && v.warnings.length ? (isHi ? v.warnings[0].hi : v.warnings[0].en) : ''; chip.textContent = v.pass ? (v.warnings.length ? (v.warnings.every((w) => w.velocity) ? (isHi ? 'सिमुलेशन पास • ⚠ बहाव तेज़' : 'Simulation passes • ⚠ high velocity') : isHi ? 'सिमुलेशन पास • ⚠ दबाव ज़्यादा' : 'Simulation passes • ⚠ high pressure') : isHi ? 'सिमुलेशन पास' : 'Simulation passes') : (isHi ? 'सिमुलेशन फ़ेल' : 'Simulation fails'); }
         root.WL.UI.toast((v.pass ? (isHi ? '✔ सिमुलेशन पास' : '✔ Simulation passes') + (v.warnings.length ? ` • ⚠ ${isHi ? v.warnings[0].hi : v.warnings[0].en}` : '') : (isHi ? `✖ सिमुलेशन फ़ेल: ${v.reasons[0].hi}` : `✖ Simulation fails: ${v.reasons[0].en}`)) + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
           + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे${sim.fireHour === null ? ' (पीक)' : ''}` : ` • 🔥 fire at ${res.fireHour}:00${sim.fireHour === null ? ' (peak)' : ''}`) : '')
           + (res.dryHours ? (isHi ? ' • ⚠ टंकी में पानी कम पड़े, तो उस पूरे घंटे की आपूर्ति बंद मानी गई है' : ' • ⚠ supply is cut for the whole hour in which a tank is short of water') : '')
@@ -665,6 +703,7 @@
     }));
 
     const slider = host.querySelector('#t6Slider');
+    let goToHour = null; // to the hour of a row of the lists below
     if (slider && last) {
       showDry(sim.currentHour);
       const setHr = (h) => {
@@ -672,9 +711,13 @@
         sim.currentHour = h;
         st.results = last.steps[h].res;
         const lbl = host.querySelector('#t6HrLbl');
-        if (lbl) lbl.textContent = `${String(h).padStart(2, '0')}:00`;
+        if (lbl) lbl.textContent = stepText(h);
+        // A mark that was put for another hour does not belong to this one
+        const mark = st.activePin && st.activePin.rawProblem;
+        if (mark && Number.isFinite(mark.simStep) && mark.simStep !== h && root.WL.Canvas.clearActivePin) root.WL.Canvas.clearActivePin();
         ctxApi.renderCanvasAndDrawer();
       };
+      goToHour = (h) => { if (sim.playing) host.querySelector('#t6PlayBtn').click(); slider.value = h; setHr(h); };
       slider.addEventListener('input', (e) => setHr(Number(e.target.value)));
       host.querySelector('#t6PlayBtn').addEventListener('click', () => {
         sim.playing = !sim.playing;
@@ -695,26 +738,34 @@
       });
     }
 
-    host.querySelectorAll('[data-weakidx]').forEach((tr) => tr.addEventListener('click', () => {
-      const w = last && last.weakSpots && last.weakSpots.lowestHead[Number(tr.getAttribute('data-weakidx'))];
+    // A warning only for a pressure outside the limits; one within them is just shown on the map
+    const showPressure = (w) => {
+      const nd = w && (st.network.nodes || []).find((n) => n.id === w.id), map = root.WL.Canvas;
+      if (!nd || !map) return;
+      const side = root.WL.WaterSim.pressureSide(w.pressure, pressureLimits, w.fire);
+      if (!side) { map.focusFeature('node', nd.id); return; }
+      map.focusProblem({
+        kind: side === 'low' ? 'low_pressure' : 'high_pressure',
+        severity: side === 'low' || root.WaterLiteSolver.overLimit(w.pressure, pressureLimits.maxP) === 'fail' ? 'error' : 'warn',
+        id: nd.id, nodeId: nd.id, label: nd.label || w.label, x: nd.x, y: nd.y,
+        pressure: w.pressure, gl: nd.elevation, at: atText(w), simStep: w.step,
+        minPressureM: w.fire ? 0 : pressureLimits.minP, maxPressureM: pressureLimits.maxP
+      });
+    };
+    const showPipe = (w, side) => {
+      if (!w || !root.WL.Canvas || !(st.network.links || []).some((l) => l.id === w.id)) return;
+      root.WL.Canvas.focusProblem({ kind: `${side}_velocity`, severity: 'warn', id: w.id, linkId: w.id, label: w.label, velocity: w.velocity, at: atText(w), simStep: w.step, limitMs: side === 'high' ? speedLimits.max : speedLimits.min });
+    };
+    const spotLists = { weak: [weakSpots, showPressure], over: [overSpots, showPressure], 'pipe-high': [pipeSpots.high, (w) => showPipe(w, 'high')], 'pipe-low': [pipeSpots.low, (w) => showPipe(w, 'low')] };
+    host.querySelectorAll('[data-spot]').forEach((tr) => tr.addEventListener('click', () => {
+      const [list, show] = spotLists[tr.getAttribute('data-spot')], w = list[Number(tr.getAttribute('data-i'))];
       if (!w) return;
-      const nd = (st.network.nodes || []).find((n) => n.id === w.id);
-      if (!nd) return;
-      if (root.WL.Canvas && root.WL.Canvas.focusProblem) {
-        root.WL.Canvas.focusProblem({
-          kind: 'low_pressure',
-          severity: 'error',
-          id: nd.id,
-          nodeId: nd.id,
-          label: nd.label || w.label,
-          x: nd.x, y: nd.y,
-          pressure: w.pressure,
-          gl: w.gl,
-          minPressureM: (st.waterCriteria && st.waterCriteria.minPressureM) || 17
-        });
-      } else {
-        root.WL.Canvas.zoomTo(nd.x, nd.y, 8.0);
-      }
+      if (goToHour) goToHour(w.step);
+      show(w);
+    }));
+    host.querySelectorAll('[data-allspots]').forEach((b) => b.addEventListener('click', () => {
+      host.querySelectorAll(`[data-spot="${b.getAttribute('data-allspots')}"]`).forEach((tr) => tr.classList.remove('hidden'));
+      b.remove();
     }));
   }
 

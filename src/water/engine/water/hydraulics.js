@@ -47,6 +47,27 @@
    * it ''. The least pressure has no such margin.
    */
   const OVER_LIMIT_OK_M = 5;
+  const LOW_VELOCITY_MS = 0.3, SMALL_PIPE_MM = 110, MAX_VELOCITY_MS = 3; // a pipe up to SMALL_PIPE_MM may run slower: no smaller size is laid
+  /** The velocity limits of a project, { min, max } in m/s; one left empty (0) is the app's own. */
+  const velocityLimits = (criteria) => {
+    const own = (k, standard) => (Number(criteria && criteria[k]) > 0 ? Number(criteria[k]) : standard);
+    return { min: own('minVelocityMs', LOW_VELOCITY_MS), max: own('maxVelocityMs', MAX_VELOCITY_MS) };
+  };
+  /** 'high', 'low' or '' for the velocity of a link; a closed pipe, one without water, a pump and a valve are neither. */
+  const velocitySide = (link, velocity, active, limits) => {
+    if (!link || (link.type && link.type !== 'pipe') || link.status === 'closed' || active === false || !Number.isFinite(velocity)) return '';
+    return velocity > limits.max ? 'high' : Number(velocity.toFixed(2)) < limits.min && (Number(link.diameter) || SMALL_PIPE_MM) > SMALL_PIPE_MM ? 'low' : '';
+  };
+  /** The pressure limits of a project, { minP, maxP } in m of water; one left empty is the app's own. */
+  const pressureLimits = (criteria) => {
+    const own = (k, standard) => { const v = criteria ? criteria[k] : null; return v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : standard; };
+    return { minP: own('minPressureM', 17), maxP: own('maxPressureM', 28) };
+  };
+  const LEAST = 1e-6; // m, what a solution leaves open; no slack on the least pressure
+  /** 'low', 'high' or '' (within the limits), the one rule of the map, the tables and the simulation. While fire water is drawn only zero counts. */
+  const pressureSide = (pressure, limits, fire) => (pressure < (fire ? 0 : limits.minP) - LEAST ? 'low' : overLimit(pressure, limits.maxP) ? 'high' : '');
+  /** The settings of a network with the limits of its project, for the warnings of the solver. */
+  const withLimits = (settings, criteria) => Object.assign({}, settings, { minPressure: pressureLimits(criteria).minP, maxVelocity: velocityLimits(criteria).max });
   const overLimit = (pressure, limit) => (pressure > limit + OVER_LIMIT_OK_M + 0.005 ? 'fail' : pressure > limit + 0.005 ? 'warn' : '');
 
   function darcyFrictionFactor(Qabs, D, roughnessM) {
@@ -1062,7 +1083,7 @@
     let totalSupplyLps = 0;
     let negPressureCount = 0;
     let lowPressureCount = 0;
-    const minPressThreshold = (network.settings && network.settings.minPressure) ?? 15;
+    const minPressThreshold = (network.settings && network.settings.minPressure) ?? 17;
 
     nodes.forEach((n) => {
       const elev = Number(n.elevation ?? 0);
@@ -1133,7 +1154,7 @@
     let totalPumpPowerKw = 0;
     let highVelCount = 0;
     const valvesShort = [];
-    const maxVelThreshold = (network.settings && network.settings.maxVelocity) ?? 2.5;
+    const maxVelThreshold = (network.settings && network.settings.maxVelocity) ?? MAX_VELOCITY_MS;
 
     links.forEach((l) => {
       if (l.status === 'closed' || !solvableMap.has(l.id)) {
@@ -1337,8 +1358,8 @@
     tankDepths,
     solveEPS,
     tightValveText,
-    OVER_LIMIT_OK_M,
-    overLimit,
+    OVER_LIMIT_OK_M, SMALL_PIPE_MM, velocityLimits, velocitySide,
+    overLimit, pressureLimits, pressureSide, withLimits,
     evaluateLink,
     pipeLossFactor,
     darcyFrictionFactor,

@@ -23,6 +23,7 @@
     peakFactor: [1, 10, 'पीक फ़ैक्टर', 'peak factor'], personsPerConn: [1, 50, 'प्रति कनेक्शन लोग', 'persons per connection'], gapWarnM: [0, Infinity, 'गैप की चेतावनी (m)', 'gap to warn of (m)'],
     targetZones: [0, 80, 'ज़ोन की संख्या', 'number of zones'], maxOzPop: [1000, PEOPLE, 'ज़ोन आबादी सीमा', 'people per zone'], ozPopTolPct: [0, 50, 'टॉलरेंस %', 'tolerance %'],
     maxElevSpreadM: [1, 500, 'ज़ोन में GL का फ़र्क (m)', 'difference of levels in a zone (m)'], minPressureM: [1, 100, 'न्यूनतम दबाव (m)', 'least pressure (m)'], maxPressureM: [5, 200, 'अधिकतम दबाव (m)', 'greatest pressure (m)'],
+    minVelocityMs: [0, 10, 'न्यूनतम वेग (m/s)', 'least velocity (m/s)'], maxVelocityMs: [0, 10, 'अधिकतम वेग (m/s)', 'greatest velocity (m/s)'],
     minPipeMm: [20, 3000, 'सबसे छोटा पाइप (mm)', 'smallest pipe (mm)'], maxPipeMm: [20, 3000, 'सबसे बड़ा पाइप (mm)', 'largest pipe (mm)'], maxHdpeMm: [0, 3000, 'सबसे बड़ा HDPE (mm)', 'largest HDPE pipe (mm)'],
     maxHeadlossPerKm: [0.1, 100, 'घर्षण घाटा (m/km)', 'head loss (m/km)'], minorLossPct: [0, 50, 'मोड़-वाल्व का घाटा %', 'minor losses %'], maxStagingM: [12, 60, 'अधिकतम स्टेजिंग (m)', 'greatest staging (m)'], mainOutMinHeadM: [0, 200, 'मुख्य पाइप का न्यूनतम हेड (m)', 'least head of the main (m)'],
     ohtCapacityRoundKl: [25, 5000, 'क्षमता की गोलाई (KL)', 'rounding of capacities (KL)'], ohtMarginPct: [0, 200, 'टंकी का मार्जिन %', 'margin of tanks %'], twSpacingM: [30, 100000, 'ट्यूबवेल की दूरी (m)', 'spacing of tube wells (m)'],
@@ -336,6 +337,10 @@
       const was = has('maxPressureM'); fitted.maxPressureM = has('minPressureM') + model.maxPressureM - model.minPressureM;
       both('minPressureM', 'maxPressureM', `न्यूनतम दबाव ${has('minPressureM')} m अधिकतम दबाव ${was} m से ज़्यादा है। न्यूनतम वही रखा गया और अधिकतम ${fitted.maxPressureM} m माना गया।`,
         `The least pressure ${has('minPressureM')} m is above the greatest, ${was} m. The least was kept and ${fitted.maxPressureM} m was taken as the greatest.`);
+    }
+    if ((has('minVelocityMs') || 0.3) > (has('maxVelocityMs') || 3)) { // 0 is an empty field
+      fitted.minVelocityMs = 0; fitted.maxVelocityMs = 0;
+      both('minVelocityMs', 'maxVelocityMs', 'न्यूनतम वेग अधिकतम वेग से ज़्यादा है। दोनों की जगह ऐप के मान (0.3 और 3 m/s) माने गए।', 'The least velocity is above the greatest. The values of the app, 0.3 and 3 m/s, were taken in their place.');
     }
     if (turned('minPipeMm', 'maxPipeMm')) {
       const was = [has('minPipeMm'), has('maxPipeMm')]; ['minPipeMm', 'maxPipeMm'].forEach((k) => { fitted[k] = model[k]; });

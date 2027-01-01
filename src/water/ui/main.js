@@ -184,7 +184,7 @@
       designFlow: l.designFlow, designHead: l.designHead, shutoffHead: l.shutoffHead, efficiency: l.efficiency, vfd: l.vfd, vfdTarget: l.vfdTarget,
       valveType: l.valveType, setting: l.setting, slope: l.slope, dropM: l.dropM, minorLoss: l.minorLoss
     }));
-    return { formula: net.formula, settings: net.settings, nodes, links };
+    return { formula: net.formula, settings: root.WaterLiteSolver.withLimits(net.settings, S().waterCriteria), nodes, links };
   }
 
   function runSolverAsync(moduleName, net) {
@@ -599,7 +599,7 @@
     if (!r.ok) { const f = W.failureOf(r); tell({ hi: `⚠ ${f.hi}`, en: `⚠ ${f.en}` }); return; }
     const same = W.compare(network, results, r.said), said = W.reportOf(same, r.said, peak);
     let run = null;
-    try { run = await runEngine('simulate_water', Object.assign({ mode: 'eps', epsHours: 24, stageScale: 1 }, day)); } catch (err) { /* the report says that the day was not compared */ }
+    try { run = await runEngine('simulate_water', Object.assign({ mode: 'eps', epsHours: 24, stageScale: 1, criteria: st.waterCriteria }, day)); } catch (err) { /* the report says that the day was not compared */ }
     const sameDay = W.compareDay(network, run, r.said, day), saidDay = W.reportDay(sameDay, r.said), lost = all.length - there(all).length;
     const scale = root.WL.Population.stageRatios(st.population.lastForecast, root.WL.Population.loadedStage(st.population), { base: 0.65, inter: 0.82 })[sim.stage] || 1, notes = [];
     if (all.length > lost) notes.push({ hi: 'अतिरिक्त मांग और आग का पानी केवल 24 घंटे वाले scenario में है।', en: 'The extra demand and fire water are in the 24-hour scenario only.' });
@@ -771,6 +771,7 @@
       importInp: () => document.getElementById('fileInpOpen').click(),
       importKml: () => document.getElementById('fileKmlOpen').click(),
       oldNetwork: () => root.WL.OldNetworkUI.open(),
+      openPattern: () => root.WL.PatternUI.open(),
       compareTable: () => document.getElementById('fileTableOpen').click(),
       openMatLib: () => root.WL.Modals.openMaterialLibraryModal(ctxApi),
       exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { zoning: S().zoning }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),

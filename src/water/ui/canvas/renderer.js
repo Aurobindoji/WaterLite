@@ -177,10 +177,9 @@
     if (l.type === 'valve') return '#db2777';
     if (lr && lr.active) {
       const cr = S().waterCriteria || {};
-      const maxV = Number.isFinite(Number(cr.maxVelocityMs)) ? Number(cr.maxVelocityMs) : 3.0;
-      const dia = Number(l.diameter) || 110;
-      if (lr.velocity > maxV) return '#dc2626';
-      if (lr.velocity < 0.3) return dia <= 110 ? '#38bdf8' : '#f59e0b';
+      const V = root.WaterLiteSolver || require('../../engine/water/hydraulics.js'), limits = V.velocityLimits(cr), side = V.velocitySide(l, lr.velocity, true, limits);
+      if (side) return side === 'high' ? '#dc2626' : '#f59e0b';
+      if (lr.velocity < limits.min) return '#38bdf8';
       return '#16a34a';
     }
     if (lr) return NO_WATER;
@@ -195,12 +194,9 @@
     if (viewMode === 'zones') return n.zoneColor || '#0284c7';
     if (nr && nr.connected) {
       const cr = S().waterCriteria || {};
-      const minP = Number.isFinite(Number(cr.minPressureM)) ? Number(cr.minPressureM) : 17;
-      const maxP = Number.isFinite(Number(cr.maxPressureM)) ? Number(cr.maxPressureM) : 28;
+      const V = root.WaterLiteSolver || require('../../engine/water/hydraulics.js'), side = V.pressureSide(nr.pressure, V.pressureLimits(cr), false);
       if (nr.pressure < 0) return '#dc2626';
-      if (nr.pressure < minP) return '#f59e0b';
-      if (nr.pressure > maxP) return '#9333ea';
-      return '#16a34a';
+      return side === 'low' ? '#f59e0b' : side === 'high' ? '#9333ea' : '#16a34a';
     }
     if (nr) return NO_WATER;
     return '#16a34a';

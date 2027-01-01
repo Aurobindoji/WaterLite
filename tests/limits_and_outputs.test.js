@@ -33,7 +33,7 @@ print(json.dumps(found,ensure_ascii=False))`, dir);
 const screen = (file) => {
   const saved = {}, shown = [], WL = { State, Spatial: { escHtml: (v) => String(v) }, Compare: src('io/compare.js') };
   WL.UI = { safeSlug: () => 'mock', closeModal() {}, toast() {}, openModal: (title, body, buttons) => shown.push({ title, body, buttons }), downloadText: (t, name) => { saved[name] = t; }, downloadBytes: (t, name) => { saved[name] = t; } };
-  const box = { WL, console }; box.self = box;
+  const box = { WL, console, WaterLiteSolver: WATER ? src('engine/water/hydraulics.js') : undefined }; box.self = box;
   vm.createContext(box); vm.runInContext(fs.readFileSync(path.join(ROOT, 'src', APP, file), 'utf8'), box);
   return { WL, saved, shown };
 };
@@ -182,6 +182,90 @@ if (WATER) {
     const calm = Sim.verdict(eps({ settings: {}, nodes: [T({ elevation: 122 }), J('A', 2)], links: [P('P', 'T', 'A')] }), lim);
     assert(calm.pass && !calm.warnings.length, JSON.stringify(calm));
   };
+  water['a junction is marked low or high only outside the limits'] = () => {
+    const side = (p, fire) => Sim.pressureSide(p, lim, fire);
+    assert.deepStrictEqual([16.99, 17, 21.03, 28, 28.66, 40].map((p) => side(p)), ['low', '', '', '', 'high', 'high']);
+    assert.deepStrictEqual([-0.5, 5, 21, 29].map((p) => side(p, true)), ['low', '', '', 'high'], 'with fire water only zero counts');
+    assert.strictEqual(Sim.pressureSide(21.03, { minP: 22, maxP: 28 }), 'low', 'the limits are those of the project');
+    const run = eps({ settings: { minorLossPct: 10 }, nodes: [T(), J('A', 2), J('B', 0, 105)], links: [P('P', 'T', 'A'), P('Q', 'A', 'B')] }), spots = Sim.overPressureSpots(run, lim);
+    assert.deepStrictEqual(spots.map((x) => x.id), ['A'], 'B lies higher and is within');
+    assert(Sim.verdict(run, lim).warnings[0].en.includes(`${spots[0].pressure.toFixed(2)} m`), 'the same highest pressure as in the verdict');
+    assert.deepStrictEqual(Sim.overPressureSpots(run, { minP: 17, maxP: 60 }), []);
+    ['hi', 'en'].forEach((k) => { const t = src('engine/common/layout.js').describeProblemAdvice({ kind: 'high_pressure', label: 'A', pressure: 28.66, maxPressureM: 28 }, k); assert(t.severity === 'warn' && t.problemText.includes('28.66 m') && t.problemText.includes('28 m') && t.fixText); });
+  };
+  water['a velocity outside the limits is told, by one rule on the map, in the table, the CSV and the simulation'] = () => {
+    const V = src('engine/water/hydraulics.js'), pipe = (diameter, o) => Object.assign({ type: 'pipe', diameter, status: 'open' }, o), side = (v, l, on = true) => V.velocitySide(l, v, on, V.velocityLimits(null));
+    assert.deepStrictEqual([side(3.01, pipe(200)), side(3, pipe(200)), side(0.3, pipe(200)), side(0.298, pipe(200)), side(0.29, pipe(200)), side(0.1, pipe(110)), side(4, pipe(90))], ['high', '', '', '', 'low', '', 'high']);
+    assert.deepStrictEqual([side(0, pipe(200, { status: 'closed' })), side(0, pipe(200), false), side(0, { type: 'pump' }), side(9, { type: 'valve', diameter: 200 })], ['', '', '', '']);
+    assert.deepStrictEqual([{ maxVelocityMs: 2 }, { minVelocityMs: 0.6, maxVelocityMs: 0 }, {}, null].map((c) => Object.values(V.velocityLimits(c))), [[0.3, 2], [0.6, 3], [0.3, 3], [0.3, 3]]);
+    assert.strictEqual(V.velocitySide(pipe(200), 0.5, true, { min: 0.6, max: 3 }), 'low');
+    // In a project file: kept, left empty, out of range, and the least above the greatest
+    const C = src('io/import_check.js'), model = { minVelocityMs: 0, maxVelocityMs: 0 }, read = (given) => { const fitted = Object.assign({}, given), n = C.settings(model, given, fitted).length; return [fitted.minVelocityMs, fitted.maxVelocityMs, n]; };
+    assert.deepStrictEqual([read({ minVelocityMs: 0.5, maxVelocityMs: 2 }), read({}), read({ maxVelocityMs: 99 }), read({ minVelocityMs: 4 })], [[0.5, 2, 0], [undefined, undefined, 0], [undefined, 0, 1], [0, 0, 1]]);
+    const net = { settings: {}, nodes: [T(), J('A', 4), J('B', 2), J('C', 0.01)], links: [P('F', 'T', 'A', { diameter: 90, length: 10 }), P('N', 'A', 'B', { diameter: 110, length: 10 }), P('S', 'A', 'C', { diameter: 300 })] };
+    const run = eps(net), spots = Sim.velocitySpots(run, { min: 0.3, max: 1 }), v = Sim.verdict(run, Object.assign({ maxV: 1 }, lim, { minP: 1 })), told = v.warnings.filter((w) => w.velocity);
+    const fastest = Math.max(...run.steps.map((s) => s.res.linkResults.F.velocity));
+    assert.strictEqual(spots.high[0].id, 'F'); assert(Math.abs(spots.high[0].velocity - fastest) < 1e-9); assert.deepStrictEqual(spots.low.map((x) => x.id), ['S']);
+    assert(told.length && told.some((w) => w.en.includes(`${fastest.toFixed(2)} m/s`) && w.en.includes('1 m/s') && w.hi.includes('पाइप F')), JSON.stringify(v));
+    assert(!Sim.verdict(run, Object.assign({}, lim, { minP: 1, maxV: 50 })).warnings.some((w) => w.velocity));
+    ['high_velocity', 'low_velocity'].forEach((kind) => ['hi', 'en'].forEach((k) => { const t = src('engine/common/layout.js').describeProblemAdvice({ kind, label: 'F', velocity: 3.4, limitMs: 3 }, k); assert(t.problemText.includes('3.40 m/s') && t.fixText); }));
+    // The table and its CSV follow the limit of the project; closed and dry pipes are not "low"
+    const { WL } = screen('ui/drawer_tables.js'), build = Object.values(WL).map((x) => x && x.buildCsvRows).find(Boolean);
+    const links = [['a', 2.5, true, 'open'], ['b', 0.1, true, 'open'], ['c', 0, false, 'closed'], ['d', 0, false, 'open'], ['e', 1, true, 'open']].map(([id, , , status]) => P(id, 'T', 'A', { status })), lr = { a: [2.5, true], b: [0.1, true], c: [0, false], d: [0, false], e: [1, true] };
+    const st = { network: { nodes: [], links }, waterCriteria: { maxVelocityMs: 2 }, results: { linkResults: Object.fromEntries(Object.entries(lr).map(([k, [velocity, active]]) => [k, { velocity, active, flowLps: 1, headloss: 1 }])) } };
+    const status = (o) => Array.from(build(st, 'links', o).slice(1), (r) => `${r[0]}:${r[r.length - 1]}`); // an array of this side
+    assert.deepStrictEqual(status(), ['a:High Velocity', 'b:Low Velocity', 'c:Closed', 'd:No Water', 'e:OK']);
+    assert.deepStrictEqual(status({ onlyFail: true }), ['a:High Velocity', 'b:Low Velocity', 'd:No Water']);
+  };
+  water['the lists hold only what is outside the limits, each at its own hour, and all of it'] = () => {
+    const net = (levels) => ({ settings: { minorLossPct: 10, minPressure: 12, maxVelocity: 2.5 }, nodes: [T()].concat(levels.map((z, i) => J(`J${i}`, 1, z))), links: levels.map((z, i) => P(`P${i}`, 'T', `J${i}`, { length: 10 })) });
+    const top = eps(net([100])), head = top.steps[0].res.nodeResults.T.head, mixed = eps(net([head - 10, head - 22, head - 23, head - 40])), low = Sim.lowPressureSpots(mixed, lim);
+    assert.deepStrictEqual(low.below.map((x) => x.id), ['J0'], 'one is low, and only that one is listed');
+    assert.strictEqual(low.lowest.length, 4);
+    assert(Sim.lowPressureSpots(mixed, { minP: 1, maxP: 60 }).below.length === 0);
+    assert.strictEqual(Sim.lowPressureSpots(eps(net(Array(8).fill(head - 9))), lim).below.length, 8, 'none left out after five');
+    // The hour told is the one in which it is so, also on the second day
+    const long = Sim.runSimulation(net([head - 10, head - 40]), { mode: 'eps', epsHours: 48, pattern: State.defaultDrawOffPattern(), peakFactor: 2.5, stageScale: 1 });
+    const spots = [[Sim.lowPressureSpots(long, lim).below[0], 'nodeResults', 'pressure'], [Sim.velocitySpots(long, { min: 9, max: 10 }).low[0], 'linkResults', 'velocity']].concat([[Sim.overPressureSpots(long, lim)[0], 'nodeResults', 'pressure']].filter(([w]) => !w.within));
+    spots.forEach(([w, part, what]) => { assert(Math.abs(long.steps[w.step].res[part][w.id][what] - w[what]) < 1e-9); assert.strictEqual(w.hour24, w.step % 24); });
+    // Fire water: only zero counts in its hour
+    const fire = Object.assign({}, mixed, { steps: mixed.steps.map((s) => Object.assign({}, s, { fire: true })) });
+    assert.strictEqual(Sim.lowPressureSpots(fire, lim).below.length, 0);
+    // The solver warns by the limits of the project, not by the 12 m of an old file
+    const run = (criteria) => Sim.runSimulation(net([head - 15]), { mode: 'eps', epsHours: 24, pattern: State.defaultDrawOffPattern(), peakFactor: 2.5, stageScale: 1, criteria });
+    assert.deepStrictEqual([{ minPressureM: 17 }, { minPressureM: 12 }].map((c) => run(c).steps[3].res.nodeResults.J0.status), ['low', 'ok']);
+  };
+  water['the CSV says what its figures belong to, and has the least and the greatest of the day'] = () => {
+    const net = { settings: { minorLossPct: 10 }, nodes: [T(), J('A', 4), J('B', 2)], links: [P('F', 'T', 'A'), P('G', 'A', 'B'), P('C', 'T', 'B', { status: 'closed' })] }, run = eps(net), range = Sim.dayRange(run);
+    const { WL } = screen('ui/drawer_tables.js'), build = Object.values(WL).map((x) => x && x.buildCsvRows).find(Boolean), st = { network: net, waterCriteria: {}, results: run.steps[5].res };
+    const table = (tab, o) => { const [head, ...rows] = build(st, tab, o); return Object.fromEntries(Array.from(rows, (r) => { assert.strictEqual(r.length, head.length); return [r[0], Object.fromEntries(Array.from(head, (h, i) => [h, r[i]]))]; })); };
+    const o = { at: Sim.timeOf(run, run.steps[5]), range }, nodes = table('nodes', o), links = table('links', o);
+    const day = (part, id, what) => run.steps.map((s) => s.res[part][id][what]), p = day('nodeResults', 'B', 'pressure'), v = day('linkResults', 'F', 'velocity');
+    assert.deepStrictEqual([nodes.B.Values_At, nodes.B.Pressure_m, nodes.B.Min_Pressure_m], ['05:00', p[5].toFixed(2), Math.min(...p).toFixed(2)]);
+    assert(Number(nodes.B.Max_Pressure_m) >= Number(Math.max(...p).toFixed(2)));
+    const same = (a, b) => assert(Math.abs(a - b) < 1e-5, `${a} ${b}`); // the second day repeats the first: the first of equal hours is told
+    same(Math.min(...p), p[Number(nodes.B.Min_At.slice(0, 2))]);
+    assert.deepStrictEqual([links.F.Max_Vel_ms, links.F.Min_Vel_ms], [Math.max(...v).toFixed(3), Math.min(...v).toFixed(3)]);
+    same(Math.max(...v), v[Number(links.F.Max_At.slice(0, 2))]); assert.strictEqual(links.F.Max_At, '07:00');
+    assert.deepStrictEqual([nodes.T.Min_Pressure_m, links.C.Max_Vel_ms], ['', ''], 'a tank and a closed pipe have none');
+    assert(!('Min_At' in table('nodes', { at: 'design peak x2.5' }).B) && table('nodes', { at: 'design peak x2.5' }).B.Values_At === 'design peak x2.5');
+    assert.strictEqual(Sim.timeOf({ mode: 'eps' }, { hour: 30, hour24: 6, fire: true }), 'day 2, 06:00 (fire water)');
+  };
+  water['the map, the tables and the lists judge a pressure alike, and a tank is no failing row'] = () => {
+    const V = src('engine/water/hydraulics.js'), Map = src('ui/canvas/renderer.js'), { WL } = screen('ui/drawer_tables.js'), build = Object.values(WL).map((x) => x && x.buildCsvRows).find(Boolean), was = State.store.waterCriteria, WL0 = globalThis.WL = globalThis.WL || {}, state0 = WL0.State;
+    WL0.State = State;
+    const crit = State.store.waterCriteria = Object.assign({}, was, { minPressureM: 17, maxPressureM: 28 }), node = { id: 'j', label: 'j', type: 'junction' };
+    const word = { '#f59e0b': 'low', '#9333ea': 'high', '#16a34a': '' }, csv = { 'Low Pressure': 'low', 'High Pressure': 'high', OK: '' };
+    try {
+      [16.99, 17 - 5e-7, 17, 21, 28, 28.004149, 28.006, 34].forEach((pressure) => {
+        const nr = { pressure, connected: true, head: 100 }, st = { network: { nodes: [node], links: [] }, waterCriteria: crit, results: { nodeResults: { j: nr } } }, rows = build(st, 'nodes', {});
+        const said = [Sim.pressureSide(pressure, lim), word[Map.nodeColorFor(node, nr, 'design')], csv[rows[1][rows[1].length - 1]], build(st, 'nodes', { onlyFail: true }).length > 1 ? V.pressureSide(pressure, lim) || 'listed' : ''];
+        assert(said.every((x) => x === said[0]), `${pressure}: ${said}`);
+      });
+    } finally { State.store.waterCriteria = was; WL0.State = state0; }
+    const st = { network: { nodes: [{ id: 't', label: 't', type: 'tank' }, node, Object.assign({}, node, { id: 'k', label: 'k' })], links: [] }, waterCriteria: crit, results: { nodeResults: { t: { pressure: 3.48, connected: true }, j: { pressure: 20, connected: true }, k: { pressure: null, connected: false } } } };
+    assert.deepStrictEqual(Array.from(build(st, 'nodes', { onlyFail: true }).slice(1), (r) => r[0]), ['k'], 'not the tank; a junction without water is');
+  };
   water['up to 5 m above the highest pressure is a warning, more fails; the least pressure has no margin'] = () => {
     const c = (minP, maxP) => Sim.verdict({ loadCases: [{ name: 'Night (Min Hr)', ok: true, minP, maxP, res: {} }] }, lim);
     assert(c(17, 28).pass && !c(17, 28).warnings.length);
@@ -268,7 +352,7 @@ if (WATER) {
   const line = (floor, len) => State.ensureNetworkArrays({ settings: { formula: 'HW', minorLossPct: 10 },
     nodes: [{ id: 'T', label: 'T', type: 'tank', elevation: floor, groundGl: 100, stagingM: floor - 100, diameter: 20, initialLevel: 3.5, minLevel: 0.8, maxLevel: 5, isExisting: true, x: 0, y: 0 }, { id: 'A', label: 'A', type: 'junction', elevation: 100, demand: 1, x: 100, y: 10 }],
     links: [{ id: 'P', label: 'P', type: 'pipe', from: 'T', to: 'A', diameter: 100, material: 'DI', roughness: 130, length: len, status: 'open', fixed: true }] });
-  const judged = (net, o) => { const run = Sim.runSimulation(net, Object.assign({ mode: 'eps', epsHours: 24, pattern: S.sim.pattern, peakFactor: 2.5, stageScale: 1 }, o)); return Object.assign({ run }, Sim.verdict(run, { minP: 17, maxP: 28 })); };
+  const judged = (net, o) => { const run = Sim.runSimulation(net, Object.assign({ mode: 'eps', epsHours: 24, pattern: State.earlierDrawOffPattern(), peakFactor: 2.5, stageScale: 1 }, o)); return Object.assign({ run }, Sim.verdict(run, { minP: 17, maxP: 28 })); };
   water['a peak a centimetre below the least pressure fails in the simulation as it does in the design'] = () => {
     [[116.3, false], [116.32, false], [116.35, false], [116.3575, false], [116.37, true]].forEach(([floor, good]) => {
       const sim = judged(line(floor, 100)), des = Design.runWaterDesign(line(floor, 100), State.store.waterCriteria), p = sim.run.loadCases[1].res.summary.minPressure;
@@ -285,6 +369,22 @@ if (WATER) {
       assert.strictEqual(sim.pass, good, `${p} m: ${JSON.stringify(sim.reasons)}`);
       if (!good) assert(/lowest -0\.\d*[1-9]/.test(sim.reasons.map((r) => r.en).join()), sim.reasons.map((r) => r.en).join());
     });
+  };
+}
+
+if (WATER) {
+  water['the hourly factors are those of the CPHEEO manual, a project keeps its own, and the table reads what is typed'] = () => {
+    const day = State.defaultDrawOffPattern(), sum = (a) => a.reduce((x, y) => x + y, 0), box = {};
+    assert(day.length === 24 && Math.abs(sum(day) - 24) < 1e-9 && Math.max(...day) === 2.5 && day[7] === 2.5 && day[8] === 2.5 && day[18] === 2, day.join());
+    assert(Math.abs(sum(State.earlierDrawOffPattern()) - 23.95) < 1e-9);
+    const was = S.sim.pattern; S.sim.pattern = State.earlierDrawOffPattern();
+    const kept = JSON.parse(JSON.stringify(State.projectFile())); S.sim.pattern = was;
+    assert(JSON.stringify(kept).includes(JSON.stringify(State.earlierDrawOffPattern())), 'the factors of a project are in its file');
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src/water/ui/modals/pattern_modal.js'), 'utf8'), { self: box });
+    const { read, toDay } = box.WL.PatternUI, text = day.map(String);
+    assert.deepStrictEqual(Array.from(read(text.map((t, h) => (h === 7 ? '' : t)), day).factors), day, 'an empty field is the default');
+    assert.deepStrictEqual(Array.from(read(text.map((t, h) => ({ 1: '-1', 2: 'x', 3: '25', 4: '0' }[h] || t)), day).bad), [1, 2, 3]);
+    assert(Math.abs(sum(Array.from(toDay(State.earlierDrawOffPattern()))) - 24) < 0.01);
   };
 }
 

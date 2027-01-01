@@ -29,6 +29,7 @@
     'data-act=importDxf': ['PDF या DXF नक्शे से पाइप और जंक्शन पढ़ें', 'Read pipes and junctions from a PDF or DXF drawing'],
     'data-act=importInp': ['EPANET की .inp file से नेटवर्क खोलें', 'Open a network from an EPANET .inp file'],
     'data-act=importKml': ['Google Earth की KML / KMZ file नक्शे पर लाएँ', 'Bring a Google Earth KML / KMZ file onto the map'],
+    'data-act=openPattern': ['दिन के हर घंटे की मांग औसत की कितनी गुना है, यह तालिका में भरें', 'Fill in how many times the average each hour of the day draws'],
     'data-act=oldNetwork': ['पुराना नक्शा या फ़ाइल लाकर देखें कि कहाँ कौन-सा पाइप था और अब कितना व्यास चाहिए', 'Bring in an old map or file and see which pipe lay where and which diameter is needed now'],
     'data-act=compareTable': ['Excel या CSV की पाइप तालिका से नेटवर्क मिलाएँ', 'Compare the network with a pipe table in Excel or CSV'],
     'data-act=openMatLib': ['पाइप की सामग्री और साइज़ देखें', 'See pipe materials and sizes'],
@@ -144,7 +145,7 @@
     'data-addvfd': ['सुझाई जगह पर VFD बूस्टर पंप लगाएँ; फिर डिज़ाइन दोबारा चलाएँ', 'Put the VFD booster pump in at the proposed place; then run the design again'],
     'data-addprv': ['इस पाइप में दबाव घटाने वाला वाल्व लगाएँ', 'Put a pressure reducing valve into this pipe'],
     // Simulation
-    t6FireHour: ['आग का पानी इसी एक घंटे में लिया जाएगा', 'The fire water is taken in this one hour'], t6ResetPat: ['24 घंटे का app वाला पैटर्न वापस लाएँ', 'Go back to the usual 24-hour pattern'], t6PickExtra: ['किसी जंक्शन पर अलग से मांग जोड़ें, जैसे कोई फ़ैक्टरी', 'Add a separate demand at a junction, such as a factory'], t6PickFire: ['वह जंक्शन चुनें जहाँ से आग बुझाने का पानी लिया जाए', 'Choose the junction where fire water is taken'], t6ClearLoads: ['सारी अतिरिक्त और आग वाली मांग हटाएँ', 'Remove all extra and fire demands'],
+    t6FireHour: ['आग का पानी इसी एक घंटे में लिया जाएगा', 'The fire water is taken in this one hour'], t6ResetPat: ['CPHEEO manual वाले 24 गुणक वापस लाएँ', 'Go back to the 24 factors of the CPHEEO manual'], t6OpenPat: ['24 गुणकों की बड़ी तालिका खोलें', 'Open the table of the 24 factors'], t6PickExtra: ['किसी जंक्शन पर अलग से मांग जोड़ें, जैसे कोई फ़ैक्टरी', 'Add a separate demand at a junction, such as a factory'], t6PickFire: ['वह जंक्शन चुनें जहाँ से आग बुझाने का पानी लिया जाए', 'Choose the junction where fire water is taken'], t6ClearLoads: ['सारी अतिरिक्त और आग वाली मांग हटाएँ', 'Remove all extra and fire demands'],
     'data-loaddel': ['सिर्फ़ यह मांग हटाएँ', 'Remove this demand only'], t6RunSim: ['चुने समय के लिए दबाव और टंकियों का जलस्तर निकालें', 'Work out pressures and tank levels for the time chosen'], t6PlayBtn: ['घंटे-दर-घंटे नक्शे पर चलाकर देखें', 'Play it on the map hour by hour'],
     // Tank
     'data-captk': ['इस टंकी की क्षमता मांग से कैसे निकली, कदम-दर-कदम', 'How the capacity of this tank follows from the demand, step by step'],
