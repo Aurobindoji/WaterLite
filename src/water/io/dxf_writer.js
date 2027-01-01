@@ -223,6 +223,8 @@
       ['WL_TUBEWELLS', [6, 'CONTINUOUS']], ['WL_RISING_MAIN', [6, 'DASHED']],
       ['WL_DATA', [8, 'CONTINUOUS', 'frozen']]
     ]);
+    const oldPipes = Array.isArray(network.oldPipes) ? network.oldPipes : [];
+    if (oldPipes.length) layerMap.set('WL_OLD_PIPES', [200, 'DASHED']);
     links.forEach((l) => {
       if (l.type === 'pipe') {
         const sl = sizeLayer(l.diameter, l.material);
@@ -441,6 +443,14 @@
         const p1 = toXY(pts[i].x, pts[i].y), p2 = toXY(pts[i + 1].x, pts[i + 1].y);
         write.line('WL_BARRIERS', p1.x, p1.y, p2.x, p2.y, 1);
       }
+    });
+
+    // The old network beside the design, each pipe with its size
+    oldPipes.forEach((p) => {
+      const line = (p.points || []).map((q) => toXY(q.x, q.y)), rows = [asciiOnly(`OLD ${p.diameter > 0 ? `D${p.diameter} ${p.material || ''}`.trim() : 'size?'}`)], own = `old ${p.id}`;
+      if (line.length < 2) return;
+      line.slice(1).forEach((q, i) => { write.line('WL_OLD_PIPES', line[i].x, line[i].y, q.x, q.y, 200); placer.addLine(line[i], q, PIPE, own); });
+      jobs.push({ rank: 3, layer: 'WL_OLD_PIPES', aci: 200, h: textH, rows, at: alongLine(line, rows), own, from: line[Math.floor(line.length / 2)] });
     });
 
     // 5. Labels: sources first, then zones and rising mains, pipes and last the junctions, which have the most places to go to

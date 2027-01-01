@@ -129,6 +129,43 @@
   // Pipes and junctions that no water reaches (an empty tank, a closed valve): not to be taken for good or bad ones
   const NO_WATER = '#64748b', NO_WATER_DASH = [3, 5];
 
+  /** Under the pipes: a band that tells how the old pipe there stands, and the old pipes themselves with their size. */
+  function drawOldNetwork(c, st, net, w2s, vis, nodeMap, halo) {
+    const res = root.WL.OldNetwork.forMap(st), colours = root.WL.OldNetworkUI.COLOUR, zoom = st.view.zoom || 1;
+    if (!res) return;
+    const trace = (pts) => pts.forEach((p, i) => { const q = w2s(p.x, p.y); if (i) c.lineTo(q.x, q.y); else c.moveTo(q.x, q.y); });
+    const byColour = new Map();
+    vis.links.forEach((l) => {
+      const r = res.byId.get(l.id), a = nodeMap.get(l.from), b = nodeMap.get(l.to);
+      if (!r || !a || !b) return;
+      const col = colours[r.verdict];
+      if (!byColour.has(col)) byColour.set(col, []);
+      byColour.get(col).push(Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b]);
+    });
+    c.save();
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    c.globalAlpha = 0.38;
+    c.lineWidth = Math.max(5, Math.min(14, 9 * Math.sqrt(zoom)));
+    byColour.forEach((lines, col) => { c.beginPath(); lines.forEach(trace); c.strokeStyle = col; c.stroke(); });
+    c.globalAlpha = 1;
+    c.beginPath();
+    net.oldPipes.forEach((p) => trace(p.points));
+    c.strokeStyle = '#7c3aed'; c.lineWidth = 1.6; c.setLineDash([7, 4]); c.stroke(); c.setLineDash([]);
+    if (st.display.showLabels && zoom >= 1.5) {
+      const cells = new Set(), w = c.canvas.width, h = c.canvas.height;
+      c.font = '600 10px Segoe UI'; c.strokeStyle = halo; c.lineWidth = 3; c.fillStyle = '#7c3aed';
+      net.oldPipes.forEach((p) => {
+        const i = Math.max(1, Math.floor(p.points.length / 2)), u = w2s(p.points[i - 1].x, p.points[i - 1].y), v = w2s(p.points[i].x, p.points[i].y), x = (u.x + v.x) / 2, y = (u.y + v.y) / 2;
+        const cell = `${Math.floor(x / 90)},${Math.floor(y / 20)}`;
+        if (x < 0 || y < 0 || x > w || y > h || cells.has(cell)) return;
+        cells.add(cell);
+        const t = root.WL.OldNetwork.sizeName(p);
+        c.strokeText(t, x + 6, y + 14); c.fillText(t, x + 6, y + 14);
+      });
+    }
+    c.restore();
+  }
+
   function pipeColorFor(l, lr, viewMode) {
     if (l.status === 'closed') return '#94a3b8';
     const st = S();
@@ -709,6 +746,8 @@
     const denseNet = zoom < 0.65 && vis.links.length > 200;
     const multiLinks = st.multiSelectedLinks || new Set();
     const linkLblCells = new Set();
+
+    if (st.display.showOldNetwork !== false && Array.isArray(net.oldPipes) && net.oldPipes.length) drawOldNetwork(c, st, net, w2s, vis, nodeMap, labelHaloCol);
 
     if (st.display.showNetwork !== false) {
     if (denseNet) {

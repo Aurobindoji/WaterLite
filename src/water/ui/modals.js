@@ -15,6 +15,7 @@
   const esc = (s) => root.WL.Spatial.escHtml(s);
 
   function openDxfStudio() {
+    if (root.WL.OldNetworkUI) root.WL.OldNetworkUI.forget(); // an old drawing asked for earlier and not read
     if (root.WL && root.WL.DxfStudio && root.WL.DxfStudio.open) {
       root.WL.DxfStudio.open();
     } else {

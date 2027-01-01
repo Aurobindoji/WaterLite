@@ -69,12 +69,12 @@
   /** The pressure that the VFD pump of a WaterLite file holds, from its comment; 0 for any other pump. */
   const vfdOf = (p) => { const m = /WaterLite VFD: holds (\d+(?:\.\d+)?) m/.exec(p.comment || ''); return m ? Number(m[1]) : 0; };
 
-  function extractMaterialFromComment(comment, diaMm) {
+  function extractMaterialFromComment(comment, diaMm, onlyWritten) {
     if (comment) {
       const m = /\b(HDPE|uPVC|PVC|DI|CI|GI|MS|RCC|AC|SW|PE|STEEL)\b/i.exec(comment);
       if (m) return m[1].toUpperCase() === 'UPVC' ? 'uPVC' : m[1].toUpperCase();
     }
-    return Number(diaMm) <= 200 ? 'HDPE' : 'DI';
+    return onlyWritten ? '' : Number(diaMm) <= 200 ? 'HDPE' : 'DI';
   }
 
   // EPANET files carry the inside diameter. Returns the HDPE outside diameter it belongs to
@@ -650,9 +650,12 @@
         roughnessDW: roughDW,
         status: st
       };
+      if (!extractMaterialFromComment(p.comment, 0, true)) link.materialGuessed = true; // neither the file nor its bore says it
       if (p.diameter > 0 && (link.material === 'HDPE' || link.material === 'PE')) {
         // Keep the file's bore exactly, and show the pipe by its outside diameter
-        link.diameter = hdpeOutsideDia(p.comment, diaMm) || diaMm;
+        const od = hdpeOutsideDia(p.comment, diaMm);
+        if (od && diaMm % 5) delete link.materialGuessed; // the bore is that of a plastic pipe; a plain 100 mm may be any pipe
+        link.diameter = od || diaMm;
         link.innerDia = diaMm;
         link.innerDiaOf = link.diameter;
         if (diaMm === link.diameter && getSolver().HDPE_OD_TO_ID_PN6[diaMm]) hdpeAtOd++;

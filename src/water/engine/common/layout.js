@@ -800,7 +800,7 @@
     (network.links || []).forEach((l) => {
       if (Array.isArray(l.vertices)) l.vertices.forEach((v) => { v.x += dx; v.y += dy; });
     });
-    ['roads', 'boundaries', 'wardsPoly', 'barriers', 'zonePolys'].forEach((k) => {
+    ['roads', 'boundaries', 'wardsPoly', 'barriers', 'zonePolys', 'oldPipes'].forEach((k) => {
       (network[k] || []).forEach((it) => (it.points || []).forEach((p) => { p.x += dx; p.y += dy; }));
     });
     (network.spots || []).forEach((s) => { s.x += dx; s.y += dy; });

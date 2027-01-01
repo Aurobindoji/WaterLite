@@ -29,6 +29,7 @@
     'data-act=importDxf': ['PDF या DXF नक्शे से पाइप और जंक्शन पढ़ें', 'Read pipes and junctions from a PDF or DXF drawing'],
     'data-act=importInp': ['EPANET की .inp file से नेटवर्क खोलें', 'Open a network from an EPANET .inp file'],
     'data-act=importKml': ['Google Earth की KML / KMZ file नक्शे पर लाएँ', 'Bring a Google Earth KML / KMZ file onto the map'],
+    'data-act=oldNetwork': ['पुराना नक्शा या फ़ाइल लाकर देखें कि कहाँ कौन-सा पाइप था और अब कितना व्यास चाहिए', 'Bring in an old map or file and see which pipe lay where and which diameter is needed now'],
     'data-act=compareTable': ['Excel या CSV की पाइप तालिका से नेटवर्क मिलाएँ', 'Compare the network with a pipe table in Excel or CSV'],
     'data-act=openMatLib': ['पाइप की सामग्री और साइज़ देखें', 'See pipe materials and sizes'],
     'data-act=exportDxf': ['डिज़ाइन का नक्शा DXF में निकालें', 'Save the design plan as DXF'],

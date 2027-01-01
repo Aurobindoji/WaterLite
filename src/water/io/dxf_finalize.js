@@ -181,6 +181,7 @@
       } else {
         l.material = matMode;
       }
+      l.materialGuessed = !l._rawMaterial && matMode === 'auto';
     });
 
     // 8. Custom Junction & Pipe Naming (Keep CAD or apply JN-, J-, MH-, M-, P-, CO- / Custom prefix)
@@ -480,6 +481,7 @@
         diameter: l.diameter,
         diaSource: l.diaSource,
         material: l.material || '',
+        materialGuessed: l.materialGuessed === true || undefined,
         roughness: l.roughness || 130,
         roughnessDW: 0.1,
         slope: l.slope || '',

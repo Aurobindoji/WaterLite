@@ -636,5 +636,5 @@
     return changed;
   }
 
-  return { matchNetworks, revise, matchSheet, joinSheet, readPipeTable, pipesOfSheet, readXlsx, readSheets, compareTable, applyTable };
+  return { findPlacement, leastSquares, matchNetworks, revise, matchSheet, joinSheet, readPipeTable, pipesOfSheet, readXlsx, readSheets, compareTable, applyTable };
 });

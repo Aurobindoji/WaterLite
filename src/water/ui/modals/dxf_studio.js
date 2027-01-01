@@ -2345,7 +2345,8 @@
 
   document.getElementById('dxfLoadBtn').addEventListener('click', function onLoadClick(ev, scaleAsked) {
     if (!dxfState.extracted || !window.WaterLiteApp) return;
-    if (ev && !scaleAsked && window.WaterLiteUniversal && window.WaterLiteUniversal.needsScale(dxfState.extracted)) {
+    const asOld = Boolean(window.WL && window.WL.OldNetworkUI && window.WL.OldNetworkUI.expectsDrawing());
+    if (ev && !scaleAsked && !asOld && window.WaterLiteUniversal && window.WaterLiteUniversal.needsScale(dxfState.extracted)) {
       askAboutScale(() => onLoadClick(ev, true));
       return;
     }
@@ -2358,6 +2359,7 @@
     });
     // Loaded without a scale: the project remembers it, and says so until one is given
     if (window.WaterLiteUniversal && window.WaterLiteUniversal.needsScale(dxfState.extracted)) conv.network.settings.scaleUnknown = true;
+    if (asOld) { closeModal(); window.WL.OldNetworkUI.receive(conv.network, dxfState.fileName); return; } // it is laid beside the open project
     let revised = null;
     const load = () => {
       if (window.WL && window.WL.UI) window.WL.UI.withBusy('कैनवास पर नया नेटवर्क लोड हो रहा है…', runLoad);

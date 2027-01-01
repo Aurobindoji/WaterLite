@@ -770,6 +770,7 @@
       importDxf: () => root.WL.Modals.openDxfStudio(ctxApi),
       importInp: () => document.getElementById('fileInpOpen').click(),
       importKml: () => document.getElementById('fileKmlOpen').click(),
+      oldNetwork: () => root.WL.OldNetworkUI.open(),
       compareTable: () => document.getElementById('fileTableOpen').click(),
       openMatLib: () => root.WL.Modals.openMaterialLibraryModal(ctxApi),
       exportDxf: () => root.WL.UI.downloadText(root.WL.DxfWriter.exportPlanDXF(S().network, S().results, { zoning: S().zoning }), `${root.WL.UI.safeSlug(S().projectName)}.dxf`, 'application/dxf'),
@@ -850,6 +851,12 @@
       };
       r.readAsText(f);
       ev.target.value = '';
+    });
+
+    document.getElementById('fileOldOpen').addEventListener('change', (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (f) root.WL.OldNetworkUI.openFile(f);
     });
 
     document.getElementById('fileTableOpen').addEventListener('change', (ev) => {

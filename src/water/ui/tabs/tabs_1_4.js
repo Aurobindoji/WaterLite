@@ -321,7 +321,7 @@
           </div>
           <div class="field-row" style="margin-top:4px">
             <button id="selElDel" class="btn-danger btn-tiny">🗑️ ${isHi ? 'पाइप हटाएँ (Del)' : 'Delete Pipe (Del)'}</button>
-          </div>`;
+          </div>${root.WL.OldNetworkUI ? root.WL.OldNetworkUI.pipeLine(lk) : ''}`;
         }
       } else if (st.selected.kind === 'spot') {
         const sp = (net.spots || []).find((s) => s.id === st.selected.id);

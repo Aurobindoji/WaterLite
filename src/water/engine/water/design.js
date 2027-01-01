@@ -1304,7 +1304,7 @@
   return {
     DEFAULT_CATALOG,
     PIPE_LIBRARIES,
-    pipeCatalog,
+    pipeCatalog, pipeMaterialForDia,
     HDPE_CLASSES,
     getPipeSurgeSpec,
     evaluatePipeSurge,

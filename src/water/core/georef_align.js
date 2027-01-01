@@ -725,6 +725,7 @@
     _transformPolyList(network.barriers, al);
     _transformPolyList(network.crossings, al);
     _transformPolyList(network.zonePolys, al);
+    _transformPolyList(network.oldPipes, al);
     _transformPolyList(network.tubewells, al);
     (network.risingMains || []).forEach((m) => {
       if (!m || !Array.isArray(m.points) || m.points.length < 2) return;

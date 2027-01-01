@@ -974,6 +974,7 @@
         `<div><b>${isHi ? 'पाइप (वेग):' : 'Pipes (V):'}</b> ${ln('#16a34a')}0.3–${maxV}m/s • ${ln('#38bdf8')}≤Ø110(${isHi ? 'सामान्य' : 'Min OK'}) • ${ln('#f59e0b')}&gt;Ø110 &lt;0.3 • ${ln('#dc2626')}&gt;${maxV} • ${ln('#94a3b8')}${isHi ? 'बंद' : 'Closed'}</div>` +
         `<div>${dot('#64748b')}${ln('#64748b')}${isHi ? 'पानी नहीं पहुँचता (टंकी खाली या वॉल्व बंद)' : 'No water (empty tank or closed valve)'}</div>`;
     }
+    if (st.viewMode !== 'zones' && root.WL.OldNetworkUI) html += root.WL.OldNetworkUI.legendHtml();
     if (html !== lastLegendHtml) {
       legendEl.innerHTML = html;
       lastLegendHtml = html;

@@ -279,6 +279,20 @@
       value(m, 'diameterMm', DIA, 50, RANGE.diameter.max, () => 200, { unit: 'mm' });
     });
 
+    // --- The old network kept beside the project for comparison
+    if (net.oldPipes !== undefined) {
+      const given = Array.isArray(net.oldPipes) ? net.oldPipes : [], good = given.filter((p) => isObj(p) && Array.isArray(p.points) && p.points.filter((q) => isObj(q) && placed(q)).length >= 2);
+      good.forEach((p) => {
+        p.points = p.points.filter((q) => isObj(q) && placed(q));
+        p.diameter = numberOf(p.diameter, RANGE.diameter.min, RANGE.diameter.max);
+        p.lengthM = numberOf(p.lengthM, 0, RANGE.length.max);
+        ['label', 'from', 'to', 'material', 'pressureClass'].forEach((k) => { if (p[k] !== undefined) p[k] = String(p[k] === null ? '' : p[k]); });
+      });
+      const lost = (Array.isArray(net.oldPipes) ? given.length : 1) - good.length;
+      if (good.length) { net.oldPipes = good; if (!isObj(net.oldNetwork)) net.oldNetwork = { name: '' }; net.oldNetwork.name = String(net.oldNetwork.name || ''); } else { delete net.oldPipes; delete net.oldNetwork; }
+      if (lost) notes.push(note('oldPipes', 'oldPipes', null, null, `पुराने नेटवर्क के ${lost} पाइप पढ़े नहीं जा सके और छोड़ दिए गए।`, `${lost} pipe(s) of the old network could not be read and were left out.`));
+    }
+
     none.forEach((m) => {
       let names = m.names, tail = m.tail;
       if (!tail) { // the value taken: after the names when it is the same for all of them, else beside each
