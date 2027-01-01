@@ -191,13 +191,18 @@
     return filling;
   }
 
+  const BYPASS_MORE = 2e-5;
   /** The speed of each VFD pump in the 24 hours of the day, as a share of its full speed: Map id -> [24]. Full speed where the hour has none. */
   function vfdSpeeds(network, opts) {
     const pumps = (network.links || []).filter((l) => l.type === 'pump' && l.vfd === true && l.status !== 'closed');
     if (!pumps.length) return new Map();
     const run = runSimulation(network, Object.assign({}, opts, { mode: 'eps', epsHours: 24, stageScale: 1 }));
-    // Not quite nothing: at speed 0 EPANET shuts the pump
-    return new Map(pumps.map((l) => [l.id, Array.from({ length: 24 }, (_, h) => { const r = run.ok && run.steps[h] && run.steps[h].res.ok && run.steps[h].res.linkResults[l.id]; return r && r.speed !== undefined ? Math.max(0.01, r.speed) : 1; })]));
+    // Not quite nothing: at speed 0 EPANET shuts the pump. In the bypass the water of the hour stands right at the end of the pump's
+    // curve, where a rounded digit makes EPANET tell of too much flow: a hair faster lifts a few mm at most and keeps it inside.
+    return new Map(pumps.map((l) => [l.id, Array.from({ length: 24 }, (_, h) => {
+      const r = run.ok && run.steps[h] && run.steps[h].res.ok && run.steps[h].res.linkResults[l.id];
+      return r && r.speed !== undefined ? Math.min(1, Math.max(0.01, r.speed + (r.vfd === 'bypass' ? BYPASS_MORE : 0))) : 1;
+    })]));
   }
 
   /**

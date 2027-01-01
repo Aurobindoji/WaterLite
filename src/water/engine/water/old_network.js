@@ -21,7 +21,7 @@
   const DEFAULT_C = 100, DEFAULT_TOL_M = 8, PLASTIC_C = 145, LINED_C = 140; // as the design takes them
   const MAX_TURN = 30 * Math.PI / 180; // an old pipe that crosses is not the one that lies there
   const PAST_END_M = 1.5;
-  const ENOUGH = 0.97; // within 3 % of the capacity counts as enough
+  const ENOUGH = 0.97; // within 3 % of the capacity counts as enough, and the reports say so; what is laid beside an old pipe has to make up all that is missing
   const SHARE = 0.2; // less than this of a pipe is no more than the corner of another
   const keyOf = (v) => String(v == null ? '' : v).toUpperCase().replace(/[\s_]+/g, '');
   const median = (list) => { const s = list.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
@@ -65,7 +65,9 @@
     return out;
   }
 
-  const putPoint = (put, p) => ({ x: Number((put.c * p.x - put.s * p.y + put.dx).toFixed(2)), y: Number((put.s * p.x + put.c * p.y + put.dy).toFixed(2)) });
+  // A unit of the canvas may be some metres: two digits would move a pipe over the limit of the distance
+  const fine = (v) => Number(v.toFixed(5));
+  const putPoint = (put, p) => ({ x: fine(put.c * p.x - put.s * p.y + put.dx), y: fine(put.s * p.x + put.c * p.y + put.dy) });
 
   /** The ends of pipes by name; a name that stands at two places tells nothing. */
   function junctionsOf(pipes) {
@@ -172,7 +174,7 @@
     const both = (f) => Boolean(f(net) && f(old));
     if (both((n) => Geo().placeKnown(n.georef))) {
       const ga = Geo().geoOf(net), gb = Geo().geoOf(old);
-      tries.push({ how: 'map', least: 0.02, pipes: laid((p) => { const w = Geo().canvasToGeo(p.x, p.y, gb), c = Geo().geoToCanvas(w.lat, w.lng, ga); return { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)) }; }) });
+      tries.push({ how: 'map', least: 0.02, pipes: laid((p) => { const w = Geo().canvasToGeo(p.x, p.y, gb), c = Geo().geoToCanvas(w.lat, w.lng, ga); return { x: fine(c.x), y: fine(c.y) }; }) });
     }
     const fa = Geo().drawingFrame(net.nodes), fb = Geo().drawingFrame(old.nodes);
     if (fa && fb) { const put = { c: fb.k / fa.k, s: 0, dx: (fb.x0 - fa.x0) / fa.k, dy: (fa.y0 - fb.y0) / fa.k }; tries.push({ how: 'drawing', least: 0.2, pipes: laid((p) => putPoint(put, p)) }); }
@@ -233,7 +235,7 @@
     const cr = criteria || {}, split = Number(cr.maxHdpeMm) > 0 ? Number(cr.maxHdpeMm) : 160;
     for (const d of Design().pipeCatalog(cr)) {
       const m = Design().pipeMaterialForDia(d, split);
-      if (newCapacity({ diameter: d, material: m.material, roughness: m.roughness }) >= k * ENOUGH) return { diameter: d, material: m.material };
+      if (newCapacity({ diameter: d, material: m.material, roughness: m.roughness }) >= k * (1 - 1e-9)) return { diameter: d, material: m.material };
     }
     return null;
   }
@@ -242,8 +244,9 @@
 
   /**
    * Every pipe of the open network against the old ones. rows: [{ link, label, from, to, lengthM, diameter, material,
-   * old: [{ pipe, m, state }], keepM, smallM, unknownM, newM, verdict, parallel, offM }], verdict: 'keep' (the old pipe is enough all along),
+   * old: [{ pipe, m, state }], keepM, smallM, unknownM, newM, verdict, carries, parallel, offM }], verdict: 'keep' (the old pipe is enough all along),
    * 'small' (some of it is too small), 'part' (old pipe enough, but not all along), 'unknown' (its size is not given) or 'new'.
+   * carries: what the weakest old pipe there can carry, as a share of what is needed.
    * unused: old pipes, or parts of them, beside which the design has none. Nothing is changed.
    */
   function compare(net, criteria) {
@@ -254,7 +257,7 @@
     const sum = { keep: 0, small: 0, unknown: 0, new: 0, unused: 0, total: 0, old: 0 }, count = { keep: 0, small: 0, part: 0, unknown: 0, new: 0 };
     const rows = mine.map(({ of: l, points }) => {
       const r = beside(points, k, tolM, nearOld, l, nearNew), len = Number(l.length) > 0 ? Number(l.length) : r.total, f = len / r.total, want = newCapacity(l);
-      const row = { link: l, label: String(l.label || l.id), from: names.get(l.from), to: names.get(l.to), lengthM: len, diameter: Number(l.diameter), material: l.material || '', old: [], keepM: 0, smallM: 0, unknownM: 0, newM: 0, parallel: null, offM: null };
+      const row = { link: l, label: String(l.label || l.id), from: names.get(l.from), to: names.get(l.to), lengthM: len, diameter: Number(l.diameter), material: l.material || '', old: [], keepM: 0, smallM: 0, unknownM: 0, newM: 0, carries: null, parallel: null, offM: null };
       let off = 0, offOf = 0, least = Infinity;
       r.by.forEach((e, p) => {
         // A corner where another street's pipe starts is not a pipe that lies here
@@ -263,6 +266,7 @@
         row[`${state}M`] += e.m * f;
         row.old.push({ pipe: p, m: e.m * f, state });
         if (state === 'small') least = Math.min(least, can);
+        if (can !== null) row.carries = Math.min(row.carries === null ? Infinity : row.carries, can / want);
         off += e.d; offOf += e.m;
       });
       row.old.sort((a, b) => b.m - a.m);
@@ -328,17 +332,17 @@
       head(['Old size (mm)', 'Enough (m)', 'Too small (m)'])
     ].concat(bySize(res).map((e) => ({ cells: [e[0], r1(e[1]), r1(e[2])] })), [blank, head(['To lay: size (mm)', 'Material', 'Where there is none (m)', 'In place of a smaller one (m)'])],
       toLay(res).map((e) => ({ cells: [e[0], e[1], r1(e[2]), r1(e[3])] })),
-      [blank, { cells: ['Enough: the old pipe carries at least what the pipe of the design does, at the same loss of head (Hazen-Williams, C x D^2.63, inside diameters).'] },
-        { cells: ['"Beside": a pipe of this size laid next to the old one, if the old one stays in use.'] },
+      [blank, { cells: [`Enough: the old pipe carries at least ${ENOUGH * 100} % of what the pipe of the design does, at the same loss of head (Hazen-Williams, C x D^2.63, inside diameters). The sheet "Pipes" gives the share of each.`] },
+        { cells: ['"Beside": a pipe of this size laid next to the old one, if the old one stays in use. Both together carry all that is needed.'] },
         { cells: ['Age, leaks, pressure class and depth of the old pipes are not known here. Examine them before they are kept.'] }]);
-    const pipes = [head(['Pipe', 'From', 'To', 'Length (m)', 'Old pipe (mm)', 'Old pipe No.', 'Needed now (mm)', 'Material', 'Result', 'Enough (m)', 'Too small (m)', 'Size not given (m)', 'No old pipe (m)', 'Or beside the old one (mm)', 'Distance between them (m)'])]
+    const pipes = [head(['Pipe', 'From', 'To', 'Length (m)', 'Old pipe (mm)', 'Old pipe No.', 'Needed now (mm)', 'Material', 'Result', 'Enough (m)', 'Too small (m)', 'Size not given (m)', 'No old pipe (m)', 'Or beside the old one (mm)', 'Distance between them (m)', 'Old pipe carries (% of the need)'])]
       .concat(res.rows.map((r) => ({ style: r.verdict === 'small' ? 4 : 0, cells: [r.label, r.from, r.to, r1(r.lengthM), oldText(r), [...new Set(r.old.map((x) => x.pipe.label))].join(', '), r.diameter, r.material, WORDS[r.verdict],
-        r1(r.keepM), r1(r.smallM), r1(r.unknownM), r1(r.newM), sizeText(r.parallel), r.offM === null ? '' : r1(r.offM)] })));
+        r1(r.keepM), r1(r.smallM), r1(r.unknownM), r1(r.newM), sizeText(r.parallel), r.offM === null ? '' : r1(r.offM), r.carries === null ? '' : r1(100 * r.carries)] })));
     const gone = [head(['Old pipe No.', 'From', 'To', 'Size (mm)', 'Length (m)', 'Without a new pipe beside it (m)'])]
       .concat(res.unused.map((u) => ({ cells: [u.pipe.label, u.pipe.from, u.pipe.to, sizeName(u.pipe), r1(u.lengthM), r1(u.m)] })));
     return need('Xlsx', '../../io/xlsx_builder.js').buildWorkbook([
       { name: 'Summary', colWidths: [44, 16, 24, 28], rows: summary },
-      { name: 'Pipes', colWidths: [12, 12, 12, 11, 30, 20, 16, 12, 36, 12, 13, 17, 15, 25, 25], rows: pipes },
+      { name: 'Pipes', colWidths: [12, 12, 12, 11, 30, 20, 16, 12, 36, 12, 13, 17, 15, 25, 25, 30], rows: pipes },
       { name: 'Old pipes not followed', colWidths: [14, 14, 14, 18, 12, 32], rows: gone }]);
   }
 
@@ -352,5 +356,5 @@
     return kept.res;
   }
 
-  return { place, placeByPairs, keep, remove, compare, toLay, bySize, oldText, sizeName, buildXlsx, forMap, metresPerUnit, pipesOf, DEFAULT_C, DEFAULT_TOL_M };
+  return { place, placeByPairs, keep, remove, compare, toLay, bySize, oldText, sizeName, buildXlsx, forMap, metresPerUnit, pipesOf, ENOUGH, DEFAULT_C, DEFAULT_TOL_M };
 });

@@ -42,6 +42,22 @@ const tests = {
     assert(r.parallel.diameter === 200 && got(200, 140) >= want && got(145, 145) < want, JSON.stringify(r.parallel));
     const n = fresh(); lay(n, old()); n.oldNetwork.c = 150; assert.strictEqual(row(Old.compare(n, {}), 'P1').verdict, 'keep');
   },
+  async 'the allowance of 3 % is told, and a pipe beside the old one makes up all that is missing'() {
+    const n = net('n', { T: [0, 0], A: [300, 0] }, [['P', 'T', 'A', 200, 'DI K-7']]), P = (r) => row(r, 'P'), c = (d, C) => C * d ** 2.63;
+    lay(n, net('o', { T: [0, 1], B: [300, 1] }, [['O', 'T', 'B', 200, 'CI']])); n.oldNetwork.c = 136;
+    const r = Old.compare(n, {}); assert.strictEqual(P(r).verdict, 'keep'); close(P(r).carries, 136 / 140, 1e-9);
+    const text = JSON.stringify(await Cmp.readXlsx(Old.buildXlsx(n, r, 'm'))); assert(/at least 97 %/.test(text) && /97\.1/.test(text));
+    for (const [d, old, m] of [[400, 350, 'DI K-7'], [400, 300, 'CI'], [300, 250, 'CI'], [200, 150, 'CI']]) {
+      n.links[0].diameter = d; Object.assign(n.oldPipes[0], { diameter: old, material: m }); n.oldNetwork.c = 100;
+      const p = P(Old.compare(n, {})), di = /DI/.test(p.parallel.material); assert.strictEqual(p.verdict, 'small');
+      // The inside of HDPE is narrower still than its size
+      assert(c(old, m === 'CI' ? 100 : 140) + c(p.parallel.diameter, di ? 140 : 145) >= c(d, 140), JSON.stringify([d, old, p.parallel]));
+    }
+  },
+  'the limit of the distance holds to the centimetre'() {
+    const at = (y) => { const n = net('n', { T: [0, 0], A: [300, 0] }, [['P', 'T', 'A', 200, 'DI K-7']]); lay(n, net('o', { a: [0, 1], b: [300, 1], c: [0, y], d: [300, y] }, [['O', 'c', 'd', 200, 'DI K-7'], ['O2', 'a', 'b', 200, 'DI K-7']])); n.oldPipes.pop(); return row(Old.compare(n, {}), 'P').verdict; };
+    assert.deepStrictEqual([7.99, 8.002, 8.01, 8.02].map(at), ['keep', 'new', 'new', 'new']);
+  },
   'a size the old map does not give is not made up'() {
     const o = old(); o.links[0].diaSource = 'default'; delete o.links[1].diameter; const n = fresh(); lay(n, o);
     const r = Old.compare(n, {}); assert.deepStrictEqual(['P1', 'P2', 'P3'].map((id) => row(r, id).verdict), ['unknown', 'unknown', 'unknown']); assert.strictEqual(Old.oldText(row(r, 'P1')), '?');

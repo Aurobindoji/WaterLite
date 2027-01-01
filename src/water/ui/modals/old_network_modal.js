@@ -126,6 +126,7 @@
     const P = say('पाइप', 'Pipe'), E = say('सिरे', 'Ends'), L = say('लंबाई (m)', 'Length (m)'), O = say('पुराना (mm)', 'Old (mm)'), N = say('अब चाहिए (mm)', 'Needed now (mm)');
     const rows = (v, more) => res.rows.filter((r) => r.verdict === v).map((r) => [r.label, `${r.from} – ${r.to}`, r1(r.lengthM), Old().oldText(r), size(r)].concat(more ? more(r) : []));
     const line = (v, m) => `<tr><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${COLOUR[v]}"></span> ${v === 'new' ? say('पुराना पाइप नहीं', 'No old pipe') : word(v)}</td><td style="text-align:right">${km(m)}</td><td style="text-align:right">${pct(m)}%</td></tr>`;
+    const C = say('पुराना कितना ले जाएगा (%)', 'Old one carries (%)'), share = (r) => (r.carries === null ? '–' : r1(100 * r.carries));
     const beside = (r) => (r.parallel ? `${r.parallel.diameter} ${r.parallel.material}` : '–');
     return `<p style="margin:0 0 8px;line-height:1.55">${say(`पुराना नेटवर्क: <b>${esc(net.oldNetwork.name)}</b>, ${km(s.old)} km। नए डिज़ाइन के <b>${Math.round(res.covered * 100)}%</b> हिस्से के पास पुराना पाइप मिला।`,
       `Old network: <b>${esc(net.oldNetwork.name)}</b>, ${km(s.old)} km. An old pipe was found beside <b>${Math.round(res.covered * 100)}%</b> of the new design.`)}</p>
@@ -133,15 +134,15 @@
       <table class="wl-tbl"><thead><tr><th>${say('नए डिज़ाइन के पाइप', 'Pipes of the new design')}</th><th>km</th><th>%</th></tr></thead><tbody>${line('keep', s.keep)}${line('small', s.small)}${s.unknown > 0.5 ? line('unknown', s.unknown) : ''}${line('new', s.new)}</tbody></table>
       <div class="grid-2" style="margin:8px 0"><label class="field"><span>${say('पुराने CI / GI / AC पाइप का C', 'C of the old CI / GI / AC pipes')}</span><input id="oldC" type="number" min="40" max="150" step="5" value="${res.c}" /></label>
       <label class="field"><span>${say('कितनी दूर तक पुराना पाइप मानें (m)', 'Look for an old pipe within (m)')}</span><input id="oldTol" type="number" min="1" max="50" step="1" value="${res.tolM}" /></label></div>
-      ${list(word('small'), COLOUR.small, [P, E, L, O, N, say('या साथ में (mm)', 'Or beside it (mm)')], rows('small', (r) => [beside(r)]))}
-      ${list(word('part'), COLOUR.part, [P, E, L, O, N, say('बिना पुराने पाइप के (m)', 'Without an old pipe (m)')], rows('part', (r) => [r1(r.newM)]))}
+      ${list(word('small'), COLOUR.small, [P, E, L, O, N, C, say('या साथ में (mm)', 'Or beside it (mm)')], rows('small', (r) => [share(r), beside(r)]))}
+      ${list(word('part'), COLOUR.part, [P, E, L, O, N, C, say('बिना पुराने पाइप के (m)', 'Without an old pipe (m)')], rows('part', (r) => [share(r), r1(r.newM)]))}
       ${list(word('unknown'), COLOUR.unknown, [P, E, L, O, N], rows('unknown'))}
-      ${list(word('keep'), COLOUR.keep, [P, E, L, O, N], rows('keep'))}
+      ${list(word('keep'), COLOUR.keep, [P, E, L, O, N, C], rows('keep', (r) => [share(r)]))}
       ${list(word('new'), COLOUR.new, [P, E, L, O, N], rows('new'))}
       ${list(say('पुराने पाइप जिनके पास नए डिज़ाइन में पाइप नहीं है', 'Old pipes without a pipe of the design beside them'), '#7c3aed', [P, E, say('व्यास (mm)', 'Size (mm)'), L], res.unused.map((u) => [u.pipe.label, `${u.pipe.from} – ${u.pipe.to}`, Old().sizeName(u.pipe), r1(u.m)]))}
       <label class="field-row" style="margin-top:8px"><input type="checkbox" id="oldShow" style="width:auto" ${S().display.showOldNetwork !== false ? 'checked' : ''}/> ${say('नक्शे पर दिखाएँ', 'Show on the map')}</label>
-      <div class="callout" style="margin-top:6px">${say('"काफ़ी" का मतलब: पुराना पाइप उतना पानी उतने ही हेड-लॉस में ले जा सकता है जितना नए डिज़ाइन का पाइप। पाइप की हालत, रिसाव और दाब-क्षमता ऐप को नहीं पता; रखने से पहले साइट पर जाँचें।',
-        '"Enough" means: the old pipe carries as much water at the same loss of head as the pipe of the design. The app does not know the condition, leaks or pressure class of the pipes; examine them on site before they are kept.')}</div>`;
+      <div class="callout" style="margin-top:6px">${say(`"काफ़ी" का मतलब: नए डिज़ाइन का पाइप जितना पानी ले जाता है, पुराना पाइप उतने ही हेड-लॉस में उसका कम से कम ${Old().ENOUGH * 100}% ले जा सकता है। हर पाइप का % सूची में है। "साथ में" वाला पाइप पुराने के साथ मिलकर पूरा 100% देता है। पाइप की हालत, रिसाव और दाब-क्षमता ऐप को नहीं पता; रखने से पहले साइट पर जाँचें।`,
+        `"Enough" means: at the same loss of head the old pipe carries at least ${Old().ENOUGH * 100}% of the water that the pipe of the design does. The lists give the % of each. A pipe laid "beside it" makes up the full 100% together with the old one. The app does not know the condition, leaks or pressure class of the pipes; examine them on site before they are kept.`)}</div>`;
   }
 
   function report() {

@@ -78,6 +78,12 @@ const tests = {
     assert(!found.some((p) => p.kind === 'zero_len'), JSON.stringify(found)); net.links[0].length = 0;
     assert(Object.keys(Layout).filter((k) => /problem|diagnos|check|validate/i.test(k) && typeof Layout[k] === 'function').some((k) => JSON.stringify(Layout[k](net)).includes('zero_len')), 'a pipe without length still is');
   },
+  'in the bypass the flow stays inside the curve that the files have'() {
+    const net = town(12, 0), pump = Booster.place(net, Booster.suggest(net, CR)[0]), day = { pattern: PATTERN, fillHours: '5-12, 13-22' };
+    net.nodes.filter((n) => n.type === 'tank').forEach((t) => { t.elevation += 13; t.stagingM += 13; });
+    const run = Sim.runSimulation(net, { ...day, mode: 'eps', epsHours: 24 }), speeds = Sim.vfdSpeeds(net, day).get(pump.id), h0 = pump.designHead * 4 / 3, end = pump.designFlow * 2;
+    speeds.forEach((v, h) => { const r = run.steps[h].res.linkResults[pump.id], s = Number(v.toFixed(6)), lift = h0 * (s * s - (r.flowLps / end) ** 2); assert.strictEqual(r.vfd, 'bypass'); assert(s * end > r.flowLps && lift < 0.002, `${h}: ${lift}`); });
+  },
   'the calculation by hand takes the same speed'() {
     const net = town(12, 0, (n, pipe) => n.links.push(pipe('PX', 'J2', 'J6', 500, 150))); Booster.place(net, Booster.suggest(net, CR)[0]);
     const r = Hand.peakHour(net, 2.5); close(r.summary.minPressure, 19);
