@@ -1,7 +1,7 @@
 [package]
 name = "waterlite"
-version = "3.9.33"
-description = "WaterLite v3.9.33 — 100% Free & 100% Offline Standalone Windows Hydraulic Engineering Studio"
+version = "3.9.34"
+description = "WaterLite v3.9.34 — 100% Free & 100% Offline Standalone Windows Hydraulic Engineering Studio"
 authors = ["WaterLite"]
 edition = "2021"
 default-run = "waterlite"

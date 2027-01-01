@@ -1,4 +1,4 @@
-# WaterLite v3.9.33 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
+# WaterLite v3.9.34 — 100% Free, Open-Source Hydraulic Engineering Desktop Studio
 
 > **⚠ Early version:** WaterLite is still under active development and testing, so mistakes are possible. Check its results by another method before you use them in a design, an estimate or construction.
 
@@ -14,8 +14,8 @@ Every GitHub Release ships two **100% self-contained offline packages** plus a c
 
 | Package | File Name | Best For |
 |---|---|---|
-| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.33.exe` | Standard per-user installation of both apps, **WaterLite** (water supply) and **WaterLite Sewer**, each with its own shortcut, and 1-click in-app updates |
-| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.33.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` or `WaterLite-Sewer.exe` directly; keep both in the same folder |
+| **Windows Installer (NSIS LZMA)** | `WaterLite-Tauri-Setup-3.9.34.exe` | Standard per-user installation of both apps, **WaterLite** (water supply) and **WaterLite Sewer**, each with its own shortcut, and 1-click in-app updates |
+| **Zero-Install Portable ZIP** | `WaterLite-Full-Offline-Portable-3.9.34.zip` | Unzip anywhere (USB drive, office PC without admin rights) and run `WaterLite.exe` or `WaterLite-Sewer.exe` directly; keep both in the same folder |
 | **Integrity Manifest** | `SHA256SUMS.txt` | Cryptographic SHA-256 hashes verified automatically by WaterLite's built-in updater |
 
 ### What Is Bundled Inside the App (Zero Extra Downloads Required)
