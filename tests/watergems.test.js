@@ -109,6 +109,16 @@ const tests = {
     assert(/⚠.*1\.00 m \(J-2, 07:00\)/.test(W.reportDay(W.compareDay(net, run, off), off).en));
     const none = copy(said); none.dayHead.b[7] = null;
     assert(!W.compareDay(net, run, none).ok);
+    // Every junction cut off: the levels of the tank alone are no agreement
+    const shut = loop(); shut.links[0].status = 'closed';
+    const still = src('engine/water/simulate.js').runSimulation(shut, { mode: 'eps', epsHours: 24, pattern: DAY.pattern, fillHours: DAY.fillHours }), levels = { computed: true, dayHead: { t: Array(25).fill(104) }, head: { a: null, b: null, c: null, d: null }, flow: {} };
+    still.steps.forEach((s, h) => { levels.dayHead.t[h] = s.res.nodeResults.t.head; });
+    const none24 = W.compareDay(shut, still, levels), noneNow = W.compare(shut, W.jobOf(shut, 2).results, levels);
+    assert(!none24.ok && /not compared: no junction has water/.test(W.reportDay(none24, levels).en), JSON.stringify(none24));
+    assert(!noneNow.ok && /Nothing was compared: no junction has water.*3 junction\(s\) with demand.*6\.00 L\/s/.test(W.reportOf(noneNow, levels, 2).en), W.reportOf(noneNow, levels, 2).en);
+    // Extra demand and fire water at J-4, behind the closed P-5
+    const more = W.compareDay(net, run, said, { extraLoads: [{ nodeId: 'd', lps: 3 }, { nodeId: 'b', lps: 1 }], fireNodes: [{ nodeId: 'd', lps: 7 }] });
+    assert(more.ok && /24 hours agree.*⚠ Extra demand or fire water stands at 1 junction\(s\) with no way to a source \(J-4, 10\.00 L\/s/.test(W.reportDay(more, said).en), W.reportDay(more, said).en);
     const dry = copy(run); dry.steps[6].tanks[0].dry = true;
     const cut = W.compareDay(net, dry, off);
     assert(cut.ok && cut.empty === 6 && /empty in the hour from 06:00/.test(W.reportDay(cut, off).en));
@@ -152,7 +162,8 @@ const tests = {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-wtg-'));
     try {
       [[loop(), {}], [devices(), DAY]].forEach(([net, more], k) => {
-        const day = Object.assign({ pattern: DAY.pattern, fillHours: DAY.fillHours }, more), { job, results } = W.jobOf(net, 2, day), inp = path.join(dir, `job${k}.json`), out = path.join(dir, `लूप${k}.wtg`);
+        const day = Object.assign({ pattern: DAY.pattern, fillHours: DAY.fillHours }, more), { job, results } = W.jobOf(net, 2, day), inp = path.join(dir, `job${k}.json`), out = path.join(dir, 'लूप', ['model.wtg', 'seed.wtg'][k]); // names the helper once used for its own files
+        fs.mkdirSync(path.dirname(out), { recursive: true });
         fs.writeFileSync(inp, JSON.stringify(job));
         const said = run(['write', inp, out]);
         assert(said.ok && said.computed, JSON.stringify(said));

@@ -54,7 +54,7 @@ static class WtgWriter
                     try { mine = turn.WaitOne(TimeSpan.FromMinutes(3)); }
                     catch (System.Threading.AbandonedMutexException) { mine = true; } // the one before was stopped
                     if (!mine) throw new Stop("failed", "Another export to WaterGEMS is still running. Try again when it has ended");
-                    said = Write(job, outFile);
+                    said = Write(job, outFile, temp);
                     // What is still open goes with the work folder of the app
                     try { Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                     turn.ReleaseMutex();
@@ -231,10 +231,9 @@ static class WtgWriter
 
     static double[] Numbers(object list) { return ((IEnumerable)list).Cast<object>().Select(v => Convert.ToDouble(v, CultureInfo.InvariantCulture)).ToArray(); }
 
-    static Dictionary<string, object> Write(string jobFile, string outFile)
+    static Dictionary<string, object> Write(string jobFile, string outFile, string work)
     {
         var job = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(jobFile, Encoding.UTF8));
-        string work = Path.GetDirectoryName(outFile);
         Assembly water = Assembly.LoadFrom(Path.Combine(dir, Dll)), support = Assembly.LoadFrom(Path.Combine(dir, "Haestad.Support.dll"));
         Assembly units = Assembly.LoadFrom(Path.Combine(dir, "OpenFlows.dll"));
         api = water.GetType("OpenFlows.Water.OpenFlowsWater", true);

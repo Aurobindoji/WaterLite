@@ -118,9 +118,10 @@
    */
   function compare(network, results, said) {
     if (!said || !said.computed || !results || !results.ok) return null;
-    const out = { nodes: 0, dHead: 0, at: '', dFlow: 0, in: '', missing: 0, least: null, cut: { nodes: 0, lps: 0, at: '' } };
+    const out = { nodes: 0, dHead: 0, at: '', dFlow: 0, in: '', missing: 0, least: null, off: 0, cut: { nodes: 0, lps: 0, at: '' } };
     network.nodes.filter((n) => n.type === 'junction').forEach((n) => {
       const mine = results.nodeResults[n.id], theirs = said.head[n.id], h = theirs === null || theirs === undefined ? null : Number(theirs);
+      if (mine && !mine.connected) out.off++;
       if (mine && !mine.connected && num(n.demand) > 0) { out.cut.nodes++; out.cut.lps += num(n.demand); out.cut.at = out.cut.at || String(n.label || n.id); }
       if (!mine || !mine.connected || mine.head === null) return;
       if (h === null) { out.missing++; return; }
@@ -135,20 +136,22 @@
       const d = Math.abs(num(mine.flowLps) - Number(theirs));
       if (d > out.dFlow) { out.dFlow = d; out.in = String(l.label || l.id); }
     });
-    if (!out.nodes) return null;
+    if (!out.nodes && !out.missing && !out.off) return null;
+    out.none = !out.nodes && !out.missing; // no junction has water: nothing to compare
     // The flow: 0.05 L/s, or 1 L/s in a thousand
     const most = Math.max(...Object.values(said.flow).map((q) => Math.abs(Number(q) || 0)), 1);
-    out.ok = !out.missing && out.dHead <= near(network, results, 0.05) && out.dFlow <= Math.max(0.05, most / 1000);
+    out.ok = !out.none && !out.missing && out.dHead <= near(network, results, 0.05) && out.dFlow <= Math.max(0.05, most / 1000);
     return out;
   }
 
   /**
    * The same for the 24 hours: the head at the start of each hour. run: the simulation of WaterLite for the same day.
    * empty: the hour in which a tank runs out; WaterLite then shows that whole hour without its water, so it is compared up to there.
+   * day: as given to jobOf; its extra demand and fire water at junctions without a way to a source are counted in cut.
    */
-  function compareDay(network, run, said) {
+  function compareDay(network, run, said, day) {
     if (!said || !said.dayHead || !run || !run.ok || !run.steps) return null;
-    const out = { values: 0, dHead: 0, at: '', hour: 0, missing: 0, empty: null }, dry = run.steps.findIndex((s) => s.cutOff || (s.tanks || []).some((t) => t.dry));
+    const out = { values: 0, junctions: 0, cut: { nodes: 0, lps: 0, at: '' }, dHead: 0, at: '', hour: 0, missing: 0, empty: null }, dry = run.steps.findIndex((s) => s.cutOff || (s.tanks || []).some((t) => t.dry));
     if (dry >= 0) out.empty = dry;
     let most = 0.15; // levels that move through the day add their roundings up
     run.steps.slice(0, dry >= 0 ? dry : 24).filter((s) => s.res && s.res.ok).forEach((s) => { most = Math.max(most, near(network, s.res, 0)); });
@@ -159,18 +162,34 @@
       if (theirs === null || theirs === undefined) { out.missing++; return; }
       const d = Math.abs(mine.head - Number(theirs));
       out.values++;
+      if (n.type === 'junction') out.junctions++;
       if (d > out.dHead) { out.dHead = d; out.at = String(n.label || n.id); out.hour = h; }
     }));
-    if (!out.values && !out.missing && out.empty === null) return null;
-    out.ok = out.values > 0 && !out.missing && out.dHead <= most;
+    const first = run.steps[0] && run.steps[0].res && run.steps[0].res.nodeResults, cutAt = new Set();
+    ((day && day.extraLoads) || []).concat((day && day.fireNodes) || []).forEach((x) => {
+      const r = first && first[x.nodeId], n = r && !r.connected && num(x.lps) > 0 ? network.nodes.find((y) => y.id === x.nodeId) : null;
+      if (!n) return;
+      cutAt.add(n.id); out.cut.lps += num(x.lps); out.cut.at = out.cut.at || String(n.label || n.id);
+    });
+    out.cut.nodes = cutAt.size;
+    if (!out.values && !out.missing && out.empty === null && !network.nodes.some((n) => n.type === 'junction' && first && first[n.id] && !first[n.id].connected)) return null;
+    out.none = !out.junctions && !out.missing && out.empty !== 0; // levels of tanks alone say nothing about the network
+    out.ok = out.junctions > 0 && !out.missing && out.dHead <= most;
     return out;
   }
 
   /** What to say about the day: { hi, en }. */
   function reportDay(c, said) {
+    const r = reportHours(c, said);
+    if (!c || !c.cut.nodes) return r;
+    return { hi: `${r.hi} ⚠ अतिरिक्त मांग या आग का पानी ${c.cut.nodes} ऐसे जंक्शन पर है जहाँ पानी का कोई रास्ता नहीं है (${c.cut.at}, कुल ${c.cut.lps.toFixed(2)} L/s)।`, en: `${r.en} ⚠ Extra demand or fire water stands at ${c.cut.nodes} junction(s) with no way to a source (${c.cut.at}, ${c.cut.lps.toFixed(2)} L/s in all).` };
+  }
+
+  function reportHours(c, said) {
     if (!c) return { hi: '⚠ 24 घंटे वाला scenario WaterGEMS में हल नहीं हुआ या WaterLite का सिमुलेशन नहीं चला, इसलिए उसका मिलान नहीं हुआ।', en: `⚠ The 24-hour scenario was not computed by WaterGEMS, or the simulation of WaterLite did not run, so the day was not compared.${said && said.dayNote ? ` (${said.dayNote})` : ''}` };
     const clock = (h) => `${String(h).padStart(2, '0')}:00`, d = c.dHead.toFixed(2), left = c.empty === null ? { hi: '', en: '' } : { hi: ` एक टंकी ${clock(c.empty)} वाले घंटे में ख़ाली हो जाती है; मिलान वहीं तक है।`, en: ` A tank runs empty in the hour from ${clock(c.empty)}; compared up to there.` };
     if (c.missing) return { hi: `⚠ 24 घंटे: ${c.missing} नतीजे WaterGEMS ने नहीं दिए।${left.hi}`, en: `⚠ 24 hours: WaterGEMS gave no result for ${c.missing} value(s).${left.en}` };
+    if (c.none) return { hi: '⚠ 24 घंटे का मिलान नहीं हुआ: किसी भी जंक्शन तक पानी नहीं पहुँचता, इसलिए मिलाने को कोई दाब नहीं है।', en: '⚠ The 24 hours were not compared: no junction has water, so there is no pressure to compare.' };
     if (!c.values) return { hi: `⚠ 24 घंटे का मिलान नहीं हुआ: एक टंकी ${clock(c.empty || 0)} वाले घंटे में ही ख़ाली हो जाती है।`, en: `⚠ The 24 hours were not compared: a tank runs empty in the hour from ${clock(c.empty || 0)}.` };
     if (c.ok && c.empty !== null) return { hi: `⚠ एक टंकी ${clock(c.empty)} वाले घंटे में ख़ाली हो जाती है। उससे पहले के घंटे मेल खाते हैं (फ़र्क ${d} मी तक), बाद के नहीं मिलाए गए।`, en: `⚠ A tank runs empty in the hour from ${clock(c.empty)}. The hours before it agree (within ${d} m), the later ones were not compared.` };
     if (c.ok) return { hi: `24 घंटे भी मेल खाते हैं (फ़र्क ${d} मी तक)।`, en: `The 24 hours agree too (within ${d} m).` };
@@ -184,6 +203,7 @@
     // WaterGEMS lets such a demand flow from the source all the same, WaterLite does not
     const cut = c.cut && c.cut.nodes ? { hi: ` ⚠ ${c.cut.nodes} जंक्शनों तक पानी का कोई रास्ता नहीं है (${c.cut.at}, कुल ${c.cut.lps.toFixed(2)} L/s मांग): बंद पाइप या टूटा जोड़ देखें।`, en: ` ⚠ ${c.cut.nodes} junction(s) with demand have no way to a source (${c.cut.at}, ${c.cut.lps.toFixed(2)} L/s in all): look for a closed pipe or a gap.` } : { hi: '', en: '' };
     const m = (v) => v.toFixed(2), big = `${m(c.dHead)} m`, q = `${m(c.dFlow)} L/s`;
+    if (c.none) return { hi: `⚠ मिलान नहीं हुआ: किसी भी जंक्शन तक पानी नहीं पहुँचता, इसलिए मिलाने को कोई दाब नहीं है।${cut.hi}`, en: `⚠ Nothing was compared: no junction has water, so there is no pressure to compare.${cut.en}` };
     if (c.ok) return { hi: `${hour.hi} दोनों मेल खाते हैं: सबसे कम दाब WaterGEMS ${m(c.least.theirs)} मी, WaterLite ${m(c.least.mine)} मी (${c.least.at})।${cut.hi}`, en: `Both agree ${hour.en}: least pressure ${m(c.least.theirs)} m in WaterGEMS, ${m(c.least.mine)} m in WaterLite (${c.least.at}).${cut.en}` };
     return { hi: `⚠ ${hour.hi} मिलान में फ़र्क है: दाब ${big} तक (${c.at || '—'}), प्रवाह ${q} तक (${c.in || '—'})${c.missing ? `, ${c.missing} जंक्शनों का नतीजा WaterGEMS ने नहीं दिया` : ''}।${cut.hi}`, en: `⚠ The two differ ${hour.en}: pressure by up to ${big} (${c.at || '—'}), flow by up to ${q} (${c.in || '—'})${c.missing ? `, ${c.missing} junction(s) without a result in WaterGEMS` : ''}.${cut.en}` };
   }
