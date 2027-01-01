@@ -252,14 +252,30 @@ fn run_cmd_limited(
     timeout: Duration,
     epoch: Option<u64>,
 ) -> std::io::Result<std::process::Output> {
-    fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut buf);
+    type Said = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
+    fn drain<R: std::io::Read + Send + 'static>(pipe: Option<R>) -> (std::thread::JoinHandle<()>, Said) {
+        let said = Said::default();
+        let into = said.clone();
+        let reader = std::thread::spawn(move || {
+            let Some(mut p) = pipe else { return };
+            let mut part = [0u8; 65536];
+            loop {
+                match p.read(&mut part) {
+                    Ok(0) => break,
+                    Ok(n) => into.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(&part[..n]),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
             }
-            buf
-        })
+        });
+        (reader, said)
+    }
+    // A program that the child started (the licence client of WaterGEMS) can hold the pipes open for hours after the child has ended
+    fn collect((reader, said): (std::thread::JoinHandle<()>, Said), until: Instant) -> Vec<u8> {
+        while !reader.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::mem::take(&mut *said.lock().unwrap_or_else(|e| e.into_inner()))
     }
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
@@ -270,11 +286,8 @@ fn run_cmd_limited(
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(std::process::Output {
-                status,
-                stdout: out_t.join().unwrap_or_default(),
-                stderr: err_t.join().unwrap_or_default(),
-            });
+            let until = Instant::now() + Duration::from_secs(3);
+            return Ok(std::process::Output { status, stdout: collect(out_t, until), stderr: collect(err_t, until) });
         }
         if epoch.map_or(false, |e| EXTRACT_CANCEL_EPOCH.load(Ordering::SeqCst) != e) {
             kill_process_tree(&mut child);
@@ -3574,6 +3587,18 @@ mod tests {
         assert!(require_update_sha256(Some(&asset(Some("abc123")))).is_err());
         let good = "AB".repeat(32);
         assert_eq!(require_update_sha256(Some(&asset(Some(&good)))).unwrap(), "ab".repeat(32));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn test_answer_comes_while_a_grandchild_holds_the_pipe() {
+        // cmd ends at once; ping, started by it, keeps its output open for about 20 seconds
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/c", "echo answer& start /b ping -n 20 127.0.0.1"]);
+        let t = Instant::now();
+        let out = run_cmd_limited(&mut cmd, Duration::from_secs(60), None).unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("answer"));
+        assert!(t.elapsed() < Duration::from_secs(10), "waited {:?}", t.elapsed());
     }
 
     fn slow_cmd() -> std::process::Command {

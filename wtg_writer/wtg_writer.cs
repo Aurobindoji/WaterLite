@@ -30,8 +30,15 @@ static class WtgWriter
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool SetDllDirectory(string path);
 
+    [DllImport("kernel32")]
+    static extern IntPtr GetStdHandle(int which);
+    [DllImport("kernel32")]
+    static extern bool SetHandleInformation(IntPtr handle, int mask, int flags);
+
     static int Main(string[] args)
     {
+        // WaterGEMS starts its licence client, which stays open. It must not take the output along: who waits for its end would wait for the client
+        foreach (int which in new[] { -10, -11, -12 }) SetHandleInformation(GetStdHandle(which), 1, 0);
         Console.OutputEncoding = new UTF8Encoding(false);
         Dictionary<string, object> said;
         try
