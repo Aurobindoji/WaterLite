@@ -852,7 +852,8 @@
               const vFmt = vAbs >= 0.005 ? vAbs.toFixed(2) : (vAbs >= 0.0005 ? vAbs.toFixed(3) : '0.00');
               vStr = ` • ${vFmt}m/s`;
             }
-            const txt = `${l.label} Ø${l.diameter || 110}${vStr}`;
+            const pumped = lr && lr.pumpHead !== undefined ? ` • ${lr.flowLps.toFixed(1)} L/s × ${lr.pumpHead.toFixed(1)} m${lr.speed !== undefined ? ` • ${(lr.speed * 100).toFixed(0)}%` : ''}` : '';
+            const txt = l.type === 'pump' ? `${l.label}${lr && lr.active === false ? vStr : isLayoutView ? '' : pumped}` : `${l.label} Ø${l.diameter || 110}${vStr}`;
             if (bgId !== 'none') {
               c.strokeStyle = labelHaloCol; c.lineWidth = 3; c.lineJoin = 'round';
               c.strokeText(txt, mx + 6, my - 6);

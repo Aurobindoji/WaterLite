@@ -457,7 +457,7 @@
         });
         return;
       }
-      if (l.from === l.to || num(l.length, 0) <= 0.1) {
+      if (l.from === l.to || (l.type !== 'pump' && l.type !== 'valve' && num(l.length, 0) <= 0.1)) { // a pump or a valve has no length
         problems.push({
           kind: 'zero_len', severity: 'warn', id: l.id, linkId: l.id, nodeId: u.id, label: l.label || l.id,
           x: (u.x + v.x) * 0.5, y: (u.y + v.y) * 0.5,

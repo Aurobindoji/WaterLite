@@ -72,6 +72,12 @@ const tests = {
     const { job } = Gems.jobOf(net, 2.5, day), d = job.devices.find((x) => x.id === pump.id);
     close(d.speed, peak(net).linkResults[pump.id].speed, 1e-9); assert.deepStrictEqual(job.day.speeds[0].list, speeds.map((v) => Number(v.toFixed(6))));
   },
+  'a pump has no length: it is no fault of the network'() {
+    const Layout = src('engine/common/layout.js'), net = town(12, 0); Booster.place(net, Booster.suggest(net, CR)[0]);
+    const found = Object.keys(Layout).filter((k) => /problem|diagnos|check|validate/i.test(k) && typeof Layout[k] === 'function').flatMap((k) => { const r = Layout[k](net); return (Array.isArray(r) ? r : (r && r.problems) || []); });
+    assert(!found.some((p) => p.kind === 'zero_len'), JSON.stringify(found)); net.links[0].length = 0;
+    assert(Object.keys(Layout).filter((k) => /problem|diagnos|check|validate/i.test(k) && typeof Layout[k] === 'function').some((k) => JSON.stringify(Layout[k](net)).includes('zero_len')), 'a pipe without length still is');
+  },
   'the calculation by hand takes the same speed'() {
     const net = town(12, 0, (n, pipe) => n.links.push(pipe('PX', 'J2', 'J6', 500, 150))); Booster.place(net, Booster.suggest(net, CR)[0]);
     const r = Hand.peakHour(net, 2.5); close(r.summary.minPressure, 19);

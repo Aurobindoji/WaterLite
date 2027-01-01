@@ -99,6 +99,7 @@
       if (q && !String(l.label).toLowerCase().includes(q) && !String(l.material || '').toLowerCase().includes(q)) return false;
       if (onlyFail && res && res.linkResults && res.linkResults[l.id]) {
         const lr = res.linkResults[l.id];
+        if (l.type === 'pump') return lr.active === false;
         if (lr.velocity <= 3.0 && (lr.velocity >= 0.3 || Number(l.diameter || 0) <= 110)) return false;
       }
       return true;
@@ -111,11 +112,11 @@
       const lenNum = Number.isFinite(Number(l.length)) ? Number(l.length) : 50;
       return `<tr class="clickable" data-lid="${esc(l.id)}">
         <td><b>${esc(l.label)}</b></td>
-        <td><input data-lf="diameter" type="number" step="10" value="${diaNum}" style="width:62px"/></td>
-        <td><input data-lf="length" type="number" step="1" value="${lenNum}" style="width:62px"/></td>
-        <td>${esc(l.material || '—')}</td>
+        <td>${l.type === 'pump' ? '—' : `<input data-lf="diameter" type="number" step="10" value="${diaNum}" style="width:62px"/>`}</td>
+        <td>${l.type === 'pump' || l.type === 'valve' ? '—' : `<input data-lf="length" type="number" step="1" value="${lenNum}" style="width:62px"/>`}</td>
+        <td>${l.type === 'pump' ? (l.vfd === true ? 'VFD' : 'PUMP') : esc(l.material || '—')}</td>
         <td>${lr && lr.flowLps != null ? Math.abs(lr.flowLps).toFixed(2) : '—'}</td>
-        <td${fail ? ' style="color:var(--err);font-weight:700"' : ''}>${lr && lr.velocity != null ? lr.velocity.toFixed(2) : '—'}</td>
+        <td${fail ? ' style="color:var(--err);font-weight:700"' : ''}>${lr && lr.velocity != null && l.type !== 'pump' ? lr.velocity.toFixed(2) : '—'}</td>
         <td>${lr ? (lr.headloss != null ? Math.abs(lr.headloss).toFixed(2) : '—') : '—'}</td>
       </tr>`;
     }).join('')}</tbody></table>`;
@@ -238,6 +239,7 @@
       if (q && !String(l.label).toLowerCase().includes(q) && !String(l.material || '').toLowerCase().includes(q) && !String(l.zone || '').toLowerCase().includes(q)) return false;
       if (onlyFail && res && res.linkResults && res.linkResults[l.id]) {
         const lr = res.linkResults[l.id];
+        if (l.type === 'pump') return lr.active === false;
         if (lr.velocity <= 3.0 && (lr.velocity >= 0.3 || Number(l.diameter || 0) <= 110)) return false;
       }
       return true;
