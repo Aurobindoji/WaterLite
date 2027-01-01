@@ -183,7 +183,7 @@
     const settingMap = new Map();   // linkId -> number given in [STATUS]: speed of a pump, setting of a valve
     const demandPattern = new Map(); // nodeId -> pattern of its first line in [DEMANDS]
     const otherUse = new Set(Object.keys(LOAD_PATTERN)); // patterns that belong to pumps and reservoirs, not to demands
-    const loads = { extraLoads: [], fireNodes: [] }, loadLines = []; // of a simulation
+    const loads = { extraLoads: [], fireNodes: [], fireHour: null }, loadLines = []; // of a simulation
 
     const rawJunctions = [];
     const rawReservoirs = [];
@@ -769,7 +769,7 @@
       links
     };
     if (minorLossPct > 0) network.settings.minorLossPct = minorLossPct;
-    // Extra demand and fire water of a simulation. The app has the one all day and the other in the hour of the peak: a file changed elsewhere can say something else
+    // Extra demand and fire water of a simulation. The app has the one all day and the other in one hour: a file changed elsewhere can say something else
     const clock = (h) => `${String(h).padStart(2, '0')}:00`, told = new Set(), tell = (text) => { if (!told.has(text)) { told.add(text); warnings.push(text); } };
     loadLines.forEach(({ nid, load, flow, pattern }) => {
       const raw = (patterns.get(pattern) || [1]).filter((v) => v >= 0), top = Math.max(0, ...raw), hours = normalizePatternTo24(raw, options.patternStepMin, midnight) || Array(24).fill(0), on = hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0);
@@ -779,8 +779,10 @@
       loads[load].push({ nodeId: nid, label: nid, lps });
       if (load === 'extraLoads') { if (raw.some((v) => Math.abs(v - top) > 1e-6)) tell(`Pattern ${pattern} changes through the day. WaterLite takes extra demand all day at the same rate: the highest of the pattern was taken.`); return; }
       const day = network.settings.pattern, most = Math.max(...day), peak = day.indexOf(most);
-      // Another hour with the same draw is another hour all the same
-      if (on.length > 1 || on[0] !== peak) tell(`The file has the fire water (pattern ${pattern}) at ${on.map(clock).join(', ')}. WaterLite tests it in the hour in which most water is drawn, ${clock(peak)}.`);
+      // The hour of the file is kept; null stands for the peak, which moves with the demand pattern
+      const at = on.reduce((b, h) => (hours[h] > hours[b] ? h : b), on[0]);
+      loads.fireHour = at === peak ? null : at;
+      if (on.length > 1) tell(`The file has the fire water (pattern ${pattern}) at ${on.map(clock).join(', ')}. WaterLite tests it in one hour, ${clock(at)}.`);
     });
 
     // Attach automatic georeferencing if UTM or Lat/Lng coordinates were detected
@@ -860,8 +862,8 @@
   }
 
   /**
-   * loads: of the simulation: { extraLoads, fireNodes: [{ nodeId, label, lps }], scale }. The file has them as the app does: extra
-   * demand all day, fire water in the hour of the peak. scale: the share of the demand the simulation is set to (another year);
+   * loads: of the simulation: { extraLoads, fireNodes: [{ nodeId, label, lps }], fireHour, scale }. The file has them as the app does: extra
+   * demand all day, fire water in the hour given, or in that of the peak. scale: the share of the demand the simulation is set to (another year);
    * the file keeps the demand of the junctions and says so.
    */
   function exportToEPANET(network, pattern24, fillHours, loads) {
@@ -952,7 +954,7 @@
     }
     if (added.length || lost.length) {
       // EPANET takes the lines of this section in place of the demand under [JUNCTIONS], so that one stands here too
-      out.push('', '[DEMANDS]', ';Added by the simulation: extra demand all day, fire water in the hour of the peak', ...lost.map((x) => `;NOT in this file, as there is no junction there: ${x.what} of ${fine(x.lps)} L/s (${x.label})`), ';Junction        Demand      Pattern');
+      out.push('', '[DEMANDS]', ';Added by the simulation: extra demand all day, fire water in one hour', ...lost.map((x) => `;NOT in this file, as there is no junction there: ${x.what} of ${fine(x.lps)} L/s (${x.label})`), ';Junction        Demand      Pattern');
       [...new Set(added.map((x) => x.nodeId))].forEach((id) => {
         out.push(`${nodeId.get(id).padEnd(16)} ${fine(junctions.get(id).demand).padEnd(11)} PAT1`);
         added.filter((x) => x.nodeId === id).forEach((x) => out.push(`${nodeId.get(id).padEnd(16)} ${fine(x.lps).padEnd(11)} ${x.pattern} ;${x.what}`));
@@ -970,7 +972,7 @@
     out.push('', '[PATTERNS]', ';ID              Multipliers');
     for (let i = 0; i < 24; i += 6) out.push(`PAT1             ${pat.slice(i, i + 6).map((v) => fine(v)).join('  ')}`);
     if (added.some((x) => x.pattern === 'WLEXTRA')) out.push('WLEXTRA          1.00');
-    if (added.some((x) => x.pattern === 'WLFIRE')) { const at = getSim().peakHour(pat); for (let i = 0; i < 24; i += 6) out.push(`WLFIRE           ${pat.slice(i, i + 6).map((_, k) => fine(i + k === at ? 1 : 0)).join('  ')}`); }
+    if (added.some((x) => x.pattern === 'WLFIRE')) { const at = getSim().fireHourOf(pat, loads.fireHour); for (let i = 0; i < 24; i += 6) out.push(`WLFIRE           ${pat.slice(i, i + 6).map((_, k) => fine(i + k === at ? 1 : 0)).join('  ')}`); }
     out.push('', '[TIMES]', 'Duration           24:00', `Hydraulic Timestep ${fill.step === 60 ? '1:00' : `0:0${fill.step}`}`, 'Pattern Timestep   1:00');
     out.push('', '[OPTIONS]', 'Units              LPS', `Headloss           ${isDW ? 'D-W' : 'H-W'}`, 'Specific Gravity   1.0', 'Trials             40', 'Accuracy           0.001', 'Pattern            PAT1');
     // A network whose place on earth is known goes out in UTM metres, any other as it lies on the canvas

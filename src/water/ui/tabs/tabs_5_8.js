@@ -421,6 +421,8 @@
     const loadRow = (kind, icon) => (x, i) => `<tr><td>${icon} <b>${esc(x.label || x.nodeId)}</b>${lostMark(x)}</td><td><input data-load="${kind}" data-i="${i}" type="number" min="0.1" max="500" step="0.5" value="${Number(x.lps)}" style="width:70px"/> L/s</td><td><button class="btn-tiny" data-loaddel="${kind}" data-i="${i}">✕</button></td></tr>`;
     const loadRows = sim.extraLoads.map(loadRow('extraLoads', '+')).concat(sim.fireNodes.map(loadRow('fireNodes', '🔥'))).join('');
 
+    const clockOf = (h) => `${String(h).padStart(2, '0')}:00`, peakText = () => { const at = clockOf(root.WL.WaterSim.peakHour(sim.pattern)); return isHi ? `सबसे ज़्यादा मांग वाला घंटा (${at})` : `When most water is drawn (${at})`; };
+
     host.innerHTML = `
       <div class="card">
         <div class="card-head"><span>⏱️ ${isHi ? 'पानी का चलना देखें (सिमुलेशन)' : 'Hydraulic Simulation'}</span></div>
@@ -442,6 +444,7 @@
           ${(sim.extraLoads.length || sim.fireNodes.length) ? `<button id="t6ClearLoads" class="btn-tiny">${isHi ? 'सब हटाएँ' : 'Clear all'}</button>` : ''}
         </div>
         ${loadRows ? `<div class="tbl-wrap"><table class="wl-tbl"><tbody>${loadRows}</tbody></table></div>` : ''}
+        ${sim.fireNodes.length && sim.mode === 'eps' ? `<label class="field"><span>🔥 ${isHi ? 'आग का पानी किस घंटे में' : 'Hour of the fire water'}</span><select id="t6FireHour"><option value="">${peakText()}</option>${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${sim.fireHour === h ? 'selected' : ''}>${clockOf(h)}</option>`).join('')}</select></label>` : ''}
         <button id="t6RunSim" class="btn-primary">▶ ${isHi ? 'सिमुलेशन चलाएँ' : 'Run Simulation'}</button>
       </div>
       ${last && !root.WL.State.simulationIsStale() ? `<div id="t6Verdict" class="callout ${!judged.pass ? 'err' : judged.warnings.length ? 'warn' : 'ok'}"><b>${!judged.pass ? (isHi ? '✖ फ़ेल' : '✖ Fails') : judged.warnings.length
@@ -490,8 +493,9 @@
     const sl = host.querySelector('#t6SsaLoad'); if (sl) sl.addEventListener('change', (e) => { sim.ssaLoad = e.target.value; syncStale(); });
     host.querySelectorAll('[data-pat]').forEach((el) => el.addEventListener('change', () => {
       const h = Number(el.getAttribute('data-pat')), v = root.WL.UI.readNumber(el, sim.pattern[h], { min: 0, max: 24 });
-      if (v !== null) { sim.pattern[h] = v; syncStale(); }
+      if (v !== null) { sim.pattern[h] = v; const auto = host.querySelector('#t6FireHour option'); if (auto) auto.textContent = peakText(); syncStale(); }
     }));
+    const fh = host.querySelector('#t6FireHour'); if (fh) fh.addEventListener('change', () => { sim.fireHour = fh.value === '' ? null : Number(fh.value); syncStale(); });
     const rp = host.querySelector('#t6ResetPat'); if (rp) rp.addEventListener('click', () => { sim.pattern = root.WL.State.defaultDrawOffPattern(); renderTabSimulation(host, ctxApi); });
     host.querySelector('#t6PickExtra').addEventListener('click', () => { st.tool = 'pickExtraLoad'; root.WL.UI.toast(isHi ? 'नक्शे पर वह जंक्शन चुनें जहाँ अतिरिक्त मांग है' : 'Click the junction on the map that has the extra demand'); });
     host.querySelector('#t6PickFire').addEventListener('click', () => { st.tool = 'pickFireNode'; root.WL.UI.toast(isHi ? 'नक्शे पर वह जंक्शन चुनें जहाँ आग बुझाने का पानी चाहिए' : 'Click the junction on the map where fire water is taken'); });
@@ -500,7 +504,7 @@
       if (v !== null) { x.lps = v; syncStale(); }
     }));
     host.querySelectorAll('[data-loaddel]').forEach((b) => b.addEventListener('click', () => { sim[b.getAttribute('data-loaddel')].splice(Number(b.getAttribute('data-i')), 1); renderTabSimulation(host, ctxApi); }));
-    const cl = host.querySelector('#t6ClearLoads'); if (cl) cl.addEventListener('click', () => { sim.extraLoads = []; sim.fireNodes = []; renderTabSimulation(host, ctxApi); });
+    const cl = host.querySelector('#t6ClearLoads'); if (cl) cl.addEventListener('click', () => { sim.extraLoads = []; sim.fireNodes = []; sim.fireHour = null; renderTabSimulation(host, ctxApi); });
 
     host.querySelector('#t6RunSim').addEventListener('click', async () => {
       stopSimPlayback();
@@ -567,7 +571,7 @@
         const res = await ctxApi.runEngine('simulate_water', {
           mode: sim.mode, stageScale: scale, peakFactor: st.waterCriteria.peakFactor, ssaLoad: sim.ssaLoad, ssaFactor: sim.ssaFactor,
           epsHours: sim.epsHours, pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours,
-          extraLoads: sim.extraLoads, fireNodes: sim.fireNodes
+          extraLoads: sim.extraLoads, fireNodes: sim.fireNodes, fireStartHour: sim.fireHour
         });
         if (!res.ok) {
           root.WL.UI.toast(`⚠ ${isHi ? 'सिमुलेशन नहीं चला' : 'Simulation did not run'}: ${res.error || ''}`, 7000);
@@ -583,7 +587,7 @@
         const v = judge(res), chip = document.getElementById('hudStatusPill');
         if (chip) { chip.className = `badge ${!v.pass ? 'err' : v.warnings.length ? 'warn' : 'ok'}`; chip.title = v.pass && v.warnings.length ? (isHi ? v.warnings[0].hi : v.warnings[0].en) : ''; chip.textContent = v.pass ? (v.warnings.length ? (isHi ? 'सिमुलेशन पास • ⚠ दबाव ज़्यादा' : 'Simulation passes • ⚠ high pressure') : isHi ? 'सिमुलेशन पास' : 'Simulation passes') : (isHi ? 'सिमुलेशन फ़ेल' : 'Simulation fails'); }
         root.WL.UI.toast((v.pass ? (isHi ? '✔ सिमुलेशन पास' : '✔ Simulation passes') + (v.warnings.length ? ` • ⚠ ${isHi ? v.warnings[0].hi : v.warnings[0].en}` : '') : (isHi ? `✖ सिमुलेशन फ़ेल: ${v.reasons[0].hi}` : `✖ Simulation fails: ${v.reasons[0].en}`)) + (autoPlacedOhts ? ` • 🏗️ ${autoPlacedOhts} OHT auto-placed` : '')
-          + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे (पीक)` : ` • 🔥 fire at ${res.fireHour}:00 (peak)`) : '')
+          + (res.fireHour != null ? (isHi ? ` • 🔥 अग्नि माँग ${res.fireHour}:00 बजे${sim.fireHour === null ? ' (पीक)' : ''}` : ` • 🔥 fire at ${res.fireHour}:00${sim.fireHour === null ? ' (peak)' : ''}`) : '')
           + (res.dryHours ? (isHi ? ' • ⚠ टंकी में पानी कम पड़े, तो उस पूरे घंटे की आपूर्ति बंद मानी गई है' : ' • ⚠ supply is cut for the whole hour in which a tank is short of water') : '')
           + (res.failedHours ? (isHi ? ` • ⚠ ${res.failedHours} घंटों की गणना नहीं हो सकी` : ` • ⚠ ${res.failedHours} hour(s) could not be solved`) : ''), !v.pass || v.warnings.length ? 8000 : 3200);
       });

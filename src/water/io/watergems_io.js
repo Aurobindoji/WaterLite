@@ -5,7 +5,7 @@
  */
 (function (root, factory) {
   const need = (key, file) => () => (typeof require === 'function' ? require(file) : (key === 'Solver' ? root.WaterLiteSolver : root.WL[key]));
-  const api = factory({ solver: need('Solver', '../engine/water/hydraulics.js'), hand: need('HandSolution', '../engine/water/hand_solution.js'), epanet: need('Epanet', './epanet_io.js') });
+  const api = factory({ solver: need('Solver', '../engine/water/hydraulics.js'), hand: need('HandSolution', '../engine/water/hand_solution.js'), epanet: need('Epanet', './epanet_io.js'), sim: need('WaterSim', '../engine/water/simulate.js') });
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.WL = root.WL || {};
   root.WL.WaterGems = api;
@@ -30,7 +30,7 @@
    * them, tanks at their lowest level); null where no design stands: demands and levels as written, as the screen shows them then.
    * results: WaterLite's own solution of the same hour. Losses at bends and valves, a share of the friction in WaterLite, become
    * a coefficient K of each pipe, taken at the flow of that hour; so length and C stay as they are.
-   * day: { pattern, fillHours, extraLoads, fireNodes } of the simulation, for a second scenario of 24 hours; without it there is none.
+   * day: { pattern, fillHours, extraLoads, fireNodes, fireStartHour } of the simulation, for a second scenario of 24 hours; without it there is none.
    */
   function jobOf(network, factor, day) {
     const Solver = parts.solver(), peak = num(factor) >= 1, peakFactor = peak ? num(factor) : 1, results = peak ? parts.hand().peakHour(network, peakFactor) : Solver.solveNetwork(network);
@@ -87,7 +87,7 @@
   function dayOf(job, network, day) {
     const Solver = parts.solver(), pattern = Array.isArray(day.pattern) && day.pattern.length === 24 ? day.pattern.map((v) => Math.max(0, num(v))) : Array(24).fill(1);
     const adds = (list) => (list || []).filter((x) => num(x.lps) > 0), extra = adds(day.extraLoads), fire = adds(day.fireNodes);
-    const fill = parts.epanet().fillings(network, pattern, day.fillHours, extra), at = new Map(job.nodes.map((n) => [n.id, n])), peak = pattern.indexOf(Math.max(...pattern));
+    const fill = parts.epanet().fillings(network, pattern, day.fillHours, extra), at = new Map(job.nodes.map((n) => [n.id, n])), fireAt = parts.sim().fireHourOf(pattern, day.fireStartHour);
     fill.list.forEach((f, i) => {
       const t = at.get(String(f.tank.id)), id = `fill ${i + 1}`, label = `${t.label} filling`, key = `device ${id}`, spot = (d) => [t.x + d, t.y + d];
       job.nodes.push({ id: `${id} source`, type: 'reservoir', label: `${label} source`, x: spot(30)[0], y: spot(30)[1], elev: t.elev + t.full + 30, note: `Stands for the tube wells that fill ${t.label} in the 24-hour scenario` });
@@ -99,7 +99,7 @@
     return {
       step: fill.step / 60,
       tanks: network.nodes.filter((n) => n.type === 'tank').map((n) => { const d = Solver.tankDepths(n), t = at.get(String(n.id)); return { id: t.id, level: t.elev + Math.min(t.full, Math.max(d.first, t.least + 0.001)) }; }),
-      patterns: [{ name: 'Daily demand', factors: pattern }].concat(fire.length ? [{ name: 'Fire', factors: pattern.map((_, h) => (h === peak ? 1 : 0)) }] : []),
+      patterns: [{ name: 'Daily demand', factors: pattern }].concat(fire.length ? [{ name: 'Fire', factors: pattern.map((_, h) => (h === fireAt ? 1 : 0)) }] : []),
       demands: job.nodes.filter((n) => n.type === 'junction').map((n) => ({ id: n.id, list: (n.demand ? [{ lps: n.demand, pattern: 'Daily demand' }] : []).concat(of(extra, n.id).map((lps) => ({ lps, pattern: '' })), of(fire, n.id).map((lps) => ({ lps, pattern: 'Fire' }))) })).filter((x) => x.list.length),
       openAtStart: fill.open ? keys.map((k) => k.id) : [],
       changes: fill.changes.flatMap(([hour, open]) => keys.map((k) => ({ id: k.id, hour, open, lps: k.lps, name: `${k.label} ${open ? 'on' : 'off'} ${String(hour).padStart(2, '0')}:00` })))

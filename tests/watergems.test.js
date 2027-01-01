@@ -24,7 +24,7 @@ const devices = () => ({
     { id: 'p2', type: 'pipe', label: 'P-2', from: 'b', to: 'c', length: 300, diameter: 150, roughness: 140 }, { id: 'v2', type: 'valve', valveType: 'FCV', label: 'FCV-1', from: 'b', to: 'd', diameter: 100, setting: 2 },
     { id: 'p3', type: 'pipe', label: 'P-3', from: 'c', to: 'd', length: 300, diameter: 100, roughness: 140 }, { id: 'p4', type: 'pipe', label: 'P-4', from: 'd', to: 'c', length: 350, diameter: 100, roughness: 140, checkValve: true }]
 });
-const DAY = { pattern: src('core/state.js').defaultDrawOffPattern(), fillHours: '5-12, 13-22', extraLoads: [{ nodeId: 'c', lps: 1 }], fireNodes: [{ nodeId: 'd', lps: 4 }] };
+const DAY = { pattern: src('core/state.js').defaultDrawOffPattern(), fillHours: '5-12, 13-22', extraLoads: [{ nodeId: 'c', lps: 1 }], fireNodes: [{ nodeId: 'd', lps: 4 }], fireStartHour: 15 };
 const EXE = path.join(__dirname, '../src-tauri/sidecar/universal_extractor/wtg_writer.exe');
 const run = (args) => { const r = cp.spawnSync(EXE, args, { encoding: 'utf8', maxBuffer: 1 << 28 }); return JSON.parse(r.stdout.trim().split('\n').pop()); };
 const tests = {
@@ -96,6 +96,8 @@ const tests = {
     assert.deepStrictEqual(day.changes.map((c) => [c.hour, c.open]), [[5, true], [12, false], [13, true], [22, false]]);
     const fire = day.patterns.find((p) => p.name === 'Fire').factors;
     assert(fire.filter(Boolean).length === 1 && DAY.pattern[fire.indexOf(1)] === Math.max(...DAY.pattern));
+    const at3 = W.jobOf(net, 2.5, { pattern: DAY.pattern, fillHours: '5-12, 13-22', fireNodes: [{ nodeId: 'd', lps: 4 }], fireStartHour: 3 }).job.day.patterns.find((p) => p.name === 'Fire').factors;
+    assert(at3.indexOf(1) === 3 && at3.filter(Boolean).length === 1, 'the hour the user chose');
     const valve = job.devices.find((x) => x.id === 'fill 1'), given = DAY.pattern.reduce((q, f) => q + 6 * f, 0) + 24;
     assert(valve.closed && valve.type === 'FCV' && Math.abs(valve.setting * 16 - given) < 0.01 * given, `filled in 16 hours: what is drawn in 24 (${valve.setting})`);
     assert(W.jobOf(devices(), 2, DAY).job.day.changes.length === 0, 'a tank that the pump fills has no other source');

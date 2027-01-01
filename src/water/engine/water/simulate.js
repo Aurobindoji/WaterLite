@@ -34,6 +34,8 @@
 
   /** The hour in which most water is drawn: fire is tested in it */
   const peakHour = (pattern) => pattern.reduce((b, v, i) => (num(v, 0) > num(pattern[b], 0) ? i : b), 0);
+  /** The hour of day 1 in which the fire water is taken: the one given, or that in which most water is drawn. */
+  const fireHourOf = (pattern, hour) => (Number.isInteger(hour) && hour >= 0 && hour < 24 ? hour : peakHour(pattern));
 
   const fx2 = (v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 
@@ -315,7 +317,7 @@
     }));
 
     // Fire is tested in the worst (highest-demand) hour of day 1 unless a start hour is given
-    const fireHour = Number.isFinite(o.fireStartHour) ? Math.max(0, Math.min(totalHours - 1, Math.round(o.fireStartHour))) : peakHour(pattern);
+    const fireHour = fireHourOf(pattern, o.fireStartHour);
 
     const steps = [];
     for (let h = 0; h < totalHours; h++) {
@@ -616,7 +618,7 @@
 
   return {
     runSimulation,
-    joinedParts, tankFilling, applyExtraAndFire, peakHour,
+    joinedParts, tankFilling, applyExtraAndFire, peakHour, fireHourOf,
     screenFireWeakestPerOZ,
     buildSimChartSVG,
     caseHi, verdict, shortOfWater,

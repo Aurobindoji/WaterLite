@@ -593,7 +593,7 @@
     const network = JSON.parse(JSON.stringify(st.network)), peak = root.WL.State.waterDesignState() === 'current' ? st.design.peakFactor : null, sim = st.sim || {};
     // The 24 hours as the EPANET file has them: pattern, filling hours, extra demand and fire water of the simulation, the demand of the junctions
     const at = new Set(network.nodes.filter((n) => n.type === 'junction').map((n) => n.id)), all = (sim.extraLoads || []).concat(sim.fireNodes || []), there = (list) => (list || []).filter((x) => at.has(x.nodeId));
-    const day = { pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours, extraLoads: there(sim.extraLoads), fireNodes: there(sim.fireNodes) }, { job, results } = W.jobOf(Object.assign(network, { name: st.projectName }), peak, day);
+    const day = { pattern: sim.pattern, fillHours: st.waterCriteria.ohtFillHours, extraLoads: there(sim.extraLoads), fireNodes: there(sim.fireNodes), fireStartHour: sim.fireHour }, { job, results } = W.jobOf(Object.assign(network, { name: st.projectName }), peak, day);
     const r = await UI.withBusy(isHi ? 'WaterGEMS मॉडल बना रहा है…' : 'WaterGEMS is making the model…', () => root.WL.Universal.writeWaterGems(job, `${UI.safeSlug(st.projectName)}.wtg`));
     if (!r) return; // withBusy has told what went wrong
     if (!r.ok) { const f = W.failureOf(r); tell({ hi: `⚠ ${f.hi}`, en: `⚠ ${f.en}` }); return; }

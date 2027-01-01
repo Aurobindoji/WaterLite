@@ -271,6 +271,7 @@
       pattern: defaultDrawOffPattern(),
       extraLoads: [], // [{ nodeId, lps }]
       fireNodes: [],  // [{ nodeId, lps }]
+      fireHour: null, // 0-23; null: the hour in which most water is drawn
       lastRun: null
     },
     population: defaultPopulation(),
@@ -485,6 +486,7 @@
   function clearProjectWork() {
     store.sim.extraLoads = [];
     store.sim.fireNodes = [];
+    store.sim.fireHour = null;
     store.intze.designedTanks = {};
     store.outputsLog = [];
     store.projectKey = null; // the saved project that is open; none yet
@@ -669,7 +671,7 @@
   // A simulation depends on the network and on what is set in its own tab
   function simulationStamp(networkStamp) {
     const s = store.sim;
-    return fingerprint([networkStamp, s.mode, s.mode === 'ssa' ? [s.ssaLoad, s.ssaFactor] : s.epsHours, s.stage, s.pattern, s.extraLoads, s.fireNodes,
+    return fingerprint([networkStamp, s.mode, s.mode === 'ssa' ? [s.ssaLoad, s.ssaFactor] : s.epsHours, s.stage, s.pattern, s.extraLoads, s.fireNodes, s.fireNodes.length ? s.fireHour : null,
       store.waterCriteria.ohtFillHours, store.waterCriteria.peakFactor, store.population.loadStage || '']);
   }
 
@@ -702,7 +704,7 @@
   let cleanMark = null;
   function workFingerprint() {
     return fingerprint([store.module, store.network, store.zoning, populationInputs(), store.waterCriteria, store.sim.pattern, intzeInputs(),
-      store.sor, store.sim.extraLoads, store.sim.fireNodes, tankInputs()]);
+      store.sor, store.sim.extraLoads, store.sim.fireNodes, store.sim.fireHour, tankInputs()]);
   }
   const intzeInputs = () => Object.assign({}, store.intze, { designedTanks: undefined });
 
@@ -741,6 +743,7 @@
       pattern: store.sim.pattern,
       extraLoads: store.sim.extraLoads,
       fireNodes: store.sim.fireNodes,
+      fireHour: store.sim.fireHour,
       sor: store.sor,
       intze: intzeInputs(),
       tanks: tankInputs(),
@@ -845,6 +848,7 @@
     resetAnalysisState({ clearHistory: true, clearUnderlay: true });
     clearProjectWork();
     ['extraLoads', 'fireNodes'].forEach((k) => { if (Array.isArray(rec[k])) store.sim[k] = copy(rec[k]).filter(Boolean); }); // one without its junction is marked in the list, and the simulation tells it
+    store.sim.fireHour = hourOfDay(rec.fireHour);
     if (rec.zoning) store.zoning = copy(rec.zoning);
     store.design = rec.design ? copy(rec.design) : null; // with its own stamp: a design saved out of date stays out of date
     // The ticks of this project, not those of the one that was open before
@@ -926,6 +930,9 @@
     return kind === 'water' || kind === 'sewer' ? kind : '';
   }
 
+  /** An hour of the day, 0 to 23, or null */
+  function hourOfDay(v) { return Number.isInteger(v) && v >= 0 && v < 24 ? v : null; }
+
   /** Extra demand and fire water of a file beside a network that has been taken, looked at like those of a project file */
   function takeLoads(loads) {
     const ids = new Set(store.network.nodes.filter((x) => x.type === 'junction').map((x) => x.id));
@@ -933,6 +940,7 @@
       const got = Check().loads((loads && loads[key]) || [], ids, words);
       store.sim[key] = got.list; store.importNotes = store.importNotes.concat(got.notes);
     });
+    store.sim.fireHour = hourOfDay(loads && loads.fireHour);
   }
 
   /** Open the project of a JSON file. False when the file holds a network only, or a project of the other app (kindOf). */
@@ -954,6 +962,8 @@
     if (!pattern && !C.absent(p.pattern)) notes.push(C.note('pattern', '', p.pattern, null, '24 घंटे का मांग-पैटर्न ठीक नहीं है। उसकी जगह ऐप का पैटर्न लिया गया।', 'The demand pattern of 24 hours cannot be right. That of the app was taken in its place.'));
     if (!zoning && !C.absent(p.zoning)) notes.push(C.note('zoning', '', null, null, 'फ़ाइल की ज़ोनिंग पढ़ी नहीं जा सकी। ज़ोनिंग दोबारा चलाएँ।', 'The zoning of the file could not be read. Run the zoning again.'));
     const ids = new Set(network.nodes.filter((x) => isObj(x) && x.type === 'junction').map((x) => x.id)), loadsOf = (list, words) => { const got = C.loads(list, ids, words); notes.push(...got.notes); return got.list; };
+    const fireHour = hourOfDay(p.fireHour);
+    if (fireHour === null && !C.absent(p.fireHour)) notes.push(C.note('fireHour', '', p.fireHour, null, 'आग के पानी का घंटा ठीक नहीं है। उसकी जगह सबसे ज़्यादा मांग वाला घंटा लिया गया।', 'The hour of the fire water cannot be right. The hour in which most water is drawn was taken in its place.'));
     const done = openRecord({
       projectName: String(p.projectName || name),
       module: APP,
@@ -964,6 +974,7 @@
       sor,
       extraLoads: loadsOf(p.extraLoads, ['अतिरिक्त मांग', 'Extra demand']),
       fireNodes: loadsOf(p.fireNodes, ['आग का पानी', 'Fire water']),
+      fireHour,
       tanks: isObj(p.tanks) ? p.tanks : null,
       pattern,
       zoning,

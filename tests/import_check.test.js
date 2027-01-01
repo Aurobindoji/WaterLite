@@ -548,19 +548,29 @@ tests['extra demand and fire water of an EPANET file that was changed elsewhere 
   // [what was changed, how, extra L/s, fire L/s, demand of A, what is told]
   [['nothing', (t) => t, 3.5, 7, 1, null], ['L/min', units('LPM', 60), 3.5, 7, 1, null], ['m3/h', units('CMH', 3.6), 3.5, 7, 1, null], ['demand multiplier', option('Demand Multiplier 2.0'), 7, 14, 2, /All demands were multiplied by 2/],
     ['rate of the extra demand', line('WLEXTRA', [0.5]), 1.75, 7, 1, null], ['changing extra demand', line('WLEXTRA', [1, 0.2]), 3.5, 7, 1, /WLEXTRA changes through the day.*highest/], ['no extra demand', line('WLEXTRA', [0]), 0, 7, 1, /WLEXTRA is 0 all day/],
-    ['fire at another hour', line('WLFIRE', at([3])), 3.5, 7, 1, new RegExp(`fire water \\(pattern WLFIRE\\) at 03:00\\..*${clock(peak)}`)], ['fire of two hours', line('WLFIRE', at([peak, peak + 1])), 3.5, 7, 1, new RegExp(`at ${clock(peak)}, ${clock(peak + 1)}`)], ['half the fire', line('WLFIRE', at([peak], 0.5)), 3.5, 3.5, 1, null], ['no fire', line('WLFIRE', at([])), 3.5, 0, 1, /WLFIRE is 0 all day/],
-    ['no line for its own demand', (t) => t.replace(/^J-1\s+\S+\s+PAT1.*\n(?=J-1)/m, ''), 3.5, 7, 0, null]].forEach(([what, change, extra, fire, own, says]) => {
+    ['fire at another hour', line('WLFIRE', at([3])), 3.5, 7, 1, null, 3], ['fire of two hours', line('WLFIRE', at([peak, peak + 1])), 3.5, 7, 1, new RegExp(`at ${clock(peak)}, ${clock(peak + 1)}`)], ['half the fire', line('WLFIRE', at([peak], 0.5)), 3.5, 3.5, 1, null], ['no fire', line('WLFIRE', at([])), 3.5, 0, 1, /WLFIRE is 0 all day/],
+    ['no line for its own demand', (t) => t.replace(/^J-1\s+\S+\s+PAT1.*\n(?=J-1)/m, ''), 3.5, 7, 0, null]].forEach(([what, change, extra, fire, own, says, hour = null]) => {
     const file = change(text), r = Epanet.parseEPANET(file, 'x.inp'), sum = (list) => list.reduce((q, x) => q + x.lps, 0); assert(what === 'nothing' || file !== text, `${what}: nothing was changed`);
     assert(r.ok && Math.abs(sum(r.loads.extraLoads) - extra) < 1e-4 && Math.abs(sum(r.loads.fireNodes) - fire) < 1e-4, `${what}: ${JSON.stringify(r.loads)}`);
     assert(Math.abs(r.network.nodes.find((n) => n.label === 'J-1').demand - own) < 1e-4, `${what}: ${r.network.nodes.find((n) => n.label === 'J-1').demand}`);
+    assert.strictEqual(r.loads.fireHour, hour, `${what}: hour ${r.loads.fireHour}`);
     if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
   });
-  // Two hours with the same highest draw: the app takes the first, so fire water in the second is moved and has to be told
+  // Two hours with the same highest draw: fire water in the second stays there
   const twin = pattern.slice(), later = peak + 5; twin[later] = twin[peak];
   const both = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), twin, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }] });
   assert.deepStrictEqual(Epanet.parseEPANET(both, 'x.inp').warnings, []);
-  const moved = Epanet.parseEPANET(line('WLFIRE', at([later]))(both), 'x.inp').warnings;
-  assert(moved.length === 1 && moved[0].includes(`at ${clock(later)}.`) && moved[0].endsWith(`${clock(peak)}.`), moved.join(' | '));
+  const kept = Epanet.parseEPANET(line('WLFIRE', at([later]))(both), 'x.inp');
+  assert(!kept.warnings.length && kept.loads.fireHour === later, JSON.stringify([kept.warnings, kept.loads]));
+  // Kept through the project, the simulation and the file it is written to
+  State.store.network = State.checkedNetwork(kept.network, { fresh: true }); State.store.sim.pattern = twin.slice(); State.takeLoads(kept.loads); assert.strictEqual(State.store.sim.fireHour, later);
+  const sim = State.store.sim, run = require('../src/water/engine/water/simulate.js').runSimulation(State.store.network, { mode: 'eps', epsHours: 24, pattern: twin, fillHours: '5-12, 13-22', fireNodes: sim.fireNodes, fireStartHour: sim.fireHour });
+  assert(run.fireHour === later && run.steps.filter((s) => s.fire).map((s) => s.hour).join() === String(later));
+  const again = Epanet.parseEPANET(Epanet.exportToEPANET(State.store.network, twin, '5-12, 13-22', { fireNodes: sim.fireNodes, fireHour: sim.fireHour }), 'x.inp'); assert(again.loads.fireHour === later && !again.warnings.length);
+  const file = JSON.parse(JSON.stringify(State.projectFile())), open = (v) => { const f = JSON.parse(JSON.stringify(file)); if (v === undefined) delete f.waterliteProject.fireHour; else f.waterliteProject.fireHour = v; assert(State.openProjectFile(f, 'x')); return [State.store.sim.fireHour, State.store.importNotes.filter((n) => /hour of the fire water/.test(n.en)).length]; };
+  assert.deepStrictEqual([open(later), open(0), open(undefined), open(null), open(24), open('7x')], [[later, 0], [0, 0], [null, 0], [null, 0], [null, 1], [null, 1]]);
+  State.store.importNotes = [];
+  State.takeLoads(null); assert.strictEqual(State.store.sim.fireHour, null);
   // Patterns that start later, or a run that does not start at midnight: the hours of the app are those of the clock
   [['Pattern Start 3:00', 3], ['Start ClockTime 6 am', 18], ['Start ClockTime 12 am', 0], ['Start ClockTime 1:00 PM', 11], ['Pattern Start 2:00\nStart ClockTime 2:00 AM', 0]].forEach(([row, shift]) => {
     const r = Epanet.parseEPANET(time(row)(text), 'x.inp'); assert.deepStrictEqual(r.pattern.map((v) => +v.toFixed(3)), pattern.map((_, h) => +pattern[(h + shift) % 24].toFixed(3)), row); assert.deepStrictEqual(r.warnings, [], row);
