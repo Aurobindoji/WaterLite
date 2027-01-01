@@ -89,40 +89,31 @@
     return Number.isFinite(v) ? v : fallback;
   }
 
-  // 24 hourly multipliers out of a pattern whose steps are stepMin long; hours with several steps get their mean
-  // startMin: time in the pattern at midnight
-  function normalizePatternTo24(arr, stepMin = 60, startMin = 0) {
-    if (!Array.isArray(arr) || arr.length === 0) return null;
-    const nums = arr.map((v) => Number(v)).filter((v) => Number.isFinite(v) && v >= 0);
-    if (nums.length === 0) return null;
-    const step = Math.max(1, stepMin), out = [];
-    for (let i = 0; i < 24; i++) {
-      const end = (i + 1) * 60;
-      let sum = 0;
-      for (let t = i * 60; t < end - 1e-6;) {
-        const k = Math.floor((t + startMin) / step + 1e-9), until = Math.min(end, (k + 1) * step - startMin);
-        sum += nums[k % nums.length] * (until - t);
-        t = until;
-      }
-      out.push(+(sum / 60).toFixed(4));
-    }
-    return out;
-  }
-
-  // The first day of a pattern: [{ from, to, v }] in minutes from midnight. The app has one day; a pattern can go on after it
-  function firstDayOf(values, stepMin, startMin) {
-    const step = Math.max(1, stepMin), out = [];
+  // The multipliers of a pattern, each in its place: one that cannot be is 0
+  const multipliers = (values) => (values || []).map((v) => (Number(v) > 0 ? Number(v) : 0));
+  /**
+   * The first 24 hours of a run, as the app's day from midnight to midnight: [{ from, to, v }] in minutes, v the multiplier of the pattern.
+   * As in EPANET the pattern begins `start` minutes in, and goes round after its own length, whatever that is.
+   * times: { step: of the pattern, start: Pattern Start, clock: Start ClockTime }, in minutes
+   */
+  function firstDayOf(values, { step, start, clock }) {
+    const each = Math.max(1, step), out = [];
     for (let t = 0; t < 1440 - 1e-6;) {
-      const k = Math.floor((t + startMin) / step + 1e-9), until = Math.min(1440, (k + 1) * step - startMin);
+      const run = t < clock - 1e-6 ? t - clock + 1440 : t - clock; // since the run began
+      const k = Math.floor((run + start) / each + 1e-9), until = Math.min(1440, t + (k + 1) * each - start - run, t < clock - 1e-6 ? clock : 1440);
       out.push({ from: t, to: until, v: values[k % values.length] });
       t = until;
     }
     return out;
   }
-  /** Is there a day in it unlike the one before? */
-  const daysDiffer = (values, stepMin) => {
-    const day = Math.round(1440 / Math.max(1, stepMin));
-    return values.length > day && values.some((v, k) => Math.abs(v - values[(k + day) % values.length]) > 1e-6);
+  // 24 hourly multipliers; an hour with several steps gets their mean
+  function hourlyOf(slots) {
+    return Array.from({ length: 24 }, (_, h) => +(slots.reduce((s, x) => s + x.v * Math.max(0, Math.min(x.to, h * 60 + 60) - Math.max(x.from, h * 60)), 0) / 60).toFixed(4));
+  }
+  /** Is there a day in it unlike the one before? So it is with any pattern that does not go round in a day. */
+  const daysDiffer = (values, step) => {
+    const day = 1440 / Math.max(1, step);
+    return values.some((v, k) => Math.abs(v - values[Number.isInteger(day) ? (k + day) % values.length : 0]) > 1e-6);
   };
   // When the water flows: [[from, to]]
   const spellsOf = (slots) => slots.filter((x) => x.v > 0).reduce((out, x) => {
@@ -763,10 +754,10 @@
     });
     const patternId = Array.from(demandBy.keys()).sort((a, b) => demandBy.get(b) - demandBy.get(a))[0]
       || defaultPattern || Array.from(patterns.keys()).find((id) => !otherUse.has(id));
-    const midnight = (((options.patternStartMin - options.clockMin) % 1440) + 1440) % 1440; // where the patterns stand at midnight
+    const times = { step: options.patternStepMin, start: options.patternStartMin, clock: options.clockMin % 1440 }, ofDemand = multipliers(patternId && patterns.get(patternId));
     const oneDay = (id) => `Pattern ${id} is not the same every day. WaterLite has one day, so the first day of it was taken.`;
-    if (daysDiffer(((patternId && patterns.get(patternId)) || []).filter((v) => v >= 0), options.patternStepMin)) warnings.push(oneDay(patternId));
-    const chosenPattern = patternId ? normalizePatternTo24(patterns.get(patternId), options.patternStepMin, midnight) : null;
+    if (daysDiffer(ofDemand, times.step)) warnings.push(oneDay(patternId));
+    const chosenPattern = ofDemand.length ? hourlyOf(firstDayOf(ofDemand, times)) : null;
     const elsewhere = Array.from(nodesBy.entries()).reduce((s, [id, n]) => s + (id === patternId ? 0 : n), 0);
     if (elsewhere) warnings.push(`${elsewhere} junction(s) follow another demand pattern than "${patternId}". WaterLite has one pattern for the whole network, so "${patternId}" is used for them too.`);
 
@@ -799,11 +790,11 @@
     const chosen = /^[ \t]*;\s*WaterLite fire hour:\s*chosen\b/mi.test(inpText); // written by exportToEPANET: the peak was not left to the app
     let inFile = 0, tested = 0, fireAt = null; // fire water, m3
     loadLines.forEach(({ nid, load, flow, pattern }) => {
-      const raw = (patterns.get(pattern) || [1]).filter((v) => v >= 0), slots = raw.length ? firstDayOf(raw, options.patternStepMin, midnight) : [], top = Math.max(0, ...slots.map((x) => x.v)), hours = normalizePatternTo24(raw, options.patternStepMin, midnight) || Array(24).fill(0), on = hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0);
+      const raw = multipliers(patterns.get(pattern) || [1]), slots = raw.length ? firstDayOf(raw, times) : [], top = Math.max(0, ...slots.map((x) => x.v)), hours = hourlyOf(slots), on = hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0);
       const lps = +(flow * top * options.demandMult * flowToLps).toFixed(6);
       if (flow && !(top > 0)) tell(raw.some((v) => v > 0) ? `Pattern ${pattern} has its water only after the first day. WaterLite takes the first day of a file, so this water was left out.` : `Pattern ${pattern} is 0 all day, so its water was left out.`);
       if (!flow || !(top > 0)) return;
-      if (daysDiffer(raw, options.patternStepMin)) tell(oneDay(pattern));
+      if (daysDiffer(raw, times.step)) tell(oneDay(pattern));
       loads[load].push({ nodeId: nid, label: nid, lps });
       if (load === 'extraLoads') { if (slots.some((x) => Math.abs(x.v - top) > 1e-6)) tell(`Pattern ${pattern} changes through the day. WaterLite takes extra demand all day at the same rate: the highest of the pattern was taken.`); return; }
       const day = network.settings.pattern, most = Math.max(...day), peak = day.indexOf(most);

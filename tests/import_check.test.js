@@ -571,6 +571,19 @@ tests['extra demand and fire water of an EPANET file that was changed elsewhere 
     assert(r.ok && Math.abs(r.loads.extraLoads.reduce((q, x) => q + x.lps, 0) - extra) < 1e-6 && fireOf(r) === fire && r.loads.fireHour === hour, `${what}: ${JSON.stringify(r.loads)}`);
     if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
   });
+  // Pattern Start of a day and more: the run begins in the second day of the pattern, as in EPANET
+  [['fire of the second day', two('WLFIRE', at([]), at([10])), 24, '7', 10], ['an hour later', two('WLFIRE', at([]), at([10])), 25, '7', 9], ['round again', two('WLFIRE', at([]), at([10])), 48, '', null], ['fire of the first day', two('WLFIRE', at([3]), at([])), 24, '', null], ['a higher fire', two('WLFIRE', at([3]), at([3], 2)), 24, '14', 3]].forEach(([what, change, start, fire, hour]) => {
+    const r = Epanet.parseEPANET(time(`Pattern Start ${start}:00`)(change(text)), 'x.inp'); assert(fireOf(r) === fire && r.loads.fireHour === hour, `${what}: ${JSON.stringify(r.loads)}`);
+  });
+  // Any length, step, start and clock: each minute of the first 24 hours by EPANET's rule
+  for (let i = 0; i < 300; i++) {
+    const step = [15, 30, 45, 60, 90, 120][i % 6], len = 1 + (i * 7) % 50, v = Array.from({ length: len }, (_, k) => ((k * 37 + i) % 19) / 10), start = ((i * 53) % 200) * 15, clock = i % 2 ? ((i * 29) % 96) * 15 : 0, hm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`, want = Array(24).fill(0);
+    for (let m = 0; m < 1440; m++) want[Math.floor(((m + clock) % 1440) / 60)] += v[Math.floor((m + start) / step) % len] / 60;
+    const r = Epanet.parseEPANET(time(`Pattern Start ${hm(start)}\nStart ClockTime ${hm(clock)}`)(line('PAT1', v)(text)).replace(/Pattern Timestep   1:00/, `Pattern Timestep ${hm(step)}`), 'x.inp');
+    assert(r.pattern.every((x, h) => Math.abs(x - want[h]) < 1e-3), `step ${step}, ${len} steps, start ${start}, clock ${clock}`);
+  }
+  // A pattern that does not go round in a day moves from day to day, also a short one
+  [[12, 0], [18, 1], [24, 0], [30, 1], [48, 1]].forEach(([n, told]) => assert.strictEqual(Epanet.parseEPANET(line('PAT1', Array.from({ length: n }, (_, k) => (k === 7 ? 1.5 : 1)))(text), 'x.inp').warnings.length, told, `${n} hours`));
   // An hour the user chose stays chosen through the file, also when it is that of the peak
   [[peak, peak], [null, null], [3, 3]].forEach(([set, back]) => { const t = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), pattern, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }], fireHour: set }); [t, t.replace(';WaterLite fire hour', '  ; WaterLite fire hour')].forEach((f) => assert.strictEqual(Epanet.parseEPANET(f, 'x.inp').loads.fireHour, back)); assert(t.includes(`Exported from WaterLite ${require('../src/water/core/updater.js').CURRENT_VERSION}\n`)); });
   // Two hours with the same highest draw: fire water in the second stays there
