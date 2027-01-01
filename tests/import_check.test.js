@@ -562,8 +562,17 @@ tests['extra demand and fire water of an EPANET file that was changed elsewhere 
     const r = Epanet.parseEPANET(steps(min, fires)(text), 'x.inp'), what = `${min} ${fires}`; assert(r.loads.fireHour === Math.floor(fires[0] / 60) && r.loads.fireNodes[0].lps === 7, `${what}: ${JSON.stringify(r.loads)}`);
     if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
   });
+  // A pattern of two days: the first is taken, its hour and its rate, and the other told
+  const two = (id, a, b) => line(id, a.concat(b)), fireOf = (r) => r.loads.fireNodes.map((x) => x.lps).join();
+  [['fire on the second day', two('WLFIRE', at([]), at([7])), 3.5, '', null, /WLFIRE has its water only after the first day.*left out/], ['a higher fire on the second', two('WLFIRE', at([3]), at([3], 2)), 3.5, '7', 3, /WLFIRE is not the same every day/],
+    ['the same fire on both', two('WLFIRE', at([3]), at([3])), 3.5, '7', 3, null], ['extra demand on the second day', two('WLEXTRA', at([]), [1]), 0, '7', null, /WLEXTRA has its water only after/], ['more extra demand on the second', two('WLEXTRA', Array(24).fill(1), [3]), 3.5, '7', null, /WLEXTRA is not the same every day/],
+    ['another demand on the second', two('PAT1', pattern, Array(24).fill(1)), 3.5, '7', null, /PAT1 is not the same every day/]].forEach(([what, change, extra, fire, hour, says]) => {
+    const r = Epanet.parseEPANET(change(text), 'x.inp');
+    assert(r.ok && Math.abs(r.loads.extraLoads.reduce((q, x) => q + x.lps, 0) - extra) < 1e-6 && fireOf(r) === fire && r.loads.fireHour === hour, `${what}: ${JSON.stringify(r.loads)}`);
+    if (says) assert(r.warnings.length === 1 && says.test(r.warnings[0]), `${what}: ${r.warnings.join(' | ')}`); else assert.deepStrictEqual(r.warnings, [], what);
+  });
   // An hour the user chose stays chosen through the file, also when it is that of the peak
-  [[peak, peak], [null, null], [3, 3]].forEach(([set, back]) => { const t = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), pattern, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }], fireHour: set }); assert.strictEqual(Epanet.parseEPANET(t, 'x.inp').loads.fireHour, back); assert(t.includes(`Exported from WaterLite ${require('../src/water/core/updater.js').CURRENT_VERSION}\n`)); });
+  [[peak, peak], [null, null], [3, 3]].forEach(([set, back]) => { const t = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), pattern, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }], fireHour: set }); [t, t.replace(';WaterLite fire hour', '  ; WaterLite fire hour')].forEach((f) => assert.strictEqual(Epanet.parseEPANET(f, 'x.inp').loads.fireHour, back)); assert(t.includes(`Exported from WaterLite ${require('../src/water/core/updater.js').CURRENT_VERSION}\n`)); });
   // Two hours with the same highest draw: fire water in the second stays there
   const twin = pattern.slice(), later = peak + 5; twin[later] = twin[peak];
   const both = Epanet.exportToEPANET(State.ensureNetworkArrays(JSON.parse(JSON.stringify(raw))), twin, '5-12, 13-22', { fireNodes: [{ nodeId: 'B', lps: 7 }] });

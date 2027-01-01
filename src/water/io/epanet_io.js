@@ -109,16 +109,27 @@
     return out;
   }
 
-  // When a pattern is above 0: [[from, to]] in minutes of the day
-  function spellsOf(values, stepMin, startMin) {
+  // The first day of a pattern: [{ from, to, v }] in minutes from midnight. The app has one day; a pattern can go on after it
+  function firstDayOf(values, stepMin, startMin) {
     const step = Math.max(1, stepMin), out = [];
     for (let t = 0; t < 1440 - 1e-6;) {
-      const k = Math.floor((t + startMin) / step + 1e-9), until = Math.min(1440, (k + 1) * step - startMin), last = out[out.length - 1];
-      if (values[k % values.length] > 0) { if (last && Math.abs(last[1] - t) < 1e-6) last[1] = until; else out.push([t, until]); }
+      const k = Math.floor((t + startMin) / step + 1e-9), until = Math.min(1440, (k + 1) * step - startMin);
+      out.push({ from: t, to: until, v: values[k % values.length] });
       t = until;
     }
     return out;
   }
+  /** Is there a day in it unlike the one before? */
+  const daysDiffer = (values, stepMin) => {
+    const day = Math.round(1440 / Math.max(1, stepMin));
+    return values.length > day && values.some((v, k) => Math.abs(v - values[(k + day) % values.length]) > 1e-6);
+  };
+  // When the water flows: [[from, to]]
+  const spellsOf = (slots) => slots.filter((x) => x.v > 0).reduce((out, x) => {
+    const last = out[out.length - 1];
+    if (last && Math.abs(last[1] - x.from) < 1e-6) last[1] = x.to; else out.push([x.from, x.to]);
+    return out;
+  }, []);
 
   // "2:00", "1:30:00", "2" (hours) or "90 MIN" in minutes; null when it is no time
   function timeToMin(toks) {
@@ -483,7 +494,7 @@
     }
 
     // If geographic Lng/Lat, project to WGS84 UTM first so meters & canvas aspect ratio are exact!
-    const zoneMark = /^;WaterLite UTM zone (\d+)([NS])\s*$/m.exec(inpText); // written by exportToEPANET: a file of its own names no zone
+    const zoneMark = /^[ \t]*;\s*WaterLite UTM zone (\d+)([NS])\s*$/m.exec(inpText); // written by exportToEPANET: a file of its own names no zone
     const home = zoneMark ? { zone: Number(zoneMark[1]), hemi: zoneMark[2] } : Geo && Geo.homeZone ? Geo.homeZone() : { zone: 44, hemi: 'N' };
     let utmZone = home.zone;
     let utmHemi = home.hemi;
@@ -753,6 +764,8 @@
     const patternId = Array.from(demandBy.keys()).sort((a, b) => demandBy.get(b) - demandBy.get(a))[0]
       || defaultPattern || Array.from(patterns.keys()).find((id) => !otherUse.has(id));
     const midnight = (((options.patternStartMin - options.clockMin) % 1440) + 1440) % 1440; // where the patterns stand at midnight
+    const oneDay = (id) => `Pattern ${id} is not the same every day. WaterLite has one day, so the first day of it was taken.`;
+    if (daysDiffer(((patternId && patterns.get(patternId)) || []).filter((v) => v >= 0), options.patternStepMin)) warnings.push(oneDay(patternId));
     const chosenPattern = patternId ? normalizePatternTo24(patterns.get(patternId), options.patternStepMin, midnight) : null;
     const elsewhere = Array.from(nodesBy.entries()).reduce((s, [id, n]) => s + (id === patternId ? 0 : n), 0);
     if (elsewhere) warnings.push(`${elsewhere} junction(s) follow another demand pattern than "${patternId}". WaterLite has one pattern for the whole network, so "${patternId}" is used for them too.`);
@@ -783,21 +796,22 @@
     if (minorLossPct > 0) network.settings.minorLossPct = minorLossPct;
     // Extra demand and fire water of a simulation. The app has the one all day and the other in one hour: a file changed elsewhere can say something else
     const clock = (h) => `${String(h).padStart(2, '0')}:00`, told = new Set(), tell = (text) => { if (!told.has(text)) { told.add(text); warnings.push(text); } };
-    const chosen = /^;WaterLite fire hour: chosen\b/m.test(inpText); // written by exportToEPANET: the peak was not left to the app
+    const chosen = /^[ \t]*;\s*WaterLite fire hour:\s*chosen\b/mi.test(inpText); // written by exportToEPANET: the peak was not left to the app
     let inFile = 0, tested = 0, fireAt = null; // fire water, m3
     loadLines.forEach(({ nid, load, flow, pattern }) => {
-      const raw = (patterns.get(pattern) || [1]).filter((v) => v >= 0), top = Math.max(0, ...raw), hours = normalizePatternTo24(raw, options.patternStepMin, midnight) || Array(24).fill(0), on = hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0);
+      const raw = (patterns.get(pattern) || [1]).filter((v) => v >= 0), slots = raw.length ? firstDayOf(raw, options.patternStepMin, midnight) : [], top = Math.max(0, ...slots.map((x) => x.v)), hours = normalizePatternTo24(raw, options.patternStepMin, midnight) || Array(24).fill(0), on = hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0);
       const lps = +(flow * top * options.demandMult * flowToLps).toFixed(6);
-      if (flow && !(top > 0)) tell(`Pattern ${pattern} is 0 all day, so its water was left out.`);
+      if (flow && !(top > 0)) tell(raw.some((v) => v > 0) ? `Pattern ${pattern} has its water only after the first day. WaterLite takes the first day of a file, so this water was left out.` : `Pattern ${pattern} is 0 all day, so its water was left out.`);
       if (!flow || !(top > 0)) return;
+      if (daysDiffer(raw, options.patternStepMin)) tell(oneDay(pattern));
       loads[load].push({ nodeId: nid, label: nid, lps });
-      if (load === 'extraLoads') { if (raw.some((v) => Math.abs(v - top) > 1e-6)) tell(`Pattern ${pattern} changes through the day. WaterLite takes extra demand all day at the same rate: the highest of the pattern was taken.`); return; }
+      if (load === 'extraLoads') { if (slots.some((x) => Math.abs(x.v - top) > 1e-6)) tell(`Pattern ${pattern} changes through the day. WaterLite takes extra demand all day at the same rate: the highest of the pattern was taken.`); return; }
       const day = network.settings.pattern, most = Math.max(...day), peak = day.indexOf(most);
       // The hour of the file is kept; null stands for the peak, which moves with the demand pattern
       const at = on.reduce((b, h) => (hours[h] > hours[b] ? h : b), on[0]);
       loads.fireHour = at === peak && !chosen ? null : at;
       inFile += lps / top * hours.reduce((s, v) => s + v, 0) * 3.6; tested += lps * 3.6;
-      fireAt = fireAt || { pattern, at, spells: spellsOf(raw, options.patternStepMin, midnight), whole: on.length === 1 && hours[at] > top * 0.999 };
+      fireAt = fireAt || { pattern, at, spells: spellsOf(slots), whole: on.length === 1 && hours[at] > top * 0.999 };
     });
     // The app tests the highest rate for one whole hour: it gives the right pressure, but another amount of water where the file has a shorter or longer fire
     if (fireAt && !fireAt.whole) {
