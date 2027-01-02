@@ -407,6 +407,21 @@ tests['the PDF map has its sizes and a legend'] = () => {
   net.risingMains = [{ id: 'r1', label: 'RM-1', material: 'DI K-9', diameterMm: 200, lengthM: 260, points: [{ x: 200, y: -60 }, { x: -40, y: 0 }] }];
   ['TW-1', 'TW-2', 'Tube well \\(working\\)', 'Tube well \\(standby\\)', 'RISING MAINS \\(tube well to tank\\)', 'Overhead tank / source', '0.26 km'].forEach((t) => assert(pdf().includes(`(${t}) Tj`), t));
 };
+tests['the PDF map shows the flow, points as junctions and the size of a pipe with bends'] = () => {
+  if (!WATER) return;
+  const net = streets(), flow = (q) => ({ linkResults: Object.fromEntries(net.links.map((l) => [l.id, { flowLps: q }])) });
+  const heads = (res) => [...pdfText(net, res, { title: 'Mock' }).matchAll(/rg ([-\d.]+) ([-\d.]+) m ([-\d.]+) ([-\d.]+) l ([-\d.]+) ([-\d.]+) l h f/g)].map((m) => m.slice(1).map(Number));
+  assert.strictEqual(heads(null).length, 0); assert(!/Flow direction/.test(pdfText(net, null, {})));
+  const there = heads(flow(2)), back = heads(flow(-2)), main = (h) => h.filter((q) => Math.abs(q[1] - (q[3] + q[5]) / 2) < 0.02).map((q) => Math.sign(q[0] - (q[2] + q[4]) / 2));
+  assert.strictEqual(there.length, net.links.length + 1, 'one a pipe, one in the legend');
+  assert(main(there).every((d) => d === 1) && main(back).filter((d) => d === -1).length === main(back).length - 1, 'the head turns with the flow');
+  const shut = net.links[3]; shut.status = 'closed'; assert.strictEqual(heads(flow(2)).length, net.links.length); shut.status = 'open';
+  assert(!/0\.08 0\.50 0\.24 rg\n[^\n]* re f/.test(pdfText(net, null, {})), 'no squares');
+  // A street drawn in many short pieces has its size like a straight one
+  const names = () => (pdfText(net, null, {}).match(/Tm \(\d+\) Tj/g) || []).length, straight = names(), at = new Map(net.nodes.map((n) => [n.id, n]));
+  net.links.forEach((l) => { const a = at.get(l.from), b = at.get(l.to); l.vertices = Array.from({ length: 61 }, (_, i) => ({ x: a.x + (b.x - a.x) * i / 60, y: a.y + (b.y - a.y) * i / 60 })); });
+  assert.strictEqual(names(), straight); assert.strictEqual(straight, net.links.length);
+};
 tests['a tank stands on its ground, and its staging is that of the design'] = () => {
   const net = streets(), prof = Dxf.extractTrunkProfile(net, null, {}), t = prof.stations.find((q) => q.id === 'T');
   assert(t && t.gl === 100 && Math.abs(t.il - 98.9) < 1e-9 && prof.maxZ < 110, JSON.stringify(t));

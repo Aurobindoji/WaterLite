@@ -234,6 +234,7 @@
 
     // 2. Pipes, each size in its own colour
     const sizes = pipeSizes(links), placer = DxfWriter.labelPlacer(24), drawn = [], SIGN = 20; // a name rather lies on a pipe than on a sign or another name
+    const flowOf = (l) => { const r = results && results.linkResults && results.linkResults[l.id], q = r ? Number(r.flowLps) || 0 : 0; return l.status === 'closed' || Math.abs(q) < 1e-3 ? 0 : Math.sign(q); };
     s.push('[] 0 d 1 J 1 j');
     let totalLenM = 0;
     for (let i = 0; i < links.length; i++) {
@@ -247,7 +248,7 @@
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S');
       line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, l.id));
-      if (size.dia) drawn.push({ id: l.id, size, line });
+      if (!l.type || l.type === 'pipe') drawn.push({ id: l.id, size, line, flow: flowOf(l) });
     }
 
     // Rising mains and tube wells
@@ -258,7 +259,7 @@
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S [] 0 d');
       line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `rising ${m.id}`));
-      if (Number(m.diameterMm) > 0) drawn.push({ id: `rising ${m.id}`, size: { dia: Math.round(m.diameterMm), rgb: RISING }, line });
+      if (Number(m.diameterMm) > 0) drawn.push({ id: `rising ${m.id}`, size: { dia: Math.round(m.diameterMm), rgb: RISING, width: 1.5 }, line, flow: 0 });
     });
 
     const placeName = (p, r, size, font, rgb, name) => {
@@ -272,8 +273,14 @@
       s.push(`q 1 1 1 RG 1.6 w 1 j ${rgb} rg BT /${font} ${size} Tf 2 Tr ${(spot.x - w / 2).toFixed(2)} ${(spot.y - size * 0.36).toFixed(2)} Td (${text}) Tj 0 Tr 0 0 Td (${text}) Tj ET Q`);
     };
 
+    const circle = (p, r, op) => {
+      const k = r * 0.5523, f = (...v) => v.map((q) => q.toFixed(2)).join(' ');
+      return `${f(p.x + r, p.y)} m ${f(p.x + r, p.y + k, p.x + k, p.y + r, p.x, p.y + r)} c ${f(p.x - k, p.y + r, p.x - r, p.y + k, p.x - r, p.y)} c `
+        + `${f(p.x - r, p.y - k, p.x - k, p.y - r, p.x, p.y - r)} c ${f(p.x + k, p.y - r, p.x + r, p.y - k, p.x + r, p.y)} c ${op}`;
+    };
+
     // 3. Nodes & Sources
-    const dotR = nodes.length > 1500 ? 0.7 : nodes.length > 400 ? 1.1 : 2.2, sources = [];
+    const dotR = nodes.length > 1500 ? 0.5 : nodes.length > 400 ? 0.6 : 1.4, sources = []; // little more than the line of a pipe
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const u = nodeUtm.get(n.id);
@@ -282,16 +289,10 @@
       placer.add({ x: px, y: py, w: n.type === 'junction' ? dotR * 2 : 9, h: n.type === 'junction' ? dotR * 2 : 9, rot: 0 }, n.type === 'junction' ? 1 : SIGN, `node ${n.id}`);
       if (n.type !== 'junction') sources.push({ n, p: { x: px, y: py } });
       else {
-        s.push('0.08 0.50 0.24 rg');
-        s.push(`${(px - dotR).toFixed(2)} ${(py - dotR).toFixed(2)} ${(dotR * 2).toFixed(2)} ${(dotR * 2).toFixed(2)} re f`);
+        s.push(`0.08 0.50 0.24 rg ${circle({ x: px, y: py }, dotR, 'f')}`);
       }
     }
 
-    const circle = (p, r, op) => {
-      const k = r * 0.5523, f = (...v) => v.map((q) => q.toFixed(2)).join(' ');
-      return `${f(p.x + r, p.y)} m ${f(p.x + r, p.y + k, p.x + k, p.y + r, p.x, p.y + r)} c ${f(p.x - k, p.y + r, p.x - r, p.y + k, p.x - r, p.y)} c `
-        + `${f(p.x - r, p.y - k, p.x - k, p.y - r, p.x, p.y - r)} c ${f(p.x + k, p.y - r, p.x + r, p.y - k, p.x + r, p.y)} c ${op}`;
-    };
     const wellMark = (p, standby) => s.push(`${standby ? '1 1 1' : RISING} rg ${RISING} RG 1.2 w ${circle(p, 3.6, 'B')}`);
     const wellAt = wells.filter((t) => Number.isFinite(t.x) && Number.isFinite(t.y)).map((t) => ({ t, p: at(t) }));
     wellAt.forEach(({ t, p }) => { placer.add({ x: p.x, y: p.y, w: 7.2, h: 7.2, rot: 0 }, SIGN, `well ${t.id || t.label}`); wellMark(p, t.role === 'standby'); });
@@ -315,28 +316,55 @@
       }
     }
 
-    // The size on each pipe that has room for it, the large pipes first
-    const SIZE_H = 5;
-    drawn.sort((a, b) => b.size.dia - a.size.dia).forEach(({ id, size, line }) => {
-      let best = 0, k = 0;
-      line.slice(1).forEach((p, i) => { const L = Math.hypot(p.x - line[i].x, p.y - line[i].y); if (L > best) { best = L; k = i; } });
-      const text = String(size.dia), w = 0.56 * SIZE_H * text.length;
-      if (best < w + 3) return;
-      const a = line[k], b = line[k + 1];
-      let rot = Math.atan2(b.y - a.y, b.x - a.x);
-      if (rot > Math.PI / 2 + 1e-6 || rot <= -Math.PI / 2 + 1e-6) rot += rot > 0 ? -Math.PI : Math.PI;
-      const c = Math.cos(rot), d = Math.sin(rot);
+    // Lengths along a pipe, its bends included
+    const runOf = (line) => line.slice(1).reduce((q, p, i) => q + Math.hypot(p.x - line[i].x, p.y - line[i].y), 0);
+    const pointAt = (line, d) => {
+      for (let i = 1, left = d; i < line.length; i++) {
+        const a = line[i - 1], b = line[i], L = Math.hypot(b.x - a.x, b.y - a.y);
+        if (left <= L && L) return { x: a.x + ((b.x - a.x) * left) / L, y: a.y + ((b.y - a.y) * left) / L };
+        left -= L;
+      }
+      return line[line.length - 1];
+    };
+    drawn.forEach((p) => { p.len = runOf(p.line); });
+
+    // The way the water flows: a head on the middle of the pipe, as the results have it
+    const headHalf = (size) => Math.max(1, size.width / 2 + 0.9), headLen = (size) => 2.5 * headHalf(size), hasHead = (p) => p.flow && p.len >= headLen(p.size) + 2 * dotR + 1;
+    const arrowHead = (tail, tip, half, rgb) => {
+      const L = Math.hypot(tip.x - tail.x, tip.y - tail.y) || 1, ux = (tip.x - tail.x) / L, uy = (tip.y - tail.y) / L;
+      s.push(`${rgb} rg ${tip.x.toFixed(2)} ${tip.y.toFixed(2)} m ${(tail.x - uy * half).toFixed(2)} ${(tail.y + ux * half).toFixed(2)} l ${(tail.x + uy * half).toFixed(2)} ${(tail.y - ux * half).toFixed(2)} l h f`);
+    };
+    const headed = drawn.filter(hasHead);
+    headed.forEach(({ id, size, line, len, flow }) => {
+      const half = headHalf(size), long = headLen(size), a = pointAt(line, (len - long) / 2), b = pointAt(line, (len + long) / 2);
+      arrowHead(flow > 0 ? a : b, flow > 0 ? b : a, half, size.rgb);
+      placer.add({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: long, h: half * 2, rot: Math.atan2(b.y - a.y, b.x - a.x) }, 1, id);
+    });
+
+    // The size beside each pipe that has room for it: the large pipes first, in smaller letters where it is narrow
+    const least = Math.min(...[...sizes.values()].map((z) => z.dia)), named = new Set();
+    const nameSize = ({ id, size, line, len, flow }, h) => {
+      const text = String(size.dia), w = 0.56 * h * text.length;
+      if (!size.dia || named.has(id) || len < w + 1) return;
       for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        const mid = Math.max(w / 2, Math.min(len - w / 2, len * f)), a = pointAt(line, mid - w / 2), b = pointAt(line, mid + w / 2), m = pointAt(line, mid);
+        if (Math.hypot(b.x - a.x, b.y - a.y) < w * 0.97) continue; // a bend under the name
+        let rot = Math.atan2(b.y - a.y, b.x - a.x);
+        if (rot > Math.PI / 2 + 1e-6 || rot <= -Math.PI / 2 + 1e-6) rot += rot > 0 ? -Math.PI : Math.PI;
+        const c = Math.cos(rot), d = Math.sin(rot), gap = (flow ? headHalf(size) : size.width / 2) + 0.3;
         for (const side of [1, -1]) {
-          const off = side * (SIZE_H / 2 + 0.8), x = a.x + (b.x - a.x) * f - d * off, y = a.y + (b.y - a.y) * f + c * off, box = { x, y, w, h: SIZE_H * 0.8, rot };
+          const off = side * (h * 0.4 + gap), x = m.x - d * off, y = m.y + c * off, box = { x, y, w, h: h * 0.8, rot };
           if (!placer.isFree(box, id)) continue;
           placer.add(box, 1, `size ${id}`);
-          const x0 = x - (c * w) / 2 + d * SIZE_H * 0.36, y0 = y - (d * w) / 2 - c * SIZE_H * 0.36;
-          s.push(`${size.rgb} rg BT /F2 ${SIZE_H} Tf ${c.toFixed(4)} ${d.toFixed(4)} ${(-d).toFixed(4)} ${c.toFixed(4)} ${x0.toFixed(2)} ${y0.toFixed(2)} Tm (${text}) Tj ET`);
+          named.add(id);
+          const x0 = x - (c * w) / 2 + d * h * 0.36, y0 = y - (d * w) / 2 - c * h * 0.36;
+          s.push(`${size.rgb} rg BT /F2 ${h} Tf ${c.toFixed(4)} ${d.toFixed(4)} ${(-d).toFixed(4)} ${c.toFixed(4)} ${x0.toFixed(2)} ${y0.toFixed(2)} Tm (${text}) Tj ET`);
           return;
         }
       }
-    });
+    };
+    drawn.sort((a, b) => b.size.dia - a.size.dia);
+    [drawn.filter((p) => p.size.dia > least), drawn.filter((p) => !(p.size.dia > least))].forEach((group) => [5, 3.5, 2.5].forEach((h) => group.forEach((p) => nameSize(p, h))));
     s.push('Q'); // end viewport clip
 
     // 4. North Arrow (top-right inside frame)
@@ -374,6 +402,7 @@
     if (wellAt.some(({ t }) => t.role !== 'standby')) row((p) => wellMark(p, false), 'Tube well (working)');
     if (wellAt.some(({ t }) => t.role === 'standby')) row((p) => wellMark(p, true), 'Tube well (standby)');
     row((p) => s.push(`0.08 0.50 0.24 rg ${circle(p, 2, 'f')}`), 'Junction');
+    if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.8)(p); arrowHead({ x: p.x - 2, y: p.y }, { x: p.x + 3, y: p.y }, 2, '0.02 0.52 0.78'); }, 'Flow direction (results shown)');
     if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 1.8), 'Zone boundary (a colour each)');
     if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.95, '4 3'), 'DMA boundary');
     if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 1.1), 'Zone drawn by hand');

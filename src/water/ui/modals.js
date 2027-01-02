@@ -184,7 +184,8 @@
   function downloadMapPdf() {
     const st = S(), isHi = st.lang === 'hi', warn = placeWarning();
     const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, { title: st.projectName, zoning: st.zoning });
-    root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-${warn ? 'map' : 'georef'}.pdf`, 'application/pdf', warn && `${isHi ? 'PDF बिना coordinates के बनी।' : 'The PDF was made without coordinates.'} ${warn}`);
+    root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-${warn ? 'map' : 'georef'}.pdf`, 'application/pdf', [warn && `${isHi ? 'PDF बिना coordinates के बनी।' : 'The PDF was made without coordinates.'} ${warn}`,
+      !st.results && (isHi ? 'बहाव के तीर इसमें नहीं हैं: पहले डिज़ाइन या सिमुलेशन चलाएँ।' : 'It has no flow arrows: run the design or the simulation first.')].filter(Boolean).join(' '));
     root.WL.State.registerOutput({ id: 'georef_pdf', kind: warn ? 'PDF' : 'GeoPDF', title: warn ? 'Network Map PDF (no coordinates)' : 'Georeferenced Vector GeoPDF', detail: `${(st.network.links || []).length} links` });
   }
 
