@@ -56,6 +56,28 @@
     A1: { w: 2383.94, h: 1683.78, u: 1.6, pen: 1.25, text: [5, 4, 3.2] }, A0: { w: 3370.39, h: 2383.94, u: 2.1, pen: 1.5, text: [6, 5, 4] }
   };
 
+  /** The lines between the DMAs of a zone, each once: two neighbours have the same edge, and dashes drawn twice run together. */
+  function dmaLines(z, zoneRings) {
+    const name = (p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`, edge = (p, q) => [name(p), name(q)].sort().join(' '), drawn = new Set(), lines = [];
+    const around = (ring, each) => { if (Array.isArray(ring) && ring.length > 2) ring.forEach((p, i) => each(p, ring[(i + 1) % ring.length])); };
+    zoneRings.forEach((ring) => around(ring, (p, q) => drawn.add(edge(p, q))));
+    z.dmas.forEach((dma) => (Array.isArray(dma.rings) && dma.rings.length ? dma.rings : [dma.hull]).forEach((ring) => {
+      let line = null;
+      around(ring, (p, q) => {
+        const e = edge(p, q);
+        if (name(p) === name(q)) return;
+        if (drawn.has(e)) { line = null; return; }
+        drawn.add(e);
+        if (line) line.push(q); else lines.push(line = [p, q]);
+      });
+    }));
+    return lines;
+  }
+
+  /** Width of a text in Helvetica, letters 1 high; rather too wide than too narrow. */
+  const letterW = (c) => (/[ .,:;'|!\/ijlIt()]/.test(c) ? 0.28 : c === '-' ? 0.34 : /[mwMW%@]/.test(c) ? 0.87 : /[A-Z_&]/.test(c) ? 0.72 : 0.56);
+  const textW = (text) => [...String(text)].reduce((q, c) => q + letterW(c), 0);
+
   const sizeKey = (l) => `${String(l.material || '').trim()}|${Math.round(Number(l.diameter) || 0)}`;
 
   function buildUtmWkt(zone, hemi) {
@@ -70,8 +92,8 @@
   /**
    * The network as a map on one sheet (Uint8Array). It carries its place on earth (GeoPDF) when that is known; a network
    * without coordinates is drawn as a plain map that says so.
-   * opts: sheet 'A3' (default) to 'A0'; turn 'portrait' | 'landscape', else the one with the larger map; lengths: pipe lengths beside the
-   * sizes; names, levels, pressures: what stands at the junctions (names: by itself up to 350 nodes); told: takes what had room.
+   * opts: sheet 'A3' (default) to 'A0'; turn 'portrait' | 'landscape', else the one with the larger map; pipeNames, lengths: number and
+   * length of a pipe beside its size; names, levels, pressures: what stands at the junctions (names: by itself up to 350 nodes); told: takes what had room.
    */
   function exportGeoPDF(network, results, opts) {
     const o = opts || {};
@@ -188,6 +210,11 @@
     s.push(`q ${bx0.toFixed(2)} ${by0.toFixed(2)} ${bw.toFixed(2)} ${bh.toFixed(2)} re W n`);
 
     // 1. Auto-Generated OZ / DMA Boundaries, Manual Zone Loops & Barriers
+    // A DMA boundary: one line of dashes and dots in a colour that no pipe has, so that nobody takes it for one
+    const dmaLine = (line) => {
+      const path = line.map((p, k) => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`).join(' ');
+      s.push(`0 J 1 j 0.25 0.27 0.33 RG ${(0.6 * m).toFixed(2)} w [${[5, 1.6, 1, 1.6].map((v) => (v * m).toFixed(2)).join(' ')}] 0 d ${path} S [] 0 d`);
+    };
     const pdfZones = resolvePdfZones(o.zoning);
     const zoneNames = [], outlines = []; // outlines: every line of the map that is no pipe; nothing is written across them
     const outline = (pts, closed) => { const q = pts.map(at); outlines.push(closed ? q.concat([q[0]]) : q); };
@@ -204,22 +231,7 @@
         });
         s.push('h S');
       });
-      if (Array.isArray(z.dmas) && z.dmas.length > 1) {
-        z.dmas.forEach((dma) => {
-          const dRings = (Array.isArray(dma.rings) && dma.rings.length) ? dma.rings : (Array.isArray(dma.hull) && dma.hull.length >= 3 ? [dma.hull] : []);
-          dRings.forEach((ring) => {
-            if (!Array.isArray(ring) || ring.length < 3) return;
-            outline(ring, true);
-            s.push(`${rgb} RG ${(0.5 * m).toFixed(2)} w [4 3] 0 d`);
-            ring.forEach((p, idx) => {
-              const u = toUtm(p.x, p.y);
-              s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
-            });
-            s.push('h S');
-          });
-        });
-        s.push('[] 0 d');
-      }
+      if (Array.isArray(z.dmas) && z.dmas.length > 1) dmaLines(z, rings).forEach((line) => { outline(line, false); dmaLine(line.map(at)); });
       if (z.labelPt) {
         const lu = toUtm(z.labelPt.x, z.labelPt.y);
         const zTxt = z.ohtKl ? `${z.zoneId} (${Spatial.zoneKl(network, z)} KL)` : z.zoneId;
@@ -268,7 +280,7 @@
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S');
       line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, l.id));
-      if (!l.type || l.type === 'pipe') drawn.push({ id: l.id, size, line, metres: Number(l.length) || 0, flow: flowOf(l) });
+      if (!l.type || l.type === 'pipe') drawn.push({ id: l.id, name: l.label || l.id, size, line, metres: Number(l.length) || 0, flow: flowOf(l) });
     }
 
     // Rising mains and tube wells
@@ -279,7 +291,7 @@
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S [] 0 d');
       line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `rising ${main.id}`));
-      if (Number(main.diameterMm) > 0) drawn.push({ id: `rising ${main.id}`, size: { dia: Math.round(main.diameterMm), rgb: RISING, width: 0.8 * m }, line, metres: Number(main.lengthM) || 0, flow: 0 });
+      if (Number(main.diameterMm) > 0) drawn.push({ id: `rising ${main.id}`, name: main.label || '', size: { dia: Math.round(main.diameterMm), rgb: RISING, width: 0.8 * m }, line, metres: Number(main.lengthM) || 0, flow: 0 });
     });
 
     const placeName = (p, r, size, font, rgb, name) => {
@@ -351,11 +363,13 @@
     });
 
     // The size beside each pipe that has room for it: the large pipes first, in smaller letters where it is narrow
-    const letters = sheet.text.map((q) => q / U);
+    const letters = sheet.text.map((q) => q / U), small = [0.8, 0.65].map((q) => q * letters[2]); // small: rather than leaving out what was asked for
     const least = Math.min(...[...sizes.values()].map((z) => z.dia)), named = new Set();
-    const nameSize = ({ id, size, line, len, flow, metres }, h, withLength) => {
-      if (!size.dia || named.has(id) || (withLength && !(metres > 0))) return;
-      const text = withLength ? `${size.dia} - ${metres < 10 ? metres.toFixed(1) : Math.round(metres)}m` : String(size.dia), w = 0.52 * h * text.length;
+    const pipeNames = o.pipeNames === undefined ? false : o.pipeNames, full = pipeNames || o.lengths;
+    const nameSize = ({ id, name, size, line, len, flow, metres }, h, all) => {
+      if (!size.dia || named.has(id)) return;
+      const parts = [all && pipeNames ? pdfEsc(name) : '', size.dia, all && o.lengths && metres > 0 ? `${metres < 10 ? metres.toFixed(1) : Math.round(metres)}m` : ''];
+      const text = parts.filter(Boolean).join('/'), w = h * textW(text);
       if (len < w + m) return;
       for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
         const mid = Math.max(w / 2, Math.min(len - w / 2, len * f)), a = pointAt(line, mid - w / 2), b = pointAt(line, mid + w / 2), q = pointAt(line, mid);
@@ -375,30 +389,32 @@
       }
     };
     drawn.sort((a, b) => b.size.dia - a.size.dia);
-    [drawn.filter((p) => p.size.dia > least), drawn.filter((p) => !(p.size.dia > least))].forEach((group) => (o.lengths ? [true, false] : [false]).forEach((withLength) => letters.forEach((h) => group.forEach((p) => nameSize(p, h, withLength)))));
+    [drawn.filter((p) => p.size.dia > least), drawn.filter((p) => !(p.size.dia > least))].forEach((group) => (full ? [true, false] : [false]).forEach((all) => letters.concat(all ? small : []).forEach((h) => group.forEach((p) => nameSize(p, h, all)))));
 
     // What was asked for at the junctions, where there is room; the names of a small network always
     const few = nodes.length <= 350, asked = { names: o.names === undefined ? few : o.names, levels: o.levels, pressures: o.pressures && results && results.nodeResults };
-    const junctions = nodes.filter((n) => n.type === 'junction' && nodeUtm.has(n.id)), h = letters[few ? 0 : 1];
+    const junctions = nodes.filter((n) => n.type === 'junction' && nodeUtm.has(n.id)), done = new Set();
     let written = 0;
     if (asked.names || asked.levels || asked.pressures) {
-      junctions.forEach((n) => {
+      (few ? letters : letters.slice(1)).concat(small).forEach((h, turn, all) => junctions.forEach((n) => {
+        if (done.has(n.id)) return;
         const r = asked.pressures ? results.nodeResults[n.id] : null, rows = [];
         if (asked.names) rows.push(String(n.label || n.id));
         if (asked.levels && n.elevation !== '' && Number.isFinite(Number(n.elevation))) rows.push(`GL ${Number(n.elevation).toFixed(1)}`);
         if (r && Number.isFinite(r.pressure)) rows.push(`P ${r.pressure.toFixed(1)}`);
         if (!rows.length) return;
-        const p = at(n), w = 0.52 * h * Math.max(...rows.map((t) => t.length)), tall = h * 1.1 * rows.length, places = [];
+        const p = at(n), w = h * Math.max(...rows.map(textW)), tall = h * 1.1 * rows.length, places = [];
         [0.6 * m, h].forEach((far, k) => {
           const dx = dotR + far + w / 2, dy = dotR + far + tall / 2;
           [[dx, dy], [dx, -dy], [-dx, dy], [-dx, -dy], [dx, 0], [-dx, 0], [0, dy], [0, -dy]].forEach(([x, y], i) => places.push({ x: p.x + x, y: p.y + y, extra: k * 0.4 + i * 0.04 }));
         });
-        const boxesOf = (q) => [{ x: q.x, y: q.y, w, h: tall, rot: 0 }], spot = places.find((q) => placer.isFree(boxesOf(q)[0], null)) || (few && asked.names ? placer.best(places, boxesOf, null) : null);
+        const boxesOf = (q) => [{ x: q.x, y: q.y, w, h: tall, rot: 0 }], spot = places.find((q) => placer.isFree(boxesOf(q)[0], null)) || (few && asked.names && turn === all.length - 1 ? placer.best(places, boxesOf, null) : null);
         if (!spot) return;
         written++;
+        done.add(n.id);
         placer.add(boxesOf(spot)[0], 1, `label ${n.id}`);
         rows.forEach((t, i) => s.push(`0.15 0.22 0.32 rg BT /F1 ${h.toFixed(2)} Tf ${(spot.x - w / 2).toFixed(2)} ${(spot.y + tall / 2 - h * (0.9 + 1.1 * i)).toFixed(2)} Td (${pdfEsc(t)}) Tj ET`));
-      });
+      }));
     }
     if (o.told) Object.assign(o.told, { sheet: sheetName, upright, scale: scaleDenom, pipes: drawn.length, sized: named.size, junctions: junctions.length, written });
     s.push('Q'); // end viewport clip
@@ -439,11 +455,11 @@
     if (wellAt.some(({ t }) => t.role === 'standby')) row((p) => wellMark(p, true), 'Tube well (standby)');
     row((p) => s.push(`0.08 0.50 0.24 rg ${circle(p, 2, 'f')}`), 'Junction');
     if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.3 * m)(p); arrowHead({ x: p.x - 3, y: p.y }, { x: p.x + 4, y: p.y }, 1.6); }, 'Flow direction (results shown)');
-    if (o.lengths) row(() => say('110 - 48m', 'F1', 6, lx), 'Size in mm - length');
+    if (full) row(() => say([pipeNames && 'P-1', '110', o.lengths && '48m'].filter(Boolean).join('/'), 'F1', 6, lx), [pipeNames && 'Pipe', 'size in mm', o.lengths && 'length'].filter(Boolean).join(' / '));
     if (asked.levels) row(() => say('GL', 'F1', 6, lx + 8), 'Ground level (m)');
     if (asked.pressures) row(() => say('P', 'F1', 6, lx + 10), 'Pressure (m), results shown');
     if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.9 * m), 'Zone boundary (a colour each)');
-    if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.5 * m, '4 3'), 'DMA boundary');
+    if (pdfZones.some((z) => (z.dmas || []).length > 1)) row((p) => dmaLine([{ x: p.x - 12, y: p.y }, { x: p.x + 12, y: p.y }]), 'DMA boundary');
     if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 0.6 * m), 'Zone drawn by hand');
     if ((network.barriers || []).length) row(stroke('0.86 0.15 0.15', 0.7 * m), 'Drain / railway / barrier');
 

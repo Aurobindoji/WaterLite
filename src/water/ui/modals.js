@@ -182,7 +182,7 @@
   }
 
   // The choices of the last map, kept while the app is open
-  const mapPdfChoice = { sheet: 'A3', turn: '', lengths: false, names: null, levels: false, pressures: false };
+  const mapPdfChoice = { sheet: 'A3', turn: '', pipeNames: false, lengths: false, names: null, levels: false, pressures: false };
 
   /** Asks for the sheet and what to write on the map, then saves it; onSaved: once the file is made. */
   function downloadMapPdf(onSaved) {
@@ -195,15 +195,16 @@
          <label style="font-size:12px">${t('पेज', 'Page')}<select id="mpTurn">${option('', t('अपने-आप (नक्शा जितना बड़ा आए)', 'Automatic (largest map)'), c.turn)}${option('portrait', t('खड़ा', 'Portrait'), c.turn)}${option('landscape', t('आड़ा', 'Landscape'), c.turn)}</select></label>
        </div>
        <div style="margin-top:10px;font-size:12px;font-weight:700">${t('नक्शे पर यह भी लिखें', 'Write on the map too')}</div>
+       ${check('mpPipes', c.pipeNames, t('पाइप नंबर', 'Number of each pipe'))}
        ${check('mpLen', c.lengths, t('पाइप की लंबाई', 'Length of each pipe'))}
        ${check('mpNames', c.names === null ? count <= 350 : c.names, t('जंक्शन के नाम', 'Names of the junctions'))}
        ${check('mpGl', c.levels, t('जंक्शन का GL', 'Ground level of the junctions'))}
        ${check('mpP', c.pressures, t(solved ? 'जंक्शन का प्रेशर' : 'जंक्शन का प्रेशर (पहले डिज़ाइन या सिमुलेशन चलाएँ)', solved ? 'Pressure at the junctions' : 'Pressure at the junctions (run the design or the simulation first)'), !solved)}
-       <div class="callout" style="font-size:12px;margin-top:10px">${t('जो जगह न होने से नहीं समाता, वह छूट जाता है। घने नक्शे के लिए A1 या A0 चुनें।', 'What finds no room is left out. Choose A1 or A0 for a crowded map.')}</div>`,
+       <div class="callout" style="font-size:12px;margin-top:10px">${t('जगह कम हो तो अक्षर छोटे हो जाते हैं; फिर भी न समाए तो वह छूट जाता है। घने नक्शे के लिए A1 या A0 चुनें।', 'Letters get smaller where there is little room; what still finds none is left out. Choose A1 or A0 for a crowded map.')}</div>`,
       [{ label: isHi ? 'बंद करें' : 'Close', cls: 'btn', onClick: root.WL.UI.closeModal },
         { label: isHi ? '⬇ PDF बनाएँ' : '⬇ Make the PDF', cls: 'btn-primary', onClick: () => {
           const on = (id) => body.querySelector(id).checked;
-          Object.assign(c, { sheet: body.querySelector('#mpSheet').value, turn: body.querySelector('#mpTurn').value, lengths: on('#mpLen'), names: on('#mpNames'), levels: on('#mpGl') });
+          Object.assign(c, { sheet: body.querySelector('#mpSheet').value, turn: body.querySelector('#mpTurn').value, pipeNames: on('#mpPipes'), lengths: on('#mpLen'), names: on('#mpNames'), levels: on('#mpGl') });
           if (solved) c.pressures = on('#mpP');
           root.WL.UI.closeModal();
           saveMapPdf(Object.assign({}, c, { pressures: c.pressures && solved }));

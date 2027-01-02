@@ -439,9 +439,9 @@ tests['the PDF map on every sheet: its place on earth, the page that suits it, a
   const page = (n) => numbers(pdfText(n, null, {}), /\/MediaBox \[([^\]]+)/), tall = streets(); tall.nodes.forEach((n) => { [n.x, n.y] = [n.y, n.x]; });
   assert(page(net)[2] > page(net)[3] && page(tall)[3] > page(tall)[2], 'the page turns with the network');
   const res = { nodeResults: Object.fromEntries(net.nodes.map((n) => [n.id, { pressure: 23.44 }])), linkResults: {} };
-  const all = pdfText(net, res, { sheet: 'A1', lengths: true, levels: true, pressures: true }), none = pdfText(net, res, { names: false });
-  ['(160 - 90m) Tj', '(J0-0) Tj', '(GL 100.0) Tj', '(P 23.4) Tj', 'Ground level', 'results shown', 'on A1'].forEach((q) => assert(all.includes(q), q));
-  assert(!/\(J0-0\)|\(GL |\(P 23| - 90m/.test(none)); assert(!/\(P /.test(pdfText(net, null, { pressures: true })), 'no pressures without results');
+  const all = pdfText(net, res, { sheet: 'A1', pipeNames: true, lengths: true, levels: true, pressures: true }), none = pdfText(net, res, { names: false });
+  [`(${net.links[0].label}/${net.links[0].diameter}/90m) Tj`, 'Pipe / size in mm / length', '(J0-0) Tj', '(GL 100.0) Tj', '(P 23.4) Tj', 'Ground level', 'results shown', 'on A1'].forEach((q) => assert(all.includes(q), q));
+  assert(!/\(J0-0\)|\(GL |\(P 23|\/90m|P\d+\//.test(none)); assert(!/\(P /.test(pdfText(net, null, { pressures: true })), 'no pressures without results');
 };
 tests['nothing at pipes and junctions is written across the line of a zone'] = () => {
   if (!WATER) return;
@@ -452,6 +452,12 @@ tests['nothing at pipes and junctions is written across the line of a zone'] = (
   const flat = [...pdf.matchAll(/([\d.]+) Tf ([\d.]+) ([\d.]+) Td \((J\d-\d|GL [\d.]+)\) Tj/g)].map((m) => ({ h: Number(m[1]), d: 0, y: Number(m[3]), n: m[4].length }));
   assert(level.length > 6 && flat.length > 12, `${level.length}, ${flat.length}`);
   level.concat(flat).forEach((t) => { const a = t.y, b = t.y + t.d * 0.52 * t.h * t.n, low = Math.min(a, b), high = Math.max(a, b) + (Math.abs(t.d) < 0.1 ? t.h * 0.7 : 0); assert(high <= y + 0.3 || low >= y - 0.3, JSON.stringify([t, y])); });
+};
+tests['the line between two DMAs is drawn once, its dashes stay open'] = () => {
+  if (!WATER) return;
+  const box = (a, b) => [{ x: a, y: -20 }, { x: b, y: -20 }, { x: b, y: 120 }, { x: a, y: 120 }], zone = { zoneId: 'OZ-1', color: '#0284c7', rings: [[{ x: -60, y: -20 }, { x: 200, y: -20 }, { x: 480, y: -20 }, { x: 480, y: 120 }, { x: 200, y: 120 }, { x: -60, y: 120 }]], dmas: [{ rings: [box(-60, 200)] }, { rings: [box(200, 480)] }] };
+  const pdf = pdfText(streets(), null, { zoning: { zones: [zone] } }), lines = [...pdf.matchAll(/RG [\d.]+ w \[5\.00 1\.60 1\.00 1\.60\] 0 d ([^S]*) S/g)].map((m) => m[1]);
+  assert.strictEqual(lines.length, 2, 'the line and its sign in the legend'); assert(/^([\d.]+) [\d.]+ m \1 [\d.]+ l$/.test(lines[0]), lines[0]);
 };
 tests['a tank stands on its ground, and its staging is that of the design'] = () => {
   const net = streets(), prof = Dxf.extractTrunkProfile(net, null, {}), t = prof.stations.find((q) => q.id === 'T');
