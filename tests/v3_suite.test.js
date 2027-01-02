@@ -1504,8 +1504,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   assert(Math.abs((midNet.nodes[0].demand + midNet.nodes[1].demand) - 2.6) < 0.001, '100% nodal demand conserved on endpoints');
 
   const readmeTxt33 = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-  assert(readmeTxt33.includes('3.9.35') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.35 with zero UPJN/CPHEEO/AMRUT terms');
-  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.35 README verified`);
+  assert(readmeTxt33.includes('3.9.36') && !/\b(upjn|cpheeo|amrut|jal\s*nigam|mohua)\b/i.test(readmeTxt33), 'README.md updated for v3.9.36 with zero UPJN/CPHEEO/AMRUT terms');
+  console.log(`  [PASS] Test 33: Animated Issue Pinpoint Advice (HI/EN), Ctrl+F Canvas Search, Clean Mid-Nodes Pruner & Clean v3.9.36 README verified`);
 
   if (WATER) {
   // Test 34: Mains-Only Surge & Water Hammer Design (Rising Mains & Pump-Connected Mains ONLY — Gravity Distribution NOT over-designed!)
@@ -2042,8 +2042,8 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
   // Test 42: Dual-Runtime App Updater (Semver, Release Asset Selection, Payload Normalization, UI & Rust Guard)
   // =========================================================================
   const Updater42 = require(`../src/${APP}/core/updater.js`);
-  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.35', 'Updater CURRENT_VERSION matches v3.9.35');
-  assert.strictEqual(Updater42.compareVersions('v3.9.35', '3.9.0'), 1, 'v3.9.35 > 3.9.0');
+  assert.strictEqual(Updater42.CURRENT_VERSION, '3.9.36', 'Updater CURRENT_VERSION matches v3.9.36');
+  assert.strictEqual(Updater42.compareVersions('v3.9.36', '3.9.0'), 1, 'v3.9.36 > 3.9.0');
   assert.deepStrictEqual([Updater42.compareVersions('v3.9.10', '3.9.9'), Updater42.compareVersions('3.9.9', '3.9.10')], [1, -1], 'ten comes after nine');
   assert.strictEqual(typeof Updater42.cancelUpdateDownload, 'function', 'Updater exports cancelUpdateDownload for live streaming updates');
   assert.strictEqual(Updater42.compareVersions('3.10.0', '3.2.1'), 1, '3.10.0 > 3.2.1 (numeric semver)');
@@ -4489,7 +4489,7 @@ if (SEWER) {
     [st.network, st.projectName, st.sor] = keep;
     console.log('  [PASS] Test 95: Sewer estimate by slices, bedding by CPHEEO Table 3.23, manholes by depth, own rates, pump power, stages and old projects');
   }
-  console.log('\nAll 95 WaterLite v3.9.35 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
+  console.log('\nAll 95 WaterLite v3.9.36 Full Offline Standalone, Security-Hardened Tauri v2 Desktop, Universal v4.6 Vector + Scanned PDF Engine, Multi-Model Heavy Vision AI Pack (Qwen3-VL-4B / 8B / Qwen2.5-VL-3B), Live High-DPI PDF/DXF PiP Window, Georef/GeoPDF, Zoning, Intze OHT, Hydraulics, Sewer & DPR Tests PASSED!');
 })().catch((err) => {
   console.error(err);
   process.exit(1);
