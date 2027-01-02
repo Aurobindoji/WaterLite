@@ -329,15 +329,18 @@
     drawn.forEach((p) => { p.len = runOf(p.line); });
 
     // The way the water flows: a head on the middle of the pipe, as the results have it
-    const headHalf = (size) => Math.max(0.7, size.width / 2 + 0.55), headLen = (size) => 2.5 * headHalf(size), hasHead = (p) => p.flow && p.len >= headLen(p.size) + 2 * dotR + 1;
-    const arrowHead = (tail, tip, half, rgb) => {
+    const headHalf = (size) => Math.max(0.6, size.width / 2 + 0.45), headLen = (size) => 4.4 * headHalf(size), hasHead = (p) => p.flow && p.len >= headLen(p.size) + 2 * dotR + 1;
+    const arrowHead = (tail, tip, half) => { // slim, its back cut in, dark on the colour of the pipe as on the screen
       const L = Math.hypot(tip.x - tail.x, tip.y - tail.y) || 1, ux = (tip.x - tail.x) / L, uy = (tip.y - tail.y) / L;
-      s.push(`${rgb} rg ${tip.x.toFixed(2)} ${tip.y.toFixed(2)} m ${(tail.x - uy * half).toFixed(2)} ${(tail.y + ux * half).toFixed(2)} l ${(tail.x + uy * half).toFixed(2)} ${(tail.y - ux * half).toFixed(2)} l h f`);
+      s.push(`0.06 0.09 0.16 rg ${tip.x.toFixed(2)} ${tip.y.toFixed(2)} m ${(tail.x - uy * half).toFixed(2)} ${(tail.y + ux * half).toFixed(2)} l ${(tail.x + ux * L * 0.28).toFixed(2)} ${(tail.y + uy * L * 0.28).toFixed(2)} l ${(tail.x + uy * half).toFixed(2)} ${(tail.y - ux * half).toFixed(2)} l h f`);
     };
     const headed = drawn.filter(hasHead);
     headed.forEach(({ id, size, line, len, flow }) => {
-      const half = headHalf(size), long = headLen(size), a = pointAt(line, (len - long) / 2), b = pointAt(line, (len + long) / 2);
-      arrowHead(flow > 0 ? a : b, flow > 0 ? b : a, half, size.rgb);
+      const half = headHalf(size), long = headLen(size), room = long / 2 + dotR + 0.5;
+      const ends = (f) => { const m = Math.max(room, Math.min(len - room, len * f)); return [pointAt(line, m - long / 2), pointAt(line, m + long / 2)]; };
+      // In the middle, or on a straight part near it where the middle is a bend
+      const [a, b] = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82].map(ends).find(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 0.985 * long) || ends(0.5);
+      arrowHead(flow > 0 ? a : b, flow > 0 ? b : a, half);
       placer.add({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: long, h: half * 2, rot: Math.atan2(b.y - a.y, b.x - a.x) }, 1, id);
     });
 
@@ -402,7 +405,7 @@
     if (wellAt.some(({ t }) => t.role !== 'standby')) row((p) => wellMark(p, false), 'Tube well (working)');
     if (wellAt.some(({ t }) => t.role === 'standby')) row((p) => wellMark(p, true), 'Tube well (standby)');
     row((p) => s.push(`0.08 0.50 0.24 rg ${circle(p, 2, 'f')}`), 'Junction');
-    if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.3)(p); arrowHead({ x: p.x - 2, y: p.y }, { x: p.x + 3, y: p.y }, 2, '0.02 0.52 0.78'); }, 'Flow direction (results shown)');
+    if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.3)(p); arrowHead({ x: p.x - 3, y: p.y }, { x: p.x + 4, y: p.y }, 1.6); }, 'Flow direction (results shown)');
     if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.9), 'Zone boundary (a colour each)');
     if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.5, '4 3'), 'DMA boundary');
     if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 0.6), 'Zone drawn by hand');

@@ -410,7 +410,7 @@ tests['the PDF map has its sizes and a legend'] = () => {
 tests['the PDF map shows the flow, points as junctions and the size of a pipe with bends'] = () => {
   if (!WATER) return;
   const net = streets(), flow = (q) => ({ linkResults: Object.fromEntries(net.links.map((l) => [l.id, { flowLps: q }])) });
-  const heads = (res) => [...pdfText(net, res, { title: 'Mock' }).matchAll(/rg ([-\d.]+) ([-\d.]+) m ([-\d.]+) ([-\d.]+) l ([-\d.]+) ([-\d.]+) l h f/g)].map((m) => m.slice(1).map(Number));
+  const heads = (res) => [...pdfText(net, res, { title: 'Mock' }).matchAll(/rg ([-\d.]+) ([-\d.]+) m ([-\d.]+) ([-\d.]+) l [-\d.]+ [-\d.]+ l ([-\d.]+) ([-\d.]+) l h f/g)].map((m) => m.slice(1).map(Number));
   assert.strictEqual(heads(null).length, 0); assert(!/Flow direction/.test(pdfText(net, null, {})));
   const there = heads(flow(2)), back = heads(flow(-2)), main = (h) => h.filter((q) => Math.abs(q[1] - (q[3] + q[5]) / 2) < 0.02).map((q) => Math.sign(q[0] - (q[2] + q[4]) / 2));
   assert.strictEqual(there.length, net.links.length + 1, 'one a pipe, one in the legend');
