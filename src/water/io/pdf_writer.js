@@ -189,12 +189,14 @@
 
     // 1. Auto-Generated OZ / DMA Boundaries, Manual Zone Loops & Barriers
     const pdfZones = resolvePdfZones(o.zoning);
-    const zoneNames = [];
+    const zoneNames = [], outlines = []; // outlines: every line of the map that is no pipe; nothing is written across them
+    const outline = (pts, closed) => { const q = pts.map(at); outlines.push(closed ? q.concat([q[0]]) : q); };
     pdfZones.forEach((z) => {
       const rgb = hexToPdfRgb(z.color);
       const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
       rings.forEach((ring) => {
         if (!Array.isArray(ring) || ring.length < 3) return;
+        outline(ring, true);
         s.push(`${rgb} RG ${(0.9 * m).toFixed(2)} w [] 0 d`);
         ring.forEach((p, idx) => {
           const u = toUtm(p.x, p.y);
@@ -207,6 +209,7 @@
           const dRings = (Array.isArray(dma.rings) && dma.rings.length) ? dma.rings : (Array.isArray(dma.hull) && dma.hull.length >= 3 ? [dma.hull] : []);
           dRings.forEach((ring) => {
             if (!Array.isArray(ring) || ring.length < 3) return;
+            outline(ring, true);
             s.push(`${rgb} RG ${(0.5 * m).toFixed(2)} w [4 3] 0 d`);
             ring.forEach((p, idx) => {
               const u = toUtm(p.x, p.y);
@@ -226,6 +229,7 @@
     (network.zonePolys || []).forEach((zp) => {
       const pts = zp.points || [];
       if (pts.length < 3) return;
+      outline(pts, true);
       s.push(`0.68 0.08 0.34 RG ${(0.6 * m).toFixed(2)} w [] 0 d`);
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
@@ -236,6 +240,7 @@
     (network.barriers || []).forEach((br) => {
       const pts = br.points || [];
       if (pts.length < 2) return;
+      outline(pts, false);
       s.push(`0.86 0.15 0.15 RG ${(0.7 * m).toFixed(2)} w`);
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
@@ -249,6 +254,7 @@
     sizes.forEach((z) => { z.width *= m; });
     const placer = DxfWriter.labelPlacer(24), drawn = [], SIGN = 20; // a name rather lies on a pipe than on a sign or another name
     const flowOf = (l) => { const r = results && results.linkResults && results.linkResults[l.id], q = r ? Number(r.flowLps) || 0 : 0; return l.status === 'closed' || Math.abs(q) < 1e-3 ? 0 : Math.sign(q); };
+    outlines.forEach((line, i) => line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `outline ${i}`)));
     s.push('[] 0 d 1 J 1 j');
     let totalLenM = 0;
     for (let i = 0; i < links.length; i++) {

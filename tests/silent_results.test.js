@@ -443,6 +443,16 @@ tests['the PDF map on every sheet: its place on earth, the page that suits it, a
   ['(160 - 90m) Tj', '(J0-0) Tj', '(GL 100.0) Tj', '(P 23.4) Tj', 'Ground level', 'results shown', 'on A1'].forEach((q) => assert(all.includes(q), q));
   assert(!/\(J0-0\)|\(GL |\(P 23| - 90m/.test(none)); assert(!/\(P /.test(pdfText(net, null, { pressures: true })), 'no pressures without results');
 };
+tests['nothing at pipes and junctions is written across the line of a zone'] = () => {
+  if (!WATER) return;
+  const net = streets(), ring = [{ x: -60, y: 5 }, { x: 480, y: 5 }, { x: 480, y: 130 }, { x: -60, y: 130 }], zoning = { zones: [{ zoneId: 'OZ-1', color: '#0284c7', rings: [ring] }] };
+  const pdf = pdfText(net, null, { zoning, lengths: true, levels: true, turn: 'landscape' });
+  const q = pdf.match(/RG [\d.]+ w \[\] 0 d\n([\d.]+) ([\d.]+) m\n([\d.]+) ([\d.]+) l/).slice(1).map(Number), y = q[1]; assert(Math.abs(q[3] - y) < 0.5 && q[2] - q[0] > 300, q.join());
+  const level = [...pdf.matchAll(/([\d.]+) Tf ([-\d.]+) ([-\d.]+) ([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+) Tm \((\d+[^)]*)\) Tj/g)].map((m) => ({ h: Number(m[1]), d: Number(m[3]), y: Number(m[7]), n: m[8].length }));
+  const flat = [...pdf.matchAll(/([\d.]+) Tf ([\d.]+) ([\d.]+) Td \((J\d-\d|GL [\d.]+)\) Tj/g)].map((m) => ({ h: Number(m[1]), d: 0, y: Number(m[3]), n: m[4].length }));
+  assert(level.length > 6 && flat.length > 12, `${level.length}, ${flat.length}`);
+  level.concat(flat).forEach((t) => { const a = t.y, b = t.y + t.d * 0.52 * t.h * t.n, low = Math.min(a, b), high = Math.max(a, b) + (Math.abs(t.d) < 0.1 ? t.h * 0.7 : 0); assert(high <= y + 0.3 || low >= y - 0.3, JSON.stringify([t, y])); });
+};
 tests['a tank stands on its ground, and its staging is that of the design'] = () => {
   const net = streets(), prof = Dxf.extractTrunkProfile(net, null, {}), t = prof.stations.find((q) => q.id === 'T');
   assert(t && t.gl === 100 && Math.abs(t.il - 98.9) < 1e-9 && prof.maxZ < 110, JSON.stringify(t));
