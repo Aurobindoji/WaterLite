@@ -422,6 +422,27 @@ tests['the PDF map shows the flow, points as junctions and the size of a pipe wi
   net.links.forEach((l) => { const a = at.get(l.from), b = at.get(l.to); l.vertices = Array.from({ length: 61 }, (_, i) => ({ x: a.x + (b.x - a.x) * i / 60, y: a.y + (b.y - a.y) * i / 60 })); });
   assert.strictEqual(names(), straight); assert.strictEqual(straight, net.links.length);
 };
+tests['the PDF map on every sheet: its place on earth, the page that suits it, and what was asked for'] = () => {
+  if (!WATER) return;
+  const net = streets(); net.georef = net.geo = Object.assign({}, PLACE);
+  const numbers = (text, re) => text.match(re)[1].trim().split(/\s+/).map(Number), first = net.nodes[0], there = Geo.canvasToGeo(first.x, first.y, Geo.geoOf(net)), scales = [];
+  ['A3', 'A2', 'A1', 'A0'].forEach((sheet) => ['portrait', 'landscape'].forEach((turn) => {
+    const told = {}, pdf = pdfText(net, null, { sheet, turn, told }), page = numbers(pdf, /\/MediaBox \[([^\]]+)/), box = numbers(pdf, /\/BBox \[([^\]]+)/), g = numbers(pdf, /\/GPTS \[([^\]]+)/);
+    assert(!/NaN|undefined|Infinity/.test(pdf), sheet); assert.strictEqual(page[3] > page[2], turn === 'portrait'); assert(box[2] < page[2] && box[3] < page[3]);
+    // The first junction, from the paper back to the earth through what the file says of itself
+    const k = Number(pdf.match(/\n([\d.]+) 0 0 [\d.]+ 0 0 cm/)[1]), dot = pdf.match(/0\.08 0\.50 0\.24 rg ([\d.]+) ([\d.]+) m ([\d.]+) ([\d.]+) /).slice(1).map(Number), r = Number(pdf.match(/0\.08 0\.50 0\.24 rg [\d.]+ [\d.]+ m [\d.]+ [\d.]+ [\d.]+ [\d.]+ ([\d.]+) /)[1]);
+    const u = (r * k - box[0]) / (box[2] - box[0]), v = (dot[1] * k - box[1]) / (box[3] - box[1]), mix = (i) => (1 - u) * ((1 - v) * g[i] + v * g[2 + i]) + u * ((1 - v) * g[6 + i] + v * g[4 + i]);
+    assert(Math.abs(mix(0) - there.lat) < 2e-6 && Math.abs(mix(1) - there.lng) < 2e-6, `${sheet} ${turn}: ${mix(0)}, ${mix(1)}`);
+    if (turn === 'portrait') scales.push(told.scale);
+  }));
+  assert(scales.every((q, i) => !i || q < scales[i - 1]), scales.join());
+  const page = (n) => numbers(pdfText(n, null, {}), /\/MediaBox \[([^\]]+)/), tall = streets(); tall.nodes.forEach((n) => { [n.x, n.y] = [n.y, n.x]; });
+  assert(page(net)[2] > page(net)[3] && page(tall)[3] > page(tall)[2], 'the page turns with the network');
+  const res = { nodeResults: Object.fromEntries(net.nodes.map((n) => [n.id, { pressure: 23.44 }])), linkResults: {} };
+  const all = pdfText(net, res, { sheet: 'A1', lengths: true, levels: true, pressures: true }), none = pdfText(net, res, { names: false });
+  ['(160 - 90m) Tj', '(J0-0) Tj', '(GL 100.0) Tj', '(P 23.4) Tj', 'Ground level', 'results shown', 'on A1'].forEach((q) => assert(all.includes(q), q));
+  assert(!/\(J0-0\)|\(GL |\(P 23| - 90m/.test(none)); assert(!/\(P /.test(pdfText(net, null, { pressures: true })), 'no pressures without results');
+};
 tests['a tank stands on its ground, and its staging is that of the design'] = () => {
   const net = streets(), prof = Dxf.extractTrunkProfile(net, null, {}), t = prof.stations.find((q) => q.id === 'T');
   assert(t && t.gl === 100 && Math.abs(t.il - 98.9) < 1e-9 && prof.maxZ < 110, JSON.stringify(t));

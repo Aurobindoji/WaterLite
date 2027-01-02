@@ -1299,8 +1299,7 @@
       renderTabOutputs(host, ctxApi);
     });
     host.querySelector('#t8GeoPdfBtn').addEventListener('click', () => {
-      root.WL.Modals.downloadMapPdf();
-      renderTabOutputs(host, ctxApi);
+      root.WL.Modals.downloadMapPdf(() => renderTabOutputs(host, ctxApi));
     });
     host.querySelector('#t8LsecBtn').addEventListener('click', () => root.WL.Modals.openLSectionModal());
     host.querySelector('#t8HandBtn').addEventListener('click', () => root.WL.Modals.openHandSolutionModal(() => renderTabOutputs(host, ctxApi)));

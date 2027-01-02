@@ -1,6 +1,6 @@
 /**
  * WaterLite v3.0 — Zero-Dependency ISO 32000-1 Geospatial Vector PDF (GeoPDF) Exporter
- * Emits true A3 Landscape Vector PDF 1.7 with embedded /VP + /Measure (/Subtype /GEO, WGS84 UTM /PROJCS /WKT, /GPTS, /LPTS)
+ * Emits a true Vector PDF 1.7, A3 to A0, upright or lying, with embedded /VP + /Measure (/Subtype /GEO, WGS84 UTM /PROJCS /WKT, /GPTS, /LPTS)
  * natively readable by QGIS, Adobe Acrobat, Global Mapper, Avenza Maps & WaterLite PDF Studio.
  */
 (function (root, factory) {
@@ -50,6 +50,12 @@
     return new Map(rows);
   }
 
+  // Paper, lying (pt); u = size of frame, title and legend against A3; pen = lines and signs of the map; text = letters at the pipes
+  const SHEETS = {
+    A3: { w: 1190.55, h: 841.89, u: 1, pen: 1, text: [3.8, 3, 2.3] }, A2: { w: 1683.78, h: 1190.55, u: 1.25, pen: 1.1, text: [4.2, 3.4, 2.6] },
+    A1: { w: 2383.94, h: 1683.78, u: 1.6, pen: 1.25, text: [5, 4, 3.2] }, A0: { w: 3370.39, h: 2383.94, u: 2.1, pen: 1.5, text: [6, 5, 4] }
+  };
+
   const sizeKey = (l) => `${String(l.material || '').trim()}|${Math.round(Number(l.diameter) || 0)}`;
 
   function buildUtmWkt(zone, hemi) {
@@ -62,8 +68,10 @@
   }
 
   /**
-   * The network as a map on one A3 sheet (Uint8Array). It carries its place on earth (GeoPDF) when that is known; a network
+   * The network as a map on one sheet (Uint8Array). It carries its place on earth (GeoPDF) when that is known; a network
    * without coordinates is drawn as a plain map that says so.
+   * opts: sheet 'A3' (default) to 'A0'; turn 'portrait' | 'landscape', else the one with the larger map; lengths: pipe lengths beside the
+   * sizes; names, levels, pressures: what stands at the junctions (names: by itself up to 350 nodes); told: takes what had room.
    */
   function exportGeoPDF(network, results, opts) {
     const o = opts || {};
@@ -106,18 +114,21 @@
     const wells = (network && network.tubewells) || [], mains = ((network && network.risingMains) || []).filter((m) => (m.points || []).length > 1);
     wells.concat(...mains.map((m) => m.points)).forEach((p) => { if (Number.isFinite(p.x) && Number.isFinite(p.y)) reach(toUtm(p.x, p.y)); });
     if (!Number.isFinite(minE)) { minE = 500000; maxE = 500500; minN = 2800000; maxN = 2800500; }
+    resolvePdfZones(o.zoning).forEach((z) => ((z.rings && z.rings.length ? z.rings : [z.hull || []])).forEach((ring) => (ring || []).forEach((p) => { if (Number.isFinite(p.x) && Number.isFinite(p.y)) reach(toUtm(p.x, p.y)); })));
     const spanE = Math.max(20, maxE - minE);
     const spanN = Math.max(20, maxN - minN);
-    // Add 7% padding around network inside map frame
-    const padE = spanE * 0.07;
-    const padN = spanN * 0.07;
+    const padE = spanE * 0.035;
+    const padN = spanN * 0.035;
     minE -= padE; maxE += padE; minN -= padN; maxN += padN;
 
-    // A3 Landscape PDF page dimensions (pt: 1 pt = 1/72 in = 0.352778 mm)
-    const PW = 1190.55;
-    const PH = 841.89;
+    // Drawn in units of A3 and enlarged with the sheet: PW, PH = the page in these units, m = one point of paper for the map in them
+    const sheetName = SHEETS[o.sheet] ? o.sheet : 'A3', sheet = SHEETS[sheetName], U = sheet.u, m = sheet.pen / U;
     const LEGEND_W = 158; // the legend stands beside the map, so that it hides nothing
-    const bx0 = 46, by0 = 74, bx1 = PW - 46 - LEGEND_W, by1 = PH - 42;
+    const bx0 = 46, by0 = 74;
+    const fit = (w, h) => Math.min((w / U - 92 - LEGEND_W) / (maxE - minE), (h / U - 116) / (maxN - minN));
+    const upright = o.turn ? o.turn === 'portrait' : fit(sheet.h, sheet.w) > fit(sheet.w, sheet.h);
+    const PW = (upright ? sheet.h : sheet.w) / U, PH = (upright ? sheet.w : sheet.h) / U;
+    const bx1 = PW - 46 - LEGEND_W, by1 = PH - 42;
     const bw = bx1 - bx0, bh = by1 - by0;
 
     // Fit UTM extent isotropically inside viewport box [bx0, by0, bx1, by1]
@@ -141,13 +152,14 @@
     const cBR = Geo ? Geo.utmToLatLng(vMaxE, vMinN, utmZone, utmHemi) : { lat: avgLat, lng: avgLng };
 
     // Real-world map scale denominator (1 mm on paper = 2.83465 pt)
-    const mPerPaperM = (1000 / 0.3527778) / scalePtPerM;
+    const mPerPaperM = (1000 / 0.3527778) / (scalePtPerM * U);
     const scaleDenom = Math.max(10, Math.round(mPerPaperM));
 
     // Build PDF content stream
     const s = [];
     // Crisp white background & outer frame
-    s.push('1 1 1 rg 0 0 1190.55 841.89 re f');
+    s.push(`${U} 0 0 ${U} 0 0 cm`);
+    s.push(`1 1 1 rg 0 0 ${PW.toFixed(2)} ${PH.toFixed(2)} re f`);
     s.push('0.12 0.18 0.28 RG 1.2 w');
     s.push(`18 18 ${(PW - 36).toFixed(2)} ${(PH - 36).toFixed(2)} re S`);
     s.push('0.25 0.32 0.42 RG 0.8 w');
@@ -169,7 +181,7 @@
       const gx = bx0 + (bw * g) / gridSteps;
       const gy = by0 + (bh * g) / gridSteps;
       s.push(`BT /F1 7 Tf ${(gx - 18).toFixed(2)} ${(by1 + 5).toFixed(2)} Td (${eVal}E) Tj ET`);
-      s.push(`BT /F1 7 Tf 22 ${(gy - 2).toFixed(2)} Td (${nVal}N) Tj ET`);
+      s.push(`BT /F1 5.4 Tf 21 ${(gy - 2).toFixed(2)} Td (${nVal}N) Tj ET`);
     }
 
     // Clip to map viewport box before drawing network vectors
@@ -183,7 +195,7 @@
       const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
       rings.forEach((ring) => {
         if (!Array.isArray(ring) || ring.length < 3) return;
-        s.push(`${rgb} RG 0.9 w [] 0 d`);
+        s.push(`${rgb} RG ${(0.9 * m).toFixed(2)} w [] 0 d`);
         ring.forEach((p, idx) => {
           const u = toUtm(p.x, p.y);
           s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -195,7 +207,7 @@
           const dRings = (Array.isArray(dma.rings) && dma.rings.length) ? dma.rings : (Array.isArray(dma.hull) && dma.hull.length >= 3 ? [dma.hull] : []);
           dRings.forEach((ring) => {
             if (!Array.isArray(ring) || ring.length < 3) return;
-            s.push(`${rgb} RG 0.5 w [4 3] 0 d`);
+            s.push(`${rgb} RG ${(0.5 * m).toFixed(2)} w [4 3] 0 d`);
             ring.forEach((p, idx) => {
               const u = toUtm(p.x, p.y);
               s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -214,7 +226,7 @@
     (network.zonePolys || []).forEach((zp) => {
       const pts = zp.points || [];
       if (pts.length < 3) return;
-      s.push('0.68 0.08 0.34 RG 0.6 w [] 0 d');
+      s.push(`0.68 0.08 0.34 RG ${(0.6 * m).toFixed(2)} w [] 0 d`);
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
         s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -224,7 +236,7 @@
     (network.barriers || []).forEach((br) => {
       const pts = br.points || [];
       if (pts.length < 2) return;
-      s.push('0.86 0.15 0.15 RG 0.7 w');
+      s.push(`0.86 0.15 0.15 RG ${(0.7 * m).toFixed(2)} w`);
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
         s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -233,7 +245,9 @@
     });
 
     // 2. Pipes, each size in its own colour
-    const sizes = pipeSizes(links), placer = DxfWriter.labelPlacer(24), drawn = [], SIGN = 20; // a name rather lies on a pipe than on a sign or another name
+    const sizes = pipeSizes(links);
+    sizes.forEach((z) => { z.width *= m; });
+    const placer = DxfWriter.labelPlacer(24), drawn = [], SIGN = 20; // a name rather lies on a pipe than on a sign or another name
     const flowOf = (l) => { const r = results && results.linkResults && results.linkResults[l.id], q = r ? Number(r.flowLps) || 0 : 0; return l.status === 'closed' || Math.abs(q) < 1e-3 ? 0 : Math.sign(q); };
     s.push('[] 0 d 1 J 1 j');
     let totalLenM = 0;
@@ -243,23 +257,23 @@
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
       if (!a || !b) continue;
       const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
-      const size = sizes.get(sizeKey(l)) || { rgb: '0.35 0.35 0.35', width: 0.4 }, line = pts.map(at);
+      const size = sizes.get(sizeKey(l)) || { rgb: '0.35 0.35 0.35', width: 0.4 * m }, line = pts.map(at);
       s.push(`${size.rgb} RG ${size.width.toFixed(2)} w`);
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S');
       line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, l.id));
-      if (!l.type || l.type === 'pipe') drawn.push({ id: l.id, size, line, flow: flowOf(l) });
+      if (!l.type || l.type === 'pipe') drawn.push({ id: l.id, size, line, metres: Number(l.length) || 0, flow: flowOf(l) });
     }
 
     // Rising mains and tube wells
     const RISING = '0.76 0.05 0.55';
-    mains.forEach((m) => {
-      const line = m.points.map(at);
-      s.push(`${RISING} RG 0.8 w [6 2.5] 0 d`);
+    mains.forEach((main) => {
+      const line = main.points.map(at);
+      s.push(`${RISING} RG ${(0.8 * m).toFixed(2)} w [6 2.5] 0 d`);
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S [] 0 d');
-      line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `rising ${m.id}`));
-      if (Number(m.diameterMm) > 0) drawn.push({ id: `rising ${m.id}`, size: { dia: Math.round(m.diameterMm), rgb: RISING, width: 0.8 }, line, flow: 0 });
+      line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `rising ${main.id}`));
+      if (Number(main.diameterMm) > 0) drawn.push({ id: `rising ${main.id}`, size: { dia: Math.round(main.diameterMm), rgb: RISING, width: 0.8 * m }, line, metres: Number(main.lengthM) || 0, flow: 0 });
     });
 
     const placeName = (p, r, size, font, rgb, name) => {
@@ -280,7 +294,7 @@
     };
 
     // 3. Nodes & Sources
-    const dotR = nodes.length > 1500 ? 0.35 : nodes.length > 400 ? 0.42 : 0.9, sources = []; // little more than the line of a pipe
+    const dotR = m * (nodes.length > 1500 ? 0.35 : nodes.length > 400 ? 0.42 : 0.9), sources = []; // little more than the line of a pipe
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const u = nodeUtm.get(n.id);
@@ -302,20 +316,6 @@
     wellAt.forEach(({ t, p }) => placeName(p, 4, 6, 'F2', RISING, t.label || t.id));
     zoneNames.forEach((z) => placeName(...z));
 
-    // Labels for small/medium networks (< 350 nodes)
-    if (nodes.length <= 350) {
-      s.push('0.15 0.22 0.32 rg');
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i];
-        if (n.type !== 'junction') continue;
-        const u = nodeUtm.get(n.id);
-        if (!u) continue;
-        const lx = toPdfX(u.e) + 3, ly = toPdfY(u.n) + 2, w = 3 * String(n.label || n.id).length;
-        placer.add({ x: lx + w / 2, y: ly + 2, w, h: 5.5, rot: 0 }, 1, `label ${n.id}`);
-        s.push(`BT /F1 5.5 Tf ${lx.toFixed(2)} ${ly.toFixed(2)} Td (${pdfEsc(n.label || n.id)}) Tj ET`);
-      }
-    }
-
     // Lengths along a pipe, its bends included
     const runOf = (line) => line.slice(1).reduce((q, p, i) => q + Math.hypot(p.x - line[i].x, p.y - line[i].y), 0);
     const pointAt = (line, d) => {
@@ -329,14 +329,14 @@
     drawn.forEach((p) => { p.len = runOf(p.line); });
 
     // The way the water flows: a head on the middle of the pipe, as the results have it
-    const headHalf = (size) => Math.max(0.6, size.width / 2 + 0.45), headLen = (size) => 4.4 * headHalf(size), hasHead = (p) => p.flow && p.len >= headLen(p.size) + 2 * dotR + 1;
+    const headHalf = (size) => Math.max(0.6 * m, size.width / 2 + 0.45 * m), headLen = (size) => 4.4 * headHalf(size), hasHead = (p) => p.flow && p.len >= headLen(p.size) + 2 * dotR + m;
     const arrowHead = (tail, tip, half) => { // slim, its back cut in, dark on the colour of the pipe as on the screen
       const L = Math.hypot(tip.x - tail.x, tip.y - tail.y) || 1, ux = (tip.x - tail.x) / L, uy = (tip.y - tail.y) / L;
       s.push(`0.06 0.09 0.16 rg ${tip.x.toFixed(2)} ${tip.y.toFixed(2)} m ${(tail.x - uy * half).toFixed(2)} ${(tail.y + ux * half).toFixed(2)} l ${(tail.x + ux * L * 0.28).toFixed(2)} ${(tail.y + uy * L * 0.28).toFixed(2)} l ${(tail.x + uy * half).toFixed(2)} ${(tail.y - ux * half).toFixed(2)} l h f`);
     };
     const headed = drawn.filter(hasHead);
     headed.forEach(({ id, size, line, len, flow }) => {
-      const half = headHalf(size), long = headLen(size), room = long / 2 + dotR + 0.5;
+      const half = headHalf(size), long = headLen(size), room = long / 2 + dotR + 0.5 * m;
       const ends = (f) => { const m = Math.max(room, Math.min(len - room, len * f)); return [pointAt(line, m - long / 2), pointAt(line, m + long / 2)]; };
       // In the middle, or on a straight part near it where the middle is a bend
       const [a, b] = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82].map(ends).find(([p, q]) => Math.hypot(q.x - p.x, q.y - p.y) > 0.985 * long) || ends(0.5);
@@ -345,29 +345,56 @@
     });
 
     // The size beside each pipe that has room for it: the large pipes first, in smaller letters where it is narrow
+    const letters = sheet.text.map((q) => q / U);
     const least = Math.min(...[...sizes.values()].map((z) => z.dia)), named = new Set();
-    const nameSize = ({ id, size, line, len, flow }, h) => {
-      const text = String(size.dia), w = 0.56 * h * text.length;
-      if (!size.dia || named.has(id) || len < w + 1) return;
+    const nameSize = ({ id, size, line, len, flow, metres }, h, withLength) => {
+      if (!size.dia || named.has(id) || (withLength && !(metres > 0))) return;
+      const text = withLength ? `${size.dia} - ${metres < 10 ? metres.toFixed(1) : Math.round(metres)}m` : String(size.dia), w = 0.52 * h * text.length;
+      if (len < w + m) return;
       for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
-        const mid = Math.max(w / 2, Math.min(len - w / 2, len * f)), a = pointAt(line, mid - w / 2), b = pointAt(line, mid + w / 2), m = pointAt(line, mid);
+        const mid = Math.max(w / 2, Math.min(len - w / 2, len * f)), a = pointAt(line, mid - w / 2), b = pointAt(line, mid + w / 2), q = pointAt(line, mid);
         if (Math.hypot(b.x - a.x, b.y - a.y) < w * 0.97) continue; // a bend under the name
         let rot = Math.atan2(b.y - a.y, b.x - a.x);
         if (rot > Math.PI / 2 + 1e-6 || rot <= -Math.PI / 2 + 1e-6) rot += rot > 0 ? -Math.PI : Math.PI;
-        const c = Math.cos(rot), d = Math.sin(rot), gap = (flow ? headHalf(size) : size.width / 2) + 0.3;
+        const c = Math.cos(rot), d = Math.sin(rot), gap = (flow ? headHalf(size) : size.width / 2) + 0.3 * m;
         for (const side of [1, -1]) {
-          const off = side * (h * 0.4 + gap), x = m.x - d * off, y = m.y + c * off, box = { x, y, w, h: h * 0.8, rot };
+          const off = side * (h * 0.4 + gap), x = q.x - d * off, y = q.y + c * off, box = { x, y, w, h: h * 0.8, rot };
           if (!placer.isFree(box, id)) continue;
           placer.add(box, 1, `size ${id}`);
           named.add(id);
           const x0 = x - (c * w) / 2 + d * h * 0.36, y0 = y - (d * w) / 2 - c * h * 0.36;
-          s.push(`${size.rgb} rg BT /F2 ${h} Tf ${c.toFixed(4)} ${d.toFixed(4)} ${(-d).toFixed(4)} ${c.toFixed(4)} ${x0.toFixed(2)} ${y0.toFixed(2)} Tm (${text}) Tj ET`);
+          s.push(`${size.rgb} rg BT /F1 ${h.toFixed(2)} Tf ${c.toFixed(4)} ${d.toFixed(4)} ${(-d).toFixed(4)} ${c.toFixed(4)} ${x0.toFixed(2)} ${y0.toFixed(2)} Tm (${text}) Tj ET`);
           return;
         }
       }
     };
     drawn.sort((a, b) => b.size.dia - a.size.dia);
-    [drawn.filter((p) => p.size.dia > least), drawn.filter((p) => !(p.size.dia > least))].forEach((group) => [5, 3.5, 2.5].forEach((h) => group.forEach((p) => nameSize(p, h))));
+    [drawn.filter((p) => p.size.dia > least), drawn.filter((p) => !(p.size.dia > least))].forEach((group) => (o.lengths ? [true, false] : [false]).forEach((withLength) => letters.forEach((h) => group.forEach((p) => nameSize(p, h, withLength)))));
+
+    // What was asked for at the junctions, where there is room; the names of a small network always
+    const few = nodes.length <= 350, asked = { names: o.names === undefined ? few : o.names, levels: o.levels, pressures: o.pressures && results && results.nodeResults };
+    const junctions = nodes.filter((n) => n.type === 'junction' && nodeUtm.has(n.id)), h = letters[few ? 0 : 1];
+    let written = 0;
+    if (asked.names || asked.levels || asked.pressures) {
+      junctions.forEach((n) => {
+        const r = asked.pressures ? results.nodeResults[n.id] : null, rows = [];
+        if (asked.names) rows.push(String(n.label || n.id));
+        if (asked.levels && n.elevation !== '' && Number.isFinite(Number(n.elevation))) rows.push(`GL ${Number(n.elevation).toFixed(1)}`);
+        if (r && Number.isFinite(r.pressure)) rows.push(`P ${r.pressure.toFixed(1)}`);
+        if (!rows.length) return;
+        const p = at(n), w = 0.52 * h * Math.max(...rows.map((t) => t.length)), tall = h * 1.1 * rows.length, places = [];
+        [0.6 * m, h].forEach((far, k) => {
+          const dx = dotR + far + w / 2, dy = dotR + far + tall / 2;
+          [[dx, dy], [dx, -dy], [-dx, dy], [-dx, -dy], [dx, 0], [-dx, 0], [0, dy], [0, -dy]].forEach(([x, y], i) => places.push({ x: p.x + x, y: p.y + y, extra: k * 0.4 + i * 0.04 }));
+        });
+        const boxesOf = (q) => [{ x: q.x, y: q.y, w, h: tall, rot: 0 }], spot = places.find((q) => placer.isFree(boxesOf(q)[0], null)) || (few && asked.names ? placer.best(places, boxesOf, null) : null);
+        if (!spot) return;
+        written++;
+        placer.add(boxesOf(spot)[0], 1, `label ${n.id}`);
+        rows.forEach((t, i) => s.push(`0.15 0.22 0.32 rg BT /F1 ${h.toFixed(2)} Tf ${(spot.x - w / 2).toFixed(2)} ${(spot.y + tall / 2 - h * (0.9 + 1.1 * i)).toFixed(2)} Td (${pdfEsc(t)}) Tj ET`));
+      });
+    }
+    if (o.told) Object.assign(o.told, { sheet: sheetName, upright, scale: scaleDenom, pipes: drawn.length, sized: named.size, junctions: junctions.length, written });
     s.push('Q'); // end viewport clip
 
     // 4. North Arrow (top-right inside frame)
@@ -396,8 +423,8 @@
       ly -= 5;
       head('RISING MAINS (tube well to tank)');
       const bySize = new Map();
-      mains.forEach((m) => { const k = `${m.material || 'DI'} ${Math.round(Number(m.diameterMm) || 0)} mm`; bySize.set(k, (bySize.get(k) || 0) + (Number(m.lengthM) || 0)); });
-      bySize.forEach((len, name) => row(stroke(RISING, 0.8, '6 2.5'), name, km(len)));
+      mains.forEach((r) => { const k = `${r.material || 'DI'} ${Math.round(Number(r.diameterMm) || 0)} mm`; bySize.set(k, (bySize.get(k) || 0) + (Number(r.lengthM) || 0)); });
+      bySize.forEach((len, name) => row(stroke(RISING, 0.8 * m, '6 2.5'), name, km(len)));
     }
     ly -= 5;
     head('SIGNS');
@@ -405,21 +432,26 @@
     if (wellAt.some(({ t }) => t.role !== 'standby')) row((p) => wellMark(p, false), 'Tube well (working)');
     if (wellAt.some(({ t }) => t.role === 'standby')) row((p) => wellMark(p, true), 'Tube well (standby)');
     row((p) => s.push(`0.08 0.50 0.24 rg ${circle(p, 2, 'f')}`), 'Junction');
-    if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.3)(p); arrowHead({ x: p.x - 3, y: p.y }, { x: p.x + 4, y: p.y }, 1.6); }, 'Flow direction (results shown)');
-    if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.9), 'Zone boundary (a colour each)');
-    if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.5, '4 3'), 'DMA boundary');
-    if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 0.6), 'Zone drawn by hand');
-    if ((network.barriers || []).length) row(stroke('0.86 0.15 0.15', 0.7), 'Drain / railway / barrier');
+    if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.3 * m)(p); arrowHead({ x: p.x - 3, y: p.y }, { x: p.x + 4, y: p.y }, 1.6); }, 'Flow direction (results shown)');
+    if (o.lengths) row(() => say('110 - 48m', 'F1', 6, lx), 'Size in mm - length');
+    if (asked.levels) row(() => say('GL', 'F1', 6, lx + 8), 'Ground level (m)');
+    if (asked.pressures) row(() => say('P', 'F1', 6, lx + 10), 'Pressure (m), results shown');
+    if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.9 * m), 'Zone boundary (a colour each)');
+    if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.5 * m, '4 3'), 'DMA boundary');
+    if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 0.6 * m), 'Zone drawn by hand');
+    if ((network.barriers || []).length) row(stroke('0.86 0.15 0.15', 0.7 * m), 'Drain / railway / barrier');
 
     // 6. Title Block & CRS Footer Strip
     s.push('0.96 0.98 1.00 rg 0.25 0.32 0.42 RG 0.7 w');
     s.push(`${bx0.toFixed(2)} 24 ${(PW - 92).toFixed(2)} 42 re B`);
     s.push('0.06 0.12 0.22 rg');
-    s.push(`BT /F2 11 Tf ${(bx0 + 10).toFixed(1)} 50 Td (${pdfEsc(title)}  [WATER SUPPLY - ${known ? 'GEOREFERENCED GeoPDF' : 'NOT GEOREFERENCED: PLACE NOT KNOWN'}]) Tj ET`);
+    const fitted = (text, size, each, room) => Math.min(size, room / (each * text.length)).toFixed(2); // smaller letters for a long line
+    const heading = `${title}  [WATER SUPPLY - ${known ? 'GEOREFERENCED GeoPDF' : 'NOT GEOREFERENCED: PLACE NOT KNOWN'}]`;
+    s.push(`BT /F2 ${fitted(heading, 11, 0.64, PW - 112)} Tf ${(bx0 + 10).toFixed(1)} 50 Td (${pdfEsc(heading)}) Tj ET`);
     s.push('0.22 0.30 0.42 rg');
     const place = known ? `CRS: WGS 84 / UTM Zone ${utmZone}${utmHemi} | Center: ${avgLat.toFixed(5)}N, ${avgLng.toFixed(5)}E` : 'No coordinates: give the place in WaterLite (Georef) for a map that knows it';
-    const crsInfo = `${place} | ${known || frame.toScale ? `Scale ~ 1:${scaleDenom} on A3` : 'Not to scale'} | Nodes: ${nodes.length} | Pipes: ${links.length} (${(totalLenM / 1000).toFixed(2)} km)`;
-    s.push(`BT /F1 8.2 Tf ${(bx0 + 10).toFixed(1)} 33 Td (${pdfEsc(crsInfo)}) Tj ET`);
+    const crsInfo = `${place} | ${known || frame.toScale ? `Scale ~ 1:${scaleDenom} on ${sheetName}` : 'Not to scale'} | Nodes: ${nodes.length} | Pipes: ${links.length} (${(totalLenM / 1000).toFixed(2)} km)`;
+    s.push(`BT /F1 ${fitted(crsInfo, 8.2, 0.53, PW - 92 - 10 - 200)} Tf ${(bx0 + 10).toFixed(1)} 33 Td (${pdfEsc(crsInfo)}) Tj ET`);
     s.push(`BT /F1 7.5 Tf ${(PW - 46 - 190).toFixed(1)} 33 Td (Generated by WaterLite${known ? ' - ISO 32000-1 GeoPDF' : ''}) Tj ET`);
 
     const streamStr = s.join('\n');
@@ -435,7 +467,7 @@
     const objs = [
       '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
       '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW.toFixed(2)} ${PH.toFixed(2)}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R${known ? ` /VP [ << /Type /Viewport /Name (WaterLite Georeferenced Map) /BBox [${bx0.toFixed(2)} ${by0.toFixed(2)} ${bx1.toFixed(2)} ${by1.toFixed(2)}] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] /GCS << /Type /PROJCS /WKT (${pdfEsc(wkt)}) >> /GPTS [${gpts}] /LPTS [0 0 0 1 1 1 1 0] >> >> ]` : ''} >>\nendobj\n`,
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${(PW * U).toFixed(2)} ${(PH * U).toFixed(2)}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R${known ? ` /VP [ << /Type /Viewport /Name (WaterLite Georeferenced Map) /BBox [${[bx0, by0, bx1, by1].map((v) => (v * U).toFixed(2)).join(' ')}] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] /GCS << /Type /PROJCS /WKT (${pdfEsc(wkt)}) >> /GPTS [${gpts}] /LPTS [0 0 0 1 1 1 1 0] >> >> ]` : ''} >>\nendobj\n`,
       `4 0 obj\n<< /Length ${streamStr.length} >>\nstream\n${streamStr}\nendstream\nendobj\n`,
       '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
       '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n'
@@ -467,6 +499,7 @@
 
   return {
     exportGeoPDF,
+    SHEETS: Object.keys(SHEETS),
     buildUtmWkt
   };
 });
