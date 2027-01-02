@@ -78,6 +78,26 @@
   const letterW = (c) => (/[ .,:;'|!\/ijlIt()]/.test(c) ? 0.28 : c === '-' ? 0.34 : /[mwMW%@]/.test(c) ? 0.87 : /[A-Z_&]/.test(c) ? 0.72 : 0.56);
   const textW = (text) => [...String(text)].reduce((q, c) => q + letterW(c), 0);
 
+  /** The pieces of a broken line as strokes of their own: some viewers draw a dashed line of a PDF as a full one. pattern: on, off, on, off ... */
+  function dashes(line, pattern) {
+    const out = [];
+    let k = 0, left = pattern[0], piece = [line[0]];
+    for (let i = 1; i < line.length; i++) {
+      let a = line[i - 1];
+      const b = line[i];
+      for (let L = Math.hypot(b.x - a.x, b.y - a.y); L > 1e-9;) {
+        const step = Math.min(L, left), q = { x: a.x + ((b.x - a.x) * step) / L, y: a.y + ((b.y - a.y) * step) / L };
+        if (k % 2 === 0) piece.push(q);
+        a = q; L -= step; left -= step;
+        if (left > 1e-9) continue;
+        if (k % 2 === 0) out.push(piece);
+        k = (k + 1) % pattern.length; left = pattern[k]; piece = [q];
+      }
+    }
+    if (k % 2 === 0 && piece.length > 1) out.push(piece);
+    return out.map((q) => q.map((v, i) => `${v.x.toFixed(2)} ${v.y.toFixed(2)} ${i ? 'l' : 'm'}`).join(' ')).join('\n');
+  }
+
   const sizeKey = (l) => `${String(l.material || '').trim()}|${Math.round(Number(l.diameter) || 0)}`;
 
   function buildUtmWkt(zone, hemi) {
@@ -212,8 +232,7 @@
     // 1. Auto-Generated OZ / DMA Boundaries, Manual Zone Loops & Barriers
     // A DMA boundary: one line of dashes and dots in a colour that no pipe has, so that nobody takes it for one
     const dmaLine = (line) => {
-      const path = line.map((p, k) => `${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`).join(' ');
-      s.push(`0 J 1 j 0.25 0.27 0.33 RG ${(0.6 * m).toFixed(2)} w [${[5, 1.6, 1, 1.6].map((v) => (v * m).toFixed(2)).join(' ')}] 0 d ${path} S [] 0 d`);
+      s.push(`0 J 1 j 0.25 0.27 0.33 RG ${(0.3 * m).toFixed(2)} w [] 0 d\n${dashes(line, [5, 1.6, 1, 1.6].map((v) => v * m))} S`);
     };
     const pdfZones = resolvePdfZones(o.zoning);
     const zoneNames = [], outlines = []; // outlines: every line of the map that is no pipe; nothing is written across them
@@ -224,7 +243,7 @@
       rings.forEach((ring) => {
         if (!Array.isArray(ring) || ring.length < 3) return;
         outline(ring, true);
-        s.push(`${rgb} RG ${(0.9 * m).toFixed(2)} w [] 0 d`);
+        s.push(`${rgb} RG ${(0.5 * m).toFixed(2)} w [] 0 d`);
         ring.forEach((p, idx) => {
           const u = toUtm(p.x, p.y);
           s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -242,7 +261,7 @@
       const pts = zp.points || [];
       if (pts.length < 3) return;
       outline(pts, true);
-      s.push(`0.68 0.08 0.34 RG ${(0.6 * m).toFixed(2)} w [] 0 d`);
+      s.push(`0.68 0.08 0.34 RG ${(0.4 * m).toFixed(2)} w [] 0 d`);
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
         s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -287,9 +306,7 @@
     const RISING = '0.76 0.05 0.55';
     mains.forEach((main) => {
       const line = main.points.map(at);
-      s.push(`${RISING} RG ${(0.8 * m).toFixed(2)} w [6 2.5] 0 d`);
-      line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
-      s.push('S [] 0 d');
+      s.push(`0 J ${RISING} RG ${(0.8 * m).toFixed(2)} w\n${dashes(line, [6, 2.5])} S 1 J`);
       line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `rising ${main.id}`));
       if (Number(main.diameterMm) > 0) drawn.push({ id: `rising ${main.id}`, name: main.label || '', size: { dia: Math.round(main.diameterMm), rgb: RISING, width: 0.8 * m }, line, metres: Number(main.lengthM) || 0, flow: 0 });
     });
@@ -364,44 +381,99 @@
 
     // The size beside each pipe that has room for it: the large pipes first, in smaller letters where it is narrow
     const letters = sheet.text.map((q) => q / U), small = [0.8, 0.65].map((q) => q * letters[2]); // small: rather than leaving out what was asked for
-    const least = Math.min(...[...sizes.values()].map((z) => z.dia)), named = new Set();
-    const pipeNames = o.pipeNames === undefined ? false : o.pipeNames, full = pipeNames || o.lengths;
-    const nameSize = ({ id, name, size, line, len, flow, metres }, h, all) => {
-      if (!size.dia || named.has(id)) return;
-      const parts = [all && pipeNames ? pdfEsc(name) : '', size.dia, all && o.lengths && metres > 0 ? `${metres < 10 ? metres.toFixed(1) : Math.round(metres)}m` : ''];
-      const text = parts.filter(Boolean).join('/'), w = h * textW(text);
-      if (len < w + m) return;
+    const least = Math.min(...[...sizes.values()].map((z) => z.dia)), named = new Set(), whole = new Set();
+    const pipeNames = Boolean(o.pipeNames), full = pipeNames || Boolean(o.lengths);
+    drawn.forEach((p) => {
+      const length = o.lengths && p.metres > 0 ? `${p.metres < 10 ? p.metres.toFixed(1) : Math.round(p.metres)}m` : '', parts = [pipeNames ? pdfEsc(p.name) : '', p.size.dia, length].filter(Boolean);
+      p.rows = [parts.join('/')]; // one line, or two where the pipe is short
+      p.twoRows = pipeNames && p.name ? [parts[0], parts.slice(1).join('/')] : p.rows;
+    });
+    const write = (rows, h, w, tall, x, y, rot, rgb) => {
+      const c = Math.cos(rot), d = Math.sin(rot);
+      rows.forEach((text, i) => {
+        const up = tall / 2 - (rows.length > 1 ? h * (0.8 + 1.1 * i) : h * 0.76), own = h * textW(text), x0 = x - (c * own) / 2 - d * up, y0 = y - (d * own) / 2 + c * up;
+        s.push(`${rgb} rg BT /F1 ${h.toFixed(2)} Tf ${c.toFixed(4)} ${d.toFixed(4)} ${(-d).toFixed(4)} ${c.toFixed(4)} ${x0.toFixed(2)} ${y0.toFixed(2)} Tm (${text}) Tj ET`);
+      });
+    };
+    // over: the name may reach a little past the ends of its pipe and across its bends, where nothing else is
+    const nameSize = (p, rows, h, over) => {
+      const { id, size, line, len, flow } = p, w = h * Math.max(...rows.map(textW)), tall = rows.length > 1 ? h * 1.1 * rows.length : h * 0.8;
+      if (!size.dia || named.has(id) || (over ? w > len * 1.5 + 2 * h : len < w + m)) return;
+      const half = Math.min(w, len) / 2;
       for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
-        const mid = Math.max(w / 2, Math.min(len - w / 2, len * f)), a = pointAt(line, mid - w / 2), b = pointAt(line, mid + w / 2), q = pointAt(line, mid);
-        if (Math.hypot(b.x - a.x, b.y - a.y) < w * 0.97) continue; // a bend under the name
+        const mid = Math.max(half, Math.min(len - half, len * f)), a = pointAt(line, mid - half), b = pointAt(line, mid + half), q = pointAt(line, mid), chord = Math.hypot(b.x - a.x, b.y - a.y);
+        if (chord < 2 * half * (over ? 0.8 : 0.97)) continue; // a bend under the name
         let rot = Math.atan2(b.y - a.y, b.x - a.x);
         if (rot > Math.PI / 2 + 1e-6 || rot <= -Math.PI / 2 + 1e-6) rot += rot > 0 ? -Math.PI : Math.PI;
         const c = Math.cos(rot), d = Math.sin(rot), gap = (flow ? headHalf(size) : size.width / 2) + 0.3 * m;
-        for (const side of [1, -1]) {
-          const off = side * (h * 0.4 + gap), x = q.x - d * off, y = q.y + c * off, box = { x, y, w, h: h * 0.8, rot };
-          if (!placer.isFree(box, id)) continue;
-          placer.add(box, 1, `size ${id}`);
-          named.add(id);
-          const x0 = x - (c * w) / 2 + d * h * 0.36, y0 = y - (d * w) / 2 - c * h * 0.36;
-          s.push(`${size.rgb} rg BT /F1 ${h.toFixed(2)} Tf ${c.toFixed(4)} ${d.toFixed(4)} ${(-d).toFixed(4)} ${c.toFixed(4)} ${x0.toFixed(2)} ${y0.toFixed(2)} Tm (${text}) Tj ET`);
-          return;
+        for (const far of over ? [0, 0.5 * h, h] : [0]) {
+          for (const side of [1, -1]) {
+            const off = side * (tall / 2 + gap + far), x = q.x - d * off, y = q.y + c * off, box = { x, y, w, h: tall, rot };
+            if (!placer.isFree(box, over ? null : id)) continue;
+            placer.add(box, 1, `size ${id}`);
+            named.add(id);
+            if (rows !== p.plain) whole.add(id);
+            write(rows, h, w, tall, x, y, rot, size.rgb);
+            return;
+          }
         }
       }
     };
+    // Where there is no room beside the thing itself: the next free place, and a fine line from there that crosses nothing. Gives the place
+    const aside = (q, from, w, tall, key, own, rgb) => {
+      const h = small[0];
+      for (let far = 2; far <= 9; far++) {
+        for (let i = 0; i < 16; i++) {
+          const g = (i * Math.PI) / 8 + 0.2, ux = Math.cos(g), uy = Math.sin(g), a = { x: q.x + ux * from, y: q.y + uy * from }, b = { x: q.x + ux * far * h, y: q.y + uy * far * h };
+          const box = { x: b.x + Math.sign(ux) * (w / 2 + 0.2 * h), y: b.y + (Math.sign(uy) * (tall - h * 0.8)) / 2, w, h: tall, rot: 0 }, lead = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: far * h - from, h: 0, rot: g };
+          if (!placer.isFree(box, null) || !placer.isFree(lead, own)) continue;
+          placer.add(box, 1, key);
+          placer.addLine(a, b, 1, `lead ${key}`);
+          s.push(`${rgb} RG ${(0.14 * m).toFixed(2)} w ${a.x.toFixed(2)} ${a.y.toFixed(2)} m ${b.x.toFixed(2)} ${b.y.toFixed(2)} l S`);
+          return box;
+        }
+      }
+      return null;
+    };
+    const nameAside = (p) => {
+      const h = small[0], w = h * textW(p.rows[0]), tall = h * 0.8;
+      if (!p.size.dia || named.has(p.id)) return;
+      const box = aside(pointAt(p.line, p.len / 2), 0, w, tall, `size ${p.id}`, p.id, p.size.rgb);
+      if (!box) return;
+      named.add(p.id); whole.add(p.id);
+      write(p.rows, h, w, tall, box.x, box.y, 0, p.size.rgb);
+    };
     drawn.sort((a, b) => b.size.dia - a.size.dia);
-    [drawn.filter((p) => p.size.dia > least), drawn.filter((p) => !(p.size.dia > least))].forEach((group) => (full ? [true, false] : [false]).forEach((all) => letters.concat(all ? small : []).forEach((h) => group.forEach((p) => nameSize(p, h, all)))));
+    const groups = [drawn.filter((p) => p.size.dia > least), drawn.filter((p) => !(p.size.dia > least))];
+    drawn.forEach((p) => { p.plain = [String(p.size.dia)]; });
+    if (!full) groups.forEach((group) => letters.forEach((h) => group.forEach((p) => nameSize(p, p.plain, h))));
+    else {
+      groups.forEach((group) => {
+        letters.forEach((h) => group.forEach((p) => nameSize(p, p.rows, h)));
+        letters.slice(2).concat(small).forEach((h) => group.forEach((p) => { nameSize(p, p.twoRows, h); nameSize(p, p.rows, h); }));
+        letters.slice(2).concat(small).forEach((h) => group.forEach((p) => { nameSize(p, p.twoRows, h, true); nameSize(p, p.rows, h, true); }));
+      });
+    }
 
     // What was asked for at the junctions, where there is room; the names of a small network always
     const few = nodes.length <= 350, asked = { names: o.names === undefined ? few : o.names, levels: o.levels, pressures: o.pressures && results && results.nodeResults };
     const junctions = nodes.filter((n) => n.type === 'junction' && nodeUtm.has(n.id)), done = new Set();
-    let written = 0;
+    let written = 0, restOfJunctions = () => {};
     if (asked.names || asked.levels || asked.pressures) {
-      (few ? letters : letters.slice(1)).concat(small).forEach((h, turn, all) => junctions.forEach((n) => {
-        if (done.has(n.id)) return;
+      const rowsOf = (n) => {
         const r = asked.pressures ? results.nodeResults[n.id] : null, rows = [];
         if (asked.names) rows.push(String(n.label || n.id));
         if (asked.levels && n.elevation !== '' && Number.isFinite(Number(n.elevation))) rows.push(`GL ${Number(n.elevation).toFixed(1)}`);
         if (r && Number.isFinite(r.pressure)) rows.push(`P ${r.pressure.toFixed(1)}`);
+        return rows;
+      };
+      const writeAt = (n, rows, h, w, tall, spot) => {
+        written++;
+        done.add(n.id);
+        rows.forEach((t, i) => s.push(`0.15 0.22 0.32 rg BT /F1 ${h.toFixed(2)} Tf ${(spot.x - w / 2).toFixed(2)} ${(spot.y + tall / 2 - h * (0.9 + 1.1 * i)).toFixed(2)} Td (${pdfEsc(t)}) Tj ET`));
+      };
+      (few ? letters : letters.slice(1)).concat(small).forEach((h, turn, all) => junctions.forEach((n) => {
+        const rows = done.has(n.id) ? [] : rowsOf(n);
         if (!rows.length) return;
         const p = at(n), w = h * Math.max(...rows.map(textW)), tall = h * 1.1 * rows.length, places = [];
         [0.6 * m, h].forEach((far, k) => {
@@ -410,13 +482,22 @@
         });
         const boxesOf = (q) => [{ x: q.x, y: q.y, w, h: tall, rot: 0 }], spot = places.find((q) => placer.isFree(boxesOf(q)[0], null)) || (few && asked.names && turn === all.length - 1 ? placer.best(places, boxesOf, null) : null);
         if (!spot) return;
-        written++;
-        done.add(n.id);
         placer.add(boxesOf(spot)[0], 1, `label ${n.id}`);
-        rows.forEach((t, i) => s.push(`0.15 0.22 0.32 rg BT /F1 ${h.toFixed(2)} Tf ${(spot.x - w / 2).toFixed(2)} ${(spot.y + tall / 2 - h * (0.9 + 1.1 * i)).toFixed(2)} Td (${pdfEsc(t)}) Tj ET`));
+        writeAt(n, rows, h, w, tall, spot);
       }));
+      restOfJunctions = () => junctions.forEach((n) => {
+        const rows = done.has(n.id) ? [] : rowsOf(n), h = small[0], w = h * Math.max(...rows.map(textW)), tall = h * 1.1 * rows.length;
+        if (!rows.length) return;
+        const spot = aside(at(n), dotR + 0.3 * h, w, tall, `label ${n.id}`, `node ${n.id}`, '0.15 0.22 0.32');
+        if (spot) writeAt(n, rows, h, w, tall, spot);
+      });
     }
-    if (o.told) Object.assign(o.told, { sheet: sheetName, upright, scale: scaleDenom, pipes: drawn.length, sized: named.size, junctions: junctions.length, written });
+    if (full) {
+      drawn.forEach(nameAside);
+      restOfJunctions();
+      letters.concat(small).forEach((h) => drawn.forEach((p) => nameSize(p, p.plain, h)));
+    } else restOfJunctions();
+    if (o.told) Object.assign(o.told, { sheet: sheetName, upright, scale: scaleDenom, pipes: drawn.length, sized: named.size, whole: whole.size, junctions: junctions.length, written });
     s.push('Q'); // end viewport clip
 
     // 4. North Arrow (top-right inside frame)
@@ -438,7 +519,7 @@
       if (note) say(note, 'F1', 7.2, PW - 46 - 3.7 * note.length);
       ly -= 12;
     };
-    const stroke = (rgb, w, dash) => (p) => s.push(`[${dash || ''}] 0 d ${rgb} RG ${w.toFixed(2)} w ${(p.x - 12).toFixed(2)} ${p.y.toFixed(2)} m ${(p.x + 12).toFixed(2)} ${p.y.toFixed(2)} l S [] 0 d`);
+    const stroke = (rgb, w, dash) => (p) => s.push(`0 J ${rgb} RG ${w.toFixed(2)} w ${dashes([{ x: p.x - 12, y: p.y }, { x: p.x + 12, y: p.y }], dash || [99])} S`);
     head('PIPES (size in mm, length)');
     sizes.forEach((z) => row(stroke(z.rgb, z.width), z.name, km(z.lengthM)));
     if (mains.length) {
@@ -446,7 +527,7 @@
       head('RISING MAINS (tube well to tank)');
       const bySize = new Map();
       mains.forEach((r) => { const k = `${r.material || 'DI'} ${Math.round(Number(r.diameterMm) || 0)} mm`; bySize.set(k, (bySize.get(k) || 0) + (Number(r.lengthM) || 0)); });
-      bySize.forEach((len, name) => row(stroke(RISING, 0.8 * m, '6 2.5'), name, km(len)));
+      bySize.forEach((len, name) => row(stroke(RISING, 0.8 * m, [6, 2.5]), name, km(len)));
     }
     ly -= 5;
     head('SIGNS');
@@ -458,9 +539,9 @@
     if (full) row(() => say([pipeNames && 'P-1', '110', o.lengths && '48m'].filter(Boolean).join('/'), 'F1', 6, lx), [pipeNames && 'Pipe', 'size in mm', o.lengths && 'length'].filter(Boolean).join(' / '));
     if (asked.levels) row(() => say('GL', 'F1', 6, lx + 8), 'Ground level (m)');
     if (asked.pressures) row(() => say('P', 'F1', 6, lx + 10), 'Pressure (m), results shown');
-    if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.9 * m), 'Zone boundary (a colour each)');
+    if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.5 * m), 'Zone boundary (a colour each)');
     if (pdfZones.some((z) => (z.dmas || []).length > 1)) row((p) => dmaLine([{ x: p.x - 12, y: p.y }, { x: p.x + 12, y: p.y }]), 'DMA boundary');
-    if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 0.6 * m), 'Zone drawn by hand');
+    if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 0.4 * m), 'Zone drawn by hand');
     if ((network.barriers || []).length) row(stroke('0.86 0.15 0.15', 0.7 * m), 'Drain / railway / barrier');
 
     // 6. Title Block & CRS Footer Strip

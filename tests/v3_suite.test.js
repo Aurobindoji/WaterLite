@@ -1298,7 +1298,7 @@ function buildSyntheticPdf(objDefs, trailerExtra = '') {
 
   const wzExpPdf = PdfWriter.exportGeoPDF(Object.assign({}, wNet, { georef: Object.assign({}, wNet.georef, { anchorLat: 20 }) }), wd.results, { title: 'Zoning GeoPDF', zoning: wz }); // the sample stands at the assumed place
   const wzExpPdfStr = Buffer.from(wzExpPdf).toString('latin1');
-  assert(wzExpPdfStr.includes('/Subtype /GEO') && wzExpPdfStr.includes('OZ-1') && /RG [\d.]+ w \[5\.00 1\.60 1\.00 1\.60\] 0 d/.test(wzExpPdfStr), 'GeoPDF emits OZ labels & dashed DMA boundaries');
+  assert(wzExpPdfStr.includes('/Subtype /GEO') && wzExpPdfStr.includes('OZ-1') && /0\.25 0\.27 0\.33 RG [\d.]+ w \[\] 0 d\n[\d. ml]+\n[\d. ml]+\n/.test(wzExpPdfStr), 'GeoPDF emits OZ labels & dashed DMA boundaries');
 
   }
   // 31D: True Slope-Aware & Barrier-Respecting Sewer Watershed Zoning + Sewer Zoning DXF!

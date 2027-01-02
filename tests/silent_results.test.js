@@ -453,11 +453,22 @@ tests['nothing at pipes and junctions is written across the line of a zone'] = (
   assert(level.length > 6 && flat.length > 12, `${level.length}, ${flat.length}`);
   level.concat(flat).forEach((t) => { const a = t.y, b = t.y + t.d * 0.52 * t.h * t.n, low = Math.min(a, b), high = Math.max(a, b) + (Math.abs(t.d) < 0.1 ? t.h * 0.7 : 0); assert(high <= y + 0.3 || low >= y - 0.3, JSON.stringify([t, y])); });
 };
+tests['a short pipe has its number, size and length as well'] = () => {
+  if (!WATER) return;
+  const net = streets(), told = {}; net.links.forEach((l) => { l.label = `P-1${net.links.indexOf(l) + 100}`; });
+  const a = net.nodes[0], b = { id: 'x', label: 'JX', type: 'junction', x: a.x + 4, y: a.y - 12, elevation: 100, demand: 0.1 }; net.nodes.push(b); net.links.push({ id: 'px', label: 'P-777', type: 'pipe', from: a.id, to: 'x', length: 13, diameter: 110, material: 'HDPE', roughness: 145 });
+  const pdf = pdfText(net, null, { pipeNames: true, lengths: true, told });
+  assert.strictEqual(told.whole, net.links.length); assert(/\(P-777(\/110\/13m)?\) Tj/.test(pdf) && /\((P-777\/)?110\/13m\) Tj/.test(pdf));
+};
 tests['the line between two DMAs is drawn once, its dashes stay open'] = () => {
   if (!WATER) return;
   const box = (a, b) => [{ x: a, y: -20 }, { x: b, y: -20 }, { x: b, y: 120 }, { x: a, y: 120 }], zone = { zoneId: 'OZ-1', color: '#0284c7', rings: [[{ x: -60, y: -20 }, { x: 200, y: -20 }, { x: 480, y: -20 }, { x: 480, y: 120 }, { x: 200, y: 120 }, { x: -60, y: 120 }]], dmas: [{ rings: [box(-60, 200)] }, { rings: [box(200, 480)] }] };
-  const pdf = pdfText(streets(), null, { zoning: { zones: [zone] } }), lines = [...pdf.matchAll(/RG [\d.]+ w \[5\.00 1\.60 1\.00 1\.60\] 0 d ([^S]*) S/g)].map((m) => m[1]);
-  assert.strictEqual(lines.length, 2, 'the line and its sign in the legend'); assert(/^([\d.]+) [\d.]+ m \1 [\d.]+ l$/.test(lines[0]), lines[0]);
+  const pdf = pdfText(streets(), null, { zoning: { zones: [zone] } }), lines = [...pdf.matchAll(/0\.25 0\.27 0\.33 RG [\d.]+ w \[\] 0 d\n([^S]*) S/g)].map((m) => m[1].split('\n').map((q) => q.match(/[\d.]+/g).map(Number)));
+  assert.strictEqual(lines.length, 2, 'the line and its sign in the legend'); const q = lines[0], long = (a) => Math.abs(a[3] - a[1]);
+  // Real strokes, not a dash setting: long, short, long ..., with a gap after each, all on one upright line
+  assert(q.length > 20 && q.every((a) => a.length === 4 && Math.abs(a[0] - q[0][0]) < 0.02 && Math.abs(a[2] - q[0][0]) < 0.02), JSON.stringify(q.slice(0, 3)));
+  q.slice(0, -1).forEach((a, i) => { assert(Math.abs(long(a) - (i % 2 ? 1 : 5)) < 0.03, `${i}: ${long(a)}`); assert(Math.abs(Math.abs(q[i + 1][1] - a[3]) - 1.6) < 0.03); });
+  assert(!/\[\d[^\]]*\] 0 d/.test(pdf), 'no dash setting left in the file');
 };
 tests['a tank stands on its ground, and its staging is that of the design'] = () => {
   const net = streets(), prof = Dxf.extractTrunkProfile(net, null, {}), t = prof.stations.find((q) => q.id === 'T');

@@ -217,6 +217,7 @@
     const bytes = root.WL.PdfWriter.exportGeoPDF(st.network, st.results, Object.assign({ title: st.projectName, zoning: st.zoning, told }, choice));
     if (warn) says.push(`${isHi ? 'PDF बिना coordinates के बनी।' : 'The PDF was made without coordinates.'} ${warn}`);
     if (!st.results) says.push(isHi ? 'बहाव के तीर इसमें नहीं हैं: पहले डिज़ाइन या सिमुलेशन चलाएँ।' : 'It has no flow arrows: run the design or the simulation first.');
+    if ((choice.pipeNames || choice.lengths) && told.whole < told.pipes) says.push(isHi ? `${told.pipes} में से ${told.whole} पाइपों पर चुनी हुई पूरी जानकारी लिखी है।` : `${told.whole} of ${told.pipes} pipes have all you asked for.`);
     if (told.sized < told.pipes) says.push(isHi ? `${told.pipes} में से ${told.sized} पाइपों पर साइज़ लिखा है, बाकी पर जगह नहीं थी।` : `The size stands at ${told.sized} of ${told.pipes} pipes; the others had no room.`);
     if ((choice.names || choice.levels || choice.pressures) && told.written < told.junctions) says.push(isHi ? `${told.junctions} में से ${told.written} जंक्शनों की जानकारी लिखी है।` : `${told.written} of ${told.junctions} junctions have their details.`);
     root.WL.UI.downloadBytes(bytes, `${root.WL.UI.safeSlug(st.projectName)}-${warn ? 'map' : 'georef'}${told.sheet === 'A3' ? '' : `-${told.sheet}`}.pdf`, 'application/pdf', says.join(' '));
