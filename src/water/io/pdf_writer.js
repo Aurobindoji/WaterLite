@@ -46,7 +46,7 @@
       sizes.get(key).lengthM += Number(l.length) || 0;
     });
     const rows = [...sizes].sort((a, b) => a[1].dia - b[1].dia || (a[0] < b[0] ? -1 : 1));
-    rows.forEach(([, s], i) => { s.rgb = SIZE_RGB[i % SIZE_RGB.length]; s.width = 0.8 + Math.min(1.6, (1.6 * i) / Math.max(4, rows.length - 1)); });
+    rows.forEach(([, s], i) => { s.rgb = SIZE_RGB[i % SIZE_RGB.length]; s.width = 0.3 + Math.min(0.6, (0.6 * i) / Math.max(4, rows.length - 1)); });
     return new Map(rows);
   }
 
@@ -183,7 +183,7 @@
       const rings = (Array.isArray(z.rings) && z.rings.length) ? z.rings : (Array.isArray(z.hull) && z.hull.length >= 3 ? [z.hull] : []);
       rings.forEach((ring) => {
         if (!Array.isArray(ring) || ring.length < 3) return;
-        s.push(`${rgb} RG 1.8 w [] 0 d`);
+        s.push(`${rgb} RG 0.9 w [] 0 d`);
         ring.forEach((p, idx) => {
           const u = toUtm(p.x, p.y);
           s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -195,7 +195,7 @@
           const dRings = (Array.isArray(dma.rings) && dma.rings.length) ? dma.rings : (Array.isArray(dma.hull) && dma.hull.length >= 3 ? [dma.hull] : []);
           dRings.forEach((ring) => {
             if (!Array.isArray(ring) || ring.length < 3) return;
-            s.push(`${rgb} RG 0.95 w [4 3] 0 d`);
+            s.push(`${rgb} RG 0.5 w [4 3] 0 d`);
             ring.forEach((p, idx) => {
               const u = toUtm(p.x, p.y);
               s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -214,7 +214,7 @@
     (network.zonePolys || []).forEach((zp) => {
       const pts = zp.points || [];
       if (pts.length < 3) return;
-      s.push('0.68 0.08 0.34 RG 1.1 w [] 0 d');
+      s.push('0.68 0.08 0.34 RG 0.6 w [] 0 d');
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
         s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -224,7 +224,7 @@
     (network.barriers || []).forEach((br) => {
       const pts = br.points || [];
       if (pts.length < 2) return;
-      s.push('0.86 0.15 0.15 RG 1.4 w');
+      s.push('0.86 0.15 0.15 RG 0.7 w');
       pts.forEach((p, idx) => {
         const u = toUtm(p.x, p.y);
         s.push(`${toPdfX(u.e).toFixed(2)} ${toPdfY(u.n).toFixed(2)} ${idx === 0 ? 'm' : 'l'}`);
@@ -243,7 +243,7 @@
       const a = nodeMap.get(l.from), b = nodeMap.get(l.to);
       if (!a || !b) continue;
       const pts = Array.isArray(l.vertices) && l.vertices.length >= 2 ? l.vertices : [a, b];
-      const size = sizes.get(sizeKey(l)) || { rgb: '0.35 0.35 0.35', width: 1 }, line = pts.map(at);
+      const size = sizes.get(sizeKey(l)) || { rgb: '0.35 0.35 0.35', width: 0.4 }, line = pts.map(at);
       s.push(`${size.rgb} RG ${size.width.toFixed(2)} w`);
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S');
@@ -255,11 +255,11 @@
     const RISING = '0.76 0.05 0.55';
     mains.forEach((m) => {
       const line = m.points.map(at);
-      s.push(`${RISING} RG 1.5 w [6 2.5] 0 d`);
+      s.push(`${RISING} RG 0.8 w [6 2.5] 0 d`);
       line.forEach((p, k) => s.push(`${p.x.toFixed(2)} ${p.y.toFixed(2)} ${k === 0 ? 'm' : 'l'}`));
       s.push('S [] 0 d');
       line.slice(1).forEach((p, k) => placer.addLine(line[k], p, 1, `rising ${m.id}`));
-      if (Number(m.diameterMm) > 0) drawn.push({ id: `rising ${m.id}`, size: { dia: Math.round(m.diameterMm), rgb: RISING, width: 1.5 }, line, flow: 0 });
+      if (Number(m.diameterMm) > 0) drawn.push({ id: `rising ${m.id}`, size: { dia: Math.round(m.diameterMm), rgb: RISING, width: 0.8 }, line, flow: 0 });
     });
 
     const placeName = (p, r, size, font, rgb, name) => {
@@ -280,7 +280,7 @@
     };
 
     // 3. Nodes & Sources
-    const dotR = nodes.length > 1500 ? 0.5 : nodes.length > 400 ? 0.6 : 1.4, sources = []; // little more than the line of a pipe
+    const dotR = nodes.length > 1500 ? 0.35 : nodes.length > 400 ? 0.42 : 0.9, sources = []; // little more than the line of a pipe
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       const u = nodeUtm.get(n.id);
@@ -329,7 +329,7 @@
     drawn.forEach((p) => { p.len = runOf(p.line); });
 
     // The way the water flows: a head on the middle of the pipe, as the results have it
-    const headHalf = (size) => Math.max(1, size.width / 2 + 0.9), headLen = (size) => 2.5 * headHalf(size), hasHead = (p) => p.flow && p.len >= headLen(p.size) + 2 * dotR + 1;
+    const headHalf = (size) => Math.max(0.7, size.width / 2 + 0.55), headLen = (size) => 2.5 * headHalf(size), hasHead = (p) => p.flow && p.len >= headLen(p.size) + 2 * dotR + 1;
     const arrowHead = (tail, tip, half, rgb) => {
       const L = Math.hypot(tip.x - tail.x, tip.y - tail.y) || 1, ux = (tip.x - tail.x) / L, uy = (tip.y - tail.y) / L;
       s.push(`${rgb} rg ${tip.x.toFixed(2)} ${tip.y.toFixed(2)} m ${(tail.x - uy * half).toFixed(2)} ${(tail.y + ux * half).toFixed(2)} l ${(tail.x + uy * half).toFixed(2)} ${(tail.y - ux * half).toFixed(2)} l h f`);
@@ -394,7 +394,7 @@
       head('RISING MAINS (tube well to tank)');
       const bySize = new Map();
       mains.forEach((m) => { const k = `${m.material || 'DI'} ${Math.round(Number(m.diameterMm) || 0)} mm`; bySize.set(k, (bySize.get(k) || 0) + (Number(m.lengthM) || 0)); });
-      bySize.forEach((len, name) => row(stroke(RISING, 1.5, '6 2.5'), name, km(len)));
+      bySize.forEach((len, name) => row(stroke(RISING, 0.8, '6 2.5'), name, km(len)));
     }
     ly -= 5;
     head('SIGNS');
@@ -402,11 +402,11 @@
     if (wellAt.some(({ t }) => t.role !== 'standby')) row((p) => wellMark(p, false), 'Tube well (working)');
     if (wellAt.some(({ t }) => t.role === 'standby')) row((p) => wellMark(p, true), 'Tube well (standby)');
     row((p) => s.push(`0.08 0.50 0.24 rg ${circle(p, 2, 'f')}`), 'Junction');
-    if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.8)(p); arrowHead({ x: p.x - 2, y: p.y }, { x: p.x + 3, y: p.y }, 2, '0.02 0.52 0.78'); }, 'Flow direction (results shown)');
-    if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 1.8), 'Zone boundary (a colour each)');
-    if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.95, '4 3'), 'DMA boundary');
-    if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 1.1), 'Zone drawn by hand');
-    if ((network.barriers || []).length) row(stroke('0.86 0.15 0.15', 1.4), 'Drain / railway / barrier');
+    if (headed.length) row((p) => { stroke('0.02 0.52 0.78', 0.3)(p); arrowHead({ x: p.x - 2, y: p.y }, { x: p.x + 3, y: p.y }, 2, '0.02 0.52 0.78'); }, 'Flow direction (results shown)');
+    if (pdfZones.length) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.9), 'Zone boundary (a colour each)');
+    if (pdfZones.some((z) => (z.dmas || []).length > 1)) row(stroke(hexToPdfRgb(pdfZones[0].color), 0.5, '4 3'), 'DMA boundary');
+    if ((network.zonePolys || []).length) row(stroke('0.68 0.08 0.34', 0.6), 'Zone drawn by hand');
+    if ((network.barriers || []).length) row(stroke('0.86 0.15 0.15', 0.7), 'Drain / railway / barrier');
 
     // 6. Title Block & CRS Footer Strip
     s.push('0.96 0.98 1.00 rg 0.25 0.32 0.42 RG 0.7 w');
